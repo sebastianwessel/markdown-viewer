@@ -19,7 +19,44 @@ final class ContentsSidebar: NSViewController, NSTableViewDataSource, NSTableVie
     private let tabs = NSSegmentedControl()
     private lazy var highlights = SummaryHost(rootView: ReviewSummaryPane(model: summary))
     private var prefersSummary = false
-    var showsSummary: Bool { summary.input != nil && prefersSummary }
+    private var chatView: NSView?
+    private(set) var showsChat = false
+    private let closeChat = NSButton()
+    private var tabsTrailing: NSLayoutConstraint?
+    var onChatVisibility: ((Bool) -> Void)?
+    var onEndChat: (() -> Void)?
+
+    func attachChat(_ content: NSView) {
+        _ = view
+        chatView = content
+        content.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(content)
+        NSLayoutConstraint.activate([
+            content.topAnchor.constraint(equalTo: scroll.topAnchor),
+            content.bottomAnchor.constraint(equalTo: scroll.bottomAnchor),
+            content.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            content.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+        ])
+        showChat()
+    }
+
+    func showChat() {
+        guard chatView != nil else { return }
+        showsChat = true
+        refreshTab()
+        onChatVisibility?(true)
+    }
+
+    func detachChat() {
+        chatView?.removeFromSuperview()
+        chatView = nil
+        showsChat = false
+        refreshTab()
+    }
+
+    @objc private func endChat() { onEndChat?() }
+
+    var showsSummary: Bool { !showsChat && summary.input != nil && prefersSummary }
 
     func updateSummary(_ input: SummaryInput?) {
         _ = view
@@ -28,23 +65,37 @@ final class ContentsSidebar: NSViewController, NSTableViewDataSource, NSTableVie
     }
 
     func showSummary() {
+        if showsChat { onChatVisibility?(false) }
+        showsChat = false
         prefersSummary = true
         _ = view
         refreshTab()
     }
 
     @objc private func changeTab() {
-        prefersSummary = tabs.selectedSegment == 1
+        let wasChat = showsChat
+        showsChat = chatView != nil && tabs.selectedSegment == tabs.segmentCount - 1
+        if !showsChat { prefersSummary = tabs.selectedSegment == 1 }
         refreshTab()
+        if wasChat != showsChat { onChatVisibility?(showsChat) }
     }
 
     private func refreshTab() {
-        outlineTitle.isHidden = summary.input != nil
-        tabs.isHidden = summary.input == nil
-        tabs.selectedSegment = showsSummary ? 1 : 0
-        scroll.isHidden = showsSummary
-        empty.isHidden = showsSummary || !headings.isEmpty
-        if !showsSummary { scheduleFollow() }
+        let hasSummary = summary.input != nil
+        let hasChat = chatView != nil
+        outlineTitle.isHidden = hasSummary || hasChat
+        tabs.isHidden = !hasSummary && !hasChat
+        tabs.segmentCount = 1 + (hasSummary ? 1 : 0) + (hasChat ? 1 : 0)
+        tabs.setLabel(sidebarString("Outline"), forSegment: 0)
+        if hasSummary { tabs.setLabel(summaryString("summary"), forSegment: 1) }
+        if hasChat { tabs.setLabel(assistantString("Chat"), forSegment: tabs.segmentCount - 1) }
+        tabs.selectedSegment = showsChat ? tabs.segmentCount - 1 : (showsSummary ? 1 : 0)
+        tabsTrailing?.constant = hasChat ? -40 : -8
+        closeChat.isHidden = !hasChat
+        chatView?.isHidden = !showsChat
+        scroll.isHidden = showsSummary || showsChat
+        empty.isHidden = showsSummary || showsChat || !headings.isEmpty
+        if !showsSummary && !showsChat { scheduleFollow() }
         if showsSummary {
             if highlights.superview == nil {
                 highlights.translatesAutoresizingMaskIntoConstraints = false
@@ -96,13 +147,26 @@ final class ContentsSidebar: NSViewController, NSTableViewDataSource, NSTableVie
         table.activateSelection = { [weak self] in self?.jumpToSelection() }
         scroll.documentView = table
         empty.textColor = .secondaryLabelColor
-        for child in [outlineTitle, separator, scroll, empty, tabs] as [NSView] {
+        let label = assistantString("Close Chat")
+        closeChat.image = NSImage(systemSymbolName: "xmark", accessibilityDescription: label)
+        closeChat.toolTip = label
+        closeChat.setAccessibilityLabel(label)
+        closeChat.isBordered = false
+        closeChat.isHidden = true
+        closeChat.target = self
+        closeChat.action = #selector(endChat)
+        for child in [outlineTitle, separator, scroll, empty, tabs, closeChat] as [NSView] {
             child.translatesAutoresizingMaskIntoConstraints = false
             sidebar.addSubview(child)
         }
+        tabsTrailing = tabs.trailingAnchor.constraint(equalTo: sidebar.trailingAnchor, constant: -8)
+        tabsTrailing?.isActive = true
         NSLayoutConstraint.activate([
             tabs.leadingAnchor.constraint(equalTo: sidebar.leadingAnchor, constant: 8),
-            tabs.trailingAnchor.constraint(equalTo: sidebar.trailingAnchor, constant: -8),
+            closeChat.trailingAnchor.constraint(equalTo: sidebar.trailingAnchor, constant: -7),
+            closeChat.centerYAnchor.constraint(equalTo: outlineTitle.centerYAnchor),
+            closeChat.widthAnchor.constraint(equalToConstant: 24),
+            closeChat.heightAnchor.constraint(equalToConstant: 24),
             tabs.centerYAnchor.constraint(equalTo: outlineTitle.centerYAnchor),
             outlineTitle.leadingAnchor.constraint(equalTo: sidebar.leadingAnchor, constant: 12),
             outlineTitle.trailingAnchor.constraint(equalTo: sidebar.trailingAnchor, constant: -12),
@@ -130,7 +194,7 @@ final class ContentsSidebar: NSViewController, NSTableViewDataSource, NSTableVie
             table.reloadData()
         }
         empty.stringValue = status ?? localized("This document has no headings.")
-        empty.isHidden = showsSummary || !values.isEmpty
+        empty.isHidden = showsSummary || showsChat || !values.isEmpty
         selecting = false
         selectHeading(selected)
     }

@@ -107,7 +107,7 @@ In a Git comparison, select text in either **Previous** or **Current**, in raw o
 
 - Click a margin bubble to edit its comment beside the passage. If several comments share a line, choose one from the bubble. In **Notes**, double-click an item or select it and press **Return**. This also lets you add a comment to a highlight.
 - Choose **Resolve** to hide the marker and keep the comment in **Notes**. Choose **Reopen** there to bring it back.
-- To remove a comment or highlight, click the trash button in the editor or select the item in **Notes** and press **Delete**. Confirm the deletion.
+- To remove a comment or highlight, click the trash button beside its entry in Notes or in the editor. You can also select the item in **Notes** and press **Delete**. Confirm the deletion.
 - If an external edit moves a passage, reopen the file. If you see **Passage unavailable**, switch to **Reading**, select the note in **Notes**, select the intended text and choose **Review → Attach to Selection**.
 
 Notes are saved by file path in Application Support on this Mac. Saving leaves the Markdown and project folder unchanged. If you have an older `Guide.md.review.json` beside `Guide.md`, open the document and choose **Review → Import Companion Notes**. This copies the highlights and comments into private storage. The original companion file remains in the folder, so check it before sharing or committing the folder.
@@ -194,11 +194,22 @@ Choose **Review → Pull Request Comments…** and **Load Comments**. Search by 
 
 ### Ask an assistant
 
-Select the smallest relevant passage and choose **Review → Ask Assistant…**. Choose **Ask**, **Summarize** or **Review**. Check the context and read the complete prompt. Without a selection the sheet prefers the displayed file’s Git diff when available, then the document. Source Markdown and patches can contain private values and paths.
+In the source preview, click **Ask Assistant** in the toolbar or choose **Review → Ask Assistant…**. In the right sidebar, **Chat** sits beside **Outline** and, during a comparison, **Summary**. In a compact window, Chat opens in a separate panel.
 
-- **Copy Prompt** works with any assistant you choose. Paste only after checking the preview.
-- **Send to Claude** is optional. It requires a supported signed native Claude Code installation and an authenticated account. Check the preview and confirmation. Choose **Cancel** to keep it local or **Send Once** to share this prompt with Anthropic, including any personal data in it. The request may incur charges. The reader requests no built-in tools or saved CLI session. Managed hooks, routing, logs and retention depend on your installation and account.
-- Check the answer against the source. **Back to Prompt** lets you refine the question. **Stop** ends the wait but cannot recall a sent request. No answer edits a file, posts a comment or approves a PR.
+1. **Choose a provider.** Sign in to Claude Code or Codex in Terminal first. The reader detects supported signed native command-line tools, including those bundled with some desktop apps. Choose **Rescan** after installing or updating a tool. The reader remembers your provider choice and won’t redirect a failed request to another provider.
+2. **Check the context.** Chat starts with your selection. Without one, it uses the current file’s Git diff if available or the document itself. In a comparison, use **Context** to ask about **Previous** or **Current** separately. For a different passage, select it in the reader and open **Ask Assistant** again. Switching documents ends the chat.
+3. **Ask a question.** Try **Summarize**, **Review** or **Explain**. With [the Atlas rollout plan](../Examples/Atlas.md) open and **Document** selected, ask “What would trigger a rollback? Answer in one sentence and call this check Amber.” Click the eye button (**Preview prompt**) to check what the reader will share, including any private values or paths. Press **Return** to send or **Shift-Return** for a new line. Confirm sharing when prompted.
+4. **Follow up.** Ask “What did we call that check, and which two tasks are still open? Give a short heading and two bullets.” In our example, Codex recalls **Amber** from the first question. Under **Verification**, the plan confirms the team still needs to run a search from the new region and compare the first ten results.
+
+[See the conversation in the illustrated user guide](https://sebastianwessel.github.io/markdown-viewer/guide.html#assistant).
+
+**Check a citation.** The reader scrolls to the first matching passage and marks it in yellow. Click a numbered citation to jump to its source. During a comparison this can reveal **Previous** or switch one side to Markdown. The reader leaves missing or ambiguous quotes unmarked. Check the words yourself before relying on the answer. Switching conversations or ending the chat clears the temporary marks without editing the file.
+
+**Choose how long to allow sharing.** Leave **Remember for this document** unchecked to approve only this chat. Check it before choosing **Send and Allow This Chat** to skip future confirmations for this provider and file path, including later edits, selections and Git versions. You still choose when to send each question. To restore confirmation for Codex, choose **Forget permission for Codex** in Chat. Claude Code has its own permission.
+
+**Start over.** Each provider and context has a separate conversation. Follow-ups can include up to six recent exchanges from that conversation. **New Chat** clears the current conversation and keeps any saved permission. **Stop** ends the wait but can’t recall a sent request. Provider charges, logging and retention may apply. Read [what the assistant shares](https://sebastianwessel.github.io/markdown-viewer/privacy.html#assistant). The separate [App Store rehearsal](app-store.md) only prepares a prompt you can copy.
+
+**If your provider is missing**, check for a current native command-line tool signed by its developer. The reader checks common installation locations, including Homebrew, local and npm directories and some desktop apps. A shell alias or script alone won’t work. If the tool appears but requests fail, check its sign-in and version. Older tools may reject the options the reader uses to restrict tools and session storage.
 
 ## Print and share
 

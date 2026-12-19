@@ -10,6 +10,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
     private static let editID = NSToolbarItem.Identifier("editDocument")
     private static let shareID = NSToolbarItem.Identifier("shareDocument")
     private static let propertiesID = NSToolbarItem.Identifier("properties")
+    private static let assistantID = NSToolbarItem.Identifier("askAssistant")
     private static let compareID = NSToolbarItem.Identifier("compareDocument")
     private static let appearanceID = NSToolbarItem.Identifier("readingAppearance")
     private static let findID = NSToolbarItem.Identifier("findInDocument")
@@ -29,6 +30,12 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
     private var loadingStatuses = false
     private var pendingSidebarSelection: URL?
     private var readingSource: String?
+    private var chat: (assistant: ReviewAssistant, revision: UUID?, selection: String?)?
+    var activeAssistant: ReviewAssistant? { chat?.assistant }
+    private weak var chatSelectionReader: ReaderView?
+    private var chatSelectionRange = NSRange()
+    private var previousInspector: (collapsed: Bool, width: CGFloat)?
+    private var inspectorObservation: NSKeyValueObservation?
     private let navigator: ReaderNavigationToolbar
     private weak var welcome: NSView?
     private let reviewSidebar: ReviewSidebar
@@ -123,6 +130,8 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         sidebar.summary.onShow = { [weak comparison] id, item, comment in
             comparison?.revealSummary(id, item: item, comment: comment) == true
         }
+        sidebar.onEndChat = { [weak self] in self?.activeAssistant?.close() }
+        sidebar.onChatVisibility = { [weak self] visible in self?.activeAssistant?.setChatVisible(visible) }
         sidebar.summary.onAsk = { [weak self] in self?.askAssistant() }
         reviewFlow.branchScope = { [weak comparison] in comparison?.branchReviewScope }
         reviewFlow.preferredPull = { [weak self] in self?.activePull }
@@ -154,6 +163,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
             history.setReview(comparison.isActive ? comparison.baseline : nil,
                               readingViewport: reader.contentView.bounds.origin)
             updateDocumentPresentation()
+            activeAssistant?.refreshHighlights()
             updateReviewActions()
         }
         reader.onMedia = { [weak self] media in self?.present(media) }
@@ -357,6 +367,9 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
     }
 
     private func updateDocumentPresentation() {
+        if let chat, chat.revision != comparison.summaryInput?.id || !canAskAboutSnapshot {
+            chat.assistant.close()
+        }
         find.update(document: documentURL)
         properties.update(comparison.displayedProperties, baseline: comparison.propertyBaseline,
                           comparesVersions: comparison.hasPropertyChanges, showsBefore: comparison.showsBefore)
@@ -524,6 +537,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
             return
         }
         try reader.showDocument(original ?? localized("comparison.deletedDocument"), at: entry.url)
+        chat?.assistant.close()
         readingSource = original
         welcome?.removeFromSuperview()
         window?.title = FileManager.default.displayName(atPath: entry.url.path)
@@ -681,20 +695,134 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         sidebar.showSummary()
     }
 
+    private var canAskAboutSnapshot: Bool {
+        guard documentURL != nil else { return false }
+        if comparison.isActive { return comparison.summaryInput != nil }
+        return readingSource?.unicodeScalars.contains { !$0.properties.isWhitespace } == true
+    }
+
+    private var canAsk: Bool {
+        canAskAboutSnapshot && !reviewFlow.isWaiting && review?.isComposing != true && window?.attachedSheet == nil
+    }
+
     @objc private func askAssistant() {
-        guard !reviewFlow.isWaiting, let window, window.attachedSheet == nil, review?.isComposing != true,
-            let documentURL, !comparison.isActive || comparison.isReady
-        else { return }
-        let snapshot = comparison.summaryInput?.snapshot
-        let text = (snapshot?.new ?? snapshot?.old).flatMap { String(data: $0, encoding: .utf8) }
-        let selected = findTarget.flatMap { view -> String? in
+        guard canAsk, let window, let documentURL else { return }
+        let input = comparison.summaryInput
+        let snapshot = input?.snapshot
+        let target = findTarget
+        let surface = target?.enclosingScrollView as? ReaderView
+        let range = target?.selectedRange() ?? NSRange()
+        let selected = target.flatMap { view -> String? in
             let range = view.selectedRange()
             guard range.length > 0, let slice = Range(range, in: view.string) else { return nil }
             return String(view.string[slice])
         }
-        ReviewAssistant.present(
-            in: window, document: documentURL,
-            markdown: comparison.isActive ? text : readingSource, diff: snapshot?.diff, selection: selected)
+        if let chat, chat.revision == input?.id {
+            let moved = selected != nil && (chatSelectionReader !== surface || range != chatSelectionRange)
+            if moved || !Self.sameSource(chat.selection, selected), chat.assistant.replaceSelection(selected) {
+                chatSelectionReader = surface
+                chatSelectionRange = range
+                self.chat?.selection = selected
+            }
+            if chat.assistant.isDocked {
+                outline.isCollapsed = false
+                sidebar.showChat()
+            } else {
+                chat.assistant.present(in: window)
+            }
+            return
+        }
+        guard
+            let assistant = ReviewAssistant(
+                document: documentURL, markdown: comparison.isActive ? nil : readingSource,
+                diff: snapshot?.diff, selection: selected,
+                current: snapshot?.new.flatMap { String(data: $0, encoding: .utf8) },
+                previous: snapshot?.old.flatMap { String(data: $0, encoding: .utf8) })
+        else { return }
+        chat?.assistant.close()
+        chat = (assistant, input?.id, selected)
+        chatSelectionReader = surface
+        chatSelectionRange = range
+        assistant.onClearHighlights = { [weak comparison] in comparison?.clearAssistantHighlights() }
+        assistant.onEvidence = { [weak self] scope, items, selected, scroll in
+            self?.showEvidence(scope, items: items, selected: selected, scroll: scroll) ?? false
+        }
+        assistant.onClose = { [weak self] in self?.endChat() }
+        let size = window.contentLayoutRect.size
+        guard size.width >= (contents.isCollapsed ? 790 : 960), size.height >= 480 else {
+            assistant.present(in: window)
+            return
+        }
+        previousInspector = (outline.isCollapsed, sidebar.view.frame.width)
+        outline.maximumThickness = 580
+        outline.minimumThickness = 400
+        outline.preferredThicknessFraction = 0.37
+        outline.isCollapsed = false
+        split.view.layoutSubtreeIfNeeded()
+        split.splitView.setPosition(size.width - max(410, min(480, size.width * 0.37)), ofDividerAt: 1)
+        assistant.dock(in: sidebar)
+        inspectorObservation = outline.observe(\.isCollapsed, options: [.new]) { [weak self] _, _ in
+            MainActor.assumeIsolated {
+                guard let self, self.sidebar.showsChat else { return }
+                self.activeAssistant?.setChatVisible(!self.outline.isCollapsed)
+            }
+        }
+    }
+
+    private func endChat() {
+        chat = nil
+        chatSelectionReader = nil
+        inspectorObservation = nil
+        guard let previousInspector else { return }
+        self.previousInspector = nil
+        sidebar.detachChat()
+        outline.minimumThickness = 180
+        outline.maximumThickness = 340
+        outline.preferredThicknessFraction = 0.20
+        outline.isCollapsed = previousInspector.collapsed
+        if !outline.isCollapsed {
+            split.splitView.setPosition(split.splitView.bounds.width - previousInspector.width, ofDividerAt: 1)
+        }
+    }
+
+    private func showEvidence(
+        _ scope: ReviewAssistant.Scope, items: [AssistantEvidence], selected: Int, scroll: Bool
+    ) -> Bool {
+        guard let chat, chat.revision == comparison.summaryInput?.id, items.indices.contains(selected),
+            !chat.assistant.isDocked || (sidebar.showsChat && !outline.isCollapsed)
+        else { return false }
+        let ranges = items.map(\.sourceRange)
+        switch scope {
+        case .document:
+            guard !comparison.isActive else { return false }
+            return reader.showAssistantHighlights(ranges, selected: selected, scroll: scroll)
+        case .selection:
+            guard let surface = chatSelectionReader, !surface.isHiddenOrHasHiddenAncestor,
+                let selection = chat.selection, let span = Range(chatSelectionRange, in: surface.textView.string),
+                surface.textView.string[span].utf8.elementsEqual(selection.utf8)
+            else { return false }
+            let absolute = ranges.map {
+                NSRange(location: $0.location + chatSelectionRange.location, length: $0.length)
+            }
+            let found = surface.showAssistantHighlights(absolute, selected: selected, source: false, scroll: scroll)
+            if found && scroll { comparison.followPassage(surface, range: absolute[selected]) }
+            return found
+        case .diff, .current, .previous:
+            guard let revision = chat.revision else { return false }
+            var passages = [(range: NSRange, previous: Bool)]()
+            var focus: Int?
+            for (index, range) in ranges.enumerated() {
+                let passage =
+                    scope == .diff
+                    ? comparison.assistantDiffPassage(range, revision: revision)
+                    : (range: range, previous: scope == .previous)
+                guard let passage else { continue }
+                if index == selected { focus = passages.count }
+                passages.append(passage)
+            }
+            guard let focus else { return false }
+            return comparison.showAssistantHighlights(passages, revision: revision, selected: focus, scroll: scroll)
+        }
     }
 
     private var decisionCandidate: ReviewNote? {
@@ -804,9 +932,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         case #selector(commentOnChange): return comparison.commentTitle() != nil
         case #selector(createDecisionRecord): return decisionCandidate != nil
         case #selector(showSummary): return comparison.isReady && review?.isComposing != true
-        case #selector(askAssistant):
-            return !reviewFlow.isWaiting && review?.isComposing != true
-                && (comparison.isActive ? comparison.isReady : readingSource != nil)
+        case #selector(askAssistant): return canAsk
         case #selector(reviewChangedFiles), #selector(reviewPullRequest), #selector(createPull),
             #selector(pullComments):
             return !reviewFlow.isWaiting && isInRepository && documentURL != nil && review?.isComposing != true
@@ -879,6 +1005,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
     }
 
     func validateToolbarItem(_ item: NSToolbarItem) -> Bool {
+        if item.itemIdentifier == Self.assistantID { return canAsk }
         if item.itemIdentifier == Self.compareID { return window?.attachedSheet == nil && (isInRepository || comparison.isActive) }
         if item.itemIdentifier == Self.sidebarID, item.label != sidebarTitle {
             item.label = sidebarTitle
@@ -900,7 +1027,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         let navigation: [NSToolbarItem.Identifier] = [Self.sidebarID, Self.historyID, .flexibleSpace]
         let review: [NSToolbarItem.Identifier] =
             ReaderDistribution.current.supportsExternalTools
-            ? [Self.compareID, Self.modeID, Self.commentID] : [Self.modeID, Self.commentID]
+            ? [Self.compareID, Self.modeID, Self.commentID, Self.assistantID] : [Self.modeID, Self.commentID]
         let actions: [NSToolbarItem.Identifier] = [Self.editID, Self.shareID]
         let reading: [NSToolbarItem.Identifier] = [
             Self.appearanceID, Self.propertiesID, Self.findID, .toggleInspector,
@@ -935,6 +1062,16 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         case Self.editID: return documentActions.makeEditorItem(identifier: identifier)
         case Self.shareID: return documentActions.makeShareItem(identifier: identifier)
         case Self.propertiesID: return properties.makeItem(identifier: identifier)
+        case Self.assistantID:
+            let label = assistantString("Ask Assistant")
+            let item = NSToolbarItem(itemIdentifier: identifier)
+            item.image = NSImage(systemSymbolName: "bubble.left.and.text.bubble.right", accessibilityDescription: label)
+            item.label = label
+            item.paletteLabel = label
+            item.toolTip = label
+            item.target = self
+            item.action = #selector(askAssistant)
+            return item
         case Self.compareID:
             let label = localized("toolbar.compare")
             let image =
@@ -971,6 +1108,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
 
     func windowWillClose(_ notification: Notification) {
         review?.dismissComposer()
+        chat?.assistant.close()
         reviewFlow.close()
         cancelStatusRequest()
         for controller in Array(mediaWindows.values) { controller.close() }

@@ -724,28 +724,51 @@ final class MarkdownDocument {
         return span.literal ? span.source.location + delta : nil
     }
 
-    private static func covering<T>(_ index: Int, in spans: [T], range: (T) -> NSRange) -> T? {
+    private static func upperBound<T>(_ index: Int, in spans: [T], range: (T) -> NSRange) -> Int {
         var low = 0
         var high = spans.count
         while low < high {
             let mid = low + (high - low) / 2
             if range(spans[mid]).location <= index { low = mid + 1 } else { high = mid }
         }
+        return low
+    }
+
+    private static func covering<T>(_ index: Int, in spans: [T], range: (T) -> NSRange) -> T? {
+        let low = upperBound(index, in: spans, range: range)
         guard low > 0, NSLocationInRange(index, range(spans[low - 1])) else { return nil }
         return spans[low - 1]
     }
 
     /// Build the inverse index only when an annotation needs to cross a
     /// presentation boundary. Detached Markdown syntax has no visible anchor.
-    func displayRange(forSourceRange range: NSRange) -> NSRange? {
+    func displayRange(forSourceRange range: NSRange, clippingToVisibleText: Bool = false) -> NSRange? {
         guard range.location >= 0, range.length > 0, range.location <= source.utf16.count - range.length else {
             return nil
         }
         if sourceIndex == nil {
             sourceIndex = positions.compactMap(span(for:)).sorted { $0.source.location < $1.source.location }
         }
-        guard let sourceIndex,
-            let first = Self.covering(range.location, in: sourceIndex, range: { $0.source }),
+        guard let sourceIndex else { return nil }
+        var range = range
+        if clippingToVisibleText {
+            // Only clip inside this quote. Never jump to an identical phrase elsewhere
+            // or to the adjacent text for an entirely invisible link destination.
+            let afterStart = Self.upperBound(range.location, in: sourceIndex, range: { $0.source })
+            let afterEnd = Self.upperBound(range.upperBound - 1, in: sourceIndex, range: { $0.source })
+            guard afterEnd > 0 else { return nil }
+            let end = min(range.upperBound, sourceIndex[afterEnd - 1].source.upperBound)
+            let start: Int
+            if afterStart > 0, sourceIndex[afterStart - 1].source.upperBound > range.location {
+                start = range.location
+            } else {
+                guard afterStart < afterEnd else { return nil }
+                start = sourceIndex[afterStart].source.location
+            }
+            guard end > start else { return nil }
+            range = NSRange(start..<end)
+        }
+        guard let first = Self.covering(range.location, in: sourceIndex, range: { $0.source }),
             let last = Self.covering(range.upperBound - 1, in: sourceIndex, range: { $0.source }),
             first.literal || range.location == first.source.location,
             last.literal || range.upperBound == last.source.upperBound

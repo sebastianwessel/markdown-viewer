@@ -59,7 +59,7 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
     private let resolveButton = NSButton()
     private let deleteButton = NSButton()
     private let attachButton = NSButton()
-    var deleteSelected: (() -> Void)?
+    var requestDeletion: ((ReviewNote) -> Void)?
     var attachSelected: (() -> Void)? {
         didSet { if isViewLoaded { updateDetail() } }
     }
@@ -743,6 +743,11 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
     func enableEditing(_ enabled: Bool) {
         editButton.isEnabled = enabled
         resolveButton.isEnabled = enabled
+        if deleteButton.isEnabled != enabled {
+            table.enumerateAvailableRowViews { row, _ in
+                (row.view(atColumn: 0) as? SidebarSummaryCell)?.deleteButton.isEnabled = enabled
+            }
+        }
         deleteButton.isEnabled = enabled
         addInHeader.isEnabled = enabled
         addInEmptyState.isEnabled = enabled
@@ -814,7 +819,7 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
         }
         let resolveTitle = reviewString(note.resolved ? "Reopen" : "Resolve")
         resolveButton.isHidden = note.comment.isEmpty
-        let deleteTitle = notesUIString(note.comment.isEmpty ? "Remove Highlight…" : "Delete Comment…")
+        let deleteTitle = deletionTitle(for: note)
         deleteButton.toolTip = deleteTitle
         deleteButton.setAccessibilityLabel(deleteTitle)
         resolveButton.toolTip = resolveTitle
@@ -857,9 +862,23 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
         attachSelected?()
     }
 
+    private func deletionTitle(for note: ReviewNote) -> String {
+        notesUIString(note.comment.isEmpty ? "Remove Highlight…" : "Delete Comment…")
+    }
+
     @objc private func delete() {
-        guard deleteButton.isEnabled, selectedNote != nil else { return }
-        deleteSelected?()
+        guard deleteButton.isEnabled, let selectedNote else { return }
+        requestDeletion?(selectedNote)
+    }
+
+    @objc private func deleteRow(_ sender: NSButton) {
+        // Never select or reveal a passage just to delete it. Check the
+        // represented identity as well as the row after a reload or reuse.
+        let row = table.row(for: sender)
+        guard isShowingNotes, !updatingNotes, sender.isEnabled, deleteButton.isEnabled,
+            notes.indices.contains(row), sender.identifier?.rawValue == notes[row].id.uuidString
+        else { return }
+        requestDeletion?(notes[row])
     }
 
     @objc private func edit() {
@@ -956,6 +975,15 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
         cell.configure(
             title: title, detail: detail, symbol: symbol,
             help: [revision, note.comment, quote].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n"))
+        let button = cell.deleteButton
+        button.target = self
+        button.action = #selector(deleteRow(_:))
+        button.identifier = NSUserInterfaceItemIdentifier(note.id.uuidString)
+        button.isEnabled = deleteButton.isEnabled
+        let deletion = deletionTitle(for: note)
+        button.toolTip = deletion
+        button.setAccessibilityLabel(deletion + ", " + title.prefix(80))
+        button.setAccessibilityHelp(detail)
         return cell
     }
 
@@ -1029,6 +1057,7 @@ private final class FileScopeButton: NSButton {
 private final class SidebarSummaryCell: NSTableCellView {
     private let title = NSTextField(labelWithString: "")
     private let detail = NSTextField(labelWithString: "")
+    let deleteButton = NSButton()
 
     init() {
         super.init(frame: .zero)
@@ -1054,14 +1083,24 @@ private final class SidebarSummaryCell: NSTableCellView {
         labels.translatesAutoresizingMaskIntoConstraints = false
         addSubview(labels)
         textField = title
+        deleteButton.isBordered = false
+        deleteButton.image = NSImage(systemSymbolName: "trash", accessibilityDescription: nil)
+        deleteButton.imagePosition = .imageOnly
+        deleteButton.contentTintColor = .secondaryLabelColor
+        deleteButton.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(deleteButton)
         NSLayoutConstraint.activate([
             icon.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 4),
             icon.centerYAnchor.constraint(equalTo: centerYAnchor),
             icon.widthAnchor.constraint(equalToConstant: 16),
             icon.heightAnchor.constraint(equalToConstant: 16),
             labels.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 8),
-            labels.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4),
+            labels.trailingAnchor.constraint(equalTo: deleteButton.leadingAnchor, constant: -4),
             labels.centerYAnchor.constraint(equalTo: centerYAnchor),
+            deleteButton.centerYAnchor.constraint(equalTo: centerYAnchor),
+            deleteButton.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -2),
+            deleteButton.widthAnchor.constraint(equalToConstant: 26),
+            deleteButton.heightAnchor.constraint(equalTo: deleteButton.widthAnchor),
         ])
     }
 

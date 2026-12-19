@@ -103,7 +103,7 @@ final class ReviewController: NSObject, NSMenuItemValidation {
     func load() {
         sidebar?.selectNote = { [weak self] in self?.revealNote($0) }
         sidebar?.editSelected = { [weak self] in self?.editComment() }
-        sidebar?.deleteSelected = { [weak self] in self?.deleteNote() }
+        sidebar?.requestDeletion = { [weak self] note in self?.requestDeletion(of: note) }
         sidebar?.resolveSelected = { [weak self] in self?.toggleResolved() }
         sidebar?.attachSelected = { [weak self] in self?.reattach() }
         sidebar?.addDocumentComment = { [weak self] in self?.addDocumentComment() }
@@ -473,7 +473,12 @@ final class ReviewController: NSObject, NSMenuItemValidation {
     }
 
     @objc func deleteNote() {
-        guard canEditNotes, let window, let note = sidebar?.selectedNote else { return }
+        guard let note = sidebar?.selectedNote else { return }
+        requestDeletion(of: note)
+    }
+
+    private func requestDeletion(of note: ReviewNote) {
+        guard canEditNotes, let window, notes.contains(note) else { return }
         let generation = documentGeneration
         confirmDeletion(note, window) { [weak self] in
             guard let self, generation == documentGeneration else { return }

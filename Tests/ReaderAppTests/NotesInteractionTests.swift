@@ -70,13 +70,79 @@ final class NotesInteractionTests: XCTestCase {
         XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(item.action), to: item.target, from: item))
     }
 
+    func testInlineDeleteConfirmsOnlyTheClickedRowWithoutMovingReadingContext() throws {
+        let (sidebar, window) = start()
+        defer { window.close() }
+        window.setContentSize(NSSize(width: 205, height: 610))
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".md")
+        let store = ReviewStore(document: url)
+        let comment = try note("Use the approved retention policy and document the exception.")
+        let highlight = try note("")
+        let reader = ReaderView()
+        try reader.showDocument("Retain backups for 7 days.", at: url)
+        let review = ReviewController(reader: reader, window: window)
+        review.sidebar = sidebar
+        review.load()
+        try store.update { $0 = [comment, highlight] }
+        review.openDocument(at: url)
+        sidebar.selectSilently(comment.id)
+        let selection = NSRange(location: 1, length: 5)
+        reader.textView.setSelectedRange(selection)
+        let table = try list(sidebar)
+        func trash(at row: Int, for note: ReviewNote) throws -> NSButton {
+            sidebar.view.layoutSubtreeIfNeeded()
+            let cell = try XCTUnwrap(table.view(atColumn: 0, row: row, makeIfNecessary: true) as? NSTableCellView)
+            let button = try XCTUnwrap(controls(NSButton.self, cell).first)
+            XCTAssertEqual(button.identifier?.rawValue, note.id.uuidString)
+            let title = notesUIString(note.comment.isEmpty ? "Remove Highlight…" : "Delete Comment…")
+            XCTAssertEqual(button.toolTip, title)
+            XCTAssertTrue(button.accessibilityLabel()?.hasPrefix(title) == true)
+            XCTAssertGreaterThanOrEqual(button.frame.width, 22)
+            XCTAssertLessThanOrEqual(button.frame.maxX, cell.bounds.maxX)
+            let label = try XCTUnwrap(cell.textField)
+            XCTAssertLessThanOrEqual(label.convert(label.bounds, to: cell).maxX, button.frame.minX)
+            let center = NSPoint(x: button.bounds.midX, y: button.bounds.midY)
+            XCTAssertTrue(table.hitTest(button.convert(center, to: table.superview)) === button)
+            return button
+        }
+        var prompted: [ReviewNote] = []
+        var confirm: (() -> Void)?
+        review.confirmDeletion = { note, _, commit in
+            prompted.append(note)
+            confirm = commit
+        }
+        let button = try trash(at: 1, for: highlight)
+        sidebar.enableEditing(false)
+        XCTAssertFalse(button.isEnabled)
+        try press(button)
+        XCTAssertTrue(prompted.isEmpty)
+        sidebar.enableEditing(true)
+        XCTAssertTrue(button.isEnabled)
+        button.performClick(nil)
+        XCTAssertEqual(prompted, [highlight])
+        XCTAssertEqual(try store.load(), [comment, highlight])
+        XCTAssertEqual(sidebar.selectedNote, comment)
+        try XCTUnwrap(confirm)()
+        XCTAssertEqual(try store.load(), [comment])
+        XCTAssertEqual(sidebar.selectedNote, comment)
+        XCTAssertEqual(reader.textView.selectedRange(), selection)
+        XCTAssertEqual(table.numberOfRows, 1)
+
+        let remaining = try trash(at: 0, for: comment)
+        remaining.performClick(nil)
+        XCTAssertEqual(prompted, [highlight, comment])
+        review.closeDocument()
+        try XCTUnwrap(confirm)()
+        XCTAssertEqual(try store.load(), [comment])
+    }
+
     func testActionsFollowSelectedNoteWithoutExtraJumpsOrStaleMenuActions() throws {
         let (sidebar, window) = start()
         defer { window.close() }
         var events: [String] = []
         sidebar.selectNote = { events.append("jump " + $0.comment) }
         sidebar.editSelected = { [weak sidebar] in events.append("edit " + (sidebar?.selectedNote?.comment ?? "")) }
-        sidebar.deleteSelected = { [weak sidebar] in events.append("delete " + (sidebar?.selectedNote?.comment ?? "")) }
+        sidebar.requestDeletion = { events.append("delete " + $0.comment) }
         sidebar.resolveSelected = { [weak sidebar] in events.append("resolve " + (sidebar?.selectedNote?.comment ?? ""))
         }
         let first = try note("First")
@@ -168,7 +234,7 @@ final class NotesInteractionTests: XCTestCase {
         var removed = 0
         sidebar.addDocumentComment = {}
         sidebar.attachSelected = { attached += 1 }
-        sidebar.deleteSelected = { removed += 1 }
+        sidebar.requestDeletion = { _ in removed += 1 }
         sidebar.isComparisonActive = true
         sidebar.display([request, highlight], ranges: [:], reveal: request.id)
         let table = try list(sidebar)

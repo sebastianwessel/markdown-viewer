@@ -39,6 +39,7 @@
       <a href="#feedback">Prepare a review</a>
       <a href="#check">Check the results</a>
       <a href="#preview">Preview on main</a>
+      <a href="#assistant">Ask Assistant</a>
       <a href="#share">Print, share and preview</a>
       <a href="#shortcuts">Keyboard shortcuts</a>
       <a href="#privacy">Privacy and files</a>
@@ -217,7 +218,7 @@ ATLAS_DEBUG=true
       <ul>
         <li>Click a margin bubble to edit a comment beside the passage. In <strong>Notes</strong>, double-click an item or select it and press <kbd>Return</kbd>. This also lets you add a comment to a highlight.</li>
         <li>Choose <strong>Resolve</strong> to hide the marker. The comment stays in <strong>Notes</strong>, where you can choose <strong>Reopen</strong>.</li>
-        <li>To remove a comment or highlight, click the trash button in the editor or select the item in <strong>Notes</strong> and press <kbd>Delete</kbd>. Confirm the deletion.</li>
+        <li>To remove a comment or highlight, click the trash button beside its entry in Notes or in the editor. You can also select the item in <strong>Notes</strong> and press <kbd>Delete</kbd>. Confirm the deletion.</li>
       </ul>
       <p>Notes are saved by file path on your Mac. If you have an older <code>Guide.md.review.json</code> beside <code>Guide.md</code>, open the document and choose <strong>Review → Import Companion Notes</strong>. The comments become private notes. The original companion file stays in place.</p>
     </section>
@@ -280,14 +281,38 @@ ATLAS_DEBUG=true
         <button type="button" data-zoom disabled><img src="./assets/summary.webp" width="2720" height="1716" loading="lazy" decoding="async" alt="The Atlas guide compared side by side, with one of three highlights checked in the Summary sidebar"></button>
         <figcaption>Review the new link, the change in region and the extra checklist item alongside the full text.</figcaption>
       </figure>
-      <h3>Ask about a passage or a change</h3>
-      <p>Choose <strong>Review → Ask Assistant…</strong>. Select <strong>Ask</strong>, <strong>Summarize</strong> or <strong>Review</strong>. Use the whole document, the Git diff in a comparison or text you selected before opening the sheet.</p>
+    </section>
+
+    <section id="assistant">
+      <h2>Ask Assistant</h2>
+      <p>In the <a href="#build">source build</a>, ask Claude Code or Codex about the page you’re reading. Sign in to your preferred command-line tool in Terminal first. The reader detects supported installations and remembers your choice.</p>
+      <p>Click <strong>Ask Assistant</strong> in the toolbar or choose <strong>Review → Ask Assistant…</strong>. Look for <strong>Chat</strong> beside <strong>Outline</strong> in the right sidebar. During a comparison, you’ll also see <strong>Summary</strong>. Compact windows open Chat in a separate panel.</p>
       <figure>
-        <button type="button" data-zoom disabled><img src="./assets/assistant.webp" width="1520" height="1080" loading="lazy" decoding="async" alt="Ask Assistant previewing a question about the revised setup instructions, with Git diff selected"></button>
-        <figcaption>Read the prompt and the source it includes before sharing it.</figcaption>
+        <button type="button" data-zoom disabled><img src="./assets/assistant.webp" width="2320" height="1504" loading="lazy" decoding="async" alt="In the Chat sidebar, Codex lists two tasks under Amber. Numbered citations point to highlighted text in the Atlas plan."></button>
+        <figcaption>Follow a citation in Chat to check the answer against the highlighted passage.
+          <details class="variant"><summary>View in dark mode</summary><img src="./assets/assistant-dark.webp" width="2320" height="1504" alt="The Atlas plan and Chat sidebar with numbered citations and matching highlights in dark mode" loading="lazy" decoding="async"></details>
+        </figcaption>
       </figure>
-      <p>Choose <strong>Copy Prompt</strong> to paste the preview into your assistant. With a supported Claude Code installation, choose <strong>Send to Claude</strong> to see a confirmation. Only <strong>Send Once</strong> shares the full preview with Anthropic, including any personal data in it. Choose <strong>Cancel</strong> to keep it local.</p>
-      <p>On a managed account, your organization may route or log the request. Retention and charges depend on your account. You can’t recall a sent prompt. Check the answer against the original text.</p>
+      <h3>Try a follow-up question</h3>
+      <ol>
+        <li>Open <a href="https://github.com/sebastianwessel/markdown-viewer/blob/main/Examples/Atlas.md"><code>Examples/Atlas.md</code></a> from your source folder. In Chat, check the provider and choose <strong>Document</strong> for the whole plan.</li>
+        <li>Ask “What would trigger a rollback? Answer in one sentence and call this check Amber.” Click the eye button (<strong>Preview prompt</strong>) to see what the reader will share. Press <kbd>Return</kbd> to send or <kbd>Shift-Return</kbd> for a new line. Confirm sharing when prompted.</li>
+        <li>Follow up with “What did we call that check, and which two tasks are still open? Give a short heading and two bullets.”</li>
+      </ol>
+      <h3 id="citations">Check an answer against the document</h3>
+      <p>The reader scrolls to the first passage it can match. Click a numbered citation in the answer to jump to the matching text, temporarily marked in yellow. A citation confirms where the words appear. You still need to check the assistant’s interpretation.</p>
+      <p>In the example, the rollback rule is an error rate above 2% for five minutes. Codex gets the name Amber from the first question. The two open tasks come from <strong>Verification</strong>. The team still needs to run a search from the new region and compare the first ten results.</p>
+      <p>During a comparison, following a citation can reveal <strong>Previous</strong> or switch one side to Markdown. The reader leaves missing or ambiguous quotes unmarked. Switching conversations or ending the chat clears the marks. They don’t change your file or add comments.</p>
+      <h3>Choose what to share</h3>
+      <p>The chat starts with your selection. Without one, it uses the Git diff during a comparison and the whole document during ordinary reading. Choose <strong>Previous</strong> or <strong>Current</strong> to discuss one side of a comparison. For a different passage, select it and open <strong>Ask Assistant</strong> again.</p>
+      <p>On the first send, leave <strong>Remember for this document</strong> unchecked to approve only this chat. Check it before choosing <strong>Send and Allow This Chat</strong> to skip future confirmations for this provider and file path, including later edits, selections and Git versions. You still send each question yourself.</p>
+      <p>To restore confirmation, choose <strong>Forget permission for Codex</strong> or <strong>Forget permission for Claude Code</strong> in Chat. See <a href="./privacy.html#assistant">what the assistant shares</a>.</p>
+      <p>Each provider and context has its own conversation. <strong>New Chat</strong> clears the current conversation and keeps any saved permission. Switch to <strong>Outline</strong> to keep the conversation open, or choose <strong>Close Chat</strong> to end it. Switching documents ends the chat. <strong>Stop</strong> ends the wait but can’t recall a sent request.</p>
+      <details>
+        <summary>My provider doesn’t appear</summary>
+        <p>The reader looks for supported signed native command-line tools, including those in some desktop apps. A script alone won’t work. Install or update the tool, sign in through Terminal and choose <strong>Rescan</strong>. A failed request never switches providers automatically.</p>
+        <p>The separate App Store test build offers <strong>Copy Prompt</strong> only.</p>
+      </details>
     </section>
 
     <section id="share">
@@ -331,6 +356,7 @@ ATLAS_DEBUG=true
       <p><a href="#updates">Update checks</a> contact GitHub for public release information. GitHub can see your IP address. The app compares versions on your Mac. <a href="#report">Problem reports</a> stay on your Mac until you choose to open GitHub.</p>
       <p>Notes and review history live in Application Support on your Mac. Snapshots include the full available text of reviewed working files. In <strong>Check Changes</strong>, choose <strong>Delete Review…</strong> to remove a review’s snapshots, replies and decisions. Your documents, notes and shared copies remain. Check for older <code>*.review.json</code> files before committing or sharing a folder.</p>
       <p>GitHub pull request commands contact GitHub using your GitHub CLI account. A waiting agent can pass returned feedback to its model provider. Check the preview before sending.</p>
+      <p>In the source preview, <a href="#assistant">Ask Assistant</a> uses your chosen provider’s sign-in. Review <a href="./privacy.html#assistant">the sharing details</a> before sending sensitive text.</p>
     </section>
 
     <section id="troubleshoot">

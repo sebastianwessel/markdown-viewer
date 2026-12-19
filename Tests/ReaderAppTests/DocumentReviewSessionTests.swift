@@ -6,6 +6,83 @@ import XCTest
 
 @MainActor
 final class DocumentReviewSessionTests: XCTestCase {
+    func testAssistantHighlightsFollowEachDiffSideAndRejectReplacedSnapshots() async throws {
+        _ = NSApplication.shared
+        let root = try makeRepository()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let session = DocumentReviewSession(reader: ReaderView())
+        let window = NSWindow(contentViewController: session)
+        defer { window.close() }
+        session.toggle(for: root.appendingPathComponent("First.md"), root: root)
+        try await waitForLoad(session)
+        #if APP_STORE
+            // The sandboxed reader must never acquire live Git context.
+            XCTAssertFalse(session.isReady)
+            XCTAssertNil(session.summaryInput)
+            XCTAssertNil(session.assistantDiffPassage(NSRange(location: 0, length: 1), revision: UUID()))
+        #else
+            let input = try XCTUnwrap(session.summaryInput)
+            let patch = input.snapshot.diff as NSString
+            let ranges = try ["+# Current First", "Previous First"].map {
+                try XCTUnwrap(session.assistantDiffPassage(patch.range(of: $0), revision: input.id))
+            }
+            XCTAssertFalse(ranges[0].previous)
+            XCTAssertTrue(ranges[1].previous)
+            XCTAssertEqual(ranges[0].range, NSRange(location: 0, length: 15))
+            XCTAssertEqual(ranges[1].range, NSRange(location: 2, length: 14))
+            let current = try XCTUnwrap(session.reviewContexts.last)
+            let selection = (current.reader.textView.string as NSString).range(of: "Updated")
+            current.reader.textView.setSelectedRange(selection)
+            XCTAssertTrue(session.showAssistantHighlights(ranges, revision: input.id))
+            XCTAssertEqual(current.reader.textView.selectedRange(), selection)
+            XCTAssertEqual(session.renderMode, .rendered)
+            session.setDisplayMode(.inline)
+            XCTAssertFalse(session.showAssistantHighlights(ranges, revision: input.id, selected: 1, scroll: false))
+            XCTAssertEqual(session.displayMode, .inline)
+            session.canLeaveRevision = { false }
+            XCTAssertFalse(session.showAssistantHighlights(ranges, revision: input.id, selected: 1))
+            XCTAssertEqual(session.displayMode, .inline)
+            session.canLeaveRevision = { true }
+            XCTAssertTrue(session.showAssistantHighlights(ranges, revision: input.id, selected: 1))
+            XCTAssertEqual(session.displayMode, .sideBySide)
+            XCTAssertEqual(current.reader.textView.selectedRange(), selection)
+            session.clearAssistantHighlights()
+            session.refresh(for: root.appendingPathComponent("Second.md"), root: root)
+            try await waitForLoad(session)
+            XCTAssertNil(session.assistantDiffPassage(patch.range(of: "Previous First"), revision: input.id))
+            XCTAssertFalse(session.showAssistantHighlights(ranges, revision: input.id))
+        #endif
+    }
+
+    func testAssistantDiffPassageVerifiesHunksUnicodeLineEndingsAndRepeatedText() throws {
+        let change = GitChange(
+            root: FileManager.default.temporaryDirectory, path: "Guide.md", oldPath: nil, status: .modified)
+        let before = "Repeat\r\n🦊 Old\r\nContext\r\nRepeat\r\nEnd"
+        let after = "Repeat\r\n🦊 New\r\nContext\r\nRewritten\r\nEnd"
+        let diff =
+            "--- a/Guide.md\n+++ b/Guide.md\n@@ -2,2 +2,2 @@\n-🦊 Old\r\n+🦊 New\r\n Context\r\n"
+            + "@@ -4,1 +4,1 @@\n-Repeat\r\n+Rewritten\r\n"
+        let snapshot = GitSnapshot(
+            change: change, changes: [change], baseCommit: nil, currentCommit: nil,
+            old: Data(before.utf8), new: Data(after.utf8), diff: diff)
+        let patch = diff as NSString
+        func resolve(_ quote: String) -> (range: NSRange, previous: Bool)? {
+            snapshot.assistantDiffPassage(patch.range(of: quote))
+        }
+        XCTAssertEqual(resolve("New")?.range, (after as NSString).range(of: "New"))
+        XCTAssertEqual(resolve("Repeat")?.range, (before as NSString).range(of: "Repeat", options: .backwards))
+        XCTAssertEqual(resolve("-🦊 Old")?.range, (before as NSString).range(of: "🦊 Old"))
+        XCTAssertEqual(resolve("Context")?.previous, false)
+        XCTAssertNil(resolve("Guide.md"))
+        XCTAssertNil(resolve("@@ -2"))
+        XCTAssertNil(resolve("Old\r\n+🦊 New"))
+        XCTAssertNil(snapshot.assistantDiffPassage(NSRange(location: 1, length: Int.max)))
+        let mismatch = GitSnapshot(
+            change: change, changes: [change], baseCommit: nil, currentCommit: nil,
+            old: Data(before.utf8), new: Data(before.utf8), diff: diff)
+        XCTAssertNil(mismatch.assistantDiffPassage(patch.range(of: "New")))
+    }
+
     func testInlineRemovalKeepsCommentsAndSelectionOnTheIntactPreviousRevision() async throws {
         _ = NSApplication.shared
         let root = try makeRepository()

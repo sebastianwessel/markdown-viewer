@@ -1,6 +1,71 @@
 import AppKit
 import ReaderRendering
 
+extension GitSnapshot {
+    /// Git counts LF only. Retain the CR in offsets but exclude it from the
+    /// selected line, including for a file with mixed line endings.
+    fileprivate func sourceLine(_ line: Int, previous: Bool) -> (String, NSRange)? {
+        guard line > 0, let bytes = previous ? old : new,
+            let source = String(data: bytes, encoding: .utf8)
+        else { return nil }
+        let text = source as NSString
+        var start = 0
+        for _ in 1..<line {
+            let end = text.range(of: "\n", options: .literal, range: NSRange(start..<text.length))
+            guard end.location != NSNotFound else { return nil }
+            start = end.upperBound
+        }
+        let end = text.range(of: "\n", options: .literal, range: NSRange(start..<text.length))
+        var limit = end.location == NSNotFound ? text.length : end.location
+        if limit > start && text.character(at: limit - 1) == 13 { limit -= 1 }
+        return (source, NSRange(start..<limit))
+    }
+
+    /// A citation is one line. Derive its side and column from the hunk,
+    /// then verify the entire line against the captured blob. Matching by
+    /// text alone would jump to the wrong occurrence of a repeated sentence.
+    func assistantDiffPassage(_ range: NSRange) -> (range: NSRange, previous: Bool)? {
+        let patch = diff as NSString
+        guard range.location >= 0, range.length > 0, range.location <= patch.length,
+            range.length <= patch.length - range.location, Range(range, in: diff) != nil
+        else { return nil }
+        var before = 0
+        var after = 0
+        var offset = 0
+        while offset <= range.location {
+            let end = patch.range(of: "\n", options: .literal, range: NSRange(offset..<patch.length))
+            let limit = end.location == NSNotFound ? patch.length : end.location
+            let line = patch.substring(with: NSRange(offset..<limit))
+            if line.hasPrefix("@@ ") {
+                let parts = line.split(separator: " ")
+                guard parts.count >= 4, parts[3] == "@@", parts[1].first == "-", parts[2].first == "+",
+                    let left = Int(parts[1].dropFirst().prefix { $0 != "," }), left >= 0, left <= (old?.count ?? 0) + 1,
+                    let right = Int(parts[2].dropFirst().prefix { $0 != "," }), right >= 0,
+                    right <= (new?.count ?? 0) + 1
+                else { return nil }
+                before = left
+                after = right
+            } else if before > 0 || after > 0, let marker = line.first, " +-".contains(marker) {
+                if range.location < limit {
+                    let previous = marker == "-"
+                    let body = line.dropFirst().dropLast(line.last == "\r" ? 1 : 0)
+                    guard let (source, row) = sourceLine(previous ? before : after, previous: previous),
+                        (source as NSString).substring(with: row).utf8.elementsEqual(body.utf8)
+                    else { return nil }
+                    let column = max(0, range.location - offset - 1)
+                    let stop = range.upperBound - offset - 1
+                    guard column < stop, stop <= row.length else { return nil }
+                    return (NSRange(location: row.location + column, length: stop - column), previous)
+                }
+                if marker != "+" { before += 1 }
+                if marker != "-" { after += 1 }
+            }
+            offset = limit + 1
+        }
+        return nil
+    }
+}
+
 /// Keeps the two independent presentation choices and review snapshots apart
 /// from the ordinary reading view, including its selection and position.
 @MainActor
@@ -60,20 +125,8 @@ final class DocumentReviewSession: NSViewController {
     func revealPullComment(path: String, line: Int, previous: Bool, head: String) -> Bool {
         guard line > 0, let input = summaryInput, input.snapshot.currentCommit == head,
             input.snapshot.change.path.utf8.elementsEqual(path.utf8),
-            let bytes = previous ? input.snapshot.old : input.snapshot.new,
-            let source = String(data: bytes, encoding: .utf8)
+            let (source, range) = input.snapshot.sourceLine(line, previous: previous)
         else { return false }
-        let text = source as NSString
-        var start = 0
-        for _ in 1..<line {
-            let end = text.range(of: "\n", range: NSRange(start..<text.length))
-            guard end.location != NSNotFound else { return false }
-            start = end.upperBound
-        }
-        let end = text.range(of: "\n", range: NSRange(start..<text.length))
-        var limit = end.location == NSNotFound ? text.length : end.location
-        if limit > start && text.character(at: limit - 1) == 13 { limit -= 1 }
-        let range = NSRange(start..<limit)
         guard range.length > 0,
             GitHubReviewPreview.lines(
                 for: range, in: source,
@@ -84,26 +137,75 @@ final class DocumentReviewSession: NSViewController {
 
     private func revealSource(_ id: UUID, range source: NSRange, earlier: Bool, comment: Bool) -> Bool {
         guard !comment || canStartComment?() == true,
-            let revision = revisions.first(where: { $0.side == (earlier ? "previous" : "current") }),
-            source.location >= 0, source.location <= revision.rawLength,
-            source.length <= revision.rawLength - source.location, canLeaveRevision?() != false
+            let (surface, range) = passage(id, source: source, earlier: earlier),
+            !comment || canStartComment?() == true
         else { return false }
-        if displayMode == .inline && !showsBefore && (earlier || comparison.displayRange(forSourceRange: source) == nil)
-        {
-            setDisplayMode(.sideBySide)
-        }
-        let surface = earlier && displayMode == .sideBySide ? previous : comparison
-        if surface.displayRange(forSourceRange: source) == nil {
-            if earlier { previousMode = .raw } else { currentMode = .raw }
-            renderComparison(preserveViewport: true)
-        }
-        guard summaryInput?.id == id, let range = surface.displayRange(forSourceRange: source) else { return false }
-        guard !comment || canStartComment?() == true else { return false }
         surface.window?.makeFirstResponder(surface.textView)
         surface.textView.setSelectedRange(range)
         surface.revealRange(range)
         followPassage(surface, range: range)
         return !comment || surface.commentOnSelection()
+    }
+
+    /// Resolve a source passage on its own revision. Only a deliberate jump
+    /// can reveal a hidden revision or switch a pane to Markdown.
+    private func passage(_ id: UUID, source: NSRange, earlier: Bool, citation: Bool = false) -> (ReaderView, NSRange)? {
+        guard summaryInput?.id == id,
+            let revision = revisions.first(where: { $0.side == (earlier ? "previous" : "current") }),
+            source.location >= 0, source.length > 0, source.location <= revision.rawLength,
+            source.length <= revision.rawLength - source.location, canLeaveRevision?() != false
+        else { return nil }
+        func projected(_ surface: ReaderView) -> NSRange? {
+            citation
+                ? surface.assistantDisplayRange(forSourceRange: source) : surface.displayRange(forSourceRange: source)
+        }
+        if displayMode == .inline && !showsBefore && (earlier || projected(comparison) == nil) {
+            setDisplayMode(.sideBySide)
+            guard displayMode == .sideBySide else { return nil }
+        }
+        let surface = earlier && displayMode == .sideBySide ? previous : comparison
+        if projected(surface) == nil {
+            if earlier { previousMode = .raw } else { currentMode = .raw }
+            renderComparison(preserveViewport: true)
+        }
+        guard summaryInput?.id == id, let range = projected(surface) else { return nil }
+        return (surface, range)
+    }
+
+    func assistantDiffPassage(_ range: NSRange, revision: UUID) -> (range: NSRange, previous: Bool)? {
+        guard let input = summaryInput, input.id == revision else { return nil }
+        return input.snapshot.assistantDiffPassage(range)
+    }
+
+    @discardableResult
+    func showAssistantHighlights(
+        _ ranges: [(range: NSRange, previous: Bool)], revision: UUID, selected: Int = 0, scroll: Bool = true
+    ) -> Bool {
+        guard summaryInput?.id == revision, ranges.indices.contains(selected) else { return false }
+        let target = ranges[selected]
+        if scroll, passage(revision, source: target.range, earlier: target.previous, citation: true) == nil {
+            return false
+        }
+        clearAssistantHighlights()
+        var focused = false
+        for context in reviewContexts {
+            let indices = ranges.indices.filter { ranges[$0].previous == (context.side == "previous") }
+            guard !indices.isEmpty else { continue }
+            let index = indices.firstIndex(of: selected)
+            let visible = context.reader.showAssistantHighlights(
+                indices.map { ranges[$0].range }, selected: index, scroll: scroll)
+            if visible, index != nil {
+                focused = true
+                if scroll, let range = context.reader.assistantDisplayRange(forSourceRange: target.range) {
+                    followPassage(context.reader, range: range)
+                }
+            }
+        }
+        return focused
+    }
+
+    func clearAssistantHighlights() {
+        for surface in [reader, comparison, previous] { surface.clearAssistantHighlights() }
     }
 
     private var isCheckpoint = false

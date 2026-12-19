@@ -156,6 +156,9 @@ h2 { font-size: clamp(34px,3.8vw,60px) }
 .spread .configuration { width: 100% }
 .story h2 em { display: block }
 #summary code { white-space: nowrap }
+.reading#assistant { padding-top: 0 }
+#assistant .spread { grid-template-columns: minmax(0, 1.4fr) minmax(0, .85fr) }
+#assistant .story { grid-column: 2; grid-row: 1 }
 .story p:not(.eyebrow) {
   color: var(--text);
   font-size: clamp(16px,1.35vw,19px);

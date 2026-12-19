@@ -1,0 +1,259 @@
+import AppKit
+import XCTest
+
+@testable import ReaderApp
+
+@MainActor
+final class AssistantTranscriptTests: XCTestCase {
+    private typealias Turn = AssistantConversation.Turn
+
+    private func makeTranscript() -> AssistantTranscript {
+        _ = NSApplication.shared
+        return AssistantTranscript(frame: NSRect(x: 0, y: 0, width: 430, height: 245))
+    }
+
+    private func checkPassive(_ text: NSTextView) {
+        XCTAssertFalse(text.isEditable)
+        XCTAssertTrue(text.isSelectable)
+        XCTAssertFalse(text.importsGraphics)
+        XCTAssertFalse(text.isAutomaticLinkDetectionEnabled)
+        XCTAssertFalse(text.isAutomaticDataDetectionEnabled)
+        let actual = text.attributedString()
+        actual.enumerateAttributes(in: NSRange(location: 0, length: actual.length)) { attributes, _, _ in
+            XCTAssertNil(attributes[.link])
+            XCTAssertNil(attributes[.attachment])
+        }
+    }
+
+    func testPreviewIsExactAndInert() throws {
+        let view = makeTranscript()
+        let input = "  ## 🦊\r\n\n**Literal**\t`command`\n![image](https://example.org/a.png)\n\n"
+        view.preview(input)
+        let text = view.textView
+        XCTAssertEqual(text.accessibilityLabel(), assistantString("Prompt preview"))
+        XCTAssertEqual(Array(text.string.utf8), Array(input.utf8))
+        checkPassive(text)
+        let font = try XCTUnwrap(text.attributedString().attribute(.font, at: 0, effectiveRange: nil) as? NSFont)
+        XCTAssertTrue(font.isFixedPitch)
+        let word = (input as NSString).range(of: "Literal")
+        text.setSelectedRange(word)
+        view.preview(input)
+        XCTAssertEqual(text.selectedRange(), word)
+    }
+
+    func testReplyStylesOnlyExplicitTextAndPreservesCode() throws {
+        let view = makeTranscript()
+        let question = "What does **this** mean?"
+        let answer =
+            "**Start** with `region`.\n\n```swift\nprint(\"**literal**\")\n```  \n[Link](https://example.org)\n<img src='file:///tmp/x'>"
+        view.show([Turn(question: question, answer: answer)], provider: "Claude Code", pending: nil)
+        let text = view.textView
+        XCTAssertEqual(text.accessibilityLabel(), assistantString("Conversation"))
+        XCTAssertEqual(
+            text.string,
+            "\(assistantString("You"))\n\(question)\nClaude Code\nStart with region.\n\nprint(\"**literal**\")\n[Link](https://example.org)\n<img src='file:///tmp/x'>"
+        )
+        checkPassive(text)
+        for word in ["region", "print"] {
+            let location = (text.string as NSString).range(of: word).location
+            let font = try XCTUnwrap(
+                text.attributedString().attribute(.font, at: location, effectiveRange: nil) as? NSFont)
+            XCTAssertTrue(font.isFixedPitch)
+        }
+    }
+
+    func testCodexReplyStylesHeadingAndBulletsWithoutRewritingSourceOrFencedText() throws {
+        let view = makeTranscript()
+        let reply = "### Amber\n\n- Run a **search**.\n- Compare results.\n\n```md\n# Literal\n- Example\n```"
+        view.show([Turn(question: "What is open?", answer: reply)], provider: "Codex", pending: nil)
+        let text = view.textView.attributedString()
+        XCTAssertTrue(text.string.hasSuffix("Amber\n\n• Run a search.\n• Compare results.\n\n# Literal\n- Example"))
+        let start = (text.string as NSString).range(of: "Amber").location
+        let font = try XCTUnwrap(text.attribute(.font, at: start, effectiveRange: nil) as? NSFont)
+        XCTAssertGreaterThan(font.pointSize, 14)
+        view.preview(reply)
+        XCTAssertEqual(view.textView.string, reply)
+    }
+
+    func testCitationsPreserveMarkdownOffsetsAndActivateEarlierTurns() throws {
+        let view = makeTranscript()
+        let raw = "### 🧭 Amber\n\n- **Rollback** [1]\n- Check `service` [2]. Plain [1] and [web](https://example.org)."
+        let first = Turn(
+            question: "What changed? [1]", answer: raw,
+            evidence: ["Rollback after five minutes", "Compare results"].enumerated().map { index, quote in
+                AssistantEvidence(
+                    number: index + 1, quote: quote, sourceRange: NSRange(location: 0, length: quote.utf16.count),
+                    markerRange: (raw as NSString).range(of: "[\(index + 1)]"))
+            })
+        let second = Turn(
+            question: "Why?", answer: "Risk [1]",
+            evidence: [
+                AssistantEvidence(
+                    number: 1, quote: "Risk", sourceRange: NSRange(location: 10, length: 4),
+                    markerRange: NSRange(location: 5, length: 3))
+            ])
+        var clicks = [String]()
+        view.onCitation = { turn, marker in clicks.append("\(turn).\(marker)") }
+        view.show([first], provider: "Codex", pending: second.question)
+        view.show([first, second], provider: "Codex", pending: nil)
+        let text = view.textView
+        let formatted = text.attributedString()
+        XCTAssertTrue(formatted.string.contains("🧭 Amber\n\n• Rollback [1]\n• Check service [2]."))
+        var links = [(Any, NSRange)]()
+        formatted.enumerateAttribute(.link, in: NSRange(location: 0, length: formatted.length)) { link, range, _ in
+            if let link { links.append((link, range)) }
+        }
+        XCTAssertEqual(links.count, 3)
+        guard links.count == 3 else { return }
+        let source = try XCTUnwrap(
+            formatted.attribute(.toolTip, at: links[0].1.location, effectiveRange: nil) as? String)
+        XCTAssertTrue(source.contains("Rollback after five minutes"))
+        for index in [2, 0, 1] {
+            let (token, range) = links[index]
+            XCTAssertEqual(range.length, 3)
+            XCTAssertFalse(token is URL)
+            text.clicked(onLink: token, at: range.location + 1)
+        }
+        XCTAssertEqual(clicks, ["1.1", "0.1", "0.2"])
+        XCTAssertTrue(view.textView(text, clickedOnLink: URL(fileURLWithPath: "/invalid"), at: links[0].1.location))
+        XCTAssertTrue(view.textView(text, clickedOnLink: "https://example.org", at: links[0].1.location))
+        XCTAssertTrue(view.textView(text, clickedOnLink: links[0].0, at: links[2].1.location))
+        view.show([first], provider: "Claude Code", pending: nil)
+        text.clicked(onLink: links[0].0, at: links[0].1.location)
+        view.preview(raw)
+        checkPassive(text)
+        text.clicked(onLink: links[0].0, at: links[0].1.location)
+        XCTAssertEqual(clicks, ["1.1", "0.1", "0.2"])
+    }
+
+    func testBubbleLayoutKeepsLinksWhenResizedOrScrolled() throws {
+        let view = makeTranscript()
+        let window = NSWindow(contentRect: view.frame, styleMask: .borderless, backing: .buffered, defer: false)
+        window.contentView = view
+        defer { withExtendedLifetime(window) {} }
+        let marker = AssistantEvidence(
+            number: 1, quote: "Sample", sourceRange: NSRange(location: 0, length: 6),
+            markerRange: NSRange(location: 7, length: 3))
+        let turn = Turn(
+            question: "Question?", answer: "Sample [1]\n" + String(repeating: "A long answer.\n", count: 50),
+            evidence: [marker])
+        view.show([turn], provider: "Codex", pending: nil)
+        let text = view.textView
+        let formatted = text.attributedString()
+        let location = (formatted.string as NSString).range(of: "[1]").location
+        let token = try XCTUnwrap(formatted.attribute(.link, at: location, effectiveRange: nil))
+        var clicks = 0
+        view.onCitation = { _, _ in clicks += 1 }
+        for width in [340.0, 480.0] {
+            window.setContentSize(NSSize(width: width, height: 220))
+            for top in [0.0, 360.0, 0.0] {
+                text.scroll(NSPoint(x: 0, y: top))
+                view.layoutSubtreeIfNeeded()
+                text.textLayoutManager?.textViewportLayoutController.layoutViewport()
+                let bitmap = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+                view.cacheDisplay(in: view.bounds, to: bitmap)
+            }
+            text.clicked(onLink: token, at: location)
+        }
+        XCTAssertEqual(clicks, 2)
+    }
+
+    func testInvalidRangesCannotTurnOrdinaryTextIntoActions() {
+        let view = makeTranscript()
+        let turn = Turn(
+            question: "[1]", answer: "Look [2]",
+            evidence: [
+                NSRange(location: 5, length: 3), NSRange(location: NSNotFound, length: 3),
+                NSRange(location: -1, length: 3),
+            ].map {
+                AssistantEvidence(
+                    number: 1, quote: "Look", sourceRange: NSRange(location: 0, length: 4), markerRange: $0)
+            })
+        view.show([turn], provider: "Codex", pending: nil)
+        checkPassive(view.textView)
+    }
+
+    func testPendingDeliveryCancellationAndSwitchingKeepIndependentContent() {
+        let view = makeTranscript()
+        let first = Turn(question: "Question 1", answer: "Answer 1")
+        let second = Turn(question: "Question 2", answer: "Answer 2")
+        view.show([first], provider: "Claude Code", pending: second.question)
+        let text = view.textView
+        XCTAssertTrue(text.string.hasSuffix(second.question))
+        let word = (text.string as NSString).range(of: first.answer)
+        text.setSelectedRange(word)
+        view.show([first, second], provider: "Claude Code", pending: nil)
+        XCTAssertEqual(text.selectedRange(), word)
+        XCTAssertEqual(text.string.components(separatedBy: second.question).count, 2)
+        XCTAssertTrue(text.string.hasSuffix(second.answer))
+        view.show([first, second], provider: "Claude Code", pending: "Cancelled")
+        view.show([first, second], provider: "Claude Code", pending: nil)
+        XCTAssertFalse(text.string.contains("Cancelled"))
+        view.preview("Confidential prompt")
+        view.show([second], provider: "Codex", pending: nil)
+        XCTAssertFalse(text.string.contains("Confidential"))
+        XCTAssertFalse(text.string.contains("Claude Code"))
+        XCTAssertTrue(text.string.contains("Codex"))
+        view.show([], provider: "Codex", pending: nil)
+        XCTAssertTrue(text.string.isEmpty)
+    }
+
+    func testReceivingAnAnswerPreservesAReadersPositionInHistory() {
+        let view = makeTranscript()
+        let window = NSWindow(contentRect: view.frame, styleMask: .borderless, backing: .buffered, defer: false)
+        window.contentView = view
+        defer { withExtendedLifetime(window) {} }
+        let history = [Turn(question: "Earlier", answer: String(repeating: "Earlier context\n", count: 60))]
+        let new = Turn(question: "Question", answer: "Answer")
+        view.show(history, provider: "Codex", pending: new.question)
+        view.layoutSubtreeIfNeeded()
+        view.textView.scrollToBeginningOfDocument(nil)
+        view.layoutSubtreeIfNeeded()
+        XCTAssertGreaterThan(view.textView.bounds.height, view.documentVisibleRect.height)
+        view.show(history + [new], provider: "Codex", pending: nil)
+        view.layoutSubtreeIfNeeded()
+        XCTAssertEqual(view.documentVisibleRect.minY, 0, accuracy: 1)
+    }
+
+    func testLongAnswerStartsWithNewestQuestionAndOpeningLines() throws {
+        let view = makeTranscript()
+        let window = NSWindow(contentRect: view.frame, styleMask: .borderless, backing: .buffered, defer: false)
+        window.contentView = view
+        defer { withExtendedLifetime(window) {} }
+        let history = [Turn(question: "Earlier", answer: String(repeating: "Earlier context\n", count: 45))]
+        let new = Turn(
+            question: "Next question",
+            answer: "Opening line\n" + String(repeating: "More details.\n", count: 80) + "Last line")
+        func position(_ key: String) throws -> CGFloat {
+            view.layoutSubtreeIfNeeded()
+            let layout = try XCTUnwrap(view.textView.textLayoutManager)
+            let content = try XCTUnwrap(layout.textContentManager)
+            layout.textViewportLayoutController.layoutViewport()
+            let index = (view.textView.string as NSString).range(of: key).location
+            let location = try XCTUnwrap(content.location(content.documentRange.location, offsetBy: index))
+            let rect = try XCTUnwrap(layout.textLayoutFragment(for: location)).layoutFragmentFrame
+            return view.textView.textContainerOrigin.y + rect.midY
+        }
+        view.show(history, provider: "Codex", pending: new.question)
+        let pending = try position(new.question)
+        XCTAssertGreaterThan(pending, view.documentVisibleRect.minY)
+        XCTAssertLessThan(pending, view.documentVisibleRect.maxY)
+        view.show(history + [new], provider: "Codex", pending: nil)
+        let question = try position(new.question)
+        let opening = try position("Opening line")
+        XCTAssertGreaterThan(question, view.documentVisibleRect.minY)
+        XCTAssertLessThan(opening, view.documentVisibleRect.maxY)
+        XCTAssertLessThan(opening - view.documentVisibleRect.minY, view.documentVisibleRect.height * 0.75)
+        let long = Turn(
+            question: String(repeating: "Long question\n", count: 120),
+            answer: "Next answer\n" + String(repeating: "Reply\n", count: 30))
+        view.show(history + [new], provider: "Codex", pending: long.question)
+        view.layoutSubtreeIfNeeded()
+        view.show(history + [new, long], provider: "Codex", pending: nil)
+        let next = try position("Next answer")
+        XCTAssertGreaterThan(next, view.documentVisibleRect.minY)
+        XCTAssertLessThan(next, view.documentVisibleRect.maxY)
+        view.preview("Plain text")
+        XCTAssertEqual(view.documentVisibleRect.minY, 0, accuracy: 1)
+    }
+}

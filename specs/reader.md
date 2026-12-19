@@ -48,7 +48,7 @@ Allow panning, zooming and fitting an unlinked image or rendered diagram directl
 
 ## Review annotations
 
-A reader can highlight a selected passage and attach a comment. Offer a labeled Add Comment toolbar action, a keyboard equivalent, and a margin marker that opens the corresponding comment. Show saved comments in the sidebar and distinguish them from plain highlights. Store annotations separately from the original Markdown. Reopen the document after an external edit and restore unambiguous annotations. Keep a note available for review and manual reattachment when its passage has been removed or its match is ambiguous. Support editing a comment and deleting an annotation.
+A reader can highlight a selected passage and attach a comment. Offer a labeled Add Comment toolbar action, a keyboard equivalent, and a margin marker that opens the corresponding comment. Show saved comments in the sidebar and distinguish them from plain highlights. Store annotations separately from the original Markdown. Reopen the document after an external edit and restore unambiguous annotations. Keep a note available for review and manual reattachment when its passage has been removed or its match is ambiguous. Support editing a comment and deleting an annotation. Place a trash button beside each note. Confirm deletion against that specific entry even when a different row is selected.
 
 ### Commenting modes
 
@@ -106,7 +106,13 @@ Accept a GitHub.com pull URL or number scoped to the current origin. Compare onl
 
 ### Optional assistant
 
-Use the visible selection by default, then the current file diff or Markdown. Display the exact prompt before an explicit clipboard copy or Claude Code request. Require a separate Send Once decision identifying the destination and consequences of sending for each Claude request. Keep notes and other files out of this context. Keep the waiting-agent workflow separate. Disable built-in tools and session persistence, use an isolated working directory, verify the local Claude executable, bound reply size and wait time, and allow cancellation. Never auto-apply an answer.
+Open a resizable chat beside the reader from the toolbar, review menu or review summary. Use the visible selection first, then the current file diff or Markdown. Offer each available comparison side by name. Use the right inspector with Outline and Summary, falling back to a floating panel in compact windows. Reuse the chat for the same reader and close it on document or revision changes. A different selection replaces only the passage threads.
+
+Discover signed native Claude Code and Codex installations locally and remember the chosen provider. Never send automatically or retry with another provider. Show the destination and an exact prompt preview on demand. Confirm data sharing before the first send for a given provider and context. Only an explicit sharing decision grants permission. Escape and Cancel must keep the draft unsent and require a new decision on retry. By default renew permission when carrying a draft across threads, replacing a passage, rescanning or starting a new chat. An unchecked option can remember approval for that provider and file path across edits, contexts and Git revisions. Store only a provider and hashed path key with a Boolean. Show a way to forget it in chat and ask again on the next send. Keep separate in-memory histories. Include at most six completed exchanges within 32 KiB in a follow-up. Omit private notes and unrelated files. Keep the waiting-agent workflow separate.
+
+Offer numbered links only for unique, verbatim quotations from the supplied context. Scroll to the first visible match and mark the answer’s passages in the reader, with an underline on the active one. Clicking an earlier answer’s number restores that answer’s marks. Resolve selections against the original displayed span and Git hunks against the matching revision. Never guess a target or navigate to provider-supplied links. Hide marks with the chat and clear them on reset, replacement and close. Preserve the document, selection and annotations.
+
+Verify the chosen executable again before each request. Request isolated, temporary sessions with restricted tools, bound reply size and wait time, and allow cancellation. Keep a stopped or failed question available to retry. Distinguish permission, authentication, connection, usage limit and unsupported tool failures without exposing provider diagnostics. Style headings and bullets in replies while preserving literal code and exact prompt previews. Never auto-apply an answer or load remote content from an answer. The sandboxed edition offers local prompt preparation only.
 
 ## Print and share
 

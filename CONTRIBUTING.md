@@ -37,6 +37,17 @@ The build script creates an ad-hoc-signed app and archive in `build/`. Run `xcru
 
 Follow [AGENTS.md](AGENTS.md) for behavior changes. Add focused regression tests and update the [reader guide](docs/reader-guide.md) when behavior changes. Use mock services for network tests. Never submit a review, send a prompt or publish a release as part of routine verification.
 
+### Optional live Codex check
+
+Only run this check with permission to send the synthetic sample through a signed-in Codex account. Provider charges and retention rules may apply. CI uses local fixtures.
+
+1. Open a clean copy of [Atlas.md](Examples/Atlas.md) in the direct app. Follow the [two questions in the guide](docs/reader-guide.md#ask-an-assistant) with **Codex** and **Document** selected.
+2. Inspect the preview. Cancel the first confirmation and verify the draft stays available. Send it again and confirm sharing with OpenAI. Expect a rollback above 2% errors for five minutes.
+3. Send the second question with Return. The answer should recall **Amber**, a name absent from the sample, and list only the two unchecked tasks. Check that the reply displays a heading and bullets and the preview preserves the original text.
+4. For a numbered reply, check the first matching passage is visible and marked. Click another number and verify the active underline follows it. Switch to Outline and back. Marks should disappear and return without editing the document.
+5. On the synthetic file only, opt into **Remember for this document**, close and reopen Chat and send another question. Choose **Forget permission for Codex** and cancel the next confirmation.
+6. Start a new chat and reopen the assistant. Check that Codex remains selected, the transcript is empty and the file is unchanged. Record the result without private paths, credentials or provider logs.
+
 ## Pull requests
 
 Push a topic branch and open a pull request against `main`. Keep the branch up to date. Wait for **Build and test**, GitHub’s CodeQL and quality checks, and an independent approving review. The repository uses GitHub’s CodeQL default setup, so its status appears separately from the Verify workflow. A green local run alone doesn’t satisfy the branch rules.

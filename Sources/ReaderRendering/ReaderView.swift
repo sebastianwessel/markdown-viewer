@@ -19,6 +19,8 @@ public final class ReaderView: NSScrollView, NSTextViewDelegate {
         }
     }
     var selectionToolbar: SelectionToolbar?
+    var assistantHighlights: [NSRange] = []
+    var focusedAssistantHighlight: NSRange?
     public var onOutline: (([ReaderHeading]) -> Void)?
     public var onMedia: ((ReaderMedia) -> Void)?
     public var onFullScreenMedia: ((ReaderMedia) -> Void)?
@@ -297,6 +299,7 @@ public final class ReaderView: NSScrollView, NSTextViewDelegate {
 
     private func install(_ next: MarkdownDocument, at url: URL) {
         dismissSelectionActions()
+        clearAssistantHighlights()
         imageLoad?.cancel()
         fileURL = url
         document = next
@@ -433,6 +436,11 @@ public final class ReaderView: NSScrollView, NSTextViewDelegate {
     /// Returns only an exact, unambiguous representation in the current revision.
     public func displayRange(forSourceRange range: NSRange) -> NSRange? {
         document?.displayRange(forSourceRange: range)
+    }
+
+    /// A citation may include hidden Markdown delimiters at either edge.
+    public func assistantDisplayRange(forSourceRange range: NSRange) -> NSRange? {
+        document?.displayRange(forSourceRange: range, clippingToVisibleText: true)
     }
 
     public nonisolated static let markdownExtensions = ["md", "markdown", "mdown", "mkd"]

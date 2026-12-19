@@ -24,7 +24,11 @@ Unsupported Mermaid diagrams display their source. Some styling and interactive 
 
 ## Preview on main
 
-The [source build](https://sebastianwessel.github.io/markdown-viewer/guide.html#preview) adds an offline change summary, direct pull request lookup, searchable GitHub inline comments and optional **Ask Assistant**. Review just a selected passage or a file’s diff, copy the preview to any assistant or confirm a single request through Claude Code. The outline follows scrolling, ⌘E searches selected text and the window remembers checked highlights when you return to an unchanged comparison. These additions follow the [0.3.0 release](https://github.com/sebastianwessel/markdown-viewer/releases/tag/v0.3.0).
+The [source build](https://sebastianwessel.github.io/markdown-viewer/guide.html#preview) adds an offline change summary, direct pull request lookup and searchable GitHub inline comments. The outline follows scrolling, ⌘E searches selected text and the window remembers checked highlights when you return to an unchanged comparison. These additions follow the [0.3.0 release](https://github.com/sebastianwessel/markdown-viewer/releases/tag/v0.3.0).
+
+**[Ask Assistant](docs/reader-guide.md#ask-an-assistant)** opens a **Chat** tab next to **Outline** in the right sidebar. In compact windows, it opens a separate panel. Ask Claude Code or Codex about a selection, a Git diff or the whole file. Click a numbered citation to check the matching passage in the reader.
+
+The app detects supported command-line installations and remembers your provider choice. You can preview what you’ll share and optionally [save permission](https://sebastianwessel.github.io/markdown-viewer/privacy.html#assistant) for that provider and document. You still decide when to send each question.
 
 ## Get started
 

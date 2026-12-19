@@ -25,7 +25,8 @@ const views = {
   notes: ['The Notes sidebar with a question on the previous version and a change request on the current one', 'compare-notes', 'Comment on either version',
     'The question about us-east stays with the old version. The setup request is on the new one.'],
   handoff: ['Prepare Review showing two selected requests and their quoted passages'],
-  check: ['The original request and the new setup link in Check Changes']
+  check: ['The original request and the new setup link in Check Changes'],
+  assistant: ['The Chat sidebar with numbered citations beside matching highlights in the Atlas rollout plan']
 };
 const asset = name => './assets/' + name + '.webp';
 
@@ -146,8 +147,9 @@ function setupScreenshots() {
     button.disabled = false;
     button.setAttribute('aria-haspopup', 'dialog');
     button.setAttribute('aria-controls', dialog.id);
-    if (!source && !button.hasAttribute('aria-label')) {
-      button.setAttribute('aria-label', 'Enlarge screenshot. ' + select('img', button).alt);
+    if (!button.hasAttribute('aria-label')) {
+      const action = source ? button.textContent : 'Enlarge screenshot';
+      button.setAttribute('aria-label', action + '. ' + (source || select('img', button)).alt);
     }
     button.addEventListener('click', () => {
       const picture = source || select('img', button);
@@ -284,7 +286,8 @@ function setupTour() {
     ['mixed-dark', 'Check the Markdown', 'Switch just the previous version to source. Keep the finished page in view on the right.', 'center top', 1.4],
     ['notes', 'Comment on either version', 'Ask about the old region or suggest a link in the new text. Both comments appear in Notes.', 'left 35%', 1.55],
     ['handoff', 'Prepare a review', 'Choose what to share. Private notes and plain highlights stay on your Mac.', 'center top', 1.25],
-    ['check', 'Check the result', 'Compare the new link with the original passage, then resolve the request or keep it open.', 'right center', 1.4]
+    ['check', 'Check the result', 'Compare the new link with the original passage, then resolve the request or keep it open.', 'right center', 1.4],
+    ['assistant', 'Check the answer', 'In the source preview, click a numbered citation in Chat to jump to the matching passage in the rollout plan.', 'right center', 1.55]
   ];
   const dialog = select('#tour');
   const watch = select('#watch');

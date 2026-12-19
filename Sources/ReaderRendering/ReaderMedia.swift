@@ -144,6 +144,7 @@ final class MediaTextView: NSTextView {
         drawCodePanels(in: rect)
         drawChangeMarks(in: rect)
         commentMargin.drawHighlights(in: self, dirty: rect)
+        (enclosingScrollView as? ReaderView)?.drawAssistantHighlights(in: rect)
     }
 
     let commentMargin = CommentMargin()
