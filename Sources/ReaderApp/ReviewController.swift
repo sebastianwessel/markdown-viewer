@@ -47,7 +47,7 @@ final class ReviewController: NSObject, NSMenuItemValidation {
                                   name: NSTextView.didChangeSelectionNotification, object: reader.textView)
         notifications.addObserver(self, selector: #selector(updateCommentAction),
                                   name: NSWindow.willBeginSheetNotification, object: window)
-        notifications.addObserver(self, selector: #selector(updateCommentAction),
+        notifications.addObserver(self, selector: #selector(sheetDidEnd),
                                   name: NSWindow.didEndSheetNotification, object: window)
     }
 
@@ -108,6 +108,12 @@ final class ReviewController: NSObject, NSMenuItemValidation {
         else { tip = reviewString("Select a passage to add a comment") }
         commentItem?.isEnabled = enabled
         commentItem?.toolTip = tip
+    }
+
+    @objc private func sheetDidEnd() {
+        // AppKit can post didEndSheet while attachedSheet still points to the
+        // closing panel. Revalidate after the current event has unwound.
+        DispatchQueue.main.async { [weak self] in self?.updateCommentAction() }
     }
 
     func populateMenu(_ menu: NSMenu) {
@@ -204,6 +210,9 @@ final class ReviewController: NSObject, NSMenuItemValidation {
         sheet.present(on: window) { [weak self] in
             self?.composer = nil
             self?.updateCommentAction()
+            // The completion and didEndSheet notification are not guaranteed
+            // to arrive in the same order on every supported macOS version.
+            DispatchQueue.main.async { [weak self] in self?.updateCommentAction() }
         }
     }
 

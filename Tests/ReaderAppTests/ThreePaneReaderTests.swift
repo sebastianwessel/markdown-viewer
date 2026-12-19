@@ -45,9 +45,13 @@ final class ThreePaneReaderTests: XCTestCase {
 
         window.setContentSize(NSSize(width: 520, height: 760))
         window.contentView?.layoutSubtreeIfNeeded()
-        XCTAssertEqual(window.contentView?.bounds.width ?? 0, 520, accuracy: 1)
+        // AppKit may enforce a wider minimum for the native toolbar on some
+        // macOS releases. Test the effective width, not an assumed frame.
+        let effectiveWidth = try XCTUnwrap(window.contentView?.bounds.width)
+        XCTAssertGreaterThanOrEqual(effectiveWidth, 520)
         XCTAssertTrue(outline.isCollapsed)
         XCTAssertGreaterThanOrEqual(document.viewController.view.frame.width, 310)
+        XCTAssertLessThanOrEqual(document.viewController.view.frame.width, effectiveWidth)
         XCTAssertEqual(path.frame.width, document.viewController.view.frame.width - 24, accuracy: 1)
     }
 

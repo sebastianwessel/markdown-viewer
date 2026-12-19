@@ -51,11 +51,14 @@ final class ReviewWorkflowTests: XCTestCase {
             field.insertText(value, replacementRange: field.selectedRange())
         }
         func sheetClosed() async throws {
-            for _ in 0..<50 {
+            // Sheet dismissal involves WindowServer animation. Wait for the
+            // observable completion on both local and hosted desktops.
+            for _ in 0..<150 {
                 if window.attachedSheet == nil && toolbarItem.isEnabled { return }
-                try await Task.sleep(nanoseconds: 10_000_000)
+                try await Task.sleep(nanoseconds: 20_000_000)
             }
-            XCTFail("Comment sheet should close and restore the toolbar action")
+            XCTAssertNil(window.attachedSheet, "Comment sheet should close")
+            XCTAssertTrue(toolbarItem.isEnabled, "Comment action should be restored after the sheet closes")
         }
 
         // Retain the selected passage when the sheet takes keyboard focus.
