@@ -1,0 +1,14 @@
+{
+  "pins" : [
+    {
+      "identity" : "mermaidkit",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/2389-research/MermaidKit.git",
+      "state" : {
+        "revision" : "84c302bc93ff61e16ee903ffadfc6a9b9ceee415",
+        "version" : "2.12.1"
+      }
+    }
+  ],
+  "version" : 2
+}

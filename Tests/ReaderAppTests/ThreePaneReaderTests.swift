@@ -1,0 +1,174 @@
+import AppKit
+import ReaderRendering
+import XCTest
+@testable import ReaderApp
+
+@MainActor
+final class ThreePaneReaderTests: XCTestCase {
+    func testIndependentSidebarTogglesKeepPathInsideReadingPane() throws {
+        _ = NSApplication.shared
+        let root = try makeFixture()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let file = root.appendingPathComponent("another-long-directory-name/A Very Long Document Name.md")
+        let browser = try ReaderWindow(root: root, document: file)
+        defer { browser.close() }
+        let window = try XCTUnwrap(browser.window)
+        let split = try XCTUnwrap(window.contentViewController as? NSSplitViewController)
+        XCTAssertEqual(split.splitViewItems.count, 3)
+        let files = split.splitViewItems[0]
+        let document = split.splitViewItems[1]
+        let outline = split.splitViewItems[2]
+        let path = try XCTUnwrap(descendants(document.viewController.view).compactMap { $0 as? ReaderBreadcrumb }.first)
+
+        for width in [CGFloat(1200), 940] {
+            window.setContentSize(NSSize(width: width, height: 760))
+            window.contentView?.layoutSubtreeIfNeeded()
+            XCTAssertEqual(window.contentView?.bounds.width ?? 0, width, accuracy: 1)
+            XCTAssertGreaterThan(document.viewController.view.frame.width, files.viewController.view.frame.width)
+            XCTAssertGreaterThan(document.viewController.view.frame.width, outline.viewController.view.frame.width)
+            XCTAssertEqual(path.frame.width, document.viewController.view.frame.width - 24, accuracy: 1)
+            XCTAssertEqual(path.componentNames.last, file.lastPathComponent)
+        }
+
+        browser.toggleOutline(nil)
+        XCTAssertTrue(outline.isCollapsed)
+        XCTAssertFalse(files.isCollapsed)
+        browser.toggleSidebar(nil)
+        XCTAssertTrue(outline.isCollapsed)
+        XCTAssertTrue(files.isCollapsed)
+        browser.toggleOutline(nil)
+        XCTAssertFalse(outline.isCollapsed)
+        XCTAssertTrue(files.isCollapsed)
+        browser.toggleOutline(nil)
+        XCTAssertTrue(outline.isCollapsed)
+        XCTAssertTrue(files.isCollapsed)
+
+        window.setContentSize(NSSize(width: 520, height: 760))
+        window.contentView?.layoutSubtreeIfNeeded()
+        XCTAssertEqual(window.contentView?.bounds.width ?? 0, 520, accuracy: 1)
+        XCTAssertTrue(outline.isCollapsed)
+        XCTAssertGreaterThanOrEqual(document.viewController.view.frame.width, 310)
+        XCTAssertEqual(path.frame.width, document.viewController.view.frame.width - 24, accuracy: 1)
+    }
+
+    func testRepeatedHeadingSelectionScrollsAndParticipatesInHistory() throws {
+        _ = NSApplication.shared
+        let root = try makeFixture()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let file = root.appendingPathComponent("another-long-directory-name/A Very Long Document Name.md")
+        let browser = try ReaderWindow(root: root, document: file)
+        defer { browser.close() }
+        let window = try XCTUnwrap(browser.window)
+        window.setContentSize(NSSize(width: 940, height: 760))
+        window.contentView?.layoutSubtreeIfNeeded()
+        let split = try XCTUnwrap(window.contentViewController as? NSSplitViewController)
+        let outline = split.splitViewItems[2].viewController.view
+        let table = try XCTUnwrap(descendants(outline).compactMap { $0 as? NSTableView }.first)
+        XCTAssertEqual(table.numberOfRows, 3)
+        XCTAssertEqual(browser.reader.headings.map(\.title), ["First", "Repeat", "Repeat"])
+        let initialPosition = browser.reader.contentView.bounds.origin.y
+
+        table.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
+        let first = browser.reader.contentView.bounds.origin.y
+        XCTAssertGreaterThan(first, initialPosition)
+        table.selectRowIndexes(IndexSet(integer: 2), byExtendingSelection: false)
+        let second = browser.reader.contentView.bounds.origin.y
+        XCTAssertGreaterThan(second, first)
+        XCTAssertEqual(table.selectedRow, 2)
+        browser.goBack(nil)
+        XCTAssertEqual(table.selectedRow, 1)
+        XCTAssertEqual(browser.reader.contentView.bounds.origin.y, first, accuracy: 1)
+        browser.goForward(nil)
+        XCTAssertEqual(table.selectedRow, 2)
+        XCTAssertEqual(browser.reader.contentView.bounds.origin.y, second, accuracy: 1)
+    }
+
+    func testOpeningMarkedFileActivatesComparisonFromOrdinaryFilesTree() async throws {
+        _ = NSApplication.shared
+        let root = try makeFixture()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let clean = root.appendingPathComponent("Start.md")
+        let changed = root.appendingPathComponent("Changed.md")
+        try Data("# Start".utf8).write(to: clean)
+        try Data("# Guide\n\nPrevious wording".utf8).write(to: changed)
+        try git("init", "-q", in: root)
+        try git("add", ".", in: root)
+        try git("commit", "-qm", "base", in: root)
+        try Data("# Guide\n\nCurrent wording".utf8).write(to: changed)
+
+        let browser = try ReaderWindow(root: root, document: clean)
+        defer { browser.close() }
+        let window = try XCTUnwrap(browser.window)
+        let split = try XCTUnwrap(window.contentViewController as? NSSplitViewController)
+        let session = try XCTUnwrap(split.splitViewItems[1].viewController as? DocumentReviewSession)
+        let sidebar = split.splitViewItems[0].viewController.view
+        let table = try XCTUnwrap(descendants(sidebar).compactMap { $0 as? NSOutlineView }.first)
+        let scope = try XCTUnwrap(descendants(sidebar).compactMap { $0 as? NSPopUpButton }.first)
+        func markedRow() -> Int? {
+            (0..<table.numberOfRows).first { row in
+                guard let item = table.item(atRow: row),
+                      let cell = table.delegate?.outlineView?(table, viewFor: table.outlineTableColumn,
+                                                              item: item) as? NSTableCellView else { return false }
+                return cell.textField?.stringValue == changed.lastPathComponent &&
+                    cell.toolTip?.components(separatedBy: "\n").contains(localized("comparison.modified")) == true
+            }
+        }
+        for _ in 0..<150 where markedRow() == nil { try await Task.sleep(for: .milliseconds(20)) }
+        let row = try XCTUnwrap(markedRow())
+        XCTAssertFalse(scope.isHidden)
+        XCTAssertEqual(scope.indexOfSelectedItem, 0)
+        XCTAssertFalse(session.isActive)
+        XCTAssertEqual(browser.documentURL, clean)
+
+        table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+        let open = try XCTUnwrap(table.action)
+        XCTAssertTrue(NSApp.sendAction(open, to: table.target, from: table))
+        XCTAssertTrue(session.isActive)
+        XCTAssertEqual(browser.documentURL, changed)
+        for _ in 0..<150 where session.focusedReader === browser.reader {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertEqual(session.displayMode, .sideBySide)
+        let earlier = try XCTUnwrap(descendants(session.view).compactMap { $0 as? ReaderView }
+            .first { $0 !== browser.reader && $0 !== session.focusedReader })
+        XCTAssertTrue(earlier.textView.string.contains("Previous"))
+        XCTAssertFalse(session.focusedReader.textView.string.contains("Previous"))
+        XCTAssertTrue(session.focusedReader.textView.string.contains("Current"))
+        XCTAssertEqual(scope.indexOfSelectedItem, 0)
+        XCTAssertEqual(table.selectedRow, markedRow())
+
+        browser.toggleChanges(nil)
+        XCTAssertFalse(session.isActive)
+        XCTAssertTrue(browser.reader.textView.string.contains("Current"))
+        browser.goBack(nil)
+        XCTAssertEqual(browser.documentURL, clean)
+        XCTAssertFalse(session.isActive)
+    }
+
+    private func git(_ arguments: String..., in root: URL) throws {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/git")
+        process.currentDirectoryURL = root
+        process.arguments = ["-c", "user.name=Test", "-c", "user.email=test@example.invalid"] + arguments
+        process.environment = ["PATH": "/usr/bin:/bin", "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1"]
+        try process.run()
+        process.waitUntilExit()
+        XCTAssertEqual(process.terminationStatus, 0)
+    }
+
+    private func makeFixture() throws -> URL {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+            .resolvingSymlinksInPath()
+        let folder = root.appendingPathComponent("another-long-directory-name", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let file = folder.appendingPathComponent("A Very Long Document Name.md")
+        let paragraphs = (1...35).map { "Reference paragraph \($0) with a distinctive phrase.\n\n" }.joined()
+        try ("# First\n\n" + paragraphs + "## Repeat\n\n" + paragraphs + "## Repeat\n\n" + paragraphs)
+            .write(to: file, atomically: true, encoding: .utf8)
+        return root
+    }
+
+    private func descendants(_ view: NSView) -> [NSView] {
+        [view] + view.subviews.flatMap(descendants)
+    }
+}

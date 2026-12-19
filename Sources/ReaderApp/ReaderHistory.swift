@@ -1,0 +1,84 @@
+import CoreGraphics
+import Foundation
+
+struct ReaderHistory {
+    struct Review: Equatable {
+        var baseline: GitComparisonBaseline
+        var readingFragment: String?
+        var readingViewport: CGPoint?
+    }
+
+    struct Entry: Equatable {
+        let url: URL
+        var fragment: String?
+        var viewport: CGPoint?
+        var review: Review?
+        // A path selected from Git may have no corresponding file or folder on disk.
+        let snapshotRoot: URL?
+
+        init(url: URL, fragment: String? = nil, viewport: CGPoint? = nil,
+             review: Review? = nil, snapshotRoot: URL? = nil) {
+            self.url = url.standardizedFileURL
+            self.fragment = fragment
+            self.viewport = viewport
+            self.review = review
+            self.snapshotRoot = snapshotRoot
+        }
+    }
+
+    private(set) var current: Entry?
+    private var back: [Entry] = []
+    private var forward: [Entry] = []
+
+    var canGoBack: Bool { !back.isEmpty }
+    var canGoForward: Bool { !forward.isEmpty }
+
+    // A mode switch isn't another page. Keep the original reading position
+    // separate from the position in the (possibly much longer) comparison.
+    mutating func setReview(_ baseline: GitComparisonBaseline?, readingViewport: CGPoint) {
+        guard var entry = current, entry.review?.baseline != baseline else { return }
+        if let baseline {
+            entry.review = entry.review ?? Review(baseline: baseline, readingFragment: entry.fragment,
+                                                   readingViewport: readingViewport)
+            entry.review?.baseline = baseline
+            entry.fragment = nil
+            entry.viewport = nil
+        } else {
+            entry.fragment = entry.review?.readingFragment
+            entry.viewport = entry.review?.readingViewport
+            entry.review = nil
+        }
+        current = entry
+    }
+
+    @discardableResult
+    mutating func navigate(to entry: Entry, leaving viewport: CGPoint?, load: (Entry) -> Bool) -> Bool {
+        if current?.url == entry.url && current?.fragment == entry.fragment { return true }
+        guard load(entry) else { return false }
+        if var previous = current {
+            previous.viewport = viewport
+            back.append(previous)
+        }
+        current = entry
+        forward.removeAll()
+        return true
+    }
+
+    @discardableResult
+    mutating func goBack(leaving viewport: CGPoint?, load: (Entry) -> Bool) -> Bool {
+        guard let destination = back.last, var previous = current, load(destination) else { return false }
+        previous.viewport = viewport
+        forward.append(previous)
+        current = back.removeLast()
+        return true
+    }
+
+    @discardableResult
+    mutating func goForward(leaving viewport: CGPoint?, load: (Entry) -> Bool) -> Bool {
+        guard let destination = forward.last, var previous = current, load(destination) else { return false }
+        previous.viewport = viewport
+        back.append(previous)
+        current = forward.removeLast()
+        return true
+    }
+}

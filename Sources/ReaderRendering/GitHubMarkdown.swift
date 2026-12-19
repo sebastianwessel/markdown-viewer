@@ -1,0 +1,140 @@
+import AppKit
+
+/// Source columns from Foundation are one-based UTF-8 byte columns, even when
+/// Markdown contains emoji. Keep line identity across masked definition blocks.
+struct MarkdownSourceLines {
+    let rows: [Substring]
+
+    init(_ source: String) {
+        rows = source.split(omittingEmptySubsequences: false) { $0 == "\n" || $0 == "\r\n" || $0 == "\r" }
+    }
+
+    static func range(_ position: AttributedString.MarkdownSourcePosition, in rows: [Substring]) -> Range<String.Index>? {
+        guard rows.indices.contains(position.startLine - 1), rows.indices.contains(position.endLine - 1),
+              position.startColumn > 0 else { return nil }
+        let first = rows[position.startLine - 1], last = rows[position.endLine - 1]
+        let bytes = first.utf8
+        guard let start = bytes.index(bytes.startIndex, offsetBy: position.startColumn - 1, limitedBy: bytes.endIndex),
+              let end = last.utf8.index(last.startIndex, offsetBy: min(position.endColumn, last.utf8.count), limitedBy: last.endIndex),
+              start <= end else { return nil }
+        return start..<end
+    }
+}
+
+struct FootnoteSection {
+    struct Definition {
+        let lines: [Substring]
+        var source: String { lines.joined(separator: "\n") }
+    }
+
+    static let reference = try! NSRegularExpression(pattern: #"\[\^([^\]\s\[]+)\]"#)
+    private static let definition = try! NSRegularExpression(pattern: #"^ {0,3}\[\^([^\]\s\[]+)\]:[ \t]*"#)
+    private(set) var definitions: [String: Definition] = [:]
+    private(set) var removed: [Range<String.Index>] = []
+    private(set) var order: [String] = []
+    private(set) var counts: [String: Int] = [:]
+    private var numbers: [String: Int] = [:]
+    let body: String
+
+    init(_ input: String, original: MarkdownSourceLines) {
+        guard input.contains("[^") && input.contains("]:") else { body = input; return }
+        let rows = MarkdownSourceLines(input).rows
+        var output = rows.map(String.init)
+        var fence: (character: Character, length: Int)?
+        var htmlEnd: String?
+        var index = 0
+        while index < rows.count {
+            let raw = String(rows[index])
+            let trimmed = raw.drop(while: { $0 == " " })
+            if let end = htmlEnd {
+                if trimmed.lowercased().contains(end) { htmlEnd = nil }
+                index += 1
+                continue
+            }
+            if let marker = fence {
+                let prefix = trimmed.prefix(while: { $0 == marker.character })
+                if raw.count - trimmed.count <= 3, prefix.count >= marker.length,
+                   trimmed.dropFirst(prefix.count).allSatisfy(\.isWhitespace) { fence = nil }
+                index += 1
+                continue
+            }
+            if raw.count - trimmed.count <= 3 {
+                if let first = trimmed.first, first == "`" || first == "~" {
+                    let width = trimmed.prefix(while: { $0 == first }).count
+                    if width >= 3 { fence = (first, width); index += 1; continue }
+                }
+                let lower = trimmed.lowercased()
+                let htmlPairs = [("<!--", "-->"), ("<script", "</script>"), ("<pre", "</pre>"), ("<style", "</style>"), ("<textarea", "</textarea>")]
+                if let (_, end) = htmlPairs.first(where: { lower.hasPrefix($0.0) }) {
+                    if !lower.contains(end) { htmlEnd = end }
+                    index += 1
+                    continue
+                }
+            }
+            let rawText = raw as NSString
+            guard let match = Self.definition.firstMatch(in: raw, range: NSRange(location: 0, length: rawText.length)),
+                  original.rows.indices.contains(index) else { index += 1; continue }
+            let label = rawText.substring(with: match.range(at: 1)).lowercased()
+            let firstLine = index
+            let prefixLength = rawText.substring(with: match.range).count
+            var lines = [original.rows[index].dropFirst(prefixLength)]
+            output[index] = ""
+            index += 1
+            while index < rows.count {
+                let row = rows[index]
+                if row.hasPrefix("    ") || row.hasPrefix("\t") {
+                    lines.append(original.rows[index].dropFirst(row.hasPrefix("\t") ? 1 : 4))
+                } else if row.trimmingCharacters(in: .whitespaces).isEmpty,
+                          index + 1 < rows.count, rows[index + 1].hasPrefix("    ") || rows[index + 1].hasPrefix("\t") {
+                    lines.append(original.rows[index].prefix(0))
+                } else if lines.last?.hasSuffix("  ") == true || lines.last?.hasSuffix("\\") == true,
+                          !row.isEmpty, !row.hasPrefix("[^") {
+                    lines.append(original.rows[index])
+                } else { break }
+                output[index] = ""
+                index += 1
+            }
+            if definitions[label] == nil { definitions[label] = Definition(lines: lines) }
+            removed.append(original.rows[firstLine].startIndex..<original.rows[index - 1].endIndex)
+        }
+        body = output.joined(separator: "\n")
+    }
+
+    mutating func record(_ label: String) -> (number: Int, occurrence: Int) {
+        let count = counts[label, default: 0] + 1
+        counts[label] = count
+        if let number = numbers[label] { return (number, count) }
+        order.append(label)
+        numbers[label] = order.count
+        return (order.count, count)
+    }
+
+    static func anchor(number: Int, occurrence: Int? = nil) -> String {
+        occurrence.map { "footnote:\(number):ref:\($0)" } ?? "footnote:\(number)"
+    }
+}
+
+enum GitHubAlert: String, CaseIterable {
+    case note, tip, important, warning, caution
+
+    var title: String { rawValue.capitalized }
+    private static let inks: [GitHubAlert: NSColor] = [
+        .note: .readerColor(light: 0x125aa8, dark: 0x84bfff),
+        .tip: .readerColor(light: 0x176832, dark: 0x80d99c),
+        .important: .readerColor(light: 0x6e379e, dark: 0xcda1fa),
+        .warning: .readerColor(light: 0x7d5105, dark: 0xf3bd59),
+        .caution: .readerColor(light: 0xa5222d, dark: 0xff969e)
+    ]
+
+    var color: NSColor { Self.inks[self]! }
+
+    var symbol: String {
+        switch self {
+        case .note: "info.circle"
+        case .tip: "lightbulb"
+        case .important: "exclamationmark.bubble"
+        case .warning: "exclamationmark.triangle"
+        case .caution: "exclamationmark.octagon"
+        }
+    }
+}

@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="300" viewBox="0 0 1000 300" role="img" aria-labelledby="title">
+  <title id="title">Trail climbing to a lookout and descending into a valley</title>
+  <rect width="1000" height="300" fill="#e6f4f6"/>
+  <circle cx="744" cy="68" r="30" fill="#edb65f"/>
+  <path d="M0 233L150 155L225 192L415 55L500 126L580 90L785 216L890 167L1000 201V300H0Z" fill="#527e80"/>
+  <path d="M0 259L135 206L240 228L415 116L570 205L668 161L795 237L920 210L1000 238V300H0Z" fill="#254e55"/>
+  <path d="M40 266L186 224L246 237L415 125L538 212L582 218L655 185L789 244L948 224" fill="none" stroke="#fff4cc" stroke-width="5" stroke-dasharray="10 8" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

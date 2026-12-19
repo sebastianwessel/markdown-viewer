@@ -1,0 +1,152 @@
+# Verification
+
+The native refactor was exercised on arm64 macOS 27.2.1 (26B131), using Xcode 27.2 (27B52). The application and Quick Look extension target macOS 14. Use the same `Examples/Field-Notes.md` and adjacent Assets directory to repeat the checks.
+
+## Repository readiness, December 19, 2026
+
+The integrated local suites executed 136 tests: 135 passed, none failed, and one AppKit sheet test was skipped because the terminal lacked a logged-in desktop. An independent coverage-instrumented run reported 8,448 of 10,047 first-party Swift executable lines (84.08%), including the app and Finder preview objects and excluding tests, dependencies and vendored code. The 80% CI gate rejects missing source mappings. The workflow checker, localization lint, shell syntax and ad-hoc-signed release archive also passed locally.
+
+Remote HTTPS image downloads now use an ephemeral session, a transfer-size cap and timeouts; tests cover response acceptance. Image decoding dimensions remain unbounded and remote hosts still receive image requests. Review identified other production risks: comparison rendering runs on the main actor, Git scans scale with repository content, Git subprocesses cannot be interrupted mid-command, and document or subprocess output sizes are not bounded. AppKit concurrency warnings and Swift 5 language mode remain; existing Swift formatting debt is not subject to a full-repository gate. Developer ID signing, notarization, desktop-only sheet behavior and large-repository performance remain unverified. These results do not establish enterprise readiness.
+
+## Integrated interaction and state audit, December 19, 2026
+
+Six independently assigned implementation areas and an additional integration review covered comparison presentation, rendering, Git snapshot consistency, document navigation, sidebars and command placement. The placement and frequency matrix in [design.md](design.md) defines each command's owner, context and expected visibility.
+
+| Area | Evidence from the final implementation |
+| --- | --- |
+| Missing comparison pane | A composited native window capture reproduced the apparent blank earlier pane: an opaque custom drawing surface painted beyond its own bounds despite positive sibling frames. Explicit clipping and stable mounted comparison views fixed the problem; the header resize regression was corrected separately. Dark and light offscreen captures and the final logged-in German dark-appearance window showed both full revisions, the header, and the red/green/blue connector geometry. |
+| Live sidebar and review | In a disposable repository, selecting a changed document displayed its earlier and current revisions. Hiding/reopening Files preserved the selection and comparison; the leading toolbar contained the sidebar toggle and Back/Forward. Switching the baseline from last commit to main cleared stale badges, showed loading, then updated the tree and displayed a no-changes message for an unchanged branch snapshot. Added, modified, renamed and removed files appeared in the same hierarchy. Selecting a removed file displayed its earlier content, an explicit absence notice in the current pane, an earlier-version outline, and disabled Editor and Share. Switching to inline kept the earlier outline. An earlier desktop pass also exercised raw/rendered switching, changed-files scope, Back, and version-specific frontmatter. |
+| Rendering and scrolling | Fenced-code replacements highlight changed lines and tokens rather than treating every line as new. Tests cover ambiguous block alignment, wrapped ranges, EOF, CRLF, repeated headings, and Unicode. Native layout/scroll tests verified both pane widths, clipping, and scroll-anchor preservation after text-size changes. |
+| Git, navigation and actions | Tests with real Git repositories covered resolved comparison commits, actual working-copy bytes, branch merge bases, additions, removals, renames, case-only paths, and sparse or assume-unchanged entries. Navigation tests exercised the same logical file through macOS path aliases, clean-file transition, history, sidebar intent and stale request rejection. Tests verified action eligibility, read-only snapshot annotations, stale selection protection, preference synchronization, and invalid UTF-8 recovery. |
+| Remaining checks | VoiceOver speech, keyboard-only discovery and Find immediately after tree selection, toolbar overflow on a narrow live window, Finder's installed Quick Look dispatch, a real selected external editor, actual share delivery and macOS 14 hardware remain manual checks. Large-repository scan performance has not been benchmarked. Working-tree file statuses are observed sequentially, not as one atomic filesystem snapshot. Historical images are still resolved where possible against local assets. |
+
+Final Swift verification: 134 tests executed across renderer (79) and application (55) suites; 133 passed, zero failures, and one comment-sheet test skipped because its AppKit sheet requires a logged-in desktop. The final graphical check used an isolated signed QA bundle compiled from the same source; it did not replace the installed app or modify the user's repositories. The Apple Silicon release archive (4,567,882 bytes) passed strict recursive code-signature verification and ZIP integrity validation. The workflow checker validates 22 scenarios, and all ten localization files passed plist validation.
+
+## Visual side-by-side comparison, December 19, 2026
+
+| Area | Observed result |
+| --- | --- |
+| Default and layout | A native Git fixture opened in rendered side-by-side mode. Both snapshots retained their own text; the previous and current panes were equal in width with a 44 pt middle gutter. Switching to inline removed the gutter, and switching rendering independently retained the layout. |
+| Connection geometry | A real rendered fixture with one removal, one replacement and one insertion produced three ribbons in that order. The empty endpoints measured 3 pt, and the replacement endpoint matched its native TextKit line bounds. Narrower columns increased a wrapped insertion's ribbon height. Scrolling one snapshot beyond the changes tapered the earlier endpoint at the viewport edge; scrolling both beyond the changes removed all ribbons. Hit testing selected the intended replacement. An additional renderer test verified wrapped multiline ranges, Unicode, invalid ranges, EOF and an empty document. |
+| Appearance and detail | Offscreen native bitmaps showed distinct red, blue and green bands in light and dark appearance, including the red/green edges of the selected replacement and the two tapered anchors. Tests verified stronger highlighting on changed words than unchanged words inside replacements in both rendered and raw views. |
+
+The full Swift suites executed 102 tests (101 passed, one desktop-only comment sheet test skipped), and 21 acceptance scenarios and all ten localization files passed validation. The workflow recorded actual span geometry and scrolling rather than a mere count of edit records. The signed Apple Silicon archive (4,493,294 bytes) passed strict recursive signature and ZIP integrity checks. A static independent review found no release blockers. Full logged-in desktop appearance and interactive review remain manual checks; the shell launch probe cannot access WindowServer.
+
+## Independent comparison modes and sidebar footer, December 19, 2026
+
+| Area | Observed result |
+| --- | --- |
+| Compact controls | A native component probe measured the icon groups, count and three actions within 288 pt at 29 pt height. Footer tests measured 56 pt height at sidebar widths of 205, 260 and 340 pt, checked the Notes tab and local/remote ref selection, and verified the menu alternative. The logged-in German dark-appearance QA build showed the branch and baseline at the bottom of Files and the two icon groups in the upper document row. |
+| Comparison | Live desktop exercise displayed both formatted snapshots with red/green gutter marks, including a small insertion anchor on the earlier side, then switched to raw Markdown without changing the split layout and returned to raw inline comparison. Native integration tests checked all four combinations, equal pane widths, matching heading positions, scroll synchronization in both directions, mode persistence across files and untouched Markdown bytes. Raw snapshot tests retained exact CRLF and Unicode source. |
+| Scrolling | In the desktop QA build, the initial large scroll could overshoot on the other side while TextKit estimated layout; reversing direction aligned the repeated headings. The final implementation establishes both complete text geometries before linking and includes matching headings as landmarks. The updated automated integration test passed; the final scroll refinement has not yet been rechecked on the logged-in desktop. Exact pixel alignment is not guaranteed for unequal content, images or wrapping. |
+| Breadcrumb | Live QA exposed a visually blank NSPathControl despite its accessibility tree reporting every component. Replaced it with native folder text buttons, the visible filename and an ancestor overflow menu. The final offscreen dark-appearance bitmap showed `Documentation › guides › Release.md` with legible complete names. Tests measured wide/narrow row geometry, dispatched the folder action and checked the overflow control at 180 pt. The final breadcrumb has not been rechecked on the logged-in desktop. |
+
+On macOS 27.2.1 with the Xcode 27.3 SDK, the final Swift suites passed 98 tests and skipped one desktop-only comment sheet test; 20 workflow scenarios, the project skill structure check, and all ten localization files passed. The release script produced the 4,476,405-byte Apple Silicon archive; strict recursive signature and ZIP integrity checks passed. The shell launch probe requires WindowServer; desktop review used an isolated signed QA bundle. Live light appearance, final compact-window visual checks, VoiceOver speech and Finder preview dispatch remain manual checks.
+
+## Three-pane navigation and review, December 19, 2026
+
+| Area | Observed result |
+| --- | --- |
+| Native layout | Offscreen AppKit measurements at 1200 and 940 pt gave a 205 pt files pane, an 815 or 555 pt reader respectively, and a 180 pt outline. At the 520 pt minimum, the reader had 315 pt with Files visible and Outline collapsed, and 520 pt with both hidden. The path control followed the reading width minus 24 pt. The desktop dark-appearance German window showed the complete nested path, legible selected file, toolbar actions and trailing outline. |
+| Review tree | A live desktop test in a disposable repository opened an edited Markdown file from All files and displayed its local comparison. Selecting `main` as the comparison baseline marked committed additions, changes and removals in their folders. Changed files retained that hierarchy and excluded the unchanged README. Selecting an added document opened its comparison and kept `main` as the baseline. |
+| Comparison context | The desktop displayed the reviewed branch and abbreviated commit, the selected baseline branch and the common commit. Tests exercised the version context at compact widths, a missing comparison target and local/remote ref selection. |
+| Outline | The native toolbar toggle independently hid and restored the trailing outline while retaining the files tree and comparison. Integration tests navigated repeated headings and restored their positions through Back and Forward. |
+
+On macOS 27.2.1 with the Xcode 27.3 SDK, the Swift suites passed 92 tests, skipped one desktop comment-sheet test and had no failures. The workflow checker validated 19 scenarios; all six localization files passed `plutil` validation. The release build created the Apple Silicon archive (4,415,705 bytes); strict recursive code-signature verification and ZIP integrity checks passed. The desktop exercise used an isolated signed QA bundle built from the same production sources. The shell launch probe requires WindowServer; live light-appearance and minimum-width visual checks, VoiceOver speech and Finder preview dispatch remain manual checks.
+
+## Branch review, December 14, 2026
+
+| Area | Observed result |
+| --- | --- |
+| Comparison | A real repository diverged from `main`. Review used the shared commit and the checked-out commit. It excluded target-only edits, staged edits, and unstaged edits. Selecting the remote-tracking ref produced the same result. An unknown target and unrelated history produced distinct errors. |
+| Navigation | An AppKit integration test selected the branch through its native menu action, turned on the Changed files filter, and opened a committed document missing from the working tree. Back preserved the selected target. Since the last commit returned to working-tree edits. The backend fixture covered additions, renames and deletions and checked that working copies and index bytes were unchanged. |
+| Layout | Offscreen AppKit checks exercised the branch picker in English and German from 235 to 720 pt with a long target. Both menus remained reachable, and native menu selection dispatched the correct ref when local and remote labels coincided. |
+
+The Swift suites passed 85 tests and skipped one comment-sheet test in the restricted terminal. The workflow checker validated 18 scenarios and both localization tables passed validation. The Apple Silicon bundle passed strict signature verification, and its ZIP passed the archive integrity check. Branch-review UI checks used AppKit windows offscreen. The packaged launch check requires a logged-in WindowServer session, which the terminal could not access.
+
+## Native window design, December 14, 2026
+
+| Area | Observed result |
+| --- | --- |
+| Window toolbar | In a 940 pt German window in dark appearance, the document path and all five document commands were visible with a long repository name. The editor menu, native Share sheet and Document Properties popover opened from their toolbar icons. The Share sheet identified the active Markdown file. |
+| Sidebar | The same window showed the Files, Outline and Notes choices at equal widths. The selected filename was legible with focus in the reader. Offscreen checks exercised the changed-file filter and selection of a deleted document. |
+| Review | The desktop displayed added text underlined and removed text struck through. The change list appeared in a popover. Toggling Changes again returned to reading. Offscreen AppKit checks exercised English and German at 940, 720 and 520 pt in light and dark appearance. Review controls fit at every width, the compact menu opened Markdown and Previous, and leaving review restored the selection. |
+
+The Swift suites passed 81 tests and skipped one comment-sheet test in the restricted shell. The workflow checker validated 17 scenarios. The Apple Silicon app passed strict signature verification, and the archive passed the ZIP integrity check. Live visual checks covered the regular-width dark window. Light appearance and compact widths were checked offscreen.
+
+## Native Git review and toolbar, December 14, 2026
+
+| Area | Observed result |
+| --- | --- |
+| Document toolbar | At the default 940 pt window width with German labels and a long repository name, the toolbar displayed Open in Editor, its editor chooser, Share, and Document properties. The initial layout overflowed these controls. Rebalancing toolbar priorities and truncating long breadcrumb paths kept the new actions visible. The installed-editor menu displayed TextEdit, Visual Studio Code, Xcode, and Zed. The native share sheet identified the active Markdown file. |
+| Document properties | The reading column began with the document title. The header popover displayed nested tags, a mapping with typed values, and a multiline value after disclosure. In Changes, the metadata change list item opened the popover and its Before selector switched snapshots. The renderer regression exercised body source mapping with detached metadata. |
+| Git comparison | The desktop fixture contained both staged and unstaged edits. Inline showed removed wording struck through and added wording underlined. Source displayed both Git hunks. Before and Current displayed their corresponding rendered versions. The Files filter listed added, deleted, renamed and untracked Markdown paths. Selecting the deleted file opened its former body in review. |
+| Reading state | A native integration test captured a selected passage, compared two Git snapshots, checked added and removed text, and verified the selection and file bytes after leaving Changes. Another check confirmed repository-defined clean filters stayed disabled and the Git index bytes were preserved. Linked worktree, absent first commit, odd filenames, deleted directories, and non-Git cases passed. |
+
+The full suite passed 79 tests and skipped one comment-sheet test in the restricted terminal. The workflow checker validated 16 scenarios. The release script produced and verified the signed Apple Silicon archive. The logged-in desktop verification used isolated signed app copies built from the same source. The terminal Launch Services probe requires access to WindowServer. Finder Quick Look dispatch and opening the document in a chosen editor remain desktop checks.
+
+## Documentation browsing, review and printing, December 13, 2026
+
+| Area | Observed result |
+| --- | --- |
+| Document spacing | At 16 pt in dark appearance, Release Guide has 16 pt of visible page space from checklist to code and from code to table. The code baselines are 20 pt apart and the table header has equal padding above and below. The visible gaps scale to 14 and 24 pt at those reading sizes. |
+| Document properties | The reader displays a collapsed disclosure and Quick Look displays it expanded. Native tests exercise nested maps and lists, folded and literal values, CRLF and Unicode source offsets. The desktop disclosure showed a nested flow mapping, a sequence of mappings and a two-line literal value. Existing sample comments resolved after the metadata changed. |
+| Review | The toolbar now labels the comment action explicitly. Marker tests cover overlapping ranges, narrow layouts, accessibility and moving markers as the document scrolls. A native window probe loaded the correct saved comment and selected its passage when navigating Back and Forward between files. |
+| Documentation navigation | A native window test opened a Markdown link with an encoded filename and Unicode heading fragment in the current window. Back restored the previous content offset and Forward restored the target file. Following a directory link opened its index and cleared the old Forward branch. A separate probe selected a nested file in the asynchronous outline and checked Git root inference, explicit folder roots, and current print and sharing targets. |
+| Print | The native print operation saved a PDF without moving the on-screen selection. Letter and A5 test PDFs held 11 and 14 pages with all 42 section headings once in source order. The checks found late-page code, table cells, disclosure text, diagram labels and footnotes. Neither PDF contained the Markdown fence delimiters. |
+
+On the desktop, the signed QA copy showed the Files, Contents and Annotations tabs, selected a nested file, and followed its relative Markdown link. Back and Forward changed the current file without opening another window. Clicking the Docs breadcrumb returned to Files and selected that folder. The Open Folder chooser opened with the expected folder-selection action. The comment shortcut focused a multiline sheet, Save wrote the comment next to the test document, and the margin marker reopened the full text after returning to the document. Print preview reported three pages with the native PDF controls. The Share sheet showed the expected original filename after switching between documents, with Mail and AirDrop available.
+
+The Swift suite passed 67 tests with one desktop sheet test skipped in the restricted shell. The desktop exercise separately verified comment creation, persistence and marker navigation. The workflow check validated 15 scenarios. The release script produced the signed app and verified the extracted archive and Quick Look signature. The shell's launch probe requires WindowServer access. The desktop check used a copy of the release executables with a separate bundle identifier. Finder's installed-provider dispatch and physical printer output remain manual checks.
+
+## Media, Markdown and layout, December 9, 2026
+
+| Scenario | Observations from the native reader |
+| --- | --- |
+| MD-INSPECT | Before the change the 204 × 355 pt route diagram stayed at 1× even in a window that could display it at 2×. The new inspector centered it at 1.515×, 1.994× and 0.980× in 800 × 600, 980 × 770 and 350 × 410 pt windows. The 1000 × 300 pt image fitted at 0.80×, 0.98× and 0.35×. |
+| MD-READ and MD-REVIEW | An offscreen reader displayed checked and unchecked task states, distinct Swift syntax colors, a hard break and strikethrough. Literal and escaped markers remained intact. Selections in repeated and Unicode code mapped to the correct UTF-16 source ranges in both LF and CRLF documents. The selected passage and its review highlight survived a change from light to dark appearance and from 16 to 24 pt. |
+| MD-DIAGRAMS | On the 8-node, 12-edge review fixture in `FlowchartLayoutTests`, regular spacing produced 13 crossings and one connector under a label. The selected spacing produced one crossing and no reported geometry defects. PDFKit found all eight node labels and three edge captions. A separate cyclic fixture retained its 12 routes and seven edge labels in all four declared directions. |
+| Layout cost and trade-off | Seven interleaved release runs per variant on the Apple M1 Max measured from `openDocument(at:)` through forced TextKit layout in a 900 × 700 pt offscreen window. Median time on the review fixture was 14.89 ms with selection and 12.12 ms with regular spacing. On a 32-node, 48-edge fixture the medians were 68.05 and 27.20 ms. Layout errors fell from five to one, including clearing a connector from a node. Crossings increased from 135 to 148 on that fixture. |
+
+The final suite passed 29 Swift tests. The workflow checker validated all 12 scenarios. The release script built the app and Quick Look extension and verified the extracted archive's signature. In this terminal, SwiftPM needed a writable module cache, `--disable-sandbox` and `-debug-info-format none` for the release. The command-line launch check reported that WindowServer was unavailable to the shell.
+
+On the logged-in desktop, the signed app opened its German chooser and displayed Field Notes. The accessibility tree contained separate groups for the image and diagram, each with a labeled canvas and five actions. Activating full screen on the inline diagram opened a diagram-only Space. Escape returned to the document. Entering full screen from a detached inspector and pressing Escape retained the inspector. Light appearance and 20 pt text survived quitting and relaunching the app. System appearance and 16 pt were restored after the check.
+
+Quick Look’s controller rendered both attachments in-process with the inspection controls disabled. Finder Space-bar dispatch, spoken VoiceOver output, physical trackpad pinch and running the build on macOS 14 remain manual checks.
+
+## Native refactor verification, December 9, 2026
+
+| Area | Observed result |
+| --- | --- |
+| Reader and outline | Offscreen AppKit opened Field Notes in an actual document window. Its selectable, read-only text view used TextKit 2. All six headings appeared, including separate destinations for the two Equipment sections. The local SVG loaded from its encoded relative path and retained its 1000 × 300 dimensions. Visual inspection initially found vertically stacked table cells. The corrected view showed Item/Purpose, Map/Find either route, and Torch/Read the signs at dusk in two aligned columns. |
+| Diagrams | The release-mode Mermaid renderer produced a single-page vector PDF for the route flowchart (204 × 355 points) and a sequence diagram (280 × 118 points). PDFKit extracted the node, branch and message labels. An unsupported diagram returned a rendering error; the reader's fallback preserves diagram source. |
+| Media inspector | Activating each attachment in the native reader opened a corresponding inspector. Closing the reader closed both inspectors. An offscreen inspector probe performed zoom, pan and fit through its native scroll view, and verified the window's native full-screen capability. |
+| Highlight and source positions | The native toolbar highlighted a selection spanning bold and plain text. The 12-character displayed quote “Ridge offers” mapped to a 14-unit Markdown source range that includes the closing bold delimiters. After insertion above the passage, reopening the document moved the TextKit background-color range from UTF-16 offset 325 to 354. Both spans matched the selected quote before and after the edit. |
+| Persistence | Sidecar round-trip, quote matching, ambiguous and deleted passages, competing writes and preservation of malformed sidecars are covered by Swift tests. The native window exercise confirmed the comment survived a reopen and that saving the annotation preserved the Markdown bytes. |
+| Preview extension | The actual Quick Look controller completed its async preview entry point on Field Notes in-process. It displayed the native reader with both media attachments and disabled media inspection. macOS controls registration and dispatch from Finder. |
+| Release bundle | The 3,635,688-byte arm64 ZIP was extracted into a fresh directory. Both executables matched their staged copies byte for byte, and the app and embedded extension passed strict recursive signature verification. Both binaries directly link AppKit, Core Graphics and Core Text. Linkage inspection found zero direct links to WebKit or JavaScriptCore, and the bundle scan found zero JavaScript, HTML or CSS assets. Both bundles contain the MermaidKit license. |
+| Workflow | The Swift suite passed 13 tests and the project workflow check validated 12 acceptance scenarios. The package pins the native diagram engine's revision and records its license. |
+
+## Packaged startup review
+
+The previous terminal launch returned `kLSNoExecutableErr`. The app bundle contained an executable with execute permission. Running it directly aborted in macOS application registration before the app delegate received a launch callback. Apple’s TextEdit produced the same Launch Services error from this terminal. The packaged launch probe confirmed that the terminal had no accessible graphical session.
+
+A follow-up review passed 14 Swift tests with zero skips, including a heading that uses image alternative text. An offscreen exercise of the Quick Look controller returned locally available text while an HTTPS image was unavailable.
+
+On the interactive desktop, launching the packaged app opened the German file chooser. Opening Field Notes displayed its six outline entries, selectable document, table, and both media links. Opening the diagram displayed the native inspector. Its zoom and full-screen controls were exercised, Escape restored the window, and closing it returned to Field Notes.
+
+After building, run `xcrun swift scripts/check-launch.swift` from the project root on a logged-in desktop to request Field Notes through Launch Services and check for a visible window owned by the new app process. Also exercise the file chooser by opening the bundle without a document.
+
+## Interactive acceptance
+
+1. Install the release app on a logged-in Mac. Open Field Notes from Finder and use File → Open for a second file. Change the default viewer in Get Info and use Space in Finder to test the registered preview provider.
+2. Select both Equipment entries in the outline. Check the table columns, ordered list and section navigation in a narrow window and a wide one. Repeat in dark appearance and with VoiceOver.
+3. Zoom and pan each figure on the page using the controls and a trackpad. Use full screen from the figure and leave it, then repeat from a separate inspector. Verify both return paths and the reader’s scroll position. Resize the inspector before and after a manual zoom, then restore Fit.
+4. Highlight a formatted passage, add a comment and close the reader. Edit the Markdown in the chosen external editor, reopen it and inspect the annotation. Remove its passage, select a replacement and use **Attach to Selection**.
+5. For performance, record Mac model, memory, OS, power mode, revision and fixture size. Time a cold launch to the first legible content and repeated opens of the same file. Compare the source with and without its Mermaid block. In Activity Monitor, record the app's memory and 30 seconds of idle CPU after the document appears, then repeat after opening and closing an inspector. Keep these observations separate from build times and archive size.
+
+The terminal lacked a graphical session. Finder provider dispatch, modal comment-sheet interaction, external editor launch, VoiceOver behavior, live HTTPS images, operation on macOS 14, and representative startup, CPU and memory measurements remain desktop checks.
+
+## Sample document measurement
+
+Five fresh release-mode probe processes on an Apple M1 Max opened Field Notes in an offscreen 900 × 700 point native reader and forced TextKit layout of the complete document. Elapsed time from calling `openDocument(at:)` to layout completion ranged from 26.9 to 36.0 ms (median 30.2 ms). The process’s Mach physical footprint immediately afterward ranged from 13.2 to 13.5 MiB. The probe initialized AppKit before timing and did not display a window, exercise Finder, or time application launch.

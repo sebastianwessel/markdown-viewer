@@ -1,0 +1,59 @@
+name: Verify
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call:
+    inputs:
+      ref:
+        required: false
+        type: string
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verify-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  verify:
+    name: Build and test
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+          fetch-depth: 0
+      - name: Check Swift version and shell syntax
+        run: |
+          xcrun swift --version
+          python3 -c 'import re, subprocess, sys; s = subprocess.check_output(["xcrun", "swift", "--version"], text=True); m = re.search(r"Swift version (\d+)\.(\d+)", s); sys.exit(0 if m and tuple(map(int, m.groups())) >= (6, 2) else "Swift 6.2 or newer is required")'
+          bash -n scripts/build-app.sh
+      - name: Lint changed Swift lines
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: python3 scripts/lint-changed-swift.py "$BASE_SHA"
+      - name: Validate workflow and localization files
+        run: |
+          node scripts/check-workflow.mjs
+          find Sources -name '*.strings' -exec plutil -lint {} +
+          for plist in Packaging/*.plist; do plutil -lint "$plist"; done
+      - name: Compile and run tests
+        run: xcrun swift test --enable-code-coverage
+      - name: Enforce production line coverage
+        run: |
+          python3 scripts/check-coverage.py \
+            .build/debug/codecov/default.profdata \
+            .build/debug/ReaderAppTests.xctest/Contents/MacOS/ReaderAppTests \
+            .build/debug/ReaderRenderingTests.xctest/Contents/MacOS/ReaderRenderingTests \
+            .build/debug/ReaderApp .build/debug/ReaderPreview
+      - name: Build and verify application archive
+        run: |
+          ./scripts/build-app.sh
+          codesign --verify --deep --strict 'build/Markdown Viewer.app'
+          unzip -tq build/MarkdownViewer-macOS-*.zip

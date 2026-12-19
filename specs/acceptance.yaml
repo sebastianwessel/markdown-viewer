@@ -1,0 +1,67 @@
+scenarios:
+  - id: MD-OPEN
+    source: reader.md#open
+    verify: ["Launch the packaged app without a file and verify its chooser appears. Open a file through it, open a second document from Finder, then reopen the first. Verify both can be read and the first window is reused."]
+  - id: MD-READ
+    source: reader.md#read
+    verify: ["Open a document with checked, unchecked and ordinary list items, a Swift fence with a string and a comment, and a fence in an unknown language. Verify distinct states and syntax colors, then select and copy code containing Unicode.", "Switch the appearance and reading size with the document open. Verify heading hierarchy, links, code, selection and annotations, then reopen and check the preferences."]
+  - id: MD-PROJECT-README
+    source: reader.md#read
+    verify: ["Open Release Guide in light and dark appearances and at a narrow width. Open Document properties from the toolbar using the pointer and keyboard. Expand nested sequences and mappings, scroll the popover, and copy a multiline value. Confirm that the Markdown body starts at the top of the reading surface. Inspect heading hierarchy, table wrapping, quote rails and spacing before and after the code panel. Copy a complete code block and compare its Unicode and blank lines with the source.", "Follow a footnote and return. Open a disclosure with the pointer and keyboard. Compare its body with Quick Look. Check task states, GitHub alerts, literal code and linked badges on a real README."]
+  - id: MD-NAVIGATE
+    source: reader.md#navigate
+    verify: ["Activate the second occurrence of a repeated heading, then hide the sidebar. The correct section remains in view. Follow a relative Markdown link with an encoded filename and a fragment. Search using the native Find bar."]
+  - id: MD-BROWSE-DOCS
+    source: reader.md#navigate
+    verify: ["Open a Git checkout through a nested Markdown file and open a different docs folder using File → Open Folder. Expand a subfolder in Files, follow a relative link to a heading, and verify Back and Forward restore both file and scroll position. Branch to another file after going Back.", "Click a folder crumb. Verify the Files selection, active title, heading outline and annotations agree with the current document. Print and Share should target that file."]
+  - id: MD-IMAGES
+    source: reader.md#images
+    verify: ["Open a document with a relative image path containing an encoded space and a missing image."]
+  - id: MD-DIAGRAMS
+    source: reader.md#diagrams
+    verify: ["Open a branching flowchart with avoidable crossings. Compare connector crossings or collisions to the default layout, and verify that the optimized diagram retains node and edge labels and its direction.", "Open a sequence diagram offline. Introduce a malformed diagram and check the rest of the document."]
+  - id: MD-INSPECT
+    source: reader.md#inspect
+    verify: ["Verify the resting view has no media palette. Hover, leave, and Tab to the canvas. Check the figure stays in place. Pan, zoom and fit an image and a diagram on the page with keyboard and pointing-device input. Open each in a window. Verify the whole item fits and centers initially and after resizing. Zoom manually, resize, then restore Fit.", "Enter full screen from the media controls, leave full screen and close the inspector. Verify the document position and the original link action on a linked image. Check that Quick Look renders both media without the app controls."]
+  - id: MD-EDIT-EXTERNALLY
+    source: reader.md#edit-externally
+    verify: ["Select an installed editor from the toolbar chooser and open the document there. Navigate to a sibling file, then click Open in Editor and verify that it opens the sibling in the remembered editor."]
+  - id: MD-GIT-CHANGES
+    source: reader.md#review-repository-changes
+    verify: ["Open a Git-tracked Markdown document with edits to prose, a link and a table. Turn on comparison and exercise all four combinations of Rendered Markdown, Raw Markdown, Inline comparison and Side-by-side comparison. Use the change list and arrow buttons. Turn off Changes and check the original document position and selections.", "Inspect a new, renamed and deleted file through Changed files, and verify that the repository files and index are unchanged. Test a clean file and a folder without Git."]
+  - id: MD-GIT-BRANCH-REVIEW
+    source: reader.md#review-repository-changes
+    verify: ["Create divergent feature and target branches, commit Markdown edits on both, and make staged and unstaged edits on the feature branch. Open Changes and choose the target in the sidebar footer or View menu. Check that the rendered comparison and Changed files show only the feature's committed changes since the shared commit. Return to Since the last commit and confirm the local edits appear.", "Review a rename, deletion, and a committed file missing from disk. Verify the target survives navigation, the worktree and index stay byte-identical, and an unavailable target or missing shared history leaves the menu usable. Check the controls at the minimum width in English and German."]
+  - id: MD-GIT-COMPARISON-LAYOUT
+    source: reader.md#review-repository-changes
+    verify: ["Open a long edited Markdown document, confirm side by side is the default, and confirm the earlier and current snapshots stay separate and fill equal-width columns. Scroll each side across an inserted section, then navigate using the change arrows. Check red/green margin marks and empty-side anchors in light and dark appearance.", "Switch rendering without changing layout and vice versa. Verify exact source in raw side-by-side views, meaningful absent-version labels, the selected modes across file navigation, and the original reading selection when leaving Changes. Resize through the shared header threshold and test keyboard or View menu alternatives."]
+  - id: MD-GIT-VISUAL-CONNECTORS
+    source: reader.md#review-repository-changes
+    verify: ["Compare rendered and raw revisions with separated additions, removals and replacements. Check that the central bands meet the actual displayed line spans, taper to the correct empty anchors (including a new or deleted file), emphasize changed words within comparable replacements and track wrapping when resized.", "Scroll both versions across unequal changes. Verify offscreen endpoints taper at the viewport edge and bands vanish when both ends are offscreen. Hover and click a band, verify the selected change and equivalent keyboard navigation, and inspect semantic colors in light and dark appearance."]
+  - id: MD-PRINT-SHARE
+    source: reader.md#print-and-share
+    verify: ["Use File → Print on a multipage document containing code, a table, media and collapsed contents. Save to PDF. Verify selectable text on early and late pages, paper contrast, and unchanged on-screen reading state. Switch documents and use toolbar Share and File → Share to check that the picker offers the current Markdown file."]
+  - id: MD-FINDER
+    source: reader.md#finder
+    verify: ["Install the app, use Open With, change the default in Get Info, and press Space on a Markdown file."]
+  - id: MD-RESOURCES
+    source: reader.md#resources
+    verify: ["Inspect app and extension linkage and bundled resources. Compare opening text-only and diagram documents."]
+  - id: MD-ACCESSIBILITY-AND-LOCALIZATION
+    source: reader.md#accessibility-and-localization
+    verify: ["Navigate the outline and editor controls with the keyboard. Inspect accessible names and switch appearance."]
+  - id: MD-WINDOW-DESIGN
+    source: reader.md#accessibility-and-localization
+    verify: ["Open a nested file with a long path in a Git checkout. Inspect the toolbar and full-width path row in normal reading and comparison at 1200, 940 and 520 points. Select text and check that Add Comment keeps its position and can be invoked. Verify native menu alternatives and the Document Properties popover.", "Resize and collapse both side panes independently. Use the Files and Notes destinations on the left and the outline on the right in English and German. At minimum width, switch rendering and comparison layout using the compact icon groups and View commands; verify baseline selection remains reachable with the sidebar closed. Open the change list and dismiss it without changing the document position."]
+  - id: MD-GIT-TREE-NAVIGATION
+    source: reader.md#review-repository-changes
+    verify: ["Create changes in nested directories, including deleted Markdown files. Open a clean document and wait for change states. Choose a marked file and check that its comparison opens automatically. Choose Changed files and check folder structure, selection, and status labels. Choose a target branch and confirm the tree and displayed comparison use that target. Follow a heading in the trailing outline and return with Back."]
+  - id: MD-INTERACTION-CONTINUITY
+    source: reader.md#interaction-continuity
+    verify: ["Open a real repository with clean, modified, added, renamed and deleted documents. Repeatedly switch files while review loads, change the baseline, switch all four presentation combinations, follow headings and relative links, and use Back and Forward. Verify the same destination in the title, path, selected tree row, outline, properties, notes and applicable actions. Verify the earlier pane, both version headers, breadcrumb and mode controls remain visible, including when a version is missing.", "Exercise Files, Notes, All files, Changed files, reveal folder, both sidebar visibility controls, comparison and View menu actions, refresh, comment/highlight and editor/share/print availability. Confirm no stale tree, menu selection, modal action, or mismatched revision survives a changed context. Inspect the mounted window in English and German; navigate with keyboard and pointing device; resize and change appearance."]
+  - id: MD-DOCUMENT-TRUST
+    source: reader.md#document-trust
+    verify: ["Open a fixture with raw HTML and verify it cannot alter the reader UI."]
+  - id: MD-REVIEW
+    source: reader.md#review-annotations
+    verify: ["Select text crossing inline formatting. Click Add Comment, save text, and open it from its margin marker. Try a plain highlight from Review. Reopen after inserting a paragraph above it. Verify the note moves with the passage. Remove the passage and check the note remains accessible. Reattach it to a new selection, edit its comment, delete the annotation, then reopen to verify the change persisted."]

@@ -1,0 +1,109 @@
+# Markdown reader specification
+
+This file defines the observable contract for the macOS MVP. The reader guide in `docs/reader-guide.md` describes the shipped experience. [Verification](verification.md) records execution evidence and outstanding checks.
+
+## Open
+
+Launching the app by itself opens a native file chooser. Opening a local UTF-8 Markdown document from Finder displays its reading window. Open different documents in independent windows and bring the existing window forward when the same file is opened again.
+
+## Read
+
+Render headings, paragraphs, emphasis, links, lists, fenced code, and tables as selectable native document text. Display checked and unchecked task-list states. Apply syntax colors to recognized fenced-code languages and keep unknown languages legible in monospace. Copying highlighted code preserves its text. Selections must span inline formatting and use the same text coordinates as navigation and annotation highlights.
+
+The View menu lets the reader follow the system or choose a light or dark appearance and adjust the reading size. Apply these preferences to open documents and remember them across launches. Keep headings, code, list markers, links and diagrams legible when the appearance changes. Preserve the current selection and annotations.
+
+Keep the document in a centered reading column. Scale its hierarchy and vertical rhythm with the reading size. Give related list items closer spacing than paragraphs. Draw continuous quote rails and thematic breaks. Keep tables selectable and legible when the window narrows. Preserve the source offsets of cells and annotations as their presentation changes.
+
+Show fenced code as a distinct panel with a language label when available. Offer Copy in the app, with plain-text clipboard output, confirmation, a context menu action and a keyboard equivalent. Exclude fence delimiters and surrounding list or quote prefixes. Quick Look shows the same document without app copy buttons.
+
+Support the GFM task-list, strikethrough, table and autolink extensions, plus common GitHub document conventions: five labeled alerts, numbered footnotes and return links, Unicode emoji aliases, linked image badges, explicit anchors and disclosures. Present delimited YAML front matter in a scrollable Document properties popover opened from the document toolbar. The reading surface starts with the Markdown body. Nested mappings and lists expand independently, and values support native selection and copying. Preserve the order, nested mappings and sequences, scalar types and multiline values. A source fallback keeps unsupported or malformed metadata readable. Show supported README HTML through native text, attachments and disclosure controls. The app allows collapsing sections; Quick Look presents their contents expanded.
+
+The document hierarchy follows Apple's typography guidance and GitHub Primer's Markdown scale and paragraph rhythm. Code copying and GitHub extensions follow the conventions readers encounter on github.com. [Apple typography](https://developer.apple.com/design/human-interface-guidelines/typography) · [Primer Markdown styles](https://github.com/primer/css/tree/main/src/markdown) · [GitHub formatting syntax](https://docs.github.com/en/get-started/writing-on-github/getting-started-with-writing-and-formatting-on-github/basic-writing-and-formatting-syntax) · [GFM specification](https://github.github.com/gfm/)
+
+## Navigate
+
+Open a documentation folder through File → Open Folder. Use a root-level README or index as the landing page when available. Opening an individual file infers its nearest Git root, including worktrees, and otherwise uses its containing directory.
+
+Show a Files tree and Notes in the leading sidebar. Load directories as needed, reveal the active Markdown document, and skip hidden, build and dependency directories and symbolic links in the ordinary file tree. Show the current document’s heading outline in a separate trailing pane. Both side panes can be resized, collapsed, and reopened independently. Show the current file and its path from the browsing root in a native path row above the central reading surface. Clicking a breadcrumb folder reveals it in Files.
+
+Follow same-document fragments and relative Markdown links in the current reader window, including names with encoded spaces and heading destinations. A directory link may open its README or index. Track navigation through files and headings with Back and Forward. Restore the viewport on return and keep the current page and history intact if a target cannot be opened. Keep print, sharing, the title, outline and annotations bound to the active file. Finder and File → Open reuse a window already displaying the requested document. Find text with the native Find bar.
+
+## Images
+
+Render relative image paths that resolve inside the document directory, including subdirectories and paths with encoded spaces. Support HTTPS images when the host is reachable. Remote image requests are automatic, ephemeral, and bounded to 10 MiB with request and resource timeouts; reject redirects to insecure schemes. Keep surrounding text readable when an image is unavailable. Explain the remote request and resulting disclosure to the image host in the reader guide.
+
+## Diagrams
+
+Render fenced Mermaid locally using a native parser, graph layout and drawing backend. Reduce avoidable crossings and overlaps in flowcharts while preserving their labels, connections and declared direction. Use the same diagram in the reader, inspector and Finder preview. Keep document text readable when a diagram has a syntax error.
+
+## Inspect
+
+Allow panning, zooming and fitting an unlinked image or rendered diagram directly on the page. Keep controls hidden at rest. Reveal them on pointer hover or keyboard focus without moving the figure or changing its zoom. Small media groups the actions in a compact menu. Provide controls there to open just that item in a window or in macOS full screen. Fit the entire item inside a newly opened inspector, preserving its aspect ratio and centering small as well as large media. Keep it fitted as the inspector resizes until the reader zooms manually. Returning from inspection preserves the reader's place. Linked images retain their link action.
+
+## Review annotations
+
+A reader can highlight a selected passage and attach a comment. Offer a labeled Add Comment toolbar action, a keyboard equivalent, and a margin marker that opens the corresponding comment. Show saved comments in the sidebar and distinguish them from plain highlights. Store annotations separately from the original Markdown. Reopen the document after an external edit and restore unambiguous annotations. Keep a note available for review and manual reattachment when its passage has been removed or its match is ambiguous. Support editing a comment and deleting an annotation.
+
+## Edit externally
+
+Place Open in Editor in the document actions group and keep the editor list under File → Open in Editor. Open the current document in the remembered editor, or reveal the list on first use. A separate toolbar button opens the installed editor list.
+
+## Review repository changes
+
+Offer Changes for documents in a Git working tree. Compare the file on disk with the version in the current branch’s latest commit. A single comparison includes the net staged and unstaged edits. An untracked file or a file in a repository without a commit appears as added. A deleted file can be opened from Changed files. Recognized renames retain the earlier path.
+
+Show change states in the ordinary folder hierarchy. The Changed files scope uses the same folder tree restricted to affected paths, including missing files. Selecting a changed file from either scope enters or continues its comparison. During comparison, the left sidebar footer identifies the reviewed branch and the earlier version. Full ref and commit details remain available in its accessibility help and tooltips. The View menu provides the same baseline choice when the sidebar is hidden. The trailing outline follows the current version, or the earlier version whenever the current snapshot is missing.
+
+Offer a comparison menu when another local branch or remote-tracking branch is available. Label the working-tree option **Since the last commit** and identify the source branch or detached checkout in the menu. For a selected branch, compare the pinned checked-out commit with its merge base with the target. Read both Markdown versions from Git and use that same commit range for Changed files. Keep the chosen target across document navigation within the repository. When the target disappears or the available history has no merge base, show an explanation and let the reader choose another option. [GitHub branch comparisons](https://docs.github.com/en/pull-requests/reference/branches#three-dot-and-two-dot-git-diff-comparisons)
+
+Keep the reading view separate from comparison. Offer independent **Rendering** (rendered Markdown or raw Markdown) and **Comparison layout** (inline or side by side) choices using compact labeled icon controls and corresponding View menu choices. Start with rendered Markdown and side-by-side comparison. Keep these selections while navigating documents. Inline comparison uses underline and tint for added text, strikethrough and tint for removed text, and colored margin marks. Compare rendered prose by words where the Markdown blocks match. Show old and new blocks for structural changes and source excerpts for changes such as link targets. Raw inline comparison preserves Markdown syntax and marks edited lines. Side by side displays the earlier snapshot on the left and the current snapshot on the right, with distinct change margin marks and tinted affected text. Emphasize changed words within comparable small replacements and changed lines in paired same-language code panels. A narrow central gutter connects the actual visible text ranges with curved bands: green for insertions, red for removals and blue for replacements, with a red earlier and green current edge for replacements. Taper insertions and removals to the opposite insertion or deletion point; when a counterpart is offscreen, taper to that viewport edge. Hide connections when both endpoints are offscreen. Draw from the laid-out text geometry after wrapping, scrolling or resizing. Hover a connection to identify the change and click to navigate to it; the change list and Previous/Next provide equivalent keyboard and accessible navigation. Align scrolling using corresponding change boundaries, allowing for different document lengths and wrapping. Identify a file absent in either revision rather than implying it is an empty document. Raw side-by-side views retain the exact Markdown of each snapshot. Review front matter changes from the rendered change list or the Document Properties control, which can display either metadata snapshot. Previous and Next step through changes in the selected comparison; the change list identifies additions, removals and modifications in words. Closing Changes restores the regular reader and its scroll position.
+
+Use local Git if available and leave the working tree, index and repository configuration untouched. Disable external diff helpers and configured filters while inspecting the working tree. The user can refresh explicitly after saving in an editor.
+
+## Print and share
+
+Offer macOS Print from File and ⌘P. Print the complete rendered document using the selected paper size, light paper colors, local and loaded media, expanded disclosures, and the print panel’s PDF destinations. Exclude interactive reader controls and annotation markers. During comparison print the intact current snapshot, or the earlier snapshot of a removed document, and disable printing while the snapshot is unresolved. Sharing from the toolbar or File passes the active document’s available original Markdown URL to the standard macOS sharing picker; historical-only files are not offered as local originals.
+
+## Finder
+
+Ship an installable application registered as a Markdown viewer and a Quick Look extension for rendered document previews. The preview renders locally available content immediately and can fill in HTTPS images as they arrive. The app supplies annotation and media inspection controls. Let the user choose the default viewer in Finder.
+
+## Resources
+
+Use native macOS text, graphics and windowing. Render Mermaid only when a diagram occurs. Opening a document or its media must not require a web engine, JavaScript runtime or external layout process.
+
+## Interaction continuity
+
+The [native interaction contract](design.md#state-consistency) defines the coordinated read and review states. Use the same command path from toolbar, menus and keyboard. Keep reading and review intent distinct from file filtering, baseline choice and comparison presentation. Selection of a changed file opens its comparison; selection of a clean file from All files returns to reading. History retains the destination and relevant presentation context. Loading, error, absent and clean comparison states must stay visibly distinct. No obsolete async result may replace the active file, comparison, or tree. Keep all displayed context attached to the active destination and preserve an independent sidebar's visibility unless a command explicitly asks to reveal it.
+
+An annotation operation must remain bound to its originating document. Highlighting an already annotated passage reveals that note instead of creating another plain highlight. During comparison, annotations remain read-only. Source-only features such as opening in an editor or sharing the original are available only for an accessible local file.
+
+## Accessibility and localization
+
+Use the [native design guide](design.md) for action groups, navigation, comparison layout, and narrow-window behavior.
+
+Use native controls, meaningful accessible names and localizable interface strings. Support keyboard navigation and system appearance. The MVP ships English and German interface text.
+
+## Document trust
+
+Treat Markdown and diagram text as document content. Reading a local document must not execute author-provided JavaScript.
+
+## Diagram layout decision
+
+The local isostate development branch feeds D2 a scene graph and requests TALA layout during authoring. Its public main revision f1e44a1 lists ELK and libavoid as optional integrations. This reader starts with Mermaid source inside an open document. It uses MermaidKit 2.12.1 for parsing, layout, and vector drawing in-process. Its flowchart layout uses layered node placement and routed edges. The pinned release is MIT licensed, with no transitive packages resolved for the Apple build. The app and Quick Look extension both distribute its license. The supported syntax follows the pinned engine; advanced styling and interactive directives can be ignored. [Isostate connector routing](https://github.com/sebastianwessel/isostate/blob/f1e44a1/specs/02-capabilities/rendering/connector-routing.md) · [MermaidKit release](https://github.com/2389-research/MermaidKit/tree/2.12.1)
+
+For flowcharts with 2–48 edges and up to 32 nodes and groups combined, the reader compares up to four spacing choices using MermaidKit’s rendered geometry. It prioritizes node and label obstructions, then other layout warnings, then connector crossings. A tie keeps the earlier choice. Larger charts use the engine's regular layout to limit the time spent opening a document. The reader and inspector share the selected geometry across appearance changes.
+
+## YAML front matter
+
+The app and extension compile pinned LibYAML 0.2.7 sources. The reader uses the native event API to retain value order, type and source ranges, and ships its MIT notice with both bundles. Anchors, aliases, complex keys and custom tags use the readable YAML fallback. [LibYAML source revision](https://github.com/yaml/libyaml/tree/1ebd83d894d4fc476a23977e85a2164c28aadf6b)
+
+## Emoji data
+
+The reader ships a compact alias-to-Unicode table derived from GitHub’s gemoji v4.1.0, a tagged release maintained in GitHub’s gemoji repository. The pinned source blob is `65d4c8db9b110c241c7238ac0b0bbae6f8e6d0d7`. The app and extension each include the roughly 34 KiB table and its MIT license. The operating system draws the glyphs. [Pinned source and license](https://github.com/github/gemoji/tree/v4.1.0)
+
+## Implementation boundaries
+
+The application owns document windows, the outline and editor selection. The reusable rendering component owns Markdown interpretation, heading destinations, media rendering and document resource access. Finder owns preview presentation and chooses which installed preview provider to invoke. File associations change through the user’s Finder preferences. The distribution target is macOS 14 or later.
+
+Changes to user-visible behavior update the corresponding acceptance scenario and guide in the same change. A successful build establishes compatibility with the SDK used for that build. Interactive behavior and performance claims require separate observations.

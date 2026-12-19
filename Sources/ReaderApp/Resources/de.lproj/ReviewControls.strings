@@ -1,0 +1,6 @@
+"reviewControls.rendering" = "Darstellung";
+"reviewControls.rendered" = "Formatiertes Markdown";
+"reviewControls.raw" = "Markdown-Quelltext";
+"reviewControls.layout" = "Vergleichsansicht";
+"reviewControls.inline" = "Integrierter Vergleich";
+"reviewControls.sideBySide" = "Nebeneinander vergleichen";

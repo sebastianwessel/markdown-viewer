@@ -1,0 +1,136 @@
+import AppKit
+import XCTest
+@testable import ReaderApp
+
+final class DocumentChangesViewTests: XCTestCase {
+    @MainActor
+    func testIconChoicesAreIndependentAndHaveAccessibleDescriptiveTitles() throws {
+        _ = NSApplication.shared
+        let accessory = DocumentChangesView()
+        let window = NSWindow(contentViewController: accessory)
+        window.setContentSize(NSSize(width: 720, height: 32))
+        defer { window.close() }
+
+        accessory.update(renderMode: .rendered, displayMode: .inline, current: 0, changes: ["First", "Second"])
+        accessory.view.layoutSubtreeIfNeeded()
+        let (rendering, display) = try selectors(in: accessory.view)
+        XCTAssertEqual(rendering.segmentCount, DocumentChangesView.RenderMode.allCases.count)
+        XCTAssertEqual(display.segmentCount, DocumentChangesView.DisplayMode.allCases.count)
+        for mode in DocumentChangesView.RenderMode.allCases {
+            XCTAssertEqual(rendering.toolTip(forSegment: mode.rawValue), mode.title)
+            XCTAssertEqual(rendering.image(forSegment: mode.rawValue)?.accessibilityDescription, mode.title)
+            XCTAssertNotNil(NSImage(systemSymbolName: mode.symbol, accessibilityDescription: nil))
+        }
+        for mode in DocumentChangesView.DisplayMode.allCases {
+            XCTAssertEqual(display.toolTip(forSegment: mode.rawValue), mode.title)
+            XCTAssertEqual(display.image(forSegment: mode.rawValue)?.accessibilityDescription, mode.title)
+            XCTAssertNotNil(NSImage(systemSymbolName: mode.symbol, accessibilityDescription: nil))
+        }
+
+        var renderMode: DocumentChangesView.RenderMode?
+        var displayMode: DocumentChangesView.DisplayMode?
+        accessory.onRenderModeChange = { renderMode = $0 }
+        accessory.onDisplayModeChange = { displayMode = $0 }
+        rendering.selectedSegment = DocumentChangesView.RenderMode.raw.rawValue
+        XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(rendering.action), to: rendering.target, from: rendering))
+        XCTAssertEqual(renderMode, .raw)
+        XCTAssertNil(displayMode)
+        XCTAssertEqual(display.selectedSegment, DocumentChangesView.DisplayMode.inline.rawValue)
+
+        display.selectedSegment = DocumentChangesView.DisplayMode.sideBySide.rawValue
+        XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(display.action), to: display.target, from: display))
+        XCTAssertEqual(displayMode, .sideBySide)
+        XCTAssertEqual(rendering.selectedSegment, DocumentChangesView.RenderMode.raw.rawValue)
+
+        accessory.update(renderMode: .rendered, displayMode: .sideBySide, current: 1, changes: ["First", "Second"])
+        XCTAssertEqual(rendering.selectedSegment, DocumentChangesView.RenderMode.rendered.rawValue)
+        XCTAssertEqual(display.selectedSegment, DocumentChangesView.DisplayMode.sideBySide.rawValue)
+    }
+
+    @MainActor
+    func testOneRowControlsFitAtCompactAndCombinedHeaderWidths() throws {
+        _ = NSApplication.shared
+        let accessory = DocumentChangesView()
+        let window = NSWindow(contentViewController: accessory)
+        defer { window.close() }
+        accessory.update(renderMode: .raw, displayMode: .sideBySide, current: 1, changes: ["First", "Second", "Third"])
+
+        for width in [720, 310, 288, 720] {
+            window.setContentSize(NSSize(width: width, height: 32))
+            accessory.view.layoutSubtreeIfNeeded()
+            let (rendering, display) = try selectors(in: accessory.view)
+            let buttons = visibleSubviews(of: accessory.view).compactMap { $0 as? NSButton }
+            let navigation = try ["changes.previous", "changes.next", "changes.list"].map { key in
+                try XCTUnwrap(buttons.first(where: { $0.toolTip == localized(key) }))
+            }
+            let controls = [rendering, display] as [NSView] + navigation
+            var previous: NSRect?
+            for control in controls {
+                let frame = accessory.view.convert(control.bounds, from: control)
+                XCTAssertGreaterThanOrEqual(frame.width, 20)
+                XCTAssertGreaterThanOrEqual(frame.height, 18)
+                XCTAssertGreaterThanOrEqual(frame.minX, 0)
+                XCTAssertLessThanOrEqual(frame.maxX, accessory.view.bounds.width)
+                XCTAssertGreaterThanOrEqual(frame.minY, 0)
+                XCTAssertLessThanOrEqual(frame.maxY, accessory.view.bounds.height)
+                if let previous {
+                    XCTAssertGreaterThanOrEqual(frame.minX, previous.maxX)
+                    XCTAssertEqual(frame.midY, previous.midY, accuracy: 3)
+                }
+                previous = frame
+            }
+            XCTAssertTrue(navigation.allSatisfy(\.isEnabled))
+            let status = try XCTUnwrap(visibleSubviews(of: accessory.view).compactMap { $0 as? NSTextField }
+                .first { $0.stringValue == String(format: localized("changes.position"), 2, 3) })
+            XCTAssertGreaterThanOrEqual(status.frame.width + 2, status.intrinsicContentSize.width)
+            XCTAssertEqual(status.accessibilityLabel(), String(format: localized("comparison.position"), 2, 3))
+        }
+    }
+
+    @MainActor
+    func testLoadingAndErrorKeepTheirMessageAndDisableStaleNavigation() throws {
+        _ = NSApplication.shared
+        let accessory = DocumentChangesView()
+        let window = NSWindow(contentViewController: accessory)
+        window.setContentSize(NSSize(width: 310, height: 90))
+        defer { window.close() }
+        accessory.update(renderMode: .raw, displayMode: .inline, current: 1, changes: ["First", "Second", "Third"])
+        let (rendering, display) = try selectors(in: accessory.view)
+
+        accessory.showLoading()
+        XCTAssertFalse(rendering.isEnabled)
+        XCTAssertFalse(display.isEnabled)
+        let buttons = visibleSubviews(of: accessory.view).compactMap { $0 as? NSButton }
+        for key in ["changes.previous", "changes.next", "changes.list"] {
+            XCTAssertFalse(try XCTUnwrap(buttons.first { $0.toolTip == localized(key) }).isEnabled)
+        }
+
+        accessory.setStatus(localized("comparison.branchUnavailable"))
+        accessory.view.layoutSubtreeIfNeeded()
+        let message = try XCTUnwrap(visibleSubviews(of: accessory.view).compactMap { $0 as? NSTextField }
+            .first { $0.stringValue == localized("comparison.branchUnavailable") })
+        XCTAssertTrue(message.cell?.wraps == true)
+        XCTAssertFalse(rendering.isEnabled)
+
+        accessory.update(renderMode: .raw, displayMode: .sideBySide, current: 0, changes: ["First", "Second"])
+        XCTAssertTrue(rendering.isEnabled)
+        XCTAssertTrue(display.isEnabled)
+        XCTAssertFalse(visibleSubviews(of: accessory.view).contains { $0 === message })
+        XCTAssertEqual(rendering.selectedSegment, DocumentChangesView.RenderMode.raw.rawValue)
+        XCTAssertEqual(display.selectedSegment, DocumentChangesView.DisplayMode.sideBySide.rawValue)
+    }
+
+    @MainActor
+    private func selectors(in view: NSView) throws -> (NSSegmentedControl, NSSegmentedControl) {
+        let selectors = visibleSubviews(of: view).compactMap { $0 as? NSSegmentedControl }
+        return try (
+            XCTUnwrap(selectors.first { $0.accessibilityLabel() == reviewControlsString("reviewControls.rendering") }),
+            XCTUnwrap(selectors.first { $0.accessibilityLabel() == reviewControlsString("reviewControls.layout") })
+        )
+    }
+
+    @MainActor
+    private func visibleSubviews(of view: NSView) -> [NSView] {
+        view.subviews.filter { !$0.isHidden }.flatMap { [$0] + visibleSubviews(of: $0) }
+    }
+}

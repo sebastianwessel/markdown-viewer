@@ -1,0 +1,23 @@
+{
+  "skill_name": "agent-skill-architect",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "A skill activates on every request mentioning testing and links to a missing script. Fix the trigger and package.",
+      "expected_output": "Narrows metadata to the intended task, repairs the resource, adds a near-miss case, and verifies the actual package with check_skill.mjs.",
+      "files": []
+    },
+    {
+      "id": 2,
+      "prompt": "The structural checker passes but we have never run the skill on a real task. Has it improved?",
+      "expected_output": "Separates package integrity from observed task quality and identifies the unexecuted behavioral cases without claiming measured gains.",
+      "files": []
+    },
+    {
+      "id": 3,
+      "prompt": "Write release instructions for an app's first-time users.",
+      "expected_output": "Routes to product documentation authoring or scoped execution without creating a skill package.",
+      "files": []
+    }
+  ]
+}

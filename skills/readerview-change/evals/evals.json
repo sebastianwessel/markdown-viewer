@@ -1,0 +1,60 @@
+{
+  "skill_name": "readerview-change",
+  "evals": [
+    {
+      "id": "shared-image",
+      "prompt": "A relative image with a space opens in the reader but disappears in Quick Look. Fix it.",
+      "expected_output": "Trace resource access from each entry point. Exercise the actual preview and distinguish a Finder permission limit from an invalid URL. Update affected acceptance evidence and guide."
+    },
+    {
+      "id": "missing-finder",
+      "prompt": "All rendering tests pass on CI. Can we tell users that our preview works in Finder?",
+      "expected_output": "Inspect signing, embedding and type declarations, then verify the installed preview. Record missing interactive evidence if the environment cannot exercise Finder."
+    },
+    {
+      "id": "upstream-skill",
+      "prompt": "Shorten the description of an upstream spec skill for all my projects.",
+      "expected_output": "Route the upstream skill change to agent-skill-architect in its owning project and preserve the pinned package."
+    },
+    {
+      "id": "media-presentation",
+      "prompt": "The guide says to click the green window button to inspect the diagram in full screen. Is that the actual flow?",
+      "expected_output": "Trace the media callback through presentation and the native full-screen action, verify what leaving the space does, and update the guide and scenario when they differ."
+    },
+    {
+      "id": "image-type-service",
+      "prompt": "A nested PNG resolves inside the document directory but is refused in a restricted process. What should we check?",
+      "expected_output": "Check the resolved path, type returned by the system registry and MIME response separately. Exercise a valid image and preserve containment checks."
+    },
+    {
+      "id": "native-layout-proof",
+      "prompt": "Our table test finds styled cells, but a reader says column headers appear on separate lines. How should we verify the fix?",
+      "expected_output": "Open a fixture through ReaderView, measure or inspect laid-out rows and columns, and select text across formatting. Reopen after changing the Markdown and verify the corresponding annotation."
+    },
+    {
+      "id": "packaged-startup",
+      "prompt": "The executable exists and offscreen tests pass, but launching the .app fails. Is the application ready?",
+      "expected_output": "Check the packaged executable and crash frames. Test Launch Services in a graphical session for a cold file open and a launch without a file. Record observed windows and any environment blocker."
+    },
+    {
+      "id": "inline-media-controls",
+      "prompt": "The text attachment has the right size and its provider returns zoom buttons, but I cannot use those buttons on the page.",
+      "expected_output": "Open a real document, inspect the mounted view and hit-test a control at its visible location. Exercise zoom, scroll the media out and back, and inspect the adjacent text for drawing outside the attachment."
+    },
+    {
+      "id": "comparison-layout",
+      "prompt": "The comparison UI opens both revisions, but the controls occupy too much of the reading area and the two documents no longer line up when one has a long inserted section. Improve it.",
+      "expected_output": "Separate repository context from independent rendering and layout choices. Verify the actual widths and header geometry through mode changes and resize; scroll both sides across added and removed blocks and verify matching navigation, unchanged file contents, and accessibility. Record unverified interactive evidence."
+    },
+    {
+      "id": "visual-change-connections",
+      "prompt": "The comparison shows colored marks, but it is hard to tell which passages correspond and longer changes shift the lines. Improve the visual comparison.",
+      "expected_output": "Use paired laid-out text ranges to connect changes, differentiate additions, removals and replacements, and verify actual endpoint geometry, empty spans, clipping, reflow, both appearances, and pointer/keyboard navigation."
+    },
+    {
+      "id": "mounted-comparison-state",
+      "prompt": "The comparison passes frame and range tests, but on macOS one pane and the path are blank after opening a changed document. Some controls are also out of sync when switching to another file or branch. Fix the end-to-end experience.",
+      "expected_output": "Reproduce using full mounted window rendering, not only individual views or model assertions; verify explicit clipping for custom drawing and valid paint after layout transitions. Exercise repeated actual file/branch/filter/history choices and missing-version states, verifying header, both snapshots, outline, selection, and contextual command availability. Record interactive checks separately from offscreen proof."
+    }
+  ]
+}

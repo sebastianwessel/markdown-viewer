@@ -1,0 +1,247 @@
+import AppKit
+import ReaderRendering
+import XCTest
+@testable import ReaderApp
+
+@MainActor
+final class DocumentReviewSessionTests: XCTestCase {
+    func testMountedRevisionTextHeadersAndControlsSurviveFileAndModeSwitches() async throws {
+        _ = NSApplication.shared
+        let root = try makeRepository()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let first = root.appendingPathComponent("First.md")
+        let second = root.appendingPathComponent("Second.md")
+        let reader = ReaderView()
+        try reader.openDocument(at: first)
+        let navigator = ReaderNavigationToolbar()
+        let session = DocumentReviewSession(reader: reader, headerView: navigator.makePathHeader())
+        let window = NSWindow(contentViewController: session)
+        defer { window.close() }
+        window.setContentSize(NSSize(width: 940, height: 490))
+        let view = session.view
+        view.wantsLayer = true
+        for (index, url) in [first, second, first, second].enumerated() {
+            navigator.update(documentURL: url, rootURL: root, canGoBack: false, canGoForward: false)
+            view.appearance = NSAppearance(named: index % 2 == 0 ? .darkAqua : .aqua)
+            view.appearance?.performAsCurrentDrawingAppearance { view.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor }
+            if session.isActive { session.refresh(for: url) } else { session.toggle(for: url) }
+            XCTAssertTrue(session.isLoading)
+            XCTAssertTrue(session.focusedReader === reader)
+            XCTAssertFalse(session.canPrint)
+            try await waitForLoad(session)
+            XCTAssertTrue(session.isReady)
+            XCTAssertTrue(reader.isHidden)
+            session.setDisplayMode(.inline)
+            view.layoutSubtreeIfNeeded()
+            XCTAssertEqual(session.focusedReader.frame.width, view.bounds.width, accuracy: 1)
+            session.setRenderMode(index % 2 == 0 ? .raw : .rendered)
+            session.setDisplayMode(.sideBySide)
+            for width in [CGFloat(940), 310, 705] {
+                window.setContentSize(NSSize(width: width, height: 490))
+                view.layoutSubtreeIfNeeded()
+                view.displayIfNeeded()
+                let mounted = descendants(view).filter { !$0.isHiddenOrHasHiddenAncestor }
+                let panes = mounted.compactMap { $0 as? ReaderView }.sorted { $0.frame.minX < $1.frame.minX }
+                XCTAssertEqual(panes.count, 2)
+                let left = try XCTUnwrap(panes.first), right = try XCTUnwrap(panes.last)
+                let name = url.deletingPathExtension().lastPathComponent
+                XCTAssertTrue(left.textView.string.contains("Previous \(name)"))
+                XCTAssertTrue(right.textView.string.contains("Current \(name)"))
+                XCTAssertEqual(left.frame.width, right.frame.width, accuracy: 1)
+                XCTAssertGreaterThan(left.frame.height, 350)
+                XCTAssertEqual(left.frame.minY, right.frame.minY, accuracy: 1)
+                let gutter = try XCTUnwrap(mounted.compactMap { $0 as? ComparisonGutter }.first)
+                XCTAssertEqual(left.frame.maxX, gutter.frame.minX, accuracy: 1)
+                XCTAssertEqual(right.frame.minX, gutter.frame.maxX, accuracy: 1)
+                XCTAssertFalse(gutter.visibleRibbons().isEmpty)
+                if let path = ProcessInfo.processInfo.environment["MD_SESSION_PROBE"], width == 705 {
+                    let rep = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+                    view.cacheDisplay(in: view.bounds, to: rep)
+                    try rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path + "-\(index).png"))
+                }
+                for (pane, key) in [(left, "changes.before"), (right, "changes.current")] {
+                    XCTAssertTrue(pane.window === window)
+                    XCTAssertFalse(pane.visibleRect.isEmpty)
+                    let label = try XCTUnwrap(mounted.compactMap { $0 as? NSTextField }.first { $0.stringValue == localized(key) })
+                    let labelFrame = view.convert(label.bounds, from: label)
+                    let body = view.convert(pane.bounds, from: pane)
+                    XCTAssertEqual(labelFrame.midX, body.midX, accuracy: 1)
+                    XCTAssertEqual(labelFrame.midY, body.maxY + 12, accuracy: 1)
+                    XCTAssertLessThanOrEqual(labelFrame.maxY, view.convert(gutter.bounds, from: gutter).maxY)
+                    let hit = view.hitTest(view.convert(NSPoint(x: body.midX, y: body.maxY - 38), to: view.superview))
+                    XCTAssertTrue(hit === pane || hit?.isDescendant(of: pane) == true)
+                    if width == 705 {
+                        // Read the composited root, not each subview separately. A
+                        // covered or detached reader can still have valid text and frames.
+                        try assertInk(in: labelFrame, of: view)
+                        try assertInk(in: NSRect(x: body.minX + 10, y: body.maxY - 130,
+                                                width: body.width - 20, height: 120), of: view)
+                    }
+                }
+                let path = try XCTUnwrap(mounted.compactMap { $0 as? ReaderBreadcrumb }.first)
+                let pathFrame = view.convert(path.bounds, from: path)
+                let controls = mounted.compactMap { $0 as? NSSegmentedControl }
+                XCTAssertEqual(controls.count, 2)
+                for control in controls {
+                    let frame = view.convert(control.bounds, from: control)
+                    XCTAssertTrue(control.isEnabled)
+                    XCTAssertTrue(view.bounds.contains(frame))
+                    XCTAssertFalse(frame.intersects(pathFrame))
+                    if width >= 680 { XCTAssertEqual(frame.midY, pathFrame.midY, accuracy: 8) }
+                    else { XCTAssertLessThan(frame.maxY, pathFrame.minY) }
+                }
+            }
+            if index == 1 { session.toggle(for: url) }
+        }
+        session.toggle(for: second)
+        XCTAssertFalse(reader.isHidden)
+        XCTAssertFalse(session.isReady)
+    }
+
+    func testCancelledRequestUnavailableTargetAndMissingVersions() async throws {
+        _ = NSApplication.shared
+        let root = try makeRepository()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let first = root.appendingPathComponent("First.md")
+        let added = root.appendingPathComponent("Added.md")
+        let removed = root.appendingPathComponent("Removed.md")
+        let reader = ReaderView()
+        try reader.openDocument(at: first)
+        let session = DocumentReviewSession(reader: reader, headerView: ReaderNavigationToolbar().makePathHeader())
+        let window = NSWindow(contentViewController: session)
+        defer { window.close() }
+        window.setContentSize(NSSize(width: 310, height: 450))
+        var outline = [String]()
+        var loadingEvents = 0
+        session.onModeChanged = { [weak session] in outline = session?.focusedReader.headings.map(\.title) ?? [] }
+        session.onLoadingFiles = { loadingEvents += 1 }
+        let unavailable = GitComparisonBaseline.branch("refs/heads/does-not-exist")
+        session.toggle(for: first, baseline: unavailable, root: root)
+        XCTAssertEqual(loadingEvents, 1)
+        try await waitForLoad(session)
+        XCTAssertFalse(session.isReady)
+        XCTAssertEqual(session.baseline, unavailable)
+        session.view.layoutSubtreeIfNeeded()
+        let message = try XCTUnwrap(visibleLabel("comparison.branchUnavailable", in: session.view))
+        XCTAssertTrue(session.view.bounds.contains(session.view.convert(message.bounds, from: message)))
+        XCTAssertGreaterThan(message.frame.height, 12)
+        session.refresh(for: first, baseline: .workingTree, root: root)
+        session.refresh(for: removed, root: root)
+        try await waitForLoad(session)
+        XCTAssertTrue(session.showsBefore)
+        XCTAssertTrue(session.canPrint)
+        XCTAssertEqual(outline, ["Removed heading"])
+        XCTAssertTrue(session.focusedReader.textView.string.contains("Removed heading"))
+        XCTAssertNotNil(visibleLabel("changes.current", absent: true, in: session.view))
+        XCTAssertNotNil(visibleLabel("comparison.fileAbsent", in: session.view))
+        XCTAssertNil(visibleLabel("comparison.branchUnavailable", in: session.view))
+        XCTAssertNotNil(session.printOperation())
+        session.refresh(for: added, root: root)
+        XCTAssertFalse(session.showsBefore)
+        try await waitForLoad(session)
+        XCTAssertEqual(outline, ["Added heading"])
+        XCTAssertTrue(session.focusedReader.textView.string.contains("Added heading"))
+        XCTAssertNotNil(visibleLabel("changes.before", absent: true, in: session.view))
+        XCTAssertNotNil(visibleLabel("comparison.fileAbsent", in: session.view))
+        XCTAssertNil(visibleLabel("changes.current", absent: true, in: session.view))
+        session.refresh(for: removed)
+        session.toggle(for: removed)
+        XCTAssertFalse(session.isActive)
+        XCTAssertFalse(session.isLoading)
+        XCTAssertFalse(session.canPrint)
+        XCTAssertTrue(session.focusedReader === reader)
+    }
+
+    func testLatestPendingHeadingWinsAndBothSidesFollowAfterReflow() async throws {
+        _ = NSApplication.shared
+        let root = try makeRepository()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let url = root.appendingPathComponent("Long.md")
+        let session = DocumentReviewSession(reader: ReaderView())
+        let window = NSWindow(contentViewController: session)
+        defer { window.close() }
+        window.setContentSize(NSSize(width: 720, height: 410))
+        session.toggle(for: url, restore: .init(url: url, viewport: .zero))
+        session.updatePendingDestination(.init(url: url, fragment: "finish"))
+        try await waitForLoad(session)
+        let current = session.focusedReader
+        let previous = try XCTUnwrap(descendants(session.view).compactMap { $0 as? ReaderView }
+            .first { $0 !== current && !$0.isHiddenOrHasHiddenAncestor })
+        XCTAssertGreaterThan(current.contentView.bounds.minY, 500)
+        XCTAssertGreaterThan(previous.contentView.bounds.minY, 500)
+        window.setContentSize(NSSize(width: 580, height: 480))
+        session.view.layoutSubtreeIfNeeded()
+        session.setTextSize(.large)
+        current.restoreScrollPosition(.zero)
+        XCTAssertEqual(previous.contentView.bounds.minY, 0, accuracy: 1)
+        previous.restoreScrollPosition(CGPoint(x: 0, y: try XCTUnwrap(previous.verticalPosition(forHeading: "finish"))))
+        XCTAssertEqual(current.contentView.bounds.minY,
+                       try XCTUnwrap(current.verticalPosition(forHeading: "finish")), accuracy: 3)
+    }
+
+    private func waitForLoad(_ session: DocumentReviewSession) async throws {
+        for _ in 0..<200 where session.isLoading { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertFalse(session.isLoading)
+    }
+
+    private func visibleLabel(_ key: String, absent: Bool = false, in view: NSView) -> NSTextField? {
+        let title = localized(key) + (absent ? " · " + localized("comparison.fileAbsent") : "")
+        return descendants(view).compactMap { $0 as? NSTextField }.first {
+            $0.stringValue == title && !$0.isHiddenOrHasHiddenAncestor
+        }
+    }
+
+    private func descendants(_ view: NSView) -> [NSView] {
+        view.subviews.flatMap { [$0] + descendants($0) }
+    }
+
+    private func assertInk(in rect: NSRect, of view: NSView, file: StaticString = #filePath, line: UInt = #line) throws {
+        let rep = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: rect))
+        view.cacheDisplay(in: rect, to: rep)
+        let background: CGFloat = view.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? 0 : 1
+        var darkest: CGFloat = 1, brightest: CGFloat = 0
+        for y in 1..<(rep.pixelsHigh - 1) {
+            for x in stride(from: 2, to: rep.pixelsWide - 2, by: 2) {
+                guard let color = rep.colorAt(x: x, y: y)?.usingColorSpace(.deviceGray) else { continue }
+                let value = color.whiteComponent * color.alphaComponent + background * (1 - color.alphaComponent)
+                darkest = min(darkest, value)
+                brightest = max(brightest, value)
+                if brightest - darkest > 0.1 { return }
+            }
+        }
+        XCTFail("No visible text in mounted region \(rect)", file: file, line: line)
+    }
+
+    private func makeRepository() throws -> URL {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+            .resolvingSymlinksInPath()
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        func git(_ args: String...) throws {
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: "/usr/bin/git")
+            process.currentDirectoryURL = root
+            process.arguments = ["-c", "user.name=Test", "-c", "user.email=test@example.invalid"] + args
+            process.environment = ["PATH": "/usr/bin:/bin", "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1"]
+            try process.run()
+            process.waitUntilExit()
+            XCTAssertEqual(process.terminationStatus, 0)
+        }
+        func write(_ name: String, _ text: String) throws {
+            try Data(text.utf8).write(to: root.appendingPathComponent(name + ".md"))
+        }
+        try git("init", "-q")
+        for name in ["First", "Second"] { try write(name, "# Previous \(name)\n\nOriginal text") }
+        try write("Removed", "# Removed heading\n\nFormer text")
+        let paragraphs = (1...24).map { "Step \($0) describes the setup procedure.\n\n" }.joined()
+        let tail = "## Finish\n\n" + paragraphs
+        try write("Long", "# Start\n\n" + paragraphs + tail)
+        try git("add", ".")
+        try git("commit", "-qm", "base")
+        for name in ["First", "Second"] { try write(name, "# Current \(name)\n\nUpdated text") }
+        try write("Added", "# Added heading\n\nNew text")
+        let inserted = (1...12).map { "Additional step \($0) in this revision.\n\n" }.joined()
+        try write("Long", "# Start\n\n" + paragraphs + inserted + tail)
+        try FileManager.default.removeItem(at: root.appendingPathComponent("Removed.md"))
+        return root
+    }
+}

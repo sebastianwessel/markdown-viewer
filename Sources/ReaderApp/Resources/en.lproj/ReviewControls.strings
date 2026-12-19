@@ -1,0 +1,6 @@
+"reviewControls.rendering" = "Rendering";
+"reviewControls.rendered" = "Rendered Markdown";
+"reviewControls.raw" = "Raw Markdown";
+"reviewControls.layout" = "Comparison layout";
+"reviewControls.inline" = "Inline comparison";
+"reviewControls.sideBySide" = "Side-by-side comparison";
