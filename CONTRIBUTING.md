@@ -31,6 +31,8 @@ Follow [AGENTS.md](AGENTS.md) for behavior changes. Add focused regression tests
 
 ## Pull requests
 
+Push a topic branch and open a pull request against `main`. Keep the branch up to date. Wait for **Build and test**, GitHub’s CodeQL and quality checks, and an independent approving review. The repository uses GitHub’s CodeQL default setup, so its status appears separately from the Verify workflow. A green local run alone doesn’t satisfy the branch rules.
+
 Explain the problem and how someone can verify the fix. Include the checks you ran, their outcomes and any checks that still need a Mac desktop. Add screenshots for visual changes using sample content. Keep private documents, credentials, local paths and generated build products out of the pull request.
 
 Contributions are made under the [Apache License 2.0](LICENSE). Only submit work you have the right to contribute under those terms.

@@ -236,13 +236,13 @@ ATLAS_DEBUG=true
       </figure>
       <p>If two requests belong together, you can link them before preparing a review. Select one in <strong>Notes</strong>, choose <strong>Review → Link to Another Request…</strong>, select the other and click <strong>Link</strong>. Choose <strong>Unlink Request</strong> on the first request to remove the link.</p>
       <h3 id="agent">Reply to a waiting agent</h3>
-      <p>When you see <strong>Agent waiting</strong> in Notes, select a passage to start a <strong>Change</strong> request. Choose <strong>Preview feedback…</strong> to check the selected requests for that file. Only <strong>Return Feedback</strong> sends them to the agent. Use <strong>… → Cancel request</strong> to stop. See the <a href="https://github.com/sebastianwessel/markdown-viewer/blob/main/docs/agent-review.md">Terminal and MCP setup guide</a>.</p>
+      <p>When you see <strong>Agent waiting</strong> in Notes, select a passage to start a <strong>Change</strong> request. Choose <strong>Preview feedback…</strong> to check the selected requests for that file. Only <strong>Return Feedback</strong> sends them to the agent, which may forward them to its model provider. Use <strong>… → Cancel request</strong> to stop. See the <a href="https://github.com/sebastianwessel/markdown-viewer/blob/main/docs/agent-review.md">Terminal and MCP setup guide</a>.</p>
       <h3 id="github-review">Create a pending GitHub review</h3>
       <ol>
         <li>Use a checkout with a GitHub.com <code>origin</code>. Install GitHub CLI and sign in with <code>gh auth login</code>. Fetch the base branch and check out the pull request’s latest commit in your Git client.</li>
         <li>Open a Markdown file, choose <strong>Review → Review a Pull Request…</strong>, select the pull request and click <strong>Compare</strong>. The app shows <strong>Changed files</strong> and starts <strong>Request Changes</strong>. Select text on either side to type feedback.</li>
         <li>In <strong>Prepare Review</strong>, select requests and choose <strong>GitHub PR…</strong>. Check the account, pull request and preview. Comments without a matching line are omitted unless you include them in the summary. Focus instructions apply only to Markdown.</li>
-        <li><strong>Create Pending Review</strong> sends the previewed feedback to GitHub. Choose <strong>Open on GitHub</strong> to check and submit it there. If creation wasn’t confirmed, check GitHub before retrying.</li>
+        <li><strong>Create Pending Review</strong> sends the previewed feedback to GitHub. Choose <strong>Open on GitHub</strong> to check and submit it there. If creation wasn’t confirmed, check GitHub before retrying. In the source preview, delivered requests are unchecked and the local notes stay open.</li>
       </ol>
     </section>
 
@@ -269,6 +269,8 @@ ATLAS_DEBUG=true
       <p>In <strong>Review → Review a Pull Request…</strong>, paste a GitHub URL, enter the number or choose a match for the current commit. Check out the latest PR commit and fetch the target branch in your Git client first. When comparing branches, <strong>Prepare Review</strong> includes only open requests that match changed files in those revisions. Leave comparison to prepare a folder review.</p>
       <p>As an author, use <strong>Open in Editor</strong>, then <strong>View → Refresh Changes</strong>. Commit and push in your Git client. Choose <strong>Review → Create Pull Request…</strong> to continue on GitHub, check the branches and submit.</p>
       <p>Choose <strong>Review → Pull Request Comments…</strong>, enter a number and click <strong>Load Comments</strong>. Filter inline comments by author, file or text. Use <strong>Show in Diff</strong> for a matching Markdown line. <strong>Open Thread</strong> takes you to GitHub to reply or resolve the discussion. Local checkmarks and notes do not change the pull request.</p>
+      <h3>Find a phrase again</h3>
+      <p>Click in the version you want to search. Select a phrase, press <kbd>⌘E</kbd>, then <kbd>⌘G</kbd> to step through matches. The search field shows your position when there’s room. The outline follows your place as you scroll.</p>
       <h3>Scan a file’s changes</h3>
       <p>Open a <a href="#review">Git comparison</a> and select <strong>Summary</strong> beside <strong>Outline</strong> in the right sidebar. You can also choose <strong>Review → Show Change Summary</strong>.</p>
       <p>The app finds highlights locally. Start with <strong>Check first</strong>, then read the full comparison for other edits. Choose <strong>Show</strong> to jump to a passage or <strong>Comment</strong> to ask about it.</p>
@@ -363,7 +365,7 @@ ATLAS_DEBUG=true
         <li>Read the preview on your Mac. It shows the app version and build, macOS version, processor architecture, affected area and, for some file errors, a short error code. The app leaves out filenames, paths, document text, logs and error messages. Choose <strong>Cancel</strong> to stop here.</li>
         <li>Choose <strong>Open GitHub</strong> to send those details to GitHub and open an editable draft in your browser. Add a title, steps to reproduce the bug, what you expected and what happened. Remove private details and secrets before submitting.</li>
       </ol>
-      <p>If the app won’t open, use the <a href="https://github.com/sebastianwessel/markdown-viewer/issues/new/choose">GitHub issue form</a> directly.</p>
+      <p>For a security concern, use the <a href="https://github.com/sebastianwessel/markdown-viewer/security/advisories/new">private reporting form</a>. If the app won’t open, use the <a href="https://github.com/sebastianwessel/markdown-viewer/issues/new/choose">GitHub issue form</a> directly.</p>
     </section>
   </article>
 </main>
