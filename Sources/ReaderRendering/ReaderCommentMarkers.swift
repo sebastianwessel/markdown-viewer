@@ -45,8 +45,10 @@ final class CommentMarkerButton: NSButton {
         toolTip = single ? first.comment : name
         setAccessibilityLabel(name)
         setAccessibilityCustomActions(single ? nil : group.map { marker in
-            NSAccessibilityCustomAction(name: marker.comment) { [weak reader] in
-                guard let open = reader?.onCommentMarker else { return false }
+                    NSAccessibilityCustomAction(name: marker.comment) { [weak self] in
+                        guard let self, superview != nil, markers.contains(marker),
+                            let open = reader?.onCommentMarker
+                        else { return false }
                 open(marker.id)
                 return true
             }
@@ -54,6 +56,7 @@ final class CommentMarkerButton: NSButton {
     }
 
     @objc private func activate() {
+        guard superview != nil else { return }
         if markers.count == 1, let marker = markers.first {
             reader?.onCommentMarker?(marker.id)
         } else {
@@ -71,7 +74,10 @@ final class CommentMarkerButton: NSButton {
     }
 
     @objc private func selectComment(_ sender: NSMenuItem) {
-        if let id = sender.representedObject as? UUID { reader?.onCommentMarker?(id) }
+        guard superview != nil, let id = sender.representedObject as? UUID,
+            markers.contains(where: { $0.id == id })
+        else { return }
+        reader?.onCommentMarker?(id)
     }
 }
 
@@ -80,16 +86,30 @@ final class CommentMarkerButton: NSButton {
 @MainActor
 final class CommentMargin {
     private var markers: [ReaderCommentMarker] = []
+    private(set) var highlights: [NSRange] = []
+    private var comparison = false
     private var buttons: [UUID: CommentMarkerButton] = [:]
     var isEmpty: Bool { markers.isEmpty }
 
-    func set(_ next: [ReaderCommentMarker], in host: NSTextView) {
+    func set(_ next: [ReaderCommentMarker], highlights ranges: [NSRange], comparison: Bool, in host: NSTextView) {
         let length = host.textStorage?.length ?? 0
+        func valid(_ range: NSRange) -> Bool {
+            range.location >= 0 && range.length > 0 && range.location < length
+                && range.length <= length - range.location
+        }
         markers = next.filter {
-            $0.range.location >= 0 && $0.range.length > 0 && $0.range.location < length
-                && $0.range.length <= length - $0.range.location
-                && !$0.comment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            valid($0.range) && !$0.comment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         }.sorted { $0.range.location < $1.range.location }
+        self.comparison = comparison
+        // Paint overlapping notes once, independently of their separate actions.
+        highlights.removeAll(keepingCapacity: true)
+        for range in ranges.filter(valid).sorted(by: { $0.location < $1.location }) {
+            if let last = highlights.last, last.upperBound >= range.location {
+                highlights[highlights.count - 1] = NSUnionRange(last, range)
+            } else {
+                highlights.append(range)
+            }
+        }
         if markers.isEmpty, !buttons.isEmpty {
             for button in buttons.values { button.removeFromSuperview() }
             buttons.removeAll()
@@ -97,6 +117,33 @@ final class CommentMargin {
         }
         host.needsLayout = true
         host.needsDisplay = true
+    }
+
+    /// Draw under the glyphs and independently of TextKit's own change
+    /// attributes. A fine amber outline keeps the passage distinct on a
+    /// tinted diff, including underlined code and inline additions.
+    func drawHighlights(in host: NSTextView, dirty: NSRect) {
+        guard !highlights.isEmpty, let reader = host.enclosingScrollView as? ReaderView,
+            let layout = host.textLayoutManager, let content = layout.textContentManager,
+            let viewport = layout.textViewportLayoutController.viewportRange
+        else { return }
+        let start = content.offset(from: content.documentRange.location, to: viewport.location)
+        let end = content.offset(from: content.documentRange.location, to: viewport.endLocation)
+        NSColor.systemYellow.withAlphaComponent(comparison ? 0.18 : 0.42).setFill()
+        NSColor.systemOrange.withAlphaComponent(0.85).setStroke()
+        for range in highlights {
+            if range.location >= end { break }
+            guard range.upperBound > start else { continue }
+            for frame in reader.selectionRects(for: range) where frame.intersects(dirty) {
+                let box = frame.insetBy(dx: -1, dy: min(1, frame.height / 4))
+                let path = NSBezierPath(roundedRect: box, xRadius: 3, yRadius: 3)
+                path.fill()
+                if comparison {
+                    path.lineWidth = 1
+                    path.stroke()
+                }
+            }
+        }
     }
 
     func update(in host: NSTextView) {

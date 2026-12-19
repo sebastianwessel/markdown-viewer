@@ -35,6 +35,14 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
         app.run()
     }
 
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        for reader in readers.values where !reader.canLeaveDocument() {
+            reader.showWindow(nil)
+            return .terminateCancel
+        }
+        return .terminateNow
+    }
+
     func applicationWillFinishLaunching(_ notification: Notification) {
         preferences.applyAppearance()
         preferences.sizeChanged = { [weak self] size in
@@ -43,6 +51,9 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
         NSApp.mainMenu = makeMenu()
         NotificationCenter.default.addObserver(self, selector: #selector(windowBecameKey(_:)),
                                                name: NSWindow.didBecomeKeyNotification, object: nil)
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(sheetEnded),
+            name: NSWindow.didEndSheetNotification, object: nil)
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -62,7 +73,18 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func application(_ application: NSApplication, open urls: [URL]) {
         openPanel?.cancel(nil)
-        urls.forEach { open($0) }
+        for url in urls {
+            if ReviewBridge.handles(url) {
+                guard let request = ReviewBridge.open(url) else { continue }
+                if let reader = open(request.documentURL) {
+                    reader.receiveReviewRequest(request)
+                } else {
+                    request.cancel()
+                }
+            } else {
+                open(url)
+            }
+        }
     }
 
     @objc func showOpenPanel(_ sender: Any?) {
@@ -101,16 +123,18 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
         showReader(root: root, document: document)
     }
 
-    private func open(_ input: URL) {
+    @discardableResult
+    private func open(_ input: URL) -> ReaderWindow? {
         let url = input.standardizedFileURL.resolvingSymlinksInPath()
         if let reader = readers.values.first(where: { $0.documentURL == url }) {
             reader.showWindow(nil)
-            return
+            return reader
         }
-        showReader(root: ReaderWindow.inferredRoot(for: url), document: url)
+        return showReader(root: ReaderWindow.inferredRoot(for: url), document: url)
     }
 
-    private func showReader(root: URL, document: URL?) {
+    @discardableResult
+    private func showReader(root: URL, document: URL?) -> ReaderWindow? {
         do {
             let reader = try ReaderWindow(root: root, document: document, textSize: preferences.textSize)
             let id = ObjectIdentifier(reader)
@@ -125,13 +149,22 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
             readers[id] = reader
             reader.showWindow(nil)
             if let document = reader.availableOriginalURL { NSDocumentController.shared.noteNewRecentDocumentURL(document) }
+            return reader
         } catch {
             ProblemReporter.shared.present(error, during: .opening)
+            return nil
         }
     }
 
     @objc private func windowBecameKey(_ notification: Notification) {
         updateDocumentMenus(for: (notification.object as? NSWindow)?.windowController as? ReaderWindow)
+    }
+
+    @objc private func sheetEnded() {
+        // AppKit can make the reader key before it detaches the closing sheet.
+        DispatchQueue.main.async { [weak self] in
+            self?.updateDocumentMenus(for: NSApp.keyWindow?.windowController as? ReaderWindow)
+        }
     }
 
     private func updateDocumentMenus(for reader: ReaderWindow?) {

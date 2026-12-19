@@ -56,6 +56,10 @@ final class ComparisonGutter: NSView {
     private var hovered: Int?
     private var tracking: NSTrackingArea?
     var onSelect: ((Int) -> Void)?
+    var commentTitle: ((Int) -> String?)?
+    var onComment: ((Int) -> Void)?
+    private let comment = NSButton()
+
     var selectedIndex: Int? { didSet { if oldValue != selectedIndex { needsDisplay = true } } }
 
     override var isFlipped: Bool { true }
@@ -66,6 +70,14 @@ final class ComparisonGutter: NSView {
         currentReader = current
         super.init(frame: .zero)
         clipsToBounds = true
+        comment.bezelStyle = .circular
+        comment.image = NSImage(systemSymbolName: "plus.bubble.fill", accessibilityDescription: nil)
+        comment.imagePosition = .imageOnly
+        comment.contentTintColor = .controlAccentColor
+        comment.target = self
+        comment.action = #selector(commentHere)
+        comment.isHidden = true
+        addSubview(comment)
         // Every change already has an accessible, named row in the change list
         // and can be reached with the keyboard. Do not duplicate those stops.
         setAccessibilityElement(false)
@@ -96,20 +108,19 @@ final class ComparisonGutter: NSView {
             return Pair(index: index, kind: pair.1.kind, title: pair.1.title,
                         earlier: pair.0.range, current: pair.1.range)
         }
-        hovered = nil
-        toolTip = nil
+        clearHover()
         invalidateGeometry()
     }
 
     func invalidateGeometry() {
+        clearHover()
         geometryKey = []
         geometry = []
         needsDisplay = true
     }
 
     @objc private func scrolled(_ notification: Notification) {
-        hovered = nil
-        toolTip = nil
+        clearHover()
         needsDisplay = true
     }
     @objc private func geometryChanged(_ notification: Notification) { invalidateGeometry() }
@@ -250,20 +261,47 @@ final class ComparisonGutter: NSView {
     }
 
     override func mouseMoved(with event: NSEvent) {
-        let hit = ribbon(at: convert(event.locationInWindow, from: nil))
-        if hit?.index != hovered {
-            hovered = hit?.index
-            toolTip = hit.map { localized(labelKey($0.kind)) + " · " + $0.title }
+        let point = convert(event.locationInWindow, from: nil)
+        if !comment.isHidden && comment.frame.contains(point) { return }
+        guard let hit = ribbon(at: point) else {
+            clearHover()
+            NSCursor.arrow.set()
+            return
+        }
+        if hit.index != hovered {
+            hovered = hit.index
+            toolTip = localized(labelKey(hit.kind)) + " · " + hit.title
+            comment.isHidden = true
+            if let title = commentTitle?(hit.index), let viewport, viewport.upperBound - viewport.lowerBound >= 28 {
+                // Keep the affordance near the pointer, even for paragraph-sized edits.
+                let y = min(max(point.y - 14, viewport.lowerBound), viewport.upperBound - 28)
+                comment.frame = NSRect(x: bounds.midX - 14, y: y.rounded(), width: 28, height: 28)
+                comment.toolTip = title
+                comment.setAccessibilityLabel(title)
+                comment.isHidden = false
+            }
             needsDisplay = true
         }
-        if hit != nil { NSCursor.pointingHand.set() } else { NSCursor.arrow.set() }
+        NSCursor.pointingHand.set()
+    }
+
+    private func clearHover() {
+        guard hovered != nil else { return }
+        hovered = nil
+        comment.isHidden = true
+        toolTip = nil
+        needsDisplay = true
+    }
+
+    @objc private func commentHere() {
+        guard let index = hovered, !comment.isHidden else { return }
+        clearHover()
+        onComment?(index)
     }
 
     override func mouseExited(with event: NSEvent) {
-        hovered = nil
-        toolTip = nil
+        clearHover()
         NSCursor.arrow.set()
-        needsDisplay = true
     }
 
     override func mouseDown(with event: NSEvent) {

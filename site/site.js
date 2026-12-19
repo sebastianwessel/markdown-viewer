@@ -20,7 +20,8 @@ const views = {
   config: ['Syntax highlighting for Bash commands and .env settings', 'code', 'Highlight and copy code'],
   review: ['Rendered edits linked between the previous and current versions', 'review', 'Compare local edits or branches'],
   mixed: ['Previous Markdown source and the current rendered page', 'review', 'Compare source with rendered Markdown'],
-  notes: ['Saved comments beside highlighted passages', 'notes', 'Add comments and highlights']
+  notes: ['The Notes sidebar with a question on the previous version and a change request on the current one', 'compare-notes', 'Comment on either version'],
+  handoff: ['Prepare Review showing two selected requests and their quoted passages', 'feedback', 'Prepare a review']
 };
 const asset = name => './assets/' + name + '.webp';
 
@@ -29,7 +30,7 @@ function setupPreview() {
   const controls = select('.controls');
   const dark = select('#dark');
   const link = select('.showcase figcaption a');
-  let view = 'review';
+  let view = controls.querySelector('[data-view][aria-pressed="true"]').dataset.view;
   let request = 0;
   controls.hidden = false;
   controls.addEventListener('click', async event => {
@@ -64,9 +65,10 @@ function setupTour() {
     ['reader', 'Read the example', 'Copy a complete code block, then follow the request through the diagram.', 'center 67%', 1.55],
     ['config-dark', 'Read the configuration', 'Spot Bash variables in color. Click Copy on the .env block to take just the settings.', 'center 69%', 1.56],
     ['review', 'Compare two versions', 'Choose Show Changes. The bands connect each edit to the passage it replaces.', 'center 30%', 1.48],
-    ['review-dark', 'Spot the new task', 'The green band opens toward the new checklist item on the right.', '55% bottom', 1.85],
+    ['review-dark', 'Ask about the new task', 'Hover over the green band and click + to comment on the added checklist item.', '55% bottom', 1.85],
     ['mixed-dark', 'Check the Markdown', 'Switch just the previous version to source. Keep the finished page in view on the right.', 'center top', 1.4],
-    ['notes', 'Keep a note', 'Return to reading, select a passage and add a comment. Find it again in Notes.', 'left top', 1.75]
+    ['notes', 'Comment on either version', 'Ask about the old region or suggest a link in the new text. Both comments appear in Notes.', 'left 35%', 1.55],
+    ['handoff', 'Prepare a review', 'Choose what to share. Private notes and plain highlights stay on your Mac.', 'center top', 1.25]
   ];
   const dialog = select('#tour');
   const watch = select('#watch');

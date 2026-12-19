@@ -510,3 +510,113 @@ final class GitInspectionTests: XCTestCase {
         } catch GitInspectionError.unsupported {}
     }
 }
+
+extension GitInspectionTests {
+    @MainActor
+    func testGuidedReviewWaitsForGitAndOpensFirstChangeFromCleanDocument() async throws {
+        _ = NSApplication.shared
+        let clean = root.appendingPathComponent("Guide.md")
+        let change = root.appendingPathComponent("Changed.md")
+        try Data("Index".utf8).write(to: clean)
+        try Data("Before".utf8).write(to: change)
+        try git("add", ".")
+        try git("commit", "-qm", "base")
+        try Data("After".utf8).write(to: change)
+        let controller = try ReaderWindow(url: clean)
+        defer { controller.close() }
+        let menu = NSMenu()
+        controller.populateReviewMenu(menu)
+        let item = try XCTUnwrap(menu.item(withTitle: guidanceString("Review Changed Files")))
+        XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(item.action), to: item.target, from: item))
+        let split = try XCTUnwrap(controller.window?.contentViewController as? NSSplitViewController)
+        let sidebar = try XCTUnwrap(split.splitViewItems.first?.viewController as? ReviewSidebar)
+        let session = try XCTUnwrap(split.splitViewItems[1].viewController as? DocumentReviewSession)
+        for _ in 0..<150 where !session.isReady { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertEqual(controller.documentURL, change)
+        XCTAssertTrue(session.isReady)
+        XCTAssertTrue(sidebar.isShowingChangedFiles)
+        XCTAssertFalse(sidebar.isShowingNotes)
+        XCTAssertEqual(controller.activeCommentIntent, .change)
+        XCTAssertFalse(session.guidance.isHidden)
+        controller.chooseCommentMode(nil)
+        XCTAssertTrue(session.guidance.isHidden)
+        XCTAssertTrue(session.isReady)
+    }
+}
+
+extension GitInspectionTests {
+    @MainActor
+    func testChangeCommentsFollowOriginalPaneThroughInlineAndMixedRendering() async throws {
+        _ = NSApplication.shared
+        let file = root.appendingPathComponent("Guide.md")
+        try Data("# Guide\n\nUse the **old** installer.\n\n[Policy](old.md)".utf8).write(to: file)
+        try git("add", ".")
+        try git("commit", "-qm", "base")
+        try Data("# Guide\n\nUse the **new** installer.\n\n[Policy](new.md)".utf8).write(to: file)
+        let controller = try ReaderWindow(url: file)
+        defer { controller.close() }
+        controller.toggleChanges(nil)
+        let split = try XCTUnwrap(controller.window?.contentViewController as? NSSplitViewController)
+        let session = try XCTUnwrap(split.splitViewItems[1].viewController as? DocumentReviewSession)
+        try await waitForReview { session.isReady }
+        let prior = try XCTUnwrap(session.reviewContexts.first)
+        let current = try XCTUnwrap(session.reviewContexts.last)
+        XCTAssertTrue(session.commentTarget(at: 0)?.reader === current.reader)
+        XCTAssertEqual(session.commentTitle(at: 0), reviewControlsString("reviewControls.commentCurrent"))
+        let menu = NSMenu()
+        controller.populateReviewMenu(menu)
+        let item = try XCTUnwrap(menu.item(withTitle: reviewControlsString("reviewControls.comment")))
+        XCTAssertTrue(controller.validateMenuItem(item))
+        prior.reader.textView.setSelectedRange((prior.reader.textView.string as NSString).range(of: "old"))
+        let note = try XCTUnwrap(prior.capture())
+        session.setDisplayMode(.inline)
+        XCTAssertEqual(session.reviewContexts.map(\.side), ["current"])
+        XCTAssertTrue(session.canRevealRevision(note))
+        var stale = note
+        let source = try XCTUnwrap(note.source)
+        stale.source = ReviewSource(
+            digest: source.digest, range: source.range, side: source.side, commit: "other", path: source.path)
+        XCTAssertFalse(session.canRevealRevision(stale))
+        session.revealRevision(note)
+        XCTAssertEqual(session.displayMode, .sideBySide)
+        XCTAssertNotNil(session.reviewContexts.first?.range(for: note, comparing: true))
+        session.setRenderMode(.raw)
+        current.reader.textView.setSelectedRange((current.reader.textView.string as NSString).range(of: "new.md"))
+        let address = try XCTUnwrap(session.reviewContexts.last?.capture())
+        session.setRenderMode(.rendered)
+        session.revealRevision(address)
+        XCTAssertTrue(session.hasMixedRendering)
+        XCTAssertNotNil(session.reviewContexts.last?.range(for: address, comparing: true))
+        XCTAssertFalse(prior.reader.textView.string.contains("old.md"))
+    }
+
+    @MainActor
+    func testCommentOnRemovalTargetsPreviousAndNeverInventsAnInlineSource() async throws {
+        _ = NSApplication.shared
+        let file = root.appendingPathComponent("Guide.md")
+        try Data("# Guide\n\nRemove this step.\n".utf8).write(to: file)
+        try git("add", ".")
+        try git("commit", "-qm", "base")
+        try Data("# Guide\n".utf8).write(to: file)
+        let controller = try ReaderWindow(url: file)
+        defer { controller.close() }
+        controller.toggleChanges(nil)
+        let split = try XCTUnwrap(controller.window?.contentViewController as? NSSplitViewController)
+        let session = try XCTUnwrap(split.splitViewItems[1].viewController as? DocumentReviewSession)
+        try await waitForReview { session.isReady }
+        let prior = try XCTUnwrap(session.reviewContexts.first)
+        XCTAssertEqual(session.commentTitle(at: 0), reviewControlsString("reviewControls.commentPrevious"))
+        var captured: ReviewNote?
+        prior.reader.selectionActions = {
+            ReaderSelectionActions(
+                commentTitle: "Comment", highlightTitle: "Highlight", comment: { captured = prior.capture() },
+                highlight: {})
+        }
+        defer { prior.reader.selectionActions = nil }
+        session.commentOnChange(at: 0)
+        XCTAssertEqual(captured?.source?.side, "previous")
+        XCTAssertEqual(captured?.anchor.quote, "Remove this step.")
+        session.setDisplayMode(.inline)
+        XCTAssertNil(session.commentTitle(at: 0))
+    }
+}

@@ -6,25 +6,87 @@ func reviewString(_ key: String) -> String {
     return bundle.localizedString(forKey: key, value: nil, table: "Review")
 }
 
+private struct ReviewConflict: LocalizedError {
+    var errorDescription: String? { reviewString("This note changed elsewhere. Reopen it to see the latest version.") }
+}
+
 @MainActor
 final class ReviewController: NSObject, NSMenuItemValidation {
     private let reader: ReaderView
     private weak var window: NSWindow?
     weak var sidebar: ReviewSidebar?
+    var readingCopyAvailable = true
     var isComparisonActive = false {
         didSet {
             sidebar?.isComparisonActive = isComparisonActive
+            if oldValue != isComparisonActive {
+                revisionGeneration = UUID()
+                refresh(notes)
+            }
+        }
+    }
+    var comparisonContexts: [ReviewCaptureContext] = [] {
+        didSet {
+            revisionGeneration = UUID()
+            for context in oldValue {
+                let surface = context.reader
+                NotificationCenter.default.removeObserver(
+                    self, name: NSTextView.didChangeSelectionNotification, object: surface.textView)
+                if !comparisonContexts.contains(where: { $0.reader === surface }) {
+                    surface.setCommentMarkers([])
+                    surface.onCommentMarker = nil
+                    surface.dismissSelectionActions()
+                    surface.selectionActions = nil
+                }
+            }
+            for context in comparisonContexts { observe(context.reader) }
+            if isComparisonActive { refresh(notes) }
+        }
+    }
+    var isSidebarVisible: () -> Bool = { true }
+    var showAnnotations: (() -> Void)?
+    var canRevealRevision: ((ReviewNote) -> Bool)?
+    var revealRevision: ((ReviewNote) -> Void)?
+    var onRevealPassage: ((ReaderView, NSRange) -> Void)?
+    var onStateChange: (() -> Void)?
+    var guidedIntent: ReviewIntent? {
+        didSet {
+            for context in contexts { context.reader.dismissSelectionActions() }
+            if guidedIntent != nil, let selected = sidebar?.selectedNote,
+                !selected.isDocument, placements[selected.id] == nil, !revealable.contains(selected.id)
+            {
+                sidebar?.deselectNote()
+            }
+            sidebar?.guidedIntent = guidedIntent
             updateCommentAction()
         }
     }
-    var showAnnotations: (() -> Void)?
+    var isComposing: Bool { composer != nil }
+    var isWaiting = false
+    var confirmDeletion: (ReviewNote, NSWindow, @escaping () -> Void) -> Void = { note, parent, commit in
+        CommentSheet.confirmDelete(note, on: parent, confirmed: commit)
+    }
+
+    var pendingSelectionComment: (() -> Void)? {
+        let actions = contexts.compactMap { $0.reader.pendingSelectionComment }
+        return actions.count == 1 ? actions.first : nil
+    }
+
+    func canLeaveDocument() -> Bool { composer?.requestClose() ?? true }
+    func dismissComposer() { composer?.dismiss() }
+    var prepareReview: (() -> Void)?
+    var checkChanges: (() -> Void)?
+    var reviewRoot: URL?
+    var reportError: (Error, NSWindow?) -> Void = { ProblemReporter.shared.present($0, during: .notes, in: $1) }
     private var composer: CommentSheet?
     private weak var commentItem: NSToolbarItem?
-    private var notes: [ReviewNote] = []
+    private(set) var notes: [ReviewNote] = []
     private var store: ReviewStore?
-    private var digest = ""
     private var documentGeneration = UUID()
-    private var ranges: [UUID: NSRange] = [:]
+    private var revisionGeneration = UUID()
+    private var readingContext: ReviewCaptureContext?
+    private var placements: [UUID: (reader: ReaderView, range: NSRange)] = [:]
+    private var revealable = Set<UUID>()
 
     init(reader: ReaderView, window: NSWindow) {
         self.reader = reader
@@ -32,44 +94,126 @@ final class ReviewController: NSObject, NSMenuItemValidation {
     }
 
     func load() {
-        sidebar?.selectNote = { [weak self] note in
-            guard let self, !isComparisonActive, let range = ranges[note.id] else { return }
-            reader.textView.setSelectedRange(range)
-            reader.revealRange(range)
-        }
+        sidebar?.selectNote = { [weak self] in self?.revealNote($0) }
         sidebar?.editSelected = { [weak self] in self?.editComment() }
-        reader.onCommentMarker = { [weak self] id in
-            self?.showAnnotations?()
-            self?.sidebar?.revealNote(id)
-        }
+        sidebar?.deleteSelected = { [weak self] in self?.deleteNote() }
+        sidebar?.resolveSelected = { [weak self] in self?.toggleResolved() }
+        sidebar?.attachSelected = { [weak self] in self?.reattach() }
+        sidebar?.addDocumentComment = { [weak self] in self?.addDocumentComment() }
+        observe(reader)
         let notifications = NotificationCenter.default
-        notifications.addObserver(self, selector: #selector(updateCommentAction),
-                                  name: NSTextView.didChangeSelectionNotification, object: reader.textView)
-        notifications.addObserver(self, selector: #selector(updateCommentAction),
-                                  name: NSWindow.willBeginSheetNotification, object: window)
-        notifications.addObserver(self, selector: #selector(sheetDidEnd),
-                                  name: NSWindow.didEndSheetNotification, object: window)
+        notifications.addObserver(
+            self, selector: #selector(updateCommentAction),
+            name: NSWindow.willBeginSheetNotification, object: window)
+        notifications.addObserver(
+            self, selector: #selector(sheetDidEnd),
+            name: NSWindow.didEndSheetNotification, object: window)
+    }
+
+    /// Only user-initiated navigation may alter a pane's presentation. The
+    /// callback updates comparisonContexts synchronously before we jump.
+    private func showRevisionIfNeeded(_ note: ReviewNote) {
+        guard placements[note.id] == nil, revealable.contains(note.id), isComparisonActive,
+            canRevealRevision?(note) == true
+        else { return }
+        revealRevision?(note)
+    }
+
+    func revealNote(_ note: ReviewNote) {
+        guard canPresent, notes.contains(note), !note.isDocument else { return }
+        let generation = documentGeneration
+        showRevisionIfNeeded(note)
+        guard generation == documentGeneration, let placement = placements[note.id] else { return }
+        placement.reader.textView.setSelectedRange(placement.range)
+        placement.reader.revealRange(placement.range)
+        onRevealPassage?(placement.reader, placement.range)
+    }
+
+    private func observe(_ surface: ReaderView) {
+        surface.onCommentMarker = { [weak self, weak surface] id in
+            guard let self, let surface, canEditNotes, let placement = placements[id], placement.reader === surface,
+                let note = notes.first(where: { $0.id == id }), !note.resolved
+            else { return }
+            sidebar?.selectSilently(id)
+            onRevealPassage?(surface, placement.range)
+            prompt(note, replacing: note, placement: placement)
+        }
+        surface.selectionActions = { [weak self, weak surface] in
+            guard let self, let surface else { return nil }
+            return actions(for: surface)
+        }
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(updateCommentAction),
+            name: NSTextView.didChangeSelectionNotification, object: surface.textView)
+    }
+
+    // Resolve the originating pane again at invocation. Menu tracking and a
+    // popover can move focus while both Git revisions retain selected text.
+    private func selection(in surface: ReaderView) -> ReviewCaptureContext? {
+        guard canEditNotes, let context = contexts.first(where: { $0.reader === surface }),
+            let range = context.selection,
+            !isComparisonActive || surface.sourceRange(for: range) != nil
+        else { return nil }
+        return context
+    }
+
+    private func actions(for surface: ReaderView) -> ReaderSelectionActions? {
+        guard let context = selection(in: surface), let range = context.selection else { return nil }
+        let generation = documentGeneration
+        let revision = revisionGeneration
+        let detached =
+            isSidebarVisible()
+            && (sidebar?.selectedNote.map {
+                !$0.isDocument && !$0.resolved && placements[$0.id] == nil && !revealable.contains($0.id)
+            } ?? false)
+        let invoke: (Bool) -> Void = { [weak self, weak surface] comment in
+            guard let self, generation == documentGeneration, revision == revisionGeneration, let surface,
+                let current = selection(in: surface), current.selection == range
+            else { return }
+            if comment { composePassage(in: current) } else { markPassage(in: current) }
+        }
+        return ReaderSelectionActions(
+            commentTitle: reviewString("Comment"), highlightTitle: guidanceString("Highlight"),
+            autoCompose: guidedIntent != nil && !detached,
+            comment: { invoke(true) }, highlight: { invoke(false) })
     }
 
     func openDocument(at url: URL) {
+        dismissComposer()
         documentGeneration = UUID()
-        store = ReviewStore(document: url)
-        digest = PassageAnchor.fingerprint(reader.textView.string)
+        let next = ReviewStore(document: url)
+        if next.url != store?.url { resetSurfaces() }
+        store = next
+        readingContext =
+            readingCopyAvailable ? reader.rawMarkdown.map { ReviewCaptureContext(reader: reader, raw: $0) } : nil
+        reload()
+    }
+
+    func reload() {
         do {
             refresh(try store?.load() ?? [])
         } catch {
-            // A companion file that we cannot read must not be overwritten.
             store = nil
             refresh([])
-            ProblemReporter.shared.present(error, during: .notes, in: window)
+            reportError(error, window)
         }
     }
 
     func closeDocument() {
+        dismissComposer()
         documentGeneration = UUID()
-        store = nil
-        digest = ""
+        resetSurfaces()
         refresh([])
+    }
+
+    // A Git comparison can finish loading after the next file opens. Retire
+    // all actions and markers tied to the previous file's local note store.
+    private func resetSurfaces() {
+        store = nil
+        readingContext = nil
+        reader.dismissSelectionActions()
+        reader.setCommentMarkers([])
+        if !comparisonContexts.isEmpty { comparisonContexts = [] }
     }
 
     func makeCommentItem(identifier: NSToolbarItem.Identifier) -> NSToolbarItem {
@@ -86,32 +230,61 @@ final class ReviewController: NSObject, NSMenuItemValidation {
         return item
     }
 
-    private var canStartMutation: Bool {
-        !isComparisonActive && store != nil && composer == nil && window?.attachedSheet == nil
+    private var contexts: [ReviewCaptureContext] {
+        if isComparisonActive { return comparisonContexts }
+        return readingContext.map { [$0] } ?? []
     }
 
-    private var hasPassage: Bool {
-        let selection = reader.textView.selectedRange()
-        let text = reader.textView.string as NSString
-        return selection.location >= 0 && selection.location <= text.length
-            && selection.length > 0 && selection.length <= text.length - selection.location
-            && !text.substring(with: selection).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    private var canPresent: Bool { composer == nil && window?.attachedSheet == nil }
+    var canEditNotes: Bool { store != nil && !contexts.isEmpty && canPresent }
+
+    private var focusedContext: ReviewCaptureContext? {
+        contexts.first { $0.reader.textView === window?.firstResponder }
+    }
+
+    private var onlySelectedContext: ReviewCaptureContext? {
+        let selected = contexts.filter { $0.reader.textView.selectedRanges.count > 1 || $0.selection != nil }
+        return selected.count == 1 ? selected.first : nil
+    }
+
+    private var passage: ReviewCaptureContext? {
+        // Both panes can retain a selection. Never pick an arbitrary revision.
+        guard let context = focusedContext ?? onlySelectedContext,
+            let selection = context.selection
+        else { return nil }
+        // Inline deletions and mixed selections do not map to the current source.
+        if isComparisonActive && context.reader.sourceRange(for: selection) == nil { return nil }
+        return context
+    }
+
+    var hasUnmappableSelection: Bool {
+        guard isComparisonActive, let context = focusedContext, let selection = context.selection else { return false }
+        return context.reader.sourceRange(for: selection) == nil
     }
 
     @objc private func updateCommentAction() {
-        let enabled = canStartMutation && hasPassage
+        sidebar?.enableEditing(canEditNotes)
+        let enabled = canEditNotes && passage != nil
+        sidebar?.enableAttaching(enabled)
         let tip: String
-        if isComparisonActive { tip = reviewString("Return to reading to edit notes.") }
-        else if store == nil { tip = reviewString("Notes require an available document.") }
-        else if enabled { tip = reviewString("Comment on the selected passage") + " (⇧⌘M)" }
-        else { tip = reviewString("Select a passage to add a comment") }
+        if store == nil {
+            tip = reviewString("Notes require an available document.")
+        } else if enabled {
+            tip = reviewString("Comment on the selected passage") + " (⇧⌘M)"
+        } else if contexts.contains(where: { $0.reader.textView.selectedRanges.count > 1 }) {
+            tip = guidanceString("Select one continuous passage to comment.")
+        } else if isComparisonActive {
+            tip = reviewString("Select a passage in one revision. Use Side by Side for removed text.")
+        } else {
+            tip = reviewString("Select a passage to add a comment")
+        }
         commentItem?.isEnabled = enabled
         commentItem?.toolTip = tip
+        onStateChange?()
     }
 
     @objc private func sheetDidEnd() {
-        // AppKit can post didEndSheet while attachedSheet still points to the
-        // closing panel. Revalidate after the current event has unwound.
+        // AppKit can post didEndSheet while attachedSheet still points to the closing panel.
         DispatchQueue.main.async { [weak self] in self?.updateCommentAction() }
     }
 
@@ -124,139 +297,288 @@ final class ReviewController: NSObject, NSMenuItemValidation {
         }
         item("Highlight Selection", #selector(highlight))
         item("Add Comment…", #selector(addComment), shortcut: "m")
+        item("Add Document Comment…", #selector(addDocumentComment))
         menu.addItem(.separator())
         item("Edit Comment…", #selector(editComment))
         item("Attach to Selection", #selector(reattach))
+        item("Link to Another Request…", #selector(chooseRelatedRequest))
+        if sidebar?.selectedNote?.relatedID != nil { item("Unlink Request", #selector(unlinkRequest)) }
+        item("Resolve", #selector(toggleResolved))
         item("Delete Annotation", #selector(deleteNote))
+        menu.addItem(.separator())
+        addReviewActions(to: menu)
+        menu.addItem(.separator())
+        item("Import Companion Notes", #selector(importNotes))
+    }
+
+    func addReviewActions(to menu: NSMenu) {
+        let title = isWaiting ? sidebarString("Preview feedback…") : reviewString("Prepare Review…")
+        menu.addItem(withTitle: title, action: #selector(prepare), keyEquivalent: "").target = self
+        if !isWaiting {
+            menu.addItem(withTitle: reviewString("Check Changes…"), action: #selector(check), keyEquivalent: "")
+                .target = self
+        }
     }
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
-        guard canStartMutation else { return false }
-        let hasSelection = hasPassage
-        let hasNote = sidebar?.selectedNote != nil
+        if item.action == #selector(prepare) { return canPresent && prepareReview != nil }
+        if item.action == #selector(check) { return !isWaiting && canPresent && checkChanges != nil }
+        guard canEditNotes else { return false }
+        let note = sidebar?.selectedNote
         switch item.action {
-        case #selector(addComment), #selector(highlight): return hasSelection
-        case #selector(reattach): return hasSelection && hasNote
-        case #selector(editComment), #selector(deleteNote): return hasNote
+        case #selector(addComment), #selector(highlight): return passage != nil
+        case #selector(reattach): return passage != nil && note != nil
+        case #selector(chooseRelatedRequest): return reviewRoot != nil && note.map(ReviewDraft.shareable) == true
+        case #selector(unlinkRequest): return note?.relatedID != nil
+        case #selector(editComment), #selector(deleteNote): return note != nil
+        case #selector(toggleResolved):
+            item.title = reviewString(note?.resolved == true ? "Reopen" : "Resolve")
+            return note?.comment.isEmpty == false
+        case #selector(importNotes):
+            return store.map { FileManager.default.fileExists(atPath: $0.companionURL.path) } ?? false
         default: return true
         }
     }
 
-    private func selectionAnchor() -> PassageAnchor? {
-        guard canStartMutation, hasPassage else { return nil }
-        let range = reader.textView.selectedRange()
-        return PassageAnchor(text: reader.textView.string, selection: range, sourceRange: reader.sourceRange(for: range),
-                             digest: digest)
+    @objc private func prepare() { if canPresent { prepareReview?() } }
+    @objc private func check() { if canPresent { checkChanges?() } }
+
+    @objc private func importNotes() {
+        guard canEditNotes, let store else { return }
+        do {
+            let imported = try store.importCompanion()
+            let firstNew = imported.first { new in !notes.contains { $0.id == new.id } }
+            showAnnotations?()
+            sidebar?.showNotes()
+            refresh(imported, reveal: firstNew?.id ?? imported.first?.id)
+        } catch {
+            reportError(error, window)
+        }
+    }
+
+    private func existingNote(in context: ReviewCaptureContext, highlightOnly: Bool) -> ReviewNote? {
+        notes.first { note in
+            guard !note.resolved, let placement = placements[note.id], placement.reader === context.reader else {
+                return false
+            }
+            return (!highlightOnly || note.comment.isEmpty) && placement.range == context.selection
+        }
     }
 
     @objc private func highlight() {
-        guard let anchor = selectionAnchor() else { NSSound.beep(); return }
-        // Highlight is idempotent on an already annotated passage.
-        if let existing = notes.first(where: { ranges[$0.id] == reader.textView.selectedRange() }) {
-            showAnnotations?()
-            sidebar?.revealNote(existing.id)
+        guard canEditNotes, let passage else { return }
+        markPassage(in: passage)
+    }
+
+    private func markPassage(in passage: ReviewCaptureContext) {
+        passage.reader.dismissSelectionActions()
+        guard let note = passage.capture() else { return }
+        if let existing = existingNote(in: passage, highlightOnly: false) {
+            sidebar?.selectSilently(existing.id)
             return
         }
-        let note = ReviewNote(anchor: anchor)
         mutate(reveal: note.id) { $0.append(note) }
     }
 
     @objc func addComment() {
-        guard let anchor = selectionAnchor() else { return }
-        let selection = reader.textView.selectedRange()
-        let existing = notes.first { $0.comment.isEmpty && ranges[$0.id] == selection }
+        guard canEditNotes, let passage else { return }
+        composePassage(in: passage)
+    }
+
+    private func composePassage(in passage: ReviewCaptureContext) {
+        guard let range = passage.selection, let note = passage.capture() else { return }
+        let existing = existingNote(in: passage, highlightOnly: true)
+        var draft = existing ?? note
+        draft.anchor = note.anchor
+        draft.source = note.source
+        draft.intent = guidedIntent ?? .note
+        prompt(draft, replacing: existing, placement: (passage.reader, range))
+    }
+
+    @objc func addDocumentComment() {
+        guard canEditNotes,
+            let context = focusedContext ?? contexts.first(where: { $0.side == "current" }) ?? contexts.first,
+            var draft = context.capture(wholeDocument: true)
+        else { return }
+        draft.intent = guidedIntent ?? .note
+        prompt(draft, replacing: nil)
+    }
+
+    @objc func editComment() {
+        guard canPresent, let note = sidebar?.selectedNote, notes.contains(note) else { return }
         let generation = documentGeneration
-        prompt(title: "Add Comment", passage: anchor.quote, initial: "") { [weak self] comment in
-            let note = ReviewNote(anchor: anchor, comment: comment)
-            return self?.mutate(reveal: existing?.id ?? note.id, generation: generation) { notes in
-                if let existing, let index = notes.firstIndex(where: { $0.id == existing.id }) {
-                    notes[index].comment = comment
-                } else {
-                    notes.append(note)
-                }
-            } ?? false
+        showRevisionIfNeeded(note)
+        guard generation == documentGeneration, canEditNotes else { return }
+        if let placement = placements[note.id] { onRevealPassage?(placement.reader, placement.range) }
+        prompt(note, replacing: note, placement: placements[note.id])
+    }
+
+    @objc private func chooseRelatedRequest() {
+        guard canEditNotes, let window, let root = reviewRoot,
+            let note = sidebar?.selectedNote, ReviewDraft.shareable(note)
+        else { return }
+        let generation = documentGeneration
+        ReviewRequestPicker(request: note).present(on: window, root: root) { [weak self] target in
+            guard let self, documentGeneration == generation, reviewRoot == root else { return }
+            link(note, to: target)
         }
     }
 
-    @objc private func editComment() {
-        guard canStartMutation, let note = sidebar?.selectedNote else { return }
-        let generation = documentGeneration
-        prompt(title: note.comment.isEmpty ? "Add Comment" : "Edit Comment",
-               passage: note.anchor.quote, initial: note.comment) { [weak self] comment in
-            self?.mutate(reveal: note.id, generation: generation) { notes in
-                if let index = notes.firstIndex(where: { $0.id == note.id }) { notes[index].comment = comment }
-            } ?? false
+    func link(_ original: ReviewNote, to target: ReviewDraft) {
+        guard let reviewRoot, original.id != target.id, ReviewDraft.shareable(original),
+            ReviewDraft.shareable(target.note), sidebar?.selectedNote == original
+        else { return }
+        let root = reviewRoot.standardizedFileURL.resolvingSymlinksInPath()
+        guard CheckpointFile.path(of: target.url, in: root) != nil,
+            target.url.standardizedFileURL.resolvingSymlinksInPath().path == target.url.path
+        else { return }
+        // All document records use the same directory lock. Re-check the other
+        // request under that lock before writing the one-way reference.
+        mutate(reveal: original.id) { latest in
+            guard let index = latest.firstIndex(of: original),
+                try ReviewStore(document: target.url).load().contains(target.note)
+            else { throw ReviewConflict() }
+            latest[index].relatedID = target.id
         }
+    }
+
+    @objc private func unlinkRequest() {
+        guard canEditNotes, let original = sidebar?.selectedNote, original.relatedID != nil else { return }
+        var updated = original
+        updated.relatedID = nil
+        replace(original, with: updated)
     }
 
     @objc private func reattach() {
-        guard let id = sidebar?.selectedNote?.id, let anchor = selectionAnchor() else { return }
-        mutate(reveal: id) { notes in
-            if let index = notes.firstIndex(where: { $0.id == id }) { notes[index].anchor = anchor }
+        guard canEditNotes, let original = sidebar?.selectedNote, let capture = passage?.capture() else { return }
+        var updated = original
+        updated.anchor = capture.anchor
+        updated.source = capture.source
+        updated.isDocument = false
+        updated.resolved = false
+        replace(original, with: updated)
+    }
+
+    @objc func toggleResolved() {
+        guard canEditNotes, let note = sidebar?.selectedNote, !note.comment.isEmpty else { return }
+        var updated = note
+        updated.resolved.toggle()
+        replace(note, with: updated)
+    }
+
+    @objc func deleteNote() {
+        guard canEditNotes, let window, let note = sidebar?.selectedNote else { return }
+        let generation = documentGeneration
+        confirmDeletion(note, window) { [weak self] in
+            guard let self, generation == documentGeneration else { return }
+            replace(note, with: nil)
         }
     }
 
-    @objc private func deleteNote() {
-        guard canStartMutation, let id = sidebar?.selectedNote?.id else { return }
-        mutate { $0.removeAll { $0.id == id } }
+    private func anchor(for placement: (reader: ReaderView, range: NSRange)?) -> (view: NSView, rect: NSRect)? {
+        if let (surface, range) = placement {
+            if surface.selectionAnchorRect(for: range) == nil {
+                surface.revealRange(range)
+                surface.textView.textLayoutManager?.textViewportLayoutController.layoutViewport()
+            }
+            if let rect = surface.selectionAnchorRect(for: range) { return (surface.textView, rect) }
+        }
+        if let button = sidebar?.selectedNoteAnchor, !button.isHiddenOrHasHiddenAncestor {
+            return (button, button.bounds)
+        }
+        return nil
     }
 
-    private func prompt(title: String, passage: String, initial: String, save: @escaping (String) -> Bool) {
+    private func prompt(
+        _ draft: ReviewNote, replacing original: ReviewNote?,
+        placement: (reader: ReaderView, range: NSRange)? = nil
+    ) {
         guard let window, window.attachedSheet == nil, composer == nil else { return }
-        let sheet = CommentSheet(title: reviewString(title), passage: passage, initial: initial, save: save)
+        for context in contexts { context.reader.dismissSelectionActions() }
+        let position = placement == nil && original == nil ? nil : anchor(for: placement)
+        let generation = documentGeneration
+        let sheet = CommentSheet(draft: draft) { [weak self] comment, intent in
+            guard let self, generation == documentGeneration, composer != nil else { return false }
+            var updated = draft
+            updated.comment = comment
+            updated.intent = intent
+            if intent == .note { updated.relatedID = nil }
+            if let original { return replace(original, with: updated) }
+            return mutate(reveal: updated.id) { $0.append(updated) }
+        }
+        if let original {
+            sheet.onDelete = { [weak self] in
+                guard let self, generation == documentGeneration else { return false }
+                return replace(original, with: nil)
+            }
+            if !original.comment.isEmpty {
+                sheet.onToggleResolved = { [weak self] in
+                    guard let self, generation == documentGeneration else { return false }
+                    var updated = original
+                    updated.resolved.toggle()
+                    return replace(original, with: updated)
+                }
+            }
+        }
         composer = sheet
         updateCommentAction()
-        sheet.present(on: window) { [weak self] in
-            self?.composer = nil
-            self?.updateCommentAction()
-            // The completion and didEndSheet notification are not guaranteed
-            // to arrive in the same order on every supported macOS version.
+        sheet.present(on: window, anchor: position) { [weak self, weak sheet] in
+            guard let self, composer === sheet else { return }
+            composer = nil
+            updateCommentAction()
             DispatchQueue.main.async { [weak self] in self?.updateCommentAction() }
         }
     }
 
+    // Compare the entire original inside the coordinated write, including
+    // resolution, source and intent. Unrelated notes may change independently.
     @discardableResult
-    private func mutate(reveal: UUID? = nil, generation: UUID? = nil, _ operation: (inout [ReviewNote]) -> Void) -> Bool {
-        // The captured generation prevents a stale sheet from applying its
-        // changes to the store of a subsequently opened document.
-        guard let store, !isComparisonActive else { return false }
-        if let generation {
-            guard generation == documentGeneration, composer != nil else { return false }
-        } else {
-            guard canStartMutation else { return false }
+    private func replace(_ original: ReviewNote, with updated: ReviewNote?) -> Bool {
+        mutate(reveal: updated?.id) { latest in
+            guard let index = latest.firstIndex(of: original) else { throw ReviewConflict() }
+            if let updated { latest[index] = updated } else { latest.remove(at: index) }
         }
+    }
+
+    @discardableResult
+    private func mutate(reveal: UUID? = nil, _ operation: (inout [ReviewNote]) throws -> Void) -> Bool {
+        guard let store else { return false }
         do {
             refresh(try store.update(operation), reveal: reveal)
             return true
         } catch {
-            ProblemReporter.shared.present(error, during: .notes, in: composer?.window ?? window)
+            if error is ReviewConflict { reload() }
+            reportError(error, composer?.window ?? window)
             return false
         }
     }
 
     private func refresh(_ notes: [ReviewNote], reveal: UUID? = nil) {
         self.notes = notes
-        let text = reader.textView.string
-        ranges.removeAll()
-        for note in notes {
-            ranges[note.id] = note.anchor.resolve(in: text, digest: digest)
+        placements.removeAll()
+        for context in contexts {
+            let surface = context.reader
+            var markers: [ReaderCommentMarker] = []
+            var highlights: [NSRange] = []
+            for note in notes {
+                guard let range = context.range(for: note, comparing: isComparisonActive) else { continue }
+                placements[note.id] = (surface, range)
+                guard !note.resolved else { continue }
+                highlights.append(range)
+                if !note.comment.isEmpty {
+                    markers.append(ReaderCommentMarker(id: note.id, range: range, comment: note.comment))
+                }
+            }
+            surface.setCommentMarkers(markers, highlights: highlights, comparison: isComparisonActive)
         }
-        if let layout = reader.textView.textLayoutManager, let content = layout.textContentManager {
-            layout.removeRenderingAttribute(.backgroundColor, for: content.documentRange)
-            for range in ranges.values {
-                guard let start = content.location(content.documentRange.location, offsetBy: range.location),
-                      let end = content.location(start, offsetBy: range.length),
-                      let span = NSTextRange(location: start, end: end) else { continue }
-                layout.addRenderingAttribute(.backgroundColor,
-                    value: NSColor.systemYellow.withAlphaComponent(0.42), for: span)
+        revealable.removeAll()
+        if isComparisonActive, let canRevealRevision {
+            for note in notes where placements[note.id] == nil && !note.isDocument && note.source?.range != nil {
+                if canRevealRevision(note) { revealable.insert(note.id) }
             }
         }
-        reader.setCommentMarkers(notes.compactMap { note in
-            guard !note.comment.isEmpty, let range = ranges[note.id] else { return nil }
-            return ReaderCommentMarker(id: note.id, range: range, comment: note.comment)
-        })
-        if reveal != nil { showAnnotations?() }
-        sidebar?.display(notes, ranges: ranges, reveal: reveal)
+        sidebar?.display(notes, ranges: placements.mapValues { $0.range }, revealable: revealable)
+        if let reveal { sidebar?.selectSilently(reveal) }
         updateCommentAction()
     }
 }

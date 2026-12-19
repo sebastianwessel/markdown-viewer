@@ -27,7 +27,7 @@ struct ReaderDisclosure {
 /// TextKit can skip entire paragraphs without changing the backing text.
 /// Quotes, heading destinations and annotated source ranges remain stable.
 @MainActor
-final class ReaderDisclosures: NSObject, NSTextContentStorageDelegate {
+final class ReaderDisclosures: NSObject, @MainActor NSTextContentStorageDelegate {
     static let link = URL(string: "mdviewer-disclosure:toggle")!
     private let entries: [ReaderDisclosure]
     private var collapsed: Set<Int>

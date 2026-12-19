@@ -76,15 +76,69 @@ Documents can also include remote HTTPS images. The reader and Quick Look fetch 
 
 ## Highlight and comment
 
-Select a passage, click **Add Comment** in the toolbar (⇧⌘M), enter your comment, and choose **Save**. A speech bubble appears beside the passage. Click the bubble to see the full comment in the sidebar. If several comments share the same line, the bubble lets you choose one. For a plain highlight, select the passage and choose **Review → Highlight Selection**. Repeating the highlight on an already annotated passage opens its existing note. Return to reading before editing notes; review snapshots are read-only.
+In **Reading**, drag across a passage and choose **Comment** or **Highlight** beside the selection. You can also select text with the keyboard and press **⇧⌘M** to comment. Your sidebar stays where you left it. For the whole file, choose **Review → Add Document Comment…**.
 
-For a file named `Notes.md`, the reader stores highlights and comments in `Notes.md.review.json` in the same folder. Keep the two files together when moving or sharing the review. The folder must be writable to save a note. Select an annotation in the sidebar and use **Edit Comment…** or **Delete Annotation** from the **Review** menu to update it. After editing the Markdown externally, close and reopen the document. The reader looks for the selected passage and its surrounding text. If it cannot identify the passage confidently, the note stays in the sidebar. Select the unavailable note in the sidebar, select its intended passage in the document, then choose **Review → Attach to Selection**.
+Start typing beside the passage. **Return** adds a line. Click **Save** or press **⌘Return** to save on your Mac. The default **Private Note** and plain highlights stay out of reviews. Choose **Question**, **Change** or **Preserve** to include a request in a [review preview](#prepare-a-review). Saving sends nothing.
+
+### Make several comments
+
+Open **Reading** in the toolbar or choose **Review → Commenting Mode**. Pick what you want to do in this window.
+
+| Mode | Type selected for you | Example |
+| --- | --- | --- |
+| Take Private Notes | Private Note | Check this on my older Mac. |
+| Ask Questions | Question | Does the installer support macOS 14? |
+| Request Changes | Change | Add the minimum macOS version here. |
+| Mark What to Keep | Preserve | Keep this example for readers using the older installer. |
+
+**Notes** opens for you. Drag across text and the comment box opens immediately. If the selection controls are already visible when you choose a mode, you can start typing for that passage right away. You can change the type for just that comment. Switch to **Files** to browse other pages while you continue reviewing. Choose **Done** or **Reading** to stop opening the comment box automatically.
+
+In a Git comparison, select text in either **Previous** or **Current**, in raw or rendered Markdown. The comment belongs to that revision. In the inline view, select current text only. Switch to side by side to comment on a removal.
+
+### Edit, resolve or delete
+
+- Click a margin bubble to edit its comment beside the passage. If several comments share a line, choose one from the bubble. In **Notes**, double-click an item or select it and press **Return**. This also lets you add a comment to a highlight.
+- Choose **Resolve** to hide the marker and keep the comment in **Notes**. Choose **Reopen** there to bring it back.
+- To remove a comment or highlight, click the trash button in the editor or select the item in **Notes** and press **Delete**. Confirm the deletion.
+- If an external edit moves a passage, reopen the file. If you see **Passage unavailable**, switch to **Reading**, select the note in **Notes**, select the intended text and choose **Review → Attach to Selection**.
+
+Notes are saved by file path in Application Support on this Mac. Saving leaves the Markdown and project folder unchanged. If you have an older `Guide.md.review.json` beside `Guide.md`, open the document and choose **Review → Import Companion Notes**. This copies the highlights and comments into private storage. The original companion file remains in the folder, so check it before sharing or committing the folder.
+
+## Prepare a review
+
+1. Choose **Review → Prepare Review…**. Open requests across the folder or Git repository start selected. Clear a checkbox or press **Space** on a row to leave it out.
+2. Read the **Overview** grouped by file. Optionally add a focus such as **Consistency**. Switch to **Markdown** to check the exact paths, excerpts, IDs and comments.
+3. Choose **Copy Markdown** for the clipboard or **Export…** to save a separate file.
+
+If two requests belong together, select one in **Notes** before preparing the review. Choose **Review → Link to Another Request…**, select the other request and click **Link**. It can be in another file. The Markdown lists the related request’s ID only when both requests are selected. Use **Unlink Request** on the first request to remove the link.
+
+If **Notes** shows **Agent waiting**, selecting a passage opens a **Change** request. Choose **Preview feedback…** to check the requests for that file. **Return Feedback** sends the selection to the waiting process, which may pass it to its model provider. Use **… → Cancel request** to stop. See the [local agent guide](agent-review.md) for Terminal and MCP setup.
+
+## Check changes after a review
+
+When you copy or export a review, return feedback or create a GitHub draft, the app saves a local snapshot of the working files covered by those requests, including their full available text. You can compare later edits even outside Git. Look for **Files changed since handoff** at the bottom of **Notes**.
+
+1. Choose **Review → Check Changes…** and select a review by date. Compare **At handoff** with **Now**. Use **Compare File** to inspect the full Markdown or **Refresh** to read the files again. If you received a JSON reply, use **Import Responses…** and verify each reply against the file.
+2. Choose **Resolve** or **Keep Open** for each request. Under **Other changes**, mark edits outside the requested passages **Reviewed** or **Flag for Follow-up**. **Next Unchecked** moves to another undecided item. These decisions leave the files unchanged.
+3. Choose **Follow-up** to preview outstanding requests and flagged edits, then **Copy Follow-up** or **Export…**. The original snapshot stays available for another check.
+
+**Delete Review…** removes the selected local snapshots, responses and decisions. Your documents, notes and previously shared copies remain.
+
+To document a decision, select a resolved request in **Notes** and choose **Review → Create Decision Record…**. Enter a title and rationale, verify the fix and check the preview. Use **Save Proposal…** to create a new Markdown file. The proposal includes the request and its file path.
 
 ## Open in an editor
 
 On first use, **Open in Editor** in the toolbar shows the editor list. After choosing an editor, click the icon to open the current Markdown file in that editor. Use the arrow or **File → Open in Editor** to pick another one. The hover help names the remembered editor. **Choose Editor…** lets you browse for an application.
 
 ## Review Git changes
+
+To leave feedback across several files, choose **Review Changed Files** from the toolbar’s **Reading** menu. **Changed files** stays visible while you select passages and request changes.
+
+- **Comment on a passage** by selecting text in **Previous** or **Current**. Use **Comment** or ⇧⌘M in Reading. In a commenting mode, dragging opens the editor immediately. Choose the type and save with ⌘Return.
+- **Comment on an entire change** by hovering over its colored band and clicking the speech bubble with a plus. With the keyboard, navigate to the change and choose **Review → Comment on Change…** (⌥⇧⌘M). Additions and replacements point to Current. Deletions point to Previous. For feedback about the old wording of a replacement, select it on the left.
+- **Revisit feedback** from a margin bubble or **Notes**. The revision label tells you which version the comment refers to. Following a note can reveal Previous or switch one pane to raw Markdown to show a link address. If the underlying revision has changed, verify the passage before reattaching it. Use the shortcut back to **Changed files** in Notes to continue.
+
+In inline view, select current text only. Switch to **Side by Side** for deleted text or a selection that mixes versions. If the comment button is missing, try selecting a smaller passage or switching to raw Markdown. Saving a comment leaves both files untouched. You choose what to include in a review before sharing it.
 
 Files in a Git checkout show their change state directly in the tree. Click **Show Changes** (+/− icon, ⇧⌘D) in the toolbar to compare the current document. Selecting a changed file opens its comparison from any of the file lists. Selecting an unchanged document in **All files**, **Recents** or **Favorites** returns you to reading. Showing Changes preserves your sidebar visibility and Files/Notes choice. **Since the last commit** shows staged and unstaged edits together. When other branches are available, choose the pull request’s target, such as `origin/main`, in the footer at the bottom of the Files sidebar (or View → Comparison baseline when the sidebar is hidden). The reader compares the checked-out commit with its last common commit on the target branch. The version labels identify the two versions in view. The menu uses local branches and remote-tracking branches you have already fetched.
 
@@ -98,6 +152,14 @@ To use the same rendering on both sides, choose **View → Rendered Markdown** o
 Curved connections between the two pages show exactly which passages correspond. Green bands widen toward newly added content; red bands taper toward where text was removed; blue bands connect replacements, with red on the earlier edge and green on the current edge. A short endpoint marks a missing or offscreen counterpart. Changed words within comparable replacements have stronger highlighting. Code panels of the same language highlight changed lines while preserving the original syntax colors and unmodified lines. Hover a band for its description and click it to jump to the change, or use the change list and arrow buttons. Red and green margin marks also identify removed and added content. The sides scroll together using matching change locations; large changes and differently wrapped content may not align exactly line for line. An absent version is labeled. Relative image files load from the working copy. Back and Forward remember the review baseline and reading context of the destination.
 
 In a rendered comparison, select **Document properties changed** in the change list to inspect both versions of the YAML front matter. When one page shows raw Markdown, look for YAML changes in the source. **Changed files** at the top of **Files** filters the folder hierarchy to added, changed, renamed, and deleted Markdown files for the selected comparison. Selecting a file opens its comparison and keeps the selected target. Use **View → Refresh Changes** after saving local edits, committing, or fetching an updated target branch. While loading, the comparison reports progress instead of showing the preceding file’s revisions, and the tree updates to the selected target. Click **Hide Changes** or press **⇧⌘D** again to return to reading. The original reading position is restored. Files unavailable in the working copy can still be reviewed using Git, but Open in Editor and Share are unavailable for them.
+
+### Create a pending GitHub review
+
+For a GitHub.com project with an SSH or HTTPS `origin`, install GitHub CLI and sign in with `gh auth login`. In your Git client, fetch the base branch and check out the pull request’s latest commit.
+
+1. Open a Markdown file in the checkout. Choose **Review → Review a Pull Request…**, select the pull request and click **Compare**. The app shows **Changed files** and starts **Request Changes**. Select a passage on either side to type your feedback.
+2. Choose **Review → Prepare Review…**, select the requests and click **GitHub PR…**. Check the account, repository, pull request and exact preview. Comments without a matching line are omitted unless you include them in the summary. Markdown focus instructions stay out of the GitHub review.
+3. **Create Pending Review** sends the previewed feedback to GitHub. Choose **Open on GitHub** to check and submit the review there. If GitHub didn’t confirm creation, check for a pending review before trying again.
 
 ## Print and share
 

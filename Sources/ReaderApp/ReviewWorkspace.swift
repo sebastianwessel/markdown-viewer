@@ -1,0 +1,743 @@
+import AppKit
+import ReaderRendering
+import UniformTypeIdentifiers
+
+private final class ReviewBackground: NSView {
+    var onWidthChange: ((Bool) -> Void)?
+    private var wide = false
+
+    override func layout() {
+        super.layout()
+        let split = bounds.width >= 780
+        if split != wide {
+            wide = split
+            onWidthChange?(wide)
+        }
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        NSColor.windowBackgroundColor.setFill()
+        dirtyRect.fill()
+    }
+}
+
+@MainActor
+final class ReviewWorkspace: NSWindowController {
+    var onGitHub: ((NSWindow, [ReviewDraft], @escaping ([ReviewDraft]) -> Void) -> Void)?
+    var onReturnFeedback: ((String) throws -> Void)? {
+        didSet { mode.setEnabled(onReturnFeedback == nil, forSegment: 1) }
+    }
+    var onCompare: ((NSWindow, ReviewCheckpoint, ReviewEvidence) -> Void)?
+    var onDecision: ((ReviewItem, ReviewDecision) throws -> Void)?
+    var onClose: (() -> Void)?
+    var activeDocumentURL: URL?
+
+    private var selection: ReviewSelection
+    private let store: ReviewCheckpointStore
+    private var history: [ReviewCheckpoint] = []
+    private var evidence: [ReviewEvidence] = []
+    private var widePreview = false
+    private var current: Int?
+    private var checking: Bool { mode.selectedSegment == 1 }
+    private var followUp: ReviewCheckpoint?
+    private var following: Bool { followUp != nil }
+    private var reviewedFiles: Set<URL>
+    private var checkpoint: ReviewCheckpoint? {
+        history.indices.contains(dates.indexOfSelectedItem) ? history[dates.indexOfSelectedItem] : nil
+    }
+    private var loading: Task<Void, Never>?
+    private var handoff: Task<Void, Never>?
+
+    private lazy var mode = NSSegmentedControl(
+        labels: [workspaceString("Prepare Review"), workspaceString("Check Changes")],
+        trackingMode: .selectOne, target: self, action: #selector(changeReviewMode))
+    private lazy var previewMode = NSSegmentedControl(
+        labels: [workspaceString("Overview"), "Markdown"],
+        trackingMode: .selectOne, target: self, action: #selector(changePreview))
+    private var overviewRanges: [UUID: NSRange] = [:]
+    private var payload: String { following ? text.string : selection.markdown }
+    private let profiles = NSPopUpButton()
+    private let dates = NSPopUpButton()
+    private let list = ReviewWorkspaceList()
+    private var aboveDecisions: NSLayoutConstraint!
+    private var fullDetail: NSLayoutConstraint!
+    private let titleField = NSTextField(labelWithString: "")
+    private let text = NSTextView()
+    private let status = NSTextField(labelWithString: "")
+    private lazy var all = button("Select All", #selector(selectAllRequests))
+    private lazy var refresh = button("Refresh", #selector(recheck), symbol: "arrow.clockwise")
+    private lazy var responses = button("Import Responses…", #selector(importFile), symbol: "square.and.arrow.down")
+    private lazy var trash = button("Delete Review…", #selector(confirmDeletion), symbol: "trash")
+    private lazy var compare = button("Compare File", #selector(compareFile), symbol: "rectangle.split.2x1")
+    private lazy var keep = button("Keep Open", #selector(keepOpen))
+    private lazy var resolve = button("Resolve", #selector(accept))
+    private lazy var copy = button("Copy Markdown", #selector(copyMarkdown))
+    private lazy var export = button("Export…", #selector(exportFile))
+    private lazy var github = button("GitHub PR…", #selector(openGitHub))
+    private lazy var send = button("Return Feedback", #selector(returnFeedback))
+    private lazy var follow = button("Follow-up", #selector(toggleFollowUp))
+    private lazy var next = button("Next Unchecked", #selector(advance))
+    private lazy var done = button("Done", #selector(dismiss))
+    private lazy var decisions = NSStackView(views: [compare, NSView(), keep, resolve])
+
+    init(root: URL, drafts: [ReviewDraft], checking: Bool = false, store: ReviewCheckpointStore? = nil) {
+        selection = ReviewSelection(root: root, drafts: drafts)
+        reviewedFiles = Set(drafts.map(\.url))
+        self.store = store ?? ReviewCheckpointStore(root: root)
+        let panel = NSPanel(
+            contentRect: NSRect(x: 0, y: 0, width: 900, height: 565),
+            styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        super.init(window: panel)
+        panel.isReleasedWhenClosed = false
+        panel.title = root.lastPathComponent
+        mode.selectedSegment = checking ? 1 : 0
+        layout(in: panel)
+        panel.contentMinSize = NSSize(width: 520, height: 360)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    func present(in parent: NSWindow) {
+        guard let panel = window, parent.attachedSheet == nil else { return }
+        changeReviewMode()
+        let size = parent.contentLayoutRect.size
+        panel.setContentSize(
+            NSSize(
+                width: max(520, min(900, size.width - 24)),
+                height: max(360, min(565, size.height - 28))))
+        parent.beginSheet(panel) { [self] _ in
+            loading?.cancel()
+            handoff?.cancel()
+            onClose?()
+        }
+        panel.makeFirstResponder(list)
+    }
+
+    @objc private func dismiss() {
+        guard let panel = window, handoff == nil else { return }
+        panel.sheetParent?.endSheet(panel)
+    }
+
+    @objc func findInDocument(_ sender: NSMenuItem) { text.performTextFinderAction(sender) }
+
+    private func button(_ key: String, _ action: Selector, symbol: String? = nil) -> NSButton {
+        let title = workspaceString(key)
+        let button = NSButton(title: title, target: self, action: action)
+        if let symbol {
+            button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: title)
+            button.imagePosition = .imageOnly
+            button.bezelStyle = .toolbar
+            button.toolTip = title
+            button.setAccessibilityLabel(title)
+        }
+        return button
+    }
+
+    private func layout(in panel: NSPanel) {
+        let root = ReviewBackground()
+        root.onWidthChange = { [weak self] wide in
+            guard let self else { return }
+            widePreview = wide
+            compare.imagePosition = wide ? .imageLeading : .imageOnly
+            compare.bezelStyle = wide ? .rounded : .toolbar
+            guard checking, !following, let current, evidence.indices.contains(current), let checkpoint else { return }
+            let change = evidence[current]
+            let selection = text.selectedRange()
+            text.textStorage?.setAttributedString(
+                change.preview(response: checkpoint.responses[change.id], split: wide))
+            text.setSelectedRange(selection)
+        }
+        panel.contentView = root
+        mode.setAccessibilityLabel(workspaceString("Review"))
+        profiles.addItems(withTitles: ReviewProfile.allCases.map(\.title))
+        profiles.target = self
+        profiles.action = #selector(changeProfile)
+        profiles.toolTip = workspaceString("Add a focus to the Markdown instructions")
+        profiles.setAccessibilityLabel(profiles.toolTip)
+        dates.target = self
+        dates.action = #selector(selectDate)
+        dates.setAccessibilityLabel(workspaceString("Review history"))
+        for popup in [profiles, dates] {
+            popup.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+            popup.cell?.lineBreakMode = .byTruncatingTail
+        }
+
+        list.onToggle = { [weak self] index in
+            guard let self, !checking, handoff == nil else { return }
+            selection.toggle(index)
+            prepare()
+        }
+        list.onSelect = { [weak self] index in
+            guard let self else { return }
+            if checking {
+                showChange(index)
+            } else if selection.included.contains(index) {
+                let id = selection.drafts[index].id
+                let range = overviewRanges[id] ?? (text.string as NSString).range(of: id.uuidString)
+                if range.location != NSNotFound { text.scrollRangeToVisible(range) }
+            }
+        }
+        let sidebar = NSVisualEffectView()
+        sidebar.material = .sidebar
+        sidebar.blendingMode = .withinWindow
+        let folder = NSTextField(labelWithString: selection.root.lastPathComponent)
+        folder.font = .systemFont(ofSize: 13, weight: .semibold)
+        folder.lineBreakMode = .byTruncatingMiddle
+        folder.toolTip = selection.root.path
+        folder.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        let scroll = NSScrollView()
+        scroll.hasVerticalScroller = true
+        scroll.autohidesScrollers = true
+        scroll.drawsBackground = false
+        scroll.documentView = list
+        let detail = NSScrollView()
+        detail.hasVerticalScroller = true
+        detail.autohidesScrollers = true
+        detail.drawsBackground = false
+        text.drawsBackground = false
+        text.isEditable = false
+        text.isSelectable = true
+        text.isAutomaticLinkDetectionEnabled = false
+        text.usesFindBar = true
+        text.isVerticallyResizable = true
+        text.isHorizontallyResizable = false
+        text.autoresizingMask = [.width]
+        text.textContainer?.widthTracksTextView = true
+        text.textContainer?.lineFragmentPadding = 0
+        detail.documentView = text
+        titleField.font = .systemFont(ofSize: 18, weight: .semibold)
+        previewMode.selectedSegment = 0
+        previewMode.controlSize = .small
+        previewMode.setAccessibilityLabel(workspaceString("Review preview"))
+        previewMode.setToolTip(workspaceString("See the exact text to copy, export or return."), forSegment: 1)
+        let heading = NSStackView(views: [titleField, NSView(), previewMode])
+        status.font = .systemFont(ofSize: 12)
+        status.textColor = .secondaryLabelColor
+        for field in [titleField, status] {
+            field.lineBreakMode = .byTruncatingTail
+            field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        }
+        done.keyEquivalent = "\u{1b}"
+        copy.keyEquivalent = "\r"
+        copy.keyEquivalentModifierMask = [.command]
+        copy.toolTip = workspaceString("Copy Markdown") + " (⌘↩)"
+        export.keyEquivalent = "s"
+        export.keyEquivalentModifierMask = [.command]
+        next.keyEquivalent = "]"
+        next.keyEquivalentModifierMask = [.command]
+        next.toolTip = next.title + " (⌘])"
+        resolve.keyEquivalent = "\r"
+        resolve.keyEquivalentModifierMask = [.command]
+        keep.keyEquivalent = "\r"
+        keep.keyEquivalentModifierMask = [.command, .shift]
+        github.toolTip = workspaceString("Preview selected requests on GitHub without Markdown focus instructions.")
+        for control in [dates, refresh, trash, responses] { control.isHidden = true }
+        let header = NSStackView(views: [mode, NSView(), profiles, dates, refresh, responses, trash])
+        let footer = NSStackView(views: [done, NSView(), github, follow, next, export, copy, send])
+        let top = NSBox()
+        let bottom = NSBox()
+        let divider = NSBox()
+        for box in [top, bottom, divider] { box.boxType = .separator }
+        for view in [
+            header, top, sidebar, folder, scroll, all, divider, heading, detail, decisions, bottom, status, footer,
+        ] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            root.addSubview(view)
+        }
+        let width = sidebar.widthAnchor.constraint(equalTo: root.widthAnchor, multiplier: 0.26, constant: 35)
+        width.priority = .defaultHigh
+        let inset = top.bottomAnchor
+        let lower = bottom.topAnchor
+        aboveDecisions = detail.bottomAnchor.constraint(equalTo: decisions.topAnchor, constant: -10)
+        fullDetail = detail.bottomAnchor.constraint(equalTo: lower, constant: -12)
+        actions(preview: true, ready: false)
+        NSLayoutConstraint.activate([
+            header.topAnchor.constraint(equalTo: root.topAnchor, constant: 14),
+            header.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 16),
+            header.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -16),
+            top.heightAnchor.constraint(equalToConstant: 1),
+            bottom.heightAnchor.constraint(equalToConstant: 1),
+            divider.widthAnchor.constraint(equalToConstant: 1),
+            top.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 12),
+            top.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            top.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            sidebar.topAnchor.constraint(equalTo: inset),
+            sidebar.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            sidebar.bottomAnchor.constraint(equalTo: lower),
+            width, sidebar.widthAnchor.constraint(greaterThanOrEqualToConstant: 170),
+            sidebar.widthAnchor.constraint(lessThanOrEqualToConstant: 315),
+            folder.leadingAnchor.constraint(equalTo: sidebar.leadingAnchor, constant: 18),
+            folder.trailingAnchor.constraint(equalTo: sidebar.trailingAnchor, constant: -12),
+            folder.topAnchor.constraint(equalTo: inset, constant: 18),
+            scroll.topAnchor.constraint(equalTo: folder.bottomAnchor, constant: 5),
+            scroll.leadingAnchor.constraint(equalTo: sidebar.leadingAnchor),
+            scroll.trailingAnchor.constraint(equalTo: sidebar.trailingAnchor),
+            scroll.bottomAnchor.constraint(equalTo: all.topAnchor, constant: -8),
+            all.centerXAnchor.constraint(equalTo: sidebar.centerXAnchor),
+            all.bottomAnchor.constraint(equalTo: lower, constant: -12),
+            divider.leadingAnchor.constraint(equalTo: sidebar.trailingAnchor),
+            divider.topAnchor.constraint(equalTo: inset),
+            divider.bottomAnchor.constraint(equalTo: lower),
+            heading.leadingAnchor.constraint(equalTo: divider.trailingAnchor, constant: 20),
+            heading.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -20),
+            heading.topAnchor.constraint(equalTo: inset, constant: 17),
+            detail.leadingAnchor.constraint(equalTo: heading.leadingAnchor),
+            detail.trailingAnchor.constraint(equalTo: heading.trailingAnchor),
+            detail.topAnchor.constraint(equalTo: heading.bottomAnchor, constant: 12),
+            decisions.leadingAnchor.constraint(equalTo: heading.leadingAnchor),
+            decisions.trailingAnchor.constraint(equalTo: heading.trailingAnchor),
+            decisions.bottomAnchor.constraint(equalTo: lower, constant: -12),
+            bottom.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            bottom.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            status.topAnchor.constraint(equalTo: bottom.bottomAnchor, constant: 10),
+            status.leadingAnchor.constraint(equalTo: header.leadingAnchor),
+            status.trailingAnchor.constraint(equalTo: header.trailingAnchor),
+            footer.topAnchor.constraint(equalTo: status.bottomAnchor, constant: 10),
+            footer.leadingAnchor.constraint(equalTo: header.leadingAnchor),
+            footer.trailingAnchor.constraint(equalTo: header.trailingAnchor),
+            footer.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -14),
+        ])
+    }
+
+    private func message(_ value: String) {
+        status.stringValue = value
+        status.toolTip = value
+        status.setAccessibilityValue(value)
+    }
+
+    private func display(_ title: String, _ body: String, markdown: Bool = false) {
+        let font = markdown ? NSFont.monospacedSystemFont(ofSize: 13, weight: .regular) : .systemFont(ofSize: 15)
+        let style = NSMutableParagraphStyle()
+        style.lineSpacing = 4
+        display(
+            title,
+            NSAttributedString(
+                string: body,
+                attributes: [
+                    .font: font, .paragraphStyle: style, .foregroundColor: NSColor.labelColor,
+                ]))
+    }
+
+    private func display(_ title: String, _ body: NSAttributedString) {
+        titleField.stringValue = title
+        text.setAccessibilityLabel(title)
+        text.textStorage?.setAttributedString(body)
+        let start = NSRange(location: 0, length: 0)
+        text.setSelectedRange(start)
+        text.scrollRangeToVisible(start)
+    }
+
+    @objc private func changeReviewMode() {
+        loading?.cancel()
+        for view in [dates, refresh, trash, responses] { view.isHidden = !checking }
+        profiles.isHidden = checking
+        all.isHidden = checking
+        if checking {
+            loadHistory(preferred: nil)
+        } else {
+            if !history.isEmpty { selection.removeStaleRequests() }
+            prepare()
+        }
+    }
+
+    @objc private func changeProfile() {
+        selection.instructions = ReviewProfile.allCases[profiles.indexOfSelectedItem].instructions
+        prepare()
+        if previewMode.selectedSegment == 1, selection.instructions != nil, !selection.included.isEmpty {
+            text.scrollRangeToVisible(NSRange(location: text.string.utf16.count, length: 0))
+        }
+    }
+
+    @objc private func selectAllRequests() {
+        selection.toggleAll()
+        prepare()
+    }
+
+    private func actions(preview: Bool, ready: Bool) {
+        previewMode.isHidden = checking || !ready
+        decisions.isHidden = preview || !ready
+        if decisions.isHidden {
+            aboveDecisions.isActive = false
+            fullDetail.isActive = true
+        } else {
+            fullDetail.isActive = false
+            aboveDecisions.isActive = true
+        }
+        copy.isHidden = !preview
+        export.isHidden = !preview
+        send.isHidden = checking || onReturnFeedback == nil
+        github.isHidden = checking || onGitHub == nil || onReturnFeedback != nil
+        next.isHidden = preview || !ready
+        follow.isHidden = !checking || !ready
+        follow.title = workspaceString(following ? "Back" : "Follow-up")
+        copy.title = workspaceString(following ? "Copy Follow-up" : "Copy Markdown")
+        for button in [copy, export, send, github] { button.isEnabled = ready }
+    }
+
+    private func prepare() {
+        followUp = nil
+        list.display(selection)
+        let count = selection.included.count
+        all.isEnabled = !selection.drafts.isEmpty
+        all.title = workspaceString(count == selection.drafts.count && count > 0 ? "Deselect All" : "Select All")
+        actions(preview: true, ready: count > 0)
+        if count == 0 {
+            if selection.drafts.isEmpty {
+                display(
+                    workspaceString("No open requests"),
+                    workspaceString("Close this sheet and add a question, change or preserve request from Review."))
+            } else {
+                display(workspaceString("Review preview"), workspaceString("Select a request to preview the Markdown."))
+            }
+        } else {
+            changePreview()
+        }
+        message(
+            workspaceString(
+                "%d selected · Private notes and highlights are excluded. Handoffs save local snapshots.", count))
+    }
+
+    @objc private func changePreview() {
+        let count = selection.included.count
+        let title = count == 1 ? workspaceString("1 request") : workspaceString("%d requests", count)
+        if previewMode.selectedSegment == 0 {
+            let overview = ReviewOverview(selection)
+            overviewRanges = overview.ranges
+            display(title, overview.text)
+        } else {
+            overviewRanges = [:]
+            display(title, selection.markdown, markdown: true)
+        }
+    }
+
+    @objc private func copyMarkdown() {
+        let markdown = payload
+        deliver(success: workspaceString("Copied to the clipboard.")) {
+            NSPasteboard.general.clearContents()
+            guard NSPasteboard.general.setString(markdown, forType: .string) else {
+                throw CocoaError(.fileWriteUnknown)
+            }
+        }
+    }
+
+    @objc private func exportFile() {
+        guard let window else { return }
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = following ? "follow-up.md" : "review.md"
+        panel.allowedContentTypes = [UTType(filenameExtension: "md") ?? .plainText]
+        let markdown = payload
+        panel.beginSheetModal(for: window) { [weak self] result in
+            guard let self, result == .OK, let url = panel.url else { return }
+            deliver(success: workspaceString("Markdown saved.")) { [self] in
+                guard self.canExport(to: url) else { throw ExportConflict() }
+                try markdown.write(to: url, atomically: true, encoding: .utf8)
+            }
+        }
+    }
+
+    private struct ExportConflict: LocalizedError {
+        var errorDescription: String? {
+            workspaceString("Choose a different file to avoid replacing a reviewed document.")
+        }
+    }
+
+    func canExport(to destination: URL) -> Bool {
+        let target = destination.standardizedFileURL.resolvingSymlinksInPath()
+        let identity = try? target.resourceValues(forKeys: [.fileResourceIdentifierKey]).fileResourceIdentifier
+        var sources = reviewedFiles
+        if let activeDocumentURL { sources.insert(activeDocumentURL) }
+        return !sources.contains { source in
+            let original = source.standardizedFileURL.resolvingSymlinksInPath()
+            if original.path == target.path { return true }
+            guard let identity,
+                let other = try? original.resourceValues(forKeys: [.fileResourceIdentifierKey]).fileResourceIdentifier
+            else { return false }
+            return identity.isEqual(other)
+        }
+    }
+
+    @objc private func returnFeedback() {
+        guard !checking, let onReturnFeedback else { return }
+        let markdown = payload
+        deliver(success: workspaceString("Feedback returned."), close: true) { try onReturnFeedback(markdown) }
+    }
+
+    @objc private func openGitHub() {
+        guard let window, !checking, !selection.included.isEmpty else { return }
+        do {
+            try ReviewDraft.validate(selection.selected)
+            onGitHub?(window, selection.selected) { [weak self] _ in
+                self?.message(workspaceString("GitHub draft created."))
+            }
+        } catch { report(error) }
+    }
+
+    // Freeze the selected files immediately before handing out the preview. If
+    // delivery fails, remove the unused checkpoint. Follow-ups keep the same baseline.
+    private func deliver(
+        success: String, close: Bool = false,
+        operation: @escaping @MainActor () throws -> Void
+    ) {
+        guard handoff == nil else { return }
+        if let followUp {
+            do {
+                try ReviewDraft.validateFollowUp(followUp)
+                try operation()
+                message(success)
+            } catch { report(error) }
+            return
+        }
+        guard !checking, !selection.included.isEmpty else { return }
+        let requests = selection.selected
+        let instructions = selection.instructions
+        let controls: [NSControl] = [mode, done, send, copy, export, self.github, profiles, previewMode, all, list]
+        for control in controls { control.isEnabled = false }
+        message(workspaceString("Saving local snapshot…"))
+        handoff = Task { [weak self, store] in
+            let result = await Task.detached(priority: .userInitiated) {
+                try ReviewDraft.validate(requests)
+                return try store.capture(requests, instructions: instructions)
+            }.result
+            guard let self, !Task.isCancelled else {
+                if case .success(let saved) = result { try? store.delete(saved) }
+                return
+            }
+            handoff = nil
+            for control in controls { control.isEnabled = true }
+            do {
+                let saved = try result.get()
+                do {
+                    try ReviewDraft.validate(requests)
+                    try operation()
+                } catch {
+                    try store.delete(saved)
+                    throw error
+                }
+                message(success + " " + workspaceString("Choose Check Changes to compare with this snapshot."))
+                if close { dismiss() }
+            } catch {
+                selection.removeStaleRequests()
+                prepare()
+                report(error)
+            }
+        }
+    }
+
+    @objc private func recheck() { loadHistory(preferred: checkpoint?.id) }
+
+    @objc private func selectDate() { loadHistory(preferred: checkpoint?.id) }
+
+    private func loadHistory(preferred: UUID?) {
+        loading?.cancel()
+        followUp = nil
+        evidence = []
+        current = nil
+        list.display([], decisions: [:], selected: nil)
+        actions(preview: false, ready: false)
+        for control in [dates, responses, trash] { control.isEnabled = false }
+        display(workspaceString("Since handoff"), workspaceString("Checking files…"))
+        message(selection.root.lastPathComponent)
+        loading = Task { [weak self, store] in
+            let result = await Task.detached(priority: .userInitiated) {
+                var unreadable = 0
+                var saved = try store.history { unreadable += 1 }
+                let index = saved.firstIndex { $0.id == preferred } ?? 0
+                let rows = saved.isEmpty ? [] : store.verify(&saved[index])
+                return (saved, index, rows, unreadable)
+            }.result
+            guard let self, !Task.isCancelled else { return }
+            dates.removeAllItems()
+            do {
+                let (saved, index, rows, unreadable) = try result.get()
+                for row in rows {
+                    reviewedFiles.insert(selection.root.appendingPathComponent(row.path))
+                    if let previous = row.previousPath {
+                        reviewedFiles.insert(selection.root.appendingPathComponent(previous))
+                    }
+                }
+                history = saved
+                evidence = rows
+                guard !saved.isEmpty, !rows.isEmpty else {
+                    display(
+                        workspaceString("No handoffs yet"),
+                        workspaceString("Prepare a review and copy or export the Markdown to save a comparison point."))
+                    return
+                }
+                for entry in saved {
+                    let date = entry.created.formatted(date: .abbreviated, time: .standard)
+                    let name = entry.items.first?.path ?? ""
+                    dates.menu?.addItem(withTitle: "\(date) · \(name)", action: nil, keyEquivalent: "")
+                }
+                dates.selectItem(at: index)
+                for control in [dates, responses, trash] { control.isEnabled = true }
+                showChange(unchecked ?? 0)
+                if unreadable > 0 { message(workspaceString("Some reviews could not be loaded.")) }
+            } catch {
+                display(workspaceString("Review history unavailable"), error.localizedDescription)
+            }
+        }
+    }
+
+    private var unchecked: Int? {
+        guard let checkpoint else { return nil }
+        let start = (current ?? -1) + 1
+        for offset in evidence.indices {
+            let index = (start + offset) % evidence.count
+            if index != current, (checkpoint.decisions[evidence[index].id] ?? .pending) == .pending { return index }
+        }
+        return nil
+    }
+
+    @objc private func advance() {
+        if let unchecked { showChange(unchecked) }
+    }
+
+    private func showChange(_ index: Int) {
+        guard let checkpoint, evidence.indices.contains(index) else { return }
+        followUp = nil
+        current = index
+        let change = evidence[index]
+        list.display(evidence, decisions: checkpoint.decisions, selected: index)
+        display(change.statusTitle, change.preview(response: checkpoint.responses[change.id], split: widePreview))
+        actions(preview: false, ready: true)
+        compare.isHidden = onCompare == nil
+        compare.isEnabled = change.current != nil || (change.original != nil && change.status != .uncertain)
+        resolve.title = workspaceString(change.item == nil ? "Reviewed" : "Resolve")
+        keep.title = workspaceString(change.item == nil ? "Flag for Follow-up" : "Keep Open")
+        resolve.toolTip = resolve.title + " (⌘↩)"
+        keep.toolTip = keep.title + " (⇧⌘↩)"
+        let decision = checkpoint.decisions[change.id] ?? .pending
+        resolve.isEnabled = decision != .accepted
+        keep.isEnabled = decision != .reopen
+        let pending = evidence.filter { checkpoint.decisions[$0.id] ?? .pending == .pending }.count
+        next.isEnabled = unchecked != nil
+        follow.isEnabled = evidence.contains {
+            (checkpoint.decisions[$0.id] ?? .pending) == .reopen
+                || ($0.item != nil && (checkpoint.decisions[$0.id] ?? .pending) == .pending)
+        }
+        let state = decision == .pending ? workspaceString("Awaiting your decision") : change.label(for: decision)
+        message(workspaceString("%d of %d checked · %@", evidence.count - pending, evidence.count, state))
+    }
+
+    @objc private func compareFile() {
+        guard let window, let checkpoint, let current else { return }
+        onCompare?(window, checkpoint, evidence[current])
+    }
+
+    @objc private func accept() { decide(.accepted) }
+    @objc private func keepOpen() { decide(.reopen) }
+
+    private func decide(_ decision: ReviewDecision) {
+        guard let current, var saved = checkpoint else { return }
+        let row = evidence[current]
+        let previous = saved.decisions[row.id]
+        saved.decisions[row.id] = decision
+        do {
+            try store.save(&saved, deciding: row)
+            if let item = row.item {
+                do { try onDecision?(item, decision) } catch {
+                    saved.decisions[row.id] = previous
+                    try store.save(&saved)
+                    history[dates.indexOfSelectedItem] = saved
+                    throw error
+                }
+                selection.setResolved(decision == .accepted, for: item, allowNew: onReturnFeedback == nil)
+            }
+            history[dates.indexOfSelectedItem] = saved
+            showChange(unchecked ?? current)
+        } catch let error as CocoaError where error.code == .fileWriteFileExists {
+            report(ReviewHint.changed)
+        } catch { report(error) }
+    }
+
+    @objc private func toggleFollowUp() {
+        guard var snapshot = checkpoint, let current else { return }
+        if following {
+            showChange(current)
+            return
+        }
+        // Exclusions belong to this preview only. Never change a saved decision
+        // just because a note was edited, made private or removed elsewhere.
+        var skipped = false
+        for item in snapshot.items {
+            let decision = snapshot.decisions[item.note.id] ?? .pending
+            guard decision == .pending || decision == .reopen else { continue }
+            let url = snapshot.reviewRoot.appendingPathComponent(item.path)
+            do { try ReviewDraft.validate([ReviewDraft(url: url, note: item.note, source: nil)]) } catch {
+                snapshot.decisions[item.note.id] = .dismissed
+                skipped = true
+            }
+        }
+        do { try ReviewDraft.validateFollowUp(snapshot) } catch {
+            report(error)
+            return
+        }
+        let body = snapshot.followUp(evidence)
+        if skipped { message(workspaceString("Changed or unavailable requests were excluded. Reopen them in Notes.")) }
+        guard !body.isEmpty else { return }
+        followUp = snapshot
+        list.deselectAll(nil)
+        display(workspaceString("Follow-up"), body, markdown: true)
+        actions(preview: true, ready: true)
+        if !skipped { message(workspaceString("Only open requests and flagged edits are included.")) }
+    }
+
+    @objc private func importFile() {
+        guard let window, var saved = checkpoint else { return }
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.json]
+        panel.message = workspaceString("Choose a JSON file mapping request IDs to plain text replies.")
+        panel.beginSheetModal(for: window) { [weak self] result in
+            guard let self, result == .OK, let url = panel.url, let current else { return }
+            do {
+                guard try url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else {
+                    throw CocoaError(.fileReadUnsupportedScheme)
+                }
+                let file = try FileHandle(forReadingFrom: url)
+                defer { try? file.close() }
+                let data = try file.read(upToCount: 1_048_577) ?? Data()
+                guard let value = String(data: data, encoding: .utf8) else { throw CocoaError(.fileReadCorruptFile) }
+                try saved.importResponses(value)
+                try store.save(&saved)
+                history[dates.indexOfSelectedItem] = saved
+                showChange(current)
+                message(workspaceString("Responses imported. Check each response against the file."))
+            } catch let error as CocoaError where error.code == .fileReadCorruptFile {
+                report(ReviewHint.invalidReply)
+            } catch { report(error) }
+        }
+    }
+
+    @objc private func confirmDeletion() {
+        guard let window, let checkpoint else { return }
+        let alert = NSAlert()
+        alert.messageText = workspaceString("Delete this review?")
+        alert.informativeText = workspaceString(
+            "This deletes the local snapshots, responses and decisions. Your documents and notes are kept.")
+        alert.addButton(withTitle: workspaceString("Delete Review")).hasDestructiveAction = true
+        alert.addButton(withTitle: workspaceString("Cancel"))
+        alert.beginSheetModal(for: window) { [weak self] result in
+            guard let self, result == .alertFirstButtonReturn else { return }
+            do {
+                try store.delete(checkpoint)
+                loadHistory(preferred: nil)
+            } catch { report(error) }
+        }
+    }
+
+    private enum ReviewHint: LocalizedError {
+        case changed, invalidReply
+        var errorDescription: String? {
+            switch self {
+            case .changed: workspaceString("The document or review changed. Refresh and check the passage again.")
+            case .invalidReply:
+                workspaceString("Choose a JSON file for this review. Each request ID needs a text reply.")
+            }
+        }
+    }
+
+    private func report(_ error: Error) {
+        message(error.localizedDescription)
+        if let window, window.isVisible { NSAlert(error: error).beginSheetModal(for: window) }
+    }
+}

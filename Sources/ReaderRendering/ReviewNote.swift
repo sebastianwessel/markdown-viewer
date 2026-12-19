@@ -1,16 +1,29 @@
 import CryptoKit
-import Darwin
 import Foundation
 
 /// All ranges are UTF-16 offsets, as used by NSTextView. Markdown offsets and
 /// display offsets are kept separately because markup disappears during rendering.
-public struct PassageAnchor: Codable, Equatable {
+public struct PassageAnchor: Codable, Equatable, Sendable {
     public let quote: String
     public let sourceRange: NSRange?
     private let displayRange: NSRange
     private let digest: String
     private let before: String
     private let after: String
+    private enum Match: String, Codable, Sendable { case unique, contextual, ambiguous }
+    private var originalMatch: Match?  // Absent in legacy companions.
+
+    public static let document = PassageAnchor()
+
+    private init() {
+        quote = ""
+        before = ""
+        after = ""
+        digest = ""
+        displayRange = NSRange(location: 0, length: 0)
+        sourceRange = nil
+        originalMatch = nil
+    }
 
     public init?(text: String, selection: NSRange, sourceRange: NSRange?, digest: String) {
         let body = text as NSString
@@ -30,6 +43,12 @@ public struct PassageAnchor: Codable, Equatable {
         quote = body.substring(with: selection)
         before = body.substring(with: NSRange(location: left, length: start - left))
         after = body.substring(with: NSRange(location: end, length: right - end))
+        if Self.uniqueRange(of: quote, in: body) != nil {
+            originalMatch = .unique
+        } else {
+            let context = Self.context(before, quote, after)
+            originalMatch = Self.uniqueRange(of: context.text, in: body) == nil ? .ambiguous : .contextual
+        }
         self.sourceRange = sourceRange
         self.displayRange = selection
         self.digest = digest
@@ -37,6 +56,16 @@ public struct PassageAnchor: Codable, Equatable {
 
     public static func fingerprint(_ text: String) -> String {
         Data(SHA256.hash(data: Data(text.utf8))).base64EncodedString()
+    }
+
+    mutating func prepareForImport() throws {
+        func valid(_ range: NSRange) -> Bool {
+            range.location >= 0 && range.length > 0 && range.location <= Int.max - range.length
+        }
+        guard valid(displayRange), displayRange.length == quote.utf16.count, sourceRange.map(valid) ?? true
+        else { throw CocoaError(.fileReadCorruptFile) }
+        // Companion files cannot vouch for which copy was originally selected.
+        originalMatch = nil
     }
 
     public func resolve(in text: String, digest currentDigest: String) -> NSRange? {
@@ -48,86 +77,92 @@ public struct PassageAnchor: Codable, Equatable {
             return displayRange
         }
 
-        var cursor = 0
-        var count = 0
-        var lastMatch: NSRange?
-        var bestScore = 0
-        var bestMatch: NSRange?
-        let prefixLength = before.utf16.count
-        let suffixLength = after.utf16.count
-        let hasLeftContext = !before.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        let hasRightContext = !after.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        while cursor < body.length {
-            let range = body.range(of: quote, options: .literal,
-                                   range: NSRange(location: cursor, length: body.length - cursor))
-            guard range.location != NSNotFound else { break }
-            count += 1
-            lastMatch = range
-            let hasPrefix = hasLeftContext
-                && prefixLength <= range.location
-                && body.substring(with: NSRange(location: range.location - prefixLength, length: prefixLength)) == before
-            let end = NSMaxRange(range)
-            let hasSuffix = hasRightContext
-                && suffixLength <= body.length - end
-                && body.substring(with: NSRange(location: end, length: suffixLength)) == after
-            let score = (hasPrefix ? 1 : 0) + (hasSuffix ? 1 : 0)
-            if score > bestScore {
-                bestScore = score
-                bestMatch = range
-            } else if score == bestScore {
-                bestMatch = nil
-            }
-            cursor = range.location + 1
+        // A single surviving occurrence is insufficient if the original
+        // passage was repeated. Require distinctive context on both revisions.
+        guard let originalMatch, originalMatch != .ambiguous else { return nil }
+        if originalMatch == .unique, let range = Self.uniqueRange(of: quote, in: body) {
+            return range
         }
-        return count == 1 ? lastMatch : bestMatch
+        let context = Self.context(before, quote, after)
+        guard context.text != quote, let match = Self.uniqueRange(of: context.text, in: body) else { return nil }
+        return NSRange(location: match.location + context.offset, length: quote.utf16.count)
+    }
+
+    private static func context(_ before: String, _ quote: String, _ after: String) -> (text: String, offset: Int) {
+        // A final newline or blank paragraph alone doesn't distinguish two copies.
+        let left = before.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "" : before
+        let right = after.lastIndex(where: { !$0.isWhitespace }).map { String(after[...$0]) } ?? ""
+        return (left + quote + right, left.utf16.count)
+    }
+
+    private static func uniqueRange(of phrase: String, in body: NSString) -> NSRange? {
+        let first = body.range(of: phrase, options: .literal)
+        guard first.location != NSNotFound, first == body.range(of: phrase, options: [.literal, .backwards])
+        else { return nil }
+        return first
     }
 }
 
-public struct ReviewNote: Identifiable, Codable, Equatable {
+public enum ReviewIntent: String, Codable, CaseIterable, Sendable {
+    case note, question, change, preserve
+}
+
+/// Coordinates in the original UTF-16 Markdown, independent of the displayed text.
+public struct ReviewSource: Codable, Equatable, Sendable {
+    public let digest: String
+    public let range: NSRange?
+    public let side: String
+    public let commit: String?
+    public let path: String?
+    public let heading: String?
+
+    public init(
+        digest: String, range: NSRange?, side: String = "current", commit: String? = nil,
+        path: String? = nil, heading: String? = nil
+    ) {
+        self.digest = digest
+        self.range = range
+        self.side = side
+        self.commit = commit
+        self.path = path
+        self.heading = heading
+    }
+}
+
+public struct ReviewNote: Identifiable, Codable, Equatable, Sendable {
     public let id: UUID
     public var anchor: PassageAnchor
     public var comment: String
+    public var intent: ReviewIntent
+    public var resolved: Bool
+    public var source: ReviewSource?
+    public var isDocument: Bool
+    public var relatedID: UUID?
 
-    public init(anchor: PassageAnchor, comment: String = "") {
+    public init(
+        anchor: PassageAnchor, comment: String = "", intent: ReviewIntent = .note,
+        resolved: Bool = false, source: ReviewSource? = nil, isDocument: Bool = false,
+        relatedID: UUID? = nil
+    ) {
         self.id = UUID()
         self.anchor = anchor
         self.comment = comment
-    }
-}
-
-/// Read the latest companion file for each mutation, including concurrent edits
-/// from another coordinated reader. A failed write never modifies the Markdown.
-public struct ReviewStore {
-    public let url: URL
-
-    public init(document: URL) {
-        url = document.appendingPathExtension("review.json")
+        self.intent = intent
+        self.resolved = resolved
+        self.source = source
+        self.isDocument = isDocument
+        self.relatedID = relatedID
     }
 
-    public func load() throws -> [ReviewNote] {
-        do {
-            return try JSONDecoder().decode([ReviewNote].self, from: Data(contentsOf: url))
-        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
-            return []
-        }
-    }
-
-    @discardableResult
-    public func update(_ change: (inout [ReviewNote]) -> Void) throws -> [ReviewNote] {
-        // Atomic replacement changes the sidecar inode. Lock the containing
-        // directory so competing reader instances use the same persistent inode.
-        let directory = open(url.deletingLastPathComponent().path, O_RDONLY | O_CLOEXEC)
-        guard directory >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
-        defer { close(directory) }
-        while flock(directory, LOCK_EX) != 0 {
-            if errno == EINTR { continue }
-            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
-        }
-        var notes = try load()
-        change(&notes)
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        try encoder.encode(notes).write(to: url, options: .atomic)
-        return notes
+    public init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        id = try fields.decode(UUID.self, forKey: .id)
+        anchor = try fields.decode(PassageAnchor.self, forKey: .anchor)
+        comment = try fields.decode(String.self, forKey: .comment)
+        intent = try fields.decodeIfPresent(ReviewIntent.self, forKey: .intent) ?? .note
+        resolved = try fields.decodeIfPresent(Bool.self, forKey: .resolved) ?? false
+        source = try fields.decodeIfPresent(ReviewSource.self, forKey: .source)
+        isDocument = try fields.decodeIfPresent(Bool.self, forKey: .isDocument) ?? false
+        relatedID = try fields.decodeIfPresent(UUID.self, forKey: .relatedID)
     }
 }

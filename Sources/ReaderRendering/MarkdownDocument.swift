@@ -28,6 +28,7 @@ final class MarkdownDocument {
         case transformed(NSRange)
     }
     private var positions: [(rendered: NSRange, source: SourceSpan)] = []
+    private var sourceIndex: [PassageSpan]?
     private var nextHeadingSuffix: [String: Int] = [:]
     private(set) var tableRanges: [NSRange] = []
 
@@ -348,6 +349,7 @@ final class MarkdownDocument {
     /// its literal source. Do not retain media/disclosure coordinates from the
     /// rendered document: these have no meaning in the raw text.
     func makeRaw() {
+        sourceIndex = nil
         let literal = source as NSString
         let lines = sourceLines.rows
         destinations = destinations.compactMapValues { range in
@@ -411,6 +413,7 @@ final class MarkdownDocument {
     /// source bytes decoded as text. Newlines belong to the changed regions;
     /// an unterminated removed line is separated from following current text.
     func compareRaw(with baseline: MarkdownDocument) -> [ReaderChange] {
+        sourceIndex = nil
         let edits = DocumentComparison.rawEdits(current: source, baseline: baseline.source)
         let original = NSAttributedString(attributedString: text)
         let output = NSMutableAttributedString()
@@ -682,30 +685,77 @@ final class MarkdownDocument {
         return NSRange(location: first, length: last - first)
     }
 
+    private struct PassageSpan {
+        let source: NSRange
+        let rendered: NSRange
+        let literal: Bool
+    }
+
+    private func span(for run: (rendered: NSRange, source: SourceSpan)) -> PassageSpan? {
+        switch run.source {
+        case .literal(let raw):
+            return PassageSpan(source: raw, rendered: run.rendered, literal: raw.length == run.rendered.length)
+        case .transformed(let raw):
+            return PassageSpan(source: raw, rendered: run.rendered, literal: false)
+        case .markdown(let position, let skippedPrefix):
+            guard let sourceRange = sourceRange(of: position) else { return nil }
+            let raw = String(source[sourceRange].dropFirst(skippedPrefix)) as NSString
+            let visible = (comparison?.original ?? text).attributedSubstring(from: run.rendered).string
+            let base = NSRange(sourceRange, in: source).location + skippedPrefix
+            if let match = raw.range(of: visible, options: .literal).nonempty {
+                return PassageSpan(
+                    source: NSRange(location: base + match.location, length: match.length),
+                    rendered: run.rendered, literal: true)
+            }
+            // Only whole-run endpoints are known for entities and escapes.
+            return PassageSpan(
+                source: NSRange(location: base, length: raw.length), rendered: run.rendered, literal: false)
+        }
+    }
+
     private func sourceOffset(at index: Int, after: Bool) -> Int? {
-        guard let run = positions.first(where: { NSLocationInRange(index, $0.rendered) }) else { return nil }
-        let delta = index - run.rendered.location + (after ? 1 : 0)
-        if case let .transformed(raw) = run.source {
-            if delta == 0 { return raw.location }
-            if delta == run.rendered.length { return NSMaxRange(raw) }
+        // The parser appends runs in display order, even for moved footnotes.
+        guard let run = Self.covering(index, in: positions, range: { $0.rendered }),
+            let span = span(for: run)
+        else { return nil }
+        let delta = index - span.rendered.location + (after ? 1 : 0)
+        if delta == 0 { return span.source.location }
+        if delta == span.rendered.length { return span.source.upperBound }
+        return span.literal ? span.source.location + delta : nil
+    }
+
+    private static func covering<T>(_ index: Int, in spans: [T], range: (T) -> NSRange) -> T? {
+        var low = 0
+        var high = spans.count
+        while low < high {
+            let mid = low + (high - low) / 2
+            if range(spans[mid]).location <= index { low = mid + 1 } else { high = mid }
+        }
+        guard low > 0, NSLocationInRange(index, range(spans[low - 1])) else { return nil }
+        return spans[low - 1]
+    }
+
+    /// Build the inverse index only when an annotation needs to cross a
+    /// presentation boundary. Detached Markdown syntax has no visible anchor.
+    func displayRange(forSourceRange range: NSRange) -> NSRange? {
+        guard range.location >= 0, range.length > 0, range.location <= source.utf16.count - range.length else {
             return nil
         }
-        if case let .literal(raw) = run.source {
-            return delta == run.rendered.length ? NSMaxRange(raw) : raw.location + delta
+        if sourceIndex == nil {
+            sourceIndex = positions.compactMap(span(for:)).sorted { $0.source.location < $1.source.location }
         }
-        guard case let .markdown(position, skippedPrefix) = run.source,
-              let sourceRange = sourceRange(of: position) else { return nil }
-        let raw = String(source[sourceRange].dropFirst(skippedPrefix)) as NSString
-        let visible = (comparison?.original ?? text).attributedSubstring(from: run.rendered).string
-        let base = NSRange(sourceRange, in: source).location + skippedPrefix
-        if let match = raw.range(of: visible, options: .literal).nonempty {
-            return base + match.location + delta
-        }
-        // Entities and escapes can change the number of characters. Whole-run
-        // endpoints are known; ambiguous interior offsets cannot anchor safely.
-        if delta == 0 { return base }
-        if delta == run.rendered.length { return base + raw.length }
-        return nil
+        guard let sourceIndex,
+            let first = Self.covering(range.location, in: sourceIndex, range: { $0.source }),
+            let last = Self.covering(range.upperBound - 1, in: sourceIndex, range: { $0.source }),
+            first.literal || range.location == first.source.location,
+            last.literal || range.upperBound == last.source.upperBound
+        else { return nil }
+        let start = first.rendered.location + (range.location - first.source.location)
+        let end = last.rendered.upperBound - (last.source.upperBound - range.upperBound)
+        guard end > start else { return nil }
+        let display = comparison?.displayRange(NSRange(start..<end)) ?? NSRange(start..<end)
+        // Reject ranges crossing a deletion or a synthesized source pair.
+        return sourceRange(for: display) == range ? display : nil
     }
 
     // Foundation reports a single range including both fences. It normalizes newlines

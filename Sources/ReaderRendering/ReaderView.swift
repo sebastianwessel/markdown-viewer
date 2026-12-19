@@ -4,6 +4,21 @@ import AppKit
 public final class ReaderView: NSScrollView, NSTextViewDelegate {
     public let textView: NSTextView = MediaTextView(usingTextLayoutManager: true)
     public var onCommentMarker: ((UUID) -> Void)?
+    /// Only interactive readers opt in. Resolve availability for the active revision at invocation time.
+    public var selectionActions: (() -> ReaderSelectionActions?)? {
+        didSet {
+            dismissSelectionActions()
+            guard (oldValue == nil) != (selectionActions == nil) else { return }
+            let inset = textView.textContainerInset
+            updateReadingColumn()
+            // AppKit may otherwise finish the reflow while building its
+            // contextual menu, moving a clicked passage away from the pointer.
+            if textView.window != nil, inset != textView.textContainerInset {
+                textView.textLayoutManager?.textViewportLayoutController.layoutViewport()
+            }
+        }
+    }
+    var selectionToolbar: SelectionToolbar?
     public var onOutline: (([ReaderHeading]) -> Void)?
     public var onMedia: ((ReaderMedia) -> Void)?
     public var onFullScreenMedia: ((ReaderMedia) -> Void)?
@@ -15,7 +30,14 @@ public final class ReaderView: NSScrollView, NSTextViewDelegate {
     public var allowsCodeCopy = true
     public var showsInlineDocumentProperties = true
     public var documentProperties: ReaderDocumentProperties? { document?.documentProperties }
+    /// The exact Markdown used to render this view, even if the file has since changed.
+    public var rawMarkdown: String? { document?.source }
     public var headings: [ReaderHeading] { document?.headings ?? [] }
+
+    public func heading(at offset: Int) -> String? {
+        guard let document else { return nil }
+        return document.headings.last { (document.destinations[$0.id]?.location ?? .max) <= offset }?.title
+    }
     public static let copyCodeBlockAction = #selector(MediaTextView.copyReaderCodeBlock(_:))
     public var textSize: ReaderTextSize = .standard {
         didSet {
@@ -71,6 +93,7 @@ public final class ReaderView: NSScrollView, NSTextViewDelegate {
 
     public override func reflectScrolledClipView(_ clipView: NSClipView) {
         super.reflectScrolledClipView(clipView)
+        if let selectionToolbar, selectionToolbar.viewport != clipView.bounds { dismissSelectionActions() }
         textView.needsLayout = true
     }
 
@@ -80,7 +103,8 @@ public final class ReaderView: NSScrollView, NSTextViewDelegate {
             .sorted { $0.frame.minY == $1.frame.minY ? $0.frame.minX < $1.frame.minX : $0.frame.minY < $1.frame.minY }
         let copies = textView.subviews.compactMap { $0 as? CodeCopyButton }.sorted { $0.frame.minY < $1.frame.minY }
         let comments = textView.subviews.compactMap { $0 as? CommentMarkerButton }.sorted { $0.frame.minY < $1.frame.minY }
-        return native + media + copies + comments
+        let controls = selectionToolbar?.buttons ?? []
+        return native + media + copies + comments + controls
     }
 
     public override func tile() {
@@ -93,7 +117,10 @@ public final class ReaderView: NSScrollView, NSTextViewDelegate {
         guard width > 0 else { return }
         let gutter = min(44, max(14, floor(width * 0.045)))
         let measure = CGFloat(textSize.rawValue) * 42
-        let margin = (textView as? MediaTextView)?.commentMargin.isEmpty == false ? CommentMarkerButton.size.width + 6 : 0
+        // The first saved comment must not rewrap either pane and invalidate
+        // the change connectors. Reserve the lane as soon as review is available.
+        let interactive = selectionActions != nil || (textView as? MediaTextView)?.commentMargin.isEmpty == false
+        let margin = interactive ? CommentMarkerButton.size.width + 6 : 0
         let inset = NSSize(width: max(gutter, margin, floor((width - measure) / 2)), height: max(24, gutter))
         if textView.textContainerInset != inset { textView.textContainerInset = inset }
         let column = width - 2 * inset.width
@@ -248,6 +275,7 @@ public final class ReaderView: NSScrollView, NSTextViewDelegate {
     }
 
     private func install(_ next: MarkdownDocument, at url: URL) {
+        dismissSelectionActions()
         imageLoad?.cancel()
         fileURL = url
         document = next
@@ -326,9 +354,13 @@ public final class ReaderView: NSScrollView, NSTextViewDelegate {
         }
     }
 
-    public func setCommentMarkers(_ markers: [ReaderCommentMarker]) {
+    /// Display open comments alongside all annotated passages, including
+    /// standalone highlights. No text storage or source coordinates change.
+    public func setCommentMarkers(
+        _ markers: [ReaderCommentMarker], highlights: [NSRange] = [], comparison: Bool = false
+    ) {
         guard let host = textView as? MediaTextView else { return }
-        host.commentMargin.set(markers, in: host)
+        host.commentMargin.set(markers, highlights: highlights, comparison: comparison, in: host)
         updateReadingColumn()
     }
 
@@ -387,6 +419,11 @@ public final class ReaderView: NSScrollView, NSTextViewDelegate {
     }
 
     public func sourceRange(for range: NSRange) -> NSRange? { document?.sourceRange(for: range) }
+
+    /// Returns only an exact, unambiguous representation in the current revision.
+    public func displayRange(forSourceRange range: NSRange) -> NSRange? {
+        document?.displayRange(forSourceRange: range)
+    }
 
     public nonisolated static let markdownExtensions = ["md", "markdown", "mdown", "mkd"]
 

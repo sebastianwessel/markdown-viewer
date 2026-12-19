@@ -141,6 +141,7 @@ final class MediaTextView: NSTextView {
         drawMarkdownBlocks(in: rect)
         drawCodePanels(in: rect)
         drawChangeMarks(in: rect)
+        commentMargin.drawHighlights(in: self, dirty: rect)
     }
 
     let commentMargin = CommentMargin()
@@ -148,6 +149,30 @@ final class MediaTextView: NSTextView {
     var codeBlocks: [Int: ReaderCodeBlock] = [:]
     var codeButtons: [Int: CodeCopyButton] = [:]
     var allowsCodeCopy = true
+    private var selectionBeforeClick: NSRange?
+
+    override func mouseDown(with event: NSEvent) {
+        let reader = enclosingScrollView as? ReaderView
+        reader?.dismissSelectionActions()
+        selectionBeforeClick =
+            reader?.selectionActions != nil
+                && event.modifierFlags.intersection([.control, .command, .option]).isEmpty ? selectedRange() : nil
+        super.mouseDown(with: event)
+        // NSTextView can track the entire drag in mouseDown, consuming mouseUp.
+        if NSEvent.pressedMouseButtons & 1 == 0 { finishSelection() }
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        super.mouseUp(with: event)
+        finishSelection()
+    }
+
+    private func finishSelection() {
+        guard let before = selectionBeforeClick else { return }
+        selectionBeforeClick = nil
+        guard before != selectedRange() else { return }
+        (enclosingScrollView as? ReaderView)?.finishSelection()
+    }
 
     func setCodeBlocks(_ blocks: [Int: ReaderCodeBlock], allowsCopy: Bool) {
         for button in codeButtons.values { button.removeFromSuperview() }
@@ -158,8 +183,9 @@ final class MediaTextView: NSTextView {
     }
 
     override func menu(for event: NSEvent) -> NSMenu? {
-        let menu = super.menu(for: event)
         let point = convert(event.locationInWindow, from: nil)
+        let standard = super.menu(for: event)
+        let menu = (enclosingScrollView as? ReaderView)?.selectionMenu(addingTo: standard, at: point) ?? standard
         guard allowsCodeCopy, let panel = codePanels(in: visibleRect).first(where: { $0.frame.contains(point) }) else { return menu }
         let result = (menu?.copy() as? NSMenu) ?? NSMenu()
         let item = NSMenuItem(title: NSLocalizedString("Copy Code Block", comment: "Copies the entire code block"),

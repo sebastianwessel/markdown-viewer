@@ -1,0 +1,239 @@
+import AppKit
+import ReaderRendering
+
+/// Owns the lifetime of a single window's review. Closing the reader cancels
+/// its request, and only the waiting session can receive the explicit reply.
+@MainActor
+final class ReaderReviewFlow {
+    private weak var sidebar: ReviewSidebar?
+    private weak var window: NSWindow?
+    private weak var controller: ReviewController?
+    private var request: ReviewBridge?
+    private var load: Task<Void, Never>?
+    private var inspection: Task<Void, Never>?
+    private var root: URL?
+    private var document: URL?
+    private(set) var hasChanges = false
+    var isWaiting: Bool { request != nil }
+    var onAgentChange: ((Bool) -> Void)?
+    var onRefresh: (() -> Void)?
+
+    func bind(window: NSWindow, sidebar: ReviewSidebar, controller: ReviewController) {
+        self.window = window
+        self.sidebar = sidebar
+        self.controller = controller
+        controller.prepareReview = { [weak self] in self?.present(checking: false) }
+        controller.checkChanges = { [weak self] in self?.present(checking: true) }
+        sidebar.actions.onPrepare = controller.prepareReview
+        sidebar.actions.onHistory = controller.checkChanges
+        sidebar.actions.onCancel = { [weak self] in self?.cancelRequest() }
+        sidebar.actions.onNoChanges = { [weak self] in self?.confirmNoRequests() }
+    }
+
+    func navigate(root: URL, document: URL?) {
+        guard self.root != root || self.document != document else { return }
+        load?.cancel()
+        load = nil
+        self.document = document
+        if let request, request.documentURL != document { cancelRequest() }
+        controller?.reviewRoot = request == nil ? root : nil
+        if self.root != root {
+            self.root = root
+            reflectChange(false)
+            inspect()
+        }
+    }
+
+    func receive(_ bridge: ReviewBridge) {
+        guard request == nil, controller?.isComposing != true, window?.attachedSheet == nil,
+            bridge.documentURL == document
+        else {
+            bridge.cancel()
+            return
+        }
+        request = bridge
+        controller?.isWaiting = true
+        onAgentChange?(true)
+        controller?.reviewRoot = nil
+        sidebar?.actions.setAgent(bridge.documentURL.lastPathComponent)
+        sidebar?.showNotes()
+        bridge.onCancel = { [weak self, weak bridge] in
+            if self?.request === bridge { self?.cancelRequest() }
+        }
+    }
+
+    func close() {
+        inspection?.cancel()
+        load?.cancel()
+        cancelRequest()
+    }
+
+    private func cancelRequest() {
+        guard let bridge = request else { return }
+        request = nil
+        bridge.cancel()
+        controller?.isWaiting = false
+        controller?.reviewRoot = root
+        sidebar?.actions.setAgent(nil)
+        onAgentChange?(false)
+    }
+
+    private func confirmNoRequests() {
+        guard controller?.isComposing != true, let window, let request else { return }
+        let alert = NSAlert()
+        alert.messageText = sidebarString("Finish without requests?")
+        alert.informativeText = sidebarString(
+            "Return a short acknowledgment. No notes or document content will be sent.")
+        alert.addButton(withTitle: sidebarString("Finish Review"))
+        alert.addButton(withTitle: reviewString("Cancel"))
+        alert.beginSheetModal(for: window) { [weak self, weak request] response in
+            guard let self, let request, response == .alertFirstButtonReturn, self.request === request else { return }
+            do {
+                try request.send("Review complete. No requests were submitted.")
+                cancelRequest()
+            } catch { window.presentError(error) }
+        }
+    }
+
+    func inspect(returning: Bool = false) {
+        guard let root else { return }
+        inspection?.cancel()
+        inspection = Task { [weak self] in
+            let check = Task.detached(priority: .utility) { Self.hasOutstandingChanges(root: root) }
+            let changed = await withTaskCancellationHandler(
+                operation: { await check.value }, onCancel: { check.cancel() })
+            guard !Task.isCancelled else { return }
+            self?.reflectChange(changed)
+            if returning && changed { self?.onRefresh?() }
+        }
+    }
+
+    nonisolated static func hasOutstandingChanges(root: URL) -> Bool {
+        let store = ReviewCheckpointStore(root: root)
+        guard let latest = try? store.latest() else { return false }
+        return store.needsReview(latest)
+    }
+
+    private func reflectChange(_ changed: Bool) {
+        hasChanges = changed
+        sidebar?.actions.setChanged(changed)
+        sidebar?.indicateChanges(changed)
+    }
+
+    func present(checking: Bool) {
+        guard !checking || !isWaiting, controller?.isComposing != true, let root, let window,
+            window.attachedSheet == nil, load == nil
+        else { return }
+        let bridge = request
+        let file = bridge?.documentURL
+        load = Task { [weak self, weak window] in
+            let read = Task.detached(priority: .userInitiated) {
+                try ReviewDraft.collect(root: root, restrictedTo: file)
+            }
+            let result = await withTaskCancellationHandler(
+                operation: { await read.result }, onCancel: { read.cancel() })
+            guard let self, !Task.isCancelled, let window else { return }
+            load = nil
+            guard controller?.isComposing != true, window.attachedSheet == nil, bridge === request else { return }
+            do {
+                let workspace = makeWorkspace(root: root, drafts: try result.get(), checking: checking)
+                workspace.present(in: window)
+            } catch { window.presentError(error) }
+        }
+    }
+
+    func makeWorkspace(root: URL, drafts: [ReviewDraft], checking: Bool) -> ReviewWorkspace {
+        let workspace = ReviewWorkspace(root: root, drafts: drafts, checking: checking)
+        workspace.activeDocumentURL = document
+        if let request {
+            workspace.onReturnFeedback = { [weak self, weak request] text in
+                guard let self, let request, self.request === request else { throw CancellationError() }
+                try request.send(text)
+                cancelRequest()
+            }
+        }
+        if FileManager.default.fileExists(atPath: root.appendingPathComponent(".git").path) {
+            workspace.onGitHub = { parent, selection, completion in
+                GitHubReviewSheet.present(on: parent, root: root, drafts: selection, completion: completion)
+            }
+        }
+        workspace.onCompare = { parent, _, evidence in
+            let comparison = CheckpointComparisonSheet(root: root, evidence: evidence)
+            comparison.present(on: parent)
+        }
+        workspace.onDecision = { [weak self] item, decision in
+            guard decision == .accepted || decision == .reopen else { return }
+            let url = root.appendingPathComponent(item.path).standardizedFileURL
+            guard CheckpointFile.path(of: url, in: root) == item.path, url.resolvingSymlinksInPath().path == url.path
+            else { throw CocoaError(.fileReadNoPermission) }
+            try ReviewDraft.setResolved(decision == .accepted, for: item.note, at: url)
+            if self?.document == url { self?.controller?.reload() }
+        }
+        workspace.onClose = { [weak self] in
+            self?.controller?.reload()
+            self?.onRefresh?()
+            self?.inspect()
+        }
+        return workspace
+    }
+}
+
+/// Keep the review and its selected request underneath this file comparison.
+/// Raw source exposes link targets, front matter and formatting-only changes.
+@MainActor
+final class CheckpointComparisonSheet: NSWindowController {
+    let session = DocumentReviewSession(reader: ReaderView())
+
+    init(root: URL, evidence: ReviewEvidence) {
+        let panel = NSPanel(
+            contentRect: NSRect(x: 0, y: 0, width: 920, height: 600),
+            styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        super.init(window: panel)
+        panel.isReleasedWhenClosed = false
+        panel.contentMinSize = NSSize(width: 490, height: 320)
+        panel.title = sidebarString("Since handoff")
+        let name = NSTextField(labelWithString: evidence.path)
+        name.lineBreakMode = .byTruncatingMiddle
+        name.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        let done = NSButton(title: sidebarString("Done"), target: self, action: #selector(finish))
+        done.keyEquivalent = "\u{1b}"
+        let view = session.view
+        let body = NSView(frame: panel.contentLayoutRect)
+        panel.contentView = body
+        for element in [name, done, view] as [NSView] {
+            element.translatesAutoresizingMaskIntoConstraints = false
+            body.addSubview(element)
+        }
+        NSLayoutConstraint.activate([
+            name.leadingAnchor.constraint(equalTo: body.leadingAnchor, constant: 16),
+            name.centerYAnchor.constraint(equalTo: done.centerYAnchor),
+            name.trailingAnchor.constraint(lessThanOrEqualTo: done.leadingAnchor, constant: -12),
+            done.topAnchor.constraint(equalTo: body.topAnchor, constant: 12),
+            done.trailingAnchor.constraint(equalTo: body.trailingAnchor, constant: -14),
+            view.topAnchor.constraint(equalTo: done.bottomAnchor, constant: 8),
+            view.leadingAnchor.constraint(equalTo: body.leadingAnchor),
+            view.trailingAnchor.constraint(equalTo: body.trailingAnchor),
+            view.bottomAnchor.constraint(equalTo: body.bottomAnchor),
+        ])
+        body.layoutSubtreeIfNeeded()
+        session.showCheckpoint(
+            root: root, path: evidence.path, original: evidence.original,
+            current: evidence.current, excerpt: evidence.after)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    func present(on parent: NSWindow) {
+        guard let window, parent.attachedSheet == nil else { return }
+        let size = parent.contentLayoutRect.size
+        window.setContentSize(
+            NSSize(
+                width: min(940, max(490, size.width - 18)),
+                height: min(670, max(320, size.height - 30))))
+        parent.beginSheet(window) { [self] _ in self.window?.orderOut(nil) }
+    }
+
+    @objc private func finish() {
+        if let window { window.sheetParent?.endSheet(window) }
+    }
+}

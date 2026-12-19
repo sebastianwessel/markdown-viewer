@@ -41,6 +41,8 @@ for bundle in "$app" "$extension"; do
     install -m 755 "$products/$executable" "$bundle/Contents/MacOS/$executable"
 done
 
+install -m 755 "$products/md-viewer" "$app/Contents/MacOS/md-viewer"
+codesign --force --sign - "$app/Contents/MacOS/md-viewer"
 codesign --force --sign - --entitlements Packaging/Preview.entitlements "$extension"
 codesign --force --sign - "$app"
 architecture=$(lipo -archs "$app/Contents/MacOS/ReaderApp")

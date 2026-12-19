@@ -2,6 +2,32 @@
 
 The native refactor was exercised on arm64 macOS 27.2.1 (26B131), using Xcode 27.2 (27B52). The application and Quick Look extension target macOS 14. Use the same `Examples/Field-Notes.md` and adjacent Assets directory to repeat the checks.
 
+## Guided commenting, December 19, 2026
+
+The final local XCTest run executed 250 cases across the helper, renderer and application. 248 passed, two required a graphical session and none failed. The merged profile covered 14,937 of 17,718 first-party Swift lines (84.30%). The Apple silicon release build, deep signature verification, archive integrity check, changed-line Swift formatting, resource validation, site checks and workflow checks passed. Both localizations of the three new string tables were compared with the packaged resources.
+
+| Scenario | Observed result |
+|---|---|
+| MD-REVIEW-CONTEXT | In the German desktop app, dragged across “new installer” and used Comment. The editor focused the private input with the correct excerpt. Switched to Question, saved with ⌘Return and confirmed Files stayed visible. Reopened the margin marker, edited the question, clicked outside, chose Keep Editing and saved the changed text. Resolved and reopened it from Notes, verifying marker removal and restoration. Tested deletion from Notes and the passage editor, including cancellation. The temporary Markdown file retained its original contents. |
+| MD-REVIEW-COMMENT-MODES | An initial toolbar label was blank in a mounted test and truncated on the desktop after the first fix. The final visible German label read “Lesen”. Choosing Ask Questions opened Notes, then dragging selected a focused Question editor. Dragging first and choosing Request Changes started a draft on the existing selection. Keyboard selection and Find left the editor closed. Saved a two-line Private Note during a change review. The next drag defaulted to Change. Done restored Files. |
+| Navigation and safety | Automated tests opened a changed file during Git discovery from a clean document and retained comparison on Done. Verified independent windows, manual sidebar choice, duplicate agent rejection, cancellation, stale ranges and a reused comparison pane. A disconnected selection exposed a toolbar mismatch in the walkthrough. A final regression test verified the menu, toolbar and contextual actions reject that selection together. |
+
+The shell skipped the mounted comment and GitHub sheet tests. The desktop walkthrough exercised the comment flow separately. Live GitHub posting, a live external agent exchange, VoiceOver narration and a complete appearance and window-size sweep remain unverified in this pass. The local selection-origin workflow scenario was exercised through the desktop checks above. Static package validation also passed.
+
+## Native review and handoff, December 19, 2026
+
+The final local coverage run executed 232 XCTest cases across the helper, renderer and application. 230 passed and two desktop-only tests were skipped. The merged profile covered 13,707 of 16,355 first-party Swift lines (83.81%), including the helper. Swift compilation, changed-line formatting, website and workflow validation, the English and German resource checks, and packaging passed. The arm64 archive passed ZIP integrity checks. The application, Quick Look extension and helper passed signature verification.
+
+| Scenario | Observed result |
+|---|---|
+| Capture and prepare | Used a temporary Git repository in the German desktop app. Selected a sentence in the current revision, opened the composer with ⇧⌘M, checked the private default, saved a change request and exported Markdown. The file contained the exact quote, heading and source line. Automated checks also covered the previous revision, linked request filtering, changed privacy and conflicting updates. |
+| Check changes | Changed retention from 7 to 30 days and changed a link target elsewhere. The handoff comparison showed 7 and 30, independently of the 14-day Git base. The other edit remained visible. Resolving the first and flagging the link left only the link in the follow-up. An offscreen geometry test checked parallel excerpt positions and the stacked 520-point layout. |
+| Return and resume | Reproduced a disabled Review menu and an outdated working copy after closing sheets. After the fix, the menu reactivated and the comparison showed the current text. Reopened an earlier test snapshot without evidence fingerprints. The repaired build requested fresh verification. The final refresh refinement also passed automated checks for reloading changed source. |
+| Replies and decisions | Imported a JSON reply created by the packaged helper. The answer remained explicitly unverified. Confirmed both decisions, reopened the sheet and checked persistence. Created a proposed decision record using the native save dialog and checked its contents. Deleting the temporary review retained its original note. |
+| Agent and GitHub | The packaged helper negotiated MCP, listed both tools and rejected an outside-root document and an unshared request ID. Automated tests exercised local request and response transport, timeouts, cancellation and scoped feedback. Controlled GitHub responses covered revision checks, summary opt-in, pending reviews and uncertain delivery. No live review was created. |
+
+The shell could not access WindowServer for the packaged launch check, the CLI-to-desktop launch or the mounted comment and GitHub sheet tests. The desktop walkthrough used the packaged app through the separate graphical session. Full round trips with Claude Code, Codex or OpenCode and a live authenticated GitHub pull request remain unverified. The final refresh and wording adjustments were tested by the build and automated suite after the walkthrough.
+
 ## Reader, website and update delivery, December 19, 2026
 
 The local coverage run passed 98 rendering tests and 75 app tests. One comment-sheet test required a logged-in desktop and was skipped. First-party line coverage reached 10,097 of 11,983 lines (84.26%). The packaged arm64 app passed strict recursive signature verification and the archive passed ZIP integrity checks. The local process lacked WindowServer access for the packaged launch check.
@@ -158,3 +184,9 @@ The terminal lacked a graphical session. Finder provider dispatch, modal comment
 ## Sample document measurement
 
 Five fresh release-mode probe processes on an Apple M1 Max opened Field Notes in an offscreen 900 × 700 point native reader and forced TextKit layout of the complete document. Elapsed time from calling `openDocument(at:)` to layout completion ranged from 26.9 to 36.0 ms (median 30.2 ms). The process’s Mach physical footprint immediately afterward ranged from 13.2 to 13.5 MiB. The probe initialized AppKit before timing and did not display a window, exercise Finder, or time application launch.
+
+## Git comments in the review workspace, December 19, 2026
+
+**MD-REVIEW-DIFF** uses temporary Git repositories and mounted AppKit views. The tests exercise the band button, keyboard command availability, replacements and removals, stale commits, a Previous note opened from inline mode and a raw link destination reopened on just one side. Additional tests cover repeated quotes, revision badges, grouped markers, resolving feedback and returning to Changed files. The GitHub tests use a controlled transport to verify that making feedback private cancels a pending submission and removes the unsent snapshot.
+
+The integrated local run discovered 264 tests with zero failures and two desktop-only skips. First-party line coverage was 84.65%. The skipped tests require a logged-in macOS window session for the GitHub confirmation sheet and native comment editor. Screenshot fixtures cover the actual AppKit views in light and dark appearances. They do not prove live GitHub delivery.

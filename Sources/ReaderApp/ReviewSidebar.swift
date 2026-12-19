@@ -6,6 +6,16 @@ func sidebarString(_ key: String) -> String {
     return bundle.localizedString(forKey: key, value: nil, table: "Sidebar")
 }
 
+func notesUIString(_ key: String) -> String {
+    let bundle: Bundle = Bundle.main.bundleURL.pathExtension == "app" ? .main : .module
+    return bundle.localizedString(forKey: key, value: nil, table: "NotesUI")
+}
+
+func workspaceNoteString(_ key: String) -> String {
+    let bundle: Bundle = Bundle.main.bundleURL.pathExtension == "app" ? .main : .module
+    return bundle.localizedString(forKey: key, value: nil, table: "WorkspaceNotes")
+}
+
 @MainActor
 final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewDelegate {
     private enum Tab: Int { case files, annotations }
@@ -31,12 +41,39 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
     private var changeRoot: URL?
     private var changes: [String: String]?
     private var changeStatus: String?
-    private let table = SidebarTableView()
+    private let table = NotesTableView()
     private let scroll = NSScrollView()
-    private let empty = NSTextField(wrappingLabelWithString: sidebarString("No notes yet."))
+    private let emptyTitle = NSTextField(wrappingLabelWithString: "")
+    private let guidance = NSTextField(wrappingLabelWithString: "")
+    private let empty = NSStackView()
+    private let addInHeader = NSButton()
+    private let changedInHeader = NSButton()
+    private let headerActions = NSStackView()
+    private var filesChangedSinceHandoff = false
+    private var openCount = 0
+    private let addInEmptyState = NSButton()
+    private var contextTrailing: NSLayoutConstraint!
     private let details = NSView()
     private let detailText = NSTextView()
     private let editButton = NSButton()
+    private let resolveButton = NSButton()
+    private let deleteButton = NSButton()
+    private let attachButton = NSButton()
+    var deleteSelected: (() -> Void)?
+    var attachSelected: (() -> Void)? {
+        didSet { if isViewLoaded { updateDetail() } }
+    }
+    var addDocumentComment: (() -> Void)? {
+        didSet { if isViewLoaded { updateGuidance() } }
+    }
+    var onTabChange: ((Bool) -> Void)?
+    var guidedIntent: ReviewIntent? {
+        didSet { if isViewLoaded { updateGuidance() } }
+    }
+    let actions = ReviewActionsView()
+    var resolveSelected: (() -> Void)?
+    private var notesBottom: NSLayoutConstraint!
+    private var actionsBottom: NSLayoutConstraint!
     private var contextBelowTabs: NSLayoutConstraint!
     private var contextBelowScope: NSLayoutConstraint!
     private var contextBelowList: NSLayoutConstraint!
@@ -48,6 +85,7 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
     private var tabs: NSSegmentedControl!
     private var notes: [ReviewNote] = []
     private var ranges: [UUID: NSRange] = [:]
+    private var revealable: Set<UUID> = []
     private var updatingNotes = false
     private var displayedNote: ReviewNote?
     var selectNote: ((ReviewNote) -> Void)?
@@ -64,10 +102,9 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
 
     var isComparisonActive = false {
         didSet {
-            editButton.isEnabled = !isComparisonActive
-            editButton.toolTip = isComparisonActive ? sidebarString("Return to reading to edit notes.") : nil
-            editButton.setAccessibilityHelp(editButton.toolTip)
-            if isViewLoaded, oldValue != isComparisonActive { updateFooterVisibility() }
+            guard isViewLoaded, oldValue != isComparisonActive else { return }
+            updateFooterVisibility()
+            updateGuidance()
         }
     }
 
@@ -76,8 +113,11 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
         return notes[table.selectedRow]
     }
 
-    var selectedNote: ReviewNote? {
-        tabs?.selectedSegment == Tab.annotations.rawValue ? tableSelection : nil
+    var isShowingNotes: Bool { tabs?.selectedSegment == Tab.annotations.rawValue }
+    var selectedNote: ReviewNote? { isShowingNotes ? tableSelection : nil }
+    var selectedNoteAnchor: NSView? {
+        guard selectedNote != nil, !editButton.isHiddenOrHasHiddenAncestor else { return nil }
+        return editButton
     }
 
     private var scope: FileScope { FileScope(rawValue: fileScope.indexOfSelectedItem) ?? .all }
@@ -87,15 +127,11 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
         let root = NSView()
         tabs = NSSegmentedControl(
             labels: [localized("repository.files"), sidebarString("Notes")],
-            trackingMode: .selectOne, target: self, action: #selector(switchTab))
+            trackingMode: .selectOne, target: self, action: #selector(chooseTab))
         tabs.selectedSegment = Tab.files.rawValue
         tabs.segmentDistribution = .fillEqually
         tabs.segmentStyle = .rounded
-        for (index, symbol) in ["folder", "text.bubble"].enumerated() {
-            tabs.setImage(
-                NSImage(systemSymbolName: symbol, accessibilityDescription: nil), forSegment: index)
-            tabs.setToolTip(tabs.label(forSegment: index), forSegment: index)
-        }
+        tabs.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         tabs.setAccessibilityLabel(sidebarString("Sidebar view"))
         addChild(files)
         addChild(comparisonFooter)
@@ -166,16 +202,54 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
         table.dataSource = self
         table.target = self
         table.action = #selector(jump)
-        table.activateSelection = { [weak self] in self?.jump() }
+        table.doubleAction = #selector(edit)
+        table.edit = { [weak self] in self?.edit() }
+        table.deleteSelection = { [weak self] in self?.delete() }
+        table.menuForRow = { [weak self] row in self?.noteMenu(row: row) }
+        table.setAccessibilityHelp(notesUIString("Press Return to edit or Delete to remove the selected note."))
         table.allowsEmptySelection = true
         table.setAccessibilityLabel(sidebarString("Notes"))
         table.backgroundColor = .clear
         scroll.documentView = table
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
-        empty.textColor = .secondaryLabelColor
-        empty.alignment = .center
-        empty.font = .systemFont(ofSize: 12)
+        emptyTitle.font = .systemFont(ofSize: 13, weight: .semibold)
+        emptyTitle.alignment = .center
+        emptyTitle.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        guidance.textColor = .secondaryLabelColor
+        guidance.alignment = .center
+        guidance.font = .systemFont(ofSize: 12)
+        guidance.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        empty.orientation = .vertical
+        empty.alignment = .centerX
+        empty.spacing = 8
+        empty.addArrangedSubview(emptyTitle)
+        empty.addArrangedSubview(guidance)
+        empty.addArrangedSubview(addInEmptyState)
+        for button in [addInHeader, addInEmptyState] {
+            button.title = reviewString("Add Document Comment…")
+            button.setAccessibilityLabel(button.title)
+            button.toolTip = button.title
+            button.target = self
+            button.action = #selector(commentOnDocument)
+            button.bezelStyle = .rounded
+            button.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+            button.cell?.lineBreakMode = .byTruncatingTail
+        }
+        addInHeader.isBordered = false
+        addInHeader.image = NSImage(systemSymbolName: "plus.bubble", accessibilityDescription: nil)
+        addInHeader.imagePosition = .imageOnly
+        changedInHeader.isBordered = false
+        changedInHeader.image = NSImage(systemSymbolName: "plus.forwardslash.minus", accessibilityDescription: nil)
+        changedInHeader.imagePosition = .imageOnly
+        changedInHeader.toolTip = workspaceNoteString("Show Changed Files")
+        changedInHeader.setAccessibilityLabel(changedInHeader.toolTip)
+        changedInHeader.target = self
+        changedInHeader.action = #selector(returnToChanges)
+        headerActions.spacing = 4
+        headerActions.addArrangedSubview(changedInHeader)
+        headerActions.addArrangedSubview(addInHeader)
+        addInEmptyState.controlSize = .small
         let detailScroll = NSScrollView()
         detailScroll.drawsBackground = false
         detailScroll.hasVerticalScroller = true
@@ -196,9 +270,30 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
         editButton.cell?.lineBreakMode = .byTruncatingTail
         editButton.target = self
         editButton.action = #selector(edit)
+        deleteButton.bezelStyle = .rounded
+        deleteButton.image = NSImage(systemSymbolName: "trash", accessibilityDescription: nil)
+        deleteButton.imagePosition = .imageOnly
+        deleteButton.target = self
+        deleteButton.action = #selector(delete)
+        attachButton.bezelStyle = .rounded
+        attachButton.image = NSImage(systemSymbolName: "link", accessibilityDescription: nil)
+        attachButton.imagePosition = .imageOnly
+        attachButton.target = self
+        attachButton.action = #selector(attach)
+        attachButton.isEnabled = false
+        attachButton.toolTip = reviewString("Attach to Selection")
+        attachButton.setAccessibilityLabel(attachButton.toolTip)
+        attachButton.setAccessibilityHelp(notesUIString("Select the replacement text, then click the link button."))
+        resolveButton.bezelStyle = .rounded
+        resolveButton.imagePosition = .imageOnly
+        resolveButton.target = self
+        resolveButton.action = #selector(resolve)
+        let commands = NSStackView(views: [editButton, NSView(), attachButton, resolveButton, deleteButton])
+        commands.spacing = 6
+        commands.alignment = .centerY
         let separator = NSBox()
         separator.boxType = .separator
-        for child in [detailScroll, editButton, separator] as [NSView] {
+        for child in [detailScroll, commands, separator] as [NSView] {
             child.translatesAutoresizingMaskIntoConstraints = false
             details.addSubview(child)
         }
@@ -206,23 +301,27 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
             separator.topAnchor.constraint(equalTo: details.topAnchor),
             separator.leadingAnchor.constraint(equalTo: details.leadingAnchor),
             separator.trailingAnchor.constraint(equalTo: details.trailingAnchor),
-            detailScroll.topAnchor.constraint(equalTo: separator.bottomAnchor, constant: 8),
+            detailScroll.topAnchor.constraint(equalTo: separator.bottomAnchor, constant: 6),
             detailScroll.leadingAnchor.constraint(equalTo: details.leadingAnchor, constant: 8),
             detailScroll.trailingAnchor.constraint(equalTo: details.trailingAnchor, constant: -8),
-            editButton.topAnchor.constraint(equalTo: detailScroll.bottomAnchor, constant: 8),
-            editButton.leadingAnchor.constraint(equalTo: details.leadingAnchor, constant: 12),
-            editButton.trailingAnchor.constraint(lessThanOrEqualTo: details.trailingAnchor, constant: -12),
-            editButton.bottomAnchor.constraint(equalTo: details.bottomAnchor, constant: -12),
+            commands.topAnchor.constraint(equalTo: detailScroll.bottomAnchor, constant: 6),
+            commands.leadingAnchor.constraint(equalTo: details.leadingAnchor, constant: 12),
+            commands.trailingAnchor.constraint(equalTo: details.trailingAnchor, constant: -12),
+            commands.bottomAnchor.constraint(equalTo: details.bottomAnchor, constant: -12),
+            resolveButton.widthAnchor.constraint(equalToConstant: 30),
+            deleteButton.widthAnchor.constraint(equalToConstant: 30),
+            attachButton.widthAnchor.constraint(equalToConstant: 30),
         ])
         let contentEnd = NSLayoutGuide()
         root.addLayoutGuide(contentEnd)
         for child in [
             tabs!, fileScope, documents, scopeList, favoriteButton, context,
-            files.view, scroll, empty, details, comparisonFooter.view,
+            files.view, scroll, empty, headerActions, details, actions, comparisonFooter.view,
         ] as [NSView] {
             child.translatesAutoresizingMaskIntoConstraints = false
             root.addSubview(child)
         }
+        contextTrailing = context.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -16)
         NSLayoutConstraint.activate([
             tabs.topAnchor.constraint(equalTo: root.safeAreaLayoutGuide.topAnchor, constant: 12),
             tabs.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 12),
@@ -241,13 +340,24 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
             favoriteButton.widthAnchor.constraint(equalToConstant: 24),
             favoriteButton.heightAnchor.constraint(equalToConstant: 24),
             context.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 16),
-            context.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -16),
+            contextTrailing,
+            headerActions.trailingAnchor.constraint(equalTo: tabs.trailingAnchor),
+            headerActions.centerYAnchor.constraint(equalTo: context.centerYAnchor),
+            changedInHeader.widthAnchor.constraint(equalToConstant: 26),
+            changedInHeader.heightAnchor.constraint(equalToConstant: 24),
+            addInHeader.widthAnchor.constraint(equalToConstant: 26),
+            addInHeader.heightAnchor.constraint(equalToConstant: 24),
+            emptyTitle.widthAnchor.constraint(equalTo: empty.widthAnchor),
+            guidance.widthAnchor.constraint(equalTo: empty.widthAnchor),
+            addInEmptyState.widthAnchor.constraint(lessThanOrEqualTo: empty.widthAnchor),
             empty.topAnchor.constraint(equalTo: context.bottomAnchor, constant: 24),
             empty.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 12),
             empty.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -12),
             details.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             details.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-            details.bottomAnchor.constraint(equalTo: contentEnd.topAnchor),
+            actions.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            actions.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            details.bottomAnchor.constraint(equalTo: actions.topAnchor),
             comparisonFooter.view.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             comparisonFooter.view.trailingAnchor.constraint(equalTo: root.trailingAnchor),
             comparisonFooter.view.bottomAnchor.constraint(equalTo: root.bottomAnchor),
@@ -269,7 +379,9 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
         contentToBottom = contentEnd.topAnchor.constraint(equalTo: root.bottomAnchor)
         contentToFooter = contentEnd.topAnchor.constraint(equalTo: comparisonFooter.view.topAnchor)
         files.view.bottomAnchor.constraint(equalTo: contentEnd.topAnchor).isActive = true
-        listToBottom = scroll.bottomAnchor.constraint(equalTo: contentEnd.topAnchor)
+        notesBottom = actions.topAnchor.constraint(equalTo: contentEnd.topAnchor)
+        actionsBottom = actions.bottomAnchor.constraint(equalTo: contentEnd.topAnchor)
+        listToBottom = scroll.bottomAnchor.constraint(equalTo: actions.topAnchor)
         listToDetail = scroll.bottomAnchor.constraint(equalTo: details.topAnchor)
         view = root
         updateFooterVisibility()
@@ -278,6 +390,10 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
 
     override func viewWillLayout() {
         super.viewWillLayout()
+        updateTabLabels()
+        let showTitle = view.bounds.width >= (attachButton.isHidden || resolveButton.isHidden ? 225 : 260)
+        let position: NSControl.ImagePosition = showTitle ? .imageLeading : .imageOnly
+        if editButton.imagePosition != position { editButton.imagePosition = position }
         let next = view.safeAreaRect.height < 520
         guard next != compact else { return }
         compact = next
@@ -290,6 +406,22 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
         contentToFooter.isActive = false
         comparisonFooter.view.isHidden = !isComparisonActive
         (isComparisonActive ? contentToFooter : contentToBottom)?.isActive = true
+    }
+
+    @objc private func returnToChanges() {
+        guard isShowingNotes, !changedInHeader.isHidden, isComparisonActive, changeRoot != nil else { return }
+        showChangedFiles()
+        onTabChange?(false)
+    }
+
+    func showChangedFiles() {
+        _ = view
+        guard changeRoot != nil else { return }
+        tabs.selectedSegment = Tab.files.rawValue
+        fileScope.selectItem(at: FileScope.changed.rawValue)
+        revealedFolder = nil
+        switchTab()
+        updateFiles()
     }
 
     func setChangedFiles(
@@ -337,6 +469,7 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
     }
 
     @objc private func switchScope() {
+        onTabChange?(false)
         revealedFolder = nil
         recentOrder = nil
         updateContext()
@@ -355,6 +488,7 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
     }
 
     private func updateContext() {
+        updateTabLabels()
         let inFiles = tabs.selectedSegment == Tab.files.rawValue
         fileScope.isHidden = !inFiles || !compact
         documents.isHidden = !inFiles || compact
@@ -450,6 +584,7 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
     }
 
     func revealFile(_ url: URL) {
+        _ = view
         let changed = activeFile?.path != url.path
         activeFile = url
         revealedFolder = nil
@@ -460,6 +595,7 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
                 updateFiles()
             }
             updateContext()
+            updateGuidance()
             updateFavorites()
         }
         files.reveal(url)
@@ -474,13 +610,17 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
         if !updateFiles() { revealSelection() }
     }
 
-    func display(_ notes: [ReviewNote], ranges: [UUID: NSRange], reveal: UUID? = nil) {
+    func display(
+        _ notes: [ReviewNote], ranges: [UUID: NSRange], reveal: UUID? = nil, revealable: Set<UUID> = []
+    ) {
         _ = view
         let previous = tableSelection?.id
-        if self.notes != notes || self.ranges != ranges {
+        if self.notes != notes || self.ranges != ranges || self.revealable != revealable {
             updatingNotes = true
             self.notes = notes
+            openCount = notes.lazy.filter { !$0.resolved }.count
             self.ranges = ranges
+            self.revealable = revealable
             table.reloadData()
             if let previous, let row = notes.firstIndex(where: { $0.id == previous }) {
                 table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
@@ -497,26 +637,143 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
     }
 
     func revealNote(_ id: UUID) {
-        guard let row = notes.firstIndex(where: { $0.id == id }) else {
+        guard notes.contains(where: { $0.id == id }) else {
             switchTab()
             return
         }
-        updatingNotes = true
-        tabs.selectedSegment = Tab.annotations.rawValue
-        table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
-        table.scrollRowToVisible(row)
-        updatingNotes = false
-        switchTab()
+        showNotes()
+        selectSilently(id)
         jump()
+    }
+
+    /// Keep a reader-initiated selection in sync without taking focus or
+    /// scrolling the document back to the beginning of the passage.
+    func selectSilently(_ id: UUID) {
+        guard let row = notes.firstIndex(where: { $0.id == id }) else { return }
+        selectRow(row)
+        table.scrollRowToVisible(row)
+    }
+
+    func deselectNote() {
+        guard isViewLoaded else { return }
+        selectRow(nil)
+    }
+
+    private func selectRow(_ row: Int?) {
+        updatingNotes = true
+        if let row {
+            table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+        } else {
+            table.deselectAll(nil)
+        }
+        updatingNotes = false
+        updateDetail()
+    }
+
+    func indicateChanges(_ changed: Bool) {
+        _ = view
+        filesChangedSinceHandoff = changed
+        updateTabLabels()
+    }
+
+    // One segment returns to the existing tree without rebuilding it. Keep the
+    // count readable at minimum sidebar width, even with localized labels.
+    private func updateTabLabels() {
+        let count = openCount > 99 ? "99+" : String(openCount)
+        let notesTitle = sidebarString("Notes") + (openCount == 0 ? "" : " " + count)
+        let noteIndex = Tab.annotations.rawValue
+        let fileIndex = Tab.files.rawValue
+        let showBubble = openCount == 0 || view.bounds.width >= 248
+        let bubble = filesChangedSinceHandoff ? "text.bubble.badge" : "text.bubble"
+        let folder = isShowingChangedFiles ? "plus.forwardslash.minus" : "folder"
+        let countHelp = String(format: workspaceNoteString("Open notes in this file: %ld"), openCount)
+        let help =
+            filesChangedSinceHandoff ? countHelp + "\n" + sidebarString("Files changed since handoff") : countHelp
+        let fileHelp = isShowingChangedFiles ? workspaceNoteString("Show Changed Files") : localized("repository.files")
+        if tabs.label(forSegment: noteIndex) != notesTitle { tabs.setLabel(notesTitle, forSegment: noteIndex) }
+        if tabs.toolTip(forSegment: fileIndex) != fileHelp {
+            tabs.setToolTip(fileHelp, forSegment: fileIndex)
+            tabs.setImage(NSImage(systemSymbolName: folder, accessibilityDescription: nil), forSegment: fileIndex)
+        }
+        if tabs.toolTip(forSegment: noteIndex) != help || (tabs.image(forSegment: noteIndex) != nil) != showBubble {
+            tabs.setToolTip(help, forSegment: noteIndex)
+            let image = showBubble ? NSImage(systemSymbolName: bubble, accessibilityDescription: nil) : nil
+            tabs.setImage(image, forSegment: noteIndex)
+        }
+    }
+
+    @objc private func chooseTab() {
+        switchTab()
+        onTabChange?(isShowingNotes)
+    }
+
+    func showFiles() {
+        _ = view
+        tabs.selectedSegment = Tab.files.rawValue
+        switchTab()
+    }
+
+    func showNotes() {
+        _ = view
+        tabs.selectedSegment = Tab.annotations.rawValue
+        switchTab()
+    }
+
+    func enableEditing(_ enabled: Bool) {
+        editButton.isEnabled = enabled
+        resolveButton.isEnabled = enabled
+        deleteButton.isEnabled = enabled
+        addInHeader.isEnabled = enabled
+        addInEmptyState.isEnabled = enabled
+    }
+
+    func enableAttaching(_ enabled: Bool) {
+        attachButton.isEnabled = enabled
+    }
+
+    private func updateGuidance() {
+        let hasDocument = activeFile != nil
+        addInHeader.isHidden = !isShowingNotes || notes.isEmpty || !hasDocument || addDocumentComment == nil
+        // The Files segment already goes straight back to a changed-only tree.
+        changedInHeader.isHidden = !isShowingNotes || !isComparisonActive || changeRoot == nil || isShowingChangedFiles
+        headerActions.isHidden = changedInHeader.isHidden && addInHeader.isHidden
+        contextTrailing.constant =
+            headerActions.isHidden ? -16 : (changedInHeader.isHidden || addInHeader.isHidden ? -44 : -74)
+        addInEmptyState.isHidden = !hasDocument || addDocumentComment == nil
+        let mode = hasDocument ? guidedIntent : nil
+        emptyTitle.stringValue = mode?.modeTitle ?? sidebarString("No notes yet.")
+        if !hasDocument {
+            guidance.stringValue = notesUIString("Open a document in Files to start commenting.")
+        } else if let mode {
+            guidance.stringValue = mode.example
+        } else {
+            guidance.stringValue = notesUIString("Select text and choose Comment or press ⇧⌘M.")
+        }
     }
 
     @objc private func switchTab() {
         let filesTab = tabs.selectedSegment == Tab.files.rawValue
         updateContext()
+        actions.isHidden = filesTab
+        notesBottom.isActive = false
+        actionsBottom.isActive = false
+        (filesTab ? notesBottom : actionsBottom).isActive = true
         files.view.isHidden = !filesTab
         scroll.isHidden = tabs.selectedSegment != Tab.annotations.rawValue
         empty.isHidden = scroll.isHidden || !notes.isEmpty
+        updateGuidance()
         updateDetail()
+    }
+
+    private func revision(of note: ReviewNote) -> String? {
+        guard let source = note.source else { return nil }
+        if source.side == "previous" { return localized("changes.before") }
+        guard source.path != nil || source.commit != nil else { return nil }
+        return localized("changes.current")
+    }
+
+    private func canReveal(_ note: ReviewNote) -> Bool {
+        ranges[note.id] != nil || revealable.contains(note.id)
     }
 
     private func updateDetail() {
@@ -525,35 +782,119 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
         listToBottom.isActive = false
         listToDetail.isActive = false
         (note == nil ? listToBottom : listToDetail)?.isActive = true
-        guard note != displayedNote else { return }
+        let missing = note.map { !$0.isDocument && !$0.resolved && !canReveal($0) } ?? false
+        let hideAttach = !missing || attachSelected == nil
+        guard note != displayedNote || hideAttach != attachButton.isHidden else { return }
+        attachButton.isHidden = hideAttach
         displayedNote = note
         guard let note else {
             detailText.string = ""
             return
         }
+        let resolveTitle = reviewString(note.resolved ? "Reopen" : "Resolve")
+        resolveButton.isHidden = note.comment.isEmpty
+        let deleteTitle = notesUIString(note.comment.isEmpty ? "Remove Highlight…" : "Delete Comment…")
+        deleteButton.toolTip = deleteTitle
+        deleteButton.setAccessibilityLabel(deleteTitle)
+        resolveButton.toolTip = resolveTitle
+        resolveButton.setAccessibilityLabel(resolveTitle)
+        resolveButton.image = NSImage(
+            systemSymbolName: note.resolved ? "arrow.uturn.backward" : "checkmark.circle",
+            accessibilityDescription: resolveTitle)
         let text = NSMutableAttributedString()
         if !note.comment.isEmpty {
             text.append(
                 NSAttributedString(
-                    string: note.comment + "\n\n",
+                    string: note.comment + (hideAttach ? "\n\n" : "\n"),
                     attributes: [
                         .font: NSFont.systemFont(ofSize: 13), .foregroundColor: NSColor.labelColor,
                     ]))
         }
+        let passage = note.isDocument ? reviewString("Whole document") : note.anchor.quote
+        let context = [revision(of: note), passage].compactMap { $0 }.joined(separator: " · ")
+        let hint = !hideAttach ? "\n" + notesUIString("Select the replacement text, then click the link button.") : ""
         text.append(
             NSAttributedString(
-                string: note.anchor.quote,
+                string: context + hint,
                 attributes: [
                     .font: NSFont.systemFont(ofSize: 12), .foregroundColor: NSColor.secondaryLabelColor,
                 ]))
         detailText.textStorage?.setAttributedString(text)
         detailText.scrollToBeginningOfDocument(nil)
-        editButton.title = reviewString(note.comment.isEmpty ? "Add Comment…" : "Edit Comment…")
+        editButton.title = notesUIString(note.comment.isEmpty ? "Comment…" : "Edit…")
+        editButton.toolTip = reviewString(note.comment.isEmpty ? "Add Comment…" : "Edit Comment…")
+        editButton.setAccessibilityLabel(editButton.toolTip)
+    }
+
+    @objc private func commentOnDocument() {
+        guard isShowingNotes, activeFile != nil, addInHeader.isEnabled else { return }
+        addDocumentComment?()
+    }
+
+    @objc private func attach() {
+        guard !attachButton.isHidden, attachButton.isEnabled, selectedNote != nil else { return }
+        attachSelected?()
+    }
+
+    @objc private func delete() {
+        guard deleteButton.isEnabled, selectedNote != nil else { return }
+        deleteSelected?()
     }
 
     @objc private func edit() {
-        guard !isComparisonActive, selectedNote != nil else { return }
+        guard editButton.isEnabled, selectedNote != nil else { return }
         editSelected?()
+    }
+
+    @objc private func resolve() {
+        guard resolveButton.isEnabled, selectedNote?.comment.isEmpty == false else { return }
+        resolveSelected?()
+    }
+
+    private enum NoteCommand: Int { case jump, edit, resolve, attach, delete }
+
+    private func noteMenu(row: Int) -> NSMenu? {
+        guard isShowingNotes, notes.indices.contains(row) else { return nil }
+        let note = notes[row]
+        // A secondary click targets the row under the pointer without
+        // scrolling the document or overwriting its current text selection.
+        selectRow(row)
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        func item(_ command: NoteCommand, _ title: String, _ symbol: String, _ enabled: Bool) {
+            let item = menu.addItem(withTitle: title, action: #selector(performNoteCommand(_:)), keyEquivalent: "")
+            item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+            item.tag = command.rawValue
+            item.representedObject = note
+            item.target = self
+            item.isEnabled = enabled
+        }
+        if canReveal(note) { item(.jump, notesUIString("Show in Document"), "text.magnifyingglass", true) }
+        item(.edit, editButton.toolTip ?? editButton.title, "square.and.pencil", editButton.isEnabled)
+        if !resolveButton.isHidden {
+            item(
+                .resolve, reviewString(note.resolved ? "Reopen" : "Resolve"),
+                note.resolved ? "arrow.uturn.backward" : "checkmark.circle", resolveButton.isEnabled)
+        }
+        if !attachButton.isHidden {
+            item(.attach, reviewString("Attach to Selection"), "link", attachButton.isEnabled)
+        }
+        menu.addItem(.separator())
+        item(.delete, deleteButton.toolTip ?? reviewString("Delete Annotation"), "trash", deleteButton.isEnabled)
+        return menu
+    }
+
+    @objc private func performNoteCommand(_ item: NSMenuItem) {
+        guard item.isEnabled, let note = item.representedObject as? ReviewNote, selectedNote == note,
+            let command = NoteCommand(rawValue: item.tag)
+        else { return }
+        switch command {
+        case .jump: jump()
+        case .edit: edit()
+        case .resolve: resolve()
+        case .attach: attach()
+        case .delete: delete()
+        }
     }
 
     func numberOfRows(in tableView: NSTableView) -> Int {
@@ -567,17 +908,33 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
         let note = notes[row]
         let quote = singleLine(note.anchor.quote)
         let comment = singleLine(note.comment)
-        let available = ranges[note.id] != nil
+        let available = note.isDocument || canReveal(note)
         let title = comment.isEmpty ? quote : comment
-        let detail =
-            available
-            ? (comment.isEmpty ? sidebarString("Highlight") : quote)
-            : reviewString("Passage unavailable")
-        let symbol =
-            available ? (comment.isEmpty ? "highlighter" : "text.bubble") : "exclamationmark.triangle"
+        let kind = comment.isEmpty ? sidebarString("Highlight") : note.intent.reviewTitle
+        let location: String
+        if note.isDocument {
+            location = reviewString("Whole document")
+        } else if !available && !note.resolved {
+            location = reviewString("Passage unavailable")
+        } else {
+            location = comment.isEmpty ? note.source?.heading ?? "" : quote
+        }
+        let state = note.resolved ? sidebarString("Resolved") : kind
+        let revision = revision(of: note)
+        let detail = [revision, state, location].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+        let symbol: String
+        if note.resolved {
+            symbol = "checkmark.circle"
+        } else if !available {
+            symbol = "exclamationmark.triangle"
+        } else if comment.isEmpty {
+            symbol = "highlighter"
+        } else {
+            symbol = note.intent.modeSymbol
+        }
         cell.configure(
             title: title, detail: detail, symbol: symbol,
-            help: [note.comment, quote].filter { !$0.isEmpty }.joined(separator: "\n"))
+            help: [revision, note.comment, quote].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n"))
         return cell
     }
 
@@ -594,6 +951,30 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
     @objc private func jump() {
         guard !updatingNotes else { return }
         if let note = selectedNote { selectNote?(note) }
+    }
+}
+
+@MainActor
+private final class NotesTableView: NSTableView {
+    var edit: (() -> Void)?
+    var deleteSelection: (() -> Void)?
+    var menuForRow: ((Int) -> NSMenu?)?
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        let index = row(at: convert(event.locationInWindow, from: nil))
+        return menuForRow?(index)
+    }
+
+    override func keyDown(with event: NSEvent) {
+        guard event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty else {
+            super.keyDown(with: event)
+            return
+        }
+        switch event.keyCode {
+        case 36, 76: if !event.isARepeat { edit?() }
+        case 51, 117: if !event.isARepeat { deleteSelection?() }
+        default: super.keyDown(with: event)
+        }
     }
 }
 

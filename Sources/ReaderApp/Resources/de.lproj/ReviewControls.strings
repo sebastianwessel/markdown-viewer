@@ -4,3 +4,7 @@
 "reviewControls.layout" = "Vergleichsansicht";
 "reviewControls.inline" = "Integrierter Vergleich";
 "reviewControls.sideBySide" = "Nebeneinander vergleichen";
+"reviewControls.comment" = "Änderung kommentieren…";
+"reviewControls.commentPrevious" = "Vorherige Version kommentieren";
+"reviewControls.commentCurrent" = "Aktuelle Version kommentieren";
+"reviewControls.guidance" = "Text markieren oder über eine Änderung fahren.";

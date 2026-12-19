@@ -156,7 +156,7 @@ final class ReaderTableRow: NSObject {
 /// Presentation paragraphs can reflow on window resize while text storage,
 /// copy, source offsets and saved passage anchors keep the original cell tabs.
 @MainActor
-final class ReaderParagraphPresentation: NSObject, NSTextContentStorageDelegate {
+final class ReaderParagraphPresentation: NSObject, @MainActor NSTextContentStorageDelegate {
     private weak var view: ReaderView?
     private let disclosures: ReaderDisclosures?
 

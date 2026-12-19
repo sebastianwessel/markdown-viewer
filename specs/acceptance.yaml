@@ -83,3 +83,30 @@ scenarios:
   - id: MD-REPORT
     source: reader.md#updates-and-support
     verify: ["Open the Help menu and report a problem. Preview and cancel without opening the browser. Trigger a document error and inspect the outgoing form URL. Confirm only allowlisted diagnostics appear, editable steps are blank, and no issue is filed automatically."]
+  - id: MD-REVIEW-CONTEXT
+    source: reader.md#commenting-modes
+    verify: ["Drag across formatted text in Reading. Use Comment, change the type, enter two lines and save with Command-Return. Keep Files open and the same passage visible. Reopen from the margin, test dirty dismissal and delete cancellation. Resolve, reopen from Notes, delete, then reopen the document. Check Highlight, Find and keyboard selection separately."]
+  - id: MD-REVIEW-COMMENT-MODES
+    source: reader.md#commenting-modes
+    verify: ["Choose Ask Questions and drag twice. Override only one comment. Switch to Files, visit another page and choose Done. Check a second window stays in Reading. Start Review Changed Files on a clean page before Git finishes. Switch sides and confirm an old action cannot mark the new version. Receive a single-file agent request, reject a duplicate and cancel to restore the prior mode."]
+  - id: MD-REVIEW-DIFF
+    source: reader.md#review-repository-changes
+    verify: ["Comment from a replacement and a deletion using the band or keyboard. Verify Current and Previous respectively. Check the hover action clears after scrolling. Follow the old note from inline view and a raw link from rendered view. Verify mixed rendering, revision identity, counts and the return to Changed files. Reject stale actions, mixed inline selections and feedback made private during GitHub preparation."]
+  - id: MD-REVIEW-PRIVATE
+    source: reader.md#review-annotations
+    verify: ["Capture a private note, highlight, whole-file question and revision-bound request. Check that the folder remains unchanged. Import a companion file explicitly. Verify duplicate passages require manual reattachment."]
+  - id: MD-REVIEW-HANDOFF
+    source: reader.md#review-annotations
+    verify: ["Link requests in two files. Select only one and inspect the overview and exact export. Verify private, resolved and unselected content and IDs are absent. Change privacy in a second window before sending."]
+  - id: MD-REVIEW-VERIFY
+    source: reader.md#review-annotations
+    verify: ["Export a review, change a requested passage and change an unrelated URL without changing its label. Verify the paired text, narrow layout, full comparison and return. Resolve one, flag the other and inspect the follow-up. Change the file again before deciding. Check history and deletion."]
+  - id: MD-REVIEW-AGENT
+    source: reader.md#review-annotations
+    verify: ["Request a single file through the CLI and MCP. Exercise explicit feedback, empty acknowledgment, timeout, navigation and cancellation. Reject an outside-root path. Import replies and check unknown IDs cannot alter decisions."]
+  - id: MD-REVIEW-PR
+    source: reader.md#review-annotations
+    verify: ["Compare a matching pull request. Check old and new sides, summary opt-in, failed authentication and a changed head. Verify the preview and pending-only operation with controlled responses."]
+  - id: MD-REVIEW-DECISIONS
+    source: reader.md#review-annotations
+    verify: ["Resolve a request, select it in Notes, supply a title and rationale and confirm verification. Check preview and saved Markdown match. Reject overwrite and stale resolution."]

@@ -51,19 +51,20 @@ jobs:
           unified="$test_dir/MarkdownViewerPackageTests.xctest/Contents/MacOS/MarkdownViewerPackageTests"
           app_tests="$test_dir/ReaderAppTests.xctest/Contents/MacOS/ReaderAppTests"
           rendering_tests="$test_dir/ReaderRenderingTests.xctest/Contents/MacOS/ReaderRenderingTests"
+          cli_tests="$test_dir/ReviewCLITests.xctest/Contents/MacOS/ReviewCLITests"
           if [[ -f "$unified" ]]; then
             test_binaries=("$unified")
           elif [[ -f "$app_tests" && -f "$rendering_tests" ]]; then
-            test_binaries=("$app_tests" "$rendering_tests")
+            test_binaries=("$app_tests" "$rendering_tests" "$cli_tests")
           else
             echo 'Could not locate unified or split XCTest binaries.' >&2
             exit 1
           fi
-          for file in "$test_dir/codecov/default.profdata" "$test_dir/ReaderApp" "$test_dir/ReaderPreview"; do
+          for file in "$test_dir/codecov/default.profdata" "$test_dir/ReaderApp" "$test_dir/ReaderPreview" "$test_dir/md-viewer"; do
             if [[ ! -f "$file" ]]; then echo "Missing coverage input: $file" >&2; exit 1; fi
           done
           python3 scripts/check-coverage.py "$test_dir/codecov/default.profdata" \
-            "${test_binaries[@]}" "$test_dir/ReaderApp" "$test_dir/ReaderPreview"
+            "${test_binaries[@]}" "$test_dir/ReaderApp" "$test_dir/ReaderPreview" "$test_dir/md-viewer"
       - name: Build and verify application archive
         run: |
           ./scripts/build-app.sh

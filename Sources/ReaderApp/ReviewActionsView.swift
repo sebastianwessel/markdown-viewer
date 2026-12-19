@@ -1,0 +1,108 @@
+import AppKit
+
+/// The bottom of Notes is the one place to hand off a review or revisit it.
+/// A pending agent request is scoped to its original file, even after navigation.
+@MainActor
+final class ReviewActionsView: NSView {
+    var onPrepare: (() -> Void)?
+    var onHistory: (() -> Void)?
+    var onCancel: (() -> Void)?
+    var onNoChanges: (() -> Void)?
+    private let title = NSTextField(labelWithString: "")
+    private let prepare = NSButton()
+    private let history = NSButton()
+    private let more = NSPopUpButton(frame: .zero, pullsDown: true)
+    private let row = NSStackView()
+    private var agentFile: String?
+    private var changed = false
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        let separator = NSBox()
+        separator.boxType = .separator
+        title.font = .systemFont(ofSize: 11, weight: .medium)
+        title.textColor = .secondaryLabelColor
+        title.lineBreakMode = .byTruncatingMiddle
+        title.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        prepare.target = self
+        prepare.action = #selector(begin)
+        prepare.bezelStyle = .rounded
+        prepare.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        prepare.cell?.lineBreakMode = .byTruncatingTail
+        history.target = self
+        history.action = #selector(check)
+        history.bezelStyle = .rounded
+        history.imagePosition = .imageOnly
+        history.toolTip = reviewString("Check Changes…")
+        history.setAccessibilityLabel(reviewString("Check Changes…"))
+        more.isBordered = false
+        more.addItem(withTitle: "")
+        more.item(at: 0)?.image = NSImage(systemSymbolName: "ellipsis.circle", accessibilityDescription: nil)
+        more.setAccessibilityLabel(sidebarString("Review request options"))
+        for (key, action) in [
+            ("Return without requests", #selector(finish)), ("Cancel request", #selector(cancelRequest)),
+        ] {
+            more.menu?.addItem(withTitle: sidebarString(key), action: action, keyEquivalent: "").target = self
+        }
+        row.spacing = 6
+        for button in [prepare, history, more] { row.addArrangedSubview(button) }
+        for element in [separator, title, row] as [NSView] {
+            element.translatesAutoresizingMaskIntoConstraints = false
+            addSubview(element)
+        }
+        NSLayoutConstraint.activate([
+            separator.topAnchor.constraint(equalTo: topAnchor),
+            separator.leadingAnchor.constraint(equalTo: leadingAnchor),
+            separator.trailingAnchor.constraint(equalTo: trailingAnchor),
+            title.topAnchor.constraint(equalTo: separator.bottomAnchor, constant: 8),
+            title.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14),
+            title.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
+            row.topAnchor.constraint(equalTo: title.bottomAnchor, constant: 5),
+            row.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
+            row.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
+            row.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -10),
+            history.widthAnchor.constraint(equalToConstant: 30),
+            more.widthAnchor.constraint(equalToConstant: 34),
+        ])
+        update()
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    func setAgent(_ file: String?) {
+        agentFile = file
+        update()
+    }
+
+    func setChanged(_ value: Bool) {
+        changed = value
+        update()
+    }
+
+    private func update() {
+        let checking = changed && agentFile == nil
+        title.stringValue =
+            agentFile.map { sidebarString("Agent waiting") + " · " + $0 }
+            ?? sidebarString(checking ? "Files changed since handoff" : "Folder review")
+        title.toolTip = title.stringValue
+        title.textColor = checking || agentFile != nil ? .controlAccentColor : .secondaryLabelColor
+        prepare.title =
+            agentFile != nil
+            ? sidebarString("Preview feedback…")
+            : reviewString(checking ? "Check Changes…" : "Prepare Review…")
+        prepare.toolTip = prepare.title
+        history.isHidden = agentFile != nil
+        more.isHidden = agentFile == nil
+        let alternate = reviewString(checking ? "Prepare Review…" : "Check Changes…")
+        history.toolTip = alternate
+        history.setAccessibilityLabel(alternate)
+        history.image = NSImage(
+            systemSymbolName: checking ? "square.and.pencil" : "clock.arrow.circlepath",
+            accessibilityDescription: alternate)
+    }
+
+    @objc private func begin() { if changed && agentFile == nil { onHistory?() } else { onPrepare?() } }
+    @objc private func check() { if changed { onPrepare?() } else { onHistory?() } }
+    @objc private func finish() { onNoChanges?() }
+    @objc private func cancelRequest() { onCancel?() }
+}

@@ -40,20 +40,20 @@
     </a>
   </section>
   <section class="showcase" id="features">
-    <h2>See what changed at a glance.</h2>
-    <p>Follow edits across two versions of a page, jump to a section, or leave a note on a passage.</p>
+    <h2>Review changes where you read.</h2>
+    <p>Compare two versions, comment on either side and preview the feedback you want to share.</p>
     <div class="controls" hidden>
       <div class="segments" role="group" aria-label="Preview a feature">
-        <button data-view="review" aria-pressed="true"><svg viewBox="0 0 24 24"><circle cx="6" cy="5" r="2.5"/><circle cx="6" cy="19" r="2.5"/><circle cx="18" cy="5" r="2.5"/><path d="M6 8v8m12-8c0 8-12 3-12 9"/></svg>Git diff</button>
+        <button data-view="notes" aria-pressed="true"><svg viewBox="0 0 24 24"><path d="M6 4h12a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3h-7l-6 4v-4a3 3 0 0 1-2-3V7a3 3 0 0 1 3-3Z M7 9h10m-10 4h6"/></svg>Notes</button>
+        <button data-view="review" aria-pressed="false"><svg viewBox="0 0 24 24"><circle cx="6" cy="5" r="2.5"/><circle cx="6" cy="19" r="2.5"/><circle cx="18" cy="5" r="2.5"/><path d="M6 8v8m12-8c0 8-12 3-12 9"/></svg>Git diff</button>
         <button data-view="mixed" aria-pressed="false"><svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="M12 4v16M8 9l-3 3 3 3m7-5h4m-4 4h3"/></svg>Source</button>
         <button data-view="reader" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/></svg>Reader</button>
-        <button data-view="notes" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M6 4h12a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3h-7l-6 4v-4a3 3 0 0 1-2-3V7a3 3 0 0 1 3-3Z M7 9h10m-10 4h6"/></svg>Notes</button>
       </div>
       <button id="dark" aria-pressed="false" aria-label="Dark appearance" title="Dark appearance"><svg viewBox="0 0 24 24"><path d="M21 13A9 9 0 1 1 11 3a8 8 0 0 0 10 10Z"/></svg></button>
     </div>
     <figure>
-      <a class="window preview" href="./assets/review.webp" aria-label="Enlarge preview"><img loading="lazy" src="./assets/review.webp" width="2320" height="1504" alt="Rendered changes connected across the previous and current versions"></a>
-      <figcaption aria-live="polite"><a class="more" href="./guide.html#review">Compare local edits or branches <span>→</span></a></figcaption>
+      <a class="window preview" href="./assets/notes.webp" aria-label="Enlarge preview"><img loading="lazy" src="./assets/notes.webp" width="2320" height="1504" alt="The Notes sidebar with a question on the previous version and a change request on the current one"></a>
+      <figcaption aria-live="polite"><a class="more" href="./guide.html#compare-notes">Comment on either version <span>→</span></a></figcaption>
     </figure>
     <div class="benefits wrap">
       <a href="./guide.html#code"><svg viewBox="0 0 24 24"><path d="M8 5 1 12l7 7m8-14 7 7-7 7M14 3l-4 18"/></svg><h3>Copy code intact</h3><p>Read highlighted Bash commands and .env settings. Copy a whole block with its indentation.</p></a>

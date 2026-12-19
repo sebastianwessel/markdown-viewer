@@ -15,10 +15,12 @@ Read a document, browse the rest of its repository, and understand what changed�
 - **Choose how to read.** Switch either side of a comparison between raw Markdown and the rendered page. Choose Auto, Light or Dark from the toolbar and adjust the text size in View.
 - **Read developer documentation.** Bash, dotenv and other code blocks have syntax colors and copy controls. Task lists, tables, GitHub alerts, footnotes and YAML front matter are supported.
 - **Inspect visuals.** Zoom and pan images and supported Mermaid diagrams inline, in a separate window or full screen. Diagrams render locally.
-- **Keep notes.** Add comments and highlights to a document, then return to them in the Notes sidebar. Notes are stored next to the file as `*.review.json`.
+- **Comment where you read.** Select text on either side of a [Git comparison](docs/reader-guide.md#review-git-changes) or use the comment button between the pages. Notes remember the version and passage you meant. Click a margin bubble to edit or resolve a comment. For a longer review, [choose a commenting mode](docs/reader-guide.md#highlight-and-comment) and start typing each time you select a passage.
+- **Prepare a review.** Mark questions, changes and passages to preserve. Link requests across files and preview selected feedback before copying Markdown, exporting it, returning it to a [local agent](docs/agent-review.md) or creating a [pending GitHub review](docs/reader-guide.md#create-a-pending-github-review).
+- **Check the result.** Compare working files with local snapshots from a review, resolve requests and flag unexpected edits for follow-up. This also works outside Git.
 - **Use macOS features.** Open documents in your preferred editor, share the original, print or save a PDF, and preview Markdown in Finder using Quick Look.
 
-Mermaid support is not complete: unsupported diagrams display their source and some styling or interactive directives are limited. Review snapshots are read-only. Branch comparison uses the common ancestor and the checked-out commit; it does not fetch branches for you. See the [user guide](docs/reader-guide.md) for details and shortcuts.
+Unsupported Mermaid diagrams display their source. Some styling and interactive directives are limited. You can annotate a read-only comparison without changing either revision. Branch comparison uses the common ancestor and the checked-out commit. Fetch updated branches in your Git client first. See the [user guide](docs/reader-guide.md) for details and shortcuts.
 
 ## Get started
 
@@ -32,7 +34,7 @@ To try the sample document after building locally:
 open -a "$PWD/build/Markdown Viewer.app" "$PWD/Examples/Field-Notes.md"
 ```
 
-The [reader guide](docs/reader-guide.md) explains navigation, Git review, comments, media controls, printing, sharing and Finder previews.
+To try a review, open **Reading** in the toolbar and choose **Request Changes**. Drag across a sentence, type the change you want and press **⌘Return**. Choose **Review → Prepare Review…** to preview your feedback and **Copy Markdown** to copy it. After editing the file, use **Review → Check Changes…** to [compare the result](docs/reader-guide.md#check-changes-after-a-review). Notes and full review snapshots stay in Application Support on your Mac.
 
 ## Updates and support
 
@@ -50,7 +52,7 @@ cd markdown-viewer
 ./scripts/build-app.sh
 ```
 
-The build script creates an ad-hoc-signed app and an architecture-specific ZIP in `build/`. It verifies the archive's embedded app signature. For example, an Apple Silicon build produces `build/MarkdownViewer-macOS-arm64.zip`.
+The build script creates an ad-hoc-signed app with the `md-viewer` helper and an architecture-specific ZIP in `build/`. It verifies the archive's embedded app signature. For example, an Apple Silicon build produces `build/MarkdownViewer-macOS-arm64.zip`.
 
 ## Develop and verify
 
@@ -64,7 +66,7 @@ From a logged-in macOS desktop session, you can also run `xcrun swift scripts/ch
 
 | Directory | Contents |
 | --- | --- |
-| `Sources/` | AppKit application, shared rendering and Finder preview |
+| `Sources/` | AppKit application, shared rendering, review helper and Finder preview |
 | `Tests/` | Rendering and application tests |
 | `Examples/` | Sample Markdown and media |
 | `docs/` | End-user documentation |

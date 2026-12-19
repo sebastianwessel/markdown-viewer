@@ -55,6 +55,16 @@
       "id": "mounted-comparison-state",
       "prompt": "The comparison passes frame and range tests, but on macOS one pane and the path are blank after opening a changed document. Some controls are also out of sync when switching to another file or branch. Fix the end-to-end experience.",
       "expected_output": "Reproduce using full mounted window rendering, not only individual views or model assertions; verify explicit clipping for custom drawing and valid paint after layout transitions. Exercise repeated actual file/branch/filter/history choices and missing-version states, verifying header, both snapshots, outline, selection, and contextual command availability. Record interactive checks separately from offscreen proof."
+    },
+    {
+      "id": "sheet-return",
+      "prompt": "The review works, but after closing a comparison and the review, the Review menu is grey and the reader shows yesterday’s file.",
+      "expected_output": "Reproduce with a file changed outside the reader. Check the key-window and sheet-detachment order and verify the actual parent menu and comparison content after dismissal, preserving the selected baseline and viewport."
+    },
+    {
+      "id": "selection-origin",
+      "prompt": "The reader shows the right mode in accessibility tests, but users see a shortened label and selecting a search result unexpectedly opens a comment. Fix this.",
+      "expected_output": "Inspect the localized toolbar at actual window sizes. Test a drag before and after choosing a mode and compare with Find, keyboard and note navigation. Check that the editor uses the right passage, keeps unsaved text and leaves the chosen sidebar available after saving."
     }
   ]
 }

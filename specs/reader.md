@@ -50,6 +50,30 @@ Allow panning, zooming and fitting an unlinked image or rendered diagram directl
 
 A reader can highlight a selected passage and attach a comment. Offer a labeled Add Comment toolbar action, a keyboard equivalent, and a margin marker that opens the corresponding comment. Show saved comments in the sidebar and distinguish them from plain highlights. Store annotations separately from the original Markdown. Reopen the document after an external edit and restore unambiguous annotations. Keep a note available for review and manual reattachment when its passage has been removed or its match is ambiguous. Support editing a comment and deleting an annotation.
 
+### Commenting modes
+
+In Reading, offer Comment and Highlight after a deliberate pointer selection of one continuous passage. Choosing a mode while those controls are visible starts that passage’s comment immediately. Also offer the context menu and ⇧⌘M for a selected passage. Keep keyboard selection, Find, restored selections and ordinary copying free of automatic editors. Focus the text field beside the passage. Show its excerpt, type, a useful prompt, Save and Cancel. Support multiline input and ⌘Return. A whole-document comment or missing anchor uses the same controls in a sheet. Protect unsaved edits when leaving.
+
+For repeated feedback, choose a per-window intent from the toolbar or Review menu. Take Private Notes, Ask Questions, Request Changes and Mark What to Keep retain an active changed-file tree or reveal Notes and start the appropriate editor on each drag. A one-off type edit changes only that comment. Show a short instruction and Done. Keep manual sidebar choices during navigation and restore the earlier sidebar on Done when it was opened automatically. Reviewing changed files or a pull request pairs the changed tree with change requests. An incoming agent review opens Notes for one document and offers a feedback preview. Starting a mode never submits a review.
+
+Quick saves keep the file tree and reading location. A marker edits its own comment. Offer edit, resolve or reopen and confirmed deletion in context. Keep resolved comments in Notes and leave their passages unobstructed. Preserve keyboard access, direct reattachment of missing passages and protection against stale selections across files and revisions.
+
+### From a note to a review
+
+Use Private Note by default. Allow Question, Change and Preserve on a passage or a whole document. Bind the note to the focused revision, original quote and verifiable source range. Keep notes in private per-user Application Support storage. Import companion files only by explicit action, as private notes. Never write into a source document to annotate it.
+
+Prepare Review gathers open requests for the folder or repository. Let the reader link related requests, select a subset, optionally add a review focus and inspect both a readable overview and the exact Markdown. Include a related ID only if both requests are selected. Check eligibility again at delivery. Leave private notes, bare highlights and resolved requests out. Preserve the selected working files in a local snapshot at handoff. Keep the saved snapshot separate from the outgoing text.
+
+A local agent can request review of one Markdown document through the bundled helper or a bounded MCP session. Show who is waiting by identifying the file and make cancellation available. Deliver only an explicit response to the live request. Navigation, closing and expiry cancel the wait. Treat imported replies as unverified text associated with known request IDs. Never execute instructions in an imported reply.
+
+GitHub review uses the signed-in GitHub CLI on demand. Check the repository, pull request head and local comparison base. Only attach inline feedback to verified locations. Require explicit inclusion of unmatched feedback in the summary. Preview the destination and actual content before creating a pending review. Final submission belongs on GitHub.
+
+### Checking a handoff
+
+Compare the saved copy with the current files independently of Git. Separate changes near requests from other edits in those same files. Expose ambiguous and missing locations without guessing. Include a full source comparison so a changed URL with an identical visible label is discoverable. Show imported responses alongside evidence. The reader decides whether to resolve, keep open or flag another edit. Recheck evidence before accepting decisions and surface later changes again. Follow-ups include eligible outstanding requests and flagged edits. Deleting a review leaves the notes and documents intact.
+
+A resolved request can become a proposed decision record after explicit verification. Require a title and rationale, preview the exact Markdown and save only to a new file.
+
 ## Edit externally
 
 Place Open in Editor in the document actions group and keep the editor list under File → Open in Editor. Open the current document in the remembered editor, or reveal the list on first use. A separate toolbar button opens the installed editor list.
@@ -61,6 +85,10 @@ Offer Changes for documents in a Git working tree. Compare the file on disk with
 Show change states in the ordinary folder hierarchy. The Changed files scope uses the same folder tree restricted to affected paths, including missing files. Selecting a changed file from any Files scope enters or continues its comparison. During comparison, the left sidebar footer identifies the reviewed branch and the earlier version. Full ref and commit details remain available in its accessibility help and tooltips. The View menu provides the same baseline choice when the sidebar is hidden. The trailing outline follows the current version, or the earlier version whenever the current snapshot is missing.
 
 Offer a comparison menu when another local branch or remote-tracking branch is available. Label the working-tree option **Since the last commit** and identify the source branch or detached checkout in the menu. For a selected branch, compare the pinned checked-out commit with its merge base with the target. Read both Markdown versions from Git and use that same commit range for Changed files. Keep the chosen target across document navigation within the repository. When the target disappears or the available history has no merge base, show an explanation and let the reader choose another option. [GitHub branch comparisons](https://docs.github.com/en/pull-requests/reference/branches#three-dot-and-two-dot-git-diff-comparisons)
+
+Keep feedback in the same workspace across reading and comparison. Preserve a visible changed-file tree when changing intent. Group comments by passage and identify Previous and Current in Notes. Keep the unresolved count and the return to Changed files available without resetting the baseline. Use the range, digest, path and commit on the actual revision. A valid hidden note may reopen split view or show only its own pane as raw Markdown. Never jump to identical wording on another revision or enable a stale action after navigation.
+
+Offer a contextual comment button on a matching connection and a Review menu command (⌥⇧⌘M). Anchor a replacement or addition on Current and a deletion on Previous. Require a continuous source range. Inline selections must map entirely to Current. Keep comments disabled for read-only handoff comparisons. Revalidate feedback privacy at final delivery and discard unsent snapshots on cancellation.
 
 Keep the reading view separate from comparison. Offer independent **Rendering** (rendered Markdown or raw Markdown) and **Comparison layout** (inline or side by side) choices using compact labeled icon controls and corresponding View menu choices. Start with rendered Markdown and side-by-side comparison.
 
@@ -86,7 +114,7 @@ Use native macOS text, graphics and windowing. Render Mermaid only when a diagra
 
 The [native interaction contract](design.md#state-consistency) defines the coordinated read and review states. Use the same command path from toolbar, menus and keyboard. Keep reading and review intent distinct from file filtering, baseline choice and comparison presentation. Selection of a changed file opens its comparison; selection of a clean file from All files, Recents or Favorites returns to reading. History retains the destination and relevant presentation context. Loading, error, absent and clean comparison states must stay visibly distinct. No obsolete async result may replace the active file, comparison, or tree. Keep all displayed context attached to the active destination and preserve an independent sidebar's visibility unless a command explicitly asks to reveal it.
 
-An annotation operation must remain bound to its originating document. Highlighting an already annotated passage reveals that note instead of creating another plain highlight. During comparison, annotations remain read-only. Source-only features such as opening in an editor or sharing the original are available only for an accessible local file.
+An annotation operation must remain bound to its originating document. Highlighting an already annotated passage reveals that note instead of creating another plain highlight. During comparison, anchor to the selected revision. Reject unmappable inline selections and offer side by side for deletions. Source-only features such as opening in an editor or sharing the original are available only for an accessible local file.
 
 ## Accessibility and localization
 

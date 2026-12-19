@@ -1,0 +1,137 @@
+import AppKit
+import ReviewTransport
+import XCTest
+
+@testable import ReaderApp
+@testable import ReaderRendering
+
+@MainActor
+final class CommentModeTests: XCTestCase {
+    private func fixture() throws -> (ReaderWindow, ReviewSidebar, URL) {
+        _ = NSApplication.shared
+        let root = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: root) }
+        let url = root.appendingPathComponent("Guide.md")
+        try Data("# Guide\n\nRead **this** first.".utf8).write(to: url)
+        let controller = try ReaderWindow(url: url)
+        let split = try XCTUnwrap(controller.window?.contentViewController as? NSSplitViewController)
+        let sidebar = try XCTUnwrap(split.splitViewItems.first?.viewController as? ReviewSidebar)
+        return (controller, sidebar, url)
+    }
+
+    private func select(_ controller: ReaderWindow) throws -> ReaderSelectionActions {
+        let view = controller.reader.textView
+        view.setSelectedRange((view.string as NSString).range(of: "this"))
+        return try XCTUnwrap(controller.reader.selectionActions?())
+    }
+
+    func testToolbarOpensNotesAndReadingRestoresFiles() throws {
+        let (window, sidebar, _) = try fixture()
+        defer { window.close() }
+        let toolbar = try XCTUnwrap(window.window?.toolbar)
+        let button = try XCTUnwrap(
+            toolbar.items.first { $0.itemIdentifier.rawValue == "commentMode" }?.view as? NSPopUpButton)
+        XCTAssertTrue(button.isEnabled)
+        XCTAssertEqual(button.item(at: 0)?.title, guidanceString("Reading"))
+        XCTAssertFalse(try select(window).autoCompose)
+        let list = try XCTUnwrap(button.menu)
+        list.delegate?.menuNeedsUpdate?(list)
+        let ask = try XCTUnwrap(list.item(withTitle: ReviewIntent.question.modeTitle))
+        XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(ask.action), to: ask.target, from: ask))
+        XCTAssertTrue(sidebar.isShowingNotes)
+        XCTAssertEqual(window.activeCommentIntent, .question)
+        XCTAssertTrue(try select(window).autoCompose)
+        let review = NSMenu()
+        window.populateReviewMenu(review)
+        let modes = try XCTUnwrap(review.item(withTitle: guidanceString("Commenting Mode"))?.submenu)
+        XCTAssertEqual(modes.item(withTitle: ReviewIntent.question.modeTitle)?.state, .on)
+        let stop = try XCTUnwrap(modes.item(withTitle: guidanceString("Reading")))
+        XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(stop.action), to: stop.target, from: stop))
+        XCTAssertNil(window.activeCommentIntent)
+        XCTAssertFalse(sidebar.isShowingNotes)
+        XCTAssertFalse(try select(window).autoCompose)
+    }
+
+    func testManualSidebarChangeSurvivesNavigationAndDone() throws {
+        let (window, sidebar, url) = try fixture()
+        defer { window.close() }
+        let other = try ReaderWindow(url: url)
+        defer { other.close() }
+        sidebar.showNotes()
+        window.chooseCommentMode(.preserve)
+        sidebar.showFiles()
+        sidebar.onTabChange?(false)
+        let next = url.deletingLastPathComponent().appendingPathComponent("Second.md")
+        try Data("Read this again".utf8).write(to: next)
+        window.navigate(to: next)
+        XCTAssertEqual(window.documentURL, next)
+        XCTAssertTrue(try select(window).autoCompose)
+        XCTAssertFalse(try select(other).autoCompose)
+        XCTAssertFalse(sidebar.isShowingNotes)
+        window.chooseCommentMode(nil)
+        XCTAssertFalse(sidebar.isShowingNotes)
+        XCTAssertNil(sidebar.guidedIntent)
+    }
+
+    func testWaitingBlocksAnotherRequestAndReturnsToPreviousIntent() throws {
+        let (window, sidebar, url) = try fixture()
+        defer { window.close() }
+        window.chooseCommentMode(.question)
+        let channel = try ReviewChannel(documentURL: url)
+        window.receiveReviewRequest(try XCTUnwrap(ReviewBridge.open(channel.url)))
+        let duplicate = try ReviewChannel(documentURL: url)
+        window.receiveReviewRequest(try XCTUnwrap(ReviewBridge.open(duplicate.url)))
+        XCTAssertThrowsError(try duplicate.receive())
+        XCTAssertEqual(window.activeCommentIntent, .change)
+        XCTAssertTrue(sidebar.isShowingNotes)
+        let menu = NSMenu()
+        window.populateReviewMenu(menu)
+        XCTAssertNotNil(menu.item(withTitle: sidebarString("Preview feedback…")))
+        XCTAssertNil(menu.item(withTitle: reviewString("Check Changes…")))
+        sidebar.actions.onCancel?()
+        XCTAssertThrowsError(try channel.receive())
+        XCTAssertEqual(window.activeCommentIntent, .question)
+        window.chooseCommentMode(nil)
+        XCTAssertFalse(sidebar.isShowingNotes)
+    }
+
+    func testStaleSelectionActionCannotAnnotateAnotherPassageOrFile() throws {
+        let (window, sidebar, url) = try fixture()
+        defer { window.close() }
+        let stale = try select(window)
+        window.reader.textView.setSelectedRange(NSRange(location: 0, length: 2))
+        stale.highlight()
+        XCTAssertTrue(try ReviewStore(document: url).load().isEmpty)
+        let fromFirst = try select(window)
+        let other = url.deletingLastPathComponent().appendingPathComponent("Second.md")
+        try Data("# Guide\n\nRead **this** first.".utf8).write(to: other)
+        window.navigate(to: other)
+        let fromSecond = try select(window)
+        fromFirst.highlight()
+        XCTAssertTrue(try ReviewStore(document: other).load().isEmpty)
+        fromSecond.highlight()
+        XCTAssertEqual(try ReviewStore(document: other).load().count, 1)
+        XCTAssertFalse(sidebar.isShowingNotes)
+        try ReviewStore(document: other).update { $0.removeAll() }
+    }
+
+    func testActionFromReusedPaneCannotMarkADifferentRevision() throws {
+        let (window, _, url) = try fixture()
+        defer { window.close() }
+        let previous = ReaderView()
+        let raw = "Keep this wording."
+        try previous.showComparedSnapshot(raw, at: url, against: "New", otherURL: url, isCurrent: false, raw: false)
+        let review = ReviewController(reader: window.reader, window: try XCTUnwrap(window.window))
+        review.load()
+        review.openDocument(at: url)
+        review.isComparisonActive = true
+        review.comparisonContexts = [.init(reader: previous, raw: raw, side: "previous", commit: "a")]
+        previous.textView.setSelectedRange(NSRange(location: 0, length: 4))
+        let action = try XCTUnwrap(previous.selectionActions?())
+        review.comparisonContexts = [.init(reader: previous, raw: raw, side: "previous", commit: "b")]
+        action.highlight()
+        XCTAssertTrue(try ReviewStore(document: url).load().isEmpty)
+    }
+}

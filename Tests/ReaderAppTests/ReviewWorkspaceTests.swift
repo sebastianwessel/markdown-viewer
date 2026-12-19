@@ -1,0 +1,360 @@
+import AppKit
+import ReaderRendering
+import XCTest
+
+@testable import ReaderApp
+
+@MainActor
+final class ReviewWorkspaceTests: XCTestCase {
+    private let root = URL(fileURLWithPath: "/workspace/docs", isDirectory: true)
+
+    private func draft(
+        _ file: String, _ comment: String, intent: ReviewIntent = .change,
+        resolved: Bool = false
+    ) throws -> ReviewDraft {
+        let source = "Visible 🦊\nPrivate context"
+        let anchor = try XCTUnwrap(
+            PassageAnchor(
+                text: source, selection: NSRange(location: 0, length: 10),
+                sourceRange: nil, digest: PassageAnchor.fingerprint(source)))
+        var note = ReviewNote(anchor: anchor, comment: comment)
+        note.intent = intent
+        note.resolved = resolved
+        note.source = ReviewSource(digest: PassageAnchor.fingerprint(source), range: NSRange(location: 0, length: 10))
+        return ReviewDraft(url: root.appendingPathComponent(file), note: note, source: source)
+    }
+
+    func testPrepareReviewExcludesPrivateResolvedAndEmptyRequests() throws {
+        let first = try draft("guide.md", "Fix this")
+        let second = try draft("README.md", "Why?", intent: .question)
+        var selection = ReviewSelection(
+            root: root,
+            drafts: [
+                first, try draft("private.md", "Personal", intent: .note), try draft("guide.md", "", intent: .note),
+                second, try draft("guide.md", "Done", resolved: true), try draft("guide.md", "  \n"),
+            ])
+        XCTAssertEqual(selection.drafts.map(\.id), [first.id, second.id])
+        XCTAssertEqual(selection.markdown, ReviewDraft.markdown([first, second], root: root))
+        selection.toggle(0)
+        XCTAssertEqual(selection.markdown, ReviewDraft.markdown([second], root: root))
+        selection.toggleAll()
+        XCTAssertEqual(selection.selected.count, 2)
+        selection.toggleAll()
+        XCTAssertEqual(selection.markdown, "")
+        XCTAssertTrue(selection.selected.isEmpty)
+    }
+    private func descendants<T: NSView>(_ type: T.Type, in view: NSView) -> [T] {
+        view.subviews.compactMap { $0 as? T } + view.subviews.flatMap { descendants(type, in: $0) }
+    }
+
+    private func press(_ control: NSControl) throws {
+        XCTAssertTrue(control.isEnabled)
+        XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(control.action), to: control.target, from: control))
+    }
+
+    private func waitFor(_ condition: () -> Bool) async throws {
+        for _ in 0..<150 {
+            if condition() { return }
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        XCTAssertTrue(condition())
+    }
+
+    private func makeFolder() throws -> URL {
+        let folder = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        return folder
+    }
+
+    private func request(in folder: URL, file: String, comment: String) throws -> ReviewDraft {
+        let template = try draft(file, comment)
+        let url = folder.appendingPathComponent(file)
+        try template.source?.write(to: url, atomically: true, encoding: .utf8)
+        try ReviewStore(document: url).update { $0 = [template.note] }
+        return ReviewDraft(url: url, note: template.note, source: template.source)
+    }
+
+    func testPrepareAndReturnUsesExactPreviewAndRecoversFromErrors() async throws {
+        _ = NSApplication.shared
+        let folder = try makeFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let first = try request(in: folder, file: "a.md", comment: "Change this")
+        let second = try request(in: folder, file: "b.md", comment: "Explain that")
+        let store = ReviewCheckpointStore(root: folder, directory: folder)
+        let workspace = ReviewWorkspace(root: folder, drafts: [first, second], store: store)
+        var returned: String?
+        workspace.onReturnFeedback = { _ in throw CocoaError(.fileWriteUnknown) }
+        let panel = try XCTUnwrap(workspace.window)
+        let view = try XCTUnwrap(panel.contentView)
+        let mode = try XCTUnwrap(descendants(NSSegmentedControl.self, in: view).first)
+        try press(mode)
+        view.layoutSubtreeIfNeeded()
+        panel.setContentSize(NSSize(width: 520, height: 360))
+        view.layoutSubtreeIfNeeded()
+        let table = try XCTUnwrap(descendants(ReviewWorkspaceList.self, in: view).first)
+        let preview = try XCTUnwrap(descendants(NSTextView.self, in: view).first)
+        XCTAssertEqual(view.frame.width, 520, accuracy: 1)
+        XCTAssertGreaterThan(table.visibleRect.width, 120)
+        XCTAssertGreaterThan(preview.visibleRect.width, 230)
+        XCTAssertGreaterThan(preview.visibleRect.height, 60)
+        XCTAssertEqual(table.numberOfRows, 4)
+        XCTAssertFalse(preview.isEditable)
+        XCTAssertFalse(preview.string.contains("Private context"))
+        let switcher = try XCTUnwrap(descendants(NSSegmentedControl.self, in: view).first { $0 !== mode })
+        XCTAssertEqual(switcher.selectedSegment, 0)
+        XCTAssertTrue(preview.string.contains(first.note.comment))
+        XCTAssertTrue(preview.string.contains(second.note.comment))
+        XCTAssertTrue(preview.string.contains("Visible 🦊"))
+        XCTAssertFalse(preview.string.contains(first.id.uuidString))
+        XCTAssertGreaterThan(switcher.visibleRect.width, 100)
+        switcher.selectedSegment = 1
+        try press(switcher)
+        XCTAssertEqual(preview.string, ReviewDraft.markdown([first, second], root: folder))
+        func button(_ key: String) throws -> NSButton {
+            try XCTUnwrap(descendants(NSButton.self, in: view).first { $0.title == workspaceString(key) })
+        }
+        let send = try button("Return Feedback")
+        try press(button("Deselect All"))
+        XCTAssertFalse(send.isEnabled)
+        try press(button("Select All"))
+        XCTAssertTrue(send.isEnabled)
+        let cell = try XCTUnwrap(table.view(atColumn: 0, row: 1, makeIfNecessary: true))
+        let checkbox = try XCTUnwrap(descendants(NSButton.self, in: cell).first)
+        try press(checkbox)
+        XCTAssertEqual(preview.string, ReviewDraft.markdown([second], root: folder))
+        table.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
+        let space = try XCTUnwrap(
+            NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                windowNumber: 0, context: nil, characters: " ",
+                charactersIgnoringModifiers: " ", isARepeat: false, keyCode: 49))
+        table.keyDown(with: space)
+        XCTAssertEqual(preview.string, ReviewDraft.markdown([first, second], root: folder))
+        let profile = try XCTUnwrap(descendants(NSPopUpButton.self, in: view).first { $0.numberOfItems > 0 })
+        for (index, option) in ReviewProfile.allCases.enumerated() {
+            profile.selectItem(at: index)
+            try press(profile)
+            if let instructions = option.instructions { XCTAssertTrue(preview.string.contains(instructions)) }
+        }
+        let payload = preview.string
+        switcher.selectedSegment = 0
+        try press(switcher)
+        XCTAssertFalse(preview.string.contains(first.id.uuidString))
+        try press(send)
+        try await waitFor { send.isEnabled }
+        XCTAssertTrue(try store.history().isEmpty)
+        workspace.onReturnFeedback = { returned = $0 }
+        try press(send)
+        try await waitFor { returned != nil }
+        XCTAssertEqual(returned, payload)
+        let saved = try XCTUnwrap(store.history().first)
+        XCTAssertEqual(saved.items.map(\.note.id), [first.id, second.id])
+        XCTAssertEqual(saved.instructions, ReviewProfile.readiness.instructions)
+        returned = nil
+        try ReviewStore(document: first.url).update { $0[0].intent = .note }
+        try press(send)
+        try await waitFor { send.isEnabled }
+        XCTAssertNil(returned)
+        XCTAssertFalse(preview.string.contains(first.note.comment))
+        XCTAssertEqual(try store.history().count, 1)
+    }
+
+    func testHistoryChecksEvidenceDecisionsAndFollowUp() async throws {
+        _ = NSApplication.shared
+        let folder = try makeFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let first = try request(in: folder, file: "guide.md", comment: "Fix the command")
+        let second = try request(in: folder, file: "readme.md", comment: "Clarify the default")
+        let store = ReviewCheckpointStore(root: folder, directory: folder)
+        let workspace = ReviewWorkspace(root: folder, drafts: [first, second], store: store)
+        let panel = try XCTUnwrap(workspace.window)
+        let view = try XCTUnwrap(panel.contentView)
+        let mode = try XCTUnwrap(descendants(NSSegmentedControl.self, in: view).first)
+        let preview = try XCTUnwrap(descendants(NSTextView.self, in: view).first)
+        var compared = false
+        var decisions: [ReviewDecision] = []
+        workspace.onCompare = { _, _, change in compared = change.id == first.id }
+        workspace.onDecision = { _, decision in decisions.append(decision) }
+        workspace.onGitHub = { _, requests, completion in
+            XCTAssertEqual(requests.map(\.id), [first.id, second.id])
+            do { _ = try store.capture([first]) } catch { XCTFail(error.localizedDescription) }
+            completion([first])
+        }
+        func button(_ key: String) throws -> NSButton {
+            try XCTUnwrap(descendants(NSButton.self, in: view).first { $0.title == workspaceString(key) })
+        }
+        try press(mode)
+        try press(button("GitHub PR…"))
+        try await waitFor { mode.isEnabled }
+        XCTAssertEqual(try store.history().first?.items.map(\.note.id), [first.id])
+        var saved = try store.capture([first, second])
+        try saved.importResponses("{\"\(first.id)\": \"See the updated command\"}")
+        try store.save(&saved)
+        try "Updated 🦊\nPrivate context".write(to: first.url, atomically: true, encoding: .utf8)
+        mode.selectedSegment = 1
+        try press(mode)
+        try await waitFor { preview.string.contains("See the updated command") }
+        view.layoutSubtreeIfNeeded()
+        let originalText = preview.string
+        let excerpt = (originalText as NSString).range(of: "Visible 🦊")
+        func excerptStyle() throws -> NSParagraphStyle {
+            try XCTUnwrap(
+                preview.textStorage?.attribute(.paragraphStyle, at: excerpt.location, effectiveRange: nil)
+                    as? NSParagraphStyle)
+        }
+        XCTAssertEqual(try excerptStyle().textBlocks.count, 1)
+        let layout = try XCTUnwrap(preview.layoutManager)
+        let container = try XCTUnwrap(preview.textContainer)
+        layout.ensureLayout(for: container)
+        func frame(_ range: NSRange) -> NSRect {
+            layout.boundingRect(
+                forGlyphRange: layout.glyphRange(forCharacterRange: range, actualCharacterRange: nil),
+                in: container)
+        }
+        let current = (originalText as NSString).range(of: "Updated 🦊")
+        XCTAssertGreaterThan(frame(current).minX, frame(excerpt).maxX)
+        XCTAssertEqual(frame(current).minY, frame(excerpt).minY, accuracy: 3)
+        panel.setContentSize(NSSize(width: 520, height: 360))
+        view.layoutSubtreeIfNeeded()
+        XCTAssertEqual(view.frame.width, 520, accuracy: 1)
+        XCTAssertEqual(preview.string, originalText)
+        XCTAssertEqual(try excerptStyle().textBlocks.count, 0)
+        XCTAssertGreaterThan(preview.visibleRect.height, 60)
+        XCTAssertTrue(preview.string.contains("Updated 🦊"))
+        XCTAssertTrue(preview.string.contains("Visible 🦊"))
+        try press(button("Next Unchecked"))
+        XCTAssertTrue(preview.string.contains(second.note.comment))
+        try press(button("Next Unchecked"))
+        XCTAssertTrue(preview.string.contains(first.note.comment))
+        try press(button("Compare File"))
+        XCTAssertTrue(compared)
+        try press(button("Resolve"))
+        XCTAssertTrue(preview.string.contains(second.note.comment))
+        try press(button("Keep Open"))
+        XCTAssertEqual(decisions, [.accepted, .reopen])
+        try press(button("Follow-up"))
+        XCTAssertFalse(preview.string.contains(first.note.comment))
+        XCTAssertTrue(preview.string.contains(second.note.comment))
+        try press(button("Back"))
+        let table = try XCTUnwrap(descendants(ReviewWorkspaceList.self, in: view).first)
+        table.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
+        XCTAssertTrue(preview.string.contains(first.note.comment))
+        try press(button("Keep Open"))
+        XCTAssertEqual(try store.history().first?.decisions[first.id], .reopen)
+        try ReviewStore(document: second.url).update { $0[0].intent = .note }
+        try press(button("Follow-up"))
+        XCTAssertFalse(preview.string.contains(second.note.comment))
+        XCTAssertTrue(preview.string.contains(first.note.comment))
+        try press(button("Back"))
+        try press(button("Refresh"))
+        try await waitFor { preview.string.contains(first.note.comment) }
+        let dates = try XCTUnwrap(descendants(NSPopUpButton.self, in: view).first { $0.numberOfItems == 2 })
+        dates.selectItem(at: 1)
+        try press(dates)
+        try await waitFor { dates.isEnabled }
+        XCTAssertEqual(table.numberOfRows, 2)
+        mode.selectedSegment = 0
+        try press(mode)
+        XCTAssertTrue(preview.string.contains(first.note.comment))
+        XCTAssertFalse(preview.string.contains(second.note.comment))
+    }
+
+    func testEvidenceEmphasisPreservesSharedPunctuationAndUnicode() {
+        let before = "🦊 Keep for 7 days."
+        let after = "🦊 Keep for 30 days."
+        XCTAssertEqual(ReviewEvidence.changedSpan(in: before, comparedTo: after), (before as NSString).range(of: "7"))
+        XCTAssertEqual(ReviewEvidence.changedSpan(in: after, comparedTo: before), (after as NSString).range(of: "30"))
+        XCTAssertEqual(ReviewEvidence.changedSpan(in: "👋🏽", comparedTo: "👋").length, "👋🏽".utf16.count)
+        XCTAssertEqual(ReviewEvidence.changedSpan(in: "a", comparedTo: "ab").length, 0)
+    }
+
+    func testUnavailableEvidenceAndOtherChangesRemainDistinct() {
+        for status in [ReviewStatus.uncertain, .removed, .missing, .unchanged, .changed, .other] {
+            let item = ReviewEvidence(
+                id: UUID(), item: nil, path: "next.md", previousPath: "old.md", status: status,
+                line: 1, before: "", after: "", original: nil, current: nil)
+            XCTAssertFalse(item.statusTitle.isEmpty)
+            let preview = item.preview(response: nil)
+            XCTAssertTrue(preview.string.contains("old.md → next.md"))
+            for decision in ReviewDecision.allCases {
+                XCTAssertFalse(item.label(for: decision).isEmpty)
+            }
+        }
+    }
+
+    func testExportProtectsReviewedActiveAndLinkedDocuments() throws {
+        _ = NSApplication.shared
+        let folder = try makeFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let first = try request(in: folder, file: "original.md", comment: "Check this")
+        let workspace = ReviewWorkspace(root: folder, drafts: [first])
+        let active = folder.appendingPathComponent("active.md")
+        let alias = folder.appendingPathComponent("alias.md")
+        let linked = folder.appendingPathComponent("linked.md")
+        try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: first.url)
+        try FileManager.default.linkItem(at: first.url, to: linked)
+        workspace.activeDocumentURL = active
+        for url in [first.url, alias, linked, active] { XCTAssertFalse(workspace.canExport(to: url)) }
+        XCTAssertTrue(workspace.canExport(to: folder.appendingPathComponent("feedback.md")))
+    }
+
+    func testReopenedHistoryRequestRespectsSingleDocumentScope() throws {
+        let folder = try makeFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let draft = try request(in: folder, file: "older.md", comment: "Check this")
+        let item = ReviewItem(path: "older.md", note: draft.note, range: nil)
+        var selection = ReviewSelection(root: folder, drafts: [])
+        selection.setResolved(false, for: item, allowNew: false)
+        XCTAssertTrue(selection.selected.isEmpty)
+        selection.setResolved(false, for: item, allowNew: true)
+        XCTAssertEqual(selection.selected.map(\.id), [draft.id])
+    }
+
+    func testEmptyReviewShowsGuidanceAndNeverEnablesDelivery() async throws {
+        _ = NSApplication.shared
+        let folder = try makeFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let workspace = ReviewWorkspace(root: folder, drafts: [], store: .init(root: folder, directory: folder))
+        let view = try XCTUnwrap(workspace.window?.contentView)
+        let mode = try XCTUnwrap(descendants(NSSegmentedControl.self, in: view).first)
+        try press(mode)
+        let preview = try XCTUnwrap(descendants(NSTextView.self, in: view).first)
+        let copy = try XCTUnwrap(
+            descendants(NSButton.self, in: view).first { $0.title == workspaceString("Copy Markdown") })
+        XCTAssertFalse(copy.isEnabled)
+        XCTAssertFalse(preview.string.isEmpty)
+        mode.selectedSegment = 1
+        try press(mode)
+        try await waitFor {
+            self.descendants(NSTextField.self, in: view).contains {
+                $0.stringValue == workspaceString("No handoffs yet")
+            }
+        }
+        XCTAssertFalse(copy.isEnabled)
+        XCTAssertFalse(preview.string.isEmpty)
+    }
+
+    func testOverviewGroupsSelectedRequestsWithoutRawSourceOrIDs() throws {
+        let first = try draft("guide.md", "Fix the backup example")
+        let second = try draft("guide.md", "Keep 30 days", intent: .preserve)
+        let third = try draft("README.md", "What is the default?", intent: .question)
+        var selection = ReviewSelection(
+            root: root,
+            drafts: [
+                first, third, second, try draft("guide.md", "Private reminder", intent: .note),
+            ])
+        selection.instructions = ReviewProfile.security.instructions
+        let overview = ReviewOverview(selection)
+        let body = overview.text.string
+        XCTAssertEqual(body.components(separatedBy: "guide.md").count, 2)
+        XCTAssertEqual(overview.ranges.count, 3)
+        XCTAssertFalse(body.contains("Private"))
+        XCTAssertFalse(body.contains(first.id.uuidString))
+        XCTAssertTrue(body.contains(try XCTUnwrap(selection.instructions)))
+        let range = try XCTUnwrap(overview.ranges[second.id])
+        XCTAssertTrue((body as NSString).substring(with: range).contains(second.note.comment))
+        selection.toggle(2)
+        XCTAssertFalse(ReviewOverview(selection).text.string.contains(second.note.comment))
+    }
+}

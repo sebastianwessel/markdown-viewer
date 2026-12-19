@@ -117,6 +117,8 @@ final class CommentMarkerTests: XCTestCase {
         view.revealRange(end.range)
         layout(view)
         XCTAssertNil(group.superview)
+        XCTAssertFalse(actions[0].handler?() ?? true)
+        XCTAssertEqual(selected, second.id)
         let last = try XCTUnwrap(view.accessibilityChildren()?.compactMap { $0 as? CommentMarkerButton }.first)
         XCTAssertEqual(last.markers, [end])
         _ = last.accessibilityPerformPress()

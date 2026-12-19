@@ -1,0 +1,149 @@
+import AppKit
+import ReaderRendering
+import SwiftUI
+import UniformTypeIdentifiers
+
+func decisionRecordString(_ key: String) -> String {
+    let bundle: Bundle = Bundle.main.bundleURL.pathExtension == "app" ? .main : .module
+    return bundle.localizedString(forKey: key, value: nil, table: "DecisionRecord")
+}
+
+/// A proposal about one resolved request. Never include the document excerpt,
+/// review responses, private context or other requests in the exported file.
+struct ReviewDecisionRecord {
+    private let draft: ReviewDraft
+    private let root: URL
+    var title = ""
+    var decision = ""
+    var verified = false
+
+    init(note: ReviewNote, document: URL, root: URL) throws {
+        draft = ReviewDraft(url: document, note: note, source: nil)
+        self.root = root
+        try validate()
+    }
+
+    private func validate() throws {
+        let note = draft.note
+        guard note.resolved, note.intent != .note,
+            !note.comment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+            try ReviewStore(document: draft.url).load().contains(note)
+        else { throw RecordError.changed }
+    }
+
+    var canSave: Bool {
+        verified && !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && !decision.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    var markdown: String {
+        // Indent the existing request as literal Markdown, including every
+        // line of a path or comment containing markup.
+        let request = [draft.path(in: root), draft.note.comment].joined(separator: "\n\n")
+            .components(separatedBy: .newlines).map { "    " + $0 }.joined(separator: "\n")
+        return [
+            "# " + title.trimmingCharacters(in: .whitespacesAndNewlines),
+            "**" + decisionRecordString("Proposed") + "**",
+            "## " + decisionRecordString("Context"),
+            draft.note.intent.reviewTitle + " · " + draft.id.uuidString,
+            request,
+            "## " + decisionRecordString("Decision and rationale"),
+            decision.trimmingCharacters(in: .whitespacesAndNewlines),
+        ].joined(separator: "\n\n") + "\n"
+    }
+
+    func save(to destination: URL) throws {
+        guard canSave, destination.isFileURL, destination.pathExtension.lowercased() == "md",
+            destination.standardizedFileURL.resolvingSymlinksInPath().path
+                != draft.url.standardizedFileURL.resolvingSymlinksInPath().path
+        else { throw RecordError.destination }
+        try validate()
+        // This excludes existing files, including hard links and dangling symlinks,
+        // even if another process created one while the save panel was open.
+        do {
+            try Data(markdown.utf8).write(to: destination, options: .withoutOverwriting)
+        } catch let error as CocoaError where error.code == .fileWriteFileExists {
+            throw RecordError.destination
+        }
+    }
+
+    private enum RecordError: LocalizedError {
+        case changed, destination
+        var errorDescription: String? {
+            switch self {
+            case .changed: decisionRecordString("Reopen the request and check that it is still resolved.")
+            case .destination: decisionRecordString("Choose a new Markdown file. Existing files cannot be replaced.")
+            }
+        }
+    }
+
+    @MainActor
+    static func present(note: ReviewNote, document: URL, root: URL, on parent: NSWindow) {
+        guard parent.attachedSheet == nil else { return }
+        do {
+            let record = try Self(note: note, document: document, root: root)
+            let panel = record.makePanel()
+            parent.beginSheet(panel) { _ in panel.orderOut(nil) }
+        } catch { parent.presentError(error) }
+    }
+
+    @MainActor
+    func makePanel() -> NSPanel {
+        let panel = NSPanel(
+            contentRect: NSRect(x: 0, y: 0, width: 500, height: 460),
+            styleMask: [.titled], backing: .buffered, defer: false)
+        panel.title = decisionRecordString("Create Decision Record…")
+        panel.isReleasedWhenClosed = false
+        let editor = DecisionEditor(record: self) { [weak panel] proposal in
+            guard let panel, let parent = panel.sheetParent else { return }
+            guard let proposal else {
+                parent.endSheet(panel)
+                return
+            }
+            let save = NSSavePanel()
+            save.nameFieldStringValue = "ADR-\(draft.id.uuidString.prefix(8)).md"
+            save.allowedContentTypes = [UTType(filenameExtension: "md") ?? .plainText]
+            save.message = decisionRecordString("Choose a new Markdown file. Existing files cannot be replaced.")
+            save.beginSheetModal(for: panel) { result in
+                guard result == .OK, let destination = save.url else { return }
+                do {
+                    try proposal.save(to: destination)
+                    parent.endSheet(panel)
+                } catch { panel.presentError(error) }
+            }
+        }
+        let host = NSHostingController(rootView: editor)
+        panel.contentViewController = host
+        panel.setContentSize(host.view.fittingSize)
+        return panel
+    }
+}
+
+private struct DecisionEditor: View {
+    @State var record: ReviewDecisionRecord
+    let finish: (ReviewDecisionRecord?) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            TextField(decisionRecordString("Decision title"), text: $record.title)
+            Text(decisionRecordString("Decision and rationale")).font(.headline)
+            TextEditor(text: $record.decision)
+                .accessibilityLabel(decisionRecordString("Decision and rationale"))
+                .frame(height: 88).border(.separator)
+            Text(decisionRecordString("Markdown preview")).font(.headline)
+            ScrollView {
+                Text(verbatim: record.markdown).font(.system(.body, design: .monospaced))
+                    .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .frame(height: 170)
+            Toggle(decisionRecordString("I verified the fix in the document."), isOn: $record.verified)
+            HStack {
+                Spacer()
+                Button(reviewString("Cancel")) { finish(nil) }.keyboardShortcut(.cancelAction)
+                Button(decisionRecordString("Save Proposal…")) { finish(record) }
+                    .keyboardShortcut(.defaultAction).disabled(!record.canSave)
+            }
+        }
+        .padding(20).frame(width: 500)
+    }
+}

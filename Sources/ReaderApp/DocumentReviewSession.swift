@@ -12,6 +12,7 @@ final class DocumentReviewSession: NSViewController {
     private let previous = ReaderView()
     private let changesView = DocumentChangesView()
     private lazy var header = ReviewHeader(path: headerView, controls: changesView.view)
+    let guidance = CommentGuidance()
     private let reviewSurface = NSView()
     private var splitConstraints: [NSLayoutConstraint] = []
     private var inlineConstraints: [NSLayoutConstraint] = []
@@ -32,6 +33,7 @@ final class DocumentReviewSession: NSViewController {
     private var options: GitComparisonOptions?
     private(set) var baseline = GitComparisonBaseline.workingTree
     private var snapshot: GitSnapshot?
+    private var isCheckpoint = false
     private var changeList: [ReaderChange] = []
     private var earlierChanges: [ReaderChange] = []
     private var previousMode: DocumentChangesView.RenderMode = .rendered
@@ -54,6 +56,133 @@ final class DocumentReviewSession: NSViewController {
     var onChangedFiles: (([GitChange]?) -> Void)?
     var onModeChanged: (() -> Void)?
     var onShowProperties: (() -> Void)?
+    var canStartComment: (() -> Bool)?
+
+    /// A hidden revision is eligible only inside the same verified snapshot.
+    /// Keep digest work per render, not per annotation.
+    private var revisions: [ReviewCaptureContext] = []
+
+    var reviewContexts: [ReviewCaptureContext] {
+        guard isReady else { return [] }
+        return revisions.filter { displayMode == .sideBySide || $0.side == "current" }
+    }
+
+    private func registerRevisions(_ snapshot: GitSnapshot, before: String, current: String) {
+        revisions = []
+        if snapshot.old != nil {
+            revisions.append(
+                .init(
+                    reader: previous, raw: before, side: "previous", commit: snapshot.baseCommit,
+                    path: snapshot.change.oldPath ?? snapshot.change.path))
+        }
+        if snapshot.new != nil {
+            revisions.append(
+                .init(
+                    reader: comparison, raw: current, commit: snapshot.currentCommit,
+                    path: snapshot.change.path))
+        }
+    }
+
+    func canRevealRevision(_ note: ReviewNote) -> Bool {
+        guard isReady, !isCheckpoint, !note.isDocument, let range = note.source?.range,
+            let context = revisions.first(where: { $0.matchesRevision(of: note) })
+        else { return false }
+        return range.location >= 0 && range.length > 0 && range.location <= context.rawLength
+            && range.length <= context.rawLength - range.location
+    }
+
+    func revealRevision(_ note: ReviewNote) {
+        guard canRevealRevision(note), let source = note.source else { return }
+        if displayMode == .inline { setDisplayMode(.sideBySide) }
+        guard let context = reviewContexts.first(where: { $0.matchesRevision(of: note) }),
+            context.range(for: note, comparing: true) == nil
+        else { return }
+        // A raw-only selection (such as a link destination) needs just one
+        // source pane. Leave its partner's display preference intact.
+        if source.side == "previous" {
+            guard previousMode != .raw else { return }
+            previousMode = .raw
+        } else {
+            guard currentMode != .raw else { return }
+            currentMode = .raw
+        }
+        renderComparison(preserveViewport: true)
+    }
+
+    func followPassage(_ surface: ReaderView, range: NSRange) {
+        guard isReady, surface === previous || surface === comparison else { return }
+        let changes = surface === previous ? earlierChanges : changeList
+        if let index = changes.firstIndex(where: { NSIntersectionRange($0.range, range).length > 0 }),
+            index != selected, changeList.indices.contains(index)
+        {
+            selected = index
+            updateControls()
+        }
+        if displayMode == .sideBySide { scrollLink.synchronize(from: surface) }
+    }
+
+    // Only offer the one-click action for a continuous, verifiable passage.
+    // A replacement targets Current. A removal belongs exclusively to Previous.
+    func commentTarget(at index: Int) -> (reader: ReaderView, range: NSRange)? {
+        guard isReady, !isCheckpoint, changeList.indices.contains(index) else { return nil }
+        let removed = changeList[index].kind == .removed
+        if removed && displayMode != .sideBySide { return nil }
+        let changes = removed ? earlierChanges : changeList
+        let surface = removed ? previous : comparison
+        guard changes.indices.contains(index) else { return nil }
+        let range = changes[index].range
+        let text = surface.textView.string as NSString
+        guard range.length > 0, range.location >= 0, range.location <= text.length,
+            range.length <= text.length - range.location
+        else { return nil }
+        let nonspace = CharacterSet.whitespacesAndNewlines.inverted
+        let start = text.rangeOfCharacter(from: nonspace, options: [], range: range)
+        guard start.location != NSNotFound else { return nil }
+        let end = text.rangeOfCharacter(from: nonspace, options: .backwards, range: range)
+        let trimmed = text.rangeOfComposedCharacterSequences(for: NSRange(start.location..<end.upperBound))
+        guard surface.sourceRange(for: trimmed) != nil else { return nil }
+        return (surface, trimmed)
+    }
+
+    func commentTitle(at index: Int? = nil) -> String? {
+        let index = index ?? selected
+        guard canStartComment?() == true, let target = commentTarget(at: index) else { return nil }
+        return reviewControlsString(
+            target.reader === previous ? "reviewControls.commentPrevious" : "reviewControls.commentCurrent")
+    }
+
+    func commentOnChange(at index: Int? = nil) {
+        let index = index ?? selected
+        guard canStartComment?() == true, let target = commentTarget(at: index) else { return }
+        if target.reader.selectionAnchorRect(for: target.range) == nil { select(index) }
+        target.reader.window?.makeFirstResponder(target.reader.textView)
+        target.reader.textView.setSelectedRange(target.range)
+        followPassage(target.reader, range: target.range)
+        target.reader.commentOnSelection()
+    }
+
+    /// This instance belongs to a read-only comparison sheet, independent of
+    /// the reader's history, working copy and selected Git baseline.
+    func showCheckpoint(root: URL, path: String, original: String?, current: String?, excerpt: String) {
+        _ = view
+        isActive = true
+        isCheckpoint = true
+        let change = GitChange(
+            root: root, path: path, oldPath: nil,
+            status: current == nil ? .deleted : original == nil ? .added : .modified)
+        snapshot = GitSnapshot(
+            change: change, changes: [change], baseCommit: nil, currentCommit: nil,
+            old: original.map { Data($0.utf8) }, new: current.map { Data($0.utf8) },
+            diff: "")
+        previousMode = .raw
+        currentMode = .raw
+        header.showControls(true, split: true)
+        renderComparison(preserveViewport: false)
+        if !excerpt.isEmpty {
+            let location = (comparison.textView.string as NSString).range(of: excerpt, options: .literal)
+            if location.location != NSNotFound { comparison.revealRange(location) }
+        }
+    }
 
     var displayedProperties: ReaderDocumentProperties? {
         isActive && snapshot != nil ? afterProperties : reader.documentProperties
@@ -124,13 +253,15 @@ final class DocumentReviewSession: NSViewController {
         changesView.onPrevious = { [weak self] in if let self { select(selected - 1) } }
         changesView.onSelectChange = { [weak self] in self?.select($0) }
         gutter.onSelect = { [weak self] in self?.select($0) }
+        gutter.commentTitle = { [weak self] index in self?.commentTitle(at: index) }
+        gutter.onComment = { [weak self] index in self?.commentOnChange(at: index) }
         addChild(changesView)
 
         // A hidden arranged subview can be detached by NSStackView. Keep the
         // readers, labels and gutter mounted with a stable common coordinate
         // system, including while switching files or reflowing an inline view.
         let container = NSView()
-        for surface in [reader, reviewSurface, header] {
+        for surface in [reader, reviewSurface, header, guidance] {
             surface.translatesAutoresizingMaskIntoConstraints = false
             container.addSubview(surface)
             NSLayoutConstraint.activate([
@@ -139,8 +270,9 @@ final class DocumentReviewSession: NSViewController {
             ])
         }
         header.topAnchor.constraint(equalTo: container.topAnchor).isActive = true
+        guidance.topAnchor.constraint(equalTo: header.bottomAnchor).isActive = true
         for surface in [reader, reviewSurface] {
-            surface.topAnchor.constraint(equalTo: header.bottomAnchor).isActive = true
+            surface.topAnchor.constraint(equalTo: guidance.bottomAnchor).isActive = true
             surface.bottomAnchor.constraint(equalTo: container.bottomAnchor).isActive = true
         }
 
@@ -347,6 +479,7 @@ final class DocumentReviewSession: NSViewController {
 
     private func reset() {
         snapshot = nil
+        revisions = []
         beforeProperties = nil
         afterProperties = nil
         changeList = []
@@ -430,10 +563,10 @@ final class DocumentReviewSession: NSViewController {
                     current, at: url, against: before,
                     otherURL: baselineURL, isCurrent: true, raw: rightRaw, otherRaw: leftRaw)
                 leftLabel.stringValue =
-                    localized("changes.before")
+                    (isCheckpoint ? sidebarString("At handoff") : localized("changes.before"))
                     + (snapshot.old == nil ? " · " + localized("comparison.fileAbsent") : "")
                 rightLabel.stringValue =
-                    localized("changes.current")
+                    (isCheckpoint ? sidebarString("Now") : localized("changes.current"))
                     + (snapshot.new == nil ? " · " + localized("comparison.fileAbsent") : "")
                 previous.setAccessibilityLabel(leftLabel.stringValue)
                 comparison.setAccessibilityLabel(rightLabel.stringValue)
@@ -449,6 +582,7 @@ final class DocumentReviewSession: NSViewController {
                 changeList = try comparison.showDocument(
                     current, at: url, comparedWith: before, baselineURL: baselineURL)
             }
+            registerRevisions(snapshot, before: before, current: current)
             // Resolve the final header height before computing the scroll range.
             if preserveViewport { restoreChangeSelection(priorChange) }
             updateControls()
@@ -458,7 +592,7 @@ final class DocumentReviewSession: NSViewController {
                 let message: String
                 if snapshot.old == nil && snapshot.new == nil {
                     message = "comparison.fileNotInBranch"
-                } else if !snapshot.diff.isEmpty {
+                } else if !snapshot.diff.isEmpty || (isCheckpoint && snapshot.old != snapshot.new) {
                     message = "comparison.sourceOnly"
                 } else if baseline == .workingTree {
                     message = "comparison.clean"
@@ -494,6 +628,7 @@ final class DocumentReviewSession: NSViewController {
                 select(selected, showProperties: false)
             }
         } catch {
+            revisions = []
             // Retain a readable fallback for invalid Markdown/encoding.
             previousMode = .raw
             currentMode = .raw
@@ -525,6 +660,7 @@ final class DocumentReviewSession: NSViewController {
     }
 
     private var currentVersionTitle: String {
+        if isCheckpoint { return sidebarString("Now") }
         let branch = options?.source ?? localized("branchPicker.detached")
         return String(
             format: localized(baseline == .workingTree ? "branchPicker.workingCopy" : "branchPicker.source"), branch)
@@ -532,6 +668,7 @@ final class DocumentReviewSession: NSViewController {
     }
 
     private var previousVersionTitle: String {
+        if isCheckpoint { return sidebarString("At handoff") }
         let name: String
         switch baseline {
         case .workingTree: name = localized("comparison.baseline")

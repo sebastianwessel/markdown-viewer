@@ -10,3 +10,4 @@ __pycache__/
 generated_images/
 markdown-review-concept-desktop.png
 markdown-review-dark-properties.png
+*.profraw

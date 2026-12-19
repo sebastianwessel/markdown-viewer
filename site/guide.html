@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>User guide — Markdown Viewer for Mac</title>
-  <meta name="description" content="Install Markdown Viewer, browse a repository, compare branches, inspect diagrams and annotate documents.">
+  <meta name="description" content="Install Markdown Viewer, compare branches, keep private notes, prepare feedback and check the resulting edits on your Mac.">
   <link rel="icon" href="./assets/icon.png">
   <link rel="preload" href="./assets/inter.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="./product.css">
@@ -35,7 +35,9 @@
       <a href="#reading">Read and copy</a>
       <a href="#review">Review Git changes</a>
       <a href="#media">Images and diagrams</a>
-      <a href="#notes">Comments and highlights</a>
+      <a href="#notes">Comments and notes</a>
+      <a href="#feedback">Prepare a review</a>
+      <a href="#check">Check the results</a>
       <a href="#share">Print, share and preview</a>
       <a href="#shortcuts">Keyboard shortcuts</a>
       <a href="#privacy">Privacy and files</a>
@@ -138,13 +140,14 @@ ATLAS_DEBUG=true
       <p>Open a local Git repository and select a changed Markdown file in <strong>Files</strong>. To compare the document you’re reading, click <strong>Show Changes</strong> or press <kbd>⇧⌘D</kbd>.</p>
       <h3>Check your local edits</h3>
       <p>Choose <strong>Since the last commit</strong> at the bottom of Files. The comparison includes staged and unstaged edits together. Select <strong>Changed files</strong> above the tree to focus on added, edited, renamed and removed documents.</p>
-      <h3>Review a pull request</h3>
+      <h3>Compare branches locally</h3>
       <ol>
         <li>In your Git client, fetch the latest changes and check out the branch you want to review.</li>
         <li>Open <strong>Show Changes</strong>. At the bottom of Files, choose the branch the changes will merge into, such as <strong>Compare with origin/main</strong>. With the sidebar hidden, use <strong>View → Comparison baseline</strong>.</li>
         <li>Select <strong>Changed files</strong> and move through the documents. The target stays selected as you switch files.</li>
       </ol>
       <p><strong>Previous</strong> shows the last commit the branches shared. <strong>Current</strong> shows the latest commit on your checked-out branch. To include uncommitted edits, switch back to <strong>Since the last commit</strong>.</p>
+      <p>For a GitHub pull request, you can also <a href="#github-review">compare the branches and prepare a pending review</a>.</p>
       <figure>
         <a href="./assets/review.webp"><img src="./assets/review.webp" alt="Enlarge a side-by-side comparison with connected changes between the two versions" loading="lazy" decoding="async"></a>
         <figcaption>The two pages scroll together. Click a connecting band to jump to that change.</figcaption>
@@ -158,6 +161,7 @@ ATLAS_DEBUG=true
         <figcaption>Each version has its own display switch. The connecting bands follow the same edits.</figcaption>
       </figure>
       <p>Choose <strong>Inline comparison</strong> to see additions underlined and removals struck through on one page. It uses the current version’s display setting, or the previous one for a deleted file.</p>
+      <p>Have a question about an edit? <a href="#compare-notes">Comment on either version</a> without leaving the comparison.</p>
       <p>After saving, committing or fetching, choose <strong>View → Refresh Changes</strong>. Click <strong>Hide Changes</strong> or press <kbd>⇧⌘D</kbd> to resume reading at your previous position.</p>
     </section>
 
@@ -173,14 +177,76 @@ ATLAS_DEBUG=true
     </section>
 
     <section id="notes">
-      <h2>Comments and highlights</h2>
+      <h2>Comments and notes</h2>
+      <h3>Leave a quick note</h3>
       <ol>
-        <li>Return to reading with <strong>Hide Changes</strong> if you’re comparing versions. Select a passage.</li>
-        <li>Click <strong>Add Comment</strong> (<kbd>⇧⌘M</kbd>), type a note and choose <strong>Save</strong>. For a highlight alone, choose <strong>Review → Highlight Selection</strong>.</li>
-        <li>Click the bubble beside a passage or choose an entry in <strong>Notes</strong> to revisit it. Use <strong>Review → Edit Comment…</strong> or <strong>Delete Annotation</strong> to make changes.</li>
+        <li>In <strong>Reading</strong>, drag across a passage and choose <strong>Comment</strong> beside it. You can also select text and press <kbd>⇧⌘M</kbd>. To mark the passage without writing, choose <strong>Highlight</strong>.</li>
+        <li>Start typing beside the passage. Keep <strong>Private Note</strong> for yourself or choose <strong>Question</strong>, <strong>Change</strong> or <strong>Preserve</strong> to add a request to your <a href="#feedback">review preview</a>.</li>
+        <li>Press <kbd>Return</kbd> for a new line. Choose <strong>Save</strong> or press <kbd>⌘Return</kbd> to save on your Mac. Your sidebar stays in place. Nothing is sent.</li>
       </ol>
-      <figure><a href="./assets/notes.webp"><img src="./assets/notes.webp" loading="lazy" alt="Enlarge the Notes sidebar and annotated document"></a></figure>
-      <p>Markdown Viewer saves notes in a separate file beside your document. For <code>Guide.md</code>, that file is <code>Guide.md.review.json</code>. Keep both together when you move a review. Comments stay local unless you share this file.</p>
+      <figure class="composer">
+        <a href="./assets/composer.webp"><img src="./assets/composer.webp" width="796" height="556" loading="lazy" decoding="async" alt="Add Comment with the phrase local server selected on Current and Change chosen as the comment type"></a>
+        <figcaption>Check the passage and version before saving. <a href="./assets/composer-dark.webp">View in dark mode</a></figcaption>
+      </figure>
+      <p>For a comment about the whole file, choose <strong>Review → Add Document Comment…</strong>.</p>
+      <h3>Make several comments</h3>
+      <p>Open <strong>Reading</strong> in the toolbar or choose <strong>Review → Commenting Mode</strong>. Select <strong>Take Private Notes</strong>, <strong>Ask Questions</strong>, <strong>Request Changes</strong> or <strong>Mark What to Keep</strong>.</p>
+      <p><strong>Notes</strong> opens for you. Drag across a passage to start typing immediately. You can also choose a mode while the selection controls are visible to comment on that passage. You can change the type for just that comment. Switch to <strong>Files</strong> to browse other pages while reviewing. Choose <strong>Done</strong> or <strong>Reading</strong> to stop opening the comment box automatically.</p>
+      <h3 id="compare-notes">Comment on either version</h3>
+      <p>Open <a href="#review">Show Changes</a> to review the current file. To work through a repository, choose <strong>Review Changed Files</strong>. The changed file tree stays visible and selecting a passage starts a change request.</p>
+      <p><strong>To comment on a whole edit,</strong> hover over the colored band between the pages and click <strong>+</strong>. Additions and rewrites attach to <strong>Current</strong>. Deletions attach to <strong>Previous</strong>.</p>
+      <p><strong>To quote a specific passage,</strong> select it directly.</p>
+      <ol>
+        <li>Drag across the words in either the rendered page or raw Markdown. Inline comparison supports current text. Use side by side for removed text.</li>
+        <li>Choose <strong>Comment</strong> if the editor hasn’t already opened. Check the version beside the quote, choose a comment type and save.</li>
+        <li>Open <strong>Notes</strong> to see both versions’ comments together. Select a note to revisit the passage. Click its margin bubble to edit or resolve it.</li>
+      </ol>
+      <figure>
+        <a href="./assets/notes.webp"><img src="./assets/notes.webp" loading="lazy" decoding="async" alt="A question about us-east in Previous and a request for a local setup link in Current, with both passages outlined"></a>
+        <figcaption>Two open comments appear in the margins. The resolved checklist note stays in Notes. <a href="./assets/notes-dark.webp">View in dark mode</a></figcaption>
+      </figure>
+      <h3>Edit, resolve or delete</h3>
+      <ul>
+        <li>Click a margin bubble to edit a comment beside the passage. In <strong>Notes</strong>, double-click an item or select it and press <kbd>Return</kbd>. This also lets you add a comment to a highlight.</li>
+        <li>Choose <strong>Resolve</strong> to hide the marker. The comment stays in <strong>Notes</strong>, where you can choose <strong>Reopen</strong>.</li>
+        <li>To remove a comment or highlight, click the trash button in the editor or select the item in <strong>Notes</strong> and press <kbd>Delete</kbd>. Confirm the deletion.</li>
+      </ul>
+      <p>Notes are saved by file path on your Mac. If you have an older <code>Guide.md.review.json</code> beside <code>Guide.md</code>, open the document and choose <strong>Review → Import Companion Notes</strong>. The comments become private notes. The original companion file stays in place.</p>
+    </section>
+
+    <section id="feedback">
+      <h2>Prepare a review</h2>
+      <ol>
+        <li>Choose <strong>Review → Prepare Review…</strong>. All open requests in the folder or repository start selected. Private notes and plain highlights stay out of the review.</li>
+        <li>Clear anything you want to leave out. The Markdown shows a relationship only when both requests are included. Choose an optional focus such as <strong>Consistency</strong> to add instructions.</li>
+        <li>Read the <strong>Overview</strong> by file. Switch to <strong>Markdown</strong> to check paths, IDs and quoted passages. Choose <strong>Copy Markdown</strong> for the clipboard or <strong>Export…</strong> to save a separate file.</li>
+      </ol>
+      <figure>
+        <a href="./assets/handoff.webp"><img src="./assets/handoff.webp" width="1800" height="1130" loading="lazy" decoding="async" alt="Prepare Review with a change request and a question selected for the same document"></a>
+        <figcaption>Check the selected requests before copying, exporting or preparing a GitHub review. <a href="./assets/handoff-dark.webp">View in dark mode</a></figcaption>
+      </figure>
+      <p>If two requests belong together, you can link them before preparing a review. Select one in <strong>Notes</strong>, choose <strong>Review → Link to Another Request…</strong>, select the other and click <strong>Link</strong>. Choose <strong>Unlink Request</strong> on the first request to remove the link.</p>
+      <h3>Reply to a waiting agent</h3>
+      <p>When you see <strong>Agent waiting</strong> in Notes, select a passage to start a <strong>Change</strong> request. Choose <strong>Preview feedback…</strong> to check the selected requests for that file. Only <strong>Return Feedback</strong> sends them to the agent. Use <strong>… → Cancel request</strong> to stop. See the <a href="https://github.com/sebastianwessel/markdown-viewer/blob/main/docs/agent-review.md">Terminal and MCP setup guide</a>.</p>
+      <h3 id="github-review">Create a pending GitHub review</h3>
+      <ol>
+        <li>Use a checkout with a GitHub.com <code>origin</code>. Install GitHub CLI and sign in with <code>gh auth login</code>. Fetch the base branch and check out the pull request’s latest commit in your Git client.</li>
+        <li>Open a Markdown file, choose <strong>Review → Review a Pull Request…</strong>, select the pull request and click <strong>Compare</strong>. The app shows <strong>Changed files</strong> and starts <strong>Request Changes</strong>. Select text on either side to type feedback.</li>
+        <li>In <strong>Prepare Review</strong>, select requests and choose <strong>GitHub PR…</strong>. Check the account, pull request and preview. Comments without a matching line are omitted unless you include them in the summary. Focus instructions apply only to Markdown.</li>
+        <li><strong>Create Pending Review</strong> sends the previewed feedback to GitHub. Choose <strong>Open on GitHub</strong> to check and submit it there. If creation wasn’t confirmed, check GitHub before retrying.</li>
+      </ol>
+    </section>
+
+    <section id="check">
+      <h2>Check the results</h2>
+      <p>When you copy or export a review, return feedback or create a GitHub draft, the app saves a local snapshot of the reviewed working files. You can compare later edits even outside Git. Look for <strong>Files changed since handoff</strong> in Notes.</p>
+      <ol>
+        <li>Choose <strong>Review → Check Changes…</strong> and select a review by date. Compare <strong>At handoff</strong> with <strong>Now</strong>. Choose <strong>Compare File</strong> for the full Markdown or <strong>Refresh</strong> after another edit.</li>
+        <li>For a JSON reply, choose <strong>Import Responses…</strong> and check each answer against the file. Choose <strong>Resolve</strong> or <strong>Keep Open</strong> for each request.</li>
+        <li>Under <strong>Other changes</strong>, choose <strong>Reviewed</strong> or <strong>Flag for Follow-up</strong> for edits outside the requested passages. Use <strong>Next Unchecked</strong> to move on. Your decisions leave the Markdown unchanged.</li>
+        <li>Choose <strong>Follow-up</strong> to preview outstanding requests and flagged edits. Use <strong>Copy Follow-up</strong> or <strong>Export…</strong> to share them. The original snapshot stays available.</li>
+      </ol>
+      <p>To record a decision, select a resolved request in Notes and choose <strong>Review → Create Decision Record…</strong>. Enter a title and rationale, verify the fix and use <strong>Save Proposal…</strong> to create a new Markdown file.</p>
     </section>
 
     <section id="share">
@@ -188,7 +254,7 @@ ATLAS_DEBUG=true
       <h3>Send a formatted copy</h3>
       <p>Choose <strong>File → Print…</strong> (<kbd>⌘P</kbd>), check the preview and select <strong>PDF → Save as PDF</strong>. Printing includes document properties and expanded sections. During a comparison, it prints the current version, or the earlier one for a removed file, without the change marks.</p>
       <h3>Send editable Markdown</h3>
-      <p>Choose <strong>File → Share</strong> to send the original file through Mail, AirDrop or another macOS service. Include local images and the notes file separately if the recipient needs them.</p>
+      <p>Choose <strong>File → Share</strong> to send the original file through Mail, AirDrop or another macOS service. Include local images separately. To share selected comments, <a href="#feedback">prepare a review</a>.</p>
       <h3>Preview a file in Finder</h3>
       <p>Select the file and press <kbd>Space</kbd> for Quick Look. Press it again to close the preview. Open the document in the app to copy code, inspect diagrams or add notes.</p>
     </section>
@@ -207,6 +273,9 @@ ATLAS_DEBUG=true
         <dt>Copy the current code block</dt><dd><kbd>⇧⌘C</kbd></dd>
         <dt>Show or hide changes</dt><dd><kbd>⇧⌘D</kbd></dd>
         <dt>Comment on a selection</dt><dd><kbd>⇧⌘M</kbd></dd>
+        <dt>Save a comment</dt><dd><kbd>⌘Return</kbd></dd>
+        <dt>Edit the selected comment in Notes</dt><dd><kbd>Return</kbd></dd>
+        <dt>Delete a comment or highlight in Notes</dt><dd><kbd>Delete</kbd></dd>
         <dt>Print or save a PDF</dt><dd><kbd>⌘P</kbd></dd>
       </dl>
     </section>
@@ -217,7 +286,8 @@ ATLAS_DEBUG=true
       <p>The app and Quick Look automatically request remote HTTPS images referenced by a document. The image host can see the request and your IP address. Remote images larger than 10 MiB and redirects to non-HTTPS addresses are blocked.</p>
       <p>Recents and Favorites are saved in the app’s preferences on your Mac, separately for each folder.</p>
       <p><a href="#updates">Update checks</a> contact GitHub for public release information. GitHub can see your IP address. The app compares versions on your Mac. <a href="#report">Problem reports</a> stay on your Mac until you choose to open GitHub.</p>
-      <p>If you keep personal notes in a shared project, check for <code>*.review.json</code> files before committing changes or sharing the folder.</p>
+      <p>Notes and review history live in Application Support on your Mac. Snapshots include the full available text of reviewed working files. In <strong>Check Changes</strong>, choose <strong>Delete Review…</strong> to remove a review’s snapshots, replies and decisions. Your documents, notes and shared copies remain. Check for older <code>*.review.json</code> files before committing or sharing a folder.</p>
+      <p>GitHub pull request commands contact GitHub using your GitHub CLI account. A waiting agent can pass returned feedback to its model provider. Check the preview before sending.</p>
     </section>
 
     <section id="troubleshoot">
@@ -228,11 +298,11 @@ ATLAS_DEBUG=true
       </details>
       <details>
         <summary>I can’t save a comment</summary>
-        <p>Exit comparison, select some text and check that you have permission to write to the folder containing the Markdown file. The app needs to save a separate notes file there.</p>
+        <p>Select nonblank text in one revision. For removed text, switch to side by side. For the whole file, use <strong>Review → Add Document Comment…</strong>. Enter a comment to enable <strong>Save</strong>. If a note changed in another window, reopen it to see the latest version.</p>
       </details>
       <details>
         <summary>A note says “Passage unavailable”</summary>
-        <p>After editing the source, reopen the document. If Markdown Viewer can’t locate the passage, select the note in <strong>Notes</strong>, select the intended text, then choose <strong>Review → Attach to Selection</strong>.</p>
+        <p>After editing the source, reopen the document. If Markdown Viewer can’t locate the passage, switch to <strong>Reading</strong>, select the note in <strong>Notes</strong>, select the intended text, then choose <strong>Review → Attach to Selection</strong>.</p>
       </details>
       <details>
         <summary>Finder shows source text or a missing image</summary>

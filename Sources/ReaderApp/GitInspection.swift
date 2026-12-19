@@ -371,6 +371,18 @@ struct GitInspection: Sendable {
         }
     }
 
+    func reviewText(at url: URL) throws -> String? {
+        try readIfPresent(url).flatMap { String(data: $0, encoding: .utf8) }
+    }
+
+    func reviewText(path: String, commit: String, root: URL) throws -> String? {
+        guard [40, 64].contains(commit.utf8.count), commit.allSatisfy(\.isHexDigit),
+            !path.isEmpty, !path.hasPrefix("/"), !path.contains("\0"),
+            !path.split(separator: "/").contains("..")
+        else { return nil }
+        return try committedFile(path, at: commit, in: root).flatMap { String(data: $0, encoding: .utf8) }
+    }
+
     private func committedFile(_ path: String, at commit: String, in root: URL) throws -> Data? {
         let entry = try run(["ls-tree", "-z", "--full-tree", commit, "--", ":(literal)" + path], in: root)
         if entry.isEmpty { return nil }

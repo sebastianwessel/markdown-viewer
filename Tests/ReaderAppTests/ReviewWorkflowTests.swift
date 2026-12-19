@@ -2,19 +2,54 @@ import AppKit
 import CoreGraphics
 import ReaderRendering
 import XCTest
+
 @testable import ReaderApp
 
 @MainActor
 final class ReviewWorkflowTests: XCTestCase {
     private func descendants<T: NSView>(_ type: T.Type, in root: NSView) -> [T] {
         root.subviews.flatMap { child in
-            (child as? T).map { [$0] } ?? [] + descendants(type, in: child)
+            ((child as? T).map { [$0] } ?? []) + descendants(type, in: child)
         }
     }
 
-    /// Drive the same target/actions as the window toolbar, sheet and annotation sidebar.
+    private var editor: NSView? {
+        for window in NSApp.windows where window.isVisible {
+            guard let content = window.contentView else { continue }
+            if content.identifier == CommentSheet.editorID { return content }
+            if let editor = descendants(NSView.self, in: content).first(where: {
+                $0.identifier == CommentSheet.editorID
+            }) {
+                return editor
+            }
+        }
+        return nil
+    }
+
+    private func composer() async throws -> (NSTextView, NSButton) {
+        for _ in 0..<100 where editor == nil { try await Task.sleep(nanoseconds: 10_000_000) }
+        let root = try XCTUnwrap(editor)
+        let field = try XCTUnwrap(descendants(NSTextView.self, in: root).first)
+        let save = try XCTUnwrap(descendants(NSButton.self, in: root).first { $0.title == reviewString("Save") })
+        XCTAssertTrue(root.window?.firstResponder === field)
+        XCTAssertTrue(descendants(NSTextField.self, in: root).contains { $0.stringValue == "ridge 🦊 at dawn" })
+        return (field, save)
+    }
+
+    private func enter(_ value: String, in field: NSTextView) {
+        field.selectAll(nil)
+        field.insertText(value, replacementRange: field.selectedRange())
+    }
+
+    private func waitForDismissal() async throws {
+        for _ in 0..<150 where editor != nil { try await Task.sleep(nanoseconds: 20_000_000) }
+        XCTAssertNil(editor)
+    }
+
+    /// Drive the same target/actions as the window toolbar and the passage marker.
     func testAddEditAndReopenCommentOnFormattedSelection() async throws {
-        try XCTSkipIf(CGSessionCopyCurrentDictionary() == nil, "Presenting AppKit sheets requires a logged-in desktop session.")
+        try XCTSkipIf(
+            CGSessionCopyCurrentDictionary() == nil, "Presenting AppKit popovers requires a logged-in desktop session.")
         _ = NSApplication.shared
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
@@ -28,7 +63,9 @@ final class ReviewWorkflowTests: XCTestCase {
         window.makeKeyAndOrderFront(nil)
         let split = try XCTUnwrap(window.contentViewController as? NSSplitViewController)
         let reader = controller.reader
-        let sidebar = try XCTUnwrap(split.splitViewItems.first?.viewController as? ReviewSidebar)
+        let sidebar = try XCTUnwrap(split.splitViewItems.first)
+        sidebar.isCollapsed = true
+        window.contentView?.layoutSubtreeIfNeeded()
         let toolbarItem = try XCTUnwrap(window.toolbar?.items.first { $0.label == reviewString("Add Comment") })
         XCTAssertFalse(toolbarItem.isEnabled)
         let passage = (reader.textView.string as NSString).range(of: "ridge 🦊 at dawn")
@@ -36,71 +73,49 @@ final class ReviewWorkflowTests: XCTestCase {
         XCTAssertTrue(toolbarItem.isEnabled)
         let store = ReviewStore(document: url)
 
-        func composer() async throws -> (NSWindow, NSTextView, NSButton) {
-            for _ in 0..<50 where window.attachedSheet == nil { try await Task.sleep(nanoseconds: 10_000_000) }
-            let sheet = try XCTUnwrap(window.attachedSheet)
-            let root = try XCTUnwrap(sheet.contentView)
-            let field = try XCTUnwrap(descendants(NSTextView.self, in: root).first)
-            let save = try XCTUnwrap(descendants(NSButton.self, in: root).first { $0.title == reviewString("Save") })
-            XCTAssertTrue(sheet.firstResponder === field)
-            XCTAssertTrue(descendants(NSTextField.self, in: root).contains { $0.stringValue == "ridge 🦊 at dawn" })
-            return (sheet, field, save)
-        }
-        func enter(_ value: String, in field: NSTextView) {
-            field.selectAll(nil)
-            field.insertText(value, replacementRange: field.selectedRange())
-        }
-        func sheetClosed() async throws {
-            // Sheet dismissal involves WindowServer animation. Wait for the
-            // observable completion on both local and hosted desktops.
-            for _ in 0..<150 {
-                if window.attachedSheet == nil && toolbarItem.isEnabled { return }
-                try await Task.sleep(nanoseconds: 20_000_000)
-            }
-            XCTAssertNil(window.attachedSheet, "Comment sheet should close")
-            XCTAssertTrue(toolbarItem.isEnabled, "Comment action should be restored after the sheet closes")
-        }
-
-        // Retain the selected passage when the sheet takes keyboard focus.
         let action = try XCTUnwrap(toolbarItem.action)
         XCTAssertTrue(NSApp.sendAction(action, to: toolbarItem.target, from: toolbarItem))
-        let (_, field, save) = try await composer()
+        let (field, save) = try await composer()
+        XCTAssertNil(window.attachedSheet)
         XCTAssertFalse(save.isEnabled)
         enter("  \n", in: field)
         XCTAssertFalse(save.isEnabled)
         enter("Review the ridge route.\nCheck it before dawn.", in: field)
         XCTAssertTrue(save.isEnabled)
-        reader.textView.setSelectedRange(NSRange(location: 0, length: 0))
         save.performClick(nil)
-        try await sheetClosed()
+        try await waitForDismissal()
         let created = try XCTUnwrap(store.load().first)
         XCTAssertEqual(created.anchor.quote, "ridge 🦊 at dawn")
         XCTAssertEqual(created.comment, "Review the ridge route.\nCheck it before dawn.")
-        XCTAssertEqual(sidebar.selectedNote?.id, created.id)
-        XCTAssertEqual(reader.textView.selectedRange(), passage)
+        XCTAssertTrue(sidebar.isCollapsed)
 
-        let edit = try XCTUnwrap(descendants(NSButton.self, in: sidebar.view).first { $0.title == reviewString("Edit Comment…") })
-        edit.performClick(nil)
-        let (_, editing, editSave) = try await composer()
+        reader.onCommentMarker?(created.id)
+        let (editing, editSave) = try await composer()
         XCTAssertEqual(editing.string, created.comment)
         enter("Agreed. Take the ridge.", in: editing)
         editSave.performClick(nil)
-        try await sheetClosed()
+        try await waitForDismissal()
         XCTAssertEqual(try store.load().map(\.id), [created.id])
         XCTAssertEqual(try store.load().first?.comment, "Agreed. Take the ridge.")
         XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), source)
+        XCTAssertTrue(sidebar.isCollapsed)
         controller.close()
 
         let reopened = try ReaderWindow(url: url)
         defer { reopened.close() }
-        let newSplit = try XCTUnwrap(reopened.window?.contentViewController as? NSSplitViewController)
-        let newReader = reopened.reader
-        let newSidebar = try XCTUnwrap(newSplit.splitViewItems.first?.viewController as? ReviewSidebar)
+        let newWindow = try XCTUnwrap(reopened.window)
+        newWindow.makeKeyAndOrderFront(nil)
+        let newSplit = try XCTUnwrap(newWindow.contentViewController as? NSSplitViewController)
         newSplit.splitViewItems.first?.isCollapsed = true
-        newReader.onCommentMarker?(created.id)
-        XCTAssertFalse(newSplit.splitViewItems[0].isCollapsed)
-        XCTAssertEqual(newSidebar.selectedNote?.comment, "Agreed. Take the ridge.")
-        XCTAssertEqual(newReader.textView.selectedRange(), passage)
-        XCTAssertTrue(descendants(NSTextView.self, in: newSidebar.view).contains { $0.string.contains("Agreed. Take the ridge.") })
+        newWindow.contentView?.layoutSubtreeIfNeeded()
+        reopened.reader.onCommentMarker?(created.id)
+        let (saved, _) = try await composer()
+        XCTAssertNil(newWindow.attachedSheet)
+        XCTAssertEqual(saved.string, "Agreed. Take the ridge.")
+        XCTAssertTrue(newSplit.splitViewItems[0].isCollapsed)
+        let cancel = try XCTUnwrap(
+            descendants(NSButton.self, in: XCTUnwrap(editor)).first { $0.title == reviewString("Cancel") })
+        cancel.performClick(nil)
+        try await waitForDismissal()
     }
 }

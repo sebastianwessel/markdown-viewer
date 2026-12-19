@@ -179,7 +179,7 @@ dialog {
 dialog[open] { animation: rise .26s ease-out }
 dialog::backdrop { background: #020718bf; backdrop-filter: blur(12px) }
 .stage { aspect-ratio: 2320/1504; overflow: hidden }
-.stage img { width: 100% }
+.stage img { width: 100%; height: 100%; object-fit: contain }
 .close, .transport button { width: 40px; height: 40px; border-radius: 50%; background: #ffffff24; font-size: 21px; line-height: 1 }
 .close { position: absolute; right: 12px; top: 12px; background: #151927cf; font-size: 27px }
 .player { position: relative; display: flex; padding: 22px 26px; align-items: center; justify-content: space-between; gap: 16px }
@@ -212,7 +212,9 @@ dialog::backdrop { background: #020718bf; backdrop-filter: blur(12px) }
 .guide-content a { color: var(--blue); text-decoration: underline; text-underline-offset: .15em }
 .guide-content figure { margin: 32px 0 }
 .guide-content figure > a { display: block; box-shadow: 0 10px 26px #152b511c; overflow: hidden; border-radius: 10px; cursor: zoom-in }
-.guide-content figure img { width: 100%; aspect-ratio: 2320 / 1504 }
+.guide-content figure img { width: 100%; height: auto }
+.guide-content figure img:not([width]) { aspect-ratio: 2320 / 1504 }
+.guide-content figure.composer { max-width: 398px; margin-inline: auto }
 .guide-content figcaption { text-align: center; color: #59647a; font-size: 14px; margin-top: 14px }
 .guide-content code, kbd { font: .9em/1.5 ui-monospace, monospace; background: #eceff5; border-radius: 5px; padding: 2px 6px }
 kbd { border: 1px solid #d5dce7; white-space: nowrap; background: white; box-shadow: 0 1px #d5dce7 }

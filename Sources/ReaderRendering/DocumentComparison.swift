@@ -1,7 +1,7 @@
 import AppKit
 
 public struct ReaderChange {
-    public enum Kind { case added, removed, modified }
+    public enum Kind: Sendable { case added, removed, modified }
     public let kind: Kind
     public let title: String
     public let range: NSRange
@@ -11,12 +11,16 @@ public struct ReaderChange {
 
 /// One edit with a range in each intact snapshot. The range on the side
 /// without content is an insertion-point anchor, not a fabricated paragraph.
-struct SnapshotEdit {
-    let before: NSRange
-    let current: NSRange
+package struct SnapshotEdit: Sendable {
+    package let before: NSRange
+    package let current: NSRange
     let kind: ReaderChange.Kind
     let title: String
-    let sourceLine: Int?
+    package let sourceLine: Int?
+
+    package static func markdown(before: String, current: String) -> [SnapshotEdit] {
+        DocumentComparison.rawEdits(current: current, baseline: before)
+    }
 
     func change(isCurrent: Bool, projection: SnapshotProjection?) -> ReaderChange {
         let range = isCurrent ? current : before
@@ -209,7 +213,7 @@ final class DocumentComparison {
 
     /// Exact UTF-16 line ranges, including line endings: preserve empty lines,
     /// CRLF, and the difference between a final newline and none.
-    static func rawEdits(current: String, baseline: String) -> [SnapshotEdit] {
+    nonisolated static func rawEdits(current: String, baseline: String) -> [SnapshotEdit] {
         func lines(_ source: NSString) -> [NSRange] {
             var result: [NSRange] = []
             var cursor = 0
@@ -237,7 +241,7 @@ final class DocumentComparison {
         }
     }
 
-    private static func excerpt(_ text: String) -> String {
+    private nonisolated static func excerpt(_ text: String) -> String {
         String(text.replacingOccurrences(of: "\u{fffc}", with: "")
             .split(whereSeparator: \.isWhitespace).joined(separator: " ").prefix(80))
     }
@@ -324,7 +328,7 @@ final class DocumentComparison {
     }
 
     // Match equal blocks first. Bound the quadratic case for unrelated inputs.
-    private static func edits<T: Hashable>(_ old: [T], _ new: [T]) -> [(Range<Int>, Range<Int>)] {
+    private nonisolated static func edits<T: Hashable>(_ old: [T], _ new: [T]) -> [(Range<Int>, Range<Int>)] {
         var i = 0, j = 0, a = old.count, b = new.count
         while i < a && j < b && old[i] == new[j] { i += 1; j += 1 }
         while i < a && j < b && old[a - 1] == new[b - 1] { a -= 1; b -= 1 }

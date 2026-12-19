@@ -4,6 +4,7 @@ import ReaderRendering
 @MainActor
 final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegate, NSMenuItemValidation, NSToolbarItemValidation {
     private static let sidebarID = NSToolbarItem.Identifier("filesSidebar")
+    private static let modeID = NSToolbarItem.Identifier("commentMode")
     private static let commentID = NSToolbarItem.Identifier("addComment")
     private static let historyID = NSToolbarItem.Identifier("history")
     private static let editID = NSToolbarItem.Identifier("editDocument")
@@ -34,6 +35,13 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
     private let contents: NSSplitViewItem
     private let outline: NSSplitViewItem
     private var review: ReviewController?
+    private let reviewFlow = ReaderReviewFlow()
+    private let commentModes = CommentModePicker()
+    private var previousSidebar: (collapsed: Bool, notes: Bool)?
+    private var agentReturn: (intent: ReviewIntent?, collapsed: Bool, notes: Bool)?
+    private var reviewingFiles = false
+    private var pendingFileReview: URL?
+    private var statusUnavailable = false
     private var history = ReaderHistory()
     private var treeRoot: URL?
     let root: URL
@@ -124,6 +132,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         comparison.onShowProperties = { [weak self] in self?.properties.show() }
         comparison.onModeChanged = { [weak self] in
             guard let self else { return }
+            review?.comparisonContexts = comparison.reviewContexts
             history.setReview(comparison.isActive ? comparison.baseline : nil,
                               readingViewport: reader.contentView.bounds.origin)
             updateDocumentPresentation()
@@ -139,12 +148,26 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         navigator.onRevealFolder = { [weak self] folder in
             self?.contents.isCollapsed = false
             self?.reviewSidebar.revealFolder(folder)
+            self?.sidebarWasChanged()
         }
         let review = ReviewController(reader: reader, window: window)
         self.review = review
         review.sidebar = reviewSidebar
-        review.showAnnotations = { [weak contents] in contents?.isCollapsed = false }
+        review.canRevealRevision = { [weak comparison] in comparison?.canRevealRevision($0) == true }
+        review.revealRevision = { [weak comparison] in comparison?.revealRevision($0) }
+        review.onRevealPassage = { [weak comparison] surface, range in comparison?.followPassage(surface, range: range)
+        }
+        comparison.canStartComment = { [weak review] in review?.canEditNotes == true }
+        review.isSidebarVisible = { [weak contents] in contents?.isCollapsed == false }
+        review.showAnnotations = { [weak self] in self?.showNotes() }
         review.load()
+        reviewFlow.bind(window: window, sidebar: reviewSidebar, controller: review)
+        configureCommentModes(review)
+        reviewFlow.onRefresh = { [weak self] in
+            // Restore the current viewport and baseline, including when a
+            // working copy changed while the review sheet was open.
+            DispatchQueue.main.async { [weak self] in self?.refreshAfterReview() }
+        }
         setTextSize(textSize)
 
         if let document {
@@ -238,14 +261,27 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         statusRoot = root
         statusBaseline = comparison.isActive ? comparison.baseline : .workingTree
         loadingStatuses = loading && root != nil
+        statusUnavailable = !loadingStatuses && files == nil && root != nil
         changedFiles = Dictionary((files ?? []).map { ($0.url.path, $0) }, uniquingKeysWith: { _, latest in latest })
         reviewSidebar.setChangedFiles(files?.map { ($0.url, Self.label(for: $0.status)) }, root: root, loading: loadingStatuses)
 
+        updateGuidance()
+        if !loadingStatuses, let original = pendingFileReview {
+            pendingFileReview = nil
+            if original == documentURL, reviewingFiles, !reviewFlow.isWaiting,
+                review?.isComposing != true, window?.attachedSheet == nil
+            {
+                startAtChangedFile(original)
+            }
+            return
+        }
         // The disk tree can finish before Git. Only complete a still-current
         // sidebar click, never an ordinary link, Back, or an explicit toggle.
         guard !loadingStatuses, let pending = pendingSidebarSelection else { return }
         pendingSidebarSelection = nil
-        guard files != nil, documentURL == pending, window?.attachedSheet == nil else { return }
+        guard review?.isComposing != true, files != nil, documentURL == pending, window?.attachedSheet == nil else {
+            return
+        }
         let marked = changedFiles[pending.path] != nil
         if marked != comparison.isActive {
             comparison.toggle(for: pending, baseline: .workingTree, root: root)
@@ -273,6 +309,10 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
 
     private func openSidebarFile(_ item: URL) {
         guard window?.attachedSheet == nil else { return }
+        guard canLeaveDocument() else {
+            if let documentURL { reviewSidebar.revealFile(documentURL) }
+            return
+        }
         // Directory enumeration can return a different alias for the same
         // volume (e.g. /private/var vs /var). Preserve lexical Git paths when
         // present, including missing files and replaced parent directories.
@@ -313,24 +353,47 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         changesItem?.toolTip = enabled ? title : localized("toolbar.noRepository")
         changesItem?.subitems.first?.toolTip = changesItem?.toolTip
         review?.isComparisonActive = comparison.isActive
+        updateGuidance()
     }
 
     @objc func toggleChanges(_ sender: Any?) {
         defer { changesItem?.setSelected(comparison.isActive, at: 0) }
-        guard window?.attachedSheet == nil, let documentURL, isInRepository || comparison.isActive else { return }
+        guard window?.attachedSheet == nil, let documentURL, isInRepository || comparison.isActive, canLeaveDocument()
+        else { return }
         guard refreshReadingCopy() else { return }
         cancelStatusRequest()
         pendingSidebarSelection = nil
+        pendingFileReview = nil
         comparison.toggle(for: documentURL, root: repositoryRoot)
     }
 
+    func refreshAfterReview() {
+        guard review?.isComposing != true else { return }
+        guard window?.attachedSheet == nil, let documentURL else { return }
+        let previous = readingSource
+        guard refreshReadingCopy() else { return }
+        reviewSidebar.refreshFiles()
+        guard comparison.isActive else {
+            refreshFileStatuses()
+            return
+        }
+        // Keep the text selection and pinned commits intact if only the
+        // review decisions changed. Only the working tree tracks disk edits.
+        guard comparison.baseline == .workingTree, !Self.sameSource(previous, readingSource) else { return }
+        reloadComparison(documentURL)
+    }
+
+    private func reloadComparison(_ url: URL) {
+        var entry = history.current
+        entry?.viewport = currentViewport
+        comparison.refresh(for: url, restore: entry, root: repositoryRoot)
+    }
+
     @objc func refreshChanges(_ sender: Any?) {
-        guard window?.attachedSheet == nil, refreshReadingCopy() else { return }
+        guard window?.attachedSheet == nil, canLeaveDocument(), refreshReadingCopy() else { return }
         reviewSidebar.refreshFiles()
         if comparison.isActive, let documentURL {
-            var entry = history.current
-            entry?.viewport = currentViewport
-            comparison.refresh(for: documentURL, restore: entry, root: repositoryRoot)
+            reloadComparison(documentURL)
         } else {
             refreshFileStatuses()
         }
@@ -350,7 +413,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
     }
 
     func navigate(to url: URL, fragment: String? = nil, fromSidebar: Bool = false) {
-        guard window?.attachedSheet == nil else { return }
+        guard window?.attachedSheet == nil, canLeaveDocument() else { return }
         // An earlier snapshot may still link to a file by its pre-rename path.
         let change = fromSidebar || comparison.isActive ? changedFiles[url.path] ?? changedFiles.values.first {
             guard let old = $0.oldPath else { return false }
@@ -386,13 +449,13 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
     }
 
     @objc func goBack(_ sender: Any?) {
-        guard window?.attachedSheet == nil else { return }
+        guard window?.attachedSheet == nil, canLeaveDocument() else { return }
         var result = history
         if result.goBack(leaving: currentViewport, load: load) { finishNavigation(result) }
     }
 
     @objc func goForward(_ sender: Any?) {
-        guard window?.attachedSheet == nil else { return }
+        guard window?.attachedSheet == nil, canLeaveDocument() else { return }
         var result = history
         if result.goForward(leaving: currentViewport, load: load) { finishNavigation(result) }
     }
@@ -410,6 +473,11 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         }
     }
 
+    private static func sameSource(_ left: String?, _ right: String?) -> Bool {
+        guard let left, let right else { return left == nil && right == nil }
+        return left.utf8.elementsEqual(right.utf8)
+    }
+
     private func display(_ entry: ReaderHistory.Entry, reloading: Bool = false) throws {
         guard entry.url != documentURL || reloading else { return }
         let original: String?
@@ -425,22 +493,25 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         } else {
             throw CocoaError(.fileReadNoSuchFile, userInfo: [NSURLErrorKey: entry.url])
         }
-        if reloading, readingSource == original { return }
+        if reloading, Self.sameSource(readingSource, original) {
+            review?.reload()
+            return
+        }
         try reader.showDocument(original ?? localized("comparison.deletedDocument"), at: entry.url)
         readingSource = original
         welcome?.removeFromSuperview()
         window?.title = FileManager.default.displayName(atPath: entry.url.path)
         window?.representedURL = original == nil ? nil : entry.url
+        review?.readingCopyAvailable = original != nil
+        review?.openDocument(at: entry.url)
         if original != nil {
             let editor = EditorMenu(file: entry.url)
             editor.window = window
             self.editor = editor
             sharingPicker = NSSharingServicePicker(items: [entry.url])
-            review?.openDocument(at: entry.url)
         } else {
             editor = nil
             sharingPicker = nil
-            review?.closeDocument()
         }
     }
 
@@ -477,6 +548,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         guard let entry = next.current else { return }
         let changed = entry.url != documentURL
         pendingSidebarSelection = nil
+        pendingFileReview = nil
         history = next
         updateNavigation()
         if let review = entry.review {
@@ -508,6 +580,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         }
         let visibleRoot = current.pathComponents.starts(with: root.pathComponents)
             ? root : repositoryRoot ?? Self.inferredRoot(for: current)
+        reviewFlow.navigate(root: repositoryRoot ?? visibleRoot, document: documentURL)
         if visibleRoot != treeRoot {
             reviewSidebar.setRepositoryRoot(visibleRoot)
             treeRoot = visibleRoot
@@ -519,7 +592,88 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         updateReviewActions()
     }
 
-    func populateReviewMenu(_ menu: NSMenu) { review?.populateMenu(menu) }
+    func populateReviewMenu(_ menu: NSMenu) {
+        review?.populateMenu(menu)
+        if comparison.isActive {
+            let item = menu.insertItem(
+                withTitle: reviewControlsString("reviewControls.comment"),
+                action: #selector(commentOnChange), keyEquivalent: "m", at: min(menu.numberOfItems, 2))
+            item.keyEquivalentModifierMask = [.command, .option, .shift]
+            item.target = self
+        }
+        let modes = menu.insertItem(withTitle: guidanceString("Commenting Mode"), action: nil, keyEquivalent: "", at: 0)
+        modes.submenu = commentModes.makeMenu()
+        modes.isEnabled = review?.canEditNotes == true
+        menu.insertItem(withTitle: guidanceString("Show Notes"), action: #selector(showNotes), keyEquivalent: "", at: 1)
+            .target = self
+        menu.insertItem(.separator(), at: 2)
+        menu.addItem(
+            withTitle: decisionRecordString("Create Decision Record…"),
+            action: #selector(createDecisionRecord), keyEquivalent: ""
+        ).target = self
+        addGitActions(to: menu)
+    }
+
+    @objc private func commentOnChange() { comparison.commentOnChange() }
+
+    private func addGitActions(to menu: NSMenu) {
+        if isInRepository && !reviewFlow.isWaiting {
+            menu.addItem(.separator())
+            menu.addItem(
+                withTitle: guidanceString("Review Changed Files"), action: #selector(reviewChangedFiles),
+                keyEquivalent: ""
+            ).target = self
+            menu.addItem(
+                withTitle: sidebarString("Review a Pull Request…"),
+                action: #selector(reviewPullRequest), keyEquivalent: ""
+            ).target = self
+        }
+    }
+
+    private var decisionCandidate: ReviewNote? {
+        guard let note = reviewSidebar.selectedNote, note.resolved, note.intent != .note,
+            !note.comment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+            review?.reviewRoot != nil
+        else { return nil }
+        return note
+    }
+
+    @objc private func createDecisionRecord() {
+        guard let window, window.attachedSheet == nil, let documentURL, let note = decisionCandidate,
+            let root = review?.reviewRoot
+        else { return }
+        ReviewDecisionRecord.present(note: note, document: documentURL, root: root, on: window)
+    }
+
+    @objc private func reviewPullRequest() {
+        guard !reviewFlow.isWaiting, let window, window.attachedSheet == nil, let root = repositoryRoot,
+            let documentURL, canLeaveDocument()
+        else { return }
+        GitHubReviewSheet.chooseComparison(on: window, root: root) { [weak self] branch in
+            guard let self, self.documentURL == documentURL, repositoryRoot == root else { return }
+            cancelStatusRequest()
+            pendingSidebarSelection = nil
+            if comparison.isActive {
+                comparison.refresh(for: documentURL, baseline: .branch(branch.ref), root: root)
+            } else {
+                comparison.toggle(for: documentURL, baseline: .branch(branch.ref), root: root)
+            }
+            beginFileReview()
+            pendingFileReview = documentURL
+        }
+    }
+
+    func receiveReviewRequest(_ request: ReviewBridge) {
+        guard !reviewFlow.isWaiting, review?.isComposing != true, request.documentURL == documentURL,
+            window?.attachedSheet == nil,
+            refreshReadingCopy(), availableOriginalURL != nil
+        else {
+            request.cancel()
+            return
+        }
+        if comparison.isActive, let documentURL { comparison.toggle(for: documentURL) }
+        reviewFlow.receive(request)
+    }
 
     private var findTarget: NSTextView? {
         guard let window = window as? ReaderHostWindow,
@@ -541,6 +695,11 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         guard window?.attachedSheet == nil, NSApp.keyWindow == nil || NSApp.keyWindow === window else { return false }
         switch item.action {
+        case #selector(commentOnChange): return comparison.commentTitle() != nil
+        case #selector(createDecisionRecord): return decisionCandidate != nil
+        case #selector(reviewChangedFiles), #selector(reviewPullRequest):
+            return !reviewFlow.isWaiting && isInRepository && documentURL != nil && review?.isComposing != true
+        case #selector(showNotes): return documentURL != nil && review?.isComposing != true
         case #selector(findInDocument(_:)): return findTarget != nil
         case #selector(goBack(_:)): return history.canGoBack
         case #selector(goForward(_:)): return history.canGoForward
@@ -619,13 +778,14 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
     @objc func toggleSidebar(_ sender: Any?) {
         guard window?.attachedSheet == nil else { return }
         split.toggleSidebar(sender)
+        sidebarWasChanged()
         window?.toolbar?.validateVisibleItems()
     }
     @objc func toggleOutline(_ sender: Any?) { split.toggleInspector(sender) }
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
         let navigation: [NSToolbarItem.Identifier] = [Self.sidebarID, Self.historyID, .flexibleSpace]
-        let review: [NSToolbarItem.Identifier] = [Self.compareID, Self.commentID]
+        let review: [NSToolbarItem.Identifier] = [Self.compareID, Self.modeID, Self.commentID]
         let actions: [NSToolbarItem.Identifier] = [Self.editID, Self.shareID]
         let reading: [NSToolbarItem.Identifier] = [
             Self.appearanceID, Self.propertiesID, Self.findID, .toggleInspector,
@@ -655,6 +815,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         case Self.appearanceID:
             return ReadingPreferences.shared.makeAppearanceItem(identifier: identifier)
         case Self.findID: return find.makeItem(identifier: identifier)
+        case Self.modeID: return commentModes.makeItem(identifier)
         case Self.commentID: return review?.makeCommentItem(identifier: identifier)
         case Self.editID: return documentActions.makeEditorItem(identifier: identifier)
         case Self.shareID: return documentActions.makeShareItem(identifier: identifier)
@@ -689,18 +850,193 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         if fullScreen { controller.window?.toggleFullScreen(nil) }
     }
 
+    func canLeaveDocument() -> Bool { review?.canLeaveDocument() != false }
+
+    func windowShouldClose(_ sender: NSWindow) -> Bool { canLeaveDocument() }
+
     func windowWillClose(_ notification: Notification) {
+        review?.dismissComposer()
+        reviewFlow.close()
         cancelStatusRequest()
         for controller in Array(mediaWindows.values) { controller.close() }
         didClose?()
     }
 
     func windowDidBecomeKey(_ notification: Notification) {
+        guard review?.isComposing != true else { return }
+        if window?.attachedSheet == nil { reviewFlow.inspect(returning: true) }
         if window?.attachedSheet == nil, let documentURL, Self.isReadableOriginal(documentURL) != (readingSource != nil) {
             refreshReadingCopy()
         }
         documentActions.refresh()
         updateReviewActions()
         if !comparison.isActive { refreshFileStatuses() }
+    }
+}
+
+extension ReaderWindow {
+    var activeCommentIntent: ReviewIntent? { review?.guidedIntent }
+
+    private func configureCommentModes(_ controller: ReviewController) {
+        controller.onStateChange = { [weak self] in self?.updateGuidance() }
+        commentModes.onChoose = { [weak self] intent in self?.chooseCommentMode(intent) }
+        commentModes.addActions = { [weak self] menu in
+            guard let self, let review else { return }
+            menu.addItem(.separator())
+            menu.addItem(withTitle: guidanceString("Show Notes"), action: #selector(showNotes), keyEquivalent: "")
+                .target = self
+            menu.addItem(
+                withTitle: reviewString("Add Document Comment…"),
+                action: #selector(ReviewController.addDocumentComment), keyEquivalent: ""
+            ).target = review
+            menu.addItem(.separator())
+            review.addReviewActions(to: menu)
+            addGitActions(to: menu)
+        }
+        reviewSidebar.onTabChange = { [weak self] _ in self?.sidebarWasChanged() }
+        comparison.guidance.onFinish = { [weak self] in self?.chooseCommentMode(nil) }
+        comparison.guidance.onNext = { [weak self] in
+            guard let self else { return }
+            if activeCommentIntent == .note && !reviewFlow.isWaiting {
+                showNotes()
+            } else {
+                reviewFlow.present(checking: false)
+            }
+        }
+        reviewFlow.onAgentChange = { [weak self] waiting in self?.agentChanged(waiting) }
+    }
+
+    private func sidebarWasChanged() {
+        previousSidebar = nil
+        pendingFileReview = nil
+        if agentReturn != nil {
+            agentReturn?.collapsed = contents.isCollapsed
+            agentReturn?.notes = reviewSidebar.isShowingNotes
+        }
+        updateGuidance()
+    }
+
+    @objc private func showNotes() {
+        guard review?.isComposing != true else { return }
+        contents.isCollapsed = false
+        reviewSidebar.showNotes()
+        sidebarWasChanged()
+    }
+
+    private func restoreSidebar(collapsed: Bool, notes: Bool) {
+        if notes { reviewSidebar.showNotes() } else { reviewSidebar.showFiles() }
+        contents.isCollapsed = collapsed
+    }
+
+    func chooseCommentMode(_ intent: ReviewIntent?) {
+        guard let review, canLeaveDocument(), intent == nil || review.canEditNotes else { return }
+        let start = activeCommentIntent == nil && intent != nil ? review.pendingSelectionComment : nil
+        agentReturn = nil
+        if intent != nil {
+            if activeCommentIntent == nil { previousSidebar = (contents.isCollapsed, reviewSidebar.isShowingNotes) }
+            contents.isCollapsed = false
+            if !(reviewingFiles || comparison.isActive) || !reviewSidebar.isShowingChangedFiles {
+                reviewSidebar.showNotes()
+            }
+        } else {
+            if let previousSidebar {
+                restoreSidebar(collapsed: previousSidebar.collapsed, notes: previousSidebar.notes)
+            }
+            previousSidebar = nil
+            reviewingFiles = false
+            pendingFileReview = nil
+        }
+        review.guidedIntent = intent
+        if let start {
+            window?.contentView?.layoutSubtreeIfNeeded()
+            start()
+        }
+    }
+
+    private func agentChanged(_ waiting: Bool) {
+        if waiting {
+            pendingSidebarSelection = nil
+            pendingFileReview = nil
+            agentReturn = (activeCommentIntent, contents.isCollapsed, reviewSidebar.isShowingNotes)
+            contents.isCollapsed = false
+            reviewSidebar.showNotes()
+            review?.guidedIntent = .change
+        } else if let saved = agentReturn {
+            agentReturn = nil
+            restoreSidebar(collapsed: saved.collapsed, notes: saved.notes)
+            review?.guidedIntent = saved.intent
+        }
+        updateGuidance()
+    }
+
+    @objc private func reviewChangedFiles() {
+        guard !reviewFlow.isWaiting, let documentURL, isInRepository, canLeaveDocument() else { return }
+        beginFileReview()
+        if comparison.isLoading || loadingStatuses || statusRequest != nil {
+            pendingFileReview = documentURL
+        } else {
+            startAtChangedFile(documentURL)
+        }
+    }
+
+    private func startAtChangedFile(_ current: URL) {
+        if changedFiles[current.path] != nil {
+            if !comparison.isActive { openSidebarFile(current) }
+        } else if let first = changedFiles.values.min(by: { $0.path < $1.path }) {
+            openSidebarFile(first.url)
+        }
+    }
+
+    private func beginFileReview() {
+        previousSidebar = nil
+        reviewingFiles = true
+        pendingSidebarSelection = nil
+        contents.isCollapsed = false
+        reviewSidebar.showChangedFiles()
+        review?.guidedIntent = .change
+    }
+
+    func windowDidResize(_ notification: Notification) { updateGuidance() }
+
+    private func updateGuidance() {
+        guard let review else { return }
+        let intent = review.guidedIntent
+        let enabled = !review.isComposing && window?.attachedSheet == nil
+        commentModes.refresh(mode: intent, enabled: enabled && (review.canEditNotes || intent != nil))
+        let showNext = contents.isCollapsed || !reviewSidebar.isShowingNotes
+        guard intent != nil else {
+            let waiting = showNext && reviewFlow.isWaiting
+            comparison.guidance.update(
+                nil, message: waiting ? sidebarString("Agent waiting") : nil,
+                action: waiting ? sidebarString("Preview feedback…") : nil)
+            return
+        }
+        let next =
+            reviewFlow.isWaiting
+            ? sidebarString("Preview feedback…")
+            : intent == .note ? guidanceString("Show Notes") : reviewString("Prepare Review…")
+        var hint: String?
+        let unmappable = review.hasUnmappableSelection
+        if comparison.displayMode == .inline && (comparison.showsBefore || unmappable) {
+            hint = guidanceString("Use Side by Side to comment on removed text.")
+        } else if unmappable {
+            hint = guidanceString("Select a shorter passage or switch to Markdown.")
+        } else if reviewingFiles && !reviewFlow.isWaiting && reviewSidebar.isShowingChangedFiles {
+            if loadingStatuses || comparison.isLoading {
+                hint = localized("comparison.loading")
+            } else if statusUnavailable {
+                hint = localized("comparison.unavailable")
+            } else if changedFiles.isEmpty {
+                hint = sidebarString("No changed files.")
+            } else if let documentURL, changedFiles[documentURL.path] == nil {
+                hint = guidanceString("Select a changed file to review.")
+            }
+        }
+        if hint == nil && intent == .change && comparison.isReady && comparison.displayMode == .sideBySide
+            && !comparison.reviewContexts.isEmpty
+        {
+            hint = reviewControlsString("reviewControls.guidance")
+        }
+        comparison.guidance.update(intent, message: hint, action: showNext ? next : nil)
     }
 }

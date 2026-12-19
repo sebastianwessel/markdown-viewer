@@ -4,3 +4,7 @@
 "reviewControls.layout" = "Comparison layout";
 "reviewControls.inline" = "Inline comparison";
 "reviewControls.sideBySide" = "Side-by-side comparison";
+"reviewControls.comment" = "Comment on Change…";
+"reviewControls.commentPrevious" = "Comment on Previous";
+"reviewControls.commentCurrent" = "Comment on Current";
+"reviewControls.guidance" = "Select text or hover over a change to comment.";

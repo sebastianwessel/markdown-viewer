@@ -17,6 +17,7 @@ The document is the largest and most legible surface. Readers can navigate to a 
 
 - Use standard macOS controls and SF Symbols for immediate toolbar commands. Text labels identify destinations, choices, and menu commands. Give icons meaningful accessibility names and tooltips with the same vocabulary.
 - Keep toolbar action sizes stable across hover, selection, and enabled states. Let macOS manage overflow. Keep the corresponding commands in the menu bar and preserve keyboard shortcuts.
+- Keep feedback next to its passage. Show an accessible comment action when hovering over a comparable change and offer the same command from Review. Keep the remainder of the band available for navigation. Hide the action after scrolling or invalidation. Use labeled revision badges, a separate note marker and a subdued annotation background that preserves change indicators in both appearances. A jump to hidden text should make only the necessary layout and rendering changes.
 - Place the breadcrumb in the document pane header. Use visible native text buttons for folders and a distinct current filename; expose the full route through tooltip and accessibility value. Collapse earlier ancestors into a native overflow menu when space decreases.
 - Start with a wide three-pane window. Constrain the two side panes, protect the central width, and let either side collapse independently. Keep the outline and files accessible through the View menu and native toolbar controls.
 - Use semantic system surfaces and labels in light and dark appearance. Reserve accent color for the active state and change colors for revisions. Mark additions with underlining and removals with strikethrough so the comparison remains readable without color cues.
@@ -26,7 +27,9 @@ The document is the largest and most legible surface. Readers can navigate to a 
 
 ## Intent, frequency and placement
 
-The reader has two primary tasks: read and navigate documentation, or examine revisions. The same file navigator and outline serve both tasks. Review is an explicitly marked presentation of a document, not another document browser. Each command has one owner; its toolbar, menu and keyboard entry points must invoke the same transition and report the same availability.
+Reading, comparing revisions and leaving feedback share a single file navigator and outline. The toolbar identifies the commenting intent independently of the displayed version. Choosing an intent prepares the relevant sidebar and capture controls. Choosing a presentation changes how the versions appear. Each command has one owner so that the toolbar, menus and keyboard agree.
+
+A passage has two natural entry points. A reader can drag first, then choose Comment or a mode while the selection controls are visible. A reviewer can choose a mode once, then drag each passage and type immediately. Both paths show the excerpt and an editable type above the focused input. A private note stays out of review exports. The sidebar gives an example for each review type. Keep keyboard selections available for copying and search. Require a single continuous range for passage actions. Each saved comment retains its chosen type without changing the next draft.
 
 | Intent | Typical frequency | Home | Rationale |
 | --- | --- | --- | --- |
@@ -41,14 +44,19 @@ The reader has two primary tasks: read and navigate documentation, or examine re
 | Side by side / Inline | Occasional in review | Document header and View menu | A layout change affects the entire comparison. Keep the chosen revisions and rendering settings. |
 | Rendered / Raw | Contextual in review | Each split pane’s heading, shared control in inline layout, View menu | Local controls affect their own revision. The shared control and menu affect both. Label each local switch with its version for accessibility. |
 | Previous/Next change, change list, connector | Repeated in review | Review header and directly between passages | Navigation belongs with changes. The list supplies text and an equivalent path for non-pointer input; do not expose fake merge actions. |
-| Add comment / highlight | Contextual when reading | Add Comment toolbar icon and Review menu | One prominent entry point, enabled only for an annotatable selection; associated action tooltip explains why it is unavailable in comparison. |
+| Add comment / highlight | Repeated at a passage | Selection controls, context menu, toolbar and ⇧⌘M | Leave the file tree in place. Anchor the editor to the intended revision, focus the input and keep the excerpt visible. |
+| Choose a commenting mode | Once per task | Labeled toolbar picker and Review menu | Distinguish reading from repeated notes, questions, changes and preservation. Reveal the relevant sidebar and show Done only during guided capture. |
 | Find text | Frequent within documents | Native toolbar search, Edit menu and keyboard | Search the active document or focused revision. A toolbar click preserves which pane the reader was using. |
 | Copy | Frequent within examples | Edit menu, keyboard and code panel | Copy an entire sample from its own header or a selected excerpt with the standard command. |
 | Appearance | Occasional across windows | Toolbar menu and View → Appearance | Reflect the selected mode in every window, including Auto when following macOS. |
 | Inspect media | Contextual | Hover/focus controls on that item and detached native window | Preserve the reading place and hide unused controls. |
 | Open in editor, Share, Properties | Occasional document-level commands | Trailing document action group, File/View menus | Use familiar macOS symbols, native chooser and sharing picker. A metadata popover is attached to its own button. |
 | Print, text size, full screen | Infrequent | File/View menus and macOS standard shortcuts/window controls | Keep global preferences and system actions off the reading canvas. |
-| Edit, attach, delete annotation | Contextual | Notes detail and Review menu | Act on the selected note, not the selected file. Read-only during snapshot review; destructive commands must never target a stale selection. |
+| Manage an annotation | Contextual | Passage marker, Notes detail, row menu and Review menu | Open the specific comment directly. Confirm deletion and protect unsaved edits. Keep resolved comments available in Notes. |
+| Prepare Review / Check Changes | At handoff and on return | Notes footer and Review menu | Promote checking when reviewed files change. While an agent waits, promote previewing feedback for that file. |
+| Verify a request | Repeated after handoff | Review sheet | Group requests and other edits separately. Keep the request visible above the evidence and place decisions below it. Advance to the next unchecked item. |
+| Compare File | When a passage needs context | Beside the evidence | Preserve the selected request underneath a full comparison. Show raw source first. |
+| GitHub and agent delivery | Explicit, destination-specific | After selection | Preview the outgoing content. Keep decision records and local response imports separate from delivery. |
 | Show/hide outline | Frequent when changing workspace width | Native trailing inspector toggle and View menu | Directly adjacent to the pane it controls. |
 
 These positions follow Apple’s [toolbar grouping](https://developer.apple.com/design/human-interface-guidelines/toolbars), [split-view selection](https://developer.apple.com/design/human-interface-guidelines/split-views), [pop-up selection](https://developer.apple.com/design/human-interface-guidelines/pop-up-buttons), [segmented controls](https://developer.apple.com/design/human-interface-guidelines/segmented-controls), and [Designing for macOS](https://developer.apple.com/design/human-interface-guidelines/designing-for-macos) recommendations. The menu bar is the complete, named command surface for a first-time user; frequent controls also appear in context, with native hover help. Do not make a menu-only command inaccessible when a pane is hidden or require a user to remember a symbol.
@@ -70,10 +78,18 @@ The application menu owns the manual version check and the preference for automa
 | Scrolls or navigates a change | Keep linked snapshots synchronized by their landmarks, with connectors following the actual lines. The change navigator and outline must refer to the displayed snapshot. |
 | Follows a link, heading or history entry | Restore the destination and reading/review context; keep current file and path consistent; leave the preceding state intact if navigation cannot succeed. |
 | Hides or shows a sidebar | Preserve the chosen tab, file-filter intent and relevant selection. Do not open a hidden sidebar just because data refreshed. |
-| Enters or leaves review | Preserve the regular reader’s position/selection; reflect the mode in its command state. Notes are not editable against historical or synthetic comparison text. |
+| Switches commenting intent | Keep the current document and comparison. Seed new comments from that window’s intent. A save leaves the chosen mode and user-selected sidebar intact. |
+| Starts a file review | Keep changed files visible, prefer the current changed document and otherwise choose the first change. A later selection supersedes pending navigation. |
+| Receives an agent request | Protect drafts, reject overlapping requests and present the document’s feedback preview before any return. |
+| Enters or leaves review | Preserve the regular reader’s position/selection; reflect the mode in its command state. Map notes to their originating revision. Do not mix the two selections. |
+| Closes a review sheet | Restore the reader menus and the active comparison with its viewport. Keep decision status in sync with Notes. |
 | Opens or dismisses a sheet/popover | Bind actions to their originating document and version; prevent stale modal submissions and dismiss stale metadata/action detail when the context changes. |
 
 The window controller owns the active destination, the review session owns the pinned comparison and its presentation, and sidebar components render their current models. A data refresh is not a user selection. Each asynchronous result must match the request identity and active repository before publication. Keep hidden state and visual state in agreement; assert positive mounted frame dimensions, visibility, content and reachability after repeated transitions rather than only testing the view model.
+
+## Review sheet
+
+Use a native resizable sheet with a stable request list and detail pane. Start with a localized overview grouped by file. Keep IDs and instructions available in Markdown. Use paired At handoff and Now excerpts at widths of 780 points and above. Stack them below that threshold. Keep both versions selectable in reading order. Mark the differing text with strikethrough and underline as well as tint. Preserve the independent full-file comparison and history when returning to the sheet.
 
 ## Design review
 

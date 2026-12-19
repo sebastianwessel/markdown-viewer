@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import XCTest
 @testable import ReaderRendering
@@ -25,7 +26,7 @@ final class ReviewNoteTests: XCTestCase {
                                                  digest: PassageAnchor.fingerprint(text)))
         let raw = try XCTUnwrap(anchor.sourceRange)
         XCTAssertTrue((original as NSString).substring(with: raw).contains("** the ["))
-        let store = ReviewStore(document: url)
+        let store = ReviewStore(document: url, directory: root.appendingPathComponent("private"))
         try store.update { $0.append(ReviewNote(anchor: anchor, comment: "Confirm the worker name.")) }
         let modified = "# New heading\n\n" + original
         try modified.write(to: url, atomically: true, encoding: .utf8)
@@ -60,7 +61,9 @@ final class ReviewNoteTests: XCTestCase {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
-        let store = ReviewStore(document: root.appendingPathComponent("notes.md"))
+        let store = ReviewStore(
+            document: root.appendingPathComponent("notes.md"),
+            directory: root.appendingPathComponent("private"))
         let passage = try anchor("Try this", quote: "this")
         let notes = [ReviewNote(anchor: passage, comment: "first"), ReviewNote(anchor: passage, comment: "second")]
         try await withThrowingTaskGroup(of: Void.self) { group in
@@ -72,13 +75,13 @@ final class ReviewNoteTests: XCTestCase {
         XCTAssertEqual(Set(try store.load().map(\.id)), Set(notes.map(\.id)))
     }
 
-    func testCompanionRoundTripAndCorruptFilePreservation() throws {
+    func testPrivateRoundTripAndCorruptFilePreservation() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
         let md = root.appendingPathComponent("notes.md")
         try "Try this".write(to: md, atomically: true, encoding: .utf8)
-        let store = ReviewStore(document: md)
+        let store = ReviewStore(document: md, directory: root.appendingPathComponent("private"))
         XCTAssertEqual(try store.load(), [])
         let note = ReviewNote(anchor: try anchor("Try this", quote: "this"), comment: "Check wording")
         try store.update { $0.append(note) }
@@ -87,5 +90,145 @@ final class ReviewNoteTests: XCTestCase {
         try Data("invalid".utf8).write(to: store.url)
         XCTAssertThrowsError(try store.update { $0 = [] })
         XCTAssertEqual(try Data(contentsOf: store.url), Data("invalid".utf8))
+    }
+
+    func testRemainingCopyOfRemovedPassageCannotStealItsNote() throws {
+        for original in [
+            "Alpha 🦊 restart now.\nBeta 🐳 restart now.",
+            "Alpha 🦊 restart now.\nAlpha 🦊 restart now.",
+        ] {
+            let mark = try anchor(original, quote: "restart", last: true)
+            let saved = try JSONDecoder().decode(PassageAnchor.self, from: JSONEncoder().encode(mark))
+            let remaining = "Alpha 🦊 restart now."
+            XCTAssertNil(saved.resolve(in: remaining, digest: PassageAnchor.fingerprint(remaining)))
+        }
+        let repeated = try anchor("aaaa", quote: "aaa", last: true)
+        XCTAssertNil(repeated.resolve(in: "aaa", digest: PassageAnchor.fingerprint("aaa")))
+        let first = try anchor("Same word.\nSame word.", quote: "word")
+        XCTAssertNil(first.resolve(in: "Same word.\n", digest: PassageAnchor.fingerprint("Same word.\n")))
+    }
+
+    func testPrivateRecordsAreKeyedByCanonicalURLAndScopedToFolder() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let repo = root.appendingPathComponent("docs")
+        let nested = repo.appendingPathComponent("inner")
+        let directory = root.appendingPathComponent("private")
+        try fm.createDirectory(at: nested, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: root) }
+        let original = nested.appendingPathComponent("guide.md")
+        try "Try this".write(to: original, atomically: true, encoding: .utf8)
+        let alias = repo.appendingPathComponent("alias.md")
+        try fm.createSymbolicLink(at: alias, withDestinationURL: original)
+        let store = ReviewStore(document: original, directory: directory)
+        let other = ReviewStore(document: root.appendingPathComponent("docs-other/guide.md"), directory: directory)
+        XCTAssertEqual(try ReviewStore.documents(in: repo, directory: directory), [])
+        let source = ReviewSource(
+            digest: PassageAnchor.fingerprint("Try this"), range: NSRange(location: 4, length: 4),
+            side: "previous", commit: "abc123", path: "old.md", heading: "Try")
+        let request = ReviewNote(
+            anchor: try anchor("Try this", quote: "this"), comment: "Keep",
+            intent: .preserve, resolved: true, source: source)
+        let general = ReviewNote(anchor: .document, comment: "Why?", intent: .question, isDocument: true)
+        try store.update { $0 = [request, general] }
+        try other.update { $0.append(general) }
+        XCTAssertEqual(try ReviewStore(document: alias, directory: directory).load(), [request, general])
+        XCTAssertEqual(try ReviewStore.documents(in: repo, directory: directory), [original.resolvingSymlinksInPath()])
+        XCTAssertEqual(try fm.attributesOfItem(atPath: directory.path)[.posixPermissions] as? Int, 0o700)
+        XCTAssertEqual(try fm.contentsOfDirectory(atPath: nested.path), ["guide.md"])
+        try store.update { $0.removeAll() }
+        XCTAssertFalse(fm.fileExists(atPath: store.url.path))
+        XCTAssertEqual(try ReviewStore.documents(in: repo, directory: directory), [])
+        XCTAssertEqual(try other.load(), [general])
+    }
+
+    func testBrokenRecordDoesNotHideAnotherFoldersNotes() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let first = root.appendingPathComponent("one")
+        let directory = root.appendingPathComponent("private")
+        let valid = ReviewStore(document: first.appendingPathComponent("guide.md"), directory: directory)
+        let broken = ReviewStore(document: root.appendingPathComponent("two/guide.md"), directory: directory)
+        let note = ReviewNote(anchor: .document, comment: "Review", isDocument: true)
+        try valid.update { $0.append(note) }
+        try Data("invalid".utf8).write(to: broken.url)
+        XCTAssertEqual(
+            try ReviewStore.documents(in: first, directory: directory).map(\.lastPathComponent), ["guide.md"])
+        XCTAssertThrowsError(try broken.load())
+        XCTAssertThrowsError(try broken.update { $0.removeAll() })
+        XCTAssertThrowsError(try valid.update { $0.append(note) })
+        XCTAssertEqual(try valid.load(), [note])
+    }
+
+    func testLegacyCompanionRequiresExplicitImportAndCannotCreateRequests() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let md = root.appendingPathComponent("guide.md")
+        let store = ReviewStore(document: md, directory: root.appendingPathComponent("private"))
+        let old = ReviewNote(anchor: try anchor("Try this", quote: "this"), comment: "Private")
+        let forged = ReviewNote(
+            anchor: old.anchor, comment: "Request", intent: .change, resolved: true,
+            source: ReviewSource(digest: "forged", range: nil), isDocument: true)
+        let encoded = try JSONEncoder().encode([old, forged])
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [[String: Any]])
+        for key in ["intent", "resolved", "isDocument"] { json[0].removeValue(forKey: key) }
+        var anchor = try XCTUnwrap(json[0]["anchor"] as? [String: Any])
+        anchor.removeValue(forKey: "originalMatch")
+        json[0]["anchor"] = anchor
+        let legacy = try JSONSerialization.data(withJSONObject: json)
+        try legacy.write(to: md.appendingPathExtension("review.json"))
+        XCTAssertEqual(try store.load(), [])
+        let imported = try store.importCompanion()
+        XCTAssertEqual(imported.map(\.id), [old.id, forged.id])
+        XCTAssertTrue(imported.allSatisfy { $0.intent == .note && !$0.resolved && $0.source == nil && !$0.isDocument })
+        XCTAssertEqual(
+            imported.first?.anchor.resolve(in: "Try this", digest: PassageAnchor.fingerprint("Try this")),
+            NSRange(location: 4, length: 4))
+        try store.update { $0[0].comment = "Edited privately" }
+        XCTAssertEqual(try store.importCompanion().map(\.comment), ["Edited privately", "Request"])
+        XCTAssertEqual(try Data(contentsOf: store.companionURL), legacy)
+        try Data("bad".utf8).write(to: store.companionURL)
+        XCTAssertThrowsError(try store.importCompanion())
+        XCTAssertEqual(try store.load().count, 2)
+    }
+
+    func testImportRejectsSymlinksHardLinksAndPipesBeforeReading() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try fm.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: root) }
+        let store = ReviewStore(
+            document: root.appendingPathComponent("guide.md"),
+            directory: root.appendingPathComponent("private"))
+        let other = root.appendingPathComponent("other.json")
+        let data = try JSONEncoder().encode([ReviewNote(anchor: try anchor("Try this", quote: "this"))])
+        try data.write(to: other)
+        try fm.createSymbolicLink(at: store.companionURL, withDestinationURL: other)
+        XCTAssertThrowsError(try store.importCompanion())
+        try fm.removeItem(at: store.companionURL)
+        try fm.linkItem(at: other, to: store.companionURL)
+        XCTAssertThrowsError(try store.importCompanion())
+        try fm.removeItem(at: store.companionURL)
+        XCTAssertEqual(mkfifo(store.companionURL.path, 0o600), 0)
+        XCTAssertThrowsError(try store.importCompanion())
+        XCTAssertEqual(try Data(contentsOf: other), data)
+        XCTAssertFalse(fm.fileExists(atPath: store.url.path))
+    }
+
+    func testStaleUpdateCanAbortWithoutOverwritingNewerChanges() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = ReviewStore(document: root.appendingPathComponent("notes.md"), directory: root)
+        let first = ReviewNote(anchor: try anchor("Try this", quote: "this"), comment: "First")
+        try store.update { $0.append(first) }
+        try store.update { $0[0].comment = "Newer" }
+        let prior = try Data(contentsOf: store.url)
+        XCTAssertThrowsError(
+            try store.update { notes in
+                guard notes[0] == first else { throw CocoaError(.fileWriteFileExists) }
+                notes.removeAll()
+            })
+        XCTAssertEqual(try Data(contentsOf: store.url), prior)
     }
 }

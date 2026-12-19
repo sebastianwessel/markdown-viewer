@@ -6,6 +6,7 @@ let package = Package(
     defaultLocalization: "en",
     platforms: [.macOS(.v14)],
     products: [
+        .executable(name: "md-viewer", targets: ["ReviewCLI"]),
         .executable(name: "ReaderApp", targets: ["ReaderApp"]),
         .executable(name: "ReaderPreview", targets: ["ReaderPreview"])
     ],
@@ -22,9 +23,11 @@ let package = Package(
             .product(name: "MermaidLayout", package: "MermaidKit"),
             .product(name: "MermaidRender", package: "MermaidKit")
         ], resources: [.process("Resources")]),
+        .target(name: "ReviewTransport", path: "Sources/ReviewCLI/Transport"),
+        .executableTarget(name: "ReviewCLI", dependencies: ["ReviewTransport"], exclude: ["Transport"]),
         .executableTarget(
             name: "ReaderApp",
-            dependencies: ["ReaderRendering"],
+            dependencies: ["ReaderRendering", "ReviewTransport"],
             resources: [.process("Resources")]
         ),
         .executableTarget(
@@ -34,7 +37,8 @@ let package = Package(
             linkerSettings: [.unsafeFlags(["-Xlinker", "-e", "-Xlinker", "_NSExtensionMain"])]
         ),
         .testTarget(name: "ReaderRenderingTests", dependencies: ["ReaderRendering"]),
-        .testTarget(name: "ReaderAppTests", dependencies: ["ReaderApp", "ReaderRendering"])
+        .testTarget(name: "ReviewCLITests", dependencies: ["ReviewCLI", "ReviewTransport"]),
+        .testTarget(name: "ReaderAppTests", dependencies: ["ReaderApp", "ReaderRendering", "ReviewTransport"])
     ],
     swiftLanguageModes: [.v5]
 )

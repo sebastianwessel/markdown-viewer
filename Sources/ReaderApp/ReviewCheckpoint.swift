@@ -1,0 +1,294 @@
+import CryptoKit
+import Darwin
+import Foundation
+import ReaderRendering
+
+enum ReviewDecision: String, Codable, CaseIterable, Sendable {
+    case pending, accepted, reopen, dismissed
+}
+
+struct ReviewItem: Codable, Sendable {
+    let path: String
+    let note: ReviewNote
+    /// Verified Markdown coordinates in the actual file handed off, which
+    /// may differ from the earlier Git version on which this note was made.
+    let range: NSRange?
+}
+
+struct ReviewCheckpoint: Sendable {
+    fileprivate struct Snapshot: Codable, Sendable {
+        let id: UUID
+        let created: Date
+        let root: String
+        let items: [ReviewItem]
+        let instructions: String?
+        let files: [String: CheckpointFile]
+    }
+
+    fileprivate struct State: Codable, Sendable {
+        var revision: UUID?
+        var decisions: [UUID: ReviewDecision] = [:]
+        var fingerprints: [UUID: String] = [:]
+        var responses: [UUID: String] = [:]
+
+        init() {}
+
+        init(from decoder: Decoder) throws {
+            let fields = try decoder.container(keyedBy: CodingKeys.self)
+            revision = try fields.decodeIfPresent(UUID.self, forKey: .revision)
+            decisions = try fields.decode([UUID: ReviewDecision].self, forKey: .decisions)
+            responses = try fields.decode([UUID: String].self, forKey: .responses)
+            // Preserve readable history and replies. A decision without its
+            // evidence must be checked again, even if the request ID matches.
+            fingerprints =
+                try fields.decodeIfPresent([UUID: String].self, forKey: .fingerprints)
+                ?? decisions.mapValues { _ in "" }
+        }
+    }
+
+    fileprivate let snapshot: Snapshot
+    fileprivate var state = State()
+    var id: UUID { snapshot.id }
+    var reviewRoot: URL { URL(fileURLWithPath: snapshot.root, isDirectory: true) }
+    var created: Date { snapshot.created }
+    var items: [ReviewItem] { snapshot.items }
+    var instructions: String? { snapshot.instructions }
+    var decisions: [UUID: ReviewDecision] {
+        get { state.decisions }
+        set { state.decisions = newValue }
+    }
+    var responses: [UUID: String] {
+        get { state.responses }
+        set { state.responses = newValue }
+    }
+
+    func baseline(for path: String) -> String? { snapshot.files[path]?.text }
+
+    /// Replies are evidence from the sender. They carry no authority to
+    /// close requests, supply paths, or modify the captured instructions.
+    mutating func importResponses(_ text: String) throws {
+        guard text.utf8.count <= 1_048_576,
+            let replies = try? JSONDecoder().decode([String: String].self, from: Data(text.utf8)),
+            !replies.isEmpty
+        else { throw CocoaError(.fileReadCorruptFile) }
+        let known = Set(items.map { $0.note.id })
+        var validated: [UUID: String] = [:]
+        for (key, reply) in replies {
+            guard let id = UUID(uuidString: key), known.contains(id) || decisions[id] == .reopen,
+                validated[id] == nil,
+                !reply.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            else { throw CocoaError(.fileReadCorruptFile) }
+            validated[id] = reply
+        }
+        state.responses.merge(validated) { _, reply in reply }
+    }
+
+    func followUp(_ evidence: [ReviewEvidence] = []) -> String {
+        let root = reviewRoot
+        let drafts = items.compactMap { item -> ReviewDraft? in
+            let decision = decisions[item.note.id] ?? .pending
+            guard decision == .pending || decision == .reopen else { return nil }
+            let path = evidence.first { $0.id == item.note.id }?.path ?? item.path
+            // The handoff line may no longer locate this passage.
+            return ReviewDraft(url: root.appendingPathComponent(path), note: item.note, source: nil)
+        }
+        var body = ReviewDraft.markdown(drafts, root: root)
+        for row in evidence where row.item == nil && decisions[row.id] == .reopen {
+            if body.isEmpty { body = "# Review requests" }
+            body += "\n\n## Recheck additional edit · \(row.path)\nID: \(row.id.uuidString)"
+            body += "\n\nPlease explain the change at this location before making further edits."
+            if let line = row.line { body += " Check line \(line)." }
+        }
+        guard !body.isEmpty, let instructions, !instructions.isEmpty else { return body }
+        return body + "\n\n" + instructions
+    }
+}
+
+struct ReviewCheckpointStore: Sendable {
+    private let root: URL
+    private let directory: URL
+
+    init(root: URL, directory: URL = ReviewStore.directory) {
+        self.root = root.standardizedFileURL.resolvingSymlinksInPath()
+        let key = SHA256.hash(data: Data(self.root.path.utf8)).map { String(format: "%02x", $0) }.joined()
+        self.directory = directory.appending(path: "Checkpoints/\(key)", directoryHint: .isDirectory)
+    }
+
+    func capture(_ drafts: [ReviewDraft], instructions: String? = nil) throws -> ReviewCheckpoint {
+        guard !drafts.isEmpty, Set(drafts.map(\.id)).count == drafts.count,
+            drafts.allSatisfy({ ReviewDraft.shareable($0.note) })
+        else { throw CocoaError(.fileWriteUnknown) }
+        var files: [String: CheckpointFile] = [:]
+        let items = try drafts.map { draft in
+            try Task.checkCancellation()
+            let url = draft.url.standardizedFileURL.resolvingSymlinksInPath()
+            guard let path = CheckpointFile.path(of: url, in: root) else { throw CocoaError(.fileReadNoPermission) }
+            let file = try files[path] ?? CheckpointFile.read(path, in: root)
+            files[path] = file
+            return ReviewItem(path: path, note: draft.note, range: file.range(for: draft))
+        }
+        let checkpoint = ReviewCheckpoint(
+            snapshot: .init(
+                id: UUID(), created: Date(), root: root.path, items: items, instructions: instructions, files: files))
+        let data = try JSONEncoder().encode(checkpoint.snapshot)
+        try locked {
+            try data.write(to: snapshotURL(checkpoint.id), options: .atomic)
+        }
+        return checkpoint
+    }
+
+    func history(onUnreadable: () -> Void = {}) throws -> [ReviewCheckpoint] {
+        try readHistory(latestOnly: false, onUnreadable: onUnreadable)
+    }
+
+    /// The immutable snapshot's timestamp is independent of later decisions.
+    /// On activation avoid loading all earlier document contents.
+    func latest() throws -> ReviewCheckpoint? {
+        try readHistory(latestOnly: true, onUnreadable: {}).first
+    }
+
+    private func readHistory(latestOnly: Bool, onUnreadable: () -> Void) throws -> [ReviewCheckpoint] {
+        guard FileManager.default.fileExists(atPath: directory.path) else { return [] }
+        return try locked {
+            func timestamp(_ url: URL) -> Date {
+                (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate)
+                    ?? .distantPast
+            }
+            let urls = try FileManager.default.contentsOfDirectory(
+                at: directory, includingPropertiesForKeys: [.contentModificationDateKey]
+            )
+            .filter { $0.pathExtension == "json" }
+            .sorted { timestamp($0) > timestamp($1) }
+            var result: [ReviewCheckpoint] = []
+            for url in urls {
+                try Task.checkCancellation()
+                do {
+                    result.append(try load(url))
+                    if latestOnly { return result }
+                } catch {
+                    // Preserve damaged records for recovery. Never load a
+                    // snapshot without its decisions if the state is corrupt.
+                    onUnreadable()
+                }
+            }
+            if !urls.isEmpty && result.isEmpty { throw CocoaError(.fileReadCorruptFile) }
+            return result.sorted { $0.created > $1.created }
+        }
+    }
+
+    func needsReview(_ checkpoint: ReviewCheckpoint) -> Bool {
+        guard checkpoint.snapshot.root == root.path else { return false }
+        let byPath = Dictionary(grouping: checkpoint.items, by: \.path)
+        for (path, items) in byPath {
+            guard !Task.isCancelled, let file = checkpoint.snapshot.files[path] else { return false }
+            let comparison = CheckpointComparison(file: file, path: path, root: root)
+            guard comparison.hasChanges || items.contains(where: { checkpoint.state.fingerprints[$0.note.id] != nil })
+            else { continue }
+            let rows = items.map(comparison.verify) + comparison.otherChanges()
+            if rows.contains(where: { row in
+                if let key = checkpoint.state.fingerprints[row.id], key != row.fingerprint { return true }
+                let choice = checkpoint.decisions[row.id] ?? .pending
+                return comparison.hasChanges && (choice == .pending || choice == .reopen)
+                    && (row.status != .unchanged || row.previousPath != nil)
+            }) {
+                return true
+            }
+        }
+        return false
+    }
+
+    private func load(_ url: URL) throws -> ReviewCheckpoint {
+        let saved = try JSONDecoder().decode(ReviewCheckpoint.Snapshot.self, from: Data(contentsOf: url))
+        guard saved.root == root.path, snapshotURL(saved.id).lastPathComponent == url.lastPathComponent,
+            Set(saved.items.map { $0.note.id }).count == saved.items.count,
+            saved.items.allSatisfy({
+                saved.files[$0.path] != nil && CheckpointFile.valid($0.path) && ReviewDraft.shareable($0.note)
+            })
+        else { throw CocoaError(.fileReadCorruptFile) }
+        var checkpoint = ReviewCheckpoint(snapshot: saved)
+        if let state = try state(saved.id) { checkpoint.state = state }
+        return checkpoint
+    }
+
+    // The full documents are immutable. Only write the small decision record
+    // on a click and reject stale edits from another window.
+    func save(_ checkpoint: inout ReviewCheckpoint, deciding row: ReviewEvidence? = nil) throws {
+        var next = checkpoint.state
+        if let row {
+            // Reject a decision on an outdated preview, including a file
+            // replaced or moved while the sheet was open.
+            let path = row.previousPath ?? row.path
+            guard checkpoint.snapshot.root == root.path, let file = checkpoint.snapshot.files[path],
+                let (currentPath, current) = try? file.current(path: path, root: root),
+                currentPath == row.path, row.matches(current)
+            else { throw CocoaError(.fileWriteFileExists) }
+            next.fingerprints[row.id] = row.fingerprint
+        }
+        next.fingerprints = next.fingerprints.filter { next.decisions[$0.key] != nil }
+        try locked {
+            guard checkpoint.snapshot.root == root.path,
+                FileManager.default.fileExists(atPath: snapshotURL(checkpoint.id).path),
+                try state(checkpoint.id)?.revision == checkpoint.state.revision
+            else { throw CocoaError(.fileWriteFileExists) }
+            next.revision = UUID()
+            try JSONEncoder().encode(next).write(to: stateURL(checkpoint.id), options: .atomic)
+            checkpoint.state = next
+        }
+    }
+
+    func delete(_ checkpoint: ReviewCheckpoint) throws {
+        try locked {
+            guard checkpoint.snapshot.root == root.path else { throw CocoaError(.fileWriteNoPermission) }
+            guard try state(checkpoint.id)?.revision == checkpoint.state.revision else {
+                throw CocoaError(.fileWriteFileExists)
+            }
+            let state = stateURL(checkpoint.id)
+            if FileManager.default.fileExists(atPath: state.path) { try FileManager.default.removeItem(at: state) }
+            try FileManager.default.removeItem(at: snapshotURL(checkpoint.id))
+        }
+    }
+
+    func verify(_ checkpoint: inout ReviewCheckpoint) -> [ReviewEvidence] {
+        let rows = verify(checkpoint)
+        for row in rows {
+            guard let key = checkpoint.state.fingerprints[row.id], key != row.fingerprint else { continue }
+            checkpoint.state.decisions.removeValue(forKey: row.id)
+            checkpoint.state.fingerprints.removeValue(forKey: row.id)
+        }
+        return rows
+    }
+
+    func verify(_ checkpoint: ReviewCheckpoint) -> [ReviewEvidence] {
+        guard checkpoint.snapshot.root == root.path else { return [] }
+        var results: [UUID: ReviewEvidence] = [:]
+        var others: [ReviewEvidence] = []
+        let byPath = Dictionary(grouping: checkpoint.items, by: \.path)
+        for path in byPath.keys.sorted() {
+            guard let file = checkpoint.snapshot.files[path], let items = byPath[path] else { continue }
+            let comparison = CheckpointComparison(file: file, path: path, root: root)
+            for item in items { results[item.note.id] = comparison.verify(item) }
+            others += comparison.otherChanges()
+        }
+        return checkpoint.items.compactMap { results[$0.note.id] } + others
+    }
+
+    private func snapshotURL(_ id: UUID) -> URL { directory.appendingPathComponent(id.uuidString + ".json") }
+    private func stateURL(_ id: UUID) -> URL { directory.appendingPathComponent(id.uuidString + ".state") }
+
+    private func state(_ id: UUID) throws -> ReviewCheckpoint.State? {
+        let url = stateURL(id)
+        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+        return try JSONDecoder().decode(ReviewCheckpoint.State.self, from: Data(contentsOf: url))
+    }
+
+    private func locked<T>(_ action: () throws -> T) throws -> T {
+        try FileManager.default.createDirectory(
+            at: directory, withIntermediateDirectories: true,
+            attributes: [.posixPermissions: 0o700])
+        let fd = open(directory.path, O_RDONLY | O_CLOEXEC | O_DIRECTORY | O_NOFOLLOW)
+        guard fd >= 0 else { throw CocoaError(.fileWriteNoPermission) }
+        defer { close(fd) }
+        guard fchmod(fd, 0o700) == 0, flock(fd, LOCK_EX) == 0 else { throw CocoaError(.fileWriteNoPermission) }
+        return try action()
+    }
+}

@@ -62,6 +62,19 @@ final class ComparisonGutterTests: XCTestCase {
             windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
         gutter.mouseDown(with: event)
         XCTAssertEqual(clicked, modified.index)
+        var commented: Int?
+        gutter.commentTitle = { _ in "Comment on Current" }
+        gutter.onComment = { commented = $0 }
+        let button = try XCTUnwrap(gutter.subviews.compactMap { $0 as? NSButton }.first)
+        XCTAssertTrue(button.isHidden)
+        gutter.mouseMoved(with: event)
+        XCTAssertFalse(button.isHidden)
+        XCTAssertTrue(button.frame.contains(mid))
+        button.performClick(nil)
+        XCTAssertEqual(commented, modified.index)
+        gutter.mouseMoved(with: event)
+        gutter.invalidateGeometry()
+        XCTAssertTrue(button.isHidden)
         // Optional native bitmap for visual inspection; no screenshot in regular tests.
         if let path = ProcessInfo.processInfo.environment["MDVIEWER_RIBBON_PROBE"] {
             for appearance in [NSAppearance.Name.aqua, .darkAqua] {
