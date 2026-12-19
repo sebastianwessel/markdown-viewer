@@ -132,7 +132,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         comparison.onShowProperties = { [weak self] in self?.properties.show() }
         comparison.onModeChanged = { [weak self] in
             guard let self else { return }
-            review?.comparisonContexts = comparison.reviewContexts
+            self.review?.comparisonContexts = comparison.reviewContexts
             history.setReview(comparison.isActive ? comparison.baseline : nil,
                               readingViewport: reader.contentView.bounds.origin)
             updateDocumentPresentation()
