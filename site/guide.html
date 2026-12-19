@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>User guide — Markdown Viewer for Mac</title>
-  <meta name="description" content="Install Markdown Viewer from GitHub Releases or Homebrew, review Git changes, and use AI chat with Codex or Claude Code to check answers against your document.">
+  <meta name="description" content="Install Markdown Viewer, review Git changes, use on-device chat or connect Claude Code or Codex. Set up Siri shortcuts and use Writing Tools on Mac.">
   <link rel="icon" href="./assets/icon.png">
   <link rel="preload" href="./assets/inter.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="./product.css">
@@ -41,6 +41,7 @@
       <a href="#check">Check the results</a>
       <a href="#preview">What’s new in 1.0</a>
       <a href="#assistant">AI chat</a>
+      <a href="#apple-shortcuts">Siri and Writing Tools</a>
       <a href="#share">Print, share and preview</a>
       <a href="#shortcuts">Keyboard shortcuts</a>
       <a href="#privacy">Privacy and files</a>
@@ -313,19 +314,26 @@ ATLAS_DEBUG=true
     <section id="assistant">
       <h2>AI chat with Ask Assistant</h2>
       <p><a href="#preview">Version 1.0</a> lets you ask questions beside the document and jump from the answer to the source. Chat is optional. Reading, commenting and the offline change summary work without an AI account.</p>
-      <h3>Connect Codex or Claude Code</h3>
-      <p>Install a supported Codex or Claude Code command-line tool on your Mac and sign in through Terminal. Chat uses your existing account and your provider may charge for usage.</p>
-      <p>Click <strong>Ask Assistant</strong> (the sparkles button) in the toolbar or choose <strong>Review → Ask Assistant…</strong>. Look for <strong>Chat</strong> beside <strong>Outline</strong> in the right sidebar. During a comparison, you’ll also see <strong>Summary</strong>. Compact windows open Chat in a separate panel. The reader detects supported tools. Choose one in Chat to switch providers. It remembers your choice.</p>
+      <h3>Ask a question on your Mac</h3>
+      <p>Click the sparkles button (<strong>Ask Assistant</strong>) or choose <strong>Review → Ask Assistant…</strong>. Look for <strong>Chat</strong> beside <strong>Outline</strong> in the right sidebar. Compact windows open Chat in a separate panel.</p>
+      <p>Check the destination before sending. On a supported Mac running macOS 26 or later, <strong>On This Mac</strong> is the first choice when Apple’s on-device model is ready. It works offline and needs no separate account. Chat remembers a provider you’ve already chosen.</p>
+      <details>
+        <summary>On This Mac isn’t available</summary>
+        <p>Check <a href="https://support.apple.com/en-us/121115">Apple Intelligence availability</a> for your Mac, language and region. On macOS 26, check that Apple Intelligence is enabled in System Settings. If the model is downloading, wait for it to finish and choose <strong>Rescan</strong>.</p>
+        <p>If a question is too long, select a shorter passage and reopen <strong>Ask Assistant</strong>, or choose <strong>New Chat</strong> to clear the conversation. A failed request never switches providers automatically.</p>
+      </details>
+      <h3>Use Claude Code or Codex</h3>
+      <p>The GitHub edition also detects supported command-line tools. Sign in to your preferred tool in Terminal, choose <strong>Rescan</strong> and select it in Chat. If Apple’s model isn’t available on first use, Chat can offer an installed tool. If your saved choice is missing, choose a provider yourself. External providers may charge for usage.</p>
       <figure>
         <button type="button" data-zoom disabled><img src="./assets/assistant.webp" width="2320" height="1504" loading="lazy" decoding="async" alt="In the Chat sidebar, Codex lists two tasks under Amber. Numbered citations point to highlighted text in the Atlas plan."></button>
-        <figcaption>Follow a citation in Chat to check the answer against the highlighted passage.
+        <figcaption>In this example, a citation in Codex’s answer highlights the matching task in the document.
           <details class="variant"><summary>View in dark mode</summary><img src="./assets/assistant-dark.webp" width="2320" height="1504" alt="The Atlas plan and Chat sidebar with numbered citations and matching highlights in dark mode" loading="lazy" decoding="async"></details>
         </figcaption>
       </figure>
       <h3>Try a follow-up question</h3>
       <ol>
         <li>Open <a href="https://github.com/sebastianwessel/markdown-viewer/blob/main/Examples/Atlas.md"><code>Examples/Atlas.md</code></a> from your source folder, or download the raw file from GitHub and open it in Markdown Viewer. In Chat, check the provider and choose <strong>Document</strong> for the whole plan.</li>
-        <li>Ask “What would trigger a rollback? Answer in one sentence and call this check Amber.” Click the eye button (<strong>Preview prompt</strong>) to see what the reader will share. Press <kbd>Return</kbd> to send or <kbd>Shift-Return</kbd> for a new line. Confirm sharing when prompted.</li>
+        <li>Ask “What would trigger a rollback? Answer in one sentence and call this check Amber.” Click the eye button (<strong>Preview prompt</strong>) to check the question, context and recent conversation. Press <kbd>Return</kbd> to send or <kbd>Shift-Return</kbd> for a new line. Confirm sharing when prompted.</li>
         <li>Follow up with “What did we call that check, and which two tasks are still open? Give a short heading and two bullets.”</li>
       </ol>
       <h3 id="citations">Check an answer against the document</h3>
@@ -335,11 +343,11 @@ ATLAS_DEBUG=true
       <h3 id="assistant-review">Review a Git change</h3>
       <p>Open a <a href="#review">comparison</a>. Start in <strong>Summary</strong> to find changes offline. For a closer look, open <strong>Ask Assistant</strong>, choose <strong>Git diff</strong> and ask “Which setup steps changed? Quote the lines that support each answer.” Follow the citations and <a href="#compare-notes">comment on the change</a> if it needs work.</p>
       <p>Chat leaves your document and GitHub review untouched. To send your requests to a coding agent that’s waiting for feedback, use <a href="#agent">Prepare Review</a>.</p>
-      <h3 id="assistant-context">Choose what to share</h3>
+      <h3 id="assistant-context">Choose the passage or version</h3>
       <p>The chat starts with your selection. Without one, it uses the Git diff during a comparison and the whole document during ordinary reading. Choose <strong>Previous</strong> or <strong>Current</strong> to discuss one side of a comparison. For a different passage, select it and open <strong>Ask Assistant</strong> again.</p>
       <p>To ask about a marked passage, click its highlight or comment in <strong>Notes</strong>, then open <strong>Ask Assistant</strong> again. Check that <strong>Context</strong> shows <strong>Selection</strong> and use <strong>Preview prompt</strong> to check the selected words. Chat doesn’t attach your saved comment or label the text as highlighted. If the comment matters to your question, include the details you want to share.</p>
       <h3 id="assistant-sharing">Control sharing across documents</h3>
-      <p>Open the lock menu in Chat, for example <strong>Sharing with Codex</strong>. Your choice applies to every document and open chat for that provider. Claude Code and Codex have separate settings.</p>
+      <p>For Claude Code or Codex, open the lock menu in Chat, for example <strong>Sharing with Codex</strong>. Your choice applies to every document and open chat for that provider. <strong>On This Mac</strong> works locally and has no sharing menu.</p>
       <ul>
         <li><strong>Ask</strong> (default) prompts you the first time you send a question about a context in a chat. Choose <strong>Send and Allow This Chat</strong> to continue with that context.</li>
         <li><strong>Always Allow</strong> skips confirmation. You still send each question yourself.</li>
@@ -348,10 +356,26 @@ ATLAS_DEBUG=true
       <p>You can also check <strong>Always allow Codex for all documents</strong> in the confirmation dialog and choose <strong>Send and Always Allow</strong>. To bring back confirmation, choose <strong>Ask</strong> in the lock menu. See <a href="./privacy.html#assistant">what the assistant shares</a>.</p>
       <p>Each provider and context has its own conversation. Follow-ups can include up to six recent exchanges. Check <strong>Preview prompt</strong> before sending sensitive information. <strong>New Chat</strong> clears the current conversation and keeps any saved permission. Switch to <strong>Outline</strong> to keep the conversation open, or choose <strong>Close Chat</strong> to end it. Switching documents ends the chat. <strong>Stop</strong> ends the wait but can’t recall a sent request.</p>
       <details>
-        <summary>My provider doesn’t appear</summary>
+        <summary>Claude Code or Codex doesn’t appear</summary>
         <p>The reader looks for supported signed native command-line tools, including those in some desktop apps. A script alone won’t work. Install or update the tool, sign in through Terminal and choose <strong>Rescan</strong>. A failed request never switches providers automatically.</p>
-        <p>The separate App Store test build offers <strong>Copy Prompt</strong> only.</p>
+        <p>The separate App Store test build supports local chat and offers <strong>Copy Prompt</strong> when the model is unavailable. It never launches an external tool.</p>
       </details>
+    </section>
+
+    <section id="apple-shortcuts">
+      <h2>Siri and Writing Tools</h2>
+      <h3>Start a summary with Siri</h3>
+      <p>In <a href="#preview">version 1.0</a>, save a shortcut once and use its name whenever you want to review the open page.</p>
+      <ol>
+        <li>Open a document in Markdown Viewer. In the Mac <strong>Shortcuts</strong> app, click <strong>+</strong> and search the action list for <strong>Markdown Viewer</strong>.</li>
+        <li>Add <strong>Summarize Document</strong>, name the shortcut “Review my page” and close the editor. Return to the document.</li>
+        <li>With your Mac unlocked, activate Siri and say “Review my page”. The reader prepares a summary request in <a href="#assistant">Chat</a>. Check the context and provider before you send it.</li>
+      </ol>
+      <p>Try <strong>Ask About Document</strong> to reuse a question like “Which deadlines changed?” or <strong>Show Outline</strong> to jump to the headings without using AI. If the action can’t find a document, open one, close any dialogs and try again.</p>
+      <p>See Apple’s guides to <a href="https://support.apple.com/guide/shortcuts-mac/apd84c576f8c/mac">creating a custom shortcut</a> and <a href="https://support.apple.com/guide/shortcuts-mac/apd07c25bb38/mac">running it with Siri</a>.</p>
+      <h3 id="writing-tools">Polish a comment before saving</h3>
+      <p>Where <a href="https://support.apple.com/guide/mac-help/mchldcd6c260/mac">Writing Tools</a> are available, select text in a comment or question, Control-click and choose <strong>Writing Tools → Show Writing Tools</strong>. Check the edits before saving or sending. On a read-only page, you can request a summary of selected text without changing the file.</p>
+      <p>macOS handles Siri and Writing Tools separately from local chat. See <a href="./privacy.html#apple-features">what these features share</a>.</p>
     </section>
 
     <section id="share">
@@ -395,7 +419,7 @@ ATLAS_DEBUG=true
       <p><a href="#updates">Update checks</a> contact GitHub for public release information. GitHub can see your IP address. The app compares versions on your Mac. <a href="#report">Problem reports</a> stay on your Mac until you choose to open GitHub.</p>
       <p>Notes and review history live in Application Support on your Mac. Snapshots include the full available text of reviewed working files. In <strong>Check Changes</strong>, choose <strong>Delete Review…</strong> to remove a review’s snapshots, replies and decisions. Your documents, notes and shared copies remain. Check for older <code>*.review.json</code> files before committing or sharing a folder.</p>
       <p>GitHub pull request commands contact GitHub using your GitHub CLI account. A waiting agent can pass returned feedback to its model provider. Check the preview before sending.</p>
-      <p>In version 1.0, <a href="#assistant">Ask Assistant</a> uses your chosen provider’s sign-in. Review <a href="./privacy.html#assistant">the sharing details</a> before sending sensitive text.</p>
+      <p>In version 1.0, <a href="#assistant">Ask Assistant</a> can work locally. Only Claude Code and Codex use an external provider account. Review <a href="./privacy.html#assistant">the sharing details</a> before sending sensitive text.</p>
     </section>
 
     <section id="troubleshoot">

@@ -10,18 +10,20 @@ final class AssistantConversationTests: XCTestCase {
         XCTAssertEqual(comparison.scopes, [.diff, .document])
         var empty = AssistantConversation(markdown: nil, diff: "", selection: "\u{00a0}")
         XCTAssertTrue(empty.scopes.isEmpty)
-        empty.append(question: "Why?", answer: "No text", scope: .selection, provider: .claude)
-        XCTAssertTrue(empty.turns(scope: .selection, provider: .claude).isEmpty)
-        XCTAssertEqual(empty.prompt("Why?", scope: .selection, provider: .claude), "")
+        empty.append(question: "Why?", answer: "No text", scope: .selection, provider: .external(.claude))
+        XCTAssertTrue(empty.turns(scope: .selection, provider: .external(.claude)).isEmpty)
+        XCTAssertEqual(empty.prompt("Why?", scope: .selection, provider: .external(.claude)), "")
     }
 
     func testPromptsPreserveExactContextAndNeverMixScopesOrProviders() {
         let patch = "@@ -1 +1 @@\r\n-red\r\n+blue\r\n"
         var chat = AssistantConversation(markdown: "Full Markdown", diff: patch, selection: "  Selected 🦊\n")
-        chat.append(question: "Patch question", answer: "Patch answer", scope: .diff, provider: .claude)
-        chat.append(question: "Document question", answer: "Document answer", scope: .document, provider: .claude)
-        chat.append(question: "Selection question", answer: "Selection answer", scope: .selection, provider: .codex)
-        let prompt = chat.prompt("  Follow up? \n", scope: .diff, provider: .claude)
+        chat.append(question: "Patch question", answer: "Patch answer", scope: .diff, provider: .external(.claude))
+        chat.append(
+            question: "Document question", answer: "Document answer", scope: .document, provider: .external(.claude))
+        chat.append(
+            question: "Selection question", answer: "Selection answer", scope: .selection, provider: .external(.codex))
+        let prompt = chat.prompt("  Follow up? \n", scope: .diff, provider: .external(.claude))
         XCTAssertTrue(prompt.contains("\n\nFollow up?\n\n"))
         XCTAssertTrue(
             prompt.contains(
@@ -37,35 +39,36 @@ final class AssistantConversationTests: XCTestCase {
         let preview = chat.prompt("Follow up?", scope: .diff, provider: nil)
         XCTAssertTrue(chat.turns(scope: .diff, provider: nil).isEmpty)
         XCTAssertFalse(preview.contains("Patch question"))
-        XCTAssertEqual(preview, chat.prompt("Follow up?", scope: .diff, provider: .codex))
-        XCTAssertTrue(chat.prompt("Why?", scope: .selection, provider: .codex).hasSuffix("  Selected 🦊\n"))
+        XCTAssertEqual(preview, chat.prompt("Follow up?", scope: .diff, provider: .external(.codex)))
+        XCTAssertTrue(chat.prompt("Why?", scope: .selection, provider: .external(.codex)).hasSuffix("  Selected 🦊\n"))
     }
 
     func testOnlyCompletedTurnsAreRememberedAndClearingOneThreadLeavesTheRest() {
         var chat = AssistantConversation(markdown: "Guide", diff: "Changes", selection: nil)
-        chat.append(question: "   ", answer: "Invalid", scope: .document, provider: .claude)
-        chat.append(question: "Stopped", answer: " \n", scope: .document, provider: .claude)
-        chat.append(question: "  Why? ", answer: "    code\n", scope: .document, provider: .claude)
-        chat.append(question: "Again?", answer: "Other", scope: .document, provider: .codex)
-        chat.append(question: "When?", answer: "Today", scope: .diff, provider: .claude)
-        XCTAssertEqual(chat.turns(scope: .document, provider: .claude), [.init(question: "Why?", answer: "    code\n")])
-        chat.clear(scope: .document, provider: .claude)
-        XCTAssertTrue(chat.turns(scope: .document, provider: .claude).isEmpty)
-        XCTAssertEqual(chat.turns(scope: .document, provider: .codex).first?.answer, "Other")
-        XCTAssertEqual(chat.turns(scope: .diff, provider: .claude).first?.answer, "Today")
+        chat.append(question: "   ", answer: "Invalid", scope: .document, provider: .external(.claude))
+        chat.append(question: "Stopped", answer: " \n", scope: .document, provider: .external(.claude))
+        chat.append(question: "  Why? ", answer: "    code\n", scope: .document, provider: .external(.claude))
+        chat.append(question: "Again?", answer: "Other", scope: .document, provider: .external(.codex))
+        chat.append(question: "When?", answer: "Today", scope: .diff, provider: .external(.claude))
+        XCTAssertEqual(
+            chat.turns(scope: .document, provider: .external(.claude)), [.init(question: "Why?", answer: "    code\n")])
+        chat.clear(scope: .document, provider: .external(.claude))
+        XCTAssertTrue(chat.turns(scope: .document, provider: .external(.claude)).isEmpty)
+        XCTAssertEqual(chat.turns(scope: .document, provider: .external(.codex)).first?.answer, "Other")
+        XCTAssertEqual(chat.turns(scope: .diff, provider: .external(.claude)).first?.answer, "Today")
         let fresh = AssistantConversation(markdown: "Guide", diff: "Changes", selection: nil)
-        XCTAssertTrue(fresh.turns(scope: .diff, provider: .claude).isEmpty)
+        XCTAssertTrue(fresh.turns(scope: .diff, provider: .external(.claude)).isEmpty)
     }
 
     func testOnlySixNewestTurnsAreSentInChronologicalOrderWhileTranscriptRemainsLonger() {
         var chat = AssistantConversation(markdown: "Document body", diff: nil, selection: nil)
         for index in 1...62 {
-            chat.append(question: "q[\(index)]", answer: "a[\(index)]", scope: .document, provider: .codex)
+            chat.append(question: "q[\(index)]", answer: "a[\(index)]", scope: .document, provider: .external(.codex))
         }
-        let visible = chat.turns(scope: .document, provider: .codex)
+        let visible = chat.turns(scope: .document, provider: .external(.codex))
         XCTAssertEqual(visible.count, 60)
         XCTAssertEqual(visible.first?.question, "q[3]")
-        let prompt = chat.prompt("Next?", scope: .document, provider: .codex)
+        let prompt = chat.prompt("Next?", scope: .document, provider: .external(.codex))
         XCTAssertFalse(prompt.contains("q[56]"))
         XCTAssertFalse(prompt.contains("a[56]"))
         let messages = prompt.components(separatedBy: "\n").filter { $0.hasPrefix("q[") || $0.hasPrefix("a[") }
@@ -76,21 +79,22 @@ final class AssistantConversationTests: XCTestCase {
         var chat = AssistantConversation(markdown: "Guide", diff: nil, selection: nil)
         let noHistory = chat.prompt("Next?", scope: .document, provider: nil)
         let long = String(repeating: "🦊", count: 5_000)
-        chat.append(question: "First", answer: "One" + long, scope: .document, provider: .claude)
-        chat.append(question: "Second", answer: "Two" + long, scope: .document, provider: .claude)
-        let followUp = chat.prompt("Next?", scope: .document, provider: .claude)
+        chat.append(question: "First", answer: "One" + long, scope: .document, provider: .external(.claude))
+        chat.append(question: "Second", answer: "Two" + long, scope: .document, provider: .external(.claude))
+        let followUp = chat.prompt("Next?", scope: .document, provider: .external(.claude))
         XCTAssertLessThanOrEqual(followUp.utf8.count - noHistory.utf8.count, 32 * 1024)
         XCTAssertTrue(followUp.contains("Two" + long))
         XCTAssertFalse(followUp.contains("First"))
         XCTAssertFalse(followUp.contains("One" + long))
-        chat.append(question: "Oversize", answer: long + long, scope: .document, provider: .claude)
-        XCTAssertEqual(chat.prompt("Next?", scope: .document, provider: .claude), noHistory)
-        XCTAssertEqual(chat.turns(scope: .document, provider: .claude).count, 3)
+        chat.append(question: "Oversize", answer: long + long, scope: .document, provider: .external(.claude))
+        XCTAssertEqual(chat.prompt("Next?", scope: .document, provider: .external(.claude)), noHistory)
+        XCTAssertEqual(chat.turns(scope: .document, provider: .external(.claude)).count, 3)
         let megabyte = String(repeating: "x", count: 1_048_576)
         for index in 1...4 {
-            chat.append(question: "Large \(index)", answer: megabyte, scope: .document, provider: .claude)
+            chat.append(question: "Large \(index)", answer: megabyte, scope: .document, provider: .external(.claude))
         }
         XCTAssertEqual(
-            chat.turns(scope: .document, provider: .claude).map(\.question), ["Large 2", "Large 3", "Large 4"])
+            chat.turns(scope: .document, provider: .external(.claude)).map(\.question),
+            ["Large 2", "Large 3", "Large 4"])
     }
 }

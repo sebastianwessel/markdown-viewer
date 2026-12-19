@@ -2,7 +2,7 @@
 
 **A free, open-source Markdown reader for Mac, licensed under [Apache 2.0](LICENSE).**
 
-Browse project docs, compare Git revisions side by side and leave a comment on the exact sentence. In [version 1.0](#whats-in-version-10), ask Codex or Claude Code about a change and follow its citations back to the page.
+Browse project docs, compare Git revisions side by side and leave a comment on the exact sentence. In [version 1.0](#whats-in-version-10), ask about a change on your Mac and follow the answer’s citations back to the page.
 
 [Download for Apple silicon](https://github.com/sebastianwessel/markdown-viewer/releases/latest/download/MarkdownViewer-macOS-arm64.zip) · [Latest release](https://github.com/sebastianwessel/markdown-viewer/releases/latest) · [User guide](docs/reader-guide.md) · [Website](https://sebastianwessel.github.io/markdown-viewer/) · [Privacy](https://sebastianwessel.github.io/markdown-viewer/privacy.html) · [Report an issue](https://github.com/sebastianwessel/markdown-viewer/issues/new/choose)
 
@@ -37,11 +37,12 @@ Check the tag on the [latest release](https://github.com/sebastianwessel/markdow
 - **[Review changes offline](docs/reader-guide.md#review-the-important-changes-first).** Start with a summary of changed settings, requirements and links. Check off highlights and return to the same comparison to pick up where you left off.
 - **[Follow a pull request](docs/reader-guide.md#review-a-specific-pull-request).** Look up a GitHub pull request by URL or number and search its inline comments. Jump to the matching Markdown line or open the discussion on GitHub.
 - **Find your place.** The outline follows scrolling. Press **⌘E** to search for selected text, then **⌘G** to jump to the next match.
-- **[Ask Assistant](docs/reader-guide.md#ask-an-assistant).** Ask about a selection, a document or a Git diff in the Chat sidebar. Follow numbered citations to the matching passages in the reader.
+- **[Ask Assistant](docs/reader-guide.md#ask-an-assistant).** Ask about a selection, page or Git diff without copying text into another app. Click a citation to check the highlighted words. On eligible Macs running macOS 26 or later, **On This Mac** uses Apple’s on-device model without a separate account.
+- **[Start with Siri](docs/reader-guide.md#siri-and-writing-tools).** Save a shortcut to draft a summary, prepare a question or show the outline. Use Writing Tools where available to polish a comment before you save it.
 
 ![Codex answering questions beside the rollout plan, with numbered citations and matching highlights](site/assets/assistant.webp)
 
-AI chat is optional. Markdown Viewer detects supported Codex and Claude Code installations and remembers your choice. Use your own signed-in account. Provider charges may apply. Preview exactly what you’ll share and set permissions per provider across all documents. Chat can include the words you marked, but it doesn’t attach saved comments or highlight markers.
+Chat starts with **On This Mac** when available and remembers any provider you choose. Prefer Claude Code or Codex? The GitHub build detects supported installations. Preview the prompt and choose what to share before sending. External providers use your own account and may charge for usage.
 
 ## Try a review
 

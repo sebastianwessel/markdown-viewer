@@ -1,0 +1,117 @@
+import Foundation
+import FoundationModels
+
+/// The system model runs on this Mac. No command-line tool, cloud model or
+/// implicit retry can receive the reader's prompt through this path.
+nonisolated enum AppleAssistant {
+    enum Availability: Equatable, Sendable {
+        case available, unsupported, disabled, preparing, unavailable
+    }
+
+    static func availability() -> Availability {
+        guard #available(macOS 26, *) else { return .unsupported }
+        let model = SystemLanguageModel.default
+        let state = availability(for: model.availability)
+        #if compiler(>=6.3)
+            // Model services can report .available even when no context can be allocated.
+            if #available(macOS 26.4, *), state == .available, model.contextSize == 0 { return .unavailable }
+        #endif
+        return state
+    }
+
+    @available(macOS 26, *)
+    static func availability(for state: SystemLanguageModel.Availability) -> Availability {
+        switch state {
+        case .available: return .available
+        case .unavailable(let reason):
+            switch reason {
+            case .deviceNotEligible: return .unsupported
+            case .appleIntelligenceNotEnabled: return .disabled
+            case .modelNotReady: return .preparing
+            @unknown default: return .unavailable
+            }
+        }
+    }
+
+    static func answer(_ prompt: String) async throws -> String {
+        guard #available(macOS 26, *) else { throw Failure.unavailable }
+        return try await request(prompt, availability: availability()) { text in
+            // The preview already includes this context's conversation history.
+            // A fresh session prevents unpreviewed history from leaking between requests.
+            let session = LanguageModelSession(model: SystemLanguageModel.default)
+            return try await session.respond(to: text).content
+        }
+    }
+
+    static func request(
+        _ prompt: String, availability: Availability, generate: (String) async throws -> String
+    ) async throws -> String {
+        try Task.checkCancellation()
+        guard availability == .available else { throw Failure.unavailable }
+        // Bound very large inputs before tokenization. Only the model can
+        // determine whether the complete request fits its actual token window.
+        guard prompt.utf8.count <= 2 * 1024 * 1024 else { throw Failure.context }
+        let response: String
+        do {
+            response = try await generate(prompt)
+        } catch {
+            if Task.isCancelled || error is CancellationError { throw CancellationError() }
+            throw Failure.classify(error)
+        }
+        try Task.checkCancellation()
+        guard response.unicodeScalars.contains(where: { !$0.properties.isWhitespace }) else { throw Failure.failed }
+        return response
+    }
+
+    enum Failure: Error, Equatable {
+        case unavailable, context, language, declined, busy, failed
+
+        /// A model's diagnostics and refusal explanations can contain document text.
+        fileprivate static func classify(_ error: Error) -> Self {
+            #if compiler(>=6.4)
+                if #available(macOS 27, *) {
+                    if error is SystemLanguageModel.Error { return .unavailable }
+                    if let failure = error as? LanguageModelError {
+                        switch failure {
+                        case .contextSizeExceeded: return .context
+                        case .unsupportedLanguageOrLocale: return .language
+                        case .guardrailViolation, .refusal: return .declined
+                        case .rateLimited, .timeout: return .busy
+                        default: return .failed
+                        }
+                    }
+                }
+            #endif
+            if #available(macOS 26, *), let failure = error as? LanguageModelSession.GenerationError {
+                switch failure {
+                case .assetsUnavailable: return .unavailable
+                case .exceededContextWindowSize: return .context
+                case .unsupportedLanguageOrLocale: return .language
+                case .guardrailViolation, .refusal: return .declined
+                case .rateLimited, .concurrentRequests: return .busy
+                default: return .failed
+                }
+            }
+            return .failed
+        }
+
+        var message: String {
+            switch self {
+            case .unavailable:
+                return assistantString(
+                    "The on-device model is unavailable. Check Apple Intelligence in System Settings and try again.")
+            case .context:
+                return assistantString(
+                    "This request is too long for the on-device model. Select a shorter passage or start a new chat.")
+            case .language:
+                return assistantString("The on-device model doesn’t support this language. Try another language.")
+            case .declined:
+                return assistantString("The on-device model declined this request. Try rephrasing your question.")
+            case .busy:
+                return assistantString("The on-device model is busy. Try again in a moment.")
+            case .failed:
+                return assistantString("The on-device model couldn’t answer. Try again.")
+            }
+        }
+    }
+}

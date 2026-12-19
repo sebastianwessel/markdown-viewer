@@ -2,6 +2,20 @@
 
 The native refactor was exercised on arm64 macOS 27.2.1 (26B131), using Xcode 27.2 (27B52). The application and Quick Look extension target macOS 14. Use the same `Examples/Field-Notes.md` and adjacent Assets directory to repeat the checks.
 
+## Apple Intelligence, Shortcuts and Writing Tools, December 20, 2026
+
+**MD-REVIEW-LOCAL-CHAT**. The packaged sandboxed reader opened `Examples/Field-Notes.md` on a German-language Mac. With **Auf diesem Mac** selected, Apple's model identified Ridge as the route in the Swift sample. The reader displayed a numbered citation, scrolled to the code block and highlighted the exact assignment. A follow-up about duration returned 90 minutes with a single-bracket citation. A regression test reproduces this spelling and verifies that repeated or invented excerpts, examples in code and Markdown link labels cannot generate navigation targets.
+
+In the rebuilt app the preview contained the expected question and Swift sample. The live model recalled the nickname Nordlicht from the first turn and answered 90 minutes in the next. Some replies omitted usable citations. After New Chat, an explicit request for the exact walkingMinutes line produced a numbered reference. The SHA-256 digest of the sample was unchanged.
+
+The restricted command-line process reported an available system model with zero context capacity and failed to generate an answer. The reader now detects that combination when the SDK exposes the capacity. A repeat probe returned unavailable. Tests cover draft recovery, cancellation, preview equality, context limits, per-provider history, unavailable saved providers, rescanning and the sandboxed clipboard fallback. No external assistant received the sample.
+
+**MD-APPLE-SHORTCUTS**. The packaging check extracted all three actions and verified English and German titles in both bundles. Tests called the actual intent entry points and exercised routing to the active reader, compact chat, blank and changed selections, no document, unsent drafts and a simulated Always Allow setting. Saving a shortcut, confirming system indexing and running it by name with Siri still need manual verification.
+
+**MD-WRITING-TOOLS**. The chat question's context menu offered Schreibtools anzeigen and Korrekturlesen. Tests cover selectable read-only pages, plain-text results and the save and dismissal controls during an inline comment rewrite. Accepting and rejecting a system rewrite in a live comment remain manual checks.
+
+The direct suite ran 394 tests with 391 passing, three desktop-only skips and 84.28% first-party line coverage. The sandboxed selection ran 187 tests with 186 passing and one desktop-only skip. The headless runner could not present the GitHub submission sheet, formatted-comment editor or Shortcuts sheet test. The sandboxed selection included only the last of these. No tests failed.
+
 ## Compact toolbar and product tour, December 19, 2026
 
 Native captures of the Atlas example checked the toolbar at 520, 650, 695, 779, 780, 940 and 1160 points in English and German. The mode picker retained its icon and localized tooltip below 780 points and regained its label above the threshold. At 695 points both Add Comment and Ask Assistant remained visible. At 520 points with sidebars collapsed, the system overflow menu exposed More and all four document actions. The updated website uses 13 full-window captures. The chat examples replay a recorded Atlas conversation.

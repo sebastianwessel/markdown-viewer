@@ -30,6 +30,128 @@ final class ReviewAssistantTests: XCTestCase {
         XCTAssertNil(ReviewAssistant(document: document, markdown: "  ", diff: "", selection: nil))
     }
 
+    private func localChat(defaults: UserDefaults? = nil) async throws -> ReviewAssistant {
+        _ = NSApplication.shared
+        let chat = try XCTUnwrap(
+            ReviewAssistant(document: document, markdown: "Private document", diff: nil, selection: "Deploy Friday."))
+        chat.services.defaults = defaults ?? UserDefaults(suiteName: UUID().uuidString)!
+        chat.services.availability = { .available }
+        chat.services.localAnswer = { _ in
+            XCTFail("Unexpected generation")
+            return ""
+        }
+        #if !APP_STORE
+            chat.services.discover = { [codex] in [codex] }
+            chat.services.confirm = { _, _ in
+                XCTFail("Unexpected sharing confirmation")
+                return .cancel
+            }
+            chat.services.answer = { _, _ in
+                XCTFail("Unexpected external request")
+                return ""
+            }
+        #endif
+        let host = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 900, height: 600),
+            styleMask: [.titled], backing: .buffered, defer: false)
+        host.isReleasedWhenClosed = false
+        chat.present(in: host)
+        try await wait { chat.panel.refresh.isEnabled }
+        return chat
+    }
+
+    func testLocalDefaultUsesPreviewAndOpensVerifiedCitationWithoutPermission() async throws {
+        let chat = try await localChat()
+        defer { chat.close() }
+        let panel = chat.panel
+        XCTAssertEqual(panel.providers.titleOfSelectedItem, assistantString("On This Mac"))
+        XCTAssertTrue(panel.sharing.isHidden)
+        XCTAssertTrue(chat.prepareDraft("When?"))
+        panel.preview.state = .on
+        try press(panel.preview)
+        let preview = panel.transcript.textView.string
+        XCTAssertTrue(preview.hasSuffix("Deploy Friday."))
+        XCTAssertFalse(preview.contains("Private document"))
+        var cited = false
+        chat.onEvidence = { source, items, index, scroll in
+            XCTAssertEqual(source, .selection)
+            XCTAssertEqual(items[index].quote, "Deploy Friday.")
+            cited = scroll
+            return true
+        }
+        chat.services.localAnswer = { text in
+            XCTAssertEqual(text, preview)
+            return "Friday [[cite:Deploy Friday.]]"
+        }
+        try press(panel.submit)
+        try await wait { panel.refresh.isEnabled }
+        XCTAssertTrue(cited)
+        XCTAssertTrue(panel.transcript.textView.string.contains("Friday"))
+        XCTAssertEqual(chat.services.defaults.string(forKey: "PreferredAssistant"), "onDevice")
+        XCTAssertTrue(panel.question.string.isEmpty)
+        #if !APP_STORE
+            panel.providers.selectItem(withTitle: "Codex")
+            try press(panel.providers)
+            XCTAssertFalse(panel.sharing.isHidden)
+            panel.preview.state = .on
+            try press(panel.preview)
+            XCTAssertFalse(panel.transcript.textView.string.contains("When?"))
+            let reopened = try await localChat(defaults: chat.services.defaults)
+            defer { reopened.close() }
+            XCTAssertEqual(reopened.panel.providers.titleOfSelectedItem, "Codex")
+        #endif
+    }
+
+    func testLocalErrorAndStopRestoreQuestionAndNeverRetryExternally() async throws {
+        let chat = try await localChat()
+        defer { chat.close() }
+        let panel = chat.panel
+        chat.services.localAnswer = { _ in throw AppleAssistant.Failure.context }
+        type("Question", in: chat)
+        try press(panel.submit)
+        try await wait { panel.refresh.isEnabled }
+        XCTAssertEqual(panel.status.stringValue, AppleAssistant.Failure.context.message)
+        XCTAssertEqual(panel.question.string, "Question")
+        chat.services.localAnswer = { _ in
+            try? await Task.sleep(for: .seconds(5))
+            return "Late reply"
+        }
+        try press(panel.submit)
+        try await wait { panel.question.string.isEmpty }
+        XCTAssertFalse(chat.prepareDraft("Replacement"))
+        try press(panel.submit)
+        await Task.yield()
+        XCTAssertEqual(panel.question.string, "Question")
+        XCTAssertFalse(panel.transcript.textView.string.contains("Late reply"))
+        XCTAssertEqual(panel.providers.titleOfSelectedItem, assistantString("On This Mac"))
+    }
+
+    func testRescanNeverMovesALocalDraftToAnExternalProvider() async throws {
+        let chat = try await localChat()
+        defer { chat.close() }
+        let panel = chat.panel
+        type("Local question", in: chat)
+        chat.services.availability = { .disabled }
+        for _ in 0..<2 {
+            try press(panel.refresh)
+            try await wait { panel.refresh.isEnabled }
+            XCTAssertEqual(panel.question.string, "Local question")
+            #if APP_STORE
+                XCTAssertEqual(panel.submit.title, assistantString("Copy Prompt"))
+            #else
+                XCTAssertFalse(panel.submit.isEnabled)
+                XCTAssertNotEqual(panel.providers.titleOfSelectedItem, "Codex")
+                XCTAssertEqual(panel.providers.item(withTitle: assistantString("On This Mac"))?.isEnabled, false)
+            #endif
+        }
+        chat.services.availability = { .available }
+        try press(panel.refresh)
+        try await wait { panel.refresh.isEnabled }
+        XCTAssertEqual(panel.providers.titleOfSelectedItem, assistantString("On This Mac"))
+        XCTAssertTrue(panel.submit.isEnabled)
+        XCTAssertEqual(panel.question.string, "Local question")
+    }
+
     #if !APP_STORE
         private let claude = AssistantInstallation(provider: .claude, executable: URL(fileURLWithPath: "/stub/claude"))
         private let codex = AssistantInstallation(provider: .codex, executable: URL(fileURLWithPath: "/stub/codex"))
@@ -44,6 +166,7 @@ final class ReviewAssistantTests: XCTestCase {
                     document: file ?? document, markdown: nil, diff: "-old\n+new", selection: selection,
                     current: "New document", previous: "Old document"))
             chat.services.defaults = defaults ?? UserDefaults(suiteName: UUID().uuidString)!
+            chat.services.availability = { .unsupported }
             chat.services.discover = { available }
             chat.services.answer = { _, _ in
                 XCTFail("Unexpected request")
@@ -285,6 +408,7 @@ final class ReviewAssistantTests: XCTestCase {
             chat.services.defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
             defer { chat.services.defaults.removePersistentDomain(forName: suite) }
             let installed = codex
+            chat.services.availability = { .unsupported }
             chat.services.discover = { [installed] in [installed] }
             chat.services.confirm = { _, owner in
                 XCTAssertTrue(owner === host)
@@ -632,9 +756,13 @@ final class ReviewAssistantTests: XCTestCase {
         }
 
     #else
-        func testAppStoreBuildOnlyOffersCopy() throws {
+        func testAppStoreBuildOffersCopyWhenAppleIntelligenceUnavailable() async throws {
             _ = NSApplication.shared
             let chat = try XCTUnwrap(ReviewAssistant(document: document, markdown: "Guide", diff: nil, selection: nil))
+            chat.services.availability = { .disabled }
+            chat.dock(in: ContentsSidebar())
+            try await wait { chat.panel.refresh.isEnabled }
+            XCTAssertEqual(chat.panel.submit.title, assistantString("Copy Prompt"))
             var copied: String?
             chat.writeClipboard = {
                 copied = $0
@@ -644,7 +772,8 @@ final class ReviewAssistantTests: XCTestCase {
             try press(chat.panel.submit)
             XCTAssertTrue(try XCTUnwrap(copied).hasSuffix("Guide"))
             XCTAssertEqual(chat.panel.transcript.textView.string, copied)
-            XCTAssertFalse(chat.responds(to: NSSelectorFromString("sendOrStop")))
+            XCTAssertFalse(try XCTUnwrap(copied).contains("[[cite:"))
+            XCTAssertTrue(chat.panel.sharing.isHidden)
         }
     #endif
 }

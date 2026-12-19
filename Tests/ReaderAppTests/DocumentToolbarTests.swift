@@ -102,17 +102,15 @@ final class DocumentToolbarTests: XCTestCase {
         let ids = toolbar.items.map { $0.itemIdentifier.rawValue }
         XCTAssertEqual(Array(ids.prefix(3)), ["filesSidebar", "history", "commentMode"])
         XCTAssertTrue(toolbar.items[2].isNavigational)
-        XCTAssertEqual(ids.contains("askAssistant"), ReaderDistribution.current.supportsExternalTools)
+        XCTAssertTrue(ids.contains("askAssistant"))
         XCTAssertTrue(Set(ids).isDisjoint(with: ["shareDocument", "editDocument", "readingAppearance", "properties"]))
         let more = try XCTUnwrap(toolbar.items.first { $0.itemIdentifier.rawValue == "more" } as? NSMenuToolbarItem)
         XCTAssertFalse(more.showsIndicator)
         XCTAssertNotNil(more.image)
         XCTAssertEqual(more.label, localized("More"))
         let comment = try XCTUnwrap(toolbar.items.first { $0.itemIdentifier.rawValue == "addComment" }?.image)
-        if ReaderDistribution.current.supportsExternalTools {
-            let chat = try XCTUnwrap(toolbar.items.first { $0.itemIdentifier.rawValue == "askAssistant" }?.image)
-            XCTAssertNotEqual(chat.tiffRepresentation, comment.tiffRepresentation)
-        }
+        let chat = try XCTUnwrap(toolbar.items.first { $0.itemIdentifier.rawValue == "askAssistant" }?.image)
+        XCTAssertNotEqual(chat.tiffRepresentation, comment.tiffRepresentation)
         XCTAssertEqual(more.menu.numberOfItems, 5)
         let overflow = try XCTUnwrap(more.menuFormRepresentation?.submenu)
         func check(_ menu: NSMenu, original: Bool, properties: Bool) throws {

@@ -61,6 +61,7 @@ final class CommentSheet: NSObject, NSTextViewDelegate, NSPopoverDelegate {
     static let editorID = NSUserInterfaceItemIdentifier("ReaderCommentEditor")
     private let input = CommentInput(frame: NSRect(x: 0, y: 0, width: 360, height: 92))
     private let saveButton = NSButton()
+    private let cancelButton = NSButton()
     private let deleteButton = NSButton()
     private let resolveButton = NSButton()
     private let purpose = NSSegmentedControl()
@@ -72,6 +73,7 @@ final class CommentSheet: NSObject, NSTextViewDelegate, NSPopoverDelegate {
     private weak var host: NSWindow?
     private var didClose: (() -> Void)?
     private var confirming = false
+    private var reviewingRewrite = false
     var onDelete: (() -> Bool)? { didSet { deleteButton.isHidden = onDelete == nil } }
     var onToggleResolved: (() -> Bool)? { didSet { resolveButton.isHidden = onToggleResolved == nil } }
     var window: NSWindow? { input.window ?? panel }
@@ -123,6 +125,10 @@ final class CommentSheet: NSObject, NSTextViewDelegate, NSPopoverDelegate {
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
         input.isRichText = false
+        if #available(macOS 15.0, *) {
+            input.writingToolsBehavior = .complete
+            input.allowedWritingToolsResultOptions = [.plainText]
+        }
         input.allowsUndo = true
         input.isAutomaticQuoteSubstitutionEnabled = false
         input.isAutomaticDashSubstitutionEnabled = false
@@ -139,8 +145,11 @@ final class CommentSheet: NSObject, NSTextViewDelegate, NSPopoverDelegate {
         input.delegate = self
         scroll.documentView = input
 
-        let cancel = NSButton(title: reviewString("Cancel"), target: self, action: #selector(cancelComment))
-        cancel.keyEquivalent = "\u{1b}"
+        cancelButton.title = reviewString("Cancel")
+        cancelButton.bezelStyle = .push
+        cancelButton.target = self
+        cancelButton.action = #selector(cancelComment)
+        cancelButton.keyEquivalent = "\u{1b}"
         saveButton.title = reviewString("Save")
         saveButton.bezelStyle = .push
         saveButton.target = self
@@ -169,7 +178,7 @@ final class CommentSheet: NSObject, NSTextViewDelegate, NSPopoverDelegate {
         resolveButton.action = #selector(toggleResolved)
         resolveButton.isHidden = true
 
-        let buttons = NSStackView(views: [deleteButton, resolveButton, NSView(), cancel, saveButton])
+        let buttons = NSStackView(views: [deleteButton, resolveButton, NSView(), cancelButton, saveButton])
         buttons.spacing = 8
         for child in [quote, revision, purpose, hint, scroll, buttons] as [NSView] {
             child.translatesAutoresizingMaskIntoConstraints = false
@@ -225,8 +234,12 @@ final class CommentSheet: NSObject, NSTextViewDelegate, NSPopoverDelegate {
 
     private func updateActions() {
         let changed = hasChanges
-        saveButton.isEnabled = changed && !input.string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        resolveButton.isEnabled = !changed
+        saveButton.isEnabled =
+            !reviewingRewrite && changed && !input.string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        resolveButton.isEnabled = !reviewingRewrite && !changed
+        deleteButton.isEnabled = !reviewingRewrite
+        cancelButton.isEnabled = !reviewingRewrite
+        purpose.isEnabled = !reviewingRewrite
         resolveButton.toolTip = changed ? composerString("Save your edits first.") : resolveButton.title
     }
 
@@ -275,8 +288,21 @@ final class CommentSheet: NSObject, NSTextViewDelegate, NSPopoverDelegate {
         updateActions()
     }
 
+    // AppKit inserts provisional suggestions into the live text storage.
+    // Wait for the user to finish reviewing them before saving or closing.
+    func textViewWritingToolsWillBegin(_ textView: NSTextView) {
+        reviewingRewrite = true
+        updateActions()
+    }
+
+    func textViewWritingToolsDidEnd(_ textView: NSTextView) {
+        reviewingRewrite = false
+        input.needsDisplay = true
+        updateActions()
+    }
+
     func textView(_ textView: NSTextView, doCommandBy selector: Selector) -> Bool {
-        guard selector == #selector(NSResponder.cancelOperation(_:)) else { return false }
+        guard !reviewingRewrite, selector == #selector(NSResponder.cancelOperation(_:)) else { return false }
         cancelComment()
         return true
     }
@@ -287,12 +313,12 @@ final class CommentSheet: NSObject, NSTextViewDelegate, NSPopoverDelegate {
     }
 
     @objc private func toggleResolved() {
-        guard !confirming, !hasChanges, onToggleResolved?() == true else { return }
+        guard !reviewingRewrite, !confirming, !hasChanges, onToggleResolved?() == true else { return }
         dismiss()
     }
 
     @objc private func deleteComment() {
-        guard let onDelete else { return }
+        guard !reviewingRewrite, let onDelete else { return }
         confirm(Self.deleteAlert(draft), commit: onDelete)
     }
 
@@ -328,7 +354,7 @@ final class CommentSheet: NSObject, NSTextViewDelegate, NSPopoverDelegate {
 
     @discardableResult
     func requestClose() -> Bool {
-        guard !confirming else { return false }
+        guard !reviewingRewrite, !confirming else { return false }
         if hasChanges {
             confirmDiscard()
             return false
@@ -348,7 +374,7 @@ final class CommentSheet: NSObject, NSTextViewDelegate, NSPopoverDelegate {
     }
 
     func popoverShouldClose(_ popover: NSPopover) -> Bool {
-        guard !confirming else { return false }
+        guard !reviewingRewrite, !confirming else { return false }
         if hasChanges {
             confirmDiscard()
             return false

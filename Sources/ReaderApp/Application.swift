@@ -59,10 +59,24 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        ReaderShortcutRouter.handle = { action in
+            Self.routeShortcut(action, in: NSApp.keyWindow ?? NSApp.mainWindow)
+        }
         NSApp.activate()
         #if !APP_STORE
         updates.start()
         #endif
+    }
+
+    /// Only the active reader or its own floating chat can accept a shortcut.
+    /// A file chooser, sheet or unrelated window must not target a reader behind it.
+    static func routeShortcut(_ action: ReaderShortcutAction, in active: NSWindow?) -> Bool {
+        guard let active, !active.isSheet, active.attachedSheet == nil else { return false }
+        let host = active is AssistantPanel ? active.parent : active
+        guard let reader = host?.windowController as? ReaderWindow,
+            active === host || reader.activeAssistant?.panel === active
+        else { return false }
+        return reader.performShortcut(action)
     }
 
     func applicationOpenUntitledFile(_ sender: NSApplication) -> Bool {

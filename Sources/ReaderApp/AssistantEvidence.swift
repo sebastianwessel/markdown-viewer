@@ -12,14 +12,16 @@ struct AssistantEvidence: Equatable, Sendable {
 
     // A citation is one line. Ignore examples in code and tolerate spacing,
     // upper case and omitted closing brackets without exposing control text.
+    // The local model also returns [cite:quote]. Exclude Markdown link labels.
     private static let tokens = try? NSRegularExpression(
-        pattern: #"(?im)^ {0,3}(`{3,}|~{3,})[^\r\n]*|`[^`\r\n]*`|\[\[\h*cite\h*:\h*([^\r\n]*?)(?:\]\](?!\])|(?=\R|\z))"#
+        pattern:
+            #"(?im)^ {0,3}(`{3,}|~{3,})[^\r\n]*|`[^`\r\n]*`|\[\[\h*cite\h*:\h*([^\r\n]*?)(?:\]\](?!\])|(?=\R|\z))|(?<!\[)\[\h*cite\h*:\h*([^\]\r\n]*)\](?![\](\[])"#
     )
 
     private static let separators = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: ".,:;!?"))
 
     static func parse(_ reply: String, in context: String) -> (answer: String, evidence: [Self]) {
-        guard reply.contains("[["), let tokens else { return (reply, []) }
+        guard reply.contains("["), let tokens else { return (reply, []) }
 
         let source = context as NSString
         let text = reply as NSString
@@ -41,13 +43,15 @@ struct AssistantEvidence: Equatable, Sendable {
                 }
                 return
             }
-            guard fence == nil, match.range(at: 2).location != NSNotFound else { return }
+            let single = match.range(at: 3).location != NSNotFound
+            let quote = match.range(at: single ? 3 : 2)
+            guard fence == nil, quote.location != NSNotFound else { return }
             let prefix = NSRange(location: cursor, length: match.range.location - cursor)
             cursor = NSMaxRange(match.range)
             attempts += 1
-            guard evidence.count < 6, attempts <= 12, match.range(at: 2).length <= 1024,
-                NSMaxRange(match.range(at: 2)) + 2 == cursor,
-                let range = uniqueRange(of: text.substring(with: match.range(at: 2)), in: source, context: context)
+            guard evidence.count < 6, attempts <= 12, quote.length <= 1024,
+                NSMaxRange(quote) + (single ? 1 : 2) == cursor,
+                let range = uniqueRange(of: text.substring(with: quote), in: source, context: context)
             else {
                 // Remove the space before a discarded marker without joining words.
                 let leading = text.substring(with: prefix)

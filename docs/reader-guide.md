@@ -1,6 +1,6 @@
 # Reading Markdown on macOS
 
-Markdown Viewer is a free, open-source Mac app under the [Apache License 2.0](../LICENSE). You can read documents, compare Git revisions and write comments without an AI account. [AI chat](#ask-an-assistant) is optional and uses your own provider account. See the [privacy policy](https://sebastianwessel.github.io/markdown-viewer/privacy.html) for local storage, network access and deletion.
+Markdown Viewer is a free, open-source Mac app under the [Apache License 2.0](../LICENSE). You can read documents, compare Git revisions and write comments without an AI account. [AI chat](#ask-an-assistant) can run on a supported Mac without a separate account. See the [privacy policy](https://sebastianwessel.github.io/markdown-viewer/privacy.html) for local storage, network access and deletion.
 
 ## Install Markdown Viewer
 
@@ -221,11 +221,11 @@ Choose **Review → Pull Request Comments…** and **Load Comments**. Search by 
 
 ### Ask an assistant
 
-Use **Summary** to check changes offline. For a question about a specific change or passage, click **Ask Assistant** (the sparkles button) in the toolbar or choose **Review → Ask Assistant…**. In the right sidebar, **Chat** sits beside **Outline** and, during a comparison, **Summary**. In a compact window, Chat opens in a separate panel. Your provider may charge for questions you send.
+Use **Summary** to check changes offline. For a question about a specific change or passage, click **Ask Assistant** (the sparkles button) in the toolbar or choose **Review → Ask Assistant…**. In the right sidebar, **Chat** sits beside **Outline** and, during a comparison, **Summary**. In a compact window, Chat opens in a separate panel.
 
-1. **Choose a provider.** Sign in to Claude Code or Codex in Terminal first. The reader detects supported signed native command-line tools, including those bundled with some desktop apps. Choose **Rescan** after installing or updating a tool. The reader remembers your provider choice and won’t redirect a failed request to another provider.
+1. **Check the destination.** On a supported Mac running macOS 26 or later, Chat starts with **On This Mac** if Apple’s on-device model is available. You can ask questions offline once the model is ready. If you’ve already chosen a provider, Chat remembers it. Check the name before sending.
 2. **Check the context.** Chat starts with your selection. Without one, it uses the current file’s Git diff if available or the document itself. In a comparison, use **Context** to ask about **Previous** or **Current** separately. For a different passage, select it in the reader and open **Ask Assistant** again. Switching documents ends the chat.
-3. **Ask a question.** Try **Summarize**, **Review** or **Explain**. With [the Atlas rollout plan](../Examples/Atlas.md) open and **Document** selected, ask “What would trigger a rollback? Answer in one sentence and call this check Amber.” Click the eye button (**Preview prompt**) to check what the reader will share, including any private values or paths. Press **Return** to send or **Shift-Return** for a new line. Confirm sharing when prompted.
+3. **Ask a question.** Try **Summarize**, **Review** or **Explain**. With [the Atlas rollout plan](../Examples/Atlas.md) open and **Document** selected, ask “What would trigger a rollback? Answer in one sentence and call this check Amber.” Click the eye button (**Preview prompt**) to check the question, context and recent conversation. Press **Return** to send or **Shift-Return** for a new line. Confirm sharing when prompted.
 4. **Follow up.** Ask “What did we call that check, and which two tasks are still open? Give a short heading and two bullets.” In our example, Codex recalls **Amber** from the first question. Under **Verification**, the plan confirms the team still needs to run a search from the new region and compare the first ten results.
 
 ![The Atlas rollout plan with an answer from Codex, numbered citations and two highlighted tasks](../site/assets/assistant.webp)
@@ -236,7 +236,11 @@ Use **Summary** to check changes offline. For a question about a specific change
 
 **Ask about a marked passage.** In **Notes**, click a highlight or comment attached to a passage. Open **Ask Assistant** again and check that **Context** shows **Selection**. Use **Preview prompt** to verify the selected words. Chat doesn’t attach your saved comment or tell the provider that you marked those words. To discuss the comment itself, include the details you want to share in your question.
 
-**Control sharing across documents.** Open the lock menu in Chat, for example **Sharing with Codex**. The setting applies to every document and open chat for that provider. Claude Code and Codex have separate settings.
+**If On This Mac is unavailable**, check [Apple Intelligence support](https://support.apple.com/en-us/121115) for your Mac, language and region. On macOS 26, check that Apple Intelligence is enabled in System Settings. If the model is downloading, wait for it to finish and choose **Rescan**. For a question that’s too long, select a shorter passage or use **New Chat** to clear earlier exchanges. The reader never redirects a failed request to another provider.
+
+**Use Claude Code or Codex.** The GitHub build detects supported installations. Install your preferred command-line tool, sign in through Terminal, choose **Rescan** and select it in Chat. If the on-device model is unavailable on first use, Chat can offer an installed tool. If your saved choice is missing, choose a provider yourself. External providers may charge for usage and handle requests under their own policies.
+
+**Control sharing across documents.** The lock menu appears for external providers. Open it in Chat, for example **Sharing with Codex**. The setting applies to every document and open chat for that provider. Claude Code and Codex have separate settings.
 
 - **Ask** (default) prompts you the first time you send a question about a context in a chat. Choose **Send and Allow This Chat** to continue with that context.
 - **Always Allow** skips confirmation. You still send each question yourself.
@@ -244,9 +248,23 @@ Use **Summary** to check changes offline. For a question about a specific change
 
 You can also check **Always allow Codex for all documents** in the confirmation dialog and choose **Send and Always Allow**. To bring back confirmation, choose **Ask** in the lock menu.
 
-**Start over.** Each provider and context has a separate conversation. Follow-ups can include up to six recent exchanges from that conversation. **New Chat** clears the current conversation and keeps any saved permission. **Stop** ends the wait but can’t recall a sent request. The provider may log or retain requests under its own policies. The separate [App Store rehearsal](app-store.md) only prepares a prompt you can copy.
+**Start over.** Each provider and context has a separate conversation. Follow-ups can include up to six recent exchanges from that conversation. **New Chat** clears the current conversation and keeps any saved permission. **Stop** ends the wait but can’t recall a sent request. The separate [App Store rehearsal](app-store.md) supports local chat and offers **Copy Prompt** when local chat is unavailable.
 
-**If your provider is missing**, check for a current native command-line tool signed by its developer. The reader checks common installation locations, including Homebrew, local and npm directories and some desktop apps. A shell alias or script alone won’t work. If the tool appears but requests fail, check its sign-in and version. Older tools may reject the options the reader uses to restrict tools and session storage.
+**If Claude Code or Codex is missing**, check for a current native command-line tool signed by its developer. The reader checks common installation locations, including Homebrew, local and npm directories and some desktop apps. A shell alias or script alone won’t work. If the tool appears but requests fail, check its sign-in and version. Older tools may reject the options the reader uses to restrict tools and session storage.
+
+### Siri and Writing Tools
+
+**Ask Siri to start a summary.** Save a shortcut once on your Mac. Use a name you’ll remember, such as “Review my page”.
+
+1. Open a Markdown file in the installed app. In **Shortcuts**, click **+** and search the action list for **Markdown Viewer**.
+2. Add **Summarize Document**, name your shortcut and close the editor. Return to the document you want to review.
+3. With your Mac unlocked, activate Siri and say your shortcut’s name. Markdown Viewer opens a summary request in Chat. Check the document and provider, then send it yourself.
+
+To reuse a question such as “Which deadlines changed?”, make another shortcut with **Ask About Document** and enter the optional question. **Show Outline** jumps to the document’s headings without using AI. If the action can’t find a document, open one, close any dialogs and try again. See Apple’s instructions for [creating shortcuts](https://support.apple.com/guide/shortcuts-mac/apd84c576f8c/mac) and [running them with Siri](https://support.apple.com/guide/shortcuts-mac/apd07c25bb38/mac).
+
+**Polish a comment before saving.** Where [Writing Tools](https://support.apple.com/guide/mac-help/mchldcd6c260/mac) are available, select text in a comment or question, Control-click and choose **Writing Tools → Show Writing Tools**. Review the edits before saving or sending. On a read-only page, you can request a summary of selected text without changing the file.
+
+macOS handles Siri and Writing Tools separately from **On This Mac**. Chat permissions don’t cover those services. Review [what each feature shares](https://sebastianwessel.github.io/markdown-viewer/privacy.html#apple-features) before using sensitive text.
 
 ## Print and share
 

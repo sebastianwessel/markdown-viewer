@@ -60,6 +60,12 @@ if [[ "$channel" == app-store ]]; then
     plutil -replace CFBundleIdentifier -string "$identifier" "$app/Contents/Info.plist"
     plutil -replace CFBundleIdentifier -string "$identifier.Preview" "$extension/Contents/Info.plist"
     rm "$app"/Contents/Resources/*.lproj/{Update,ReleaseDownload}.strings
+fi
+
+# Generate the actions against the final bundle identity before signing.
+./scripts/package-shortcuts.sh "$app"
+
+if [[ "$channel" == app-store ]]; then
     codesign --force --options runtime --sign - --entitlements Packaging/StorePreview.entitlements "$extension"
     codesign --force --options runtime --sign - --entitlements Packaging/Store.entitlements "$app"
     codesign --verify --deep --strict "$app"

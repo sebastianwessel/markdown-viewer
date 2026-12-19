@@ -702,6 +702,49 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         canAskAboutSnapshot && !reviewFlow.isWaiting && review?.isComposing != true && window?.attachedSheet == nil
     }
 
+    func performShortcut(_ action: ReaderShortcutAction) -> Bool {
+        guard let window, documentURL != nil, window.attachedSheet == nil,
+            activeAssistant?.panel.attachedSheet == nil, review?.isComposing != true
+        else { return false }
+        let draft: String
+        switch action {
+        case .outline:
+            if let assistant = activeAssistant, !assistant.isDocked {
+                // A compact chat can cover the outline. Keep its draft and thread.
+                assistant.setChatVisible(false)
+                assistant.panel.orderOut(nil)
+                window.makeKeyAndOrderFront(nil)
+            }
+            sidebar.showOutline()
+            outline.isCollapsed = false
+            return true
+        case .ask(let question):
+            draft = question
+        case .summarize:
+            draft = assistantString("Summarize the main points, decisions and open questions.")
+        }
+        guard canAsk else { return false }
+        if let chat, chat.revision != comparison.summaryInput?.id { return false }
+        if let chat, !chat.assistant.canReplaceDraft {
+            // Reopening via a shortcut must not replace the context of an unsent draft.
+            revealChat(chat.assistant, in: window)
+        } else {
+            // Refresh a changed or cleared selection just like the toolbar does.
+            askAssistant()
+        }
+        return activeAssistant?.prepareDraft(draft) == true
+    }
+
+    private func revealChat(_ assistant: ReviewAssistant, in window: NSWindow) {
+        if assistant.isDocked {
+            outline.isCollapsed = false
+            sidebar.showChat()
+        } else {
+            assistant.present(in: window)
+            assistant.setChatVisible(true)
+        }
+    }
+
     @objc private func askAssistant() {
         guard canAsk, let window, let documentURL else { return }
         let input = comparison.summaryInput
@@ -723,12 +766,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
             } else if selected != nil {
                 chat.assistant.preferSelection()
             }
-            if chat.assistant.isDocked {
-                outline.isCollapsed = false
-                sidebar.showChat()
-            } else {
-                chat.assistant.present(in: window)
-            }
+            revealChat(chat.assistant, in: window)
             return
         }
         guard
@@ -1026,7 +1064,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         let navigation: [NSToolbarItem.Identifier] = [Self.sidebarID, Self.historyID, Self.modeID]
         let review: [NSToolbarItem.Identifier] =
             ReaderDistribution.current.supportsExternalTools
-            ? [Self.compareID, Self.commentID, Self.assistantID] : [Self.commentID]
+            ? [Self.compareID, Self.commentID, Self.assistantID] : [Self.commentID, Self.assistantID]
         return navigation + [.flexibleSpace] + review + [.space, Self.findID, Self.moreID, .toggleInspector]
     }
 

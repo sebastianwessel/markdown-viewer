@@ -9,7 +9,8 @@ The site and GitHub Releases distribute the direct edition. The App Store target
 | Read Markdown, search, navigate an outline, inspect diagrams and use Quick Look | Yes | Yes, within macOS file grants |
 | Browse links, images and other documents | Accessible local files | Choose **File → Open Folder…** for neighboring files |
 | Notes, request handoff, local snapshots and checking edits | Yes | Yes, with access to the files involved |
-| Ask Assistant | Chat with Claude Code or Codex after confirming the context | Prepare and copy a prompt |
+| Ask Assistant | On-device chat on eligible Macs, optional Claude Code or Codex | On-device chat on eligible Macs, Copy Prompt when unavailable |
+| Shortcuts and Writing Tools | macOS actions and supported system text commands | Same system integrations |
 | Remote image downloads | Automatic HTTPS requests | Offline placeholders with image descriptions |
 | Git, GitHub CLI and waiting agents | Optional tools | Unavailable |
 | Updates | GitHub release checks | Reserved for the Mac App Store |
@@ -29,7 +30,8 @@ The second build writes `build/app-store/Markdown Viewer.app` and leaves the Git
 ## Distribution decisions
 
 - **File access.** Open and Save panels let the person choose files. The app can export reviews and decision records. Quick Look only reads. Neither store target requests a network entitlement, broad disk access or security exceptions. Selecting a file gives no assurance that its parent is accessible. Opening its folder explicitly refreshes the tree. Reopening an inaccessible recent item offers the file picker. Saved paths are navigation hints, never authorization. The current design does not retain persistent security-scoped access across launches.
-- **Tools and updates.** Store packaging excludes the CLI, the GitHub updater and the external tool launch paths. AppKit handles user-initiated actions such as opening Help pages in a browser. Restoring Git or provider features in the store edition would require a separate reviewed implementation. Keep the offline path usable without any other software.
+- **Tools and updates.** Store packaging excludes the CLI, the GitHub updater and the external tool launch paths. AppKit handles user-initiated actions such as opening Help pages in a browser. Adding Git or external provider features to the store edition would require a separate reviewed implementation. Keep the offline path usable without any other software.
+- **Apple features.** Both packages use the [on-device model](https://developer.apple.com/documentation/foundationmodels/systemlanguagemodel) on supported Macs running macOS 26 or later. Validate availability, offline use with the model installed and recovery when unavailable. Confirm the packaged actions appear in Shortcuts and a saved shortcut brings the reader forward without sending a question. Check that Writing Tools cannot change document text. macOS controls Siri and Writing Tools separately from local chat.
 - **Privacy.** Help links to the [privacy policy](https://sebastianwessel.github.io/markdown-viewer/privacy.html). The app manifest declares own preferences (`CA92.1`), local review metadata (`C617.1`) and metadata checks for user-selected files (`3B52.1`). The preview has its own manifest. Reassess declarations against the submitted binaries and all bundled dependencies. The policy describes local retention, deletion and optional transfers separately from App Store privacy answers.
 - **Interaction.** Use standard menus, keyboard equivalents and semantic labels. Keep folder navigation on the left, the current page in the center and Outline on the right. Keep reader controls available when sidebars are closed. Hide commands that the edition cannot perform. Check the [design guide](../specs/design.md) in both languages and appearances.
 

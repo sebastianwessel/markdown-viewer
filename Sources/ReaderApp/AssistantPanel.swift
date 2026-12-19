@@ -28,17 +28,15 @@ final class AssistantPanel: NSPanel {
     let status = NSTextField(wrappingLabelWithString: "")
     let submit = NSButton()
     let suggestions = NSStackView()
-    #if !APP_STORE
-        let providers = NSPopUpButton()
-        let sharing = NSButton()
-        let preview = NSButton()
-        let reset = NSButton()
-        let refresh = NSButton()
-        let progress = NSProgressIndicator()
-        let welcome = NSStackView()
-        let heading = NSTextField(labelWithString: "")
-        let detail = NSTextField(wrappingLabelWithString: "")
-    #endif
+    let providers = NSPopUpButton()
+    let sharing = NSButton()
+    let preview = NSButton()
+    let reset = NSButton()
+    let refresh = NSButton()
+    let progress = NSProgressIndicator()
+    let welcome = NSStackView()
+    let heading = NSTextField(labelWithString: "")
+    let detail = NSTextField(wrappingLabelWithString: "")
 
     init(document: URL) {
         super.init(
@@ -56,28 +54,22 @@ final class AssistantPanel: NSPanel {
         source.setAccessibilityLabel(assistantString("Context"))
         source.controlSize = .small
         let footer = NSStackView()
-        #if !APP_STORE
-            providers.setAccessibilityLabel(assistantString("Assistant"))
-            providers.controlSize = .small
-            header.spacing = 4
-            symbol(sharing, "lock", "Sharing")
-            sharing.isEnabled = false
-            symbol(refresh, "arrow.clockwise", "Rescan")
-            symbol(preview, "eye", "Preview prompt")
-            preview.setButtonType(.toggle)
-            symbol(reset, "square.and.pencil", "New Chat")
-            for control in [providers, sharing, refresh, NSView(), source, preview, reset] {
-                header.addArrangedSubview(control)
-            }
-            progress.style = .spinning
-            progress.controlSize = .small
-            progress.isDisplayedWhenStopped = false
-            footer.addArrangedSubview(progress)
-        #else
-            header.addArrangedSubview(NSTextField(labelWithString: assistantString("Prompt preview")))
-            header.addArrangedSubview(NSView())
-            header.addArrangedSubview(source)
-        #endif
+        providers.setAccessibilityLabel(assistantString("Assistant"))
+        providers.controlSize = .small
+        header.spacing = 4
+        symbol(sharing, "lock", "Sharing")
+        sharing.isEnabled = false
+        symbol(refresh, "arrow.clockwise", "Rescan")
+        symbol(preview, "eye", "Preview prompt")
+        preview.setButtonType(.toggle)
+        symbol(reset, "square.and.pencil", "New Chat")
+        for control in [providers, sharing, refresh, NSView(), source, preview, reset] {
+            header.addArrangedSubview(control)
+        }
+        progress.style = .spinning
+        progress.controlSize = .small
+        progress.isDisplayedWhenStopped = false
+        footer.addArrangedSubview(progress)
         status.font = .systemFont(ofSize: 12)
         status.textColor = .secondaryLabelColor
         status.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -98,6 +90,10 @@ final class AssistantPanel: NSPanel {
         editor.layer?.borderColor = NSColor.gray.withAlphaComponent(0.28).cgColor
         editor.layer?.masksToBounds = true
         question.isRichText = false
+        if #available(macOS 15.0, *) {
+            question.writingToolsBehavior = .limited
+            question.allowedWritingToolsResultOptions = [.plainText]
+        }
         question.isAutomaticQuoteSubstitutionEnabled = false
         question.isAutomaticDashSubstitutionEnabled = false
         question.isAutomaticTextReplacementEnabled = false
@@ -118,28 +114,26 @@ final class AssistantPanel: NSPanel {
         }
         let body = NSView()
         pin(transcript, in: body)
-        #if !APP_STORE
-            welcome.orientation = .vertical
-            welcome.alignment = .centerX
-            welcome.spacing = 10
-            let icon = NSImageView()
-            icon.image = NSImage(systemSymbolName: "bubble.left.and.text.bubble.right", accessibilityDescription: nil)
-            icon.symbolConfiguration = .init(pointSize: 30, weight: .regular)
-            icon.contentTintColor = .controlAccentColor
-            heading.font = .systemFont(ofSize: 17, weight: .semibold)
-            detail.alignment = .center
-            detail.textColor = .secondaryLabelColor
-            detail.preferredMaxLayoutWidth = 308
-            for view in [icon, heading, detail] { welcome.addArrangedSubview(view) }
-            welcome.translatesAutoresizingMaskIntoConstraints = false
-            body.addSubview(welcome)
-            NSLayoutConstraint.activate([
-                welcome.centerXAnchor.constraint(equalTo: body.centerXAnchor),
-                welcome.centerYAnchor.constraint(equalTo: body.centerYAnchor),
-                welcome.widthAnchor.constraint(lessThanOrEqualTo: body.widthAnchor, constant: -24),
-                detail.widthAnchor.constraint(lessThanOrEqualToConstant: 340),
-            ])
-        #endif
+        welcome.orientation = .vertical
+        welcome.alignment = .centerX
+        welcome.spacing = 10
+        let icon = NSImageView()
+        icon.image = NSImage(systemSymbolName: "sparkles", accessibilityDescription: nil)
+        icon.symbolConfiguration = .init(pointSize: 30, weight: .regular)
+        icon.contentTintColor = .controlAccentColor
+        heading.font = .systemFont(ofSize: 17, weight: .semibold)
+        detail.alignment = .center
+        detail.textColor = .secondaryLabelColor
+        detail.preferredMaxLayoutWidth = 308
+        for view in [icon, heading, detail] { welcome.addArrangedSubview(view) }
+        welcome.translatesAutoresizingMaskIntoConstraints = false
+        body.addSubview(welcome)
+        NSLayoutConstraint.activate([
+            welcome.centerXAnchor.constraint(equalTo: body.centerXAnchor),
+            welcome.centerYAnchor.constraint(equalTo: body.centerYAnchor),
+            welcome.widthAnchor.constraint(lessThanOrEqualTo: body.widthAnchor, constant: -24),
+            detail.widthAnchor.constraint(lessThanOrEqualToConstant: 340),
+        ])
         let divider = NSBox()
         divider.boxType = .separator
         let stack = NSStackView(views: [header, divider, body, suggestions, editor, footer])

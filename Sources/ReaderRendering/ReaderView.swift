@@ -85,6 +85,11 @@ public final class ReaderView: NSScrollView, NSTextViewDelegate {
         textView.isEditable = false
         textView.isSelectable = true
         textView.isRichText = true
+        if #available(macOS 15.0, *) {
+            // Present summaries and rewrites in the system panel. The page and
+            // both comparison snapshots keep their exact text and anchor ranges.
+            textView.writingToolsBehavior = .limited
+        }
         textView.usesAdaptiveColorMappingForDarkAppearance = false
         textView.linkTextAttributes = [.cursor: NSCursor.pointingHand]
         textView.usesFindBar = true

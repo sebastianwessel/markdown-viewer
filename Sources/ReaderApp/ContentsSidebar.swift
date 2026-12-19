@@ -64,10 +64,14 @@ final class ContentsSidebar: NSViewController, NSTableViewDataSource, NSTableVie
         refreshTab()
     }
 
-    func showSummary() {
+    func showOutline() { showNavigation(summary: false) }
+
+    func showSummary() { showNavigation(summary: true) }
+
+    private func showNavigation(summary: Bool) {
         if showsChat { onChatVisibility?(false) }
         showsChat = false
-        prefersSummary = true
+        prefersSummary = summary
         _ = view
         refreshTab()
     }

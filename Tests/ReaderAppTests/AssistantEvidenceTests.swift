@@ -16,6 +16,16 @@ final class AssistantEvidenceTests: XCTestCase {
         }
     }
 
+    func testLocalModelSingleBracketFollowUpStillRequiresUniqueEvidence() {
+        let context = "Ridge Ridge\nlet walkingMinutes = 90"
+        let reply = "90 Minuten. [cite:let walkingMinutes = 90] [cite:Ridge] [cite:invented]"
+        let parsed = AssistantEvidence.parse(reply, in: context)
+        XCTAssertEqual(parsed.answer, "90 Minuten. [1]")
+        XCTAssertEqual(parsed.evidence.map(\.quote), ["let walkingMinutes = 90"])
+        let literal = "`[cite:let walkingMinutes = 90]` [cite:90](example.md) [cite:90][id]"
+        XCTAssertEqual(AssistantEvidence.parse(literal, in: context).answer, literal)
+    }
+
     func testMissingOverlappingAmbiguousOrAlteredQuotesAreOmitted() {
         let context = "twice twice ABABA ignore 😊 title é and unique."
         for quote in ["twice", "ABA", "invented", "UNIQUE", "e\u{301}", "😊", " ", "", "https://example.com"] {
@@ -74,11 +84,11 @@ final class AssistantEvidenceTests: XCTestCase {
         let quote = String(repeating: "界", count: 300)
         var chat = AssistantConversation(markdown: quote, diff: nil, selection: nil)
         let answer = String(repeating: "x", count: 32_000) + " [[cite:\(quote)]]"
-        chat.append(question: "Why?", answer: answer, scope: .document, provider: .claude)
-        XCTAssertEqual(chat.turns(scope: .document, provider: .claude).first?.evidence.count, 1)
-        XCTAssertFalse(chat.hasRecentContext(scope: .document, provider: .claude))
+        chat.append(question: "Why?", answer: answer, scope: .document, provider: .external(.claude))
+        XCTAssertEqual(chat.turns(scope: .document, provider: .external(.claude)).first?.evidence.count, 1)
+        XCTAssertFalse(chat.hasRecentContext(scope: .document, provider: .external(.claude)))
         XCTAssertEqual(
-            chat.prompt("Next?", scope: .document, provider: .claude),
+            chat.prompt("Next?", scope: .document, provider: .external(.claude)),
             chat.prompt("Next?", scope: .document, provider: nil))
     }
 
@@ -86,25 +96,21 @@ final class AssistantEvidenceTests: XCTestCase {
         var chat = AssistantConversation(
             markdown: "Private", diff: "-old\n+new", selection: "here", current: "new", previous: "old")
         let answer = "A [9] claim. [[cite:Private]] [[cite:here]] Another. [[cite:here]]"
-        chat.append(question: "Why?", answer: answer, scope: .selection, provider: .codex)
-        let turn = try XCTUnwrap(chat.turns(scope: .selection, provider: .codex).first)
+        chat.append(question: "Why?", answer: answer, scope: .selection, provider: .external(.codex))
+        let turn = try XCTUnwrap(chat.turns(scope: .selection, provider: .external(.codex)).first)
         XCTAssertEqual(turn.answer, "A [9] claim. [1] Another. [2]")
         XCTAssertEqual(turn.evidence.map(\.quote), ["here", "here"])
-        let prompt = chat.prompt("Explain [2]", scope: .selection, provider: .codex)
+        let prompt = chat.prompt("Explain [2]", scope: .selection, provider: .external(.codex))
         XCTAssertTrue(prompt.contains("A [9] claim. [1] Another. [2]\n[1] “here”\n[2] “here”"))
-        XCTAssertFalse(chat.prompt("Next?", scope: .selection, provider: .claude).contains("[2] “here”"))
-        XCTAssertFalse(chat.prompt("Next?", scope: .current, provider: .codex).contains("[2] “here”"))
+        XCTAssertFalse(chat.prompt("Next?", scope: .selection, provider: .external(.claude)).contains("[2] “here”"))
+        XCTAssertFalse(chat.prompt("Next?", scope: .current, provider: .external(.codex)).contains("[2] “here”"))
         for hidden in ["Private", "[[cite:here]]", "-old"] {
             XCTAssertFalse(prompt.contains(hidden))
         }
-        #if APP_STORE
-            XCTAssertFalse(prompt.contains("[[cite:"))
-        #else
-            XCTAssertTrue(prompt.contains("[[cite:"))
-        #endif
+        XCTAssertTrue(prompt.contains("[[cite:"))
         chat.replaceSelection("different")
-        XCTAssertTrue(chat.turns(scope: .selection, provider: .codex).isEmpty)
-        chat.append(question: "Why?", answer: answer, scope: .selection, provider: .codex)
-        XCTAssertEqual(chat.turns(scope: .selection, provider: .codex).first?.evidence, [])
+        XCTAssertTrue(chat.turns(scope: .selection, provider: .external(.codex)).isEmpty)
+        chat.append(question: "Why?", answer: answer, scope: .selection, provider: .external(.codex))
+        XCTAssertEqual(chat.turns(scope: .selection, provider: .external(.codex)).first?.evidence, [])
     }
 }
