@@ -1,3 +1,4 @@
+#if !APP_STORE
 import AppKit
 
 private func updateString(_ key: String) -> String {
@@ -169,3 +170,4 @@ final class UpdateController: NSObject, NSMenuItemValidation {
         alert.runModal()
     }
 }
+#endif

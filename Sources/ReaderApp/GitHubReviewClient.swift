@@ -180,6 +180,9 @@ actor GitHubReviewClient {
     }
 
     private static func execute(_ command: Command, root: URL) throws -> Data {
+        #if APP_STORE
+            throw GitHubReviewError.missingCLI
+        #else
         try Task.checkCancellation()
         let process = Process()
         process.environment = [
@@ -234,6 +237,7 @@ actor GitHubReviewClient {
         if input != nil { return try postResponse(data, exitStatus: process.terminationStatus) }
         guard process.terminationStatus == 0 else { throw GitHubReviewError.cannotRead }
         return data
+        #endif
     }
 
     // gh api --include prints a status line and headers before the JSON.

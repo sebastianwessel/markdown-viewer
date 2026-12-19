@@ -480,13 +480,21 @@ final class ReviewWorkspace: NSWindowController {
     }
 
     @objc private func openGitHub() {
-        guard let window, !checking, !selection.included.isEmpty else { return }
+        guard let window, !checking, handoff == nil, !selection.included.isEmpty else { return }
         do {
             try ReviewDraft.validate(selection.selected)
-            onGitHub?(window, selection.selected) { [weak self] _ in
-                self?.message(workspaceString("GitHub draft created."))
+            onGitHub?(window, selection.selected) { [weak self] delivered in
+                guard let self, !checking, !delivered.isEmpty else { return }
+                selection.excludeDelivered(delivered)
+                selection.removeStaleRequests()
+                prepare()
+                message(workspaceString("GitHub draft created."))
             }
-        } catch { report(error) }
+        } catch {
+            selection.removeStaleRequests()
+            prepare()
+            report(error)
+        }
     }
 
     // Freeze the selected files immediately before handing out the preview. If

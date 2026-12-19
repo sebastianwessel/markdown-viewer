@@ -175,6 +175,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         review.revealRevision = { [weak comparison] in comparison?.revealRevision($0) }
         review.onRevealPassage = { [weak comparison] surface, range in comparison?.followPassage(surface, range: range)
         }
+        comparison.canLeaveRevision = { [weak review] in review?.canLeaveDocument() != false }
         comparison.canStartComment = { [weak review] in review?.canEditNotes == true }
         review.isSidebarVisible = { [weak contents] in contents?.isCollapsed == false }
         review.showAnnotations = { [weak self] in self?.showNotes() }
@@ -240,6 +241,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
 
     static func inferredRoot(for file: URL) -> URL {
         let directory = file.standardizedFileURL.resolvingSymlinksInPath().deletingLastPathComponent()
+        guard ReaderDistribution.current.supportsExternalTools else { return directory }
         var candidate = directory
         while candidate.path != "/" {
             if FileManager.default.fileExists(atPath: candidate.appendingPathComponent(".git").path) { return candidate }
@@ -262,11 +264,13 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
     }
 
     private static func repository(containing file: URL) -> URL? {
+        guard ReaderDistribution.current.supportsExternalTools else { return nil }
         let candidate = inferredRoot(for: file)
         return FileManager.default.fileExists(atPath: candidate.appendingPathComponent(".git").path) ? candidate : nil
     }
 
     private var repositoryRoot: URL? {
+        guard ReaderDistribution.current.supportsExternalTools else { return nil }
         if let root = history.current?.snapshotRoot {
             return FileManager.default.fileExists(atPath: root.appendingPathComponent(".git").path) ? root : nil
         }
@@ -360,6 +364,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         if !comparison.isLoading && activePull == nil { pullContext = nil }
         sidebar.update(comparison.focusedReader.headings, selected: history.current?.fragment,
                        status: documentURL == nil ? localized("toolbar.chooseDocument") : nil)
+        sidebar.follow(comparison.focusedReader)
     }
 
     private func updateReviewActions() {
@@ -806,7 +811,9 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
             #selector(pullComments):
             return !reviewFlow.isWaiting && isInRepository && documentURL != nil && review?.isComposing != true
         case #selector(showNotes): return documentURL != nil && review?.isComposing != true
-        case #selector(findInDocument(_:)): return findTarget != nil
+        case #selector(findInDocument(_:)):
+            guard let findTarget else { return false }
+            return item.tag != NSTextFinder.Action.setSearchString.rawValue || findTarget.selectedRange().length > 0
         case #selector(goBack(_:)): return history.canGoBack
         case #selector(goForward(_:)): return history.canGoForward
         case #selector(printMarkdown(_:)): return canPrint
@@ -891,7 +898,9 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
         let navigation: [NSToolbarItem.Identifier] = [Self.sidebarID, Self.historyID, .flexibleSpace]
-        let review: [NSToolbarItem.Identifier] = [Self.compareID, Self.modeID, Self.commentID]
+        let review: [NSToolbarItem.Identifier] =
+            ReaderDistribution.current.supportsExternalTools
+            ? [Self.compareID, Self.modeID, Self.commentID] : [Self.modeID, Self.commentID]
         let actions: [NSToolbarItem.Identifier] = [Self.editID, Self.shareID]
         let reading: [NSToolbarItem.Identifier] = [
             Self.appearanceID, Self.propertiesID, Self.findID, .toggleInspector,
@@ -966,6 +975,14 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         cancelStatusRequest()
         for controller in Array(mediaWindows.values) { controller.close() }
         didClose?()
+    }
+
+    func folderAccessChanged() {
+        reviewSidebar.refreshFiles()
+        if ReaderDistribution.current == .appStore && review?.isComposing != true && window?.attachedSheet == nil {
+            // A folder selected after a single file can unlock adjacent images and links.
+            if documentURL != nil { _ = refreshReadingCopy() }
+        }
     }
 
     func windowDidBecomeKey(_ notification: Notification) {
@@ -1126,7 +1143,7 @@ extension ReaderWindow {
             intent == .note && !reviewFlow.isWaiting ? guidanceString("Show Notes") : reviewSidebar.actions.primaryTitle
         var hint: String?
         let unmappable = review.hasUnmappableSelection
-        if comparison.displayMode == .inline && (comparison.showsBefore || unmappable) {
+        if comparison.displayMode == .inline && unmappable {
             hint = guidanceString("Use Side by Side to comment on removed text.")
         } else if unmappable {
             hint = guidanceString("Select a shorter passage or switch to Markdown.")

@@ -28,7 +28,15 @@ struct ReviewSelection {
     }
 
     mutating func toggle(_ index: Int) {
+        guard drafts.indices.contains(index) else { return }
         if included.contains(index) { included.remove(index) } else { included.insert(index) }
+    }
+
+    /// A pending GitHub review may omit requests that did not match a line.
+    /// Leave those checked, and keep the local notes open for verification.
+    mutating func excludeDelivered(_ sent: [ReviewDraft]) {
+        let ids = Set(sent.map(\.id))
+        for index in drafts.indices where ids.contains(drafts[index].id) { included.remove(index) }
     }
 
     mutating func toggleAll() {
@@ -79,10 +87,15 @@ struct ReviewSelection {
 final class ReviewWorkspaceList: NSTableView, NSTableViewDataSource, NSTableViewDelegate {
     private enum Row {
         case group(String)
-        case request(Int, String, String, Bool?)
+        case request(Int, UUID, String, String, Bool?)
 
         var index: Int? {
-            if case .request(let index, _, _, _) = self { return index }
+            if case .request(let index, _, _, _, _) = self { return index }
+            return nil
+        }
+
+        var id: UUID? {
+            if case .request(_, let id, _, _, _) = self { return id }
             return nil
         }
     }
@@ -114,10 +127,11 @@ final class ReviewWorkspaceList: NSTableView, NSTableViewDataSource, NSTableView
                 let note = selection.drafts[index].note
                 let context = note.source?.heading ?? note.anchor.quote
                 let detail = [note.intent.reviewTitle, context].filter { !$0.isEmpty }.joined(separator: " · ")
-                entries.append(.request(index, note.comment, detail, selection.included.contains(index)))
+                entries.append(.request(index, note.id, note.comment, detail, selection.included.contains(index)))
             }
         }
-        let selected = rows.indices.contains(selectedRow) ? rows[selectedRow].index : nil
+        let id = rows.indices.contains(selectedRow) ? rows[selectedRow].id : nil
+        let selected = selection.drafts.firstIndex { $0.id == id }
         update(entries, selected: selected)
         setAccessibilityLabel(workspaceString("Include in review"))
     }
@@ -132,7 +146,7 @@ final class ReviewWorkspaceList: NSTableView, NSTableViewDataSource, NSTableView
                 let change = evidence[index]
                 let title = change.item?.note.comment ?? change.path
                 let decision = decisions[change.id] ?? .pending
-                entries.append(.request(index, title, change.label(for: decision), nil))
+                entries.append(.request(index, change.id, title, change.label(for: decision), nil))
             }
         }
         update(entries, selected: selected)
@@ -164,8 +178,8 @@ final class ReviewWorkspaceList: NSTableView, NSTableViewDataSource, NSTableView
     }
 
     override func keyDown(with event: NSEvent) {
-        if event.charactersIgnoringModifiers == " ", rows.indices.contains(selectedRow),
-            case .request(let index, _, _, let checked) = rows[selectedRow], checked != nil
+        if isEnabled, event.charactersIgnoringModifiers == " ", rows.indices.contains(selectedRow),
+            case .request(let index, _, _, _, let checked) = rows[selectedRow], checked != nil
         {
             onToggle?(index)
         } else {
@@ -173,7 +187,14 @@ final class ReviewWorkspaceList: NSTableView, NSTableViewDataSource, NSTableView
         }
     }
 
-    @objc private func toggle(_ button: NSButton) { onToggle?(button.tag) }
+    @objc private func toggle(_ button: NSButton) {
+        let row = row(for: button)
+        guard isEnabled, rows.indices.contains(row),
+            case .request(let index, let id, _, _, .some) = rows[row],
+            button.identifier?.rawValue == id.uuidString
+        else { return }
+        onToggle?(index)
+    }
 
     func tableView(_ tableView: NSTableView, viewFor column: NSTableColumn?, row: Int) -> NSView? {
         let cell = NSTableCellView()
@@ -194,11 +215,11 @@ final class ReviewWorkspaceList: NSTableView, NSTableViewDataSource, NSTableView
             stack.addArrangedSubview(field)
             cell.toolTip = path
             cell.textField = field
-        case .request(let index, let title, let detail, let checked):
+        case .request(_, let id, let title, let detail, let checked):
             if let checked {
                 let button = NSButton(checkboxWithTitle: "", target: self, action: #selector(toggle(_:)))
                 button.setAccessibilityLabel(title)
-                button.tag = index
+                button.identifier = NSUserInterfaceItemIdentifier(id.uuidString)
                 button.state = checked ? .on : .off
                 stack.addArrangedSubview(button)
             }

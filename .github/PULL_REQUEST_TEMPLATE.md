@@ -1,11 +1,11 @@
-## What changed and why?
+## What changes for the reader?
 
-<!-- Describe the user-visible problem and the solution. Link related issues. -->
+<!-- Describe the problem, what a reader can do after this change and any related issue. -->
 
-## Verification
+## How did you verify it?
 
-<!-- List the commands and manual checks you ran, their results, and any checks still needed. -->
+<!-- List commands and outcomes. Include a small reproduction, the affected Mac or Xcode version and any remaining manual checks. For UI changes, show the result in both appearances with a public example. -->
 
-## Screenshots or recordings
+## Review notes
 
-<!-- Include these for user interface changes, where practical. -->
+<!-- Mention changes to file access, network requests, GitHub or assistant integrations, signing or distribution. Include any relevant guide and specification updates. Remove private document content, repository names and credentials from examples and screenshots. -->

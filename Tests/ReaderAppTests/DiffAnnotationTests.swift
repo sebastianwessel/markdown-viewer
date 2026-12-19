@@ -121,6 +121,12 @@ final class DiffAnnotationTests: XCTestCase {
         controller.guidedIntent = .question
         sidebar.showNotes()
         sidebar.selectSilently(old.id)
+        let menu = NSMenu()
+        controller.populateMenu(menu)
+        let attach = try XCTUnwrap(menu.item(withTitle: reviewString("Attach to Selection")))
+        XCTAssertFalse(controller.validateMenuItem(attach))
+        sidebar.attachSelected?()
+        XCTAssertEqual(try store.load().first, old)
         XCTAssertTrue(try XCTUnwrap(right.selectionActions?()).autoCompose)
         sidebar.revealNote(old.id)
         XCTAssertEqual(revealed, [old.id])
@@ -171,8 +177,14 @@ final class DiffAnnotationTests: XCTestCase {
         controller.comparisonContexts = [before]
         let surface = try XCTUnwrap(left.textView as? MediaTextView)
         XCTAssertTrue(surface.commentMargin.highlights.isEmpty)
+        var passages: [NSRange] = []
+        controller.onRevealPassage = { reader, range in
+            XCTAssertTrue(reader === left)
+            passages.append(range)
+        }
         let actions = try XCTUnwrap(left.selectionActions?())
         actions.highlight()
+        XCTAssertEqual(passages, [oldRange])
         actions.highlight()
         XCTAssertEqual(try store.load().count, 2)
         XCTAssertEqual(try store.load().first, old)

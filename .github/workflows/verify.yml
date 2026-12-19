@@ -15,7 +15,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: verify-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: verify-${{ github.workflow }}-${{ github.event.pull_request.number || inputs.ref || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -24,15 +24,20 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.ref || github.ref }}
+          ref: ${{ inputs.ref || github.sha }}
+          persist-credentials: false
           fetch-depth: 0
       - name: Check Swift version and shell syntax
         run: |
           xcrun swift --version
           python3 -c 'import re, subprocess, sys; s = subprocess.check_output(["xcrun", "swift", "--version"], text=True); m = re.search(r"Swift version (\d+)\.(\d+)", s); sys.exit(0 if m and tuple(map(int, m.groups())) >= (6, 2) else "Swift 6.2 or newer is required")'
-          bash -n scripts/build-app.sh
+          for script in scripts/*.sh; do bash -n "$script"; done
+      - name: Lint GitHub Actions workflows
+        run: |
+          GOBIN="$RUNNER_TEMP" go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+          "$RUNNER_TEMP/actionlint" .github/workflows/*.yml
       - name: Lint changed Swift lines
         if: github.event_name == 'pull_request'
         env:
@@ -41,8 +46,10 @@ jobs:
       - name: Validate workflow and localization files
         run: |
           node scripts/check-workflow.mjs
-          find Sources -name '*.strings' -exec plutil -lint {} +
-          for plist in Packaging/*.plist; do plutil -lint "$plist"; done
+          while IFS= read -r -d '' strings; do
+            plutil -lint "$strings"
+          done < <(find Sources -name '*.strings' -print0)
+          for plist in Packaging/*.plist Packaging/*.entitlements; do plutil -lint "$plist"; done
       - name: Compile and run tests
         run: xcrun swift test --enable-code-coverage
       - name: Enforce production line coverage
@@ -70,3 +77,8 @@ jobs:
           ./scripts/build-app.sh
           codesign --verify --deep --strict 'build/Markdown Viewer.app'
           unzip -tq build/MarkdownViewer-macOS-*.zip
+      - name: Build and verify the App Store variant
+        run: |
+          MDVIEWER_CHANNEL=app-store ./scripts/build-app.sh
+          ./scripts/check-store-build.sh
+          xcrun swift test -Xswiftc -DAPP_STORE --filter 'ReaderDistributionTests|ProblemReporterTests|ReviewAssistantTests|ReaderRenderingTests'

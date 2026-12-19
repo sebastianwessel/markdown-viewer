@@ -1,4 +1,5 @@
 import AppKit
+import CryptoKit
 import SwiftUI
 
 func summaryString(_ key: String) -> String {
@@ -19,19 +20,47 @@ struct SummaryInput: Sendable {
     }
 }
 
+/// Only private checkmarks and a position are retained. The immutable inputs
+/// get hashed off the main thread, so visiting another file never retains a blob.
+private struct SummaryKey: Equatable, Sendable {
+    let path: String
+    let oldPath: String?
+    let base: String?
+    let head: String?
+    let before: SHA256.Digest?
+    let current: SHA256.Digest?
+
+    init(_ snapshot: GitSnapshot) {
+        path = snapshot.change.url.path
+        oldPath = snapshot.change.oldPath
+        base = snapshot.baseCommit
+        head = snapshot.currentCommit
+        before = snapshot.old.map { SHA256.hash(data: $0) }
+        current = snapshot.new.map { SHA256.hash(data: $0) }
+    }
+}
+
 /// Keep progress while switching between Outline and Summary or changing rendering.
 /// Progress is local to this snapshot. Checking an excerpt never submits a review.
 @MainActor
 final class ReviewSummaryModel: ObservableObject {
     @Published private(set) var brief: ReviewBrief?
     @Published var checked = Set<Int>()
-    @Published var selected: Int?
+    @Published private(set) var selected: Int?
+    @Published private(set) var failed: Int?
+    private struct Progress {
+        let key: SummaryKey
+        let checked: Set<Int>
+        let selected: Int?
+    }
+    private var recent = [Progress]()
+    private var key: SummaryKey?
     @Published var dark = false
     @Published var available = true
     @Published var canAsk = true
     var onShow: ((UUID, ReviewBrief.Item, Bool) -> Bool)?
     var onAsk: (() -> Void)?
-    private var worker: Task<ReviewBrief, Never>?
+    private var worker: Task<(SummaryKey, ReviewBrief), Never>?
     private(set) var input: SummaryInput?
 
     deinit { worker?.cancel() }
@@ -40,6 +69,15 @@ final class ReviewSummaryModel: ObservableObject {
         guard input?.id != next?.id else { return }
         worker?.cancel()
         worker = nil
+        if let key {
+            recent.removeAll { $0.key.path == key.path }
+            if selected != nil || !checked.isEmpty {
+                recent.append(Progress(key: key, checked: checked, selected: selected))
+                if recent.count > 128 { recent.removeFirst() }
+            }
+        }
+        key = nil
+        failed = nil
         input = next
         brief = nil
         selected = nil
@@ -48,21 +86,31 @@ final class ReviewSummaryModel: ObservableObject {
 
     func load() {
         guard let input, worker == nil, brief == nil else { return }
-        let task = Task.detached(priority: .userInitiated) { input.analyze() }
+        let task = Task.detached(priority: .userInitiated) {
+            (SummaryKey(input.snapshot), input.analyze())
+        }
         worker = task
         Task { [weak self] in
-            let result = await task.value
+            let (key, result) = await task.value
             guard let self, self.input?.id == input.id, !task.isCancelled else { return }
             self.worker = nil
+            self.key = key
+            if let progress = recent.first(where: { $0.key == key }) {
+                self.checked = progress.checked.filter { result.items.indices.contains($0) }
+                self.selected = progress.selected.flatMap { result.items.indices.contains($0) ? $0 : nil }
+            }
             self.brief = result
         }
     }
 
-    func show(_ index: Int, comment: Bool) {
-        guard available, let input, let items = brief?.items, items.indices.contains(index),
-            onShow?(input.id, items[index], comment) == true
+    func show(_ index: Int, comment: Bool, snapshot: UUID? = nil) {
+        guard available, let input, snapshot == nil || snapshot == input.id,
+            let items = brief?.items, items.indices.contains(index)
         else { return }
-        selected = index
+        let shown = onShow?(input.id, items[index], comment) == true
+        guard self.input?.id == input.id else { return }
+        failed = shown ? nil : index
+        if shown { selected = index }
     }
 }
 
@@ -99,12 +147,16 @@ struct ReviewSummaryPane: View {
                         }
                     }.frame(maxWidth: .infinity, alignment: .leading).padding(12)
                     Divider()
-                    ScrollView {
-                        LazyVStack(alignment: .leading, spacing: 0) {
-                            ForEach(brief.items.indices, id: \.self) { i in
-                                card(i, item: brief.items[i])
-                                Divider()
+                    ScrollViewReader { proxy in
+                        ScrollView {
+                            LazyVStack(alignment: .leading, spacing: 0) {
+                                ForEach(brief.items.indices, id: \.self) { i in
+                                    card(i, item: brief.items[i], snapshot: model.input?.id).id(i)
+                                    Divider()
+                                }
                             }
+                        }.onAppear {
+                            if let selected = model.selected { proxy.scrollTo(selected, anchor: .top) }
                         }
                     }.id(model.input?.id)
                 }
@@ -123,7 +175,7 @@ struct ReviewSummaryPane: View {
             .environment(\.colorScheme, model.dark ? .dark : .light)
     }
 
-    private func card(_ index: Int, item: ReviewBrief.Item) -> some View {
+    private func card(_ index: Int, item: ReviewBrief.Item, snapshot: UUID?) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Label(item.priority.title, systemImage: item.priority == .high ? "flag.fill" : "text.alignleft")
@@ -133,10 +185,12 @@ struct ReviewSummaryPane: View {
                     isOn: Binding(
                         get: { model.checked.contains(index) },
                         set: { value in
+                            guard model.input?.id == snapshot else { return }
                             if value { model.checked.insert(index) } else { model.checked.remove(index) }
                         })
                 ) { Text(summaryString("checked")) }
                 .toggleStyle(.checkbox).labelsHidden().help(summaryString("checked"))
+                .accessibilityLabel(Text(summaryString("checked") + " · " + item.section + " · " + item.title))
             }.controlSize(.small)
             Text(verbatim: item.section).font(.caption).lineLimit(2).foregroundStyle(detail)
             Text(verbatim: item.title).font(.headline).foregroundStyle(ink)
@@ -144,13 +198,22 @@ struct ReviewSummaryPane: View {
             if let new = item.current { excerpt(new, added: true) }
             Text(verbatim: item.rationale).font(.callout).foregroundStyle(detail).fixedSize(
                 horizontal: false, vertical: true)
-            HStack(spacing: 6) {
-                Button(summaryString("show")) { model.show(index, comment: false) }
-                Button(reviewString("Comment")) { model.show(index, comment: true) }
-                    .help(summaryString("comment"))
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 6) { actions(index, snapshot: snapshot) }.fixedSize()
+                VStack(alignment: .leading, spacing: 6) { actions(index, snapshot: snapshot) }
             }.controlSize(.small).padding(.top, 2)
+            if model.failed == index {
+                Label(summaryString("unavailable"), systemImage: "exclamationmark.triangle")
+                    .font(.caption).foregroundStyle(detail).fixedSize(horizontal: false, vertical: true)
+            }
         }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
             .background(model.selected == index ? Color.accentColor.opacity(0.10) : .clear)
+    }
+
+    @ViewBuilder private func actions(_ index: Int, snapshot: UUID?) -> some View {
+        Button(summaryString("show")) { model.show(index, comment: false, snapshot: snapshot) }
+        Button(reviewString("Comment")) { model.show(index, comment: true, snapshot: snapshot) }
+            .help(summaryString("comment"))
     }
 
     private func excerpt(_ text: String, added: Bool) -> some View {

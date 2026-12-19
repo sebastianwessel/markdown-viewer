@@ -91,13 +91,13 @@ scenarios:
     verify: ["Choose Ask Questions and drag twice. Override only one comment. Switch to Files, visit another page and choose Done. Check a second window stays in Reading. Start Review Changed Files on a clean page before Git finishes. Switch sides and confirm an old action cannot mark the new version. Receive a single-file agent request, reject a duplicate and cancel to restore the prior mode."]
   - id: MD-REVIEW-SUMMARY
     source: reader.md#reviewing-a-pull-request
-    verify: ["Check changed values, requirements, links, configuration, formatting and long passages. Jump to raw evidence, comment and switch layouts. Checkmarks reset on file change and never approve a pull request."]
+    verify: ["Check changed values, requirements, links, configuration, formatting and long passages. Jump to raw evidence, comment and switch layouts. Revisit the same revision and verify checkmarks survive. Change the compared content and verify a fresh checklist. Checks never approve a pull request."]
   - id: MD-REVIEW-PULL
     source: reader.md#reviewing-a-pull-request
     verify: ["Enter a PR number and a URL. Reject another origin or mismatched head. Check current and previous scope, a renamed file, stale and private requests, inline comment filtering, exact line navigation, thread links and the create URL without submitting."]
   - id: MD-REVIEW-ASSISTANT
     source: reader.md#optional-assistant
-    verify: ["Select a passage and inspect the preview. Switch among sources, use a test clipboard and fake assistant, test cancellation, timeout, failure and an unavailable installation. No live prompt is needed."]
+    verify: ["Select a passage and inspect the preview. Switch among sources, use a test clipboard and fake assistant, test cancellation, timeout, failure and an unavailable installation. Cancel the one-time consent dialog and verify no request. Confirm once and verify the preview is sent exactly once with the fake assistant."]
   - id: MD-REVIEW-DIFF
     source: reader.md#review-repository-changes
     verify: ["Comment from a replacement and a deletion using the band or keyboard. Verify Current and Previous respectively. Check the hover action clears after scrolling. Follow the old note from inline view and a raw link from rendered view. Verify mixed rendering, revision identity, counts and the return to Changed files. Reject stale actions, mixed inline selections and feedback made private during GitHub preparation."]
@@ -119,3 +119,9 @@ scenarios:
   - id: MD-REVIEW-DECISIONS
     source: reader.md#review-annotations
     verify: ["Resolve a request, select it in Notes, supply a title and rationale and confirm verification. Check preview and saved Markdown match. Reject overwrite and stale resolution."]
+  - id: MD-DISTRIBUTION
+    source: reader.md#distribution-and-privacy
+    verify: ["Build both packages. Verify the signed app and nested extension permissions, manifests, identifiers, localized Help links and executable contents. Confirm a direct archive is retained and a store archive is never published by GitHub.", "Open one file in the sandbox, then its folder, and check accessible links, offline image descriptions and local reviews. Verify copy-only prompts and absence of Git and update actions."]
+  - id: MD-READING-CONTINUITY
+    source: reader.md#navigate
+    verify: ["Scroll past repeated headings and check outline selection and history. Type to select a folder and press Return. Use ⌘E on a selection in either revision and step through matches. Clear recents with two windows open and confirm favorites and notes remain."]

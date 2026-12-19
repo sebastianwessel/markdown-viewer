@@ -60,7 +60,7 @@
 "Copied to the clipboard." = "Copied to the clipboard.";
 "Markdown saved." = "Markdown saved.";
 "Feedback returned." = "Feedback returned.";
-"GitHub draft created." = "GitHub draft created.";
+"GitHub draft created." = "GitHub draft created. Sent requests are now unchecked. Your notes remain open.";
 "Saving local snapshot…" = "Saving local snapshot…";
 "Choose Check Changes to compare with this snapshot." = "Choose Check Changes to compare with this snapshot.";
 "Since handoff" = "Since handoff";

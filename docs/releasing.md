@@ -1,35 +1,60 @@
 # Releasing Markdown Viewer
 
-Releases are built by GitHub Actions from a version tag that points to a commit on `main`. The release workflow first runs the verification workflow on that exact commit, then creates the app archive, checks its signature and ZIP integrity, calculates a SHA-256 checksum, and publishes a GitHub Release with generated notes.
+A stable version tag on a verified commit from `main` publishes a GitHub Release. Pushing `main` runs verification and can update the website. Only the tag starts automatic app publication.
 
-1. Merge the changes you want to release into `main` and wait for verification to pass.
-2. Choose a new version such as `1.2.3`, then create and push its tag:
+## Check both builds
+
+Let **Verify → Build and test** pass on the commit you plan to release. CI checks the workflows, shell scripts, documentation, website and localization files. It compiles and tests the project, requires at least 80% first-party Swift line coverage and validates both app variants. Pull requests also check formatting on changed Swift lines.
+
+Use a logged-in Mac to test the user journeys that CI cannot cover. Review [the verification checklist](../specs/verification.md), launch the regular build and test opening a document, Finder preview, a comparison and a local comment. Run the following from the repository root.
+
+```sh
+node scripts/check-workflow.mjs
+xcrun swift test --enable-code-coverage
+./scripts/build-app.sh
+xcrun swift scripts/check-launch.swift
+MDVIEWER_CHANNEL=app-store ./scripts/build-app.sh
+./scripts/check-store-build.sh
+```
+
+The [App Store variant](app-store.md) is a local packaging check. The Release workflow builds a fresh regular archive for GitHub. It does not submit anything to App Store Connect. To produce another local regular build, rerun `./scripts/build-app.sh` without the channel override.
+
+## Publish a version
+
+1. Choose a version higher than the latest published version. Use three decimal components with no leading zeroes, for example `v1.2.3`. Confirm that the tag is unused.
+2. Update your local branch and compare the displayed commit with the successful Verify run. Replace the example version in both tag commands.
 
    ```sh
-   git checkout main
-   git pull --ff-only
-   git tag v1.2.3
-   git push origin v1.2.3
+   git switch main
+   git pull --ff-only origin main
+   git log -1 --oneline
+   git tag -a v1.2.3 -m "Markdown Viewer 1.2.3"
+   git push origin refs/tags/v1.2.3
    ```
 
-3. Monitor **Actions → Release**. The resulting release contains `MarkdownViewer-macOS-<architecture>.zip` and `SHA256SUMS.txt`. The tag also determines the app's displayed version. The GitHub Actions run number is used as the bundle build number.
+3. Follow **Actions → Release**. The workflow checks that the tag points to a commit on `main`. Verification and packaging use that exact commit. The numeric tag sets the displayed version and the release run number sets the bundle build number.
+4. Check the [published release](https://github.com/sebastianwessel/markdown-viewer/releases) for generated notes, `MarkdownViewer-macOS-<architecture>.zip` and `SHA256SUMS.txt`.
 
-A failed run can be retried from Actions or started manually with an existing version tag. The release step does not overwrite an existing published release; resolve an existing release explicitly before retrying publication.
+Only the publish job receives permission to write repository contents. It downloads the verified package by artifact ID, compares the checksum and confirms that the remote tag still identifies the same object. It runs without a source checkout. Keep release tags protected from updates and deletion.
 
-## Update discovery
+### Recover from a failed run
 
-Choose a stable three-part tag with no leading zeroes, such as `v0.2.1`. Its version must be higher than the installed app’s version. A push to main alone does not publish an update. The app checks GitHub’s latest published release, compares numeric components and only offers a download for its own architecture. Keep the ZIP filename produced by the build script. GitHub’s asset metadata must include its SHA-256 digest and size. The app limits the download to 64 MiB.
+First check the Releases page for a published release or a draft. If publication succeeded, verify the existing assets. Avoid overwriting a public release or moving a tag. If a failed upload left a draft, inspect it before deciding whether to discard the draft and retry.
 
-After publishing, compare the GitHub asset digest with the archive checksum, then test **Check for Updates…** from the previous release. Confirm the verified download appears in Finder and relaunch the replacement to check **About Markdown Viewer**. A digest verifies transfer integrity. It cannot establish the publisher’s identity.
+For a transient failure, rerun the failed jobs in Actions. The intermediate archive is retained for seven days. If it has expired, rerun all jobs. You can also select **Actions → Release → Run workflow**, choose `main` and enter an existing valid tag. If a fix changes the shipped code, merge it into `main` and publish a new version.
 
-## Signing and distribution
+## Verify the update
 
-The current build is **ad-hoc signed**, not signed with an Apple Developer ID or notarized. Gatekeeper can block the downloaded application or require the user to explicitly approve it. Do not describe the current artifact as notarized. Production distribution without that friction requires an Apple Developer membership, a Developer ID Application certificate, secure CI credentials and a notarization workflow, followed by verification of the signed and notarized archive.
+Download the ZIP and checksum file to the same folder and run `shasum -a 256 -c SHA256SUMS.txt` there. Confirm that GitHub lists the same SHA-256 digest and size for the ZIP. Keep the architecture-specific filename and stay within the 64 MiB download limit.
 
-## Documentation site
+From an earlier regular release on the same architecture, choose **Check for Updates…**. Confirm that the verified download appears in Finder. Replace the old copy, relaunch it and check **About Markdown Viewer**. The updater compares numeric versions against GitHub’s latest published release.
 
-The documentation workflow deploys `site/` to GitHub Pages when `main` changes. In repository settings, configure **Pages → Build and deployment → Source** to **GitHub Actions**. The Pages environment may require repository-owner configuration. Documentation deployment is independent of application release tags.
+### Signing
 
-## Quality checks
+The GitHub build is **ad-hoc signed**. It has no Developer ID signature or Apple notarization. Gatekeeper can block it or require explicit approval. A checksum verifies transfer integrity. It cannot establish the publisher’s identity.
 
-The Verify workflow runs tests, enforces at least 80% first-party Swift line coverage, validates workflow and localization files and shell syntax, and builds and verifies the app archive. Pull requests also check formatting on changed Swift lines. Existing formatting outside modified lines is not yet a strict project-wide formatting gate. Tests requiring a logged-in macOS desktop and actual Finder or external-service interactions need separate manual verification.
+## Publish documentation
+
+In **Settings → Pages → Build and deployment**, set **Source** to **GitHub Actions**. The documentation workflow runs when `site/`, the site validator or the Pages workflow changes on `main`. You can also run **Publish documentation** manually from `main`. The build validates links, assets and JavaScript before handing the artifact to the deployment job. Only deployment receives Pages and identity-token write permissions.
+
+Open the deployment URL, test the guide and download links, and check light and dark screenshots. Keep unreleased functionality clearly identified while the website is ahead of the latest app release.

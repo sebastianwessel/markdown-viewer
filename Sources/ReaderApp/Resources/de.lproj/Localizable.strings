@@ -140,3 +140,12 @@
 "branchPicker.compareWith" = "Vergleich mit %@";
 
 "comparison.fileAbsent" = "Datei fehlt";
+"toolbar.findCount" = "Treffer %d von %d";
+"Use Selection for Find" = "Auswahl für Suche übernehmen";
+"Hide Others" = "Andere ausblenden";
+"Show All" = "Alle einblenden";
+"Bring All to Front" = "Alle nach vorne bringen";
+"repository.requestAccess" = "Wähle „Ablage → Ordner öffnen…“, um alle Dateien im Ordner zu sehen.";
+"toolbar.findMany" = "Über 999 Treffer. Gib weiteren Text ein, um die Suche einzugrenzen.";
+"Services" = "Dienste";
+"openRecent.authorize" = "Wähle „%@“ aus, um die Datei erneut zu öffnen.";

@@ -1,6 +1,6 @@
 # Markdown reader specification
 
-This file defines the observable contract for the macOS MVP. The reader guide in `docs/reader-guide.md` describes the shipped experience. [Verification](verification.md) records execution evidence and outstanding checks.
+This file defines the observable contract for the macOS reader. The reader guide in `docs/reader-guide.md` describes the shipped experience. [Verification](verification.md) records execution evidence and outstanding checks.
 
 ## Open
 
@@ -24,19 +24,19 @@ The document hierarchy follows Apple's typography guidance and GitHub Primer's M
 
 ## Navigate
 
-Open a documentation folder through File → Open Folder. Use a root-level README or index as the landing page when available. Opening an individual file infers its nearest Git root, including worktrees, and otherwise uses its containing directory.
+Open a documentation folder through File → Open Folder. Use a root-level README or index as the landing page when available. In the direct build, opening an individual file infers its nearest Git root, including worktrees, and otherwise uses its containing directory.
 
 Show a Files tree and Notes in the leading sidebar. Load directories as needed, reveal the active Markdown document, and skip hidden, build and dependency directories and symbolic links in the ordinary file tree. Show the current document’s heading outline in a separate trailing pane. Both side panes can be resized, collapsed, and reopened independently. Show the current file and its path from the browsing root in a native path row above the central reading surface. Clicking a breadcrumb folder reveals it in Files → All files.
 
-Give Files visible shortcuts for All files, Recents, Favorites and Changed files for Git projects. In short windows use a compact menu with the same selection. Recents remembers the 20 most recently opened Markdown paths with the newest first. Favorites lists starred documents alphabetically. The star at the top of Files targets the active document. The context menu targets the clicked file. Save both lists locally per browsing root, independently of the app-wide Open Recent menu. Show a parent path to distinguish matching names. Omit inaccessible entries unless available in the active Git comparison. Opening a document from a list follows the same navigation and comparison rules as opening it in the tree.
+Give Files visible shortcuts for All files, Recents, Favorites and Changed files for Git projects. In short windows use a compact menu with the same selection. Recents remembers the 20 most recently opened Markdown paths with the newest first. Favorites lists starred documents alphabetically. The star at the top of Files targets the active document. The context menu targets the clicked file. Save both lists locally per browsing root, independently of the app-wide Open Recent menu. Clear Menu removes system and sidebar recents across windows while keeping favorites. Follow visible headings as the reader scrolls without altering history. Show a parent path to distinguish matching names. Omit inaccessible entries unless available in the active Git comparison. Opening a document from a list follows the same navigation and comparison rules as opening it in the tree.
 
 Follow same-document fragments and relative Markdown links in the current reader window, including names with encoded spaces and heading destinations. A directory link may open its README or index. Track navigation through files and headings with Back and Forward. Restore the viewport on return and keep the current page and history intact if a target cannot be opened. Keep print, sharing, the title, outline and annotations bound to the active file. Finder and File → Open reuse a window already displaying the requested document.
 
-Use the toolbar’s Find in Document field and the Edit menu for search. Search the last focused visible revision, defaulting to Current or to Previous for a removed file. Ignore case and diacritics. Select matching text and bring it into view. Search wraps in both directions. Report a miss without changing the selection. Escape clears the query and returns focus to the document. Clear the query when switching files.
+Use the toolbar’s Find in Document field and the Edit menu for search. Search the last focused visible revision, defaulting to Current or to Previous for a removed file. Ignore case and diacritics. Select matching text and bring it into view. Search wraps in both directions. Report a miss without changing the selection. Escape clears the query and returns focus to the document. Clear the query when switching files. Support Use Selection for Find (⌘E) and show the match position where space allows.
 
 ## Images
 
-Render relative image paths that resolve inside the document directory, including subdirectories and paths with encoded spaces. Support HTTPS images when the host is reachable. Remote image requests are automatic, ephemeral, and bounded to 10 MiB with request and resource timeouts; reject redirects to insecure schemes. Keep surrounding text readable when an image is unavailable. Explain the remote request and resulting disclosure to the image host in the reader guide.
+Render relative image paths that resolve inside the document directory, including subdirectories and paths with encoded spaces. Skip nonregular local files and images reporting any raster frame above 64 megapixels or 32,768 pixels per side. In the direct build fetch each referenced HTTPS image URL once per document load. Remote image requests are automatic, ephemeral, and bounded to 10 MiB with request and resource timeouts; reject redirects to insecure schemes. Keep surrounding text readable when an image is unavailable. Explain the remote request and resulting disclosure to the image host in the reader guide.
 
 ## Diagrams
 
@@ -88,7 +88,7 @@ Offer a comparison menu when another local branch or remote-tracking branch is a
 
 Keep feedback in the same workspace across reading and comparison. Preserve a visible changed-file tree when changing intent. Group comments by passage and identify Previous and Current in Notes. Keep the unresolved count and the return to Changed files available without resetting the baseline. Use the range, digest, path and commit on the actual revision. A valid hidden note may reopen split view or show only its own pane as raw Markdown. Never jump to identical wording on another revision or enable a stale action after navigation.
 
-Offer a contextual comment button on a matching connection and a Review menu command (⌥⇧⌘M). Anchor a replacement or addition on Current and a deletion on Previous. Require a continuous source range. Inline selections must map entirely to Current. Keep comments disabled for read-only handoff comparisons. Revalidate feedback privacy at final delivery and discard unsent snapshots on cancellation.
+Offer a contextual comment button on a matching connection and a Review menu command (⌥⇧⌘M). Anchor a replacement or addition on Current and a deletion on Previous. Require a continuous source range. Inline selections must map entirely to Current, or entirely to Previous for a deleted file. Preserve exact selections through layout and rendering switches and protect unsaved comments when changing revisions. Keep comments disabled for read-only handoff comparisons. Revalidate feedback privacy at final delivery and discard unsent snapshots on cancellation.
 
 Keep the reading view separate from comparison. Offer independent **Rendering** (rendered Markdown or raw Markdown) and **Comparison layout** (inline or side by side) choices using compact labeled icon controls and corresponding View menu choices. Start with rendered Markdown and side-by-side comparison.
 
@@ -100,13 +100,13 @@ Use local Git if available and leave the working tree, index and repository conf
 
 ### Reviewing a pull request
 
-Start guided file review with the changed tree and the Summary inspector. Allow direct selection of Outline. Rank up to six excerpts from the pinned Markdown pair locally, independently of display layout. Identify omissions. Show both sides with non-color cues, reveal evidence, support comments, and reset private progress when the snapshot changes. Checking an excerpt never acts on GitHub.
+Start guided file review with the changed tree and the Summary inspector. Allow direct selection of Outline. Rank up to six excerpts from the pinned Markdown pair locally, independently of display layout. Identify omissions. Show both sides with non-color cues, reveal evidence, support comments, and remember progress for up to 128 unchanged comparisons during a window session. Reset progress for a changed snapshot. Checking an excerpt never acts on GitHub.
 
 Accept a GitHub.com pull URL or number scoped to the current origin. Compare only verified local head and target refs. Keep branch feedback restricted to the verified changed set. Never infer a Previous note’s branch from the common ancestor alone. Revalidate the selected destination before preparing a pending review. Show searchable inline comments on explicit load and navigate only to unambiguous single lines that match the head and patch. Leave checkout, commit and push to the Git client. Use explicit GitHub links to create a PR, reply or resolve a thread.
 
 ### Optional assistant
 
-Use the visible selection by default, then the current file diff or Markdown. Display the exact prompt before an explicit clipboard copy or Claude Code request. Keep notes and other files out of this context. Keep the waiting-agent workflow separate. Disable built-in tools and session persistence, use an isolated working directory, verify the local Claude executable, bound reply size and wait time, and allow cancellation. Never auto-apply an answer.
+Use the visible selection by default, then the current file diff or Markdown. Display the exact prompt before an explicit clipboard copy or Claude Code request. Require a separate Send Once decision identifying the destination and consequences of sending for each Claude request. Keep notes and other files out of this context. Keep the waiting-agent workflow separate. Disable built-in tools and session persistence, use an isolated working directory, verify the local Claude executable, bound reply size and wait time, and allow cancellation. Never auto-apply an answer.
 
 ## Print and share
 
@@ -130,7 +130,7 @@ An annotation operation must remain bound to its originating document. Highlight
 
 Use the [native design guide](design.md) for action groups, navigation, comparison layout, and narrow-window behavior.
 
-Use native controls, meaningful accessible names and localizable interface strings. Support keyboard navigation and system appearance. The MVP ships English and German interface text.
+Use native controls, meaningful accessible names and localizable interface strings. Support keyboard navigation and system appearance. The app ships English and German interface text.
 
 ## Document trust
 
@@ -161,3 +161,9 @@ Changes to user-visible behavior update the corresponding acceptance scenario an
 Expose manual checking and an automatic-check preference in the application menu. Check the official public GitHub repository at most once a day automatically. Only offer stable releases newer than the installed numeric version. A check must not upload reading history, document details or file paths. Keep unavailable or failing background checks quiet and explain manual results. A compatible user-requested download must match the expected release, name, architecture, size and digest. Preserve quarantine. Keep installation a deliberate Finder action.
 
 Offer a guide and reporting action under Help. Provide a report shortcut on recoverable opening, annotation and editor errors without suppressing system recovery options. Preview only allowlisted diagnostics before opening a public GitHub bug form. Leave final submission to the user. Never send file content, personal paths, raw error messages or reports automatically.
+
+## Distribution and privacy
+
+Both editions provide Help → Privacy Policy and the same local Markdown reader. Direct builds support Git and the external tool actions described above. Bound each local Git inspection command to 30 seconds and 32 MiB of standard output, and interrupt it when the task is cancelled.
+
+The App Store rehearsal described in `docs/app-store.md` uses a separate identity and a sandboxed app and extension. Limit file access to user-selected files and folders, explain how to open a folder for related files and keep review data local. Omit the CLI, alternative updater, Git actions and provider invocation. Leave assistant prompt copying available. Never fetch remote images in either sandbox rehearsal target.

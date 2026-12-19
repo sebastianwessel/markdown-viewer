@@ -1,3 +1,4 @@
+#if !APP_STORE
 import AppKit
 import CoreServices
 import CryptoKit
@@ -196,3 +197,4 @@ private final class DownloadProgress: NSObject {
 
     @objc private func cancel() { transfer?.cancel() }
 }
+#endif

@@ -76,6 +76,7 @@ final class RepoFilesSidebar: NSViewController, NSOutlineViewDataSource, NSOutli
         outline.target = self
         outline.action = #selector(openSelection)
         outline.activateSelection = { [weak self] in self?.openSelection() }
+        outline.confirmSelection = { [weak self] in self?.confirmSelection() }
         outline.menuForRow = { [weak self] row in
             guard let self, let item = self.outline.item(atRow: row) as? Item, !item.isDirectory else {
                 return nil
@@ -266,7 +267,8 @@ final class RepoFilesSidebar: NSViewController, NSOutlineViewDataSource, NSOutli
             empty.stringValue = localized("repository.loading")
             empty.isHidden = false
         } else {
-            empty.stringValue = localized(root.listingFailed ? "repository.unreadable" : "repository.empty")
+            let failure = ReaderDistribution.current == .appStore ? "repository.requestAccess" : "repository.unreadable"
+            empty.stringValue = localized(root.listingFailed ? failure : "repository.empty")
             empty.isHidden = !root.children.isEmpty
         }
     }
@@ -501,6 +503,22 @@ final class RepoFilesSidebar: NSViewController, NSOutlineViewDataSource, NSOutli
         return cell
     }
 
+    func outlineView(_ outlineView: NSOutlineView, typeSelectStringFor tableColumn: NSTableColumn?, item: Any)
+        -> String?
+    {
+        (item as? Item)?.url.lastPathComponent
+    }
+
+    private func confirmSelection() {
+        guard outline.selectedRow >= 0 else { return }
+        guard let item = outline.item(atRow: outline.selectedRow) as? Item, item.isDirectory else {
+            openSelection()
+            return
+        }
+        revealTask?.cancel()
+        if outline.isItemExpanded(item) { outline.collapseItem(item) } else { outline.expandItem(item) }
+    }
+
     @objc private func openSelection() {
         let row = outline.selectedRow
         guard row >= 0, let item = outline.item(atRow: row) as? Item else { return }
@@ -513,6 +531,7 @@ final class RepoFilesSidebar: NSViewController, NSOutlineViewDataSource, NSOutli
 @MainActor
 private final class FileOutlineView: NSOutlineView {
     var activateSelection: (() -> Void)?
+    var confirmSelection: (() -> Void)?
     var menuForRow: ((Int) -> NSMenu?)?
 
     override func menu(for event: NSEvent) -> NSMenu? {
@@ -523,7 +542,7 @@ private final class FileOutlineView: NSOutlineView {
 
     override func keyDown(with event: NSEvent) {
         switch event.keyCode {
-        case 36, 76: activateSelection?()
+        case 36, 76: confirmSelection?()
         default:
             let previous = selectedRow
             super.keyDown(with: event)

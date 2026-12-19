@@ -4,6 +4,25 @@ import XCTest
 
 final class ReaderViewIntegrationTests: XCTestCase {
     @MainActor
+    func testOutlineTracksRepeatedHeadingsInRenderedAndRawText() throws {
+        _ = NSApplication.shared
+        let reader = ReaderView()
+        let file = URL(fileURLWithPath: "/tmp/outline.md")
+        let source = "Introduction 🌱\n\n# Setup\n\nInstall here.\n\n## Setup\n\nConfigure here."
+        XCTAssertNil(reader.headingID(at: 0))
+        for raw in [false, true] {
+            if raw { try reader.showRawMarkdown(source, at: file) } else { try reader.showDocument(source, at: file) }
+            let text = reader.textView.string as NSString
+            let second = text.range(of: raw ? "## Setup" : "Setup", options: .backwards).location
+            XCTAssertNil(reader.headingID(at: 0))
+            XCTAssertEqual(reader.headingID(at: second - 1), "setup")
+            XCTAssertEqual(reader.headingID(at: second), "setup-1")
+            XCTAssertEqual(reader.heading(at: second), "Setup")
+            XCTAssertEqual(reader.headingID(at: text.length), "setup-1")
+        }
+    }
+
+    @MainActor
     func testFieldNotesOpensAsSelectableNativeTextWithMedia() throws {
         _ = NSApplication.shared
         let examples = URL(fileURLWithPath: #filePath)

@@ -1,3 +1,4 @@
+#if !APP_STORE
 import CryptoKit
 import XCTest
 
@@ -100,3 +101,4 @@ final class ReleaseDownloadTests: XCTestCase {
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), [])
     }
 }
+#endif

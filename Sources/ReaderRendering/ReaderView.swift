@@ -35,8 +35,29 @@ public final class ReaderView: NSScrollView, NSTextViewDelegate {
     public var headings: [ReaderHeading] { document?.headings ?? [] }
 
     public func heading(at offset: Int) -> String? {
+        headingEntry(at: offset)?.title
+    }
+
+    /// Resolve repeated titles by their document IDs without laying out any
+    /// offscreen paragraphs while the reader scrolls.
+    public func headingID(at offset: Int) -> String? {
+        headingEntry(at: offset)?.id
+    }
+
+    private func headingEntry(at offset: Int) -> ReaderHeading? {
         guard let document else { return nil }
-        return document.headings.last { (document.destinations[$0.id]?.location ?? .max) <= offset }?.title
+        let headings = document.headings
+        var lower = 0
+        var upper = headings.count
+        while lower < upper {
+            let mid = lower + (upper - lower) / 2
+            if let range = document.destinations[headings[mid].id], range.location <= offset {
+                lower = mid + 1
+            } else {
+                upper = mid
+            }
+        }
+        return lower > 0 ? headings[lower - 1] : nil
     }
     public static let copyCodeBlockAction = #selector(MediaTextView.copyReaderCodeBlock(_:))
     public var textSize: ReaderTextSize = .standard {
@@ -304,20 +325,9 @@ public final class ReaderView: NSScrollView, NSTextViewDelegate {
 
         guard !next.downloads.isEmpty else { imageLoad = nil; return }
         imageLoad = Task { [weak self] in
-            var fetched: [URL: NSImage] = [:]
-            for download in next.downloads {
-                guard !Task.isCancelled else { return }
-                let image: NSImage
-                if let cached = fetched[download.url] {
-                    image = cached
-                } else {
-                    guard let decoded = await RemoteImageLoader.load(download.url) else { continue }
-                    image = decoded
-                    fetched[download.url] = image
-                }
-                guard let self, document === next, !Task.isCancelled else { return }
-                download.attachment.install(image)
-                textView.textStorage?.edited(.editedAttributes, range: download.range, changeInLength: 0)
+            await RemoteImageLoader.fill(next.downloads) { range in
+                guard let self, self.document === next else { return }
+                self.textView.textStorage?.edited(.editedAttributes, range: range, changeInLength: 0)
             }
         }
     }

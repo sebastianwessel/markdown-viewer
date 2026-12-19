@@ -160,6 +160,39 @@ final class ReviewWorkspaceTests: XCTestCase {
         XCTAssertEqual(try store.history().count, 1)
     }
 
+    func testGitHubPreparationRemovesStaleRequestsAndUnchecksOnlyDeliveredRequests() throws {
+        _ = NSApplication.shared
+        let folder = try makeFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let first = try request(in: folder, file: "a.md", comment: "Fix this paragraph")
+        let second = try request(in: folder, file: "b.md", comment: "Clarify this warning")
+        let third = try request(in: folder, file: "c.md", comment: "Withdrawn comment")
+        let workspace = ReviewWorkspace(root: folder, drafts: [first, second, third])
+        let panel = try XCTUnwrap(workspace.window)
+        defer { panel.close() }
+        let view = try XCTUnwrap(panel.contentView)
+        var previews: [[UUID]] = []
+        workspace.onGitHub = { _, requests, completion in
+            previews.append(requests.map(\.id))
+            completion([first])
+        }
+        try press(XCTUnwrap(descendants(NSSegmentedControl.self, in: view).first))
+        let preview = try XCTUnwrap(descendants(NSTextView.self, in: view).first)
+        let action = try XCTUnwrap(
+            descendants(NSButton.self, in: view).first { $0.title == workspaceString("GitHub PR…") })
+        try ReviewStore(document: third.url).update { $0[0].intent = .note }
+        try press(action)
+        XCTAssertTrue(previews.isEmpty)
+        XCTAssertFalse(preview.string.contains(third.note.comment))
+        try press(action)
+        XCTAssertEqual(previews, [[first.id, second.id]])
+        XCTAssertFalse(preview.string.contains(first.note.comment))
+        XCTAssertTrue(preview.string.contains(second.note.comment))
+        XCTAssertEqual(try ReviewStore(document: first.url).load(), [first.note])
+        try press(action)
+        XCTAssertEqual(previews.last, [second.id])
+    }
+
     func testHistoryChecksEvidenceDecisionsAndFollowUp() async throws {
         _ = NSApplication.shared
         let folder = try makeFolder()

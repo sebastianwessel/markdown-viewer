@@ -5,6 +5,7 @@ import ReaderRendering
 @objc(ReaderPreviewController)
 final class PreviewViewController: NSViewController, QLPreviewingController {
     private let reader = ReaderView()
+    private var latestRequest: UUID?
 
     override func loadView() {
         reader.allowsMediaInspection = false
@@ -15,6 +16,17 @@ final class PreviewViewController: NSViewController, QLPreviewingController {
     func preparePreviewOfFile(at url: URL) async throws {
         loadViewIfNeeded()
         try Task.checkCancellation()
-        try reader.openDocument(at: url)
+        let request = UUID()
+        latestRequest = request
+        let source = try await Self.readMarkdown(at: url)
+        try Task.checkCancellation()
+        guard latestRequest == request else { throw CancellationError() }
+        try reader.showDocument(source, at: url)
+    }
+
+    // Finder may switch files while a cloud-backed document is still loading.
+    // Keep file I/O off the UI actor and only install the most recent request.
+    nonisolated private static func readMarkdown(at url: URL) async throws -> String {
+        try String(contentsOf: url, encoding: .utf8)
     }
 }

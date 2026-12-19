@@ -8,4 +8,10 @@ Include the affected version or commit, macOS version, a minimal reproduction, t
 
 ## Supported versions
 
-Security fixes are intended for the current main branch and the latest release when one exists. Older releases may not receive fixes.
+Security fixes target the current main branch and latest release. Older releases may not receive fixes.
+
+## Data and distribution
+
+Review the [privacy policy](https://sebastianwessel.github.io/markdown-viewer/privacy.html) before sharing documents. The GitHub builds can load linked HTTPS images even in Finder preview. Avoid opening untrusted documents online if the origin must remain private. Exported reviews can include excerpts. Local checkpoints can contain full file contents.
+
+The GitHub ZIP uses an ad-hoc signature. A matching release digest checks the download but cannot authenticate the publisher. Use an independently verified, signed build for managed deployments. The [App Store rehearsal](docs/app-store.md) has different file and network permissions.

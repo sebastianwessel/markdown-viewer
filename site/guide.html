@@ -90,7 +90,7 @@ open build</code></pre>
       <h2>Browse a project</h2>
       <p>Open a folder and the reader looks for a README or index at the top level. If there isn’t one, choose a document in <strong>Files</strong>. Opening a single file inside a Git repository starts the tree at the repository root.</p>
       <figure>
-        <a href="./assets/reader.webp"><img src="./assets/reader.webp" alt="Enlarge the Markdown Viewer window showing the file tree, document and heading outline" loading="lazy" decoding="async"></a>
+        <button type="button" data-zoom disabled><img src="./assets/reader.webp" alt="The Markdown Viewer window showing the file tree, document and heading outline" loading="lazy" decoding="async"></button>
         <figcaption>Choose a file on the left and jump to a heading on the right.</figcaption>
       </figure>
       <ul>
@@ -126,8 +126,10 @@ ATLAS_DEBUG=true
         </div>
       </details>
       <figure>
-        <a href="./assets/config.webp"><img src="./assets/config.webp" alt="Bash commands and .env settings in two code blocks with colored flags, variables, strings and numbers" loading="lazy" decoding="async"></a>
-        <figcaption>Syntax colors adapt to light and dark appearance. <a href="./assets/config-dark.webp">See the dark version</a>.</figcaption>
+        <button type="button" data-zoom disabled><img src="./assets/config.webp" alt="Bash commands and .env settings in two code blocks with colored flags, variables, strings and numbers" loading="lazy" decoding="async"></button>
+        <figcaption>Syntax colors adapt to light and dark appearance.
+          <details class="variant"><summary>View in dark mode</summary><img src="./assets/config-dark.webp" alt="Dark mode with syntax highlighting for Bash and environment variables" loading="lazy" decoding="async"></details>
+        </figcaption>
       </figure>
       <p>Click <strong>Copy</strong> in a code block’s header to keep its indentation and line breaks. A checkmark confirms the copy. To copy just a few lines, select them and press <kbd>⌘C</kbd>.</p>
       <h3>Inspect document properties</h3>
@@ -150,7 +152,7 @@ ATLAS_DEBUG=true
       <p><strong>Previous</strong> shows the last commit the branches shared. <strong>Current</strong> shows the latest commit on your checked-out branch. To include uncommitted edits, switch back to <strong>Since the last commit</strong>.</p>
       <p>For a GitHub pull request, you can also <a href="#github-review">compare the branches and prepare a pending review</a>.</p>
       <figure>
-        <a href="./assets/review.webp"><img src="./assets/review.webp" alt="Enlarge a side-by-side comparison with connected changes between the two versions" loading="lazy" decoding="async"></a>
+        <button type="button" data-zoom disabled><img src="./assets/review.webp" alt="A side-by-side comparison with connected changes between the two versions" loading="lazy" decoding="async"></button>
         <figcaption>The two pages scroll together. Click a connecting band to jump to that change.</figcaption>
       </figure>
       <h3>Follow the changes</h3>
@@ -158,7 +160,7 @@ ATLAS_DEBUG=true
       <h3>Compare the source with the finished page</h3>
       <p>In <strong>Side-by-side comparison</strong>, switch <strong>Previous</strong> to <strong>Raw Markdown</strong> and leave <strong>Current</strong> rendered. You can inspect a link’s destination or table syntax on one side while reading the result on the other. The <strong>View</strong> menu changes both sides together.</p>
       <figure>
-        <a href="./assets/mixed-dark.webp"><img src="./assets/mixed-dark.webp" alt="Previous Markdown source on the left and the rendered current revision on the right, in dark appearance" loading="lazy" decoding="async"></a>
+        <button type="button" data-zoom disabled><img src="./assets/mixed-dark.webp" alt="Previous Markdown source on the left and the rendered current revision on the right, in dark appearance" loading="lazy" decoding="async"></button>
         <figcaption>Each version has its own display switch. The connecting bands follow the same edits.</figcaption>
       </figure>
       <p>Choose <strong>Inline comparison</strong> to see additions underlined and removals struck through on one page. It uses the current version’s display setting, or the previous one for a deleted file.</p>
@@ -186,8 +188,10 @@ ATLAS_DEBUG=true
         <li>Press <kbd>Return</kbd> for a new line. Choose <strong>Save</strong> or press <kbd>⌘Return</kbd> to save on your Mac. Your sidebar stays in place. Nothing is sent.</li>
       </ol>
       <figure class="composer">
-        <a href="./assets/composer.webp"><img src="./assets/composer.webp" width="796" height="556" loading="lazy" decoding="async" alt="Add Comment with the phrase local server selected on Current and Change chosen as the comment type"></a>
-        <figcaption>Check the passage and version before saving. <a href="./assets/composer-dark.webp">View in dark mode</a></figcaption>
+        <button type="button" data-zoom disabled><img src="./assets/composer.webp" width="796" height="556" loading="lazy" decoding="async" alt="Add Comment with the phrase local server selected on Current and Change chosen as the comment type"></button>
+        <figcaption>Check the passage and version before saving.
+          <details class="variant"><summary>View in dark mode</summary><img src="./assets/composer-dark.webp" alt="Change request for a setup link in dark mode" loading="lazy" decoding="async"></details>
+        </figcaption>
       </figure>
       <p>For a comment about the whole file, choose <strong>Review → Add Document Comment…</strong>.</p>
       <h3>Make several comments</h3>
@@ -198,13 +202,15 @@ ATLAS_DEBUG=true
       <p><strong>To comment on a whole edit,</strong> hover over the colored band between the pages and click <strong>+</strong>. Additions and rewrites attach to <strong>Current</strong>. Deletions attach to <strong>Previous</strong>.</p>
       <p><strong>To quote a specific passage,</strong> select it directly.</p>
       <ol>
-        <li>Drag across the words in either the rendered page or raw Markdown. Inline comparison supports current text. Use side by side for removed text.</li>
+        <li>Drag across the words in either the rendered page or raw Markdown. Use side by side to comment on crossed-out text in a mixed comparison. In the source preview you can comment on a fully deleted file in either layout.</li>
         <li>Choose <strong>Comment</strong> if the editor hasn’t already opened. Check the version beside the quote, choose a comment type and save.</li>
         <li>Open <strong>Notes</strong> to see both versions’ comments together. Select a note to revisit the passage. Click its margin bubble to edit or resolve it.</li>
       </ol>
       <figure>
-        <a href="./assets/notes.webp"><img src="./assets/notes.webp" loading="lazy" decoding="async" alt="A question about us-east in Previous and a request for a local setup link in Current, with both passages outlined"></a>
-        <figcaption>Two open comments appear in the margins. The resolved checklist note stays in Notes. <a href="./assets/notes-dark.webp">View in dark mode</a></figcaption>
+        <button type="button" data-zoom disabled><img src="./assets/notes.webp" loading="lazy" decoding="async" alt="A question about us-east in Previous and a request for a local setup link in Current, with both passages outlined"></button>
+        <figcaption>Two open comments appear in the margins. The resolved checklist note stays in Notes.
+          <details class="variant"><summary>View in dark mode</summary><img src="./assets/notes-dark.webp" alt="Dark comparison with a comment on each version" loading="lazy" decoding="async"></details>
+        </figcaption>
       </figure>
       <h3>Edit, resolve or delete</h3>
       <ul>
@@ -218,13 +224,15 @@ ATLAS_DEBUG=true
     <section id="feedback">
       <h2>Prepare a review</h2>
       <ol>
-        <li>Choose <strong>Review → Prepare Review…</strong>. All open requests in the folder or repository start selected. Private notes and plain highlights stay out of the review.</li>
+        <li>Choose <strong>Review → Prepare Review…</strong>. Open requests in the current scope start selected. Branch review includes requests tied to the compared revisions. Private notes and plain highlights stay out of the review.</li>
         <li>Clear anything you want to leave out. The Markdown shows a relationship only when both requests are included. Choose an optional focus such as <strong>Consistency</strong> to add instructions.</li>
         <li>Read the <strong>Overview</strong> by file. Switch to <strong>Markdown</strong> to check paths, IDs and quoted passages. Choose <strong>Copy Markdown</strong> for the clipboard or <strong>Export…</strong> to save a separate file.</li>
       </ol>
       <figure>
-        <a href="./assets/handoff.webp"><img src="./assets/handoff.webp" width="1800" height="1130" loading="lazy" decoding="async" alt="Prepare Review with a change request and a question selected for the same document"></a>
-        <figcaption>Check the selected requests before copying, exporting or preparing a GitHub review. <a href="./assets/handoff-dark.webp">View in dark mode</a></figcaption>
+        <button type="button" data-zoom disabled><img src="./assets/handoff.webp" width="1800" height="1130" loading="lazy" decoding="async" alt="Prepare Review with a change request and a question selected for the same document"></button>
+        <figcaption>Check the selected requests before copying, exporting or preparing a GitHub review.
+          <details class="variant"><summary>View in dark mode</summary><img src="./assets/handoff-dark.webp" alt="Selected review requests in dark mode" loading="lazy" decoding="async"></details>
+        </figcaption>
       </figure>
       <p>If two requests belong together, you can link them before preparing a review. Select one in <strong>Notes</strong>, choose <strong>Review → Link to Another Request…</strong>, select the other and click <strong>Link</strong>. Choose <strong>Unlink Request</strong> on the first request to remove the link.</p>
       <h3 id="agent">Reply to a waiting agent</h3>
@@ -248,7 +256,7 @@ ATLAS_DEBUG=true
         <li>Choose <strong>Follow-up</strong> to preview outstanding requests and flagged edits. Use <strong>Copy Follow-up</strong> or <strong>Export…</strong> to share them. The original snapshot stays available.</li>
       </ol>
       <figure>
-        <a href="./assets/check.webp"><img src="./assets/check.webp" width="1800" height="1130" loading="lazy" decoding="async" alt="Check Changes comparing the original passage with the new setup link added to the guide"></a>
+        <button type="button" data-zoom disabled><img src="./assets/check.webp" width="1800" height="1130" loading="lazy" decoding="async" alt="Check Changes comparing the original passage with the new setup link added to the guide"></button>
         <figcaption>The setup link is in place. Resolve this request, then check the next one.</figcaption>
       </figure>
       <p>To record a decision, select a resolved request in Notes and choose <strong>Review → Create Decision Record…</strong>. Enter a title and rationale, verify the fix and use <strong>Save Proposal…</strong> to create a new Markdown file.</p>
@@ -263,18 +271,20 @@ ATLAS_DEBUG=true
       <p>Choose <strong>Review → Pull Request Comments…</strong>, enter a number and click <strong>Load Comments</strong>. Filter inline comments by author, file or text. Use <strong>Show in Diff</strong> for a matching Markdown line. <strong>Open Thread</strong> takes you to GitHub to reply or resolve the discussion. Local checkmarks and notes do not change the pull request.</p>
       <h3>Scan a file’s changes</h3>
       <p>Open a <a href="#review">Git comparison</a> and select <strong>Summary</strong> beside <strong>Outline</strong> in the right sidebar. You can also choose <strong>Review → Show Change Summary</strong>.</p>
-      <p>The app finds highlights locally. Start with <strong>Check first</strong>, then read the full comparison for other edits. Choose <strong>Show</strong> to jump to a passage or <strong>Comment</strong> to ask about it. Check off each item as you go. Your checkmarks are private and reset when you reload.</p>
+      <p>The app finds highlights locally. Start with <strong>Check first</strong>, then read the full comparison for other edits. Choose <strong>Show</strong> to jump to a passage or <strong>Comment</strong> to ask about it.</p>
+      <p>Check off each item as you go. This window remembers your private checkmarks for up to 128 recent comparisons. Revisit an unchanged comparison to pick up where you left off. Changing the file or revision starts a fresh checklist.</p>
       <figure>
-        <a href="./assets/summary.webp"><img src="./assets/summary.webp" width="2720" height="1716" loading="lazy" decoding="async" alt="The Atlas guide compared side by side, with one of three highlights checked in the Summary sidebar"></a>
+        <button type="button" data-zoom disabled><img src="./assets/summary.webp" width="2720" height="1716" loading="lazy" decoding="async" alt="The Atlas guide compared side by side, with one of three highlights checked in the Summary sidebar"></button>
         <figcaption>Review the new link, the change in region and the extra checklist item alongside the full text.</figcaption>
       </figure>
       <h3>Ask about a passage or a change</h3>
       <p>Choose <strong>Review → Ask Assistant…</strong>. Select <strong>Ask</strong>, <strong>Summarize</strong> or <strong>Review</strong>. Use the whole document, the Git diff in a comparison or text you selected before opening the sheet.</p>
       <figure>
-        <a href="./assets/assistant.webp"><img src="./assets/assistant.webp" width="1520" height="1080" loading="lazy" decoding="async" alt="Ask Assistant previewing a question about the revised setup instructions, with Git diff selected"></a>
+        <button type="button" data-zoom disabled><img src="./assets/assistant.webp" width="1520" height="1080" loading="lazy" decoding="async" alt="Ask Assistant previewing a question about the revised setup instructions, with Git diff selected"></button>
         <figcaption>Read the prompt and the source it includes before sharing it.</figcaption>
       </figure>
-      <p>Choose <strong>Copy Prompt</strong> to paste the preview into your assistant. If the app detects a supported Claude Code installation, <strong>Send to Claude</strong> sends the preview through your Claude Code account. Usage may incur charges. Check the answer against the original text.</p>
+      <p>Choose <strong>Copy Prompt</strong> to paste the preview into your assistant. With a supported Claude Code installation, choose <strong>Send to Claude</strong> to see a confirmation. Only <strong>Send Once</strong> shares the full preview with Anthropic, including any personal data in it. Choose <strong>Cancel</strong> to keep it local.</p>
+      <p>On a managed account, your organization may route or log the request. Retention and charges depend on your account. You can’t recall a sent prompt. Check the answer against the original text.</p>
     </section>
 
     <section id="share">
@@ -297,6 +307,7 @@ ATLAS_DEBUG=true
         <dt>Toggle the sidebar</dt><dd><kbd>⌘\</kbd></dd>
         <dt>Toggle the outline</dt><dd><kbd>⌥⌘\</kbd></dd>
         <dt>Find text</dt><dd><kbd>⌘F</kbd></dd>
+        <dt>Use Selection for Find (source preview)</dt><dd><kbd>⌘E</kbd></dd>
         <dt>Next or previous match</dt><dd><kbd>⌘G</kbd> / <kbd>⇧⌘G</kbd></dd>
         <dt>Copy the current code block</dt><dd><kbd>⇧⌘C</kbd></dd>
         <dt>Show or hide changes</dt><dd><kbd>⇧⌘D</kbd></dd>
@@ -310,6 +321,7 @@ ATLAS_DEBUG=true
 
     <section id="privacy">
       <h2>Privacy and files</h2>
+      <p>In the source preview, choose <strong>File → Open Recent → Clear Menu</strong> to clear both the sidebar and system menu. Version 0.3.0 clears only the system menu. See the <a href="./privacy.html">privacy policy</a> for network requests, sharing and how to remove local review data.</p>
       <p>Mermaid diagrams render locally. Git comparisons use the history on your Mac. Relative images in earlier versions come from your current working folder, so an image may differ from the one originally committed.</p>
       <p>The app and Quick Look automatically request remote HTTPS images referenced by a document. The image host can see the request and your IP address. Remote images larger than 10 MiB and redirects to non-HTTPS addresses are blocked.</p>
       <p>Recents and Favorites are saved in the app’s preferences on your Mac, separately for each folder.</p>
@@ -326,7 +338,7 @@ ATLAS_DEBUG=true
       </details>
       <details>
         <summary>I can’t save a comment</summary>
-        <p>Select nonblank text in one revision. For removed text, switch to side by side. For the whole file, use <strong>Review → Add Document Comment…</strong>. Enter a comment to enable <strong>Save</strong>. If a note changed in another window, reopen it to see the latest version.</p>
+        <p>Select nonblank text in one revision. For a removal mixed with current text, switch to side by side. For the whole file, use <strong>Review → Add Document Comment…</strong>. Enter a comment to enable <strong>Save</strong>. If a note changed in another window, reopen it to see the latest version.</p>
       </details>
       <details>
         <summary>A note says “Passage unavailable”</summary>
@@ -361,6 +373,7 @@ ATLAS_DEBUG=true
     <nav aria-label="Footer"><a href="./#features">Features</a>
       <a href="./guide.html">User guide</a>
       <a href="https://github.com/sebastianwessel/markdown-viewer">GitHub <span aria-hidden="true">↗</span></a>
+      <a href="./privacy.html">Privacy</a>
       <a href="https://github.com/sponsors/sebastianwessel">Sponsor ↗</a>
     </nav>
   </div>

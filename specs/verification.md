@@ -2,6 +2,17 @@
 
 The native refactor was exercised on arm64 macOS 27.2.1 (26B131), using Xcode 27.2 (27B52). The application and Quick Look extension target macOS 14. Use the same `Examples/Field-Notes.md` and adjacent Assets directory to repeat the checks.
 
+## Reading continuity and distribution, December 19, 2026
+
+The final local direct run with Swift 6.4.4 executed 316 tests on Apple silicon. 314 passed, two mounted AppKit cases required a graphical session and none failed. The combined profile covered 16,973 of 20,681 first-party lines (82.07%). The skipped tests cover editing a formatted comment and confirming a GitHub draft. Controlled responses exercised provider consent and failure paths without a live AI request or review post.
+
+- **MD-READING-CONTINUITY** covers repeated headings, selection-based search, navigation in lists, summary progress and clearing history in multiple windows. Tests also cover retaining selections across comparison modes, annotating deleted files and rejecting stale feedback.
+- **MD-DISTRIBUTION** passed the separate direct and store package builds, deep signature and archive checks and inspection of the signed sandbox entitlements and manifests. The store configuration passed 130 focused tests. On a German desktop, the sandbox build opened its chooser, displayed a Markdown fixture, suggested folder access and populated the same window’s file tree after explicit selection. The assistant offered only a local prompt and enabled copying after typing a question. Help listed the privacy policy and problem report separately.
+- Remote-image tests cover offline placeholders, request reuse, image bounds and inaccessible files. Git inspection tests cover timeout, cancellation and output limits. Changed-line formatting, localization, workflow YAML, documentation links, site validation and the project scenarios passed.
+- Browser checks at 320, 375, 1200, 1280 and 1440 pixels exercised screenshot enlargement and return without navigation, zoom, panning, keyboard focus, a paused tour, mobile navigation, the privacy page and no-script fallbacks.
+
+Outstanding checks include Finder registration on a clean Mac, VoiceOver speech, minimum-OS behavior, production signing, validation of a distribution archive and TestFlight. The GitHub archive remains ad hoc. Earlier entries below describe prior builds and their results.
+
 ## Guided commenting, December 19, 2026
 
 The final local XCTest run executed 250 cases across the helper, renderer and application. 248 passed, two required a graphical session and none failed. The merged profile covered 14,937 of 17,718 first-party Swift lines (84.30%). The Apple silicon release build, deep signature verification, archive integrity check, changed-line Swift formatting, resource validation, site checks and workflow checks passed. Both localizations of the three new string tables were compared with the packaged resources.
@@ -40,7 +51,7 @@ Ten new captures show the native reader in light and dark appearances. Local bro
 
 The integrated local suites executed 136 tests: 135 passed, none failed, and one AppKit sheet test was skipped because the terminal lacked a logged-in desktop. An independent coverage-instrumented run reported 8,448 of 10,047 first-party Swift executable lines (84.08%), including the app and Finder preview objects and excluding tests, dependencies and vendored code. The 80% CI gate rejects missing source mappings. The workflow checker, localization lint, shell syntax and ad-hoc-signed release archive also passed locally.
 
-Remote HTTPS image downloads now use an ephemeral session, a transfer-size cap and timeouts; tests cover response acceptance. Image decoding dimensions remain unbounded and remote hosts still receive image requests. Review identified other production risks: comparison rendering runs on the main actor, Git scans scale with repository content, Git subprocesses cannot be interrupted mid-command, and document or subprocess output sizes are not bounded. AppKit concurrency warnings and Swift 5 language mode remain; existing Swift formatting debt is not subject to a full-repository gate. Developer ID signing, notarization, desktop-only sheet behavior and large-repository performance remain unverified. These results do not establish enterprise readiness.
+Remote HTTPS image downloads now use an ephemeral session, a transfer-size cap and timeouts; tests cover response acceptance. This earlier build did not bound raster dimensions. The current reader checks frame metadata before decoding. Direct builds still contact remote image hosts. Review identified other production risks: comparison rendering runs on the main actor, Git scans scale with repository content, and large documents can still consume substantial memory. The later Git inspection changes bound command output and interrupt cancelled comparisons. AppKit concurrency warnings and Swift 5 language mode remain; existing Swift formatting debt is not subject to a full-repository gate. Developer ID signing, notarization, desktop-only sheet behavior and large-repository performance remain unverified. These results do not establish enterprise readiness.
 
 ## Integrated interaction and state audit, December 19, 2026
 

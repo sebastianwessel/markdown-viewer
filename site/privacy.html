@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Privacy — Markdown Viewer for Mac</title>
+  <meta name="description" content="What stays on your Mac, which services can receive data and how to remove local review history.">
+  <link rel="icon" href="./assets/icon.png">
+  <link rel="preload" href="./assets/inter.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="./product.css">
+  <script defer src="./site.js"></script>
+</head>
+<body class="guide">
+<a class="skip" href="#main">Skip to content</a>
+<header>
+  <nav class="wrap top" aria-label="Main navigation">
+    <a class="brand" href="./"><img src="./assets/icon.png" width="40" height="40" alt="">Markdown Viewer</a>
+    <div class="links">
+      <a href="./#features">Features</a>
+      <a href="./guide.html">User guide</a>
+      <a href="https://github.com/sebastianwessel/markdown-viewer">GitHub <span aria-hidden="true">↗</span></a>
+    </div>
+    <a class="pill small" href="./guide.html#install">Get the app</a>
+    <button class="menu" aria-label="Menu" aria-expanded="false" hidden><span></span><span></span></button>
+  </nav>
+</header>
+<main id="main" class="guide-layout container">
+  <aside class="guide-nav">
+    <p>On this page</p>
+    <nav aria-label="Privacy sections">
+      <a href="#local">On your Mac</a>
+      <a href="#network">Network requests</a>
+      <a href="#sharing">What you share</a>
+      <a href="#remove">Remove your data</a>
+      <a href="#contact">Contact</a>
+    </nav>
+  </aside>
+  <article class="guide-content">
+    <p class="eyebrow">Markdown Viewer for macOS · December 19, 2026</p>
+    <h1>Privacy policy</h1>
+    <p class="lead">Read without an account. Your documents and notes stay on your Mac unless you choose to share them. Linked images can make network requests automatically.</p>
+    <section id="local">
+      <h2>On your Mac</h2>
+      <p>Markdown Viewer renders text, code and diagrams locally. There are no advertising trackers, analytics SDKs or automatic bug reports from the app. Sebastian Wessel, the developer, does not operate a server that receives your documents.</p>
+      <p>The app stores preferences, favorite paths and local notes, which can include quoted text and source locations. Preparing a handoff can save full copies of the files involved, review instructions, responses and decisions in Application Support. macOS manages recent files, backups and any system diagnostics you enable.</p>
+    </section>
+    <section id="network">
+      <h2>Network requests</h2>
+      <p>In the GitHub version, the reader and Quick Look automatically request HTTPS images referenced by a document. The image host can see your IP address and the requested URL, including any identifying parameters. Avoid previewing untrusted documents online if this matters to you.</p>
+      <p>The GitHub version checks for releases daily while in use. Turn off <strong>Markdown Viewer → Automatically Check for Updates</strong> to check manually. GitHub receives normal request details such as IP address and the endpoint or download you request. No document text is included.</p>
+      <p>GitHub Pages hosts this site, including this policy. See the <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">GitHub privacy statement</a> for its handling of requests.</p>
+    </section>
+    <section id="sharing">
+      <h2>What you share</h2>
+      <p>Opening a document in an editor, sharing, exporting, copying or returning feedback to a waiting agent gives the chosen destination access to the file or material you select. A waiting agent may forward your feedback to its model provider. Other apps may read the clipboard. Review the preview before handing off sensitive content.</p>
+      <p>GitHub review actions use your signed-in GitHub CLI account to look up repository, branch, pull request and comment details. Creating a pending review sends the previewed feedback to GitHub. <strong>Help → Report a Problem…</strong> shows the app, system and error details first. Choosing <strong>Open GitHub</strong> sends them in a draft URL. Submitting creates a public issue.</p>
+      <p>In the source preview, <strong>Ask Assistant</strong> prepares text locally. <strong>Send Once</strong> passes the preview, including your question and chosen context, to Claude Code. Your provider and organization may log or retain it according to your account settings. Check the <a href="https://www.anthropic.com/legal/privacy">Anthropic privacy policy</a> and any managed account rules first. Cancel before sending or just copy the prompt. The app does not save standing permission.</p>
+    </section>
+    <section id="remove">
+      <h2>Remove your data</h2>
+      <p>Notes and saved reviews remain until removed. Delete individual comments in Notes. In <strong>Review → Check Changes…</strong>, choose <strong>Delete Review…</strong> to remove a saved review and its snapshots. In the source preview, clear both the menu and sidebar history in <strong>File → Open Recent</strong> and remove favorites individually. In version 0.3.0 this command clears only the system menu.</p>
+      <p>To erase all local notes and snapshots in the GitHub version, quit the app. In Finder choose <strong>Go → Go to Folder…</strong> and enter <code>~/Library/Application Support/dev.sebastianwessel.MarkdownViewer/Reviews</code>. Move that folder to the Trash only if you no longer need any of those records. Your Markdown files remain in place.</p>
+      <p>Exported files, backups and sent copies are separate. Remove them at the destination or contact the receiving provider about retention or deletion. Local deletion cannot recall a sent request.</p>
+    </section>
+    <section id="contact">
+      <h2>Questions or concerns?</h2>
+      <p>Contact <a href="https://github.com/sebastianwessel">Sebastian Wessel</a> or use the <a href="https://github.com/sebastianwessel/markdown-viewer/issues/new/choose">support forms</a> for general questions. Keep documents, personal details and credentials out of public issues.</p>
+    </section>
+  </article>
+</main>
+<footer>
+  <div class="wrap bottom">
+    <a class="brand" href="./"><img src="./assets/icon.png" width="40" height="40" alt="">Markdown Viewer</a>
+    <nav aria-label="Footer"><a href="./#features">Features</a>
+      <a href="./guide.html">User guide</a>
+      <a href="https://github.com/sebastianwessel/markdown-viewer">GitHub <span aria-hidden="true">↗</span></a>
+      <a href="https://github.com/sponsors/sebastianwessel">Sponsor ↗</a>
+    </nav>
+  </div>
+</footer>
+</body></html>

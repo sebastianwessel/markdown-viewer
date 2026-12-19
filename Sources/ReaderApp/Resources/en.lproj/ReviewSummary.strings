@@ -1,7 +1,7 @@
 "summary" = "Summary";
 "menu" = "Show Change Summary";
 "progress" = "%d of %d highlights checked";
-"scope" = "This file only. Checked items reset on reload and stay private.";
+"scope" = "Checks stay private in this window until the file or revision changes.";
 "more" = "%d other edits in the full comparison.";
 "empty" = "No text changes in this file.";
 "rename" = "The file was renamed. Its text is unchanged.";
@@ -15,3 +15,4 @@
 "spacing" = "Only spacing changed. Check the full comparison.";
 "missing" = "This comment could not be located in the current comparison.";
 "fallback" = "Open Pull Request Comments and follow the thread on GitHub, or refresh the comparison.";
+"unavailable" = "This passage couldn’t be shown. Try the full comparison.";

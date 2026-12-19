@@ -1,5 +1,7 @@
 # Reading Markdown on macOS
 
+This guide covers the GitHub edition. Features marked as previews require a build from the current source. For local storage, network access and deletion, see the [privacy policy](https://sebastianwessel.github.io/markdown-viewer/privacy.html).
+
 ## Open a file
 
 Copy **Markdown Viewer.app** into Applications and open it. On launch, choose one or more Markdown files in the file picker. With the app open, use **File → Open…** (⌘O) to open another document. **File → Open Recent** lists recently opened files. **File → Show in Finder** selects the active document in its folder. Opening a document that already has a window brings that window forward. You can also Control-click a file in Finder and choose **Open With → Markdown Viewer**.
@@ -56,6 +58,10 @@ Relative links to Markdown files and their headings open in the current window. 
 
 ## Find text
 
+In the source preview, select a word and press **⌘E** to use it for Find, then **⌘G** to move to the next occurrence. The field shows your place among the matches when space permits. A count of **999+** means you can continue searching or narrow the query.
+
+The outline follows you as you scroll. Type the first letters of a filename or heading in the focused list to select it. Press **Return** on a folder to expand or collapse it. **File → Open Recent → Clear Menu** clears both the system list and sidebar recents across open windows. Favorites and notes remain.
+
 Click **Find in Document** in the toolbar or press **⌘F** and type a phrase. In a side-by-side comparison, click inside the version you want to search first. By default, search uses **Current**, or **Previous** for a removed file.
 
 Find ignores case and accents, so searching for `cafe` also finds `Café`. Press **Return** or **⌘G** for the next match and **Shift-Return** or **⇧⌘G** for the previous one. The search wraps at either end of the document. Press **Escape** to clear the search and return to the text.
@@ -71,6 +77,8 @@ Use the item's **Toggle Full Screen** control to fill the screen. If you enter f
 With the media canvas focused, use the arrow keys to pan, **+** or **−** to zoom, **0** to fit, and **F** for full screen. **O** opens inline media in a separate window. Images wrapped in a Markdown link open their link.
 
 Keep relative image files alongside the Markdown file or in one of its subfolders. For example, `![Trail profile](Assets/Trail%20profile.svg)` refers to an image inside an adjacent Assets folder. Write diagrams in fenced code blocks labelled `mermaid`. Supported diagrams render locally and stay sharp when enlarged. If the native renderer cannot interpret a diagram, the reader displays its source. Mermaid styling and interactive directives have limited support.
+
+In the source preview the reader skips nonregular local image files and images with a raster frame larger than 64 megapixels or 32,768 pixels on a side. When an image is unavailable, its description can still explain what it shows.
 
 Documents can also include remote HTTPS images. The reader and Quick Look fetch these automatically, so the image host can see the request and your IP address. Remote images larger than 10 MiB, failed requests, and redirects to non-HTTPS addresses are not displayed. Other document content remains readable when an image is unavailable.
 
@@ -93,7 +101,7 @@ Open **Reading** in the toolbar or choose **Review → Commenting Mode**. Pick w
 
 **Notes** opens for you. Drag across text and the comment box opens immediately. If the selection controls are already visible when you choose a mode, you can start typing for that passage right away. You can change the type for just that comment. Switch to **Files** to browse other pages while you continue reviewing. Choose **Done** or **Reading** to stop opening the comment box automatically.
 
-In a Git comparison, select text in either **Previous** or **Current**, in raw or rendered Markdown. The comment belongs to that revision. In the inline view, select current text only. Switch to side by side to comment on a removal.
+In a Git comparison, select text in either **Previous** or **Current**, in raw or rendered Markdown. The comment belongs to that revision. In a mixed inline comparison, switch to side by side to comment on crossed-out text. In the source preview, if the whole file was removed, either layout lets you comment on **Previous**.
 
 ### Edit, resolve or delete
 
@@ -106,7 +114,7 @@ Notes are saved by file path in Application Support on this Mac. Saving leaves t
 
 ## Prepare a review
 
-1. Choose **Review → Prepare Review…**. Open requests across the folder or Git repository start selected. Clear a checkbox or press **Space** on a row to leave it out.
+1. Choose **Review → Prepare Review…**. Open requests in the active scope start selected. Branch review uses requests tied to the compared revisions. A waiting agent sees only the requested file’s feedback when you send it. Clear a checkbox or press **Space** on a row to leave it out.
 2. Read the **Overview** grouped by file. Optionally add a focus such as **Consistency**. Switch to **Markdown** to check the exact paths, excerpts, IDs and comments.
 3. Choose **Copy Markdown** for the clipboard or **Export…** to save a separate file.
 
@@ -159,7 +167,7 @@ For a GitHub.com project with an SSH or HTTPS `origin`, install GitHub CLI and s
 
 1. Open a Markdown file in the checkout. Choose **Review → Review a Pull Request…**, select the pull request and click **Compare**. The app shows **Changed files** and starts **Request Changes**. Select a passage on either side to type your feedback.
 2. Choose **Review → Prepare Review…**, select the requests and click **GitHub PR…**. Check the account, repository, pull request and exact preview. Comments without a matching line are omitted unless you include them in the summary. Markdown focus instructions stay out of the GitHub review.
-3. **Create Pending Review** sends the previewed feedback to GitHub. Choose **Open on GitHub** to check and submit the review there. If GitHub didn’t confirm creation, check for a pending review before trying again.
+3. **Create Pending Review** sends the previewed feedback to GitHub. The source preview unchecks delivered requests and leaves local notes open. Choose **Open on GitHub** to check and submit the review there. If GitHub didn’t confirm creation, check for a pending review before trying again.
 
 ## Preview on main
 
@@ -170,7 +178,7 @@ These features are in source builds after version 0.3.0. [See the illustrated wa
 1. Open a comparison. Choose **Summary** beside **Outline**, or **Review → Show Change Summary** if the inspector is hidden. **Review Changed Files** starts here automatically.
 2. Check the original and new wording. The local summary highlights up to six excerpts in this file. It looks for changes in values, links, requirements and structure. One excerpt can represent several edits. Use the full comparison for context and to catch changes the summary missed.
 3. Choose **Show** to find the passage or **Comment** to open its editor. If a link address is hidden, the reader switches that pane to Markdown. A removal opens on the previous side.
-4. Check off the highlights you’ve reviewed. These marks stay on this Mac until the comparison is reloaded or you move to another file. They never approve a pull request or close a discussion.
+4. Check off the highlights you’ve reviewed. This window remembers up to 128 recent comparisons. Come back to an unchanged comparison to pick up where you left off. New contents or a changed revision start a fresh checklist. They never approve a pull request or close a discussion.
 
 ### Review a specific pull request
 
@@ -189,7 +197,7 @@ Choose **Review → Pull Request Comments…** and **Load Comments**. Search by 
 Select the smallest relevant passage and choose **Review → Ask Assistant…**. Choose **Ask**, **Summarize** or **Review**. Check the context and read the complete prompt. Without a selection the sheet prefers the displayed file’s Git diff when available, then the document. Source Markdown and patches can contain private values and paths.
 
 - **Copy Prompt** works with any assistant you choose. Paste only after checking the preview.
-- **Send to Claude** is optional. It requires a supported signed native Claude Code installation and an authenticated account. The request uses Claude’s service and may incur charges. The reader requests no built-in tools or saved CLI session. Your organization's account and retention policies can still apply.
+- **Send to Claude** is optional. It requires a supported signed native Claude Code installation and an authenticated account. Check the preview and confirmation. Choose **Cancel** to keep it local or **Send Once** to share this prompt with Anthropic, including any personal data in it. The request may incur charges. The reader requests no built-in tools or saved CLI session. Managed hooks, routing, logs and retention depend on your installation and account.
 - Check the answer against the source. **Back to Prompt** lets you refine the question. **Stop** ends the wait but cannot recall a sent request. No answer edits a file, posts a comment or approves a PR.
 
 ## Print and share

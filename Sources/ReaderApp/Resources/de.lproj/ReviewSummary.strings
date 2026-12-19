@@ -1,7 +1,7 @@
 "summary" = "Überblick";
 "menu" = "Änderungsübersicht einblenden";
 "progress" = "%d von %d Punkten geprüft";
-"scope" = "Nur diese Datei. Häkchen bleiben privat und gelten bis zum Neuladen.";
+"scope" = "Die Häkchen bleiben in diesem Fenster privat, bis sich Datei oder Version ändern.";
 "more" = "%d weitere Änderungen im Vergleich.";
 "empty" = "Keine Textänderungen in dieser Datei.";
 "rename" = "Die Datei wurde umbenannt. Der Text ist unverändert.";
@@ -15,3 +15,4 @@
 "spacing" = "Nur die Abstände haben sich geändert. Prüfe den vollständigen Vergleich.";
 "missing" = "Dieser Kommentar wurde im aktuellen Vergleich nicht gefunden.";
 "fallback" = "Öffne die Pull-Request-Kommentare auf GitHub oder aktualisiere den Vergleich.";
+"unavailable" = "Diese Stelle konnte nicht angezeigt werden. Prüfe den vollständigen Vergleich.";

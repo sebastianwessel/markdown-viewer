@@ -112,7 +112,9 @@ final class MediaAttachment: NSTextAttachment {
         guard let size = image?.size, size.width > 0 else { return .zero }
         let padding = (textContainer?.lineFragmentPadding ?? 0) * 2
         let available = max(1, width - padding)
-        if displayWidth != nil || displayHeight != nil, size.height > 0 {
+        // HTML dimensions size the image, never its alternative text. Small
+        // badges still need a readable label while offline or loading.
+        if resolvedImage != nil, displayWidth != nil || displayHeight != nil, size.height > 0 {
             let ratio = min(available / size.width, (displayWidth ?? .greatestFiniteMagnitude) / size.width,
                             (displayHeight ?? .greatestFiniteMagnitude) / size.height)
             return NSRect(x: 0, y: 0, width: size.width * ratio, height: size.height * ratio)

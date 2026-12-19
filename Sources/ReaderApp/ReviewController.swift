@@ -52,9 +52,7 @@ final class ReviewController: NSObject, NSMenuItemValidation {
     var guidedIntent: ReviewIntent? {
         didSet {
             for context in contexts { context.reader.dismissSelectionActions() }
-            if guidedIntent != nil, let selected = sidebar?.selectedNote,
-                !selected.isDocument, placements[selected.id] == nil, !revealable.contains(selected.id)
-            {
+            if guidedIntent != nil, detachedSelection != nil {
                 sidebar?.deselectNote()
             }
             sidebar?.guidedIntent = guidedIntent
@@ -87,6 +85,15 @@ final class ReviewController: NSObject, NSMenuItemValidation {
     private var readingContext: ReviewCaptureContext?
     private var placements: [UUID: (reader: ReaderView, range: NSRange)] = [:]
     private var revealable = Set<UUID>()
+
+    /// Keep keyboard reattachment, the Notes link button and guided capture
+    /// consistent. A hidden revision is still reachable and must not be moved.
+    private var detachedSelection: ReviewNote? {
+        guard let note = sidebar?.selectedNote, !note.isDocument, !note.resolved,
+            placements[note.id] == nil, !revealable.contains(note.id)
+        else { return nil }
+        return note
+    }
 
     init(reader: ReaderView, window: NSWindow) {
         self.reader = reader
@@ -161,11 +168,7 @@ final class ReviewController: NSObject, NSMenuItemValidation {
         guard let context = selection(in: surface), let range = context.selection else { return nil }
         let generation = documentGeneration
         let revision = revisionGeneration
-        let detached =
-            isSidebarVisible()
-            && (sidebar?.selectedNote.map {
-                !$0.isDocument && !$0.resolved && placements[$0.id] == nil && !revealable.contains($0.id)
-            } ?? false)
+        let detached = isSidebarVisible() && detachedSelection != nil
         let invoke: (Bool) -> Void = { [weak self, weak surface] comment in
             guard let self, generation == documentGeneration, revision == revisionGeneration, let surface,
                 let current = selection(in: surface), current.selection == range
@@ -327,7 +330,7 @@ final class ReviewController: NSObject, NSMenuItemValidation {
         let note = sidebar?.selectedNote
         switch item.action {
         case #selector(addComment), #selector(highlight): return passage != nil
-        case #selector(reattach): return passage != nil && note != nil
+        case #selector(reattach): return passage != nil && detachedSelection != nil
         case #selector(chooseRelatedRequest): return reviewRoot != nil && note.map(ReviewDraft.shareable) == true
         case #selector(unlinkRequest): return note?.relatedID != nil
         case #selector(editComment), #selector(deleteNote): return note != nil
@@ -372,7 +375,8 @@ final class ReviewController: NSObject, NSMenuItemValidation {
 
     private func markPassage(in passage: ReviewCaptureContext) {
         passage.reader.dismissSelectionActions()
-        guard let note = passage.capture() else { return }
+        guard let range = passage.selection, let note = passage.capture() else { return }
+        onRevealPassage?(passage.reader, range)
         if let existing = existingNote(in: passage, highlightOnly: false) {
             sidebar?.selectSilently(existing.id)
             return
@@ -392,6 +396,7 @@ final class ReviewController: NSObject, NSMenuItemValidation {
         draft.anchor = note.anchor
         draft.source = note.source
         draft.intent = guidedIntent ?? .note
+        onRevealPassage?(passage.reader, range)
         prompt(draft, replacing: existing, placement: (passage.reader, range))
     }
 
@@ -450,13 +455,14 @@ final class ReviewController: NSObject, NSMenuItemValidation {
     }
 
     @objc private func reattach() {
-        guard canEditNotes, let original = sidebar?.selectedNote, let capture = passage?.capture() else { return }
+        guard canEditNotes, let original = detachedSelection, let passage, let range = passage.selection,
+            let capture = passage.capture()
+        else { return }
         var updated = original
         updated.anchor = capture.anchor
         updated.source = capture.source
         updated.isDocument = false
-        updated.resolved = false
-        replace(original, with: updated)
+        if replace(original, with: updated) { onRevealPassage?(passage.reader, range) }
     }
 
     @objc func toggleResolved() {

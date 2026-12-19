@@ -6,6 +6,80 @@ import XCTest
 
 @MainActor
 final class DocumentReviewSessionTests: XCTestCase {
+    func testInlineRemovalKeepsCommentsAndSelectionOnTheIntactPreviousRevision() async throws {
+        _ = NSApplication.shared
+        let root = try makeRepository()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let removed = root.appendingPathComponent("Removed.md")
+        let session = DocumentReviewSession(reader: ReaderView())
+        let window = NSWindow(contentViewController: session)
+        defer { window.close() }
+        session.canStartComment = { true }
+        session.toggle(for: removed, root: root)
+        try await waitForLoad(session)
+        let previous = try XCTUnwrap(session.reviewContexts.first)
+        let passage = (previous.reader.textView.string as NSString).range(of: "Former text")
+        previous.reader.textView.setSelectedRange(passage)
+        let note = try XCTUnwrap(previous.capture())
+        session.setDisplayMode(.inline)
+        XCTAssertEqual(session.reviewContexts.map(\.side), ["previous"])
+        let inline = try XCTUnwrap(session.reviewContexts.first)
+        XCTAssertTrue(inline.reader === session.focusedReader)
+        XCTAssertEqual(session.focusedReader.headings.first?.title, "Removed heading")
+        XCTAssertEqual(inline.capture()?.source, note.source)
+        XCTAssertEqual(inline.range(for: note, comparing: true), inline.selection)
+        XCTAssertEqual(session.commentTitle(at: 0), reviewControlsString("reviewControls.commentPrevious"))
+        session.setRenderMode(.raw)
+        XCTAssertEqual(session.reviewContexts.first?.capture()?.source, note.source)
+        session.setDisplayMode(.sideBySide)
+        XCTAssertTrue(session.focusedReader === previous.reader)
+        XCTAssertEqual(session.reviewContexts.first?.capture()?.source, note.source)
+        session.refresh(for: root.appendingPathComponent("First.md"), root: root)
+        try await waitForLoad(session)
+        XCTAssertFalse(session.reviewContexts.contains { $0.selection != nil })
+    }
+
+    func testCurrentSelectionSurvivesRenderingAndLayoutSwitchesWithoutBorrowingOtherPaneOffsets() async throws {
+        _ = NSApplication.shared
+        let root = try makeRepository()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let footer = ComparisonFooter()
+        let session = DocumentReviewSession(reader: ReaderView(), footer: footer)
+        let window = NSWindow(contentViewController: session)
+        defer { window.close() }
+        session.toggle(for: root.appendingPathComponent("First.md"), root: root)
+        try await waitForLoad(session)
+        let earlier = try XCTUnwrap(session.reviewContexts.first)
+        let current = try XCTUnwrap(session.reviewContexts.last)
+        for (context, quote) in [(earlier, "Previous First"), (current, "Current First")] {
+            context.reader.textView.setSelectedRange((context.reader.textView.string as NSString).range(of: quote))
+        }
+        let source = try XCTUnwrap(current.capture()?.source)
+        // A dirty comment stays anchored if the user declines to leave it.
+        session.canLeaveRevision = { false }
+        footer.onBaselineChange?(.branch("refs/heads/another"))
+        XCTAssertFalse(session.isLoading)
+        XCTAssertEqual(session.baseline, .workingTree)
+        session.setDisplayMode(.inline)
+        XCTAssertEqual(session.displayMode, .sideBySide)
+        session.setRenderMode(.raw)
+        XCTAssertEqual(session.renderMode, .rendered)
+        let switcher = try revisionChoice("changes.before", in: session.view)
+        switcher.selectedSegment = DocumentChangesView.RenderMode.raw.rawValue
+        XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(switcher.action), to: switcher.target, from: switcher))
+        XCTAssertEqual(switcher.selectedSegment, DocumentChangesView.RenderMode.rendered.rawValue)
+        XCTAssertFalse(session.hasMixedRendering)
+        session.canLeaveRevision = { true }
+        session.setRenderMode(.raw)
+        XCTAssertEqual(session.reviewContexts.first?.capture()?.anchor.quote, "Previous First")
+        XCTAssertEqual(session.reviewContexts.last?.capture()?.source, source)
+        session.setDisplayMode(.inline)
+        XCTAssertEqual(session.reviewContexts.first?.capture()?.source, source)
+        session.setDisplayMode(.sideBySide)
+        XCTAssertNil(session.reviewContexts.first?.selection)
+        XCTAssertEqual(session.reviewContexts.last?.capture()?.source, source)
+    }
+
     func testMountedRevisionTextHeadersAndControlsSurviveFileAndModeSwitches() async throws {
         _ = NSApplication.shared
         let root = try makeRepository()

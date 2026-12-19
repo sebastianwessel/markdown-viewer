@@ -1,3 +1,4 @@
+#if !APP_STORE
 import AppKit
 import XCTest
 
@@ -163,3 +164,4 @@ extension ReleaseCheckTests {
         XCTAssertEqual(defaults.object(forKey: "AutomaticallyCheckForUpdates") as? Bool, false)
     }
 }
+#endif

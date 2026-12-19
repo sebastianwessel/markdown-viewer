@@ -161,7 +161,9 @@ final class ReaderReviewFlow {
                 cancelRequest()
             }
         }
-        if FileManager.default.fileExists(atPath: root.appendingPathComponent(".git").path) {
+        if ReaderDistribution.current.supportsExternalTools,
+            FileManager.default.fileExists(atPath: root.appendingPathComponent(".git").path)
+        {
             let pull = branch?.isReady == true ? preferredPull?() : nil
             workspace.onGitHub = { parent, selection, completion in
                 GitHubReviewSheet.present(

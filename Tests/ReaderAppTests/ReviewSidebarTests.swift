@@ -360,6 +360,48 @@ final class ReviewSidebarTests: XCTestCase {
         XCTAssertTrue(try row(0, in: outline).toolTip?.contains(second.path) == true)
     }
 
+    func testClearMenuClearsEveryWorkspaceWithoutChangingFavoritesOrDocument() async throws {
+        _ = NSApplication.shared
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let root = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
+            .appendingPathComponent(suite, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let sidebars = [ReviewSidebar(defaults: defaults), ReviewSidebar(defaults: defaults)]
+        for (index, sidebar) in sidebars.enumerated() {
+            let folder = root.appendingPathComponent("Workspace-\(index)", isDirectory: true)
+            let file = folder.appendingPathComponent("Guide.md")
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try Data("# Guide".utf8).write(to: file)
+            let (_, scope, outline) = try controls(sidebar)
+            sidebar.setRepositoryRoot(folder)
+            sidebar.revealFile(file)
+            let star = try XCTUnwrap(
+                sidebar.view.subviews.compactMap { $0 as? NSButton }.first { !($0 is NSPopUpButton) })
+            try activate(star)
+            scope.selectItem(withTitle: sidebarString("Recents"))
+            try activate(scope)
+            for _ in 0..<100 where outline.numberOfRows != 1 { try await Task.sleep(for: .milliseconds(10)) }
+            XCTAssertEqual(outline.numberOfRows, 1)
+        }
+        defaults.set("keep", forKey: "ReaderRecentFilesPreference")
+        XCTAssertTrue(ReviewSidebar.hasRecents(defaults: defaults))
+        ReviewSidebar.clearRecents(defaults: defaults)
+        XCTAssertFalse(ReviewSidebar.hasRecents(defaults: defaults))
+        XCTAssertEqual(defaults.string(forKey: "ReaderRecentFilesPreference"), "keep")
+        for sidebar in sidebars {
+            let (_, scope, outline) = try controls(sidebar)
+            XCTAssertEqual(outline.numberOfRows, 0)
+            XCTAssertEqual(scope.titleOfSelectedItem, sidebarString("Recents"))
+            scope.selectItem(withTitle: sidebarString("Favorites"))
+            try activate(scope)
+            for _ in 0..<100 where outline.numberOfRows != 1 { try await Task.sleep(for: .milliseconds(10)) }
+            XCTAssertEqual(outline.numberOfRows, 1)
+            XCTAssertEqual(outline.selectedRow, 0)
+        }
+    }
+
     func testRecentsKeyboardTraversalKeepsOrderThroughStatusUpdatesAndResize() async throws {
         _ = NSApplication.shared
         let suite = UUID().uuidString

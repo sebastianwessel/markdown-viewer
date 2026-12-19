@@ -19,7 +19,7 @@ final class MarkdownDocument {
     let text = NSMutableAttributedString()
     private(set) var headings: [ReaderHeading] = []
     private(set) var destinations: [String: NSRange] = [:]
-    private(set) var downloads: [(url: URL, attachment: MediaAttachment, range: NSRange)] = []
+    private(set) var downloads: [RemoteImageLoader.Request] = []
     private(set) var codeBlocks: [Int: ReaderCodeBlock] = [:]
     private(set) var themedMedia: [(attachment: MediaAttachment, range: NSRange)] = []
     private enum SourceSpan {
@@ -143,7 +143,7 @@ final class MarkdownDocument {
                         if !image.variants.isEmpty, let fallback = attachment.resolvedImage {
                             attachment.appearanceImages = [false: fallback, true: fallback]
                             for (dark, variant) in image.variants {
-                                if let file = ReaderFiles.image(variant.path, below: directory), let loaded = NSImage(contentsOf: file) {
+                                if let loaded = ReaderImage.local(variant.path, below: directory) {
                                     attachment.appearanceImages[dark] = loaded
                                 }
                             }
@@ -843,7 +843,8 @@ final class MarkdownDocument {
             let attachment = addMedia(nil, title: title, link: link, attributes: attributes)
             downloads.append((url, attachment, NSRange(location: offset, length: 1)))
         } else if url.scheme == nil, url.host == nil, !url.path.hasPrefix("/"),
-                  let file = ReaderFiles.image(url.path, below: directory), let image = NSImage(contentsOf: file) {
+            let image = ReaderImage.local(url.path, below: directory)
+        {
             addMedia(image, title: title, link: link, attributes: attributes)
         } else {
             append(title, attributes: attributes)

@@ -140,3 +140,12 @@
 "branchPicker.compareWith" = "Compare with %@";
 
 "comparison.fileAbsent" = "File absent";
+"toolbar.findCount" = "Match %d of %d";
+"Use Selection for Find" = "Use Selection for Find";
+"Hide Others" = "Hide Others";
+"Show All" = "Show All";
+"Bring All to Front" = "Bring All to Front";
+"repository.requestAccess" = "Choose File → Open Folder… to browse nearby files.";
+"toolbar.findMany" = "More than 999 matches. Type more to narrow the search.";
+"Services" = "Services";
+"openRecent.authorize" = "Select “%@” to reopen this file.";

@@ -94,6 +94,9 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
         self.defaults = defaults
         super.init(nibName: nil, bundle: nil)
         NotificationCenter.default.addObserver(
+            self, selector: #selector(recentsCleared),
+            name: WorkspaceFiles.recentsCleared, object: defaults)
+        NotificationCenter.default.addObserver(
             self, selector: #selector(workspaceDidChange(_:)),
             name: WorkspaceFiles.didChange, object: defaults)
     }
@@ -479,6 +482,24 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
     @objc private func selectScope(_ sender: NSButton) {
         fileScope.selectItem(at: sender.tag)
         switchScope()
+    }
+
+    static func hasRecents(defaults: UserDefaults = .standard) -> Bool {
+        defaults.dictionaryRepresentation().keys.contains { $0.hasPrefix(WorkspaceFiles.recentPrefix) }
+    }
+
+    /// File → Open Recent → Clear Menu also clears per-folder lists in all open
+    /// readers, including lists cached to keep keyboard traversal stable.
+    static func clearRecents(defaults: UserDefaults = .standard) {
+        for key in defaults.dictionaryRepresentation().keys where key.hasPrefix(WorkspaceFiles.recentPrefix) {
+            defaults.removeObject(forKey: key)
+        }
+        NotificationCenter.default.post(name: WorkspaceFiles.recentsCleared, object: defaults)
+    }
+
+    @objc private func recentsCleared() {
+        recentOrder = nil
+        if isViewLoaded, scope == .recent { updateFiles(forceReload: true) }
     }
 
     @objc private func workspaceDidChange(_ notification: Notification) {
@@ -1061,10 +1082,12 @@ private final class SidebarSummaryCell: NSTableCellView {
 @MainActor
 private struct WorkspaceFiles {
     static let didChange = Notification.Name("ReaderWorkspaceFilesDidChange")
+    static let recentsCleared = Notification.Name("ReaderWorkspaceRecentsCleared")
+    static let recentPrefix = "ReaderRecentFiles."
     let root: URL
     let defaults: UserDefaults
 
-    private var recentKey: String { "ReaderRecentFiles." + root.path }
+    private var recentKey: String { Self.recentPrefix + root.path }
     private var favoriteKey: String { "ReaderFavoriteFiles." + root.path }
 
     var recents: [URL] { files(for: recentKey) }

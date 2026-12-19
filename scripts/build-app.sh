@@ -8,9 +8,19 @@ if [[ -n "${APP_VERSION:-}" || -n "${APP_BUILD_NUMBER:-}" ]]; then
         exit 1
     fi
 fi
+channel="${MDVIEWER_CHANNEL:-direct}"
+output=build
+case "$channel" in
+    direct) ;;
+    app-store)
+        output=build/app-store
+        set -- "$@" -Xswiftc -DAPP_STORE
+        ;;
+    *) echo "Unknown MDVIEWER_CHANNEL: $channel (expected direct or app-store)" >&2; exit 1 ;;
+esac
 xcrun swift build -c release "$@"
 products="$(xcrun swift build -c release "$@" --show-bin-path)"
-mkdir -p build
+mkdir -p "$output"
 staging="$(mktemp -d "$PWD/build/stage.XXXXXX")"
 trap 'rm -rf "$staging"' EXIT
 
@@ -41,21 +51,39 @@ for bundle in "$app" "$extension"; do
     install -m 755 "$products/$executable" "$bundle/Contents/MacOS/$executable"
 done
 
-install -m 755 "$products/md-viewer" "$app/Contents/MacOS/md-viewer"
-codesign --force --sign - "$app/Contents/MacOS/md-viewer"
-codesign --force --sign - --entitlements Packaging/Preview.entitlements "$extension"
-codesign --force --sign - "$app"
-architecture=$(lipo -archs "$app/Contents/MacOS/ReaderApp")
-archive="MarkdownViewer-macOS-${architecture// /-}.zip"
-ditto -c -k --keepParent "$app" "$staging/$archive"
-ditto -x -k "$staging/$archive" "$staging/unpacked"
-codesign --verify --deep --strict "$staging/unpacked/Markdown Viewer.app"
+cp Packaging/PrivacyInfo.xcprivacy "$app/Contents/Resources/"
+cp Packaging/PreviewPrivacyInfo.xcprivacy "$extension/Contents/Resources/PrivacyInfo.xcprivacy"
 
-# Replace only this script's generated bundle, after the new copy is verified.
-if [[ -e 'build/Markdown Viewer.app' ]]; then
-    mv 'build/Markdown Viewer.app' "$staging/previous.app"
+if [[ "$channel" == app-store ]]; then
+    # Deliberately separate container, preferences and extension identity.
+    identifier=dev.sebastianwessel.MarkdownViewer.Store
+    plutil -replace CFBundleIdentifier -string "$identifier" "$app/Contents/Info.plist"
+    plutil -replace CFBundleIdentifier -string "$identifier.Preview" "$extension/Contents/Info.plist"
+    rm "$app"/Contents/Resources/*.lproj/{Update,ReleaseDownload}.strings
+    codesign --force --options runtime --sign - --entitlements Packaging/StorePreview.entitlements "$extension"
+    codesign --force --options runtime --sign - --entitlements Packaging/Store.entitlements "$app"
+    codesign --verify --deep --strict "$app"
+else
+    install -m 755 "$products/md-viewer" "$app/Contents/MacOS/md-viewer"
+    codesign --force --sign - "$app/Contents/MacOS/md-viewer"
+    codesign --force --sign - --entitlements Packaging/Preview.entitlements "$extension"
+    codesign --force --sign - "$app"
+    architecture=$(lipo -archs "$app/Contents/MacOS/ReaderApp")
+    archive="MarkdownViewer-macOS-${architecture// /-}.zip"
+    ditto -c -k --keepParent "$app" "$staging/$archive"
+    ditto -x -k "$staging/$archive" "$staging/unpacked"
+    codesign --verify --deep --strict "$staging/unpacked/Markdown Viewer.app"
 fi
-mv "$app" build/
-mv "$staging/$archive" build/
-echo "Built $PWD/build/Markdown Viewer.app"
-echo "Archived $PWD/build/$archive"
+
+# Replace only this channel’s generated bundle after verification.
+if [[ -e "$output/Markdown Viewer.app" ]]; then
+    mv "$output/Markdown Viewer.app" "$staging/previous.app"
+fi
+mv "$app" "$output/"
+echo "Built $PWD/$output/Markdown Viewer.app"
+if [[ "$channel" == direct ]]; then
+    mv "$staging/$archive" "$output/"
+    echo "Archived $PWD/$output/$archive"
+else
+    echo "Sandbox rehearsal only. This ad-hoc app cannot be submitted."
+fi

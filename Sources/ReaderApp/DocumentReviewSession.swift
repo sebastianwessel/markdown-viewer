@@ -83,14 +83,16 @@ final class DocumentReviewSession: NSViewController {
     }
 
     private func revealSource(_ id: UUID, range source: NSRange, earlier: Bool, comment: Bool) -> Bool {
-        let surface = earlier ? previous : comparison
-        guard let revision = revisions.first(where: { $0.reader === surface }),
+        guard !comment || canStartComment?() == true,
+            let revision = revisions.first(where: { $0.side == (earlier ? "previous" : "current") }),
             source.location >= 0, source.location <= revision.rawLength,
-            source.length <= revision.rawLength - source.location
+            source.length <= revision.rawLength - source.location, canLeaveRevision?() != false
         else { return false }
-        if displayMode == .inline && (earlier || surface.displayRange(forSourceRange: source) == nil) {
+        if displayMode == .inline && !showsBefore && (earlier || comparison.displayRange(forSourceRange: source) == nil)
+        {
             setDisplayMode(.sideBySide)
         }
+        let surface = earlier && displayMode == .sideBySide ? previous : comparison
         if surface.displayRange(forSourceRange: source) == nil {
             if earlier { previousMode = .raw } else { currentMode = .raw }
             renderComparison(preserveViewport: true)
@@ -128,6 +130,7 @@ final class DocumentReviewSession: NSViewController {
     var onModeChanged: (() -> Void)?
     var onShowProperties: (() -> Void)?
     var canStartComment: (() -> Bool)?
+    var canLeaveRevision: (() -> Bool)?
 
     /// A hidden revision is eligible only inside the same verified snapshot.
     /// Keep digest work per render, not per annotation.
@@ -135,7 +138,7 @@ final class DocumentReviewSession: NSViewController {
 
     var reviewContexts: [ReviewCaptureContext] {
         guard isReady else { return [] }
-        return revisions.filter { displayMode == .sideBySide || $0.side == "current" }
+        return revisions.filter { displayMode == .sideBySide || $0.reader === comparison }
     }
 
     private func registerRevisions(_ snapshot: GitSnapshot, before: String, current: String) {
@@ -143,7 +146,8 @@ final class DocumentReviewSession: NSViewController {
         if snapshot.old != nil {
             revisions.append(
                 .init(
-                    reader: previous, raw: before, side: "previous", commit: snapshot.baseCommit,
+                    reader: displayMode == .inline && showsBefore ? comparison : previous,
+                    raw: before, side: "previous", commit: snapshot.baseCommit,
                     path: snapshot.change.oldPath ?? snapshot.change.path, comparisonHead: snapshot.currentCommit))
         }
         if snapshot.new != nil {
@@ -164,7 +168,7 @@ final class DocumentReviewSession: NSViewController {
 
     func revealRevision(_ note: ReviewNote) {
         guard canRevealRevision(note), let source = note.source else { return }
-        if displayMode == .inline { setDisplayMode(.sideBySide) }
+        if displayMode == .inline && !showsBefore { setDisplayMode(.sideBySide) }
         guard let context = reviewContexts.first(where: { $0.matchesRevision(of: note) }),
             context.range(for: note, comparing: true) == nil
         else { return }
@@ -197,9 +201,10 @@ final class DocumentReviewSession: NSViewController {
     func commentTarget(at index: Int) -> (reader: ReaderView, range: NSRange)? {
         guard isReady, !isCheckpoint, changeList.indices.contains(index) else { return nil }
         let removed = changeList[index].kind == .removed
-        if removed && displayMode != .sideBySide { return nil }
-        let changes = removed ? earlierChanges : changeList
-        let surface = removed ? previous : comparison
+        if removed && displayMode == .inline && !showsBefore { return nil }
+        let useLeft = removed && displayMode == .sideBySide
+        let changes = useLeft ? earlierChanges : changeList
+        let surface = useLeft ? previous : comparison
         guard changes.indices.contains(index) else { return nil }
         let range = changes[index].range
         let text = surface.textView.string as NSString
@@ -217,9 +222,9 @@ final class DocumentReviewSession: NSViewController {
 
     func commentTitle(at index: Int? = nil) -> String? {
         let index = index ?? selected
-        guard canStartComment?() == true, let target = commentTarget(at: index) else { return nil }
+        guard canStartComment?() == true, commentTarget(at: index) != nil else { return nil }
         return reviewControlsString(
-            target.reader === previous ? "reviewControls.commentPrevious" : "reviewControls.commentCurrent")
+            changeList[index].kind == .removed ? "reviewControls.commentPrevious" : "reviewControls.commentCurrent")
     }
 
     func commentOnChange(at index: Int? = nil) {
@@ -318,6 +323,12 @@ final class DocumentReviewSession: NSViewController {
         changesView.onDisplayModeChange = { [weak self] in self?.setDisplayMode($0) }
         footer?.onBaselineChange = { [weak self] baseline in
             guard let self, isActive, let documentURL, baseline != self.baseline else { return }
+            guard canLeaveRevision?() != false else {
+                // NSPopUpButton selects first, before invoking its action.
+                // Keep its displayed value on the still-visible comparison.
+                footer?.setComparisonContext(options, baseline: self.baseline, snapshot: snapshot)
+                return
+            }
             refresh(for: documentURL, baseline: baseline, root: options?.root)
         }
         changesView.onNext = { [weak self] in if let self { select(selected + 1) } }
@@ -570,6 +581,7 @@ final class DocumentReviewSession: NSViewController {
 
     func setRenderMode(_ next: DocumentChangesView.RenderMode) {
         guard isReady, previousMode != next || currentMode != next else { return }
+        guard canLeaveRevision?() != false else { return updateControls() }
         previousMode = next
         currentMode = next
         renderComparison(preserveViewport: true)
@@ -581,6 +593,10 @@ final class DocumentReviewSession: NSViewController {
         else { return }
         let isPrevious = sender === leftRendering
         guard mode != (isPrevious ? previousMode : currentMode) else { return }
+        guard canLeaveRevision?() != false else {
+            sender.selectedSegment = (isPrevious ? previousMode : currentMode).rawValue
+            return
+        }
         if isPrevious { previousMode = mode } else { currentMode = mode }
         // Hold the opposite page still when its partner reflows. For a short
         // or missing partner preserve progress within the changed page instead.
@@ -593,6 +609,7 @@ final class DocumentReviewSession: NSViewController {
 
     func setDisplayMode(_ next: DocumentChangesView.DisplayMode) {
         guard isReady, displayMode != next else { return }
+        guard canLeaveRevision?() != false else { return updateControls() }
         displayMode = next
         renderComparison(preserveViewport: true)
     }
@@ -600,6 +617,16 @@ final class DocumentReviewSession: NSViewController {
     private func renderComparison(preserveViewport: Bool, anchor: ReaderView? = nil) {
         guard let snapshot else { return }
         let url = snapshot.change.url
+        // A presentation change reinstalls both TextKit documents. Restore
+        // selections only on their own revision through exact Markdown ranges.
+        var selections: [String: NSRange] = [:]
+        if preserveViewport {
+            for context in revisions where !context.reader.isHidden {
+                if let range = context.selection {
+                    selections[context.side] = context.reader.sourceRange(for: range)
+                }
+            }
+        }
         let priorChange = changeList.indices.contains(selected) ? changeList[selected] : nil
         let responder = view.window?.firstResponder
         let focusInText =
@@ -646,6 +673,13 @@ final class DocumentReviewSession: NSViewController {
                 rightLabel.toolTip = currentVersionTitle
                 leftLabel.setAccessibilityHelp(previousVersionTitle)
                 rightLabel.setAccessibilityHelp(currentVersionTitle)
+            } else if showsBefore {
+                // A deleted file has a complete, unambiguous source in
+                // Previous. Preserve its mapping in the single pane instead
+                // of inserting an entire deletion into an empty Current file.
+                comparison.setAccessibilityLabel(localized("changes.before"))
+                changeList = try comparison.showComparedSnapshot(
+                    before, at: baselineURL, against: current, otherURL: url, isCurrent: false, raw: renderMode == .raw)
             } else if renderMode == .raw {
                 comparison.setAccessibilityLabel(DocumentChangesView.RenderMode.raw.title)
                 changeList = try comparison.showRawComparison(current, at: url, comparedWith: before)
@@ -655,6 +689,13 @@ final class DocumentReviewSession: NSViewController {
                     current, at: url, comparedWith: before, baselineURL: baselineURL)
             }
             registerRevisions(snapshot, before: before, current: current)
+            for context in reviewContexts {
+                if let source = selections[context.side],
+                    let range = context.reader.displayRange(forSourceRange: source)
+                {
+                    context.reader.textView.setSelectedRange(range)
+                }
+            }
             // Resolve the final header height before computing the scroll range.
             if preserveViewport { restoreChangeSelection(priorChange) }
             updateControls()

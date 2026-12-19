@@ -18,6 +18,40 @@ final class ReaderHostWindow: NSWindow {
     }
 }
 
+/// Keep the system search and clear buttons. Reserve a small trailing slot for
+/// the result count only when the field has enough room for both it and a query.
+private final class FindField: NSSearchField {
+    override class var cellClass: AnyClass? {
+        get { FindCell.self }
+        set {}
+    }
+}
+
+private final class FindCell: NSSearchFieldCell {
+    var countLabel = ""
+
+    override func searchTextRect(forBounds rect: NSRect) -> NSRect {
+        var result = super.searchTextRect(forBounds: rect)
+        if result.width >= 124 && !stringValue.isEmpty { result.size.width -= 52 }
+        return result
+    }
+
+    override func drawInterior(withFrame frame: NSRect, in view: NSView) {
+        super.drawInterior(withFrame: frame, in: view)
+        guard !countLabel.isEmpty else { return }
+        let query = searchTextRect(forBounds: frame)
+        let end = super.searchTextRect(forBounds: frame).maxX
+        let attributes: [NSAttributedString.Key: Any] = [
+            .foregroundColor: NSColor.secondaryLabelColor,
+            .font: NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular),
+        ]
+        let size = (countLabel as NSString).size(withAttributes: attributes)
+        guard size.width <= end - query.maxX - 4 else { return }
+        (countLabel as NSString).draw(
+            at: NSPoint(x: end - size.width - 2, y: frame.midY - size.height / 2), withAttributes: attributes)
+    }
+}
+
 @MainActor
 final class DocumentFindToolbar: NSObject, NSSearchFieldDelegate {
     private let target: () -> NSTextView?
@@ -27,13 +61,18 @@ final class DocumentFindToolbar: NSObject, NSSearchFieldDelegate {
     private var searchIcon: NSImage?
     private var previousQuery = ""
     private weak var previousTarget: NSTextView?
+    private var countTask: Task<Void, Never>?
+    private var countedQuery = ""
+    private var matches: [NSRange] = []
+
+    deinit { countTask?.cancel() }
 
     init(target: @escaping () -> NSTextView?) {
         self.target = target
     }
 
     func makeItem(identifier: NSToolbarItem.Identifier) -> NSSearchToolbarItem {
-        let field = NSSearchField()
+        let field = FindField()
         field.placeholderString = label
         field.setAccessibilityLabel(label)
         field.maximumRecents = 0
@@ -58,14 +97,16 @@ final class DocumentFindToolbar: NSObject, NSSearchFieldDelegate {
 
     func update(document: URL?) {
         guard let item = toolbarItem else { return }
+        let currentTarget = target()
         if self.document != document {
             self.document = document
             item.searchField.stringValue = ""
         }
+        invalidateCount()
         previousQuery = ""
         previousTarget = nil
         showResult(found: true)
-        item.isEnabled = target() != nil
+        item.isEnabled = currentTarget != nil
         item.searchField.isEnabled = item.isEnabled
     }
 
@@ -74,7 +115,20 @@ final class DocumentFindToolbar: NSObject, NSSearchFieldDelegate {
             return
         }
         let field = item.searchField
-        if action == .showFindInterface || field.stringValue.isEmpty {
+        if action == .setSearchString {
+            let selection = text.selectedRange()
+            let source = text.string as NSString
+            guard text.selectedRanges.count == 1, selection.length > 0, selection.location >= 0,
+                selection.location <= source.length, selection.length <= source.length - selection.location
+            else { return }
+            let query = source.substring(with: selection)
+            field.stringValue = query
+            previousQuery = query
+            previousTarget = text
+            invalidateCount()
+            showResult(found: true)
+            updateCount(query: query, text: text, result: selection)
+        } else if action == .showFindInterface || field.stringValue.isEmpty {
             item.beginSearchInteraction()
             field.selectText(nil)
         } else {
@@ -97,6 +151,8 @@ final class DocumentFindToolbar: NSObject, NSSearchFieldDelegate {
         case #selector(NSResponder.cancelOperation(_:)):
             toolbarItem?.searchField.stringValue = ""
             previousQuery = ""
+            previousTarget = nil
+            invalidateCount()
             showResult(found: true)
             toolbarItem?.endSearchInteraction()
             if let text = target() { text.window?.makeFirstResponder(text) }
@@ -107,6 +163,7 @@ final class DocumentFindToolbar: NSObject, NSSearchFieldDelegate {
 
     private func find(_ query: String, in text: NSTextView, backwards: Bool) {
         let continuing = previousQuery == query && previousTarget === text
+        if !continuing { invalidateCount() }
         previousQuery = query
         previousTarget = text
         guard !query.isEmpty else { return showResult(found: true) }
@@ -115,7 +172,7 @@ final class DocumentFindToolbar: NSObject, NSSearchFieldDelegate {
         // keep its current hit. Repeating it advances, wrapping at either end.
         let source = text.string as NSString
         let selection = text.selectedRange()
-        let start = backwards || !continuing ? selection.location : NSMaxRange(selection)
+        let start = min(source.length, backwards || !continuing ? selection.location : NSMaxRange(selection))
         let range =
             backwards
             ? NSRange(location: 0, length: start)
@@ -133,6 +190,76 @@ final class DocumentFindToolbar: NSObject, NSSearchFieldDelegate {
             text.scrollRangeToVisible(result)
         }
         text.showFindIndicator(for: result)
+        updateCount(query: query, text: text, result: result)
+    }
+
+    private func invalidateCount() {
+        countTask?.cancel()
+        countTask = nil
+        matches = []
+        countedQuery = ""
+        (toolbarItem?.searchField.cell as? FindCell)?.countLabel = ""
+        toolbarItem?.searchField.needsDisplay = true
+    }
+
+    private func updateCount(query: String, text: NSTextView, result: NSRange) {
+        if query == countedQuery {
+            displayCount(result)
+            return
+        }
+        guard countTask == nil else { return }
+        let source = text.string
+        countTask = Task { [weak self, weak text] in
+            let worker = Task.detached(priority: .utility) { Self.matchRanges(query: query, in: source) }
+            let ranges = await withTaskCancellationHandler(
+                operation: { await worker.value }, onCancel: { worker.cancel() })
+            guard let self, !Task.isCancelled else { return }
+            countTask = nil
+            guard let text, previousTarget === text, toolbarItem?.searchField.stringValue == query else { return }
+            countedQuery = query
+            matches = ranges
+            displayCount(text.selectedRange())
+        }
+    }
+
+    // Navigation always uses AppKit's direct range search. Count a bounded
+    // number of non-overlapping hits off the main thread for large documents.
+    nonisolated static func matchRanges(query: String, in string: String) -> [NSRange] {
+        let source = string as NSString
+        var position = 0
+        var ranges: [NSRange] = []
+        guard !query.isEmpty else { return [] }
+        while position < source.length, !Task.isCancelled {
+            let range = source.range(
+                of: query, options: [.caseInsensitive, .diacriticInsensitive],
+                range: NSRange(location: position, length: source.length - position))
+            guard range.length > 0 else { break }
+            ranges.append(range)
+            if ranges.count > 999 { break }
+            position = range.upperBound
+        }
+        return ranges
+    }
+
+    private func displayCount(_ result: NSRange) {
+        guard let field = toolbarItem?.searchField, let cell = field.cell as? FindCell else { return }
+        let help: String
+        if matches.count > 999 {
+            cell.countLabel = "999+"
+            help = localized("toolbar.findMany")
+        } else if let index = matches.firstIndex(of: result) {
+            cell.countLabel = "\(index + 1)/\(matches.count)"
+            help = String(format: localized("toolbar.findCount"), index + 1, matches.count)
+        } else {
+            // A backward search may find an overlapping occurrence that has
+            // no position in the forward, non-overlapping match list.
+            cell.countLabel = ""
+            field.needsDisplay = true
+            return
+        }
+        field.needsDisplay = true
+        field.toolTip = help
+        field.setAccessibilityHelp(help)
     }
 
     private func showResult(found: Bool) {

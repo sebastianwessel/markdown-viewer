@@ -2,9 +2,9 @@
 
 **A native macOS home for Markdown documentation and visual Git review.**
 
-Read a document, browse the rest of its repository, and understand what changed—without leaving your place. Markdown Viewer combines a focused three-pane reader with visual comparisons of local changes and branches.
+Follow a README into a project, compare a proposed change with the original, and leave a comment on the exact sentence. Come back after the edits and check what changed.
 
-[User guide](docs/reader-guide.md) · [Documentation website](https://sebastianwessel.github.io/markdown-viewer/) · [Releases](https://github.com/sebastianwessel/markdown-viewer/releases) · [Report an issue](https://github.com/sebastianwessel/markdown-viewer/issues/new/choose)
+[User guide](docs/reader-guide.md) · [Documentation website](https://sebastianwessel.github.io/markdown-viewer/) · [Releases](https://github.com/sebastianwessel/markdown-viewer/releases) · [Privacy](https://sebastianwessel.github.io/markdown-viewer/privacy.html) · [Report an issue](https://github.com/sebastianwessel/markdown-viewer/issues/new/choose)
 
 [![Markdown Viewer comparing source and rendered revisions in dark appearance](site/assets/mixed-dark.webp)](https://sebastianwessel.github.io/markdown-viewer/)
 
@@ -24,13 +24,13 @@ Unsupported Mermaid diagrams display their source. Some styling and interactive 
 
 ## Preview on main
 
-The [source build](https://sebastianwessel.github.io/markdown-viewer/guide.html#preview) adds an offline change summary, direct pull request lookup, searchable GitHub inline comments and optional **Ask Assistant**. Review just a selected passage or a file’s diff, copy the preview to any assistant or explicitly send it through Claude Code. These additions follow the [0.3.0 release](https://github.com/sebastianwessel/markdown-viewer/releases/tag/v0.3.0).
+The [source build](https://sebastianwessel.github.io/markdown-viewer/guide.html#preview) adds an offline change summary, direct pull request lookup, searchable GitHub inline comments and optional **Ask Assistant**. Review just a selected passage or a file’s diff, copy the preview to any assistant or confirm a single request through Claude Code. The outline follows scrolling, ⌘E searches selected text and the window remembers checked highlights when you return to an unchanged comparison. These additions follow the [0.3.0 release](https://github.com/sebastianwessel/markdown-viewer/releases/tag/v0.3.0).
 
 ## Get started
 
 Markdown Viewer requires **macOS 14 or later**. Download the archive for your Mac from [Releases](https://github.com/sebastianwessel/markdown-viewer/releases), extract it and copy **Markdown Viewer.app** to Applications. Open the app and choose a Markdown file, or choose **File → Open Folder…** to browse a documentation folder.
 
-The local build is ad-hoc signed, not notarized. macOS Gatekeeper may block it; use an appropriately signed and notarized distribution for a managed deployment. The release page should state its signing and architecture details.
+The current GitHub archive and locally built app use ad-hoc signatures. They lack Apple notarization and macOS may block them. Build from source if needed. For managed deployment, use a Developer ID signed and notarized build.
 
 To try the sample document after building locally:
 
@@ -42,7 +42,9 @@ To try a review, open **Reading** in the toolbar and choose **Request Changes**.
 
 ## Updates and support
 
-The app checks for stable GitHub releases daily while in use. Choose **Markdown Viewer → Check for Updates…** for a manual check, or turn off automatic checks in that menu. Updates use a verified download and a Finder installation step. See [the upgrade instructions](docs/reader-guide.md#check-for-updates).
+The GitHub build checks for stable GitHub releases daily while in use. Choose **Markdown Viewer → Check for Updates…** for a manual check, or turn off automatic checks in that menu. Updates use a verified download and a Finder installation step. See [the upgrade instructions](docs/reader-guide.md#check-for-updates).
+
+The reader and Finder preview can load remote HTTPS images automatically. See [Privacy](site/privacy.html) for what leaves your Mac and how to clear local history.
 
 Use **Help → Report a Problem…** to review limited diagnostics and open a draft in GitHub Issues. You decide whether to submit it. Never include private data in a public report.
 
@@ -65,6 +67,8 @@ node scripts/check-workflow.mjs
 xcrun swift test
 ./scripts/build-app.sh
 ```
+
+CI also builds a separate [offline Mac App Store rehearsal](docs/app-store.md) and checks the signed permissions of the app and Finder extension. This build is for testing only.
 
 From a logged-in macOS desktop session, you can also run `xcrun swift scripts/check-launch.swift` to launch a separate instance with a sample document and verify that it presents a window. Some system integrations require manual testing; see [verification evidence](specs/verification.md).
 

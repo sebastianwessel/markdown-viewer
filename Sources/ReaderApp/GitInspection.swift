@@ -1,6 +1,10 @@
-import Foundation
 import CryptoKit
+import Foundation
 import ReaderRendering
+
+#if !APP_STORE
+    import Darwin
+#endif
 
 struct GitChange: Equatable, Sendable {
     enum Status: String, Sendable { case added, modified, deleted, renamed, untracked, clean }
@@ -55,9 +59,16 @@ enum GitInspectionError: Error {
 /// Nonisolated async entry points keep synchronous file and subprocess IO off the UI actor.
 struct GitInspection: Sendable {
     private let executable: URL
+    private let timeout: Duration
+    private let outputLimit: Int
 
-    init(executable: URL = URL(fileURLWithPath: "/usr/bin/git")) {
+    init(
+        executable: URL = URL(fileURLWithPath: "/usr/bin/git"), timeout: Duration = .seconds(30),
+        outputLimit: Int = 32 * 1024 * 1024
+    ) {
         self.executable = executable
+        self.timeout = timeout
+        self.outputLimit = outputLimit
     }
 
     private struct Checkout {
@@ -422,13 +433,17 @@ struct GitInspection: Sendable {
         guard change.status != .clean else { return "" }
         let manager = FileManager.default
         let folder = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        try manager.createDirectory(at: folder, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        try manager.createDirectory(
+            at: folder, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         defer { try? manager.removeItem(at: folder) }
         try old?.write(to: folder.appendingPathComponent("before"))
         try new?.write(to: folder.appendingPathComponent("after"))
-        let data = try run(["diff", "--no-index", "--no-color", "--no-ext-diff", "--no-textconv", "-U3",
-                            "--", old == nil ? "/dev/null" : "before", new == nil ? "/dev/null" : "after"],
-                           in: folder, acceptOne: true)
+        let data = try run(
+            [
+                "diff", "--no-index", "--no-color", "--no-ext-diff", "--no-textconv", "-U3",
+                "--", old == nil ? "/dev/null" : "before", new == nil ? "/dev/null" : "after",
+            ],
+            in: folder, acceptOne: true)
         let output = String(decoding: data, as: UTF8.self)
         let before = old == nil ? "/dev/null" : "a/" + (change.oldPath ?? change.path)
         let after = new == nil ? "/dev/null" : "b/" + change.path
@@ -438,25 +453,92 @@ struct GitInspection: Sendable {
     }
 
     private func run(_ arguments: [String], in directory: URL, acceptOne: Bool = false) throws -> Data {
-        try Task.checkCancellation()
-        let process = Process()
-        process.executableURL = executable
-        process.currentDirectoryURL = directory
-        process.arguments = ["--no-pager", "--no-optional-locks", "-c", "core.fsmonitor=false",
-                             "-c", "core.hooksPath=/dev/null"] + arguments
-        process.environment = ["PATH": "/usr/bin:/bin", "GIT_TERMINAL_PROMPT": "0", "GIT_NO_LAZY_FETCH": "1",
-                               "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1"]
-        let pipe = Pipe()
-        process.standardOutput = pipe
-        process.standardError = FileHandle.nullDevice
-        process.standardInput = FileHandle.nullDevice
-        do { try process.run() } catch { throw GitInspectionError.unavailable }
-        let output = pipe.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
-        try Task.checkCancellation()
-        guard process.terminationStatus == 0 || (acceptOne && process.terminationStatus == 1) else {
-            throw GitInspectionError.failed
-        }
-        return output
+        #if APP_STORE
+            throw GitInspectionError.unavailable
+        #else
+            try Task.checkCancellation()
+            let process = Process()
+            process.executableURL = executable
+            process.currentDirectoryURL = directory
+            process.arguments =
+                [
+                    "--no-pager", "--no-optional-locks", "-c", "core.fsmonitor=false",
+                    "-c", "core.hooksPath=/dev/null",
+                ] + arguments
+            process.environment = [
+                "PATH": "/usr/bin:/bin", "GIT_TERMINAL_PROMPT": "0", "GIT_NO_LAZY_FETCH": "1",
+                "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1",
+            ]
+            let pipe = Pipe()
+            process.standardOutput = pipe
+            process.standardError = FileHandle.nullDevice
+            process.standardInput = FileHandle.nullDevice
+            let exited = DispatchSemaphore(value: 0)
+            process.terminationHandler = { _ in exited.signal() }
+            let deadline = ContinuousClock.now.advanced(by: timeout)
+            defer { try? pipe.fileHandleForReading.close() }
+            do { try process.run() } catch { throw GitInspectionError.unavailable }
+            do {
+                let output = try readOutput(pipe.fileHandleForReading, until: deadline)
+                // EOF can precede exit. Keep checking both deadlines even if a
+                // helper closes its stdout and then stalls.
+                while exited.wait(timeout: .now() + .milliseconds(50)) == .timedOut {
+                    try checkDeadline(deadline)
+                }
+                try checkDeadline(deadline)
+                guard process.terminationReason == .exit,
+                    process.terminationStatus == 0 || (acceptOne && process.terminationStatus == 1)
+                else { throw GitInspectionError.failed }
+                return output
+            } catch {
+                stop(process, exited: exited)
+                throw error
+            }
+        #endif
     }
+
+    #if !APP_STORE
+        private func checkDeadline(_ deadline: ContinuousClock.Instant) throws {
+            try Task.checkCancellation()
+            guard ContinuousClock.now < deadline else { throw GitInspectionError.failed }
+        }
+
+        /// A blocking read-to-end can pin a cancelled comparison indefinitely.
+        /// Poll a single reader and enforce the byte budget before each append.
+        private func readOutput(_ handle: FileHandle, until deadline: ContinuousClock.Instant) throws -> Data {
+            var descriptor = pollfd(fd: handle.fileDescriptor, events: Int16(POLLIN), revents: 0)
+            var result = Data()
+            var buffer = [UInt8](repeating: 0, count: 64 * 1024)
+            while true {
+                try checkDeadline(deadline)
+                let ready = Darwin.poll(&descriptor, 1, 50)
+                if ready == 0 || (ready < 0 && errno == EINTR) { continue }
+                guard ready > 0 else { throw GitInspectionError.failed }
+                let count = buffer.withUnsafeMutableBytes { raw in
+                    Darwin.read(descriptor.fd, raw.baseAddress, raw.count)
+                }
+                if count < 0 && (errno == EINTR || errno == EAGAIN) { continue }
+                guard count >= 0 else { throw GitInspectionError.failed }
+                if count == 0 { return result }
+                guard count <= outputLimit - result.count else { throw GitInspectionError.unsupported }
+                result.append(buffer, count: count)
+            }
+        }
+
+        private func stop(_ process: Process, exited: DispatchSemaphore) {
+            guard process.isRunning else { return }
+            process.terminate()
+            guard exited.wait(timeout: .now() + .milliseconds(150)) == .timedOut, process.isRunning else { return }
+            let pid = process.processIdentifier
+            guard pid > 1 else { return }
+            // Escalate for helpers only when this child leads a private
+            // process group. Never signal the reader's own process group.
+            if getpgid(pid) == pid {
+                Darwin.killpg(pid, SIGKILL)
+            } else {
+                Darwin.kill(pid, SIGKILL)
+            }
+            process.waitUntilExit()
+        }
+    #endif
 }

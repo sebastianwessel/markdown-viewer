@@ -15,7 +15,9 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var readers: [ObjectIdentifier: ReaderWindow] = [:]
     private static let delegate = Application()
     private let preferences = ReadingPreferences.shared
+    #if !APP_STORE
     private let updates = UpdateController()
+    #endif
     private var openPanel: NSOpenPanel?
     private let recentMenu = NSMenu()
     private let editorMenu = NSMenu()
@@ -57,8 +59,10 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        NSApp.activate(ignoringOtherApps: true)
+        NSApp.activate()
+        #if !APP_STORE
         updates.start()
+        #endif
     }
 
     func applicationOpenUntitledFile(_ sender: NSApplication) -> Bool {
@@ -75,12 +79,16 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
         openPanel?.cancel(nil)
         for url in urls {
             if ReviewBridge.handles(url) {
-                guard let request = ReviewBridge.open(url) else { continue }
+                guard ReaderDistribution.current.supportsExternalTools, let request = ReviewBridge.open(url) else {
+                    continue
+                }
                 if let reader = open(request.documentURL) {
                     reader.receiveReviewRequest(request)
                 } else {
                     request.cancel()
                 }
+            } else if url.hasDirectoryPath {
+                openFolder(url)
             } else {
                 open(url)
             }
@@ -116,6 +124,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func openFolder(_ input: URL) {
         let root = input.standardizedFileURL.resolvingSymlinksInPath()
         if let reader = readers.values.first(where: { $0.root == root }) {
+            reader.folderAccessChanged()
             reader.showWindow(nil)
             return
         }
@@ -205,9 +214,10 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 item.isEnabled = true
             }
             if !urls.isEmpty { menu.addItem(.separator()) }
-            let clear = menu.addItem(withTitle: localized("Clear Menu"), action: #selector(NSDocumentController.clearRecentDocuments(_:)), keyEquivalent: "")
-            clear.target = NSDocumentController.shared
-            clear.isEnabled = !urls.isEmpty
+            let clear = menu.addItem(
+                withTitle: localized("Clear Menu"), action: #selector(clearRecents), keyEquivalent: "")
+            clear.target = self
+            clear.isEnabled = !urls.isEmpty || ReviewSidebar.hasRecents()
         } else if menu === baselineMenu {
             menu.removeAllItems()
             if let source = reader?.comparisonBaselineMenu() {
@@ -228,8 +238,22 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    @objc private func clearRecents() {
+        NSDocumentController.shared.clearRecentDocuments(nil)
+        ReviewSidebar.clearRecents()
+    }
+
     @objc private func openRecent(_ item: NSMenuItem) {
-        if let url = item.representedObject as? URL { open(url) }
+        guard let url = item.representedObject as? URL else { return }
+        if ReaderDistribution.current == .appStore && !FileManager.default.isReadableFile(atPath: url.path) {
+            // A recent path can outlive a sandbox grant. Let the user authorize
+            // this document again without requesting blanket folder access.
+            showOpenPanel(nil)
+            openPanel?.directoryURL = url.deletingLastPathComponent()
+            openPanel?.message = String(format: localized("openRecent.authorize"), url.lastPathComponent)
+            return
+        }
+        open(url)
     }
 
     private func makeMenu() -> NSMenu {
@@ -243,9 +267,23 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let name = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? localized("Markdown Viewer")
         let app = section(name)
         app.addItem(withTitle: String(format: localized("About %@"), name), action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        #if !APP_STORE
         updates.addItems(to: app)
+        #endif
+        app.addItem(.separator())
+        let services = NSMenu(title: localized("Services"))
+        app.addItem(withTitle: services.title, action: nil, keyEquivalent: "").submenu = services
+        NSApp.servicesMenu = services
         app.addItem(.separator())
         app.addItem(withTitle: String(format: localized("Hide %@"), name), action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        let hideOthers = app.addItem(
+            withTitle: localized("Hide Others"), action: #selector(NSApplication.hideOtherApplications(_:)),
+            keyEquivalent: "h")
+        hideOthers.keyEquivalentModifierMask = [.command, .option]
+        app.addItem(
+            withTitle: localized("Show All"), action: #selector(NSApplication.unhideAllApplications(_:)),
+            keyEquivalent: "")
+        app.addItem(.separator())
         app.addItem(withTitle: String(format: localized("Quit %@"), name), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         let file = section(localized("File"))
         fileMenu = file
@@ -291,9 +329,13 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let previous = edit.addItem(withTitle: localized("Find Previous"), action: find.action, keyEquivalent: "g")
         previous.keyEquivalentModifierMask = [.command, .shift]
         previous.tag = NSTextFinder.Action.previousMatch.rawValue
+        let useSelection = edit.addItem(
+            withTitle: localized("Use Selection for Find"), action: find.action, keyEquivalent: "e")
+        useSelection.tag = NSTextFinder.Action.setSearchString.rawValue
         let view = section(localized("View"))
         view.delegate = self
         preferences.addItems(to: view)
+        #if !APP_STORE
         let changes = view.addItem(withTitle: localized("toolbar.compare"), action: #selector(ReaderWindow.toggleChanges(_:)), keyEquivalent: "d")
         changes.keyEquivalentModifierMask = [.command, .shift]
         view.addItem(withTitle: localized("comparison.refresh"), action: #selector(ReaderWindow.refreshChanges(_:)), keyEquivalent: "")
@@ -309,6 +351,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
         view.addItem(withTitle: DocumentChangesView.DisplayMode.inline.title, action: #selector(ReaderWindow.showInlineComparison(_:)), keyEquivalent: "")
         view.addItem(withTitle: DocumentChangesView.DisplayMode.sideBySide.title, action: #selector(ReaderWindow.showSideBySideComparison(_:)), keyEquivalent: "")
         view.addItem(.separator())
+        #endif
         view.addItem(withTitle: localized("Document properties"), action: #selector(ReaderWindow.showDocumentProperties(_:)), keyEquivalent: "")
         view.addItem(withTitle: localized("Hide Sidebar"), action: #selector(ReaderWindow.toggleSidebar(_:)), keyEquivalent: "\\")
         view.addItem(withTitle: localized("Hide Outline"), action: #selector(ReaderWindow.toggleOutline(_:)), keyEquivalent: "\\").keyEquivalentModifierMask = [.command, .option]
@@ -323,6 +366,10 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let window = section(localized("Window"))
         window.addItem(withTitle: localized("Minimize"), action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
         window.addItem(withTitle: localized("Zoom"), action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
+        window.addItem(.separator())
+        window.addItem(
+            withTitle: localized("Bring All to Front"), action: #selector(NSApplication.arrangeInFront(_:)),
+            keyEquivalent: "")
         NSApp.windowsMenu = window
         let help = section(ProblemReporter.helpTitle)
         ProblemReporter.shared.addItems(to: help)

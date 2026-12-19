@@ -2,6 +2,10 @@ name: Bug report
 description: Report a problem with Markdown Viewer
 labels: [bug]
 body:
+  - type: markdown
+    attributes:
+      value: |
+        This issue will be public. Replace sensitive document text, repository URLs and logs with a small example. For a security concern, follow our [private reporting guidance](https://github.com/sebastianwessel/markdown-viewer/security/policy).
   - type: textarea
     id: problem
     attributes:
@@ -24,7 +28,8 @@ body:
     id: version
     attributes:
       label: App version or commit
-      placeholder: e.g. v1.0.0 or commit hash
+      description: Choose About Markdown Viewer in the app menu. For a local build, include the commit if available.
+      placeholder: e.g. 1.0.0 (42)
     validations:
       required: true
   - type: input
@@ -34,8 +39,16 @@ body:
       placeholder: e.g. macOS 15, Apple Silicon
     validations:
       required: true
+  - type: dropdown
+    id: installation
+    attributes:
+      label: Where did you get Markdown Viewer?
+      options:
+        - GitHub Release
+        - Built from source
+        - Other or unsure
   - type: textarea
     id: context
     attributes:
       label: Additional context
-      description: Screenshots, logs or details that could help. Do not include sensitive information.
+      description: For a comparison, mention the selected branches or versions using made-up names, which side you were viewing, and whether it showed Markdown or rendered content.

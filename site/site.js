@@ -29,6 +29,147 @@ const views = {
 };
 const asset = name => './assets/' + name + '.webp';
 
+// Every screenshot stays in the page, including guide variants and the current tour scene.
+function setupScreenshots() {
+  const dialog = document.createElement('dialog');
+  if (!dialog.showModal || !select('[data-zoom]')) return;
+  dialog.id = 'screenshot';
+  dialog.setAttribute('aria-label', 'Screenshot viewer');
+  dialog.setAttribute('aria-describedby', 'zoom-help');
+  dialog.innerHTML = `
+    <div class="zoom-canvas"><img alt="" draggable="false"></div>
+    <div class="zoom-bar">
+      <button aria-label="Zoom out" title="Zoom out (−)">−</button>
+      <output aria-label="Zoom level"></output>
+      <button aria-label="Zoom in" title="Zoom in (+)">+</button>
+      <button title="Fit to window (0)">Fit</button>
+      <button aria-label="Close screenshot" title="Close (Escape)" autofocus>×</button>
+    </div>
+    <p id="zoom-help">Tap or press + to zoom. Drag or use arrow keys to pan.</p>`;
+  document.body.append(dialog);
+  const canvas = select('.zoom-canvas', dialog);
+  const image = select('img', canvas);
+  const readout = select('output', dialog);
+  const [out, zoomIn, fit, close] = dialog.querySelectorAll('button');
+  const pointers = new Map();
+  const limit = 6;
+  let trigger, scale = 1, x = 0, y = 0, tap;
+
+  function render() {
+    const horizontal = Math.max(0, (image.clientWidth * scale - canvas.clientWidth) / 2);
+    const vertical = Math.max(0, (image.clientHeight * scale - canvas.clientHeight) / 2);
+    x = Math.max(-horizontal, Math.min(horizontal, x));
+    y = Math.max(-vertical, Math.min(vertical, y));
+    image.style.transform = `translate(${x}px, ${y}px) scale(${scale})`;
+    image.classList.toggle('magnified', scale > 1);
+    const percentage = Math.round(scale * 100) + '%';
+    if (readout.value !== percentage) readout.value = percentage;
+    out.setAttribute('aria-disabled', scale === 1);
+    zoomIn.setAttribute('aria-disabled', scale === limit);
+  }
+
+  // Keep the point under the pointer or pinch midpoint in place as the scale changes.
+  function zoom(target, anchorX = 0, anchorY = 0) {
+    const next = Math.max(1, Math.min(limit, target));
+    x = anchorX + (x - anchorX) * next / scale;
+    y = anchorY + (y - anchorY) * next / scale;
+    scale = next;
+    render();
+  }
+  function point(event) {
+    const bounds = canvas.getBoundingClientRect();
+    return [event.clientX - bounds.left - bounds.width / 2, event.clientY - bounds.top - bounds.height / 2];
+  }
+  function gesture() {
+    const [a, b = a] = pointers.values();
+    return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, Math.hypot(a[0] - b[0], a[1] - b[1])];
+  }
+  image.onpointerdown = event => {
+    if (event.button !== 0 || pointers.size >= 2) return;
+    image.setPointerCapture(event.pointerId);
+    pointers.set(event.pointerId, point(event));
+    tap = pointers.size === 1 ? point(event) : null;
+  };
+  image.onpointermove = event => {
+    if (!pointers.has(event.pointerId)) return;
+    const [px, py, previous] = gesture();
+    pointers.set(event.pointerId, point(event));
+    const [nx, ny, distance] = gesture();
+    if (tap && Math.hypot(nx - tap[0], ny - tap[1]) > 4) tap = null;
+    x += nx - px;
+    y += ny - py;
+    zoom(previous ? scale * distance / previous : scale, nx, ny);
+  };
+  image.onpointerup = event => {
+    if (pointers.delete(event.pointerId) && tap) zoom(scale > 1 ? 1 : 2, ...tap);
+  };
+  image.onlostpointercapture = event => pointers.delete(event.pointerId);
+  canvas.addEventListener('wheel', event => {
+    event.preventDefault();
+    if (event.ctrlKey || event.deltaMode === WheelEvent.DOM_DELTA_LINE) {
+      zoom(scale * Math.exp(-event.deltaY * (event.ctrlKey ? .006 : .08)), ...point(event));
+    } else {
+      x -= event.deltaX;
+      y -= event.deltaY;
+      render();
+    }
+  }, {passive: false});
+  out.onclick = () => zoom(scale / 1.5);
+  zoomIn.onclick = () => zoom(scale * 1.5);
+  fit.onclick = () => zoom(1);
+  close.onclick = () => dialog.close();
+  dialog.onclick = event => {
+    if (event.target === dialog || event.target === canvas) dialog.close();
+  };
+  dialog.onkeydown = event => {
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    switch (event.key) {
+      case '+': case '=': zoomIn.click(); break;
+      case '-': out.click(); break;
+      case '0': fit.click(); break;
+      case 'ArrowLeft': x += 64; break;
+      case 'ArrowRight': x -= 64; break;
+      case 'ArrowUp': y += 64; break;
+      case 'ArrowDown': y -= 64; break;
+      default: return;
+    }
+    event.preventDefault();
+    render();
+  };
+  image.onload = render;
+  dialog.onclose = () => {
+    pointers.clear();
+    window.removeEventListener('resize', render);
+    trigger.focus({preventScroll: true});
+  };
+  function enable(button, source) {
+    button.disabled = false;
+    button.setAttribute('aria-haspopup', 'dialog');
+    button.setAttribute('aria-controls', dialog.id);
+    if (!source && !button.hasAttribute('aria-label')) {
+      button.setAttribute('aria-label', 'Enlarge screenshot. ' + select('img', button).alt);
+    }
+    button.addEventListener('click', () => {
+      const picture = source || select('img', button);
+      image.alt = picture.alt;
+      image.src = picture.currentSrc || picture.src;
+      trigger = button;
+      trigger.focus({preventScroll: true});
+      dialog.showModal();
+      zoom(1);
+      window.addEventListener('resize', render);
+    });
+  }
+  document.querySelectorAll('[data-zoom]').forEach(button => enable(button));
+  document.querySelectorAll('details.variant').forEach(details => {
+    const button = document.createElement('button');
+    button.textContent = select('summary', details).textContent;
+    button.className = 'variant';
+    enable(button, select('img', details));
+    details.replaceWith(button);
+  });
+}
+
 function setupPreview() {
   const panel = select('.preview');
   const controls = select('.controls');
@@ -54,8 +195,8 @@ function setupPreview() {
     image.alt = views[view][0];
     await image.decode().catch(() => {});
     if (request !== id) return;
-    panel.href = image.src;
     panel.replaceChildren(image);
+    panel.setAttribute('aria-label', 'Enlarge screenshot. ' + image.alt);
     select('.showcase figcaption p').textContent = views[view][3];
     link.href = './guide.html#' + views[view][1];
     link.firstChild.nodeValue = views[view][2] + ' ';
@@ -148,6 +289,7 @@ function setupTour() {
   const dialog = select('#tour');
   const watch = select('#watch');
   const picture = select('.stage img');
+  select('.stage').addEventListener('click', () => setPlayback(false));
   const [back, toggle, next] = dialog.querySelectorAll('.transport button');
   const duration = 5500;
   let index = 0, pan, timer, playing, ended;
@@ -203,7 +345,10 @@ function setupTour() {
   toggle.onclick = () => ended ? show(0, true) : setPlayback(!playing);
   back.onclick = () => show(index - 1, playing);
   next.onclick = () => show(index + 1, playing);
-  select('.close').onclick = () => dialog.close();
+  select('.close', dialog).onclick = () => dialog.close();
+  dialog.addEventListener('click', event => {
+    if (event.target === dialog) dialog.close();
+  });
   dialog.onkeydown = event => {
     if (event.key === 'ArrowLeft') back.click();
     if (event.key === 'ArrowRight') next.click();
@@ -244,8 +389,14 @@ function setupGuide() {
     const section = select(link.hash);
     return {link, section, text: section.textContent.toLowerCase()};
   });
-  input.hidden = false;
-  label.setAttribute('aria-live', 'polite');
+  if (input) {
+    input.hidden = false;
+    label.setAttribute('aria-live', 'polite');
+    input.addEventListener('input', filter);
+    input.addEventListener('keydown', event => {
+      if (event.key === 'Enter') items.find(item => !item.link.hidden)?.link.click();
+    });
+  }
   function filter() {
     const words = input.value.toLowerCase().trim().split(/\s+/);
     let count = 0;
@@ -255,12 +406,9 @@ function setupGuide() {
     }
     label.textContent = !words[0] ? 'On this page' : count ? 'Matching sections' : 'No sections found';
   }
-  input.addEventListener('input', filter);
-  input.addEventListener('keydown', event => {
-    if (event.key === 'Enter') items.find(item => !item.link.hidden)?.link.click();
-  });
   function markSection() {
-    const current = items.filter(item => item.section.getBoundingClientRect().top < 155).pop();
+    const end = scrollY + innerHeight >= document.documentElement.scrollHeight - 1;
+    const current = end ? items.at(-1) : items.filter(item => item.section.getBoundingClientRect().top < 155).pop();
     items.forEach(item => {
       if (item === current) item.link.setAttribute('aria-current','location');
       else item.link.removeAttribute('aria-current');
@@ -270,8 +418,9 @@ function setupGuide() {
   markSection();
 }
 
+setupScreenshots();
 if (select('.guide-nav')) setupGuide();
-else {
+else if (select('#tour')) {
   setupPreview();
   setupTour();
   setupWalkthrough();
