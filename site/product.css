@@ -34,7 +34,7 @@ button[data-zoom]:disabled { cursor: default; opacity: 1 }
 .skip:focus { top: 10px }
 .wrap { width: min(1180px, 89%); margin-inline: auto }
 header { width: 100%; z-index: 4; position: absolute; top: 0 }
-.top, .bottom, .links, .bottom nav, .brand, .actions, .pill, .controls, .segments, .controls button, .transport {
+.top, .bottom, .links, .bottom nav, .brand, .actions, .pill, .controls, .segments, .controls button {
   display: flex;
   align-items: center;
 }
@@ -289,17 +289,24 @@ dialog {
 }
 dialog[open] { animation: rise .26s ease-out }
 dialog::backdrop { background: #020718bf; backdrop-filter: blur(12px) }
-.stage { display: block; width: 100%; aspect-ratio: 2320/1504; overflow: hidden }
-.stage:focus-visible { outline-offset: -4px }
-.stage img { width: 100%; height: 100%; object-fit: contain }
-.close, .transport button { width: 40px; height: 40px; border-radius: 50%; background: #ffffff24; font-size: 21px; line-height: 1 }
-.close { position: absolute; right: 12px; top: 12px; background: #151927cf; font-size: 27px }
-.player { position: relative; display: flex; padding: 22px 26px; align-items: center; justify-content: space-between; gap: 16px }
-.player p { color: #c5ccda; font-size: 15px }
-.progress { position: absolute; inset: 0 0 auto; height: 3px; background: #538fff; transform-origin: left }
-.transport { gap: 10px }
-.transport button:hover { background: #ffffff40 }
-.close:hover { background: #000 }
+#watch span { font-size: .84em; color: #404b63; font-variant-numeric: tabular-nums }
+#tour { width: min(94vw, calc((94dvh - 56px) * 16 / 9), 1440px); max-height: 94dvh }
+#tour video { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; background: black }
+.film-bar { display: flex; align-items: center; gap: 16px; padding: 8px 10px 8px 20px; font-size: 15px }
+.film-bar span { color: #b7c5df }
+.film-bar a { margin-left: auto; color: #d3e2ff; text-decoration: underline; text-underline-offset: .2em }
+.film-bar button { width: 40px; height: 40px; border-radius: 50%; background: #ffffff19; font-size: 26px; line-height: 1 }
+.film-bar button:hover { background: #ffffff40 }
+#tour [role="status"] { padding: 16px }
+#tour [role="status"] a { text-decoration: underline }
+@media (max-width: 640px), (max-height: 440px) {
+  .film-bar { gap: 10px; font-size: 14px; padding-left: 12px }
+  .film-bar strong { display: none }
+}
+@media (max-width: 430px) {
+  .hero .actions { flex-wrap: wrap }
+  #watch span { display: none }
+}
 
 /* Screenshots stay readable inline even when the interactive viewer is unavailable. */
 [data-zoom] { position: relative; cursor: zoom-in }
@@ -470,8 +477,6 @@ summary:hover { color: var(--blue) }
   .bottom { flex-direction: column }
   .bottom .brand { margin: auto }
   .bottom nav { gap: 20px; flex-wrap: wrap; justify-content: center }
-  .player { flex-direction: column; padding: 18px; text-align: center }
-  .close { width: 32px; height: 32px; top: 6px; right: 6px }
   .guide-layout { display: flex; flex-direction: column; margin-top: 30px; gap: 24px }
   .guide-nav { width: 100%; position: static; max-height: none; order: 0; overflow: visible }
   .guide-nav p { margin: 12px 0 6px }

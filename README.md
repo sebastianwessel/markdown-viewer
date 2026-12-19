@@ -32,6 +32,8 @@ Unsupported Mermaid diagrams display their source. Some styling and interactive 
 
 ## What’s in version 1.0
 
+In the [49-second film](site/assets/rollout-review.mp4), a rollback threshold changes from 2% to 5%. See how to ask Apple Intelligence about the new rule and check it against the previous version in Git.
+
 Check the tag on the [latest release](https://github.com/sebastianwessel/markdown-viewer/releases/latest). If it still reads **v0.3.0**, the features below are available only in the [1.0 source build](#build-from-source).
 
 - **[Review changes offline](docs/reader-guide.md#review-the-important-changes-first).** Start with a summary of changed settings, requirements and links. Check off highlights and return to the same comparison to pick up where you left off.

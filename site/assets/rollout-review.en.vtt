@@ -1,0 +1,56 @@
+WEBVTT
+
+00:00:00.240 --> 00:00:03.860
+A two becomes a five.
+Easy to miss in a pull request.
+
+00:00:03.900 --> 00:00:06.620
+But it changes when your team rolls back.
+
+00:00:06.940 --> 00:00:09.960
+Here’s the new rollout plan
+in Markdown Viewer.
+
+00:00:10.220 --> 00:00:13.480
+Click the sparkles and ask,
+“When do we roll back?”
+
+00:00:13.900 --> 00:00:16.000
+With On This Mac selected,
+
+00:00:16.000 --> 00:00:19.100
+Apple Intelligence answers
+right beside the plan.
+
+00:00:19.420 --> 00:00:21.460
+Five percent for five minutes.
+
+00:00:21.460 --> 00:00:23.360
+Was that always the rule?
+
+00:00:23.700 --> 00:00:25.100
+Click Show Changes.
+
+00:00:25.100 --> 00:00:28.660
+The original is on the left,
+and the update is on the right.
+
+00:00:29.000 --> 00:00:30.280
+Open Summary.
+
+00:00:30.280 --> 00:00:34.620
+It flags changes to numbers, even
+when they’re buried in a paragraph.
+
+00:00:35.000 --> 00:00:37.880 line:12%
+Click Show, and there’s the old limit.
+Two percent.
+
+00:00:37.880 --> 00:00:40.520 line:12%
+The new plan lets more errors through.
+
+00:00:40.940 --> 00:00:43.560
+Once you’ve checked the change, tick it off.
+
+00:00:43.560 --> 00:00:46.300
+Now you know exactly what’s left to review.

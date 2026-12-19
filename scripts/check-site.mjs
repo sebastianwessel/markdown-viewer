@@ -56,10 +56,22 @@ assert(sections, 'Missing guide navigation');
 for (const [, id] of sections.matchAll(/href="#([^"]+)"/g)) {
   assert(guide.includes('<section id="' + id + '"'), 'Guide search needs a section for ' + id);
 }
-const script = readFileSync('site/site.js', 'utf8');
-const scenes = script.match(/const scenes = \[([\s\S]*?)\n  \];/)?.[1];
-assert(scenes, 'Missing screenshot tour');
-for (const [, scene] of scenes.matchAll(/\['([a-z-]+)',/g)) check('./assets/' + scene + '.webp');
+const movie = landing.match(/<dialog id="tour"[\s\S]*?<\/dialog>/)?.[0];
+assert(movie, 'Missing the product film');
+assert.match(movie, /<video\b[^>]*\bcontrols\b[^>]*\bplaysinline\b[^>]*preload="none"/);
+assert.doesNotMatch(movie, /\bautoplay\b/);
+const film = movie.match(/<source src="\.\/(assets\/[^"]+\.mp4)" type="video\/mp4"/)?.[1];
+const trigger = landing.match(/<a\b(?=[^>]*\bid="watch")[^>]*>/)?.[0];
+assert(film && trigger?.includes('href="./' + film + '"'),
+  'The no-script link must match the film');
+const media = readFileSync(join('site', film));
+assert.equal(media.toString('ascii', 4, 8), 'ftyp', 'Expected an MP4 file');
+assert(media.indexOf('moov') > 0 && media.indexOf('moov') < media.indexOf('mdat'),
+  'Put playback metadata before the video so it can start promptly');
+const captions = movie.match(/<track kind="captions"[^>]+src="\.\/(assets\/[^"]+\.vtt)"/)?.[1];
+assert(captions && readFileSync(join('site', captions), 'utf8').startsWith('WEBVTT\n'),
+  'Provide English captions for the film');
+assert(movie.includes('href="./guide.html#tour-transcript"'), 'Link to the film transcript');
 const css = readFileSync('site/product.css', 'utf8');
 for (const [, ref] of css.matchAll(/url\(([^)]+)\)/g)) check(ref);
 console.log('Website links and preview assets passed.');

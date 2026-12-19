@@ -2,6 +2,12 @@
 
 The native refactor was exercised on arm64 macOS 27.2.1 (26B131), using Xcode 27.2 (27B52). The application and Quick Look extension target macOS 14. Use the same `Examples/Field-Notes.md` and adjacent Assets directory to repeat the checks.
 
+## Narrated review film, December 20, 2026
+
+Captured the reader window in an English recording build using a temporary Git repository and a sample `Rollout.md`. Apple Intelligence answered the rollback question on the Mac. The recording follows Show Changes, Summary, Show and the first checked highlight. Editing shortened waits and added camera moves, pointer emphasis and English narration synthesized locally with Kokoro-82M (`af_heart`).
+
+FFmpeg decoded the complete 49-second H.264/AAC file (1,470 frames at 1920 × 1080). A local HTTP server with byte-range support served the site for Playwright checks at 1440 × 900, 768 × 1024, 390 × 844, 320 × 640 and 844 × 390. The player waited for a click before requesting the MP4. Checks covered playback, seeking to a caption, Escape, focus restoration and reopening. The guide opened the transcript from its fragment. With JavaScript disabled the visible link pointed directly to the MP4. These checks cover local playback ahead of the Pages deployment.
+
 ## Apple Intelligence, Shortcuts and Writing Tools, December 20, 2026
 
 **MD-REVIEW-LOCAL-CHAT**. The packaged sandboxed reader opened `Examples/Field-Notes.md` on a German-language Mac. With **Auf diesem Mac** selected, Apple's model identified Ridge as the route in the Swift sample. The reader displayed a numbered citation, scrolled to the code block and highlighted the exact assignment. A follow-up about duration returned 90 minutes with a single-bracket citation. A regression test reproduces this spelling and verifies that repeated or invented excerpts, examples in code and Markdown link labels cannot generate navigation targets.

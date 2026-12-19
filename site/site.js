@@ -16,21 +16,16 @@ document.addEventListener('keydown', event => {
 });
 
 const views = {
-  reader: ['The Atlas guide with its file tree, code and outline', 'navigate', 'Browse a documentation folder'],
-  config: ['Syntax highlighting for Bash commands and .env settings', 'code', 'Highlight and copy code'],
   review: ['Rendered edits linked between the previous and current versions', 'review', 'Compare local edits or branches',
     'Follow the blue band from the old region, us-east, to the new one, eu-west.'],
   mixed: ['Previous Markdown source and the current rendered page', 'review', 'Compare source with rendered Markdown',
     'Read the original Markdown on the left and see how the revised guide looks on the right.'],
   notes: ['The Notes sidebar with a question on the previous version and a change request on the current one', 'compare-notes', 'Comment on either version',
     'The question about us-east stays with the old version. The setup request is on the new one.'],
-  handoff: ['Prepare Review showing two selected requests and their quoted passages'],
-  check: ['The original request and the new setup link in Check Changes'],
-  assistant: ['The Chat sidebar with numbered citations beside matching highlights in the Atlas rollout plan']
 };
 const asset = name => './assets/' + name + '.webp';
 
-// Every screenshot stays in the page, including guide variants and the current tour scene.
+// Every screenshot stays in the page, including guide variants.
 function setupScreenshots() {
   const dialog = document.createElement('dialog');
   if (!dialog.showModal || !select('[data-zoom]')) return;
@@ -275,93 +270,36 @@ function setupWalkthrough() {
   document.querySelectorAll('[data-reveal]').forEach(target => reveal.observe(target));
 }
 
-// The tour pans across full-resolution captures of the same example project.
+// Keep the direct movie link usable without JavaScript or native dialogs.
 function setupTour() {
-  const scenes = [
-    ['reader', 'Open a folder', 'Pick a page in Files. Follow a link or use the outline to jump to a heading.', 'left top', 1.5],
-    ['reader', 'Read the example', 'Copy a complete code block, then follow the request through the diagram.', 'center 67%', 1.55],
-    ['config-dark', 'Read the configuration', 'Spot Bash variables in color. Click Copy on the .env block to take just the settings.', 'center 69%', 1.56],
-    ['review', 'Compare two versions', 'Choose Show Changes. The bands connect each edit to the passage it replaces.', 'center 30%', 1.48],
-    ['review-dark', 'Ask about the new task', 'Hover over the green band and click + to comment on the added checklist item.', '55% bottom', 1.85],
-    ['mixed-dark', 'Check the Markdown', 'Switch just the previous version to source. Keep the finished page in view on the right.', 'center top', 1.4],
-    ['notes', 'Comment on either version', 'Ask about the old region or suggest a link in the new text. Both comments appear in Notes.', 'left 35%', 1.55],
-    ['handoff', 'Prepare a review', 'Choose what to share. Private notes and plain highlights stay on your Mac.', 'center top', 1.25],
-    ['check', 'Check the result', 'Compare the new link with the original passage, then resolve the request or keep it open.', 'right center', 1.4],
-    ['assistant', 'Check the answer in one click', 'Ask Claude Code or Codex what’s left before launch. In version 1.0, each matching citation takes you back to the words in the plan.', 'right center', 1.55]
-  ];
   const dialog = select('#tour');
+  const movie = select('video', dialog);
   const watch = select('#watch');
-  const picture = select('.stage img');
-  select('.stage').addEventListener('click', () => setPlayback(false));
-  const [back, toggle, next] = dialog.querySelectorAll('.transport button');
-  const duration = 5500;
-  let index = 0, pan, timer, playing, ended;
-  function setPlayback(active) {
-    playing = active;
-    toggle.textContent = ended ? '↻' : playing ? 'Ⅱ' : '▶';
-    toggle.setAttribute('aria-label', ended ? 'Replay tour' : playing ? 'Pause tour' : 'Play tour');
-    for (const animation of [timer, pan]) {
-      if (animation) playing ? animation.play() : animation.pause();
-    }
-  }
-  function show(n, autoplay) {
-    timer?.cancel();
-    pan?.cancel();
-    index = n;
-    ended = false;
-    const [file, title, caption, origin, zoom] = scenes[n];
-    picture.src = asset(file);
-    picture.alt = views[file.split('-')[0]][0];
-    select('.player strong').textContent = title;
-    select('.player p').textContent = caption;
-    back.disabled = n === 0;
-    next.disabled = n === scenes.length - 1;
-    picture.style.transformOrigin = origin;
-    if (!reduced.matches) {
-      pan = picture.animate([
-        { transform: 'scale(1)', offset: 0 },
-        { transform: 'scale(1)', offset: .1 },
-        { transform: 'scale(' + zoom + ')', offset: .82 },
-        { transform: 'scale(' + zoom + ')', offset: 1 }
-      ], { duration, fill: 'both', easing: 'ease-in-out' });
-    } else pan = null;
-    timer = select('.progress').animate(
-      [n, n + 1].map(i => ({ transform: 'scaleX(' + i / scenes.length + ')' })),
-      { duration, fill: 'both' }
-    );
-    timer.onfinish = event => {
-      if (!dialog.open || timer !== event.target) return;
-      if (index < scenes.length - 1) show(index + 1, true);
-      else {
-        ended = true;
-        setPlayback(false);
-      }
-    };
-    setPlayback(autoplay);
-  }
-  watch.hidden = false;
-  watch.onclick = () => {
+  if (!dialog.showModal || !movie.canPlayType('video/mp4')) return;
+  const error = select('[role="status"]', dialog);
+  watch.setAttribute('aria-haspopup', 'dialog');
+  watch.setAttribute('aria-controls', dialog.id);
+  watch.addEventListener('click', event => {
+    if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+    event.preventDefault();
     dialog.showModal();
-    show(0, !reduced.matches);
-    for (const [file] of scenes) new Image().src = asset(file);
-  };
-  toggle.onclick = () => ended ? show(0, true) : setPlayback(!playing);
-  back.onclick = () => show(index - 1, playing);
-  next.onclick = () => show(index + 1, playing);
-  select('.close', dialog).onclick = () => dialog.close();
+    // Start inside the click gesture. Native controls remain usable if playback is restricted.
+    movie.play().catch(() => { if (movie.error) error.hidden = false; });
+  });
+  const failed = () => { error.hidden = false; };
+  movie.addEventListener('error', failed);
+  select('source', movie).addEventListener('error', failed);
+  select('button', dialog).onclick = () => dialog.close();
   dialog.addEventListener('click', event => {
     if (event.target === dialog) dialog.close();
   });
-  dialog.onkeydown = event => {
-    if (event.key === 'ArrowLeft') back.click();
-    if (event.key === 'ArrowRight') next.click();
-  };
-  dialog.onclose = () => { timer.cancel(); pan?.cancel(); };
-  reduced.addEventListener('change', () => {
-    if (dialog.open) show(index, false);
+  dialog.addEventListener('close', () => {
+    movie.pause();
+    movie.currentTime = 0;
+    watch.focus({preventScroll: true});
   });
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden && dialog.open) setPlayback(false);
+    if (document.hidden && dialog.open) movie.pause();
   });
 }
 
@@ -433,8 +371,6 @@ function setupGuide() {
 
 setupScreenshots();
 if (select('.guide-nav')) setupGuide();
-else if (select('#tour')) {
-  setupPreview();
-  setupTour();
-  setupWalkthrough();
-}
+if (select('.preview')) setupPreview();
+if (select('.workflow')) setupWalkthrough();
+if (select('#tour')) setupTour();
