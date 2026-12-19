@@ -9,7 +9,7 @@
 "failed" = "Couldn’t check for updates";
 "failed.detail" = "Check your internet connection and try again later.";
 "available" = "Markdown Viewer %@ is available";
-"offer" = "You have version %@. Download the new version from GitHub and finish installing it in Finder. This build hasn’t been notarized by Apple.";
+"offer" = "You have version %@. If you got the app from GitHub, download the update and install it in Finder. macOS may block apps without Apple notarization.\n\nInstalled with Homebrew? Choose Not Now, quit the app and run this command in Terminal.\nbrew upgrade --cask markdown-viewer";
 "unverified" = "You have version %@. This release has no verifiable download for your Mac. Check the release notes for details.";
 "download" = "Download Update…";
 "notes" = "View Release Notes";

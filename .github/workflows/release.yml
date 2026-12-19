@@ -79,8 +79,23 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$EXPECTED_COMMIT"
           ./scripts/build-app.sh
-          codesign --verify --deep --strict 'build/Markdown Viewer.app'
-          test "$(plutil -extract CFBundleShortVersionString raw 'build/Markdown Viewer.app/Contents/Info.plist')" = "$APP_VERSION"
+          app='build/Markdown Viewer.app'
+          codesign --verify --deep --strict "$app"
+          for bundle in "$app" "$app/Contents/PlugIns/Markdown Preview.appex"; do
+            info="$bundle/Contents/Info.plist"
+            test "$(plutil -extract CFBundleShortVersionString raw "$info")" = "$APP_VERSION"
+            test "$(plutil -extract CFBundleVersion raw "$info")" = "$APP_BUILD_NUMBER"
+            executable="$(plutil -extract CFBundleExecutable raw "$info")"
+            test "$(lipo -archs "$bundle/Contents/MacOS/$executable")" = arm64
+          done
+          test "$(lipo -archs "$app/Contents/MacOS/md-viewer")" = arm64
+          node scripts/update-cask.mjs "$APP_VERSION" build/MarkdownViewer-macOS-arm64.zip > build/markdown-viewer.rb
+          ruby -c build/markdown-viewer.rb
+          highlights="docs/releases/v$APP_VERSION.md"
+          : > build/release-highlights.md
+          if [[ -f "$highlights" ]]; then
+            cat "$highlights" > build/release-highlights.md
+          fi
           cd build
           archives=(MarkdownViewer-macOS-*.zip)
           test "${#archives[@]}" -eq 1
@@ -95,6 +110,8 @@ jobs:
           path: |
             build/MarkdownViewer-macOS-*.zip
             build/SHA256SUMS.txt
+            build/markdown-viewer.rb
+            build/release-highlights.md
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
@@ -104,6 +121,7 @@ jobs:
     needs: [resolve, package]
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    concurrency: publish-stable-release
     permissions:
       contents: write
     steps:
@@ -122,11 +140,83 @@ jobs:
           archives=(MarkdownViewer-macOS-*.zip)
           test "${#archives[@]}" -eq 1
           sha256sum "${archives[0]}" | cmp - SHA256SUMS.txt
+          if [[ "$GH_REPO" == sebastianwessel/markdown-viewer ]]; then
+            latest="$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name)"
+            if [[ "$latest" == "$RELEASE_TAG" ]] || ! printf '%s\n' "$latest" "$RELEASE_TAG" | sort -VC; then
+              echo "Choose a version newer than $latest." >&2
+              exit 1
+            fi
+          fi
           current="$(gh api "repos/$GH_REPO/git/ref/tags/$RELEASE_TAG" --jq .object.sha)"
           if [[ "$current" != "$TAG_OBJECT" ]]; then
             echo 'The release tag changed after verification.' >&2
             exit 1
           fi
+          cat release-highlights.md > notes.md
+          cat >> notes.md <<'NOTES'
+
+          ## Install
+
+          Download **MarkdownViewer-macOS-arm64.zip** for Apple silicon running macOS 14 or later.
+          Unzip it and drag **Markdown Viewer.app** into Applications.
+
+          This build is ad-hoc signed and lacks Apple notarization. macOS may block it.
+          See the [installation guide](https://sebastianwessel.github.io/markdown-viewer/guide.html#install)
+          for build instructions and the [user guide](https://sebastianwessel.github.io/markdown-viewer/guide.html) for help.
+          NOTES
           gh release create "$RELEASE_TAG" "${archives[0]}" SHA256SUMS.txt \
-            --verify-tag --generate-notes --title "$RELEASE_TAG" \
-            --notes 'This build is ad-hoc signed and is not notarized by Apple. macOS Gatekeeper may require explicit approval to open it.'
+            --verify-tag --generate-notes --title "Markdown Viewer $RELEASE_TAG" --notes-file notes.md
+
+  # A maintainer opens the PR so normal review and required CI run on protected main.
+  homebrew:
+    if: github.repository == 'sebastianwessel/markdown-viewer'
+    needs: [resolve, package, publish]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.package.outputs.artifact-id }}
+          merge-multiple: true
+      - name: Prepare a Homebrew update for review
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.resolve.outputs.tag }}
+        run: |
+          set -euo pipefail
+          repo="repos/$GH_REPO"
+          archive=MarkdownViewer-macOS-arm64.zip
+          sha="$(sha256sum "$archive" | cut -d' ' -f1)"
+          gh api "$repo/releases/latest" | jq -e --arg tag "$RELEASE_TAG" --arg digest "sha256:$sha" --arg name "$archive" \
+            '.tag_name == $tag and any(.assets[]; .name == $name and .digest == $digest and .state == "uploaded")'
+
+          # Treat the artifact as data. Only a version and digest change is allowed.
+          path=Casks/markdown-viewer.rb
+          gh api "$repo/commits/main" > main.json
+          parent="$(jq -er .sha main.json)"
+          base="$(jq -er .commit.tree.sha main.json)"
+          gh api "$repo/contents/$path?ref=$parent" --jq .content | base64 --decode > current.rb
+          sed -E -e "s/^  version \"[0-9.]+\"$/  version \"${RELEASE_TAG#v}\"/" \
+            -e "s/^  sha256 \"[0-9a-f]{64}\"$/  sha256 \"$sha\"/" current.rb | cmp - markdown-viewer.rb
+          if cmp -s current.rb markdown-viewer.rb; then
+            echo 'Homebrew already matches this release.' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          previous="$(sed -En 's/^  version "([0-9.]+)"$/v\1/p' current.rb)"
+          if [[ -z "$previous" || "$previous" == "$RELEASE_TAG" ]] || ! printf '%s\n' "$previous" "$RELEASE_TAG" | sort -VC; then
+            echo 'The cask on main must be older than this release.' >&2
+            exit 1
+          fi
+
+          # Create the branch in one operation. Never move an existing ref.
+          branch="brew/$RELEASE_TAG"
+          tree="$(jq -n --arg base "$base" --arg path "$path" --rawfile cask markdown-viewer.rb \
+            '{base_tree:$base,tree:[{path:$path,mode:"100644",type:"blob",content:$cask}]}' |
+            gh api "$repo/git/trees" --input - --jq .sha)"
+          commit="$(gh api "$repo/git/commits" -f message="Update Homebrew cask to $RELEASE_TAG" \
+            -f tree="$tree" -f "parents[]=$parent" --jq .sha)"
+          gh api "$repo/git/refs" -f ref="refs/heads/$branch" -f sha="$commit" --silent
+          echo "[Open the Homebrew update PR]($GITHUB_SERVER_URL/$GH_REPO/compare/main...$branch?expand=1) and merge after verification." >> "$GITHUB_STEP_SUMMARY"
