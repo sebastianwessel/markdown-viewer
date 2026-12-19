@@ -6,11 +6,11 @@ The document is the largest and most legible surface. Readers can navigate to a 
 
 | Region | Purpose |
 | --- | --- |
-| Unified toolbar | Files visibility and history lead. The filename identifies the document. Review actions sit together, followed by Editor, Share, Document Properties and the outline toggle. |
-| Leading sidebar | Files shows the repository hierarchy with named change states. All files and Changed files show the same folder structure. Selecting a changed file opens its comparison. Notes revisits comments and highlights. The comparison footer shows the reviewed branch and baseline, with full refs and commits in accessible help. |
+| Unified toolbar | Files visibility and history lead. The filename identifies the document. Review actions sit together, followed by Editor, Share, Appearance, Document Properties, Find in Document and the outline toggle. |
+| Leading sidebar | Files shows the repository hierarchy with named change states. All files and Changed files show the same folder structure. Recents and Favorites use short lists with folder context. The star at the top of Files toggles the current file’s favorite status. Selecting a changed file opens its comparison. Notes revisits comments and highlights. The comparison footer shows the reviewed branch and baseline, with full refs and commits in accessible help. |
 | Reading surface | A path row spans the center pane. One centered reading column or two equal comparison columns with a 44 pt connecting gutter keep the document dominant; side by side is the initial review layout. Retain the renderer’s body typography, heading hierarchy, and adaptive table layout. |
 | Trailing outline | A resizable, independently collapsible pane lists the headings of the rendered version. Selecting a heading jumps in the center pane. |
-| Review controls | Two independent, icon-only segmented controls select rendering and comparison layout. The change counter, previous/next actions and list sit to their right. Share the breadcrumb row at sufficient width; preserve a separate path row in a smaller window. |
+| Review controls | The layout switch, change counter, previous/next actions and list sit together. Each split revision has its own rendering switch beside its heading. Inline comparison has one rendering switch next to the layout switch. Share the breadcrumb row at sufficient width; preserve a separate path row in a smaller window. |
 | Document Properties | The Info button and View menu open a popover. Align short keys and values. Let nested content expand, and wrap multiline values. A property change opens the same popover with a version selector. |
 
 ## Component rules
@@ -31,23 +31,31 @@ The reader has two primary tasks: read and navigate documentation, or examine re
 | Intent | Typical frequency | Home | Rationale |
 | --- | --- | --- | --- |
 | Open a file or folder, reopen recent | Start of a reading session | File menu, native chooser, Finder | Opening is a window-level action rather than an unexplained new-document button. |
-| Show Files, Back/Forward | Frequent during browsing | Native leading toolbar, Navigation/View menus | Navigation belongs in one familiar group. Back and Forward remain stable and communicate whether a destination exists. |
+| Show Files, Back/Forward | Frequent during browsing | Native leading toolbar, Go/View menus | Navigation belongs in one familiar group. Back and Forward remain stable and communicate whether a destination exists. |
 | Choose file, reveal folder | Frequent | Leading sidebar, clickable breadcrumb | Both point to the same hierarchy. The breadcrumb is persistent context, not a second file browser. |
 | Navigate headings | Frequent within long documents | Trailing outline, document heading links | Keep the document dominant and make contents independently collapsible. Keep the current selection understandable even if focus is in the document. |
 | Show/Hide Changes | Frequent when reviewing a repository | Document toolbar, View menu | A stable, labeled and visibly selected mode switch; availability depends on the active document, not on the last async result. |
 | All files / Changed files | Frequent during review | At the head of Files | Filters the existing hierarchy, not the reading surface. Show the effective selection and a clear loading/empty state. |
+| Recents / Favorites | Frequent when returning to documents | Sidebar shortcuts, star and per-file context menu. Use a single menu when vertical space is limited. | Keep project-specific shortcuts close to the folder tree. Preserve the order of Recents during keyboard navigation. Show parent paths for repeated filenames and explain how to star a file when Favorites is empty. |
 | Choose review baseline | Infrequent relative to file selection; usually once per review | Sidebar footer and View submenu | Applies to the repository, not a single document. Keep it close to the affected file list; do not repeat it above both revisions. |
-| Rendered / Raw; Side by side / Inline | Occasional but important in review | Compact independent controls in the document header and checked View commands | One choice per group. These change presentation, not what is compared. Use meaningful symbols, tooltips and accessible segment descriptions. |
+| Side by side / Inline | Occasional in review | Document header and View menu | A layout change affects the entire comparison. Keep the chosen revisions and rendering settings. |
+| Rendered / Raw | Contextual in review | Each split pane’s heading, shared control in inline layout, View menu | Local controls affect their own revision. The shared control and menu affect both. Label each local switch with its version for accessibility. |
 | Previous/Next change, change list, connector | Repeated in review | Review header and directly between passages | Navigation belongs with changes. The list supplies text and an equivalent path for non-pointer input; do not expose fake merge actions. |
 | Add comment / highlight | Contextual when reading | Add Comment toolbar icon and Review menu | One prominent entry point, enabled only for an annotatable selection; associated action tooltip explains why it is unavailable in comparison. |
-| Find and copy | Frequent within documents | Native Edit menu/Find bar/keyboard; code copy on the panel | Standard system commands do not need duplicated persistent buttons; copy belongs to the code being copied. |
+| Find text | Frequent within documents | Native toolbar search, Edit menu and keyboard | Search the active document or focused revision. A toolbar click preserves which pane the reader was using. |
+| Copy | Frequent within examples | Edit menu, keyboard and code panel | Copy an entire sample from its own header or a selected excerpt with the standard command. |
+| Appearance | Occasional across windows | Toolbar menu and View → Appearance | Reflect the selected mode in every window, including Auto when following macOS. |
 | Inspect media | Contextual | Hover/focus controls on that item and detached native window | Preserve the reading place and hide unused controls. |
 | Open in editor, Share, Properties | Occasional document-level commands | Trailing document action group, File/View menus | Use familiar macOS symbols, native chooser and sharing picker. A metadata popover is attached to its own button. |
-| Print, appearance, text size, full screen | Infrequent | File/View menus and macOS standard shortcuts/window controls | Keep global preferences and system actions off the reading canvas. |
+| Print, text size, full screen | Infrequent | File/View menus and macOS standard shortcuts/window controls | Keep global preferences and system actions off the reading canvas. |
 | Edit, attach, delete annotation | Contextual | Notes detail and Review menu | Act on the selected note, not the selected file. Read-only during snapshot review; destructive commands must never target a stale selection. |
 | Show/hide outline | Frequent when changing workspace width | Native trailing inspector toggle and View menu | Directly adjacent to the pane it controls. |
 
 These positions follow Apple’s [toolbar grouping](https://developer.apple.com/design/human-interface-guidelines/toolbars), [split-view selection](https://developer.apple.com/design/human-interface-guidelines/split-views), [pop-up selection](https://developer.apple.com/design/human-interface-guidelines/pop-up-buttons), [segmented controls](https://developer.apple.com/design/human-interface-guidelines/segmented-controls), and [Designing for macOS](https://developer.apple.com/design/human-interface-guidelines/designing-for-macos) recommendations. The menu bar is the complete, named command surface for a first-time user; frequent controls also appear in context, with native hover help. Do not make a menu-only command inaccessible when a pane is hidden or require a user to remember a symbol.
+
+## Updates and support
+
+The application menu owns the manual version check and the preference for automatic checks. Keep background failures silent. Present a newer version only when the user can act on it. The download requires a choice and Finder handles the final replacement. Help contains the reader guide and the report action. Opening an issue form is separate from filing the report, with an explicit diagnostic preview before leaving the app.
 
 ## State consistency
 
@@ -55,10 +63,10 @@ These positions follow Apple’s [toolbar grouping](https://developer.apple.com/
 | --- | --- |
 | Opens a clean document | Display the reader, title/path, matching file selection, outline, properties and notes. |
 | Selects a changed file | Enter review and compare that file at the selected baseline. Update the title, path, status, labels, outline and file selection together. |
-| Chooses a clean file from All files during review | Return to reading that file, without forgetting review preferences. |
+| Chooses a clean file from All files, Recents or Favorites during review | Return to reading that file, without forgetting review preferences. |
 | Changes baseline | Invalidate old file badges and the old comparison together; show progress, then update both from the same comparison or explain failure. Do not present stale changes as if from the newly selected target. |
 | Opens a renamed or deleted document | Retain its identity and earlier path. Show an explicit absence state rather than a blank or fictitious empty document. Never offer an editor or share action for an unavailable local original. |
-| Switches rendering or layout | Preserve the comparison versions and relevant reading position; rebuild the geometry from the mounted views; keep both options checked accurately. |
+| Switches rendering or layout | Preserve the comparison versions and relevant reading position; rebuild the geometry from the mounted views; show each pane’s actual selection and the shared menu’s mixed state when needed. |
 | Scrolls or navigates a change | Keep linked snapshots synchronized by their landmarks, with connectors following the actual lines. The change navigator and outline must refer to the displayed snapshot. |
 | Follows a link, heading or history entry | Restore the destination and reading/review context; keep current file and path consistent; leave the preceding state intact if navigation cannot succeed. |
 | Hides or shows a sidebar | Preserve the chosen tab, file-filter intent and relevant selection. Do not open a hidden sidebar just because data refreshed. |
@@ -69,6 +77,6 @@ The window controller owns the active destination, the review session owns the p
 
 ## Design review
 
-Exercise the default 1200 pt window, a 940 pt window, and the 520 pt minimum. Use a long repository name, a nested file, and German labels. Check light and dark appearance and keyboard-only operation. Collapse and reopen both side panes. Check the outline against the displayed revision. Open and dismiss the review list, exercise all four combinations of rendering and comparison layout, verify equal reading panes, precise connector endpoints after text reflow, empty anchors and clipping, and scroll both directions across inserted and deleted content. Click a connector and navigate with the keyboard. Resize through the shared-header threshold, verify sidebar footer access, select text to enable comments, and check that the document remains readable and the command layout remains stable. Open Properties from both the toolbar and the View menu, then confirm the current selection and scroll position.
+Exercise the default 1200 pt window, a 940 pt window, and the 520 pt minimum. Use a long repository name, a nested file, and German labels. Check light and dark appearance and keyboard-only operation. Collapse and reopen both side panes. Check the outline against the displayed revision. Open and dismiss the review list, exercise both inline modes and all four pairs of split rendering settings, verify equal reading panes, precise connector endpoints after text reflow, empty anchors and clipping, and scroll both directions across inserted and deleted content. Click a connector and navigate with the keyboard. Resize through the shared-header threshold, verify sidebar footer access, select text to enable comments, and check that the document remains readable and the command layout remains stable. Open Properties from both the toolbar and the View menu, then confirm the current selection and scroll position.
 
 [Apple Toolbars](https://developer.apple.com/design/human-interface-guidelines/toolbars) · [Apple Path Controls](https://developer.apple.com/design/human-interface-guidelines/path-controls) · [Apple Sidebars](https://developer.apple.com/design/human-interface-guidelines/sidebars) · [Apple Split Views](https://developer.apple.com/design/human-interface-guidelines/split-views) · [Apple Segmented Controls](https://developer.apple.com/design/human-interface-guidelines/segmented-controls) · [Apple Writing](https://developer.apple.com/design/human-interface-guidelines/writing) · [Apple Accessibility](https://developer.apple.com/design/human-interface-guidelines/accessibility)

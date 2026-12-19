@@ -11,6 +11,7 @@ struct ReaderChangeMark {
 
     static let attribute = NSAttributedString.Key("ReaderChangeMark")
     static let codeTint = NSAttributedString.Key("ReaderChangedCodeLine")
+    static let rawCode = NSAttributedString.Key("ReaderRawCode")
     let range: NSRange
     let tone: Tone
 
@@ -22,15 +23,41 @@ struct ReaderChangeMark {
     static func apply(_ tone: Tone, to text: NSMutableAttributedString, range: NSRange, inline: Bool = false) {
         guard range.length > 0 else { return }
         text.addAttribute(attribute, value: tone.rawValue, range: range)
-        // Snapshot code uses the full width of its panel, including blank
-        // and wrapped lines. Keep native backgrounds for inline and prose.
-        let tint = tone.color.withAlphaComponent(inline ? 0.19 : 0.12)
-        text.enumerateAttribute(ReaderTextStyle.codeBlock, in: range) { code, span, _ in
-            text.addAttribute(!inline && code != nil ? codeTint : .backgroundColor, value: tint, range: span)
-        }
+        tint(tone, in: text, range: range, inline: inline, detail: false)
         if inline {
             text.addAttribute(tone == .removed ? .strikethroughStyle : .underlineStyle,
                               value: NSUnderlineStyle.single.rawValue, range: range)
+        }
+    }
+
+    static func applyDetail(_ tone: Tone, to text: NSMutableAttributedString, range: NSRange) {
+        tint(tone, in: text, range: range, inline: false, detail: true)
+    }
+
+    private static func tint(
+        _ tone: Tone, in text: NSMutableAttributedString, range: NSRange,
+        inline: Bool, detail: Bool
+    ) {
+        // A rendered code panel paints a full-width line under the token's
+        // background. Raw and inline changes have only one background layer.
+        // Keep the combined tint below 14% so syntax colors remain legible.
+        let prose = tone.color.withAlphaComponent(detail ? 0.30 : inline ? 0.19 : 0.12)
+        let code = tone.color.withAlphaComponent(inline || detail ? 0.13 : 0.08)
+        text.enumerateAttributes(in: range, options: .longestEffectiveRangeNotRequired) { attributes, span, _ in
+            let panel = attributes[ReaderTextStyle.codeBlock] != nil
+            let isCode = panel || attributes[rawCode] != nil
+            if detail && isCode {
+                let background = panel ? tone.color.withAlphaComponent(0.06) : code
+                text.addAttributes(
+                    [
+                        .backgroundColor: background, .underlineStyle: NSUnderlineStyle.single.rawValue,
+                        .underlineColor: tone.color,
+                    ], range: span)
+            } else {
+                text.addAttribute(
+                    panel && !inline ? codeTint : .backgroundColor,
+                    value: isCode ? code : prose, range: span)
+            }
         }
     }
 

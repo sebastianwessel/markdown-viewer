@@ -29,6 +29,7 @@ final class CommentSheet: NSWindowController, NSTextViewDelegate {
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
         input.isRichText = false
+        input.usesFindBar = true
         input.allowsUndo = true
         input.minSize = NSSize(width: 0, height: 100)
         input.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
@@ -77,6 +78,11 @@ final class CommentSheet: NSWindowController, NSTextViewDelegate {
     }
 
     required init?(coder: NSCoder) { nil }
+
+    // Keep Edit > Find local to the sheet while the document is unavailable.
+    @objc func findInDocument(_ sender: NSMenuItem) {
+        input.performTextFinderAction(sender)
+    }
 
     func present(on parent: NSWindow, didClose: @escaping () -> Void) {
         guard let panel = window else { return }

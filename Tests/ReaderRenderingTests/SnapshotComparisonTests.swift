@@ -73,6 +73,146 @@ final class SnapshotComparisonTests: XCTestCase {
     }
 
     @MainActor
+    func testMixedSnapshotsProjectTheSameSourceEditsIntoEitherRenderedPane() throws {
+        let old =
+            "---\r\nstatus: old\r\n---\r\n# 🦊 **Title**\r\n\r\nKeep **old** text.\r\n\r\n```swift\r\nlet name = \"🦊\"\r\nlet count = 2\r\nprint(name)\r\n```\r\n"
+        let new =
+            old.replacingOccurrences(of: "old", with: "new").replacingOccurrences(of: "2", with: "3")
+            + "\r\nAdded ending."
+        for isCurrent in [true, false] {
+            let rendered = reader()
+            let raw = reader()
+            let source = isCurrent ? new : old
+            let other = isCurrent ? old : new
+            let visible = try rendered.showComparedSnapshot(
+                source, at: url, against: other, otherURL: url,
+                isCurrent: isCurrent, raw: false, otherRaw: true)
+            let literal = try raw.showComparedSnapshot(
+                other, at: url, against: source, otherURL: url,
+                isCurrent: !isCurrent, raw: true, otherRaw: false)
+            XCTAssertEqual(raw.textView.string, other)
+            XCTAssertEqual(raw.headings, rendered.headings)
+            XCTAssertEqual(literal.map(\.kind), [.modified, .modified, .modified, .added])
+            XCTAssertEqual(literal.map(\.kind), visible.map(\.kind))
+            XCTAssertEqual(literal.map(\.title), visible.map(\.title))
+            XCTAssertEqual(literal.map(\.sourceLine), [2, 6, 10, 13])
+            XCTAssertEqual(literal.map(\.sourceLine), visible.map(\.sourceLine))
+            XCTAssertEqual(ReaderDocumentProperties(markdown: source)?.sourceLineCount, 3)
+            let storage = try XCTUnwrap(rendered.textView.textStorage)
+            XCTAssertEqual(
+                visible.map { storage.mutableString.substring(with: $0.range) },
+                [
+                    "", isCurrent ? "Keep new text.\n" : "Keep old text.\n",
+                    isCurrent ? "let count = 3\n" : "let count = 2\n", isCurrent ? "Added ending.\n" : "",
+                ])
+            XCTAssertEqual(visible.first?.range, NSRange(location: 0, length: 0))
+            if !isCurrent {
+                XCTAssertEqual(visible.last?.range, NSRange(location: storage.length, length: 0))
+            }
+            let marks = try XCTUnwrap(rendered.textView as? MediaTextView).changeMarks
+            XCTAssertEqual(marks.map(\.range), visible.map(\.range))
+            XCTAssertEqual(marks.first?.tone, isCurrent ? .added : .removed)
+            for token in [isCurrent ? "new" : "old", isCurrent ? "3" : "2"] {
+                let range = storage.mutableString.range(of: token)
+                XCTAssertEqual(
+                    rendered.sourceRange(for: range),
+                    (source as NSString).range(of: token, options: .backwards))
+                let tint = try XCTUnwrap(
+                    storage.attribute(.backgroundColor, at: range.location, effectiveRange: nil) as? NSColor)
+                if storage.attribute(ReaderTextStyle.codeBlock, at: range.location, effectiveRange: nil) == nil {
+                    XCTAssertEqual(tint.alphaComponent, 0.30, accuracy: 0.01)
+                } else {
+                    XCTAssertGreaterThan(tint.alphaComponent, 0)
+                    XCTAssertNotNil(storage.attribute(.underlineStyle, at: range.location, effectiveRange: nil))
+                }
+            }
+            XCTAssertTrue(
+                try rendered.showComparedSnapshot(
+                    source, at: url, against: source, otherURL: url,
+                    isCurrent: isCurrent, raw: false, otherRaw: true
+                ).isEmpty)
+        }
+    }
+
+    @MainActor
+    func testMixedSnapshotsRetainEmptyAndListAnchorsWithoutMarkingTheNextItem() throws {
+        let old = "# Intro\n\n- First\n- Last\n"
+        let new = "# Intro\n\n- First\n- **New**\n- Last\n"
+        for source in [old, new, ""] {
+            let rendered = reader()
+            let changes = try rendered.showComparedSnapshot(
+                source, at: url, against: source == new ? old : new,
+                otherURL: url, isCurrent: source == new, raw: false, otherRaw: true)
+            let change = try XCTUnwrap(changes.first)
+            XCTAssertEqual(changes.count, 1)
+            XCTAssertEqual(change.kind, .added)
+            let text = rendered.textView.string as NSString
+            XCTAssertEqual(text.substring(with: change.range), source == new ? "•\tNew\n" : "")
+            XCTAssertEqual(
+                change.range.location, source.isEmpty ? 0 : text.range(of: "•\tFirst\n").upperBound)
+            XCTAssertNotNil(rendered.verticalPosition(for: change.range))
+        }
+    }
+
+    @MainActor
+    func testMixedSnapshotsKeepParagraphLinesAndTableRowsSeparate() throws {
+        let source =
+            "First line\nChanged **word**\nLast line\n\n| Status | Name |\n| --- | --- |\n| Changed | Alex |\n| Unchanged | Sam |\n"
+        let rendered = reader()
+        let edits = try rendered.showComparedSnapshot(
+            source, at: url,
+            against: source.replacingOccurrences(of: "Changed", with: "Before"), otherURL: url,
+            isCurrent: true, raw: false, otherRaw: true)
+        let text = rendered.textView.string as NSString
+        XCTAssertEqual(
+            edits.map { text.substring(with: $0.range).trimmingCharacters(in: .whitespacesAndNewlines) },
+            ["Changed word", "Changed\tAlex"])
+        XCTAssertEqual(edits.last?.range, text.range(of: "\tChanged\tAlex\n"))
+        for unchanged in ["Last line", "Unchanged"] {
+            let offset = text.range(of: unchanged).location
+            XCTAssertNil(
+                rendered.textView.textStorage?.attribute(
+                    ReaderChangeMark.attribute, at: offset, effectiveRange: nil))
+        }
+    }
+
+    @MainActor
+    func testSemanticChangeLinesStayStableAcrossLayouts() throws {
+        let old =
+            "# Intro\n\nFirst line\nOld line\nLast line\n\n```swift\nlet name = \"🦊\"\nlet count = 2\nprint(name)\n```"
+        let new = old.replacingOccurrences(of: "Old", with: "New").replacingOccurrences(
+            of: "2", with: "3")
+        let view = reader()
+        let raw = try view.showRawComparison(new, at: url, comparedWith: old)
+        let inline = try view.showDocument(new, at: url, comparedWith: old)
+        XCTAssertEqual(raw.map(\.sourceLine), [4, 9])
+        XCTAssertEqual(inline.map(\.sourceLine), raw.map(\.sourceLine))
+        for current in [true, false] {
+            let split = try view.showComparedSnapshot(
+                current ? new : old, at: url,
+                against: current ? old : new, otherURL: url, isCurrent: current, raw: false)
+            XCTAssertEqual(split.map(\.sourceLine), raw.map(\.sourceLine))
+        }
+        let removed = try view.showComparedSnapshot(
+            new.replacingOccurrences(of: "let count = 3\n", with: ""),
+            at: url, against: new, otherURL: url, isCurrent: true, raw: false)
+        XCTAssertEqual(removed.map(\.sourceLine), [9])
+    }
+
+    @MainActor
+    func testMixedDiagramLineChangePointsToTheAttachment() throws {
+        let source = "# Keep\n\n```mermaid\nflowchart LR\nA-->B\nB-->C\n```\n\nEnding."
+        let rendered = reader()
+        let edits = try rendered.showComparedSnapshot(
+            source, at: url,
+            against: source.replacingOccurrences(of: "A-->B", with: "D-->B"), otherURL: url,
+            isCurrent: true, raw: false, otherRaw: true)
+        let text = rendered.textView.string as NSString
+        let range = try XCTUnwrap(edits.first).range
+        XCTAssertEqual(text.substring(with: range), "\u{fffc}")
+    }
+
+    @MainActor
     func testRawInlineStylesDeletedAndAddedTextAndRetainsRawSyntax() throws {
         let reader = reader()
         let old = "# Title\n\n**old** 🦊\n\nKeep"
@@ -188,7 +328,8 @@ final class SnapshotComparisonTests: XCTestCase {
             }
             let number = storage.mutableString.range(of: isCurrent ? "3" : "2")
             let emphasized = try XCTUnwrap(storage.attribute(.backgroundColor, at: number.location, effectiveRange: nil) as? NSColor)
-            XCTAssertEqual(emphasized.alphaComponent, 0.30, accuracy: 0.01)
+            XCTAssertGreaterThan(emphasized.alphaComponent, 0)
+            XCTAssertNotNil(storage.attribute(.underlineStyle, at: number.location, effectiveRange: nil))
             XCTAssertEqual(view.sourceRange(for: number), ((isCurrent ? new : old) as NSString).range(of: isCurrent ? "3" : "2"))
         }
     }

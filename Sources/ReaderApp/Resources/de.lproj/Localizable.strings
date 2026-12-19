@@ -29,7 +29,7 @@
 "Diagram" = "Diagramm";
 "Open in Separate Window" = "In eigenem Fenster öffnen";
 "Appearance" = "Erscheinungsbild";
-"System" = "System";
+"System" = "Automatisch";
 "Light" = "Hell";
 "Dark" = "Dunkel";
 "Text Size" = "Textgröße";
@@ -38,6 +38,8 @@
 "Copied" = "Kopiert";
 "Copy Code Block" = "Codeblock kopieren";
 "Find…" = "Suchen …";
+"toolbar.find" = "Im Dokument suchen";
+"toolbar.noMatch" = "Keine Treffer in diesem Dokument.";
 "Find Next" = "Weitersuchen";
 "Find Previous" = "Rückwärts suchen";
 "Collapse Section" = "Abschnitt einklappen";

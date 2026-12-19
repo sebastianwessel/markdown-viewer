@@ -5,7 +5,8 @@ func reviewControlsString(_ key: String) -> String {
     return bundle.localizedString(forKey: key, value: nil, table: "ReviewControls")
 }
 
-/// The review accessory presents two independent choices and change navigation.
+/// Layout and change navigation stay in the shared bar. In split layout each
+/// revision owns its rendering choice in the header above its document.
 @MainActor
 final class DocumentChangesView: NSViewController, NSTableViewDataSource, NSTableViewDelegate, NSPopoverDelegate {
     enum RenderMode: Int, CaseIterable {
@@ -68,10 +69,12 @@ final class DocumentChangesView: NSViewController, NSTableViewDataSource, NSTabl
     override func loadView() {
         let root = ChangesAccessorySurface()
         root.clipsToBounds = true
-        configureChoice(rendering, titles: RenderMode.allCases.map(\.title), symbols: RenderMode.allCases.map(\.symbol),
-                        label: reviewControlsString("reviewControls.rendering"), action: #selector(renderModeChanged))
-        configureChoice(display, titles: DisplayMode.allCases.map(\.title), symbols: DisplayMode.allCases.map(\.symbol),
-                        label: reviewControlsString("reviewControls.layout"), action: #selector(displayModeChanged))
+        Self.configureRendering(rendering, target: self, action: #selector(renderModeChanged))
+        Self.configureChoice(
+            display, titles: DisplayMode.allCases.map(\.title),
+            symbols: DisplayMode.allCases.map(\.symbol),
+            label: reviewControlsString("reviewControls.layout"), target: self,
+            action: #selector(displayModeChanged))
         configureAction(previous, symbol: "chevron.up", label: "changes.previous", action: #selector(goPrevious))
         configureAction(next, symbol: "chevron.down", label: "changes.next", action: #selector(goNext))
         disclosure.setButtonType(.pushOnPushOff)
@@ -132,14 +135,25 @@ final class DocumentChangesView: NSViewController, NSTableViewDataSource, NSTabl
         view = root
     }
 
-    private func configureChoice(_ control: NSSegmentedControl, titles: [String], symbols: [String],
-                                 label: String, action: Selector) {
+    static func configureRendering(
+        _ control: NSSegmentedControl, revision: String? = nil, target: AnyObject, action: Selector
+    ) {
+        let label = reviewControlsString("reviewControls.rendering")
+        configureChoice(
+            control, titles: RenderMode.allCases.map(\.title), symbols: RenderMode.allCases.map(\.symbol),
+            label: revision.map { $0 + " · " + label } ?? label, target: target, action: action)
+    }
+
+    private static func configureChoice(
+        _ control: NSSegmentedControl, titles: [String], symbols: [String],
+        label: String, target: AnyObject, action: Selector
+    ) {
         control.segmentCount = titles.count
         control.trackingMode = .selectOne
         control.controlSize = .small
         control.segmentStyle = .roundRect
         control.segmentDistribution = .fillEqually
-        control.target = self
+        control.target = target
         control.action = action
         control.setAccessibilityLabel(label)
         control.setAccessibilityHelp(titles.joined(separator: " / "))
@@ -199,6 +213,7 @@ final class DocumentChangesView: NSViewController, NSTableViewDataSource, NSTabl
         self.changes = changes
         currentChange = current.flatMap { changes.indices.contains($0) ? $0 : nil }
         rendering.selectedSegment = renderMode.rawValue
+        rendering.isHidden = displayMode == .sideBySide
         display.selectedSegment = displayMode.rawValue
         rendering.isEnabled = true
         display.isEnabled = true

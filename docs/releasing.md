@@ -16,6 +16,12 @@ Releases are built by GitHub Actions from a version tag that points to a commit 
 
 A failed run can be retried from Actions or started manually with an existing version tag. The release step does not overwrite an existing published release; resolve an existing release explicitly before retrying publication.
 
+## Update discovery
+
+Choose a stable three-part tag with no leading zeroes, such as `v0.2.1`. Its version must be higher than the installed app’s version. A push to main alone does not publish an update. The app checks GitHub’s latest published release, compares numeric components and only offers a download for its own architecture. Keep the ZIP filename produced by the build script. GitHub’s asset metadata must include its SHA-256 digest and size. The app limits the download to 64 MiB.
+
+After publishing, compare the GitHub asset digest with the archive checksum, then test **Check for Updates…** from the previous release. Confirm the verified download appears in Finder and relaunch the replacement to check **About Markdown Viewer**. A digest verifies transfer integrity. It cannot establish the publisher’s identity.
+
 ## Signing and distribution
 
 The current build is **ad-hoc signed**, not signed with an Apple Developer ID or notarized. Gatekeeper can block the downloaded application or require the user to explicitly approve it. Do not describe the current artifact as notarized. Production distribution without that friction requires an Apple Developer membership, a Developer ID Application certificate, secure CI credentials and a notarization workflow, followed by verification of the signed and notarized archive.

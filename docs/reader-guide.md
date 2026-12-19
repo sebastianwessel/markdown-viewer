@@ -8,11 +8,29 @@ To make it your default reader, select a Markdown file in Finder, press **⌘I**
 
 ## Reading appearance
 
-Choose **View → Appearance** to follow macOS or pick Light or Dark. Choose **View → Text Size** to change the reading size. These choices apply to open documents and are remembered the next time you launch the app.
+Open **Appearance** in the toolbar or choose **View → Appearance**. **Auto** follows your Mac’s appearance. Choose **Light** or **Dark** to keep one appearance as macOS changes. Choose **View → Text Size** to change the reading size. These choices apply to open documents and are remembered the next time you launch the app.
 
 The reading column stays centered in wide windows. In a narrow window, a table can switch to labeled rows so a long cell can wrap beneath its own header. Quotes and alerts have a leading rule. Headings, paragraphs, lists and code use different spacing to keep related material together.
 
-Task lists show checked and unchecked boxes. To change a task, edit its `- [x]` or `- [ ]` marker in the original file. Give a fenced code block a language such as `swift` to see syntax colors. Choose **Copy** in the block header to copy the entire example, including indentation and line endings. A checkmark confirms the copy. You can also Control-click the code or place the selection inside it and press **⇧⌘C**. Use **⌘C** for a selected excerpt. Supported languages include Swift, JavaScript, TypeScript, Python, shell, JSON, YAML, SQL, C, C++, Java, Go, Rust, HTML/XML, CSS, unified diffs, TOML, INI and Dockerfiles. Unrecognized languages use plain monospace.
+Task lists show checked and unchecked boxes. To change a task, edit its `- [x]` or `- [ ]` marker in the original file. Give a fenced code block a language such as `swift` to see syntax colors. Choose **Copy** in the block header to copy the entire example, including indentation and line endings. A checkmark confirms the copy. You can also Control-click the code or place the selection inside it and press **⇧⌘C**. Use **⌘C** for a selected excerpt. Supported languages include Swift, JavaScript, TypeScript, Python, Bash and other shells, dotenv, JSON, YAML, SQL, C, C++, Java, Go, Rust, HTML/XML, CSS, unified diffs, TOML, INI and Dockerfiles. Unrecognized languages use plain monospace.
+
+### Highlight Bash commands and environment settings
+
+Use `bash` after the opening triple backticks for a script. Use `env`, `dotenv` or `.env` for environment settings. The reader distinguishes names, commands, flags, strings, substitutions and comments. The examples below use sample values only.
+
+```bash
+export REGION="eu-west"
+printf 'Region is %s\n' "$REGION"
+```
+
+```env
+# Local development
+HOST=localhost
+API_URL="http://${HOST}:8080"
+DEBUG=true
+```
+
+Highlighting works in the reader and in the raw and rendered comparison views. Viewing a code block never runs a command or expands a variable on your Mac.
 
 ## Reading a project README
 
@@ -24,9 +42,23 @@ Select a disclosure summary to expand or collapse its contents. README markup ca
 
 Open a repository or docs folder with **File → Open Folder…** (⇧⌘O). The reader opens a README or index at the top level when one exists. If you open a Markdown file inside a Git checkout, the nearest repository is the starting folder. For a standalone file, the starting folder is the one containing it.
 
-Use **Files** on the left to expand folders and open a Markdown document. The tree shows Markdown files and loads subfolders as you expand them. **Notes** shows comments and highlights on the left. The **Outline** pane on the right lists headings for the displayed document or comparison version. Click a heading to jump there. Drag the pane dividers to resize and use the sidebar and outline toolbar buttons or the View menu to show or hide each pane. Click a folder in the breadcrumb above the document to reveal it in **Files**.
+Use **Files** on the left to expand folders and open a Markdown document. The tree shows Markdown files and loads subfolders as you expand them. **Notes** shows comments and highlights on the left. The **Outline** pane on the right lists headings for the displayed document or comparison version. Click a heading to jump there. Drag the pane dividers to resize and use the sidebar and outline toolbar buttons or the View menu to show or hide each pane. Click a folder in the path above the document to return to **All files** and reveal that folder.
 
-Relative links to Markdown files and their headings open in the current window. A relative directory link opens a README or index in that folder when one exists. Use the leading toolbar arrows or **Go → Back / Forward** to revisit your reading position and comparison context. **⌘F** searches the current document and **⌘G** moves to the next match.
+Use the shortcuts at the top of **Files** to choose what to browse. In a short window, choose the same options from the menu above the file list.
+
+- **All files** shows the Markdown files in their folders. In a Git project, **Changed files** narrows the tree to the documents affected by the selected comparison.
+- **Recents** lists up to 20 documents opened in this folder or repository, most recent first. The order stays steady while you move through this list. Leave Recents and come back to refresh the order. Use **File → Open Recent** to look across projects.
+- **Favorites** lists your starred documents alphabetically. Click the star at the top of Files to add or remove the open document. To star another file, Control-click its name and choose **Add to Favorites**. Use **Remove from Favorites** to undo it.
+
+Recents and Favorites are saved in the app’s settings on this Mac, separately for each folder you open as a project. No extra files are added to the project. If you open a subfolder as its own project, it has its own lists.
+
+Relative links to Markdown files and their headings open in the current window. A relative directory link opens a README or index in that folder when one exists. Use the leading toolbar arrows or **Go → Back / Forward** to revisit your reading position and comparison context.
+
+## Find text
+
+Click **Find in Document** in the toolbar or press **⌘F** and type a phrase. In a side-by-side comparison, click inside the version you want to search first. By default, search uses **Current**, or **Previous** for a removed file.
+
+Find ignores case and accents, so searching for `cafe` also finds `Café`. Press **Return** or **⌘G** for the next match and **Shift-Return** or **⇧⌘G** for the previous one. The search wraps at either end of the document. Press **Escape** to clear the search and return to the text.
 
 ## Inspect images and diagrams
 
@@ -54,16 +86,18 @@ On first use, **Open in Editor** in the toolbar shows the editor list. After cho
 
 ## Review Git changes
 
-Files in a Git checkout show their change state directly in the tree. Choose a changed file to open its comparison, or click **Show Changes** (+/− icon, ⇧⌘D) in the toolbar for the current document. A clean file selected in All files returns to reading. Showing Changes preserves your sidebar visibility and Files/Notes choice. **Since the last commit** shows staged and unstaged edits together. When other branches are available, choose the pull request’s target, such as `origin/main`, in the footer at the bottom of the Files sidebar (or View → Comparison baseline when the sidebar is hidden). The reader compares the checked-out commit with its last common commit on the target branch. The version labels identify the two versions in view. The menu uses local branches and remote-tracking branches you have already fetched.
+Files in a Git checkout show their change state directly in the tree. Click **Show Changes** (+/− icon, ⇧⌘D) in the toolbar to compare the current document. Selecting a changed file opens its comparison from any of the file lists. Selecting an unchanged document in **All files**, **Recents** or **Favorites** returns you to reading. Showing Changes preserves your sidebar visibility and Files/Notes choice. **Since the last commit** shows staged and unstaged edits together. When other branches are available, choose the pull request’s target, such as `origin/main`, in the footer at the bottom of the Files sidebar (or View → Comparison baseline when the sidebar is hidden). The reader compares the checked-out commit with its last common commit on the target branch. The version labels identify the two versions in view. The menu uses local branches and remote-tracking branches you have already fetched.
 
-Two independent icon groups beside or below the breadcrumb control comparison. Hover for their names, or use the **View** menu.
+Choose a layout beside the document path or from **View**.
 
-- **Rendering:** choose Rendered Markdown (document icon) for formatted content or Raw Markdown (code icon) for Markdown syntax.
-- **Comparison layout:** choose Inline comparison (single rectangle) for additions underlined and removals struck through in one document, or Side-by-side comparison (split rectangle, the default) for the earlier version on the left and current version on the right.
+- **Side-by-side comparison** starts with both pages formatted. **Previous** is on the left and **Current** is on the right. Each heading has its own **Rendered Markdown** (document icon) and **Raw Markdown** (code icon) switch. For example, switch only **Current** to raw to inspect a changed link’s address while reading the earlier page. A missing version has no active switch.
+- **Inline comparison** combines both versions on one page. Additions are underlined and removals are struck through. It follows the rendering of **Current**, or **Previous** for a removed file. Switching back to side by side restores each page’s setting.
 
-Curved connections between the two pages show exactly which passages correspond. Green bands widen toward newly added content; red bands taper toward where text was removed; blue bands connect replacements, with red on the earlier edge and green on the current edge. A short endpoint marks a missing or offscreen counterpart. Changed words within comparable replacements have stronger highlighting. Code panels of the same language highlight changed lines while preserving the original syntax colors and unmodified lines. Hover a band for its description and click it to jump to the change, or use the change list and arrow buttons. Red and green margin marks also identify removed and added content. The sides scroll together using matching change locations; large changes and differently wrapped content may not align exactly line for line. An absent version is labeled. Relative image files load from the working copy. Both presentation choices stay selected when you navigate to another document. Back and Forward remember the review baseline and reading context of the destination.
+To use the same rendering on both sides, choose **View → Rendered Markdown** or **View → Raw Markdown**. Changing rendering in the inline view also sets both sides. The window remembers your layout and rendering choices as you move between documents or hide and reopen Changes.
 
-Use the arrows or the change list to jump between changes. A Document Properties change opens the header popover with both metadata versions. **Changed files** at the top of **Files** filters the folder hierarchy to added, changed, renamed, and deleted Markdown files for the selected comparison. Selecting a file opens its comparison and keeps the selected target. Use **View → Refresh Changes** after saving local edits, committing, or fetching an updated target branch. While loading, the comparison reports progress instead of showing the preceding file’s revisions, and the tree updates to the selected target. Click **Hide Changes** or press **⇧⌘D** again to return to reading. The original reading position is restored. Files unavailable in the working copy can still be reviewed using Git, but Open in Editor and Share are unavailable for them.
+Curved connections between the two pages show exactly which passages correspond. Green bands widen toward newly added content; red bands taper toward where text was removed; blue bands connect replacements, with red on the earlier edge and green on the current edge. A short endpoint marks a missing or offscreen counterpart. Changed words within comparable replacements have stronger highlighting. Code panels of the same language highlight changed lines while preserving the original syntax colors and unmodified lines. Hover a band for its description and click it to jump to the change, or use the change list and arrow buttons. Red and green margin marks also identify removed and added content. The sides scroll together using matching change locations; large changes and differently wrapped content may not align exactly line for line. An absent version is labeled. Relative image files load from the working copy. Back and Forward remember the review baseline and reading context of the destination.
+
+In a rendered comparison, select **Document properties changed** in the change list to inspect both versions of the YAML front matter. When one page shows raw Markdown, look for YAML changes in the source. **Changed files** at the top of **Files** filters the folder hierarchy to added, changed, renamed, and deleted Markdown files for the selected comparison. Selecting a file opens its comparison and keeps the selected target. Use **View → Refresh Changes** after saving local edits, committing, or fetching an updated target branch. While loading, the comparison reports progress instead of showing the preceding file’s revisions, and the tree updates to the selected target. Click **Hide Changes** or press **⇧⌘D** again to return to reading. The original reading position is restored. Files unavailable in the working copy can still be reviewed using Git, but Open in Editor and Share are unavailable for them.
 
 ## Print and share
 
@@ -74,3 +108,17 @@ Click **Share** in the toolbar or choose **File → Share** to send the original
 ## Preview in Finder
 
 Select a Markdown file and press **Space** to request a Quick Look preview. Press **Space** again to dismiss it. If Finder shows source text, check whether the Markdown Viewer Quick Look extension is enabled in System Settings. Search Settings for “Extensions” to locate the controls on your version of macOS. Quick Look shows disclosure contents expanded and omits the copy and media controls. It displays text and local media first. Images linked over HTTPS can appear as they download. Open it in the app to inspect media or work with annotations. Finder manages preview providers separately from the default app. If a local image appears in the reader but is missing in Quick Look, the preview extension may only have access to the Markdown file. Open the document in the app to view its adjacent assets.
+
+## Check for updates
+
+Choose **Markdown Viewer → Check for Updates…** to check GitHub for a newer stable release. **Automatically Check for Updates** is on by default. Turn it off in the same menu to check manually. A background check contacts GitHub at most once a day while you use the app. It sends no document or folder information.
+
+If a newer release has an archive for your Mac, choose **Download Update…**. The app checks the ZIP against the size and SHA-256 digest published by GitHub. Open the verified ZIP in Finder, quit Markdown Viewer, and drag the new **Markdown Viewer.app** into Applications. Choose **Replace** and reopen the app. The current distribution is ad-hoc signed. macOS may block it because it has not been notarized.
+
+If there is no compatible verified archive, review the release notes or keep using your existing version. A failed check or download leaves the installed app in place.
+
+## Report a problem
+
+Choose **Help → Report a Problem…**. Some error dialogs offer the same shortcut. Review the proposed diagnostic details before choosing **Open GitHub**. You can cancel here without sending anything. GitHub opens an editable bug report in your browser. Sign in if needed, describe what happened and how to reproduce it, and submit only when you’re ready.
+
+Reports are public. The app supplies version and build, macOS version, processor architecture and a problem category. Recognized file errors also include a short ID to help identify duplicate reports. The app excludes your files, paths, note text, raw error messages and logs. Check any details you add for secrets or private information. For a security issue, use the [security policy](https://github.com/sebastianwessel/markdown-viewer/security/policy).

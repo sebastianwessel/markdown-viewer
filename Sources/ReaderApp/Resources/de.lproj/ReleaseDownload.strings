@@ -1,0 +1,12 @@
+"download" = "Laden";
+"destination" = "Wähle einen Ordner für das ZIP-Archiv von Markdown Viewer %@.";
+"downloading" = "Markdown Viewer %@ wird geladen und geprüft …";
+"cancel" = "Abbrechen";
+"ready" = "Markdown Viewer %@ ist bereit zur Installation";
+"install" = "Beende Markdown Viewer, entpacke das Archiv und ziehe die neue App in den Ordner „Programme“, um die alte Version zu ersetzen. Öffne sie anschließend erneut. Apple hat diese Version nicht notarisiert. macOS kann sie blockieren.";
+"reveal" = "Im Finder zeigen";
+"later" = "Später";
+"failed" = "Update konnte nicht geladen werden";
+"invalid" = "Das Archiv stimmt nicht mit der Version auf GitHub überein. Es wurde nichts gespeichert. Suche später erneut nach Updates.";
+"saveError" = "Wähle einen anderen Ordner oder prüfe, ob das Update bereits vorhanden ist. Vorhandene Dateien werden nie ersetzt.";
+"networkError" = "Prüfe deine Internetverbindung und versuche es später erneut.";

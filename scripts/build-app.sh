@@ -2,6 +2,12 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
+if [[ -n "${APP_VERSION:-}" || -n "${APP_BUILD_NUMBER:-}" ]]; then
+    if [[ ! "${APP_VERSION:-}" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ || ! "${APP_BUILD_NUMBER:-}" =~ ^[0-9]+$ ]]; then
+        echo "APP_VERSION (major.minor.patch) and APP_BUILD_NUMBER (integer) must both be set" >&2
+        exit 1
+    fi
+fi
 xcrun swift build -c release "$@"
 products="$(xcrun swift build -c release "$@" --show-bin-path)"
 mkdir -p build
@@ -18,10 +24,6 @@ done
 cp Packaging/App-Info.plist "$app/Contents/Info.plist"
 cp Packaging/Preview-Info.plist "$extension/Contents/Info.plist"
 if [[ -n "${APP_VERSION:-}" || -n "${APP_BUILD_NUMBER:-}" ]]; then
-    if [[ ! "${APP_VERSION:-}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ || ! "${APP_BUILD_NUMBER:-}" =~ ^[0-9]+$ ]]; then
-        echo "APP_VERSION (major.minor.patch) and APP_BUILD_NUMBER (integer) must both be set" >&2
-        exit 1
-    fi
     for bundle in "$app" "$extension"; do
         plutil -replace CFBundleShortVersionString -string "$APP_VERSION" "$bundle/Contents/Info.plist"
         plutil -replace CFBundleVersion -string "$APP_BUILD_NUMBER" "$bundle/Contents/Info.plist"

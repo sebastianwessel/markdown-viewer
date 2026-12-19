@@ -119,7 +119,7 @@ final class ThreePaneReaderTests: XCTestCase {
         }
         for _ in 0..<150 where markedRow() == nil { try await Task.sleep(for: .milliseconds(20)) }
         let row = try XCTUnwrap(markedRow())
-        XCTAssertFalse(scope.isHidden)
+        XCTAssertFalse(try XCTUnwrap(scope.item(at: 1)).isHidden)
         XCTAssertEqual(scope.indexOfSelectedItem, 0)
         XCTAssertFalse(session.isActive)
         XCTAssertEqual(browser.documentURL, clean)

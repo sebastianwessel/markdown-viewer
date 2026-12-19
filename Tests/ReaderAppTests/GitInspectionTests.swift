@@ -365,16 +365,17 @@ final class GitInspectionTests: XCTestCase {
 
         let path = try XCTUnwrap(descendants(of: session.view).compactMap { $0 as? ReaderBreadcrumb }.first)
         let modeControl = try XCTUnwrap(descendants(of: session.view).compactMap { $0 as? NSSegmentedControl }
-            .first { $0.accessibilityLabel() == reviewControlsString("reviewControls.rendering") })
+                .first { $0.accessibilityLabel() == reviewControlsString("reviewControls.layout") })
         let pathFrame = session.view.convert(path.bounds, from: path)
         let modeFrame = session.view.convert(modeControl.bounds, from: modeControl)
         XCTAssertGreaterThan(pathFrame.width, 300)
         XCTAssertFalse(pathFrame.intersects(modeFrame))
         XCTAssertEqual(pathFrame.midY, modeFrame.midY, accuracy: 10)
 
-        func selectSegment(_ key: String, _ index: Int) throws {
+        func selectSegment(_ key: String, _ index: Int, revision: String? = nil) throws {
+            let label = (revision.map { localized($0) + " · " } ?? "") + reviewControlsString(key)
             let control = try XCTUnwrap(descendants(of: session.view).compactMap { $0 as? NSSegmentedControl }
-                .first { $0.accessibilityLabel() == reviewControlsString(key) })
+                    .first { $0.accessibilityLabel() == label && !$0.isHiddenOrHasHiddenAncestor })
             control.selectedSegment = index
             XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(control.action), to: control.target, from: control))
             window.contentView?.layoutSubtreeIfNeeded()
@@ -418,7 +419,37 @@ final class GitInspectionTests: XCTestCase {
         current.restoreScrollPosition(.zero)
         XCTAssertEqual(prior.contentView.bounds.origin.y, 0, accuracy: 2)
 
-        try selectSegment("reviewControls.rendering", 1)
+        try selectSegment("reviewControls.rendering", 1, revision: "changes.before")
+        XCTAssertTrue(session.hasMixedRendering)
+        let rendered = NSMenuItem(
+            title: "", action: #selector(ReaderWindow.showRenderedComparison(_:)), keyEquivalent: "")
+        let raw = NSMenuItem(
+            title: "", action: #selector(ReaderWindow.showRawComparison(_:)), keyEquivalent: "")
+        for item in [rendered, raw] {
+            XCTAssertTrue(controller.validateMenuItem(item))
+            XCTAssertEqual(item.state, .mixed)
+        }
+        XCTAssertEqual(prior.textView.string, old)
+        XCTAssertFalse(current.textView.string.contains("## Updated wording"))
+        try selectSegment("reviewControls.layout", 0)
+        XCTAssertFalse(session.hasMixedRendering)
+        XCTAssertEqual(session.renderMode, .rendered)
+        try selectSegment("reviewControls.layout", 1)
+        XCTAssertTrue(session.hasMixedRendering)
+        XCTAssertEqual(prior.textView.string, old)
+        controller.showRenderedComparison(rendered)
+        XCTAssertFalse(session.hasMixedRendering)
+        XCTAssertTrue(controller.validateMenuItem(rendered))
+        XCTAssertEqual(rendered.state, .on)
+        XCTAssertTrue(controller.validateMenuItem(raw))
+        XCTAssertEqual(raw.state, .off)
+        XCTAssertFalse(prior.textView.string.contains("## Earlier wording"))
+        try selectSegment("reviewControls.rendering", 1, revision: "changes.current")
+        XCTAssertTrue(session.hasMixedRendering)
+        XCTAssertFalse(prior.textView.string.contains("## Earlier wording"))
+        XCTAssertEqual(current.textView.string, new)
+        try selectSegment("reviewControls.rendering", 1, revision: "changes.before")
+        XCTAssertFalse(session.hasMixedRendering)
         XCTAssertEqual(session.renderMode, .raw)
         XCTAssertEqual(session.displayMode, .sideBySide)
         XCTAssertEqual(prior.textView.string, old)

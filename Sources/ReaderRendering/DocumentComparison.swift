@@ -5,6 +5,8 @@ public struct ReaderChange {
     public let kind: Kind
     public let title: String
     public let range: NSRange
+    /// One-based line in the current Markdown, or the previous Markdown for removals.
+    public let sourceLine: Int?
 }
 
 /// One edit with a range in each intact snapshot. The range on the side
@@ -14,9 +16,13 @@ struct SnapshotEdit {
     let current: NSRange
     let kind: ReaderChange.Kind
     let title: String
+    let sourceLine: Int?
 
-    func change(isCurrent: Bool) -> ReaderChange {
-        ReaderChange(kind: kind, title: title, range: isCurrent ? current : before)
+    func change(isCurrent: Bool, projection: SnapshotProjection?) -> ReaderChange {
+        let range = isCurrent ? current : before
+        return ReaderChange(
+            kind: kind, title: title, range: projection?.lines(for: range) ?? range,
+            sourceLine: sourceLine)
     }
 }
 
@@ -47,6 +53,8 @@ final class DocumentComparison {
 
     private struct Block {
         let range: NSRange
+        let sourceLine: Int?
+        let codeSourceLine: Int?
         let prose: ComparisonBlock.Prose?
         let code: ReaderCodeBlock?
         let key: Key
@@ -76,9 +84,38 @@ final class DocumentComparison {
                 if let url = value as? URL { links.append(url.absoluteString) }
             }
             let code = document.codeBlocks[entry.start]
-            if let language = code?.language { raw = language + "\n" + raw }
-            return Block(range: range, prose: entry.prose, code: code, key: .init(text: text, raw: raw, links: links))
+            // Foundation includes the opening fence in the source span, but
+            // only the code body in the rendered lines. Indented code has no fence.
+            var codeSourceLine = entry.first
+            if code != nil, let first = entry.first, let last = entry.last {
+                let lines = text.utf8.count(where: { $0 == 10 })
+                if last - first + 1 > lines { codeSourceLine = first + 1 }
+            }
+            return Block(
+                range: range, sourceLine: entry.first, codeSourceLine: codeSourceLine, prose: entry.prose,
+                code: code, key: .init(text: text, raw: raw, links: links))
         }
+    }
+
+    /// Structural edits can contain a long unchanged prefix. Point to the
+    /// first changed line so switching views stays near the selected edit.
+    private static func sourceLine(_ before: ArraySlice<Block>, _ after: ArraySlice<Block>) -> Int? {
+        guard let current = after.first else { return before.first?.sourceLine }
+        guard let previous = before.first else { return current.sourceLine }
+        let code =
+            previous.code != nil && current.code != nil && previous.key.text != current.key.text
+            && previous.code?.language == current.code?.language
+        let old = code ? previous.key.text : previous.key.raw
+        let new = code ? current.key.text : current.key.raw
+        guard old != new, new.contains("\n"),
+            let line = code ? current.codeSourceLine : current.sourceLine
+        else {
+            return current.sourceLine
+        }
+        let earlier = old.split(separator: "\n", omittingEmptySubsequences: false)
+        let later = new.split(separator: "\n", omittingEmptySubsequences: false)
+        let common = zip(earlier, later).prefix { $0 == $1 }.count
+        return line + min(common, later.count - 1)
     }
 
     // Keep adjacent replacements independent when their structures and
@@ -148,15 +185,25 @@ final class DocumentComparison {
                let a = left.code, let b = right.code, a.language == b.language,
                left.key.text != right.key.text {
                 return rawEdits(current: right.key.text, baseline: left.key.text).map { edit in
-                    SnapshotEdit(before: NSRange(location: before.location + edit.before.location, length: edit.before.length),
-                                 current: NSRange(location: after.location + edit.current.location, length: edit.current.length),
-                                 kind: edit.kind, title: edit.title)
+                    let block = edit.kind == .removed ? left : right
+                    let sourceLine = block.codeSourceLine.flatMap { start in
+                        edit.sourceLine.map { start + $0 - 1 }
+                    }
+                    return SnapshotEdit(
+                        before: NSRange(
+                            location: before.location + edit.before.location, length: edit.before.length),
+                        current: NSRange(
+                            location: after.location + edit.current.location, length: edit.current.length),
+                        kind: edit.kind, title: edit.title, sourceLine: sourceLine)
                 }
             }
             let title = rhs.isEmpty ? old[lhs].map(\.key.text).joined() : new[rhs].map(\.key.text).joined()
-            return [SnapshotEdit(before: before, current: after,
-                                 kind: lhs.isEmpty ? .added : rhs.isEmpty ? .removed : .modified,
-                                 title: excerpt(title))]
+            return [
+                SnapshotEdit(
+                    before: before, current: after,
+                    kind: lhs.isEmpty ? .added : rhs.isEmpty ? .removed : .modified,
+                    title: excerpt(title), sourceLine: sourceLine(old[lhs], new[rhs]))
+            ]
         }
     }
 
@@ -183,8 +230,10 @@ final class DocumentComparison {
                      b.map { Array(new.substring(with: $0).utf16) }).map { lhs, rhs in
             let before = span(lhs, a, old.length), after = span(rhs, b, new.length)
             let title = rhs.isEmpty ? old.substring(with: before) : new.substring(with: after)
-            return SnapshotEdit(before: before, current: after,
-                                kind: lhs.isEmpty ? .added : rhs.isEmpty ? .removed : .modified, title: excerpt(title))
+            return SnapshotEdit(
+                before: before, current: after,
+                kind: lhs.isEmpty ? .added : rhs.isEmpty ? .removed : .modified, title: excerpt(title),
+                sourceLine: (rhs.isEmpty ? lhs : rhs).lowerBound + 1)
         }
     }
 
@@ -246,12 +295,24 @@ final class DocumentComparison {
     private func render(_ before: ArraySlice<Block>, _ after: ArraySlice<Block>, start: Int, baseline: MarkdownDocument) {
         advance(to: start)
         let a = before.map(\.key.text).joined(), b = after.map(\.key.text).joined()
-        record(old: a, new: b) {
+        record(old: a, new: b, sourceLine: Self.sourceLine(before, after)) {
             if before.count == 1, after.count == 1, let left = before.first, let right = after.first {
                 if left.key.links != right.key.links {
                     sourcePair(left.key.links.joined(separator: "\n"), right.key.links.joined(separator: "\n"))
                     if a == b { return }
                 } else if a == b {
+                    if left.code != nil, right.code != nil {
+                        // Keep the highlighted panel once. Show only the actual changed
+                        // source lines, preserving fence style, attributes and prefixes.
+                        let old = left.key.raw
+                        let new = right.key.raw
+                        for edit in Self.rawEdits(current: new, baseline: old) {
+                            sourcePair(
+                                (old as NSString).substring(with: edit.before),
+                                (new as NSString).substring(with: edit.current))
+                        }
+                        return
+                    }
                     sourcePair(left.key.raw, right.key.raw)
                     if !a.contains("\u{fffc}") { return }
                 } else if let prose = left.prose, prose == right.prose, !a.contains("\u{fffc}"), !b.contains("\u{fffc}"),
@@ -304,7 +365,7 @@ final class DocumentComparison {
         return true
     }
 
-    private func record(old: String, new: String, render: () -> Void) {
+    private func record(old: String, new: String, sourceLine: Int?, render: () -> Void) {
         let start = output.length
         render()
         guard output.length > start else { return }
@@ -312,8 +373,11 @@ final class DocumentComparison {
         let title = (excerpt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?
                      output.mutableString.substring(from: start) : excerpt)
             .split(whereSeparator: \.isWhitespace).joined(separator: " ")
-        changes.append(ReaderChange(kind: old.isEmpty ? .added : new.isEmpty ? .removed : .modified,
-                                    title: String(title.prefix(80)), range: NSRange(start..<output.length)))
+        changes.append(
+            ReaderChange(
+                kind: old.isEmpty ? .added : new.isEmpty ? .removed : .modified,
+                title: String(title.prefix(80)), range: NSRange(start..<output.length),
+                sourceLine: sourceLine))
     }
 
     private func sourcePair(_ old: String?, _ new: String?) {
@@ -328,11 +392,8 @@ final class DocumentComparison {
     }
 
     private func mark(_ start: Int, removed: Bool) {
-        let range = NSRange(start..<output.length)
-        let color: NSColor = removed ? .systemRed : .systemGreen
-        output.addAttribute(.backgroundColor, value: color.withAlphaComponent(0.19), range: range)
-        output.addAttribute(removed ? .strikethroughStyle : .underlineStyle, value: NSUnderlineStyle.single.rawValue, range: range)
-        output.addAttribute(ReaderChangeMark.attribute, value: removed ? ReaderChangeMark.Tone.removed.rawValue : ReaderChangeMark.Tone.added.rawValue, range: range)
+        ReaderChangeMark.apply(
+            removed ? .removed : .added, to: output, range: NSRange(start..<output.length), inline: true)
     }
 
     private func insert(_ text: NSAttributedString) {

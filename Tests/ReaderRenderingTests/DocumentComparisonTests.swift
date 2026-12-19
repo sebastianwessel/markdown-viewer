@@ -9,6 +9,30 @@ final class DocumentComparisonTests: XCTestCase {
     }
 
     @MainActor
+    func testInlineCodeMetadataRetainsOriginalFencesAndOneColoredBody() throws {
+        let body = "REGION=eu-west"
+        let oldFence = "~~~~Bash title=example"
+        for fence in ["~~~~{.env linenos}", "~~~~Bash title=updated"] {
+            let old = try render("\(oldFence)\r\n\(body)\r\n~~~~")
+            let current = try render("\(fence)\r\n\(body)\r\n~~~~")
+            XCTAssertEqual(current.snapshotEdits(with: old).map(\.kind), [.modified])
+            let changes = current.compare(with: old)
+            XCTAssertEqual(changes.map(\.kind), [.modified])
+            XCTAssertEqual(current.text.string, "\(oldFence)\n\(fence)\n\(body)\n")
+            XCTAssertEqual(current.codeBlocks.count, 1)
+            let start = try XCTUnwrap(current.codeBlocks.keys.first)
+            XCTAssertEqual(current.codeBlocks[start]?.contents, "\(body)\r\n")
+            let key = current.text.mutableString.range(of: "REGION")
+            XCTAssertEqual(key.location, start)
+            let color = try XCTUnwrap(
+                current.text.attribute(.foregroundColor, at: start, effectiveRange: nil) as? NSColor)
+            XCTAssertNotEqual(color, .labelColor)
+            XCTAssertEqual(current.sourceRange(for: key), (current.source as NSString).range(of: "REGION"))
+            XCTAssertNil(current.sourceRange(for: current.text.mutableString.range(of: oldFence)))
+        }
+    }
+
+    @MainActor
     func testWordsKeepNativeAttributesAndSelectionsRejectDeletions() throws {
         let baseline = try render("One 🦊 **old** phrase near here.")
         let current = try render("One 🦊 **new** phrase over here.")

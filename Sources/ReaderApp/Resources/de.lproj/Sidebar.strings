@@ -9,3 +9,11 @@
 "Highlight" = "Markierung";
 "Heading level %d" = "Überschriftenebene %d";
 "Return to reading to edit notes." = "Kehre zur Leseansicht zurück, um Notizen zu bearbeiten.";
+"Favorites" = "Favoriten";
+"Favorite" = "Favorit";
+"Recents" = "Zuletzt geöffnet";
+"Add to Favorites" = "Zu Favoriten hinzufügen";
+"Remove from Favorites" = "Aus Favoriten entfernen";
+"No recent files." = "Keine zuletzt geöffneten Dateien.";
+"Star a document to keep it here." = "Markiere ein Dokument mit einem Stern, um es hier abzulegen.";
+"Documents" = "Dokumente";

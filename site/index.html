@@ -1,36 +1,94 @@
 <!doctype html>
 <html lang="en">
-<head><link rel="icon" href="data:,">
+<head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="A native macOS reader for Markdown, documentation and visual Git review.">
-  <meta name="color-scheme" content="dark light">
-  <title>Markdown Viewer — documentation in focus</title>
-  <link rel="stylesheet" href="./style.css">
+  <title>Markdown Viewer for Mac — Read documentation and review Git changes</title>
+  <meta name="description" content="Browse Markdown files, explore Mermaid diagrams and compare Git revisions side by side in a native, open-source macOS app.">
+  <meta property="og:image" content="https://sebastianwessel.github.io/markdown-viewer/assets/reader.webp">
+  <meta property="og:title" content="Markdown Viewer for Mac">
+  <meta property="og:description" content="Read project docs and review Git changes in the same window.">
+  <link rel="icon" href="./assets/icon.png">
+  <link rel="preload" href="./assets/inter.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="./product.css">
+  <script defer src="./site.js"></script>
 </head>
 <body>
-  <a class="skip-link" href="#main">Skip to content</a>
-  <header class="header"><nav class="nav container" aria-label="Main navigation">
-    <a class="brand" href="./"><span class="brand-mark" aria-hidden="true">M<span>↓</span></span><span>Markdown Viewer</span></a>
-    <div class="nav-links"><a href="#features">Features</a><a href="./guide.html">User guide</a><a href="https://github.com/sebastianwessel/markdown-viewer">GitHub <span aria-hidden="true">↗</span></a></div>
-  </nav></header>
-  <main id="main">
-    <section class="hero container">
-      <div class="hero-copy"><h1>Documentation,<br><em>beautifully</em> in focus.</h1><p>Read your Markdown, navigate your projects and review changes in one native macOS app.</p>
-        <div class="actions"><a class="button primary" href="https://github.com/sebastianwessel/markdown-viewer/releases">Get Markdown Viewer <span aria-hidden="true">↗</span></a><a class="button secondary" href="./guide.html">Read the guide <span aria-hidden="true">→</span></a></div>
-        <p class="hero-note">For macOS 14 and later · Built with Swift and AppKit</p>
+<a class="skip" href="#main">Skip to content</a>
+<header>
+  <nav class="wrap top" aria-label="Main navigation">
+    <a class="brand" href="./"><img src="./assets/icon.png" width="40" height="40" alt="">Markdown Viewer</a>
+    <div class="links">
+      <a href="./#features">Features</a>
+      <a href="./guide.html">User guide</a>
+      <a href="https://github.com/sebastianwessel/markdown-viewer">GitHub <span aria-hidden="true">↗</span></a>
+    </div>
+    <a class="pill small" href="./guide.html#install">Get the app</a>
+    <button class="menu" aria-label="Menu" aria-expanded="false" hidden><span></span><span></span></button>
+  </nav>
+</header>
+<main id="main">
+  <section class="hero landscape">
+    <h1>Markdown, <em>in focus.</em></h1>
+    <p>A native Markdown reader for Mac. <br>Browse project docs and review Git changes side by side.</p>
+    <div class="actions">
+      <a class="pill primary" href="./guide.html#install"><svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d="M17.1.9c.2 1.4-.5 3-1.3 4-1 1.1-2.3 1.9-3.8 1.8-.2-1.4.5-2.8 1.3-3.8C14.3 1.8 15.9 1 17.1.9ZM21 17.2c-.4 1.1-.9 2-1.5 2.9-1 1.5-2 2.9-3.6 2.9-1.4 0-1.9-.9-3.7-.9s-2.4.9-3.8.9c-1.5 0-2.6-1.4-3.6-2.9C2 16.1 1.7 11 4.1 8.5c1.2-1.3 2.6-1.9 4.1-1.9s2.7.9 3.8.9 2.6-1 4.4-1c1.6 0 3.2.7 4.3 2.2-3.8 2.2-3.5 7 .3 8.5Z"/></svg>Get the app</a>
+      <button id="watch" class="pill glass" hidden><svg aria-hidden="true" viewBox="0 0 20 20" fill="currentColor"><path d="M5 3.7a1 1 0 0 1 1.5-.9l10.2 6.3a1 1 0 0 1 0 1.8L6.5 17.2a1 1 0 0 1-1.5-.9Z"/></svg>Watch tour</button>
+    </div>
+    <a class="window hero-shot" href="./assets/reader.webp" aria-label="Enlarge the Markdown reader screenshot">
+      <img src="./assets/reader.webp" width="2320" height="1504" fetchpriority="high" alt="The Atlas guide open in Markdown Viewer, with files on the left and a section outline on the right">
+    </a>
+  </section>
+  <section class="showcase" id="features">
+    <h2>See what changed at a glance.</h2>
+    <p>Follow edits across two versions of a page, jump to a section, or leave a note on a passage.</p>
+    <div class="controls" hidden>
+      <div class="segments" role="group" aria-label="Preview a feature">
+        <button data-view="review" aria-pressed="true"><svg viewBox="0 0 24 24"><circle cx="6" cy="5" r="2.5"/><circle cx="6" cy="19" r="2.5"/><circle cx="18" cy="5" r="2.5"/><path d="M6 8v8m12-8c0 8-12 3-12 9"/></svg>Git diff</button>
+        <button data-view="mixed" aria-pressed="false"><svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="M12 4v16M8 9l-3 3 3 3m7-5h4m-4 4h3"/></svg>Source</button>
+        <button data-view="reader" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/></svg>Reader</button>
+        <button data-view="notes" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M6 4h12a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3h-7l-6 4v-4a3 3 0 0 1-2-3V7a3 3 0 0 1 3-3Z M7 9h10m-10 4h6"/></svg>Notes</button>
       </div>
-      <div class="product-frame"><div class="frame-bar"><span class="traffic" aria-hidden="true"><i></i><i></i><i></i></span><span>Visual comparison</span></div><img src="./assets/comparison.png" width="705" height="490" alt="Native side-by-side comparison highlighting previous and current text" fetchpriority="high"><div class="frame-caption">Previous <span aria-hidden="true">→</span> Current</div></div>
-    </section>
-    <section class="intro container" id="features"><div><p class="eyebrow">A clearer way to read</p><h2>Everything in its place.</h2></div><p>Keep the document at the center. A familiar three-pane workspace gives you the context you need without getting in the way.</p></section>
-    <section class="features container" aria-label="Features">
-      <article><span class="feature-number">01</span><h3>Find your way</h3><p>Browse your repository as a folder tree. Follow relative links, move back and forward, and jump straight to a heading.</p></article>
-      <article><span class="feature-number">02</span><h3>See what changed</h3><p>Compare a working copy or branch with a visual, side-by-side view. Curved connectors and color show how passages relate.</p></article>
-      <article><span class="feature-number">03</span><h3>Read the details</h3><p>Explore Mermaid diagrams and images, copy highlighted code, inspect front matter, and leave notes on a passage.</p></article>
-    </section>
-    <section class="review-band"><div class="review-inner container"><div><p class="eyebrow">Made for review</p><h2>Understand the change,<br>not just the diff.</h2><p>Choose your comparison target once, then move through changed Markdown files in the tree. Switch between rendered and raw Markdown, or choose an inline view.</p><a class="text-link" href="./guide.html#review">Explore reviewing <span aria-hidden="true">→</span></a></div><div class="review-visual" aria-hidden="true"><div class="review-row"><span class="minus">−</span><code>The old wording</code></div><div class="review-connector"></div><div class="review-row added"><span>+</span><code>The clearer wording</code></div><div class="review-row added"><span>+</span><code>More context for readers</code></div></div></div></section>
-    <section class="get-started container"><div><p class="eyebrow">Get started</p><h2>Ready to open<br>your first document?</h2></div><div><p>Download a release, move the app to Applications, and open a Markdown file or documentation folder.</p><div class="actions"><a class="button primary" href="https://github.com/sebastianwessel/markdown-viewer/releases">View releases <span aria-hidden="true">↗</span></a><a class="button secondary" href="./guide.html#install">Installation guide <span aria-hidden="true">→</span></a></div><p class="fine-print">Release availability and supported architectures are listed on GitHub.</p></div></section>
-  </main>
-  <footer class="footer"><div class="container footer-inner"><a class="brand" href="./"><span class="brand-mark" aria-hidden="true">M<span>↓</span></span><span>Markdown Viewer</span></a><p>A native home for your Markdown.</p><div><a href="./guide.html">User guide</a><a href="https://github.com/sebastianwessel/markdown-viewer">GitHub</a></div></div></footer>
+      <button id="dark" aria-pressed="false" aria-label="Dark appearance" title="Dark appearance"><svg viewBox="0 0 24 24"><path d="M21 13A9 9 0 1 1 11 3a8 8 0 0 0 10 10Z"/></svg></button>
+    </div>
+    <figure>
+      <a class="window preview" href="./assets/review.webp" aria-label="Enlarge preview"><img loading="lazy" src="./assets/review.webp" width="2320" height="1504" alt="Rendered changes connected across the previous and current versions"></a>
+      <figcaption aria-live="polite"><a class="more" href="./guide.html#review">Compare local edits or branches <span>→</span></a></figcaption>
+    </figure>
+    <div class="benefits wrap">
+      <a href="./guide.html#code"><svg viewBox="0 0 24 24"><path d="M8 5 1 12l7 7m8-14 7 7-7 7M14 3l-4 18"/></svg><h3>Copy code intact</h3><p>Read highlighted Bash commands and .env settings. Copy a whole block with its indentation.</p></a>
+      <a href="./guide.html#media"><svg viewBox="0 0 24 24"><rect x="8" y="2" width="8" height="6" rx="1.5"/><rect x="2" y="16" width="7" height="6" rx="1.5"/><rect x="15" y="16" width="7" height="6" rx="1.5"/><path d="M12 8v4M5.5 16v-4h13v4"/></svg><h3>Explore diagrams</h3><p>Pan and zoom through Mermaid diagrams or open one in its own window.</p></a>
+      <a href="./guide.html#share"><svg viewBox="0 0 24 24"><path d="M2 12Q12 -3 22 12 12 27 2 12Z"/><circle cx="12" cy="12" r="4"/></svg><h3>Preview in Finder</h3><p>Press Space for Quick Look. Open the document to share it or save a PDF.</p></a>
+    </div>
+  </section>
+  <section class="cta">
+    <h2>Open your first document.</h2>
+    <p>Free and open source for macOS 14 and later.</p>
+    <div class="actions"><a class="pill primary" href="./guide.html#install"><svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d="M17.1.9c.2 1.4-.5 3-1.3 4-1 1.1-2.3 1.9-3.8 1.8-.2-1.4.5-2.8 1.3-3.8C14.3 1.8 15.9 1 17.1.9ZM21 17.2c-.4 1.1-.9 2-1.5 2.9-1 1.5-2 2.9-3.6 2.9-1.4 0-1.9-.9-3.7-.9s-2.4.9-3.8.9c-1.5 0-2.6-1.4-3.6-2.9C2 16.1 1.7 11 4.1 8.5c1.2-1.3 2.6-1.9 4.1-1.9s2.7.9 3.8.9 2.6-1 4.4-1c1.6 0 3.2.7 4.3 2.2-3.8 2.2-3.5 7 .3 8.5Z"/></svg>Get the app</a><a class="more" href="./guide.html">Read the guide <span>→</span></a></div>
+  </section>
+</main>
+<footer>
+  <div class="wrap bottom">
+    <a class="brand" href="./"><img src="./assets/icon.png" width="40" height="40" alt="">Markdown Viewer</a>
+    <nav aria-label="Footer"><a href="./#features">Features</a>
+      <a href="./guide.html">User guide</a>
+      <a href="https://github.com/sebastianwessel/markdown-viewer">GitHub <span aria-hidden="true">↗</span></a>
+      <a href="https://github.com/sponsors/sebastianwessel">Sponsor ↗</a>
+    </nav>
+  </div>
+</footer>
+<dialog id="tour" aria-label="Markdown Viewer product tour">
+  <div class="stage"><img alt=""></div>
+  <button class="close" aria-label="Close tour">×</button>
+  <div class="player">
+    <div class="progress"></div>
+    <div aria-live="polite"><strong></strong><p></p></div>
+    <div class="transport">
+      <button aria-label="Previous scene">←</button>
+      <button aria-label="Pause tour">Ⅱ</button>
+      <button aria-label="Next scene">→</button>
+    </div>
+  </div>
+</dialog>
 </body>
 </html>

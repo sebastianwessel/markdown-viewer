@@ -14,7 +14,8 @@ func localized(_ key: String) -> String {
 final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var readers: [ObjectIdentifier: ReaderWindow] = [:]
     private static let delegate = Application()
-    private let preferences = ReadingPreferences()
+    private let preferences = ReadingPreferences.shared
+    private let updates = UpdateController()
     private var openPanel: NSOpenPanel?
     private let recentMenu = NSMenu()
     private let editorMenu = NSMenu()
@@ -46,6 +47,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.activate(ignoringOtherApps: true)
+        updates.start()
     }
 
     func applicationOpenUntitledFile(_ sender: NSApplication) -> Bool {
@@ -123,7 +125,9 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
             readers[id] = reader
             reader.showWindow(nil)
             if let document = reader.availableOriginalURL { NSDocumentController.shared.noteNewRecentDocumentURL(document) }
-        } catch { NSApp.presentError(error) }
+        } catch {
+            ProblemReporter.shared.present(error, during: .opening)
+        }
     }
 
     @objc private func windowBecameKey(_ notification: Notification) {
@@ -206,6 +210,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let name = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? localized("Markdown Viewer")
         let app = section(name)
         app.addItem(withTitle: String(format: localized("About %@"), name), action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        updates.addItems(to: app)
         app.addItem(.separator())
         app.addItem(withTitle: String(format: localized("Hide %@"), name), action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
         app.addItem(withTitle: String(format: localized("Quit %@"), name), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
@@ -244,7 +249,9 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
         copyBlock.keyEquivalentModifierMask = [.command, .shift]
         edit.addItem(withTitle: localized("Select All"), action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
         edit.addItem(.separator())
-        let find = edit.addItem(withTitle: localized("Find…"), action: #selector(NSTextView.performTextFinderAction(_:)), keyEquivalent: "f")
+        let find = edit.addItem(
+            withTitle: localized("Find…"), action: #selector(ReaderWindow.findInDocument(_:)),
+            keyEquivalent: "f")
         find.tag = NSTextFinder.Action.showFindInterface.rawValue
         let again = edit.addItem(withTitle: localized("Find Next"), action: find.action, keyEquivalent: "g")
         again.tag = NSTextFinder.Action.nextMatch.rawValue
@@ -284,6 +291,9 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
         window.addItem(withTitle: localized("Minimize"), action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
         window.addItem(withTitle: localized("Zoom"), action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
         NSApp.windowsMenu = window
+        let help = section(ProblemReporter.helpTitle)
+        ProblemReporter.shared.addItems(to: help)
+        NSApp.helpMenu = help
         return menu
     }
 }

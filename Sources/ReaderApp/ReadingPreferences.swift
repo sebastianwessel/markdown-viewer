@@ -3,10 +3,21 @@ import ReaderRendering
 
 @MainActor
 final class ReadingPreferences: NSObject, NSMenuItemValidation {
+    static let shared = ReadingPreferences()
+    private let appearanceItems = NSHashTable<NSMenuToolbarItem>.weakObjects()
+
     private enum Theme: String, CaseIterable {
         case system = "System"
         case light = "Light"
         case dark = "Dark"
+
+        var symbol: String {
+            switch self {
+            case .system: return "circle.lefthalf.filled"
+            case .light: return "sun.max"
+            case .dark: return "moon.stars"
+            }
+        }
 
         var appearance: NSAppearance? {
             switch self {
@@ -27,6 +38,40 @@ final class ReadingPreferences: NSObject, NSMenuItemValidation {
 
     func applyAppearance() {
         NSApp.appearance = theme.appearance
+        for item in appearanceItems.allObjects { updateAppearanceItem(item) }
+    }
+
+    func makeAppearanceItem(identifier: NSToolbarItem.Identifier) -> NSMenuToolbarItem {
+        let item = NSMenuToolbarItem(itemIdentifier: identifier)
+        item.label = localized("Appearance")
+        item.paletteLabel = item.label
+        item.menu.title = item.label
+        item.showsIndicator = true
+        item.autovalidates = false
+        populateAppearanceMenu(item.menu)
+        appearanceItems.add(item)
+        updateAppearanceItem(item)
+        return item
+    }
+
+    private func updateAppearanceItem(_ item: NSMenuToolbarItem) {
+        let choice = theme
+        let description = "\(item.label) — \(localized(choice.rawValue))"
+        item.image = NSImage(systemSymbolName: choice.symbol, accessibilityDescription: description)
+        item.toolTip = description
+        for option in item.menu.items { _ = validateMenuItem(option) }
+    }
+
+    private func populateAppearanceMenu(_ menu: NSMenu) {
+        for choice in Theme.allCases {
+            let item = menu.addItem(
+                withTitle: localized(choice.rawValue), action: #selector(chooseTheme(_:)), keyEquivalent: ""
+            )
+            item.image = NSImage(systemSymbolName: choice.symbol, accessibilityDescription: nil)
+            item.representedObject = choice.rawValue
+            item.target = self
+            item.state = choice == theme ? .on : .off
+        }
     }
 
     func addItems(to viewMenu: NSMenu) {
@@ -36,13 +81,7 @@ final class ReadingPreferences: NSObject, NSMenuItemValidation {
             item.submenu = menu
             return menu
         }
-        let appearanceMenu = submenu("Appearance")
-        for choice in Theme.allCases {
-            let item = appearanceMenu.addItem(withTitle: localized(choice.rawValue), action: #selector(chooseTheme(_:)), keyEquivalent: "")
-            item.representedObject = choice.rawValue
-            item.target = self
-            item.state = choice == theme ? .on : .off
-        }
+        populateAppearanceMenu(submenu("Appearance"))
         let sizeMenu = submenu("Text Size")
         for size in ReaderTextSize.allCases {
             let title = String(format: localized("%d pt"), size.rawValue)

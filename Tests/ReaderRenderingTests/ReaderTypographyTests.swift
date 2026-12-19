@@ -4,6 +4,24 @@ import XCTest
 
 final class ReaderTypographyTests: XCTestCase {
     @MainActor
+    func testRawHeadingsUseTheParsedOutlineAndPreserveSourceOffsets() throws {
+        _ = NSApplication.shared
+        let source = "# Café 🏔\r\n\r\n```sh\r\n# comment\r\n```\r\n\r\n## End"
+        let document = try MarkdownDocument(
+            source: source, directory: FileManager.default.temporaryDirectory)
+        document.makeRaw()
+        XCTAssertEqual(document.text.string, source)
+        let end = (source as NSString).range(of: "## End")
+        let comment = (source as NSString).range(of: "# comment")
+        func color(_ offset: Int) -> NSColor? {
+            document.text.attribute(.foregroundColor, at: offset, effectiveRange: nil) as? NSColor
+        }
+        XCTAssertEqual(color(0), color(end.location))
+        XCTAssertNotEqual(color(0), color(comment.location))
+        XCTAssertEqual(document.sourceRange(for: end), end)
+    }
+
+    @MainActor
     func testTableReflowsWithLiveSizeAndKeepsCellAndSourceCoordinates() throws {
         _ = NSApplication.shared
         let source = """

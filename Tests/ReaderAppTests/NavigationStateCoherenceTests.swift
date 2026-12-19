@@ -54,6 +54,56 @@ final class NavigationStateCoherenceTests: XCTestCase {
         NSMenuItem(title: "", action: selector, keyEquivalent: "")
     }
 
+    func testToolbarFindTracksActiveRevisionAndForgetsHiddenPanes() async throws {
+        _ = NSApplication.shared
+        let files = try Fixture()
+        defer { try? FileManager.default.removeItem(at: files.root) }
+        let controller = try ReaderWindow(root: files.root)
+        defer { controller.close() }
+        let window = try XCTUnwrap(controller.window)
+        let toolbar = try XCTUnwrap(window.toolbar)
+        let item = try XCTUnwrap(toolbar.items.compactMap { $0 as? NSSearchToolbarItem }.first)
+        let field = item.searchField
+        let command = menuItem(#selector(ReaderWindow.findInDocument(_:)))
+        command.tag = NSTextFinder.Action.nextMatch.rawValue
+        XCTAssertFalse(field.isEnabled)
+        controller.navigate(to: files.edited)
+        XCTAssertTrue(field.isEnabled)
+        func find(_ query: String, in reader: ReaderView) {
+            field.stringValue = query
+            controller.findInDocument(command)
+            XCTAssertEqual(
+                (reader.textView.string as NSString).substring(with: reader.textView.selectedRange()), query
+            )
+        }
+        window.setContentSize(NSSize(width: 520, height: 480))
+        window.contentView?.layoutSubtreeIfNeeded()
+        command.tag = NSTextFinder.Action.showFindInterface.rawValue
+        controller.findInDocument(command)
+        XCTAssertTrue(try XCTUnwrap(field.currentEditor()) === window.firstResponder)
+        command.tag = NSTextFinder.Action.nextMatch.rawValue
+        find("After", in: controller.reader)
+        controller.toggleChanges(nil)
+        let split = try XCTUnwrap(window.contentViewController as? NSSplitViewController)
+        let session = try XCTUnwrap(split.splitViewItems[1].viewController as? DocumentReviewSession)
+        try await waitUntil { session.isReady }
+        func panes(_ view: NSView) -> [ReaderView] {
+            if view.isHidden { return [] }
+            if let reader = view as? ReaderView { return [reader] }
+            return view.subviews.flatMap(panes)
+        }
+        let previous = try XCTUnwrap(panes(session.view).first { $0 !== session.focusedReader })
+        XCTAssertTrue(window.makeFirstResponder(previous.textView))
+        XCTAssertTrue(window.makeFirstResponder(nil))
+        find("Before", in: previous)
+        controller.showInlineComparison(nil)
+        find("Section", in: session.focusedReader)
+        controller.navigate(to: files.clean, fromSidebar: true)
+        XCTAssertFalse(session.isActive)
+        XCTAssertEqual(field.stringValue, "")
+        find("Start", in: controller.reader)
+    }
+
     func testFolderFirstClickBeforeGitLoadsAndNavigationOutsideRepositoryKeepToolbarOrder() async throws {
         _ = NSApplication.shared
         let files = try Fixture()
@@ -78,7 +128,9 @@ final class NavigationStateCoherenceTests: XCTestCase {
             XCTAssertTrue(controller.validateToolbarItem(toggle))
             XCTAssertEqual(toggle.toolTip, localized(collapsed ? "Show Sidebar" : "Hide Sidebar"))
         }
-        let button = try XCTUnwrap(toolbar.items.first { $0.action == #selector(ReaderWindow.toggleChanges(_:)) })
+        let button = try XCTUnwrap(
+            toolbar.items.first { $0.action == #selector(ReaderWindow.toggleChanges(_:)) }
+                as? NSToolbarItemGroup)
         XCTAssertFalse(button.isEnabled)
         XCTAssertNil(controller.documentURL)
         XCTAssertFalse(controller.validateMenuItem(menuItem(#selector(ReaderWindow.printMarkdown(_:)))))
@@ -86,12 +138,12 @@ final class NavigationStateCoherenceTests: XCTestCase {
         try await waitUntil { session.isReady }
         XCTAssertEqual(controller.documentURL, files.edited)
         XCTAssertTrue(button.isEnabled)
-        XCTAssertEqual(toolbar.selectedItemIdentifier, button.itemIdentifier)
+        XCTAssertTrue(button.isSelected(at: 0))
         XCTAssertFalse(controller.validateMenuItem(menuItem(#selector(ReaderWindow.goBack(_:)))))
         controller.navigate(to: external)
         XCTAssertFalse(session.isActive)
         XCTAssertEqual(controller.availableOriginalURL, external)
-        XCTAssertNil(toolbar.selectedItemIdentifier)
+        XCTAssertFalse(button.isSelected(at: 0))
         XCTAssertFalse(button.isEnabled)
         XCTAssertEqual(toolbar.items.map(\.itemIdentifier), identifiers)
         controller.goBack(nil)
@@ -115,7 +167,7 @@ final class NavigationStateCoherenceTests: XCTestCase {
         // The disk tree can be interactive before the initial asynchronous Git request finishes.
         open(files.edited)
         open(files.clean)
-        try await waitUntil { scope.toolTip == nil && !scope.isHidden }
+        try await waitUntil { scope.toolTip == nil && scope.item(at: 1)?.isHidden == false }
         XCTAssertEqual(controller.documentURL, files.clean)
         XCTAssertFalse(session.isActive)
         open(files.edited)

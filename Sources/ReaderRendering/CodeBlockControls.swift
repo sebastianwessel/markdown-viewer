@@ -7,11 +7,23 @@ struct ReaderCodeBlock {
     var label: String? {
         switch language {
         case "swift": "Swift"
-        case "py", "python": "Python"
-        case "js", "javascript": "JavaScript"
+        case "py", "python", "python3": "Python"
+        case "js", "javascript", "mjs", "cjs": "JavaScript"
         case "ts", "typescript": "TypeScript"
         case "sh", "shell": "Shell"
-        case "c", "c++", "html", "css", "sql", "json", "xml", "yaml": language?.uppercased()
+        case "bash": "Bash"
+        case "zsh": "Zsh"
+        case "env", "dotenv", ".env", "shellenv": ".env"
+        case "cpp", "c++", "hpp": "C++"
+        case "go", "golang": "Go"
+        case "rs", "rust": "Rust"
+        case "java": "Java"
+        case "yml": "YAML"
+        case "docker", "dockerfile", "containerfile": "Dockerfile"
+        case "diff", "patch", "udiff": "Diff"
+        case "mermaid": "Mermaid"
+        case "c", "html", "css", "sql", "json", "xml", "yaml", "jsx", "tsx", "toml", "ini", "svg", "jsonc":
+            language?.uppercased()
         default: language
         }
     }

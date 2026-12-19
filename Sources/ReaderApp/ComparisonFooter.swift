@@ -38,11 +38,11 @@ final class ComparisonFooter: NSViewController {
         branchIcon.contentTintColor = .secondaryLabelColor
         branchIcon.imageScaling = .scaleProportionallyDown
         branchIcon.setAccessibilityElement(false)
-        source.font = .systemFont(ofSize: 11, weight: .medium)
+        source.font = .systemFont(ofSize: 12, weight: .medium)
         source.textColor = .secondaryLabelColor
         source.lineBreakMode = .byTruncatingMiddle
         source.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        picker.controlSize = .small
+        picker.controlSize = .regular
         picker.cell?.lineBreakMode = .byTruncatingMiddle
         picker.autoenablesItems = false
         picker.target = self
@@ -58,17 +58,17 @@ final class ComparisonFooter: NSViewController {
             separator.topAnchor.constraint(equalTo: root.topAnchor),
             separator.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             separator.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-            source.topAnchor.constraint(equalTo: root.topAnchor, constant: 8),
+            source.topAnchor.constraint(equalTo: root.topAnchor, constant: 10),
             source.leadingAnchor.constraint(equalTo: branchIcon.trailingAnchor, constant: 6),
             source.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -12),
             branchIcon.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 12),
             branchIcon.centerYAnchor.constraint(equalTo: source.centerYAnchor),
-            branchIcon.widthAnchor.constraint(equalToConstant: 13),
-            branchIcon.heightAnchor.constraint(equalToConstant: 13),
-            picker.topAnchor.constraint(equalTo: source.bottomAnchor, constant: 5),
+            branchIcon.widthAnchor.constraint(equalToConstant: 15),
+            branchIcon.heightAnchor.constraint(equalToConstant: 15),
+            picker.topAnchor.constraint(equalTo: source.bottomAnchor, constant: 8),
             picker.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 12),
             picker.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -12),
-            picker.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -9)
+            picker.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -12)
         ])
         view = root
         updateContext(snapshot: nil)

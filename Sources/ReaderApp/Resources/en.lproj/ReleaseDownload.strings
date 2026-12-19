@@ -1,0 +1,12 @@
+"download" = "Download";
+"destination" = "Choose a folder for the Markdown Viewer %@ ZIP archive.";
+"downloading" = "Downloading and verifying Markdown Viewer %@…";
+"cancel" = "Cancel";
+"ready" = "Markdown Viewer %@ is ready to install";
+"install" = "Quit Markdown Viewer, unzip the archive and drag the new app into Applications to replace the old copy. Then reopen it. This build is not notarized by Apple and macOS may block it.";
+"reveal" = "Show in Finder";
+"later" = "Later";
+"failed" = "Couldn’t download the update";
+"invalid" = "The archive didn’t match the GitHub release. Nothing was saved. Check for updates again later.";
+"saveError" = "Choose a different folder or check for an existing copy of this update. Existing files are never replaced.";
+"networkError" = "Check your internet connection and try again later.";

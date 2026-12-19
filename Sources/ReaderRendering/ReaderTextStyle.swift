@@ -20,7 +20,7 @@ public enum ReaderTextSize: Int, CaseIterable {
 
 @MainActor
 enum ReaderTextStyle {
-    static let codeBlock = NSAttributedString.Key("ReaderCodeBlock")
+    nonisolated static let codeBlock = NSAttributedString.Key("ReaderCodeBlock")
     static let quotePath = NSAttributedString.Key("ReaderQuotePath")
     static let quoteTint = NSAttributedString.Key("ReaderQuoteTint")
     static let rule = NSAttributedString.Key("ReaderThematicBreak")

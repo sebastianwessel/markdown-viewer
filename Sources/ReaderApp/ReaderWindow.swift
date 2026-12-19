@@ -10,6 +10,8 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
     private static let shareID = NSToolbarItem.Identifier("shareDocument")
     private static let propertiesID = NSToolbarItem.Identifier("properties")
     private static let compareID = NSToolbarItem.Identifier("compareDocument")
+    private static let appearanceID = NSToolbarItem.Identifier("readingAppearance")
+    private static let findID = NSToolbarItem.Identifier("findInDocument")
     private let split = NSSplitViewController()
     private let sidebar = ContentsSidebar()
     let reader: ReaderView
@@ -17,7 +19,8 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
     private lazy var documentActions = DocumentActionToolbar(documentURL: { [weak self] in self?.availableOriginalURL },
                                                              editor: { [weak self] in self?.editor })
     private let properties = DocumentPropertiesToolbar()
-    private weak var changesItem: NSToolbarItem?
+    private lazy var find = DocumentFindToolbar { [weak self] in self?.findTarget }
+    private weak var changesItem: NSToolbarItemGroup?
     private var changedFiles: [String: GitChange] = [:]
     private var statusRequest: Task<Void, Never>?
     private var statusRoot: URL?
@@ -87,7 +90,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         documentPane.holdingPriority = .defaultLow
         split.addSplitViewItem(documentPane)
         split.addSplitViewItem(outline)
-        let window = NSWindow(contentViewController: split)
+        let window = ReaderHostWindow(contentViewController: split)
         super.init(window: window)
         let visibleFrame = NSScreen.main?.visibleFrame
         let initialWidth = min(1200, visibleFrame?.width ?? 1200)
@@ -291,6 +294,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
     }
 
     private func updateDocumentPresentation() {
+        find.update(document: documentURL)
         properties.update(comparison.displayedProperties, baseline: comparison.propertyBaseline,
                           comparesVersions: comparison.hasPropertyChanges, showsBefore: comparison.showsBefore)
         sidebar.update(comparison.focusedReader.headings, selected: history.current?.fragment,
@@ -300,15 +304,19 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
     private func updateReviewActions() {
         let enabled = isInRepository || comparison.isActive
         let title = localized(comparison.isActive ? "toolbar.hideChanges" : "toolbar.compare")
-        window?.toolbar?.selectedItemIdentifier = comparison.isActive ? Self.compareID : nil
+        changesItem?.setSelected(comparison.isActive, at: 0)
         changesItem?.isEnabled = enabled
+        changesItem?.subitems.first?.isEnabled = enabled
         changesItem?.label = title
-        changesItem?.image?.accessibilityDescription = title
+        changesItem?.subitems.first?.label = title
+        changesItem?.subitems.first?.image?.accessibilityDescription = title
         changesItem?.toolTip = enabled ? title : localized("toolbar.noRepository")
+        changesItem?.subitems.first?.toolTip = changesItem?.toolTip
         review?.isComparisonActive = comparison.isActive
     }
 
     @objc func toggleChanges(_ sender: Any?) {
+        defer { changesItem?.setSelected(comparison.isActive, at: 0) }
         guard window?.attachedSheet == nil, let documentURL, isInRepository || comparison.isActive else { return }
         guard refreshReadingCopy() else { return }
         cancelStatusRequest()
@@ -396,7 +404,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         } catch {
             if let documentURL { reviewSidebar.revealFile(documentURL) }
             if let window {
-                window.presentError(error, modalFor: window, delegate: nil, didPresent: nil, contextInfo: nil)
+                ProblemReporter.shared.present(error, during: .opening, in: window)
             }
             return false
         }
@@ -449,7 +457,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
             return true
         } catch {
             if let window {
-                window.presentError(error, modalFor: window, delegate: nil, didPresent: nil, contextInfo: nil)
+                ProblemReporter.shared.present(error, during: .opening, in: window)
             }
             return false
         }
@@ -513,9 +521,27 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
 
     func populateReviewMenu(_ menu: NSMenu) { review?.populateMenu(menu) }
 
+    private var findTarget: NSTextView? {
+        guard let window = window as? ReaderHostWindow,
+            comparison.isReady || (!comparison.isLoading && readingSource != nil)
+        else { return nil }
+        if let active = window.lastFocusedReader, active.window === window,
+            !active.isHiddenOrHasHiddenAncestor, !active.textView.string.isEmpty
+        {
+            return active.textView
+        }
+        return comparison.focusedReader.textView
+    }
+
+    @objc func findInDocument(_ sender: NSMenuItem) {
+        guard let action = NSTextFinder.Action(rawValue: sender.tag) else { return }
+        find.perform(action)
+    }
+
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         guard window?.attachedSheet == nil, NSApp.keyWindow == nil || NSApp.keyWindow === window else { return false }
         switch item.action {
+        case #selector(findInDocument(_:)): return findTarget != nil
         case #selector(goBack(_:)): return history.canGoBack
         case #selector(goForward(_:)): return history.canGoForward
         case #selector(printMarkdown(_:)): return canPrint
@@ -525,12 +551,16 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
             item.state = comparison.isActive ? .on : .off
             return isInRepository || comparison.isActive
         case #selector(refreshChanges(_:)): return repositoryRoot != nil
-        case #selector(showRenderedComparison(_:)):
-            item.state = comparison.isReady && comparison.renderMode == .rendered ? .on : .off
-            return comparison.isReady
-        case #selector(showRawComparison(_:)):
-            item.state = comparison.isReady && comparison.renderMode == .raw ? .on : .off
-            return comparison.isReady
+        case #selector(showRenderedComparison(_:)), #selector(showRawComparison(_:)):
+            guard comparison.isReady else {
+                item.state = .off
+                return false
+            }
+            let mode: DocumentChangesView.RenderMode =
+                item.action == #selector(showRawComparison(_:)) ? .raw : .rendered
+            item.state =
+                comparison.hasMixedRendering ? .mixed : (comparison.renderMode == mode ? .on : .off)
+            return true
         case #selector(showInlineComparison(_:)):
             item.state = comparison.isReady && comparison.displayMode == .inline ? .on : .off
             return comparison.isReady
@@ -596,14 +626,16 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
         let navigation: [NSToolbarItem.Identifier] = [Self.sidebarID, Self.historyID, .flexibleSpace]
         let review: [NSToolbarItem.Identifier] = [Self.compareID, Self.commentID]
-        return navigation + review + [.space, Self.editID, Self.shareID, Self.propertiesID, .space, .toggleInspector]
+        let actions: [NSToolbarItem.Identifier] = [Self.editID, Self.shareID]
+        let reading: [NSToolbarItem.Identifier] = [
+            Self.appearanceID, Self.propertiesID, Self.findID, .toggleInspector,
+        ]
+        return navigation + review + [.space] + actions + [.space] + reading
     }
 
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
         toolbarDefaultItemIdentifiers(toolbar)
     }
-
-    func toolbarSelectableItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] { [Self.compareID] }
 
     func toolbar(_ toolbar: NSToolbar, itemForItemIdentifier identifier: NSToolbarItem.Identifier, willBeInsertedIntoToolbar flag: Bool) -> NSToolbarItem? {
         switch identifier {
@@ -620,21 +652,28 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
             item.action = #selector(toggleSidebar(_:))
             return item
         case Self.historyID: return navigator.makeHistoryItem(identifier: identifier)
+        case Self.appearanceID:
+            return ReadingPreferences.shared.makeAppearanceItem(identifier: identifier)
+        case Self.findID: return find.makeItem(identifier: identifier)
         case Self.commentID: return review?.makeCommentItem(identifier: identifier)
         case Self.editID: return documentActions.makeEditorItem(identifier: identifier)
         case Self.shareID: return documentActions.makeShareItem(identifier: identifier)
         case Self.propertiesID: return properties.makeItem(identifier: identifier)
         case Self.compareID:
             let label = localized("toolbar.compare")
-            let item = NSToolbarItem(itemIdentifier: identifier)
-            item.image = NSImage(systemSymbolName: "plus.forwardslash.minus", accessibilityDescription: label)
+            let image =
+                NSImage(systemSymbolName: "plus.forwardslash.minus", accessibilityDescription: label)
                 ?? NSImage(systemSymbolName: "arrow.left.arrow.right", accessibilityDescription: label)
+            guard let image else { return nil }
+            let item = NSToolbarItemGroup(
+                itemIdentifier: identifier, images: [image], selectionMode: .selectAny,
+                labels: nil, target: self, action: #selector(toggleChanges(_:)))
             item.label = label
             item.paletteLabel = label
             item.toolTip = label
-            item.target = self
-            item.action = #selector(toggleChanges(_:))
             item.autovalidates = false
+            item.subitems.first?.autovalidates = false
+            item.visibilityPriority = .high
             changesItem = item
             return item
         default: return nil

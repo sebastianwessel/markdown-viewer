@@ -1,0 +1,17 @@
+"check" = "Check for Updates…";
+"checking" = "Checking for Updates…";
+"automatic" = "Automatically Check for Updates";
+"schedule" = "Check GitHub once a day. Downloads require your approval.";
+"unpublished" = "No releases available yet";
+"unpublished.detail" = "There’s no published release of Markdown Viewer on GitHub yet. You can keep using this build.";
+"current" = "You’re up to date";
+"current.detail" = "You have Markdown Viewer %@. There’s no newer release on GitHub.";
+"failed" = "Couldn’t check for updates";
+"failed.detail" = "Check your internet connection and try again later.";
+"available" = "Markdown Viewer %@ is available";
+"offer" = "You have version %@. Download the new version from GitHub and finish installing it in Finder. This build hasn’t been notarized by Apple.";
+"unverified" = "You have version %@. This release has no verifiable download for your Mac. Check the release notes for details.";
+"download" = "Download Update…";
+"notes" = "View Release Notes";
+"later" = "Not Now";
+"ok" = "OK";

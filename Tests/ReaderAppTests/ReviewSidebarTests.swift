@@ -38,7 +38,8 @@ final class ReviewSidebarTests: XCTestCase {
         XCTAssertEqual(tabs.segmentCount, 2)
         XCTAssertEqual(tabs.label(forSegment: 0), localized("repository.files"))
         XCTAssertEqual(tabs.label(forSegment: 1), sidebarString("Notes"))
-        XCTAssertTrue(scope.isHidden)
+        XCTAssertFalse(scope.isHidden)
+        XCTAssertTrue(scope.item(at: 1)?.isHidden == true)
 
         let changes = [(current, "Changed"), (renamed, "Renamed"), (removed, "Removed")]
         sidebar.setChangedFiles(changes, root: root)
@@ -76,7 +77,8 @@ final class ReviewSidebarTests: XCTestCase {
         XCTAssertEqual(outline.selectedRow, -1)
         XCTAssertEqual(scope.selectedItem?.title, sidebarString("Changed files"))
         sidebar.setChangedFiles(nil)
-        XCTAssertTrue(scope.isHidden)
+        XCTAssertFalse(scope.isHidden)
+        XCTAssertTrue(scope.item(at: 1)?.isHidden == true)
         XCTAssertEqual(scope.selectedItem?.title, sidebarString("All files"))
     }
 
@@ -295,5 +297,127 @@ final class ReviewSidebarTests: XCTestCase {
         try activate(tabs)
         XCTAssertNil(sidebar.selectedNote)
         XCTAssertEqual(selected, [second.id])
+    }
+
+    func testWorkspaceShortcutsPersistInOrderAndKeepIdenticalNamesDistinct() async throws {
+        _ = NSApplication.shared
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let root = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
+            .appendingPathComponent(suite, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let first = root.appendingPathComponent("API/Guide.md")
+        let second = root.appendingPathComponent("Docs/Guide.md")
+        for file in [first, second] {
+            try FileManager.default.createDirectory(
+                at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try "# Guide".write(to: file, atomically: true, encoding: .utf8)
+        }
+        let sidebar = ReviewSidebar(defaults: defaults)
+        let (_, scope, outline) = try controls(sidebar)
+        let star = try XCTUnwrap(
+            sidebar.view.subviews.compactMap { $0 as? NSButton }.first { !($0 is NSPopUpButton) })
+        sidebar.setRepositoryRoot(root)
+        sidebar.revealFile(first)
+        try activate(star)
+        XCTAssertEqual(star.state, .on)
+        sidebar.revealFile(second)
+        XCTAssertEqual(star.state, .off)
+        scope.selectItem(withTitle: sidebarString("Recents"))
+        try activate(scope)
+        for _ in 0..<100 where outline.numberOfRows != 2 {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(outline.numberOfRows, 2)
+        XCTAssertEqual(outline.selectedRow, 0)
+        XCTAssertTrue(try row(0, in: outline).toolTip?.contains(second.path) == true)
+        XCTAssertTrue(try row(1, in: outline).toolTip?.contains(first.path) == true)
+
+        let other = ReviewSidebar(defaults: defaults)
+        let (_, otherScope, otherOutline) = try controls(other)
+        other.setRepositoryRoot(root)
+        otherScope.selectItem(withTitle: sidebarString("Favorites"))
+        try activate(otherScope)
+        for _ in 0..<100 where otherOutline.numberOfRows != 1 {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(otherOutline.numberOfRows, 1)
+        XCTAssertTrue(try row(0, in: otherOutline).toolTip?.contains(first.path) == true)
+        sidebar.revealFile(first)
+        try activate(star)
+        for _ in 0..<100 where otherOutline.numberOfRows != 0 {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(otherOutline.numberOfRows, 0)
+
+        sidebar.setRepositoryRoot(second.deletingLastPathComponent())
+        sidebar.revealFile(second)
+        for _ in 0..<100 where outline.numberOfRows != 1 {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(outline.numberOfRows, 1)
+        XCTAssertTrue(try row(0, in: outline).toolTip?.contains(second.path) == true)
+    }
+
+    func testRecentsKeyboardTraversalKeepsOrderThroughStatusUpdatesAndResize() async throws {
+        _ = NSApplication.shared
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let root = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
+            .appendingPathComponent(suite, isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let sidebar = ReviewSidebar(defaults: defaults)
+        let (_, scope, outline) = try controls(sidebar)
+        let window = NSWindow(contentViewController: sidebar)
+        defer { window.close() }
+        window.setContentSize(NSSize(width: 205, height: 680))
+        sidebar.setRepositoryRoot(root)
+        for name in ["First.md", "Middle.md", "Last.md"] {
+            let file = root.appendingPathComponent(name)
+            try "# Guide".write(to: file, atomically: true, encoding: .utf8)
+            sidebar.revealFile(file)
+        }
+        sidebar.view.layoutSubtreeIfNeeded()
+        let buttons = sidebar.view.subviews.compactMap { $0 as? NSStackView }
+            .flatMap(\.arrangedSubviews).compactMap { $0 as? NSButton }
+        let recents = try XCTUnwrap(buttons.first { $0.title == sidebarString("Recents") })
+        XCTAssertTrue(scope.isHidden)
+        XCTAssertFalse(recents.isHiddenOrHasHiddenAncestor)
+        try activate(recents)
+        for _ in 0..<100 where outline.selectedRow != 0 { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(outline.selectedRow, 0)
+        var opened = [String]()
+        sidebar.onOpenFile = { url in
+            opened.append(url.lastPathComponent)
+            sidebar.revealFile(url)
+            sidebar.setChangedFiles([], root: root)
+        }
+        defer { sidebar.onOpenFile = nil }
+        let down = try XCTUnwrap(
+            NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [.function],
+                timestamp: 0, windowNumber: window.windowNumber, context: nil,
+                characters: "\u{f701}", charactersIgnoringModifiers: "\u{f701}",
+                isARepeat: false, keyCode: 125))
+        outline.keyDown(with: down)
+        XCTAssertEqual(outline.selectedRow, 1)
+        window.setContentSize(NSSize(width: 205, height: 420))
+        sidebar.view.layoutSubtreeIfNeeded()
+        XCTAssertFalse(scope.isHidden)
+        XCTAssertTrue(recents.isHiddenOrHasHiddenAncestor)
+        XCTAssertEqual(scope.titleOfSelectedItem, sidebarString("Recents"))
+        outline.keyDown(with: down)
+        XCTAssertEqual(outline.selectedRow, 2)
+        XCTAssertEqual(opened, ["Middle.md", "First.md"])
+        scope.selectItem(withTitle: sidebarString("All files"))
+        try activate(scope)
+        scope.selectItem(withTitle: sidebarString("Recents"))
+        try activate(scope)
+        for _ in 0..<100 where outline.selectedRow != 0 { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(outline.selectedRow, 0)
+        XCTAssertEqual(try row(0, in: outline).textField?.stringValue, "First.md")
     }
 }

@@ -1,0 +1,14 @@
+"Help" = "Hilfe";
+"Markdown Viewer User Guide" = "Markdown Viewer – Benutzerhandbuch";
+"Report a Problem…" = "Problem melden…";
+"Review your report" = "Meldung prüfen";
+"intro" = "Das öffentliche Fehlerformular auf GitHub mit diesen Angaben öffnen?";
+"privacy" = "Dateien, Pfade und Protokolle werden nicht übermittelt. Beschreibe das Problem im Browser und prüfe deine Angaben vor dem Absenden auf vertrauliche Informationen.";
+"Open GitHub" = "GitHub öffnen";
+"Cancel" = "Abbrechen";
+"OK" = "OK";
+"browserError" = "Diese Seite konnte nicht geöffnet werden. Öffne sie im Browser.";
+"General" = "Allgemein";
+"Opening a document" = "Dokument öffnen";
+"Notes" = "Notizen";
+"Opening an external editor" = "Externen Editor öffnen";

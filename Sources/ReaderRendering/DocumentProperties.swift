@@ -16,6 +16,8 @@ public struct ReaderDocumentProperties {
     /// Structured properties, or nil when the YAML must be shown verbatim.
     public let items: [Item]?
     public let rawYAML: String
+    /// Number of source lines occupied by the header, including both delimiters.
+    public let sourceLineCount: Int
 
     public init?(markdown: String) {
         guard let header = DocumentFrontMatter(markdown) else { return nil }
@@ -24,6 +26,7 @@ public struct ReaderDocumentProperties {
 
     init(_ properties: DocumentFrontMatter) {
         rawYAML = properties.rawYAML
+        sourceLineCount = properties.lines.count + 2
         items = properties.rows.map { rows in
             var index = 0
             func readItems(depth: Int, inSequence: Bool = false) -> [Item] {

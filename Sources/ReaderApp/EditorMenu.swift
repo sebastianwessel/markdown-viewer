@@ -77,7 +77,10 @@ final class EditorMenu: NSObject, NSMenuDelegate, NSOpenSavePanelDelegate {
         guard !isReader(app) else { return }
         NSWorkspace.shared.open([file], withApplicationAt: app, configuration: .init()) { _, error in
             DispatchQueue.main.async {
-                if let error { NSApp.presentError(error); return }
+                if let error {
+                    ProblemReporter.shared.present(error, during: .editing, in: self.window)
+                    return
+                }
                 if let id = Bundle(url: app)?.bundleIdentifier, UserDefaults.standard.string(forKey: self.preference) != id {
                     UserDefaults.standard.set(id, forKey: self.preference)
                     NotificationCenter.default.post(name: Self.preferredApplicationDidChange, object: nil)

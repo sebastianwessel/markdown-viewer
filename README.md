@@ -6,12 +6,14 @@ Read a document, browse the rest of its repository, and understand what changed�
 
 [User guide](docs/reader-guide.md) · [Documentation website](https://sebastianwessel.github.io/markdown-viewer/) · [Releases](https://github.com/sebastianwessel/markdown-viewer/releases) · [Report an issue](https://github.com/sebastianwessel/markdown-viewer/issues/new/choose)
 
+[![Markdown Viewer comparing source and rendered revisions in dark appearance](site/assets/mixed-dark.webp)](https://sebastianwessel.github.io/markdown-viewer/)
+
 ## Designed for reading and review
 
-- **Browse documentation naturally.** Open a file or folder, navigate the Markdown tree, follow relative links, and use the breadcrumb, outline and Back/Forward history.
+- **Browse documentation naturally.** Open a file or folder, star frequently used pages, and revisit them in Favorites or Recents. Follow relative links, jump through the outline and search the active page with ⌘F.
 - **See changes in context.** Compare a working copy with its last commit, or compare the checked-out branch with a local or fetched remote-tracking branch. Side-by-side views connect related additions, removals and replacements; an inline view is also available.
-- **Choose how to read.** Switch between rendered content and raw Markdown independently of the comparison layout. Light and dark appearance and text size are adjustable.
-- **Read developer documentation.** Syntax-highlighted code blocks have copy controls; task lists, tables, GitHub alerts, footnotes and YAML front matter are supported.
+- **Choose how to read.** Switch either side of a comparison between raw Markdown and the rendered page. Choose Auto, Light or Dark from the toolbar and adjust the text size in View.
+- **Read developer documentation.** Bash, dotenv and other code blocks have syntax colors and copy controls. Task lists, tables, GitHub alerts, footnotes and YAML front matter are supported.
 - **Inspect visuals.** Zoom and pan images and supported Mermaid diagrams inline, in a separate window or full screen. Diagrams render locally.
 - **Keep notes.** Add comments and highlights to a document, then return to them in the Notes sidebar. Notes are stored next to the file as `*.review.json`.
 - **Use macOS features.** Open documents in your preferred editor, share the original, print or save a PDF, and preview Markdown in Finder using Quick Look.
@@ -31,6 +33,12 @@ open -a "$PWD/build/Markdown Viewer.app" "$PWD/Examples/Field-Notes.md"
 ```
 
 The [reader guide](docs/reader-guide.md) explains navigation, Git review, comments, media controls, printing, sharing and Finder previews.
+
+## Updates and support
+
+The app checks for stable GitHub releases daily while in use. Choose **Markdown Viewer → Check for Updates…** for a manual check, or turn off automatic checks in that menu. Updates use a verified download and a Finder installation step. See [the upgrade instructions](docs/reader-guide.md#check-for-updates).
+
+Use **Help → Report a Problem…** to review limited diagnostics and open a draft in GitHub Issues. You decide whether to submit it. Never include private data in a public report.
 
 ## Build from source
 

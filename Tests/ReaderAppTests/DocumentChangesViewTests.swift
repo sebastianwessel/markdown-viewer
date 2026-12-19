@@ -43,8 +43,13 @@ final class DocumentChangesViewTests: XCTestCase {
         XCTAssertEqual(rendering.selectedSegment, DocumentChangesView.RenderMode.raw.rawValue)
 
         accessory.update(renderMode: .rendered, displayMode: .sideBySide, current: 1, changes: ["First", "Second"])
+        XCTAssertTrue(rendering.isHidden)
         XCTAssertEqual(rendering.selectedSegment, DocumentChangesView.RenderMode.rendered.rawValue)
         XCTAssertEqual(display.selectedSegment, DocumentChangesView.DisplayMode.sideBySide.rawValue)
+        accessory.update(
+            renderMode: .raw, displayMode: .inline, current: 1, changes: ["First", "Second"])
+        XCTAssertTrue(try selectors(in: accessory.view).0 === rendering)
+        XCTAssertEqual(rendering.selectedSegment, DocumentChangesView.RenderMode.raw.rawValue)
     }
 
     @MainActor
@@ -53,7 +58,8 @@ final class DocumentChangesViewTests: XCTestCase {
         let accessory = DocumentChangesView()
         let window = NSWindow(contentViewController: accessory)
         defer { window.close() }
-        accessory.update(renderMode: .raw, displayMode: .sideBySide, current: 1, changes: ["First", "Second", "Third"])
+        accessory.update(
+            renderMode: .raw, displayMode: .inline, current: 1, changes: ["First", "Second", "Third"])
 
         for width in [720, 310, 288, 720] {
             window.setContentSize(NSSize(width: width, height: 32))

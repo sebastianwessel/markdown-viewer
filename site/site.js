@@ -1,0 +1,197 @@
+const select = (selector, root = document) => root.querySelector(selector);
+const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+const menu = select('.menu');
+menu.hidden = false;
+menu.addEventListener('click', () => {
+  menu.setAttribute('aria-expanded', menu.getAttribute('aria-expanded') !== 'true');
+});
+document.addEventListener('click', event => {
+  if (!menu.contains(event.target)) menu.setAttribute('aria-expanded', false);
+});
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && menu.getAttribute('aria-expanded') === 'true') {
+    menu.setAttribute('aria-expanded', false);
+    menu.focus();
+  }
+});
+
+const views = {
+  reader: ['The Atlas guide with its file tree, code and outline', 'navigate', 'Browse a documentation folder'],
+  config: ['Syntax highlighting for Bash commands and .env settings', 'code', 'Highlight and copy code'],
+  review: ['Rendered edits linked between the previous and current versions', 'review', 'Compare local edits or branches'],
+  mixed: ['Previous Markdown source and the current rendered page', 'review', 'Compare source with rendered Markdown'],
+  notes: ['Saved comments beside highlighted passages', 'notes', 'Add comments and highlights']
+};
+const asset = name => './assets/' + name + '.webp';
+
+function setupPreview() {
+  const panel = select('.preview');
+  const controls = select('.controls');
+  const dark = select('#dark');
+  const link = select('.showcase figcaption a');
+  let view = 'review';
+  let request = 0;
+  controls.hidden = false;
+  controls.addEventListener('click', async event => {
+    const button = event.target.closest('button');
+    if (!button) return;
+    if (button === dark) {
+      dark.setAttribute('aria-pressed', dark.getAttribute('aria-pressed') !== 'true');
+    } else {
+      view = button.dataset.view;
+      for (const item of controls.querySelectorAll('[data-view]')) {
+        item.setAttribute('aria-pressed', item === button);
+      }
+    }
+    const id = ++request;
+    const image = new Image(2320, 1504);
+    image.src = asset(view + (dark.getAttribute('aria-pressed') === 'true' ? '-dark' : ''));
+    image.alt = views[view][0];
+    await image.decode().catch(() => {});
+    if (request !== id) return;
+    panel.href = image.src;
+    panel.replaceChildren(image);
+    link.href = './guide.html#' + views[view][1];
+    link.firstChild.nodeValue = views[view][2] + ' ';
+    if (!reduced.matches) image.animate([{ opacity: .5, transform: 'scale(1.015)' }, { opacity: 1, transform: 'none' }], 300);
+  });
+}
+
+// The tour pans across full-resolution captures of the same example project.
+function setupTour() {
+  const scenes = [
+    ['reader', 'Open a folder', 'Pick a page in Files. Follow a link or use the outline to jump to a heading.', 'left top', 1.5],
+    ['reader', 'Read the example', 'Copy a complete code block, then follow the request through the diagram.', 'center 67%', 1.55],
+    ['config-dark', 'Read the configuration', 'Spot Bash variables in color. Click Copy on the .env block to take just the settings.', 'center 69%', 1.56],
+    ['review', 'Compare two versions', 'Choose Show Changes. The bands connect each edit to the passage it replaces.', 'center 30%', 1.48],
+    ['review-dark', 'Spot the new task', 'The green band opens toward the new checklist item on the right.', '55% bottom', 1.85],
+    ['mixed-dark', 'Check the Markdown', 'Switch just the previous version to source. Keep the finished page in view on the right.', 'center top', 1.4],
+    ['notes', 'Keep a note', 'Return to reading, select a passage and add a comment. Find it again in Notes.', 'left top', 1.75]
+  ];
+  const dialog = select('#tour');
+  const watch = select('#watch');
+  const picture = select('.stage img');
+  const [back, toggle, next] = dialog.querySelectorAll('.transport button');
+  const duration = 5500;
+  let index = 0, pan, timer, playing, ended;
+  function setPlayback(active) {
+    playing = active;
+    toggle.textContent = ended ? '↻' : playing ? 'Ⅱ' : '▶';
+    toggle.setAttribute('aria-label', ended ? 'Replay tour' : playing ? 'Pause tour' : 'Play tour');
+    for (const animation of [timer, pan]) {
+      if (animation) playing ? animation.play() : animation.pause();
+    }
+  }
+  function show(n, autoplay) {
+    timer?.cancel();
+    pan?.cancel();
+    index = n;
+    ended = false;
+    const [file, title, caption, origin, zoom] = scenes[n];
+    picture.src = asset(file);
+    picture.alt = views[file.split('-')[0]][0];
+    select('.player strong').textContent = title;
+    select('.player p').textContent = caption;
+    back.disabled = n === 0;
+    next.disabled = n === scenes.length - 1;
+    picture.style.transformOrigin = origin;
+    if (!reduced.matches) {
+      pan = picture.animate([
+        { transform: 'scale(1)', offset: 0 },
+        { transform: 'scale(1)', offset: .1 },
+        { transform: 'scale(' + zoom + ')', offset: .82 },
+        { transform: 'scale(' + zoom + ')', offset: 1 }
+      ], { duration, fill: 'both', easing: 'ease-in-out' });
+    } else pan = null;
+    timer = select('.progress').animate(
+      [n, n + 1].map(i => ({ transform: 'scaleX(' + i / scenes.length + ')' })),
+      { duration, fill: 'both' }
+    );
+    timer.onfinish = event => {
+      if (!dialog.open || timer !== event.target) return;
+      if (index < scenes.length - 1) show(index + 1, true);
+      else {
+        ended = true;
+        setPlayback(false);
+      }
+    };
+    setPlayback(autoplay);
+  }
+  watch.hidden = false;
+  watch.onclick = () => {
+    dialog.showModal();
+    show(0, !reduced.matches);
+    for (const [file] of scenes) new Image().src = asset(file);
+  };
+  toggle.onclick = () => ended ? show(0, true) : setPlayback(!playing);
+  back.onclick = () => show(index - 1, playing);
+  next.onclick = () => show(index + 1, playing);
+  select('.close').onclick = () => dialog.close();
+  dialog.onkeydown = event => {
+    if (event.key === 'ArrowLeft') back.click();
+    if (event.key === 'ArrowRight') next.click();
+  };
+  dialog.onclose = () => { timer.cancel(); pan?.cancel(); };
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden && dialog.open) setPlayback(false);
+  });
+}
+
+function setupCopy(block) {
+  const copy = select('button', block);
+  const code = select('code', block);
+  const original = copy.textContent;
+  let reset;
+  copy.hidden = false;
+  copy.onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(code.textContent);
+      copy.textContent = 'Copied';
+    } catch {
+      window.getSelection().selectAllChildren(code);
+      copy.textContent = 'Text selected';
+    }
+    clearTimeout(reset);
+    reset = setTimeout(() => { copy.textContent = original; }, 3000);
+  };
+}
+
+function setupGuide() {
+  document.querySelectorAll('.terminal').forEach(setupCopy);
+  const input = select('.guide-nav input');
+  const label = select('.guide-nav p');
+  const items = [...document.querySelectorAll('.guide-nav nav a')].map(link => {
+    const section = select(link.hash);
+    return {link, section, text: section.textContent.toLowerCase()};
+  });
+  input.hidden = false;
+  label.setAttribute('aria-live', 'polite');
+  function filter() {
+    const words = input.value.toLowerCase().trim().split(/\s+/);
+    let count = 0;
+    for (const {link, text} of items) {
+      link.hidden = !words.every(word => text.includes(word));
+      if (!link.hidden) count++;
+    }
+    label.textContent = !words[0] ? 'On this page' : count ? 'Matching sections' : 'No sections found';
+  }
+  input.addEventListener('input', filter);
+  input.addEventListener('keydown', event => {
+    if (event.key === 'Enter') items.find(item => !item.link.hidden)?.link.click();
+  });
+  function markSection() {
+    const current = items.filter(item => item.section.getBoundingClientRect().top < 155).pop();
+    items.forEach(item => {
+      if (item === current) item.link.setAttribute('aria-current','location');
+      else item.link.removeAttribute('aria-current');
+    });
+  }
+  window.addEventListener('scroll', markSection, {passive: true});
+  markSection();
+}
+
+if (select('.guide-nav')) setupGuide();
+else {
+  setupPreview();
+  setupTour();
+}

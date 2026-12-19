@@ -300,6 +300,50 @@ final class MarkdownDocument {
                                          baseline: baseline, previous: baseline.comparisonBlocks)
     }
 
+    func snapshotProjection() -> SnapshotProjection {
+        var spans: [SnapshotProjection.Span] = []
+        // Include generated list markers and attachments, which have no
+        // selectable text run of their own.
+        let rows = sourceLines.rows
+        let tables = Dictionary(uniqueKeysWithValues: tableRanges.map { ($0.location, $0) })
+        for block in comparisonBlocks {
+            guard let first = block.first, rows.indices.contains(first - 1) else { continue }
+            let offset = rows[first - 1].startIndex.utf16Offset(in: source)
+            spans.append(
+                (NSRange(location: offset, length: 0), NSRange(location: block.start, length: 0)))
+            if let table = tables[block.start] {
+                text.enumerateAttribute(ReaderTextStyle.tableRow, in: table) { value, range, _ in
+                    // Skip the header and the Markdown column alignment line.
+                    guard let row = value as? ReaderTableRow, row.number > 0,
+                        rows.indices.contains(first + row.number)
+                    else { return }
+                    let origin = rows[first + row.number].startIndex.utf16Offset(in: self.source)
+                    spans.append(
+                        (NSRange(location: origin, length: 0), NSRange(location: range.location, length: 0)))
+                }
+            } else if let last = block.last, last > first, rows.indices.contains(last - 1),
+                let media = text.attribute(.attachment, at: block.start, effectiveRange: nil)
+                    as? MediaAttachment,
+                media.diagram != nil
+            {
+                let end = rows[last - 1].endIndex.utf16Offset(in: source)
+                spans.append((NSRange(offset..<end), NSRange(location: block.start, length: 1)))
+            }
+        }
+        for (rendered, origin) in positions {
+            switch origin {
+            case .literal(let raw), .transformed(let raw):
+                spans.append((raw, rendered))
+            case .markdown(let position, let skippedPrefix):
+                guard let range = sourceRange(of: position) else { continue }
+                let raw = NSRange(range, in: source)
+                guard raw.length >= skippedPrefix else { continue }
+                spans.append((NSRange((raw.location + skippedPrefix)..<raw.upperBound), rendered))
+            }
+        }
+        return SnapshotProjection(spans, end: text.length)
+    }
+
     /// Retain the document outline, but replace every laid-out Markdown run with
     /// its literal source. Do not retain media/disclosure coordinates from the
     /// rendered document: these have no meaning in the raw text.
@@ -315,7 +359,15 @@ final class MarkdownDocument {
             return literal.lineRange(for: NSRange(lines[first - 1].startIndex..<lines[first - 1].endIndex, in: source))
         }
         headings.removeAll { destinations[$0.id] == nil }
-        text.setAttributedString(Self.rawText(source))
+        text.setAttributedString(rawText())
+        // Use the parsed outline so a hash in a code fence remains literal.
+        // Keep the source grid and UTF-16 offsets intact for diff landmarks.
+        let headingInk = NSColor.readerColor(light: 0x174C98, dark: 0x96C5FF)
+        let headingFont = NSFont.monospacedSystemFont(ofSize: 13, weight: .semibold)
+        for heading in headings {
+            guard let line = destinations[heading.id] else { continue }
+            text.addAttributes([.font: headingFont, .foregroundColor: headingInk], range: line)
+        }
         positions = [(NSRange(location: 0, length: literal.length), .literal(NSRange(location: 0, length: literal.length)))]
         downloads = []
         themedMedia = []
@@ -325,22 +377,41 @@ final class MarkdownDocument {
         comparisonBlocks = []
     }
 
-    private static func rawText(_ source: String) -> NSAttributedString {
+    private func rawText() -> NSAttributedString {
         let style = NSMutableParagraphStyle()
         style.lineSpacing = 3
-        style.lineBreakMode = .byCharWrapping
-        return NSAttributedString(string: source, attributes: [
-            .font: NSFont.monospacedSystemFont(ofSize: 13, weight: .regular),
-            .foregroundColor: NSColor.labelColor, .paragraphStyle: style
-        ])
+        style.lineBreakMode = .byWordWrapping
+        let raw = NSMutableAttributedString(
+            string: source,
+            attributes: [
+                .font: NSFont.monospacedSystemFont(ofSize: 13, weight: .regular),
+                .foregroundColor: NSColor.labelColor, .paragraphStyle: style,
+            ])
+        // CodeHighlighter already processed the complete block, including
+        // multiline tokens. Transfer its colors without the rendered panel
+        // layout, leaving fences, prefixes and CRLF intact.
+        if !codeBlocks.isEmpty {
+            for (rendered, origin) in positions {
+                guard case .literal(let line) = origin, line.length == rendered.length, line.length > 0,
+                    text.attribute(ReaderTextStyle.codeBlock, at: rendered.location, effectiveRange: nil) != nil
+                else { continue }
+                raw.addAttribute(ReaderChangeMark.rawCode, value: true, range: line)
+                text.enumerateAttribute(.foregroundColor, in: rendered) { value, token, _ in
+                    guard let color = value as? NSColor, color != .labelColor else { return }
+                    let start = line.location + token.location - rendered.location
+                    raw.addAttribute(
+                        .foregroundColor, value: color, range: NSRange(location: start, length: token.length))
+                }
+            }
+        }
+        return raw
     }
 
     /// Inline raw comparison shows the old and current Markdown, with exact
     /// source bytes decoded as text. Newlines belong to the changed regions;
     /// an unterminated removed line is separated from following current text.
-    func compareRaw(with baseline: String) -> [ReaderChange] {
-        let edits = DocumentComparison.rawEdits(current: source, baseline: baseline)
-        let earlier = baseline as NSString
+    func compareRaw(with baseline: MarkdownDocument) -> [ReaderChange] {
+        let edits = DocumentComparison.rawEdits(current: source, baseline: baseline.source)
         let original = NSAttributedString(attributedString: text)
         let output = NSMutableAttributedString()
         positions = []
@@ -359,7 +430,7 @@ final class MarkdownDocument {
             appendCurrent(to: edit.current.location)
             let start = output.length
             if edit.before.length > 0 {
-                output.append(Self.rawText(earlier.substring(with: edit.before)))
+                output.append(baseline.text.attributedSubstring(from: edit.before))
                 if edit.current.location < original.length, let lineEnd = output.string.last, !lineEnd.isNewline,
                    let attributes = output.length > 0 ? output.attributes(at: output.length - 1, effectiveRange: nil) : nil {
                     output.append(NSAttributedString(string: "\n", attributes: attributes))
@@ -369,7 +440,10 @@ final class MarkdownDocument {
                 ReaderChangeMark.apply(.removed, to: output, range: inserted, inline: true)
             }
             appendCurrent(to: edit.current.upperBound, marked: true)
-            changes.append(ReaderChange(kind: edit.kind, title: edit.title, range: NSRange(start..<output.length)))
+            changes.append(
+                ReaderChange(
+                    kind: edit.kind, title: edit.title, range: NSRange(start..<output.length),
+                    sourceLine: edit.sourceLine))
         }
         appendCurrent(to: original.length)
         destinations = destinations.mapValues { range in
@@ -797,7 +871,7 @@ private struct MarkdownBlock {
             case let .header(level): heading = level
             case let .codeBlock(hint):
                 code = true
-                language = hint?.split(whereSeparator: \.isWhitespace).first?.lowercased()
+                language = hint.flatMap(CodeHighlighter.normalizedHint)
             case .blockQuote: quoteIDs.append(component.identity)
             case .thematicBreak: rule = true
             case let .listItem(ordinal): if listItem == nil { listItem = (component.identity, ordinal) }
@@ -813,6 +887,6 @@ private struct MarkdownBlock {
     }
 }
 
-private extension NSRange {
-    var nonempty: Self? { location != NSNotFound && length > 0 ? self : nil }
+extension NSRange {
+    fileprivate var nonempty: Self? { location != NSNotFound && length > 0 ? self : nil }
 }

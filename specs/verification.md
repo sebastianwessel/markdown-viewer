@@ -2,6 +2,14 @@
 
 The native refactor was exercised on arm64 macOS 27.2.1 (26B131), using Xcode 27.2 (27B52). The application and Quick Look extension target macOS 14. Use the same `Examples/Field-Notes.md` and adjacent Assets directory to repeat the checks.
 
+## Reader, website and update delivery, December 19, 2026
+
+The local coverage run passed 98 rendering tests and 75 app tests. One comment-sheet test required a logged-in desktop and was skipped. First-party line coverage reached 10,097 of 11,983 lines (84.26%). The packaged arm64 app passed strict recursive signature verification and the archive passed ZIP integrity checks. The local process lacked WindowServer access for the packaged launch check.
+
+The release tests use controlled responses for version selection, asset validation and download integrity. They do not prove installation from a live release. Report tests intercept the browser handoff and post no issues. Review fixes included aligning tag validation with packaging, deferring update prompts while a sheet is active, and keeping one copyable code block for a fence-only edit.
+
+Ten new captures show the native reader in light and dark appearances. Local browser checks exercised eight interactive previews, seven tour scenes and the guide at widths from 320 to 1,280 pixels. The workflow checker validated the structure of 28 acceptance scenarios.
+
 ## Repository readiness, December 19, 2026
 
 The integrated local suites executed 136 tests: 135 passed, none failed, and one AppKit sheet test was skipped because the terminal lacked a logged-in desktop. An independent coverage-instrumented run reported 8,448 of 10,047 first-party Swift executable lines (84.08%), including the app and Finder preview objects and excluding tests, dependencies and vendored code. The 80% CI gate rejects missing source mappings. The workflow checker, localization lint, shell syntax and ad-hoc-signed release archive also passed locally.

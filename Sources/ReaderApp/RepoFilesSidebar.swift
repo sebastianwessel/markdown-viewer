@@ -43,8 +43,19 @@ final class RepoFilesSidebar: NSViewController, NSOutlineViewDataSource, NSOutli
     private var collapsedChangedFolders = Set<String>()
     private var restoringExpansion = false
     private var revealTask: Task<Void, Never>?
+    private struct Shortcuts: Equatable {
+        let title: String
+        let urls: [URL]
+        let statuses: [String?]
+    }
+
+    private var shortcuts: Shortcuts?
+    private var shortcutSelection: URL?
+    private var shortcutTask: Task<Void, Never>?
+    private var favorites = Set<String>()
     var onOpenFile: ((URL) -> Void)?
     var onSelectFolder: ((URL) -> Void)?
+    var fileMenu: ((URL) -> NSMenu?)?
 
     override func loadView() {
         let sidebar = NSView()
@@ -65,6 +76,12 @@ final class RepoFilesSidebar: NSViewController, NSOutlineViewDataSource, NSOutli
         outline.target = self
         outline.action = #selector(openSelection)
         outline.activateSelection = { [weak self] in self?.openSelection() }
+        outline.menuForRow = { [weak self] row in
+            guard let self, let item = self.outline.item(atRow: row) as? Item, !item.isDirectory else {
+                return nil
+            }
+            return self.fileMenu?(item.url)
+        }
         scroll.documentView = outline
         empty.textColor = .secondaryLabelColor
         empty.stringValue = localized("repository.noFolder")
@@ -104,8 +121,13 @@ final class RepoFilesSidebar: NSViewController, NSOutlineViewDataSource, NSOutli
         scrollAtTop.isActive = false
         (showStatus ? scrollBelowStatus : scrollAtTop)?.isActive = true
         let rootChanged = root?.url.path != normalized.path
-        guard rootChanged || self.changes != changes || self.changedOnly != changedOnly ||
-                (forceReload && !changedOnly) else {
+        let replacingShortcuts = shortcuts != nil
+        shortcutTask?.cancel()
+        shortcuts = nil
+        guard
+            replacingShortcuts || rootChanged || self.changes != changes
+                || self.changedOnly != changedOnly || (forceReload && !changedOnly)
+        else {
             if changedOnly { empty.stringValue = status ?? sidebarString("No changed files.") }
             return false
         }
@@ -117,7 +139,7 @@ final class RepoFilesSidebar: NSViewController, NSOutlineViewDataSource, NSOutli
         self.changes = changes
         // A new Git status list does not invalidate directories that are already
         // read from disk. Keep their item identities and reconcile only Git paths.
-        if !rootChanged, !forceReload, !self.changedOnly, !changedOnly, let root {
+        if !replacingShortcuts, !rootChanged, !forceReload, !self.changedOnly, !changedOnly, let root {
             let indexed = Item(url: root.url, isDirectory: true)
             indexChanges(in: indexed)
             reconcile(root, with: indexed)
@@ -150,6 +172,64 @@ final class RepoFilesSidebar: NSViewController, NSOutlineViewDataSource, NSOutli
         }
         restoringExpansion = false
         return true
+    }
+
+    func setFavorites(_ urls: [URL]) {
+        let updated = Set(urls.map(\.path))
+        guard favorites != updated else { return }
+        favorites = updated
+        outline.reloadData(
+            forRowIndexes: IndexSet(integersIn: 0..<outline.numberOfRows),
+            columnIndexes: IndexSet(integer: 0))
+    }
+
+    // Recent documents and favorites are flat, ordered lists. Check only those
+    // paths, off the main thread, without walking or expanding the entire tree.
+    func showShortcuts(
+        _ urls: [URL], in directory: URL, changes: [String: String], title: String,
+        emptyText: String, forceReload: Bool
+    ) {
+        _ = view
+        let listing = Shortcuts(title: title, urls: urls, statuses: urls.map { changes[$0.path] })
+        guard forceReload || root?.url != directory || shortcuts != listing else { return }
+        revealTask?.cancel()
+        shortcutTask?.cancel()
+        shortcuts = listing
+        shortcutSelection = nil
+        let item = Item(url: directory, isDirectory: true)
+        root = item
+        changeStatus.isHidden = true
+        scrollBelowStatus.isActive = false
+        scrollAtTop.isActive = true
+        outline.setAccessibilityLabel(title)
+        outline.deselectAll(nil)
+        outline.reloadData()
+        empty.isHidden = false
+        empty.stringValue = urls.isEmpty ? emptyText : localized("repository.loading")
+        guard !urls.isEmpty else { return }
+        shortcutTask = Task { [weak self] in
+            let available = await Task.detached(priority: .userInitiated) {
+                urls.filter {
+                    if changes[$0.path] != nil { return true }
+                    return $0.resolvingSymlinksInPath().path == $0.path
+                        && FileManager.default.isReadableFile(atPath: $0.path)
+                        && (try? $0.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true
+                }
+            }.value
+            guard let self, !Task.isCancelled, self.root === item else { return }
+            item.children = available.map { url in
+                let child = Item(url: url, isDirectory: false)
+                let folder = url.deletingLastPathComponent().pathComponents.dropFirst(
+                    directory.pathComponents.count)
+                let path = folder.isEmpty ? directory.lastPathComponent : folder.joined(separator: " / ")
+                child.status = [changes[url.path], path].compactMap { $0 }.joined(separator: " · ")
+                return child
+            }
+            self.empty.stringValue = emptyText
+            self.empty.isHidden = !item.children.isEmpty
+            self.outline.reloadData()
+            if let url = self.shortcutSelection { self.reveal(url) }
+        }
     }
 
     private func expandChangedFolders(in item: Item) {
@@ -233,6 +313,11 @@ final class RepoFilesSidebar: NSViewController, NSOutlineViewDataSource, NSOutli
         revealTask?.cancel()
         guard let root else { return }
         let normalized = url.standardizedFileURL
+        if shortcuts != nil {
+            shortcutSelection = normalized
+            select(root.children.first { $0.url.path == normalized.path } ?? root)
+            return
+        }
         let components = changes[normalized.path] == nil
             ? normalized.resolvingSymlinksInPath().pathComponents : normalized.pathComponents
         let rootComponents = root.url.pathComponents
@@ -382,7 +467,7 @@ final class RepoFilesSidebar: NSViewController, NSOutlineViewDataSource, NSOutli
     }
 
     func outlineView(_ outlineView: NSOutlineView, heightOfRowByItem item: Any) -> CGFloat {
-        (item as? Item)?.status == nil ? 24 : 38
+        (item as? Item)?.status == nil ? 28 : 42
     }
 
     func outlineView(_ outlineView: NSOutlineView, viewFor tableColumn: NSTableColumn?, item: Any) -> NSView? {
@@ -396,14 +481,22 @@ final class RepoFilesSidebar: NSViewController, NSOutlineViewDataSource, NSOutli
             cell.identifier = id
         }
         let name = item.url.lastPathComponent
+        let favorite = !item.isDirectory && favorites.contains(item.url.path)
         cell.textField?.stringValue = name
-        cell.imageView?.image = NSImage(systemSymbolName: item.isDirectory ? "folder" : "doc.text",
-                                        accessibilityDescription: nil)
+        cell.textField?.font = .systemFont(
+            ofSize: NSFont.systemFontSize, weight: item.isDirectory ? .medium : .regular)
+        let symbol = item.isDirectory ? "folder" : favorite ? "star.fill" : "doc.text"
+        cell.imageView?.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+        cell.imageView?.contentTintColor =
+            item.isDirectory ? .controlAccentColor : favorite ? .systemOrange : .secondaryLabelColor
         cell.status.stringValue = item.status ?? ""
         cell.status.isHidden = item.status == nil
-        let context = [item.url.path, item.status].compactMap { $0 }.joined(separator: "\n")
+        let favoriteLabel = favorite ? sidebarString("Favorite") : nil
+        let context = [item.url.path, item.status, favoriteLabel].compactMap { $0 }.joined(
+            separator: "\n")
         cell.toolTip = context
-        cell.setAccessibilityLabel([name, item.status].compactMap { $0 }.joined(separator: ", "))
+        cell.setAccessibilityLabel(
+            [name, item.status, favoriteLabel].compactMap { $0 }.joined(separator: ", "))
         cell.setAccessibilityHelp(context)
         return cell
     }
@@ -420,6 +513,13 @@ final class RepoFilesSidebar: NSViewController, NSOutlineViewDataSource, NSOutli
 @MainActor
 private final class FileOutlineView: NSOutlineView {
     var activateSelection: (() -> Void)?
+    var menuForRow: ((Int) -> NSMenu?)?
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        let targetRow = row(at: convert(event.locationInWindow, from: nil))
+        guard targetRow >= 0 else { return nil }
+        return menuForRow?(targetRow)
+    }
 
     override func keyDown(with event: NSEvent) {
         switch event.keyCode {
@@ -449,7 +549,7 @@ private final class FileCell: NSTableCellView {
         let labels = NSStackView(views: [label, status])
         labels.orientation = .vertical
         labels.alignment = .leading
-        labels.spacing = 0
+        labels.spacing = 1
         for field in [label, status] {
             field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
             field.widthAnchor.constraint(lessThanOrEqualTo: labels.widthAnchor).isActive = true
@@ -465,7 +565,7 @@ private final class FileCell: NSTableCellView {
             icon.centerYAnchor.constraint(equalTo: centerYAnchor),
             icon.widthAnchor.constraint(equalToConstant: 16),
             icon.heightAnchor.constraint(equalToConstant: 16),
-            labels.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 5),
+            labels.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 7),
             labels.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4),
             labels.centerYAnchor.constraint(equalTo: centerYAnchor)
         ])

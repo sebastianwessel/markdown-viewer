@@ -7,6 +7,8 @@ import { scenarioRows } from '../skills/spec-driven-workflow/scripts/lib/slice.m
 
 const root = process.cwd();
 const check = (...args) => execFileSync(process.execPath, args, { stdio: 'inherit' });
+check('--check', 'site/site.js');
+check('scripts/check-site.mjs');
 check('skills/spec-driven-workflow/scripts/check_specs.mjs', 'specs');
 check('skills/agent-skill-architect/scripts/check_skill.mjs', 'skills/readerview-change');
 

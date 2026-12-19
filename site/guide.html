@@ -1,21 +1,270 @@
 <!doctype html>
 <html lang="en">
-<head><link rel="icon" href="data:,"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="description" content="Learn how to install and use Markdown Viewer on macOS."><meta name="color-scheme" content="dark light"><title>User guide — Markdown Viewer</title><link rel="stylesheet" href="./style.css"></head>
-<body>
-<a class="skip-link" href="#main">Skip to content</a>
-<header class="header"><nav class="nav container" aria-label="Main navigation"><a class="brand" href="./"><span class="brand-mark" aria-hidden="true">M<span>↓</span></span><span>Markdown Viewer</span></a><div class="nav-links"><a href="./#features">Features</a><a href="./guide.html" aria-current="page">User guide</a><a href="https://github.com/sebastianwessel/markdown-viewer">GitHub <span aria-hidden="true">↗</span></a></div></nav></header>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>User guide — Markdown Viewer for Mac</title>
+  <meta name="description" content="Install Markdown Viewer, browse a repository, compare branches, inspect diagrams and annotate documents.">
+  <link rel="icon" href="./assets/icon.png">
+  <link rel="preload" href="./assets/inter.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="./product.css">
+  <script defer src="./site.js"></script>
+</head>
+<body class="guide">
+<a class="skip" href="#main">Skip to content</a>
+<header>
+  <nav class="wrap top" aria-label="Main navigation">
+    <a class="brand" href="./"><img src="./assets/icon.png" width="40" height="40" alt="">Markdown Viewer</a>
+    <div class="links">
+      <a href="./#features">Features</a>
+      <a href="./guide.html" aria-current="page">User guide</a>
+      <a href="https://github.com/sebastianwessel/markdown-viewer">GitHub <span aria-hidden="true">↗</span></a>
+    </div>
+    <a class="pill small" href="./guide.html#install">Get the app</a>
+    <button class="menu" aria-label="Menu" aria-expanded="false" hidden><span></span><span></span></button>
+  </nav>
+</header>
 <main id="main" class="guide-layout container">
-<aside class="guide-nav"><p>ON THIS PAGE</p><nav aria-label="Guide sections"><a href="#install">Install and open</a><a href="#navigate">Navigate documents</a><a href="#reading">Reading and appearance</a><a href="#review">Review Git changes</a><a href="#media">Images and diagrams</a><a href="#notes">Comments and highlights</a><a href="#share">Print, share and preview</a><a href="#privacy">Privacy and file access</a><a href="#troubleshoot">Troubleshooting</a></nav></aside>
-<article class="guide-content"><p class="eyebrow">Markdown Viewer</p><h1>Your reading guide.</h1><p class="lead">Everything you need to open a document, explore a project and review changes on your Mac.</p>
-<section id="install"><h2>Install and open</h2><ol><li>Download an available build from <a href="https://github.com/sebastianwessel/markdown-viewer/releases">GitHub Releases</a>. Check the release notes for your Mac’s architecture.</li><li>Unzip the archive and move <strong>Markdown Viewer.app</strong> to Applications.</li><li>Open the app and choose a Markdown file. To open another file, choose <strong>File → Open</strong> (⌘O), or use <strong>File → Open Folder</strong> (⇧⌘O) to explore a documentation folder.</li></ol><p>To make it your default Markdown app, select a Markdown file in Finder, press ⌘I, and choose Markdown Viewer under <strong>Open with</strong>. Select <strong>Change All</strong> to apply it to that file type.</p><div class="callout"><strong>First launch:</strong> Builds without Apple Developer notarization can require an extra macOS security confirmation. See the release notes for signing and installation details.</div></section>
-<section id="navigate"><h2>Navigate documents</h2><p>The left sidebar shows files and folders. Expand a folder and select a Markdown file to read it. The right sidebar shows the document outline: select a heading to jump there.</p><p>Relative links to other Markdown files and headings open in the same window. Use the Back and Forward toolbar arrows to revisit documents and reading positions. Click a folder in the breadcrumb to reveal it in the file tree. Show, hide or resize either sidebar to give the document more room.</p><p>Use ⌘F to find text and ⌘G for the next match.</p></section>
-<section id="reading"><h2>Reading and appearance</h2><p>Choose <strong>View → Appearance</strong> to follow the system or select light or dark. Under <strong>View → Text Size</strong>, adjust the reading size. These preferences are remembered.</p><p>Task lists, tables, GitHub alerts, footnotes, links and syntax-highlighted code are rendered for reading. Use <strong>Copy</strong> in a code block to copy the complete example. Task checkboxes reflect the file; edit the Markdown source to change them.</p><p>Open <strong>Document Properties</strong> from the toolbar or View menu to explore YAML front matter, including nested lists and multiline values.</p></section>
-<section id="review"><h2>Review Git changes</h2><p>In a Git checkout, choose a changed Markdown file in the tree or select <strong>Show Changes</strong> (⇧⌘D). The default comparison shows the earlier and current version side by side.</p><ul><li><strong>Since the last commit</strong> compares staged and unstaged working-copy edits with the last commit.</li><li><strong>Compare with a branch</strong> selects a local or already-fetched remote-tracking branch in the left sidebar footer. The comparison uses the common commit as its base and reviews the checked-out commit.</li><li><strong>Changed files</strong> filters the same folder tree to affected Markdown documents. Added, removed and renamed files are identified.</li></ul><p>Use the document header to choose rendered or raw Markdown independently of the side-by-side or inline layout. Colored marks and connecting bands show additions, removals and replacements; arrows and the change list move between them. The panes scroll together, though differently wrapped content may not align exactly line for line.</p><p>After saving, committing or fetching, use <strong>View → Refresh Changes</strong>. Historical snapshots are read-only. Relative images in a comparison are resolved from the working copy where possible.</p></section>
-<section id="media"><h2>Images and diagrams</h2><p>Hover over an image or Mermaid diagram to reveal controls. Zoom, pan, fit to view, open a separate window or enter full screen. Keyboard focus also reveals the controls. With a media canvas focused, use arrow keys to pan, + and − to zoom, 0 to fit, and F for full screen.</p><p>Supported Mermaid diagrams render locally. Unsupported diagrams display their source; Mermaid styling and interactive directives have limited support.</p></section>
-<section id="notes"><h2>Comments and highlights</h2><p>Select a passage and choose <strong>Add Comment</strong> (⇧⌘M). Save the comment, then click its margin marker or use the Notes sidebar to revisit it. For a highlight, choose <strong>Review → Highlight Selection</strong>.</p><p>Notes for <code>Notes.md</code> are saved alongside it in <code>Notes.md.review.json</code>; the folder must be writable. Keep both files together. If the source changes and a note cannot be confidently located, select the note and its passage, then use <strong>Review → Attach to Selection</strong>.</p></section>
-<section id="share"><h2>Print, share and preview</h2><p>Use <strong>File → Print</strong> (⌘P) for the rendered document or to save a PDF. During comparison, printing uses the current snapshot, or the earlier snapshot if the file was removed. Use <strong>Share</strong> to send the original Markdown file using macOS services.</p><p>In Finder, select a Markdown file and press Space to request a Quick Look preview. Finder controls which preview provider is used; enable the Markdown Viewer extension in System Settings if needed.</p></section>
-<section id="privacy"><h2>Privacy and file access</h2><p>The reader opens local files and stores annotations next to the corresponding document. HTTPS images referenced by a document can be downloaded automatically, which exposes your IP address and request metadata to the image host. Treat Markdown from unknown sources accordingly. Diagrams render locally.</p></section>
-<section id="troubleshoot"><h2>Troubleshooting</h2><dl><dt>A branch is missing</dt><dd>Fetch the branch in Git first; the app lists local and existing remote-tracking branches. Then choose Refresh Changes.</dd><dt>A note cannot be saved</dt><dd>Check that the folder containing the Markdown file is writable.</dd><dt>An image is missing in Finder preview</dt><dd>Quick Look may not have access to adjacent assets. Open the document in the app.</dd><dt>A diagram shows source text</dt><dd>The diagram may use unsupported Mermaid syntax or directives.</dd></dl><p>For more detail, see the <a href="https://github.com/sebastianwessel/markdown-viewer/blob/main/docs/reader-guide.md">complete reader guide</a>. Report a reproducible problem using <a href="https://github.com/sebastianwessel/markdown-viewer/issues">GitHub Issues</a>.</p></section>
-</article></main>
-<footer class="footer"><div class="container footer-inner"><a class="brand" href="./"><span class="brand-mark" aria-hidden="true">M<span>↓</span></span><span>Markdown Viewer</span></a><p>A native home for your Markdown.</p><div><a href="./">Home</a><a href="https://github.com/sebastianwessel/markdown-viewer">GitHub</a></div></div></footer>
+  <aside class="guide-nav">
+    <input type="search" aria-label="Search the guide" placeholder="Search the guide" hidden>
+    <p>On this page</p>
+    <nav aria-label="Guide sections">
+      <a href="#install">Install and open</a>
+      <a href="#updates">Check for updates</a>
+      <a href="#navigate">Browse a project</a>
+      <a href="#reading">Read and copy</a>
+      <a href="#review">Review Git changes</a>
+      <a href="#media">Images and diagrams</a>
+      <a href="#notes">Comments and highlights</a>
+      <a href="#share">Print, share and preview</a>
+      <a href="#shortcuts">Keyboard shortcuts</a>
+      <a href="#privacy">Privacy and files</a>
+      <a href="#troubleshoot">Troubleshooting</a>
+      <a href="#report">Report a problem</a>
+    </nav>
+  </aside>
+  <article class="guide-content">
+    <p class="eyebrow">Markdown Viewer for macOS</p>
+    <h1>User guide</h1>
+    <p class="lead">Start with one Markdown file, explore a folder of docs, or <a href="#review">review changes across a branch</a>.</p>
+
+    <section id="install">
+      <h2>Install and open</h2>
+      <p>Markdown Viewer runs on macOS 14 and later. You can build the app from source now.</p>
+      <details id="build" open>
+        <summary>Build from source</summary>
+        <p>Install Xcode with Swift 6.2 or newer and Git. Open Terminal and run these commands. The first build downloads the diagram renderer.</p>
+        <div class="terminal">
+          <div><span>Terminal</span><button id="copy-build" aria-live="polite" hidden>Copy commands</button></div>
+          <pre><code>git clone https://github.com/sebastianwessel/markdown-viewer.git
+cd markdown-viewer
+./scripts/build-app.sh
+open build</code></pre>
+        </div>
+        <p>In the Finder window that opens, drag <strong>Markdown Viewer.app</strong> into Applications. Try <code>Examples/Field-Notes.md</code> in the project folder for a sample document with a diagram and an image.</p>
+      </details>
+      <details>
+        <summary>Install a release when available</summary>
+        <p>On <a href="https://github.com/sebastianwessel/markdown-viewer/releases">GitHub Releases</a>, look under <strong>Assets</strong> for an app ZIP for your Mac. Choose <code>arm64</code> for Apple silicon. Unzip it and drag <strong>Markdown Viewer.app</strong> into Applications. Check the release notes for signing details. macOS may block builds that haven’t been notarized.</p>
+      </details>
+      <p>Open Markdown Viewer and pick a Markdown file. To explore a whole folder, choose <strong>File → Open Folder…</strong> (<kbd>⇧⌘O</kbd>). Return to this page with <strong>Help → Markdown Viewer User Guide</strong>.</p>
+      <h3>Make Markdown Viewer your default</h3>
+      <p>In Finder, select a Markdown file and press <kbd>⌘I</kbd>. Expand <strong>Open with</strong>, choose <strong>Markdown Viewer</strong>, then click <strong>Change All…</strong> to use it for that file type.</p>
+    </section>
+
+    <section id="updates">
+      <h2>Check for updates</h2>
+      <p>Choose <strong>Markdown Viewer → Check for Updates…</strong> to look for a newer stable release on GitHub. By default, the app also checks once a day while it’s open. Choose <strong>Markdown Viewer → Automatically Check for Updates</strong> to turn those checks off or on.</p>
+      <ol>
+        <li>When a new version appears, choose <strong>View Release Notes</strong> to see what changed, or <strong>Download Update…</strong> to get the ZIP. Choose <strong>Not Now</strong> to keep reading.</li>
+        <li>Choose a folder and click <strong>Download</strong>. You can cancel while the file downloads. After the app checks the ZIP against the release checksum, choose <strong>Show in Finder</strong>.</li>
+        <li>Quit Markdown Viewer. Unzip the archive, drag <strong>Markdown Viewer.app</strong> to Applications, and choose <strong>Replace</strong>. Reopen the app.</li>
+      </ol>
+      <p>If there’s no compatible download with a checksum, check the <a href="https://github.com/sebastianwessel/markdown-viewer/releases">release notes</a> or <a href="#build">build from source</a>. macOS may block an app that hasn’t been notarized.</p>
+    </section>
+
+    <section id="navigate">
+      <h2>Browse a project</h2>
+      <p>Open a folder and the reader looks for a README or index at the top level. If there isn’t one, choose a document in <strong>Files</strong>. Opening a single file inside a Git repository starts the tree at the repository root.</p>
+      <figure>
+        <a href="./assets/reader.webp"><img src="./assets/reader.webp" alt="Enlarge the Markdown Viewer window showing the file tree, document and heading outline" loading="lazy" decoding="async"></a>
+        <figcaption>Choose a file on the left and jump to a heading on the right.</figcaption>
+      </figure>
+      <ul>
+        <li><strong>Return to a document.</strong> In Files, choose <strong>Recents</strong> for pages you’ve opened in this folder. Click the star to keep the current page in <strong>Favorites</strong>. Click it again to remove it. Choose <strong>All files</strong> for the full tree. In short windows these shortcuts share a menu.</li>
+        <li><strong>Move between pages.</strong> Follow links to other Markdown files in the same window. Use <strong>Go → Back</strong> or <strong>Forward</strong> to revisit a reading position.</li>
+        <li><strong>Find your place.</strong> Click a folder in the path above the page to reveal it in Files. Click a heading in <strong>Outline</strong> to jump there.</li>
+        <li><strong>Search the current page.</strong> Click <strong>Find in Document</strong> in the toolbar or press <kbd>⌘F</kbd> and enter a phrase. In a split comparison, click the page you want to search first. Move to the next match with <kbd>⌘G</kbd> or the previous one with <kbd>⇧⌘G</kbd>.</li>
+      </ul>
+      <p>Drag a divider to give a pane more room. Use the buttons at either end of the toolbar to hide or show the sidebar and outline independently.</p>
+    </section>
+
+    <section id="reading">
+      <h2>Read and copy</h2>
+      <p>Use the appearance button in the toolbar or choose <strong>View → Appearance</strong>. <strong>Auto</strong> follows your Mac by default. Choose <strong>Light</strong> or <strong>Dark</strong> to keep the same appearance throughout the day. Choose <strong>View → Text Size</strong> to adjust the type. Both settings apply to all open documents and are remembered next time.</p>
+      <h3 id="code">Highlight and copy code</h3>
+      <p>In your Markdown file, put the language after the opening three backticks. Use <code>bash</code> for shell commands and <code>env</code>, <code>dotenv</code> or <code>.env</code> for environment variables. Close each block with three backticks on a line of their own.</p>
+      <details>
+        <summary>Try a Bash and .env example</summary>
+        <div class="terminal">
+          <div><span>Markdown</span><button id="copy-example" aria-live="polite" hidden>Copy example</button></div>
+          <pre><code>```bash
+export ATLAS_REGION="eu-west"
+atlas routes list --region "$ATLAS_REGION"
+```
+
+```env
+# Local development
+HOST=localhost
+ATLAS_URL="http://${HOST}:8080"
+ATLAS_TIMEOUT=30
+ATLAS_DEBUG=true
+```</code></pre>
+        </div>
+      </details>
+      <figure>
+        <a href="./assets/config.webp"><img src="./assets/config.webp" alt="Bash commands and .env settings in two code blocks with colored flags, variables, strings and numbers" loading="lazy" decoding="async"></a>
+        <figcaption>Syntax colors adapt to light and dark appearance. <a href="./assets/config-dark.webp">See the dark version</a>.</figcaption>
+      </figure>
+      <p>Click <strong>Copy</strong> in a code block’s header to keep its indentation and line breaks. A checkmark confirms the copy. To copy just a few lines, select them and press <kbd>⌘C</kbd>.</p>
+      <h3>Inspect document properties</h3>
+      <p>For a document with YAML front matter, click the info button or choose <strong>View → Document properties</strong>. Expand nested lists and groups, then select a value to copy it.</p>
+      <h3>Edit the original</h3>
+      <p>Use <strong>File → Open in Editor</strong> to choose an editor. The toolbar button remembers your choice. Use its arrow to switch editors. To check off a task, change <code>- [ ]</code> to <code>- [x]</code> in the source, save and reopen the document.</p>
+    </section>
+
+    <section id="review">
+      <h2>Review Git changes</h2>
+      <p>Open a local Git repository and select a changed Markdown file in <strong>Files</strong>. To compare the document you’re reading, click <strong>Show Changes</strong> or press <kbd>⇧⌘D</kbd>.</p>
+      <h3>Check your local edits</h3>
+      <p>Choose <strong>Since the last commit</strong> at the bottom of Files. The comparison includes staged and unstaged edits together. Select <strong>Changed files</strong> above the tree to focus on added, edited, renamed and removed documents.</p>
+      <h3>Review a pull request</h3>
+      <ol>
+        <li>In your Git client, fetch the latest changes and check out the branch you want to review.</li>
+        <li>Open <strong>Show Changes</strong>. At the bottom of Files, choose the branch the changes will merge into, such as <strong>Compare with origin/main</strong>. With the sidebar hidden, use <strong>View → Comparison baseline</strong>.</li>
+        <li>Select <strong>Changed files</strong> and move through the documents. The target stays selected as you switch files.</li>
+      </ol>
+      <p><strong>Previous</strong> shows the last commit the branches shared. <strong>Current</strong> shows the latest commit on your checked-out branch. To include uncommitted edits, switch back to <strong>Since the last commit</strong>.</p>
+      <figure>
+        <a href="./assets/review.webp"><img src="./assets/review.webp" alt="Enlarge a side-by-side comparison with connected changes between the two versions" loading="lazy" decoding="async"></a>
+        <figcaption>The two pages scroll together. Click a connecting band to jump to that change.</figcaption>
+      </figure>
+      <h3>Follow the changes</h3>
+      <p>Green bands widen toward additions. Red bands narrow where text was removed. Blue bands join passages that were rewritten. Hover over a band for a description, use the arrows to step through changes, or open the <strong>Change list</strong> to choose one.</p>
+      <h3>Compare the source with the finished page</h3>
+      <p>In <strong>Side-by-side comparison</strong>, switch <strong>Previous</strong> to <strong>Raw Markdown</strong> and leave <strong>Current</strong> rendered. You can inspect a link’s destination or table syntax on one side while reading the result on the other. The <strong>View</strong> menu changes both sides together.</p>
+      <figure>
+        <a href="./assets/mixed-dark.webp"><img src="./assets/mixed-dark.webp" alt="Previous Markdown source on the left and the rendered current revision on the right, in dark appearance" loading="lazy" decoding="async"></a>
+        <figcaption>Each version has its own display switch. The connecting bands follow the same edits.</figcaption>
+      </figure>
+      <p>Choose <strong>Inline comparison</strong> to see additions underlined and removals struck through on one page. It uses the current version’s display setting, or the previous one for a deleted file.</p>
+      <p>After saving, committing or fetching, choose <strong>View → Refresh Changes</strong>. Click <strong>Hide Changes</strong> or press <kbd>⇧⌘D</kbd> to resume reading at your previous position.</p>
+    </section>
+
+    <section id="media">
+      <h2>Images and diagrams</h2>
+      <p>Hover over a Mermaid diagram or unlinked image, or use Tab to focus it. On small images, open the ellipsis menu. Clicking a linked image follows its link.</p>
+      <ul>
+        <li><strong>Zoom and pan.</strong> Pinch or hold Command while scrolling, then drag to move around. Double-click to fit the whole item again.</li>
+        <li><strong>Keep a diagram beside the text.</strong> Choose <strong>Open in Separate Window</strong>. The diagram fits the window as you resize it. After zooming manually, choose <strong>Zoom to Fit</strong> to resume automatic fitting.</li>
+        <li><strong>Go full screen.</strong> Choose <strong>Toggle Full Screen</strong>. Leaving full screen returns you to the page or separate window you started from.</li>
+      </ul>
+      <p>With the image or diagram focused, use <kbd>+</kbd> and <kbd>−</kbd> to zoom, the arrow keys to pan and <kbd>0</kbd> to fit. Press <kbd>O</kbd> to open an inline item separately or <kbd>F</kbd> to toggle full screen.</p>
+    </section>
+
+    <section id="notes">
+      <h2>Comments and highlights</h2>
+      <ol>
+        <li>Return to reading with <strong>Hide Changes</strong> if you’re comparing versions. Select a passage.</li>
+        <li>Click <strong>Add Comment</strong> (<kbd>⇧⌘M</kbd>), type a note and choose <strong>Save</strong>. For a highlight alone, choose <strong>Review → Highlight Selection</strong>.</li>
+        <li>Click the bubble beside a passage or choose an entry in <strong>Notes</strong> to revisit it. Use <strong>Review → Edit Comment…</strong> or <strong>Delete Annotation</strong> to make changes.</li>
+      </ol>
+      <figure><a href="./assets/notes.webp"><img src="./assets/notes.webp" loading="lazy" alt="Enlarge the Notes sidebar and annotated document"></a></figure>
+      <p>Markdown Viewer saves notes in a separate file beside your document. For <code>Guide.md</code>, that file is <code>Guide.md.review.json</code>. Keep both together when you move a review. Comments stay local unless you share this file.</p>
+    </section>
+
+    <section id="share">
+      <h2>Print, share and preview</h2>
+      <h3>Send a formatted copy</h3>
+      <p>Choose <strong>File → Print…</strong> (<kbd>⌘P</kbd>), check the preview and select <strong>PDF → Save as PDF</strong>. Printing includes document properties and expanded sections. During a comparison, it prints the current version, or the earlier one for a removed file, without the change marks.</p>
+      <h3>Send editable Markdown</h3>
+      <p>Choose <strong>File → Share</strong> to send the original file through Mail, AirDrop or another macOS service. Include local images and the notes file separately if the recipient needs them.</p>
+      <h3>Preview a file in Finder</h3>
+      <p>Select the file and press <kbd>Space</kbd> for Quick Look. Press it again to close the preview. Open the document in the app to copy code, inspect diagrams or add notes.</p>
+    </section>
+
+    <section id="shortcuts">
+      <h2>Keyboard shortcuts</h2>
+      <p>⌘ means Command, ⇧ means Shift and ⌥ means Option.</p>
+      <dl class="shortcut-list">
+        <dt>Open a file</dt><dd><kbd>⌘O</kbd></dd>
+        <dt>Open a folder</dt><dd><kbd>⇧⌘O</kbd></dd>
+        <dt>Go back or forward</dt><dd><kbd>⌘[</kbd> / <kbd>⌘]</kbd></dd>
+        <dt>Toggle the sidebar</dt><dd><kbd>⌘\</kbd></dd>
+        <dt>Toggle the outline</dt><dd><kbd>⌥⌘\</kbd></dd>
+        <dt>Find text</dt><dd><kbd>⌘F</kbd></dd>
+        <dt>Next or previous match</dt><dd><kbd>⌘G</kbd> / <kbd>⇧⌘G</kbd></dd>
+        <dt>Copy the current code block</dt><dd><kbd>⇧⌘C</kbd></dd>
+        <dt>Show or hide changes</dt><dd><kbd>⇧⌘D</kbd></dd>
+        <dt>Comment on a selection</dt><dd><kbd>⇧⌘M</kbd></dd>
+        <dt>Print or save a PDF</dt><dd><kbd>⌘P</kbd></dd>
+      </dl>
+    </section>
+
+    <section id="privacy">
+      <h2>Privacy and files</h2>
+      <p>Mermaid diagrams render locally. Git comparisons use the history on your Mac. Relative images in earlier versions come from your current working folder, so an image may differ from the one originally committed.</p>
+      <p>The app and Quick Look automatically request remote HTTPS images referenced by a document. The image host can see the request and your IP address. Remote images larger than 10 MiB and redirects to non-HTTPS addresses are blocked.</p>
+      <p>Recents and Favorites are saved in the app’s preferences on your Mac, separately for each folder.</p>
+      <p><a href="#updates">Update checks</a> contact GitHub for public release information. GitHub can see your IP address. The app compares versions on your Mac. <a href="#report">Problem reports</a> stay on your Mac until you choose to open GitHub.</p>
+      <p>If you keep personal notes in a shared project, check for <code>*.review.json</code> files before committing changes or sharing the folder.</p>
+    </section>
+
+    <section id="troubleshoot">
+      <h2>Troubleshooting</h2>
+      <details>
+        <summary>My target branch is missing</summary>
+        <p>Fetch it in your Git client, then choose <strong>View → Refresh Changes</strong>. The menu lists local branches and remote branches your Mac already knows about.</p>
+      </details>
+      <details>
+        <summary>I can’t save a comment</summary>
+        <p>Exit comparison, select some text and check that you have permission to write to the folder containing the Markdown file. The app needs to save a separate notes file there.</p>
+      </details>
+      <details>
+        <summary>A note says “Passage unavailable”</summary>
+        <p>After editing the source, reopen the document. If Markdown Viewer can’t locate the passage, select the note in <strong>Notes</strong>, select the intended text, then choose <strong>Review → Attach to Selection</strong>.</p>
+      </details>
+      <details>
+        <summary>Finder shows source text or a missing image</summary>
+        <p>Search System Settings for “Extensions” and check that Markdown Viewer’s Quick Look extension is enabled. Finder may only have access to the Markdown file. Open it in the app to view adjacent images.</p>
+      </details>
+      <details>
+        <summary>A diagram appears as source code</summary>
+        <p>Check that the code fence is labeled <code>mermaid</code>. The reader shows the source when it can’t render a diagram. Some Mermaid diagram types, styling and interactive directives have limited support.</p>
+      </details>
+      <p>Still stuck? Check the <a href="https://github.com/sebastianwessel/markdown-viewer/blob/main/docs/reader-guide.md">detailed reference</a> or <a href="#report">report a problem</a>.</p>
+    </section>
+
+    <section id="report">
+      <h2>Report a problem</h2>
+      <p>GitHub issues are public. You need a GitHub account to submit one.</p>
+      <ol>
+        <li>Choose <strong>Help → Report a Problem…</strong>. Some error messages also offer <strong>Report a Problem…</strong>.</li>
+        <li>Read the preview on your Mac. It shows the app version and build, macOS version, processor architecture, affected area and, for some file errors, a short error code. The app leaves out filenames, paths, document text, logs and error messages. Choose <strong>Cancel</strong> to stop here.</li>
+        <li>Choose <strong>Open GitHub</strong> to send those details to GitHub and open an editable draft in your browser. Add a title, steps to reproduce the bug, what you expected and what happened. Remove private details and secrets before submitting.</li>
+      </ol>
+      <p>If the app won’t open, use the <a href="https://github.com/sebastianwessel/markdown-viewer/issues/new/choose">GitHub issue form</a> directly.</p>
+    </section>
+  </article>
+</main>
+<footer>
+  <div class="wrap bottom">
+    <a class="brand" href="./"><img src="./assets/icon.png" width="40" height="40" alt="">Markdown Viewer</a>
+    <nav aria-label="Footer"><a href="./#features">Features</a>
+      <a href="./guide.html">User guide</a>
+      <a href="https://github.com/sebastianwessel/markdown-viewer">GitHub <span aria-hidden="true">↗</span></a>
+      <a href="https://github.com/sponsors/sebastianwessel">Sponsor ↗</a>
+    </nav>
+  </div>
+</footer>
 </body></html>

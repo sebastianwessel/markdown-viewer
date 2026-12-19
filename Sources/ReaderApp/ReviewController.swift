@@ -61,8 +61,7 @@ final class ReviewController: NSObject, NSMenuItemValidation {
             // A companion file that we cannot read must not be overwritten.
             store = nil
             refresh([])
-            if let window { window.presentError(error, modalFor: window, delegate: nil, didPresent: nil, contextInfo: nil) }
-            else { NSApp.presentError(error) }
+            ProblemReporter.shared.present(error, during: .notes, in: window)
         }
     }
 
@@ -230,11 +229,7 @@ final class ReviewController: NSObject, NSMenuItemValidation {
             refresh(try store.update(operation), reveal: reveal)
             return true
         } catch {
-            if let parent = composer?.window ?? window {
-                NSAlert(error: error).beginSheetModal(for: parent)
-            } else {
-                NSApp.presentError(error)
-            }
+            ProblemReporter.shared.present(error, during: .notes, in: composer?.window ?? window)
             return false
         }
     }

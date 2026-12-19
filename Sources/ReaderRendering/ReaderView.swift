@@ -170,14 +170,12 @@ public final class ReaderView: NSScrollView, NSTextViewDelegate {
         let next = try MarkdownDocument(source: source, directory: url.deletingLastPathComponent(), appearance: effectiveAppearance,
                                         allowsCodeCopy: false, showsInlineDocumentProperties: false)
         next.makeRaw()
-        let changes = next.compareRaw(with: baseline)
-        if source.isEmpty, !baseline.isEmpty {
-            let previous = try MarkdownDocument(source: baseline, directory: url.deletingLastPathComponent(),
-                                                appearance: effectiveAppearance, allowsCodeCopy: false,
-                                                showsInlineDocumentProperties: false)
-            previous.makeRaw()
-            next.useRemovedOutline(from: previous)
-        }
+        let previous = try MarkdownDocument(
+            source: baseline, directory: url.deletingLastPathComponent(), appearance: effectiveAppearance,
+            allowsCodeCopy: false, showsInlineDocumentProperties: false)
+        previous.makeRaw()
+        let changes = next.compareRaw(with: previous)
+        if source.isEmpty, !baseline.isEmpty { next.useRemovedOutline(from: previous) }
         install(next, at: url)
         return changes
     }
@@ -187,35 +185,56 @@ public final class ReaderView: NSScrollView, NSTextViewDelegate {
     /// text on one side. This makes synchronized scrolling independent of
     /// how the two documents wrap or lay out their different content.
     @discardableResult
-    public func showComparedSnapshot(_ source: String, at url: URL, against other: String,
-                                     otherURL: URL, isCurrent: Bool, raw: Bool) throws -> [ReaderChange] {
-        let next = try MarkdownDocument(source: source, directory: url.deletingLastPathComponent(), appearance: effectiveAppearance,
-                                        allowsCodeCopy: allowsCodeCopy && !raw,
-                                        showsInlineDocumentProperties: !raw && showsInlineDocumentProperties)
+    public func showComparedSnapshot(
+        _ source: String, at url: URL, against other: String,
+        otherURL: URL, isCurrent: Bool, raw: Bool, otherRaw: Bool = false
+    ) throws -> [ReaderChange] {
+        let next = try MarkdownDocument(
+            source: source, directory: url.deletingLastPathComponent(), appearance: effectiveAppearance,
+            allowsCodeCopy: allowsCodeCopy && !raw,
+            showsInlineDocumentProperties: !raw && showsInlineDocumentProperties)
         let edits: [SnapshotEdit]
         let otherText: String
-        if raw {
-            next.makeRaw()
+        let projection: SnapshotProjection?
+        if raw || otherRaw {
+            // Both panes compare the same source lines. Only the rendered
+            // pane needs to project those edits into its display coordinates.
+            if raw { next.makeRaw() }
             otherText = other
-            edits = DocumentComparison.rawEdits(current: isCurrent ? source : other, baseline: isCurrent ? other : source)
+            edits = DocumentComparison.rawEdits(
+                current: isCurrent ? source : other, baseline: isCurrent ? other : source)
+            projection = raw || edits.isEmpty ? nil : next.snapshotProjection()
         } else {
-            let previous = try MarkdownDocument(source: other, directory: otherURL.deletingLastPathComponent(),
-                                                appearance: effectiveAppearance, allowsCodeCopy: allowsCodeCopy,
-                                                showsInlineDocumentProperties: showsInlineDocumentProperties)
+            projection = nil
+            let previous = try MarkdownDocument(
+                source: other, directory: otherURL.deletingLastPathComponent(),
+                appearance: effectiveAppearance, allowsCodeCopy: allowsCodeCopy,
+                showsInlineDocumentProperties: showsInlineDocumentProperties)
             otherText = previous.text.string
             edits = isCurrent ? next.snapshotEdits(with: previous) : previous.snapshotEdits(with: next)
         }
-        let changes = edits.map { $0.change(isCurrent: isCurrent) }
-        let earlierText = (isCurrent ? otherText : next.text.string) as NSString
-        let currentText = (isCurrent ? next.text.string : otherText) as NSString
+        let changes = edits.map { $0.change(isCurrent: isCurrent, projection: projection) }
+        let ownText = projection == nil ? next.text.string : source
+        let earlierText = (isCurrent ? otherText : ownText) as NSString
+        let currentText = (isCurrent ? ownText : otherText) as NSString
         let marks = zip(changes, edits).map { change, edit -> ReaderChangeMark in
-            let tone: ReaderChangeMark.Tone = change.range.length == 0 ? (isCurrent ? .removed : .added) : (isCurrent ? .added : .removed)
+            let tone: ReaderChangeMark.Tone =
+                change.kind == .added || (change.kind == .modified && isCurrent) ? .added : .removed
             ReaderChangeMark.apply(tone, to: next.text, range: change.range)
-            if change.kind == .modified, edit.before.length + edit.current.length <= 3200 {
-                let old = earlierText.substring(with: edit.before), new = currentText.substring(with: edit.current)
-                for detail in DocumentComparison.replacementDetails(before: old, current: new, isCurrent: isCurrent) {
-                    next.text.addAttribute(.backgroundColor, value: tone.color.withAlphaComponent(0.30),
-                                           range: NSRange(location: change.range.location + detail.location, length: detail.length))
+            if change.kind == .modified, change.range.length > 0,
+                edit.before.length + edit.current.length <= 3200
+            {
+                let old = earlierText.substring(with: edit.before)
+                let new = currentText.substring(with: edit.current)
+                for detail in DocumentComparison.replacementDetails(
+                    before: old, current: new, isCurrent: isCurrent)
+                {
+                    let start = isCurrent ? edit.current.location : edit.before.location
+                    let range = NSRange(location: start + detail.location, length: detail.length)
+                    let visible = projection?.detail(for: range) ?? range
+                    if visible.length > 0, NSIntersectionRange(change.range, visible) == visible {
+                        ReaderChangeMark.applyDetail(tone, to: next.text, range: visible)
+                    }
                 }
             }
             return ReaderChangeMark(range: change.range, tone: tone)
