@@ -5,6 +5,23 @@ import XCTest
 
 @MainActor
 final class DocumentToolbarTests: XCTestCase {
+    func testCompactModeKeepsSelectionAndRestoresLabel() throws {
+        _ = NSApplication.shared
+        let modes = CommentModePicker()
+        let item = modes.makeItem(.init("mode"))
+        let picker = try XCTUnwrap(item.view as? NSPopUpButton)
+        modes.refresh(mode: .question, enabled: true, compact: true)
+        let compactWidth = picker.intrinsicContentSize.width
+        XCTAssertEqual(picker.item(at: 0)?.title, "")
+        XCTAssertNotNil(picker.item(at: 0)?.image)
+        XCTAssertTrue(picker.toolTip?.contains(ReviewIntent.question.reviewTitle) == true)
+        XCTAssertEqual(
+            item.menuFormRepresentation?.submenu?.item(withTitle: ReviewIntent.question.modeTitle)?.state, .on)
+        modes.refresh(mode: .question, enabled: true, compact: false)
+        XCTAssertEqual(picker.item(at: 0)?.title, ReviewIntent.question.reviewTitle)
+        XCTAssertGreaterThan(picker.intrinsicContentSize.width, compactWidth)
+    }
+
     func testAppearanceMenuTracksAllWindowsAndDefault() throws {
         _ = NSApplication.shared
         let preferences = ReadingPreferences()
@@ -16,23 +33,21 @@ final class DocumentToolbarTests: XCTestCase {
             NSApp.appearance = appearance
         }
         defaults.removeObject(forKey: "ReaderTheme")
-        let first = preferences.makeAppearanceItem(identifier: .init("first"))
-        let second = preferences.makeAppearanceItem(identifier: .init("second"))
         let view = NSMenu()
         preferences.addItems(to: view)
         let menu = try XCTUnwrap(view.items.first?.submenu)
-        XCTAssertEqual(first.menu.items.first?.title, localized("System"))
-        XCTAssertEqual(first.menu.items.first?.state, .on)
+        XCTAssertEqual(menu.items.first?.title, localized("System"))
+        XCTAssertEqual(menu.items.first?.state, .on)
         for (index, name) in [(2, NSAppearance.Name.darkAqua), (1, .aqua), (0, nil)]
             as [(Int, NSAppearance.Name?)]
         {
-            let item = (index == 2 ? menu : second.menu).items[index]
+            let more = preferences.makeAppearanceMenu()
+            let item = (index == 2 ? menu : more).items[index]
             XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(item.action), to: item.target, from: item))
             XCTAssertEqual(NSApp.appearance?.name, name)
-            for toolbar in [first, second] {
-                XCTAssertEqual(toolbar.menu.items.filter { $0.state == .on }.map(\.title), [item.title])
-                XCTAssertTrue(toolbar.toolTip?.contains(item.title) == true)
-                XCTAssertNotNil(toolbar.image)
+            for choices in [menu, more, preferences.makeAppearanceMenu()] {
+                for option in choices.items { XCTAssertTrue(preferences.validateMenuItem(option)) }
+                XCTAssertEqual(choices.items.filter { $0.state == .on }.map(\.title), [item.title])
             }
         }
     }
@@ -71,70 +86,64 @@ final class DocumentToolbarTests: XCTestCase {
         XCTAssertNil(field.toolTip)
     }
 
-    func testDocumentActionsFollowCurrentOriginalAndEditor() throws {
+    func testToolbarGroupsModeAndDocumentActions() throws {
         _ = NSApplication.shared
-        var original: URL?
-        var editor: EditorMenu?
-        let toolbar = DocumentActionToolbar(documentURL: { original }, editor: { editor })
-        let editorItem = try XCTUnwrap(toolbar.makeEditorItem(identifier: .init("editor")) as? NSMenuToolbarItem)
-        let shareItem = try XCTUnwrap(toolbar.makeShareItem(identifier: .init("share")) as? NSSharingServicePickerToolbarItem)
-        XCTAssertFalse(editorItem.isEnabled)
-        XCTAssertTrue(editorItem.showsIndicator)
-        XCTAssertEqual(editorItem.toolTip, localized("toolbar.originalUnavailable"))
-        XCTAssertFalse(shareItem.isEnabled)
-        XCTAssertTrue(toolbar.items(for: shareItem).isEmpty)
-
-        let first = URL(fileURLWithPath: "/tmp/first.md")
-        original = first
-        editor = EditorMenu(file: first)
-        toolbar.refresh()
-        XCTAssertTrue(editorItem.isEnabled)
-        XCTAssertTrue(shareItem.isEnabled)
-        XCTAssertEqual(shareItem.toolTip, localized("Share"))
-        XCTAssertTrue(editorItem.menu.delegate === editor)
-        XCTAssertEqual(toolbar.items(for: shareItem) as? [URL], [first])
-
-        let second = URL(fileURLWithPath: "/tmp/second.md")
-        original = second
-        editor = EditorMenu(file: second)
-        NotificationCenter.default.post(name: EditorMenu.preferredApplicationDidChange, object: nil)
-        XCTAssertTrue(editorItem.menu.delegate === editor)
-        XCTAssertEqual(toolbar.items(for: shareItem) as? [URL], [second])
-
-        original = nil
-        editor = nil
-        toolbar.refresh()
-        XCTAssertFalse(editorItem.isEnabled)
-        XCTAssertFalse(shareItem.isEnabled)
-        XCTAssertNil(editorItem.menu.delegate)
-        XCTAssertTrue(toolbar.items(for: shareItem).isEmpty)
+        let folder = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let first = folder.appendingPathComponent("First.md")
+        let second = folder.appendingPathComponent("Second.md")
+        try Data("---\ntitle: First\n---\n# Start".utf8).write(to: first)
+        try Data("# Next".utf8).write(to: second)
+        let reader = try ReaderWindow(url: first)
+        defer { reader.close() }
+        let toolbar = try XCTUnwrap(reader.window?.toolbar)
+        let ids = toolbar.items.map { $0.itemIdentifier.rawValue }
+        XCTAssertEqual(Array(ids.prefix(3)), ["filesSidebar", "history", "commentMode"])
+        XCTAssertTrue(toolbar.items[2].isNavigational)
+        XCTAssertEqual(ids.contains("askAssistant"), ReaderDistribution.current.supportsExternalTools)
+        XCTAssertTrue(Set(ids).isDisjoint(with: ["shareDocument", "editDocument", "readingAppearance", "properties"]))
+        let more = try XCTUnwrap(toolbar.items.first { $0.itemIdentifier.rawValue == "more" } as? NSMenuToolbarItem)
+        XCTAssertFalse(more.showsIndicator)
+        XCTAssertNotNil(more.image)
+        XCTAssertEqual(more.label, localized("More"))
+        let comment = try XCTUnwrap(toolbar.items.first { $0.itemIdentifier.rawValue == "addComment" }?.image)
+        if ReaderDistribution.current.supportsExternalTools {
+            let chat = try XCTUnwrap(toolbar.items.first { $0.itemIdentifier.rawValue == "askAssistant" }?.image)
+            XCTAssertNotEqual(chat.tiffRepresentation, comment.tiffRepresentation)
+        }
+        XCTAssertEqual(more.menu.numberOfItems, 5)
+        let overflow = try XCTUnwrap(more.menuFormRepresentation?.submenu)
+        func check(_ menu: NSMenu, original: Bool, properties: Bool) throws {
+            menu.delegate?.menuNeedsUpdate?(menu)
+            let actions = menu.items.filter { !$0.isSeparatorItem }
+            XCTAssertEqual(actions.count, 4)
+            let edit = try XCTUnwrap(menu.item(withTitle: localized("Open in Editor")))
+            XCTAssertEqual(edit.isEnabled, original)
+            if original { XCTAssertTrue(edit.submenu?.delegate === reader.editor) }
+            XCTAssertEqual(actions[1].isEnabled, original)
+            let appearance = try XCTUnwrap(menu.item(withTitle: localized("Appearance"))?.submenu)
+            XCTAssertEqual(appearance.items.filter { $0.state == .on }.count, 1)
+            let info = try XCTUnwrap(menu.item(withTitle: localized("Document properties")))
+            XCTAssertEqual(info.action, #selector(ReaderWindow.showDocumentProperties(_:)))
+            XCTAssertEqual(info.isEnabled, properties)
+        }
+        try check(more.menu, original: true, properties: true)
+        reader.navigate(to: second)
+        try check(overflow, original: true, properties: false)
+        try FileManager.default.removeItem(at: second)
+        try check(more.menu, original: false, properties: false)
     }
 
-    func testPropertiesCommandAndOverflowFollowRevisionAvailability() throws {
-        _ = NSApplication.shared
+    func testPropertiesFollowRevisionAvailability() {
         let properties = DocumentPropertiesToolbar()
-        let item = properties.makeItem(identifier: .init("properties"))
-        let button = try XCTUnwrap(item.view as? NSButton)
-        let overflow = try XCTUnwrap(item.menuFormRepresentation)
-        XCTAssertFalse(item.isEnabled)
-        XCTAssertEqual(item.toolTip, localized("properties.unavailable"))
-        XCTAssertFalse(button.isEnabled)
-        XCTAssertFalse(overflow.isEnabled)
-
+        XCTAssertFalse(properties.hasProperties)
         let previous = ReaderDocumentProperties(markdown: "---\ntitle: Previous\n---\n# Content")
-        XCTAssertNotNil(previous)
         properties.update(nil, baseline: previous, comparesVersions: true, showsBefore: true)
         XCTAssertTrue(properties.hasProperties)
-        XCTAssertTrue(item.isEnabled)
-        XCTAssertEqual(item.toolTip, localized("Document properties"))
-        XCTAssertTrue(button.isEnabled)
-        XCTAssertTrue(overflow.isEnabled)
-
         properties.update(nil)
         XCTAssertFalse(properties.hasProperties)
-        XCTAssertFalse(item.isEnabled)
-        XCTAssertFalse(button.isEnabled)
-        XCTAssertFalse(overflow.isEnabled)
     }
 
     func testReadingPreferenceMenusKeepSingleCurrentChoice() throws {

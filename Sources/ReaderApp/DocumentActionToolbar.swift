@@ -1,81 +1,71 @@
 import AppKit
 
+/// Resolve file actions when the menu opens. A window can change documents or
+/// display a deleted revision without replacing its toolbar.
 @MainActor
-final class DocumentActionToolbar: NSObject {
-    private let documentURL: () -> URL?
-    private let editor: () -> EditorMenu?
-    private weak var shareItem: NSSharingServicePickerToolbarItem?
-    private weak var editorItem: NSMenuToolbarItem?
+final class DocumentActionToolbar: NSObject, NSMenuDelegate {
+    private weak var reader: ReaderWindow?
+    private var sharingPicker: NSSharingServicePicker?
 
-    init(documentURL: @escaping () -> URL?, editor: @escaping () -> EditorMenu?) {
-        self.documentURL = documentURL
-        self.editor = editor
-        super.init()
-        NotificationCenter.default.addObserver(self, selector: #selector(refresh),
-                                               name: EditorMenu.preferredApplicationDidChange, object: nil)
+    init(reader: ReaderWindow) {
+        self.reader = reader
     }
 
-    func makeEditorItem(identifier: NSToolbarItem.Identifier) -> NSToolbarItem {
+    func makeItem(identifier: NSToolbarItem.Identifier) -> NSMenuToolbarItem {
         let item = NSMenuToolbarItem(itemIdentifier: identifier)
-        let label = localized("Open in Editor")
-        item.label = label
-        item.paletteLabel = label
-        item.toolTip = label
-        item.image = NSImage(systemSymbolName: "square.and.pencil", accessibilityDescription: label)
-        item.target = self
-        item.menu.title = label
-        item.menu.delegate = editor()
+        let title = localized("More")
+        item.label = title
+        item.paletteLabel = title
+        item.toolTip = title
+        item.image = NSImage(systemSymbolName: "ellipsis.circle", accessibilityDescription: title)
+        item.showsIndicator = false
         item.autovalidates = false
-        editorItem = item
-        refresh()
+        item.visibilityPriority = .high
+        item.menu.title = title
+        item.menu.delegate = self
+        menuNeedsUpdate(item.menu)
         return item
     }
 
-    func makeShareItem(identifier: NSToolbarItem.Identifier) -> NSToolbarItem {
-        let item = NSSharingServicePickerToolbarItem(itemIdentifier: identifier)
-        item.delegate = self
-        item.label = localized("Share")
-        item.paletteLabel = item.label
-        item.toolTip = documentURL() == nil ? localized("toolbar.originalUnavailable") : item.label
-        item.autovalidates = false
-        item.isEnabled = documentURL() != nil
-        shareItem = item
-        return item
-    }
-
-    @objc func refresh() {
-        let enabled = documentURL() != nil
-        let current = editor()
-        if editorItem?.menu.delegate !== current { editorItem?.menu.removeAllItems() }
-        editorItem?.menu.delegate = current
-        // On first use the item goes directly to the list of editors. A later
-        // click opens the remembered editor, with the list in the native menu.
-        let preferred = current?.preferredApplication
-        editorItem?.action = preferred == nil ? nil : #selector(openEditor)
-        // The menu remains a visible affordance before an editor is chosen.
-        editorItem?.showsIndicator = true
-        editorItem?.isEnabled = enabled && current != nil
-        shareItem?.isEnabled = enabled
-        if !enabled {
-            editorItem?.toolTip = localized("toolbar.originalUnavailable")
-            shareItem?.toolTip = localized("toolbar.originalUnavailable")
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        menu.removeAllItems()
+        menu.autoenablesItems = false
+        guard let reader else { return }
+        let original = reader.availableOriginalURL
+        let edit = menu.addItem(withTitle: localized("Open in Editor"), action: nil, keyEquivalent: "")
+        edit.image = NSImage(systemSymbolName: "square.and.pencil", accessibilityDescription: nil)
+        if original != nil, let editor = reader.editor {
+            edit.submenu = NSMenu(title: edit.title)
+            edit.submenu?.delegate = editor
         } else {
-            editorItem?.toolTip = preferred.map {
-                String(format: localized("Open in %@"), FileManager.default.displayName(atPath: $0.path))
-            } ?? localized("Choose Editor…")
-            shareItem?.toolTip = localized("Share")
+            edit.isEnabled = false
+            edit.toolTip = localized("toolbar.originalUnavailable")
         }
-    }
 
-    @objc private func openEditor() {
-        guard documentURL() != nil else { return }
-        guard editor()?.openPreferred() != true else { return }
-        refresh()
-    }
-}
+        // File → Share owns its own standard menu item. AppKit menu items
+        // cannot be mounted in two menus simultaneously.
+        sharingPicker = original.map { NSSharingServicePicker(items: [$0]) }
+        if let share = sharingPicker?.standardShareMenuItem {
+            menu.addItem(share)
+        } else {
+            let share = menu.addItem(withTitle: localized("Share"), action: nil, keyEquivalent: "")
+            share.image = NSImage(systemSymbolName: "square.and.arrow.up", accessibilityDescription: nil)
+            share.toolTip = localized("toolbar.originalUnavailable")
+            share.isEnabled = false
+        }
 
-extension DocumentActionToolbar: NSSharingServicePickerToolbarItemDelegate {
-    func items(for pickerToolbarItem: NSSharingServicePickerToolbarItem) -> [Any] {
-        documentURL().map { [$0] } ?? []
+        menu.addItem(.separator())
+        let choices = ReadingPreferences.shared.makeAppearanceMenu()
+        let appearance = menu.addItem(withTitle: choices.title, action: nil, keyEquivalent: "")
+        appearance.image = NSImage(systemSymbolName: "circle.lefthalf.filled", accessibilityDescription: nil)
+        appearance.submenu = choices
+
+        let info = menu.addItem(
+            withTitle: localized("Document properties"), action: #selector(ReaderWindow.showDocumentProperties(_:)),
+            keyEquivalent: "")
+        info.image = NSImage(systemSymbolName: "info.circle", accessibilityDescription: nil)
+        info.target = reader
+        info.isEnabled = reader.validateMenuItem(info)
+        if !info.isEnabled { info.toolTip = localized("properties.unavailable") }
     }
 }

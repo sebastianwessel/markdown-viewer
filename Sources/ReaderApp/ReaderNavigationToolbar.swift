@@ -37,6 +37,7 @@ final class ReaderNavigationToolbar: NSObject {
         item.label = localized("History")
         item.paletteLabel = item.label
         item.isNavigational = true
+        item.visibilityPriority = .high
         item.view = stack
         let overflow = NSMenuItem(title: item.label, action: nil, keyEquivalent: "")
         let menu = NSMenu(title: item.label)

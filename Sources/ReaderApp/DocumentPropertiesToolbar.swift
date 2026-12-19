@@ -3,10 +3,8 @@ import ReaderRendering
 import SwiftUI
 
 @MainActor
-final class DocumentPropertiesToolbar: NSObject, NSMenuItemValidation {
-    private let button = NSButton()
+final class DocumentPropertiesToolbar {
     private let popover = NSPopover()
-    private weak var toolbarItem: NSToolbarItem?
     weak var hostWindow: NSWindow?
 
     var hasProperties: Bool { properties != nil || comparesVersions }
@@ -15,37 +13,8 @@ final class DocumentPropertiesToolbar: NSObject, NSMenuItemValidation {
     private var comparesVersions = false
     private var showsBefore = false
 
-    override init() {
-        super.init()
-        let title = localized("Document properties")
-        button.image = NSImage(systemSymbolName: "info.circle", accessibilityDescription: title)
-        button.imagePosition = .imageOnly
-        button.bezelStyle = .automatic
-        button.toolTip = localized("properties.unavailable")
-        button.setAccessibilityLabel(title)
-        button.target = self
-        button.action = #selector(toggle(_:))
-        button.isEnabled = false
-        button.widthAnchor.constraint(equalToConstant: 28).isActive = true
+    init() {
         popover.behavior = .transient
-    }
-
-    func makeItem(identifier: NSToolbarItem.Identifier) -> NSToolbarItem {
-        let item = NSToolbarItem(itemIdentifier: identifier)
-        item.label = localized("Document properties")
-        item.paletteLabel = item.label
-        item.toolTip = button.toolTip
-        item.view = button
-        item.target = self
-        item.action = #selector(toggle(_:))
-        let overflow = NSMenuItem(title: item.label, action: #selector(toggle(_:)), keyEquivalent: "")
-        overflow.target = self
-        overflow.isEnabled = hasProperties
-        item.menuFormRepresentation = overflow
-        item.autovalidates = false
-        item.isEnabled = hasProperties
-        toolbarItem = item
-        return item
     }
 
     func update(_ properties: ReaderDocumentProperties?, baseline: ReaderDocumentProperties? = nil,
@@ -55,11 +24,6 @@ final class DocumentPropertiesToolbar: NSObject, NSMenuItemValidation {
         self.baseline = baseline
         self.comparesVersions = comparesVersions
         self.showsBefore = comparesVersions && showsBefore
-        button.isEnabled = hasProperties
-        button.toolTip = localized(hasProperties ? "Document properties" : "properties.unavailable")
-        toolbarItem?.isEnabled = hasProperties
-        toolbarItem?.toolTip = button.toolTip
-        toolbarItem?.menuFormRepresentation?.isEnabled = hasProperties
     }
 
     func show() {
@@ -70,24 +34,14 @@ final class DocumentPropertiesToolbar: NSObject, NSMenuItemValidation {
             properties: properties, baseline: baseline, comparesVersions: comparesVersions,
             width: maxWidth, showsBefore: showsBefore
         ))
-        if let toolbarItem, window.toolbar?.visibleItems?.contains(where: { $0 === toolbarItem }) == true,
-           button.window === window {
-            popover.show(relativeTo: button.bounds, of: button, preferredEdge: .maxY)
-        } else {
-            // The menu and change list work even when Properties is in overflow.
-            let y = content.isFlipped ? content.bounds.minY + 10 : content.bounds.maxY - 10
-            let anchor = NSRect(x: content.bounds.maxX - 18, y: y, width: 1, height: 1)
-            popover.show(relativeTo: anchor, of: content, preferredEdge: content.isFlipped ? .maxY : .minY)
-        }
+        let y = content.isFlipped ? content.bounds.minY + 10 : content.bounds.maxY - 10
+        let anchor = NSRect(x: content.bounds.maxX - 18, y: y, width: 1, height: 1)
+        popover.show(relativeTo: anchor, of: content, preferredEdge: content.isFlipped ? .maxY : .minY)
     }
 
-    @objc func toggle(_ sender: Any?) {
+    func toggle() {
         if popover.isShown { popover.performClose(nil) }
         else { show() }
-    }
-
-    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
-        hasProperties && hostWindow?.attachedSheet == nil
     }
 }
 

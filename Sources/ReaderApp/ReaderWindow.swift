@@ -7,19 +7,15 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
     private static let modeID = NSToolbarItem.Identifier("commentMode")
     private static let commentID = NSToolbarItem.Identifier("addComment")
     private static let historyID = NSToolbarItem.Identifier("history")
-    private static let editID = NSToolbarItem.Identifier("editDocument")
-    private static let shareID = NSToolbarItem.Identifier("shareDocument")
-    private static let propertiesID = NSToolbarItem.Identifier("properties")
+    private static let moreID = NSToolbarItem.Identifier("more")
     private static let assistantID = NSToolbarItem.Identifier("askAssistant")
     private static let compareID = NSToolbarItem.Identifier("compareDocument")
-    private static let appearanceID = NSToolbarItem.Identifier("readingAppearance")
     private static let findID = NSToolbarItem.Identifier("findInDocument")
     private let split = NSSplitViewController()
     private let sidebar = ContentsSidebar()
     let reader: ReaderView
     private let comparison: DocumentReviewSession
-    private lazy var documentActions = DocumentActionToolbar(documentURL: { [weak self] in self?.availableOriginalURL },
-                                                             editor: { [weak self] in self?.editor })
+    private lazy var documentActions = DocumentActionToolbar(reader: self)
     private let properties = DocumentPropertiesToolbar()
     private lazy var find = DocumentFindToolbar { [weak self] in self?.findTarget }
     private weak var changesItem: NSToolbarItemGroup?
@@ -386,6 +382,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         let enabled = isInRepository || comparison.isActive
         let title = localized(comparison.isActive ? "toolbar.hideChanges" : "toolbar.compare")
         changesItem?.setSelected(comparison.isActive, at: 0)
+        changesItem?.visibilityPriority = enabled ? .high : .low
         changesItem?.isEnabled = enabled
         changesItem?.subitems.first?.isEnabled = enabled
         changesItem?.label = title
@@ -564,7 +561,6 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         do {
             try display(entry, reloading: true)
             reader.restoreScrollPosition(viewport)
-            documentActions.refresh()
             updateDocumentPresentation()
             updateReviewActions()
             return true
@@ -630,7 +626,6 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         if let documentURL { reviewSidebar.revealFile(documentURL) }
         navigator.update(documentURL: current, rootURL: visibleRoot,
                          canGoBack: history.canGoBack, canGoForward: history.canGoForward)
-        documentActions.refresh()
         updateReviewActions()
     }
 
@@ -982,7 +977,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         }
     }
 
-    @objc func showDocumentProperties(_ sender: Any?) { properties.toggle(sender) }
+    @objc func showDocumentProperties(_ sender: Any?) { properties.toggle() }
 
     @objc func showInFinder(_ sender: Any?) {
         guard window?.attachedSheet == nil, let url = availableOriginalURL else { return }
@@ -1028,15 +1023,11 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
     @objc func toggleOutline(_ sender: Any?) { split.toggleInspector(sender) }
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        let navigation: [NSToolbarItem.Identifier] = [Self.sidebarID, Self.historyID, .flexibleSpace]
+        let navigation: [NSToolbarItem.Identifier] = [Self.sidebarID, Self.historyID, Self.modeID]
         let review: [NSToolbarItem.Identifier] =
             ReaderDistribution.current.supportsExternalTools
-            ? [Self.compareID, Self.modeID, Self.commentID, Self.assistantID] : [Self.modeID, Self.commentID]
-        let actions: [NSToolbarItem.Identifier] = [Self.editID, Self.shareID]
-        let reading: [NSToolbarItem.Identifier] = [
-            Self.appearanceID, Self.propertiesID, Self.findID, .toggleInspector,
-        ]
-        return navigation + review + [.space] + actions + [.space] + reading
+            ? [Self.compareID, Self.commentID, Self.assistantID] : [Self.commentID]
+        return navigation + [.flexibleSpace] + review + [.space, Self.findID, Self.moreID, .toggleInspector]
     }
 
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
@@ -1050,6 +1041,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
             // when the system places navigational items before the title.
             let item = NSToolbarItem(itemIdentifier: identifier)
             item.isNavigational = true
+            item.visibilityPriority = .high
             item.image = NSImage(systemSymbolName: "sidebar.left", accessibilityDescription: sidebarTitle)
             item.label = sidebarTitle
             item.paletteLabel = sidebarTitle
@@ -1058,23 +1050,20 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
             item.action = #selector(toggleSidebar(_:))
             return item
         case Self.historyID: return navigator.makeHistoryItem(identifier: identifier)
-        case Self.appearanceID:
-            return ReadingPreferences.shared.makeAppearanceItem(identifier: identifier)
+        case Self.moreID: return documentActions.makeItem(identifier: identifier)
         case Self.findID: return find.makeItem(identifier: identifier)
         case Self.modeID: return commentModes.makeItem(identifier)
         case Self.commentID: return review?.makeCommentItem(identifier: identifier)
-        case Self.editID: return documentActions.makeEditorItem(identifier: identifier)
-        case Self.shareID: return documentActions.makeShareItem(identifier: identifier)
-        case Self.propertiesID: return properties.makeItem(identifier: identifier)
         case Self.assistantID:
             let label = assistantString("Ask Assistant")
             let item = NSToolbarItem(itemIdentifier: identifier)
-            item.image = NSImage(systemSymbolName: "bubble.left.and.text.bubble.right", accessibilityDescription: label)
+            item.image = NSImage(systemSymbolName: "sparkles", accessibilityDescription: label)
             item.label = label
             item.paletteLabel = label
             item.toolTip = label
             item.target = self
             item.action = #selector(askAssistant)
+            item.visibilityPriority = .high
             return item
         case Self.compareID:
             let label = localized("toolbar.compare")
@@ -1133,7 +1122,6 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         if window?.attachedSheet == nil, let documentURL, Self.isReadableOriginal(documentURL) != (readingSource != nil) {
             refreshReadingCopy()
         }
-        documentActions.refresh()
         updateReviewActions()
         if !comparison.isActive { refreshFileStatuses() }
     }
@@ -1269,7 +1257,9 @@ extension ReaderWindow {
         guard let review else { return }
         let intent = review.guidedIntent
         let enabled = !review.isComposing && window?.attachedSheet == nil
-        commentModes.refresh(mode: intent, enabled: enabled && (review.canEditNotes || intent != nil))
+        commentModes.refresh(
+            mode: intent, enabled: enabled && (review.canEditNotes || intent != nil),
+            compact: (window?.frame.width ?? 800) < 780)
         if sidebar.summary.available != enabled { sidebar.summary.available = enabled }
         if sidebar.summary.canAsk == reviewFlow.isWaiting { sidebar.summary.canAsk = !reviewFlow.isWaiting }
         reviewSidebar.actions.setBranch(comparison.isActive && comparison.baseline != .workingTree)

@@ -51,6 +51,10 @@ final class CommentModePicker: NSObject, NSMenuDelegate {
     private final class ModeButton: NSPopUpButton {
         override var intrinsicContentSize: NSSize {
             var size = super.intrinsicContentSize
+            if item(at: 0)?.title.isEmpty == true {
+                size.width = 52
+                return size
+            }
             // AppKit reserves space for the leading symbol, chevron and toolbar bezel.
             // Ignore the longer, verb-based titles of the pull-down menu items.
             size.width =
@@ -63,6 +67,7 @@ final class CommentModePicker: NSObject, NSMenuDelegate {
     }
     private let picker = ModeButton(frame: .zero, pullsDown: true)
     private var mode: ReviewIntent?
+    private var compact = false
     private weak var toolbarItem: NSToolbarItem?
     var onChoose: ((ReviewIntent?) -> Void)?
     var addActions: ((NSMenu) -> Void)?
@@ -70,6 +75,7 @@ final class CommentModePicker: NSObject, NSMenuDelegate {
     func makeItem(_ identifier: NSToolbarItem.Identifier) -> NSToolbarItem {
         let item = NSToolbarItem(itemIdentifier: identifier)
         item.autovalidates = false
+        item.isNavigational = true
         item.label = guidanceString("Commenting Mode")
         item.paletteLabel = item.label
         picker.setAccessibilityLabel(item.label)
@@ -81,21 +87,22 @@ final class CommentModePicker: NSObject, NSMenuDelegate {
         item.view = picker
         item.visibilityPriority = .high
         toolbarItem = item
-        refresh(mode: mode, enabled: picker.isEnabled)
+        refresh(mode: mode, enabled: picker.isEnabled, compact: compact)
         return item
     }
 
-    func refresh(mode: ReviewIntent?, enabled: Bool) {
-        let changed = self.mode != mode || picker.isEnabled != enabled
+    func refresh(mode: ReviewIntent?, enabled: Bool, compact: Bool = false) {
+        let changed = self.mode != mode || picker.isEnabled != enabled || self.compact != compact
+        self.compact = compact
         self.mode = mode
         picker.isEnabled = enabled
-        guard let toolbarItem, changed || picker.item(at: 0)?.title.isEmpty == true else { return }
+        guard let toolbarItem, changed || picker.item(at: 0)?.image == nil else { return }
         toolbarItem.isEnabled = enabled
         let label = mode?.reviewTitle ?? guidanceString("Reading")
         let tip = mode?.coaching ?? guidanceString("Choose how to comment as you read.")
-        toolbarItem.toolTip = tip
-        picker.toolTip = tip
-        picker.item(at: 0)?.title = label
+        toolbarItem.toolTip = compact ? "\(label) — \(tip)" : tip
+        picker.toolTip = toolbarItem.toolTip
+        picker.item(at: 0)?.title = compact ? "" : label
         picker.item(at: 0)?.image = NSImage(systemSymbolName: mode?.modeSymbol ?? "book", accessibilityDescription: nil)
         picker.setAccessibilityValue(label)
         picker.invalidateIntrinsicContentSize()

@@ -4,7 +4,6 @@ import UniformTypeIdentifiers
 
 @MainActor
 final class EditorMenu: NSObject, NSMenuDelegate, NSOpenSavePanelDelegate {
-    static let preferredApplicationDidChange = Notification.Name("ReaderPreferredEditorDidChange")
     private let file: URL
     private let preference = "preferredEditorBundleID"
 
@@ -37,12 +36,6 @@ final class EditorMenu: NSObject, NSMenuDelegate, NSOpenSavePanelDelegate {
         }
         if !apps.isEmpty { menu.addItem(.separator()) }
         menu.addItem(withTitle: localized("Choose Editor…"), action: #selector(chooseEditor(_:)), keyEquivalent: "").target = self
-    }
-
-    func openPreferred() -> Bool {
-        guard let app = preferredApplication else { return false }
-        open(app)
-        return true
     }
 
     private func isReader(_ app: URL) -> Bool {
@@ -83,7 +76,6 @@ final class EditorMenu: NSObject, NSMenuDelegate, NSOpenSavePanelDelegate {
                 }
                 if let id = Bundle(url: app)?.bundleIdentifier, UserDefaults.standard.string(forKey: self.preference) != id {
                     UserDefaults.standard.set(id, forKey: self.preference)
-                    NotificationCenter.default.post(name: Self.preferredApplicationDidChange, object: nil)
                 }
             }
         }

@@ -4,7 +4,6 @@ import ReaderRendering
 @MainActor
 final class ReadingPreferences: NSObject, NSMenuItemValidation {
     static let shared = ReadingPreferences()
-    private let appearanceItems = NSHashTable<NSMenuToolbarItem>.weakObjects()
 
     private enum Theme: String, CaseIterable {
         case system = "System"
@@ -38,31 +37,10 @@ final class ReadingPreferences: NSObject, NSMenuItemValidation {
 
     func applyAppearance() {
         NSApp.appearance = theme.appearance
-        for item in appearanceItems.allObjects { updateAppearanceItem(item) }
     }
 
-    func makeAppearanceItem(identifier: NSToolbarItem.Identifier) -> NSMenuToolbarItem {
-        let item = NSMenuToolbarItem(itemIdentifier: identifier)
-        item.label = localized("Appearance")
-        item.paletteLabel = item.label
-        item.menu.title = item.label
-        item.showsIndicator = true
-        item.autovalidates = false
-        populateAppearanceMenu(item.menu)
-        appearanceItems.add(item)
-        updateAppearanceItem(item)
-        return item
-    }
-
-    private func updateAppearanceItem(_ item: NSMenuToolbarItem) {
-        let choice = theme
-        let description = "\(item.label) — \(localized(choice.rawValue))"
-        item.image = NSImage(systemSymbolName: choice.symbol, accessibilityDescription: description)
-        item.toolTip = description
-        for option in item.menu.items { _ = validateMenuItem(option) }
-    }
-
-    private func populateAppearanceMenu(_ menu: NSMenu) {
+    func makeAppearanceMenu() -> NSMenu {
+        let menu = NSMenu(title: localized("Appearance"))
         for choice in Theme.allCases {
             let item = menu.addItem(
                 withTitle: localized(choice.rawValue), action: #selector(chooseTheme(_:)), keyEquivalent: ""
@@ -72,17 +50,14 @@ final class ReadingPreferences: NSObject, NSMenuItemValidation {
             item.target = self
             item.state = choice == theme ? .on : .off
         }
+        return menu
     }
 
     func addItems(to viewMenu: NSMenu) {
-        func submenu(_ key: String) -> NSMenu {
-            let item = viewMenu.addItem(withTitle: localized(key), action: nil, keyEquivalent: "")
-            let menu = NSMenu(title: item.title)
-            item.submenu = menu
-            return menu
-        }
-        populateAppearanceMenu(submenu("Appearance"))
-        let sizeMenu = submenu("Text Size")
+        let appearance = makeAppearanceMenu()
+        viewMenu.addItem(withTitle: appearance.title, action: nil, keyEquivalent: "").submenu = appearance
+        let sizeMenu = NSMenu(title: localized("Text Size"))
+        viewMenu.addItem(withTitle: sizeMenu.title, action: nil, keyEquivalent: "").submenu = sizeMenu
         for size in ReaderTextSize.allCases {
             let title = String(format: localized("%d pt"), size.rawValue)
             let item = sizeMenu.addItem(withTitle: title, action: #selector(chooseSize(_:)), keyEquivalent: "")
