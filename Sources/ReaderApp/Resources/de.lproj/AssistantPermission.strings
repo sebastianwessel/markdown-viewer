@@ -1,4 +1,7 @@
-"Remember for this document" = "Für dieses Dokument merken";
-"Also covers future edits and Git versions you send to %@. You can forget this permission in the chat." = "Gilt auch für spätere Änderungen und Git-Versionen, die du an %@ sendest. Du kannst die Freigabe im Chat widerrufen.";
-"Forget permission for %@" = "Freigabe für %@ widerrufen";
-"You’ll be asked before sending to %@ again." = "Vor dem nächsten Senden an %@ wirst du erneut gefragt.";
+"Ask" = "Nachfragen";
+"Always Allow" = "Immer erlauben";
+"Never Allow" = "Nie erlauben";
+"Sharing with %@" = "Freigabe für %@";
+"Always allow %@ for all documents" = "%@ für alle Dokumente immer erlauben";
+"Skip confirmation for every context, including selections and Git versions. Data is shared only when you send a question. You can change this in Chat." = "Gilt für jeden Kontext, auch für Textauswahlen und Git-Versionen. Daten werden erst beim Senden einer Frage geteilt. Du kannst diese Einstellung im Chat ändern.";
+"Send and Always Allow" = "Senden und immer erlauben";

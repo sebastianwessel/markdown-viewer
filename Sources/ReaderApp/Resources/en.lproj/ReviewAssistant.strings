@@ -69,3 +69,6 @@
 "No matching passage in this view." = "No matching passage in this view.";
 "No answer could be verified. Try asking about a specific passage." = "No answer could be verified. Try asking about a specific passage.";
 "After each supported claim, add [[cite:exact excerpt]] using a short, unique, verbatim passage from the supplied text, including Markdown punctuation. Use at most six citations. Omit citations for unsupported claims." = "After each supported claim, add [[cite:exact excerpt]] using a short, unique, verbatim passage from the supplied text, including Markdown punctuation. Use at most six citations. Omit citations for unsupported claims.";
+"Sharing" = "Sharing";
+"All documents" = "All documents";
+"Sending blocked. Use the lock to change sharing." = "Sending blocked. Use the lock to change sharing.";

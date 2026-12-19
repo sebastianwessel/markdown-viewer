@@ -305,8 +305,15 @@ ATLAS_DEBUG=true
       <p>During a comparison, following a citation can reveal <strong>Previous</strong> or switch one side to Markdown. The reader leaves missing or ambiguous quotes unmarked. Switching conversations or ending the chat clears the marks. They don’t change your file or add comments.</p>
       <h3>Choose what to share</h3>
       <p>The chat starts with your selection. Without one, it uses the Git diff during a comparison and the whole document during ordinary reading. Choose <strong>Previous</strong> or <strong>Current</strong> to discuss one side of a comparison. For a different passage, select it and open <strong>Ask Assistant</strong> again.</p>
-      <p>On the first send, leave <strong>Remember for this document</strong> unchecked to approve only this chat. Check it before choosing <strong>Send and Allow This Chat</strong> to skip future confirmations for this provider and file path, including later edits, selections and Git versions. You still send each question yourself.</p>
-      <p>To restore confirmation, choose <strong>Forget permission for Codex</strong> or <strong>Forget permission for Claude Code</strong> in Chat. See <a href="./privacy.html#assistant">what the assistant shares</a>.</p>
+      <p>To ask about a marked passage, click its highlight or comment in <strong>Notes</strong>, then open <strong>Ask Assistant</strong> again. Check that <strong>Context</strong> shows <strong>Selection</strong> and use <strong>Preview prompt</strong> to check the selected words. Chat doesn’t attach your saved comment or label the text as highlighted. If the comment matters to your question, include the details you want to share.</p>
+      <h3>Control sharing across documents</h3>
+      <p>Open the lock menu in Chat, for example <strong>Sharing with Codex</strong>. Your choice applies to every document and open chat for that provider. Claude Code and Codex have separate settings.</p>
+      <ul>
+        <li><strong>Ask</strong> (default) prompts you the first time you send a question about a context in a chat. Choose <strong>Send and Allow This Chat</strong> to continue with that context.</li>
+        <li><strong>Always Allow</strong> skips confirmation. You still send each question yourself.</li>
+        <li><strong>Never Allow</strong> blocks sending to that provider and stops pending requests in open chats. It can’t recall data already sent. You can still draft and preview a question.</li>
+      </ul>
+      <p>You can also check <strong>Always allow Codex for all documents</strong> in the confirmation dialog and choose <strong>Send and Always Allow</strong>. To bring back confirmation, choose <strong>Ask</strong> in the lock menu. See <a href="./privacy.html#assistant">what the assistant shares</a>.</p>
       <p>Each provider and context has its own conversation. <strong>New Chat</strong> clears the current conversation and keeps any saved permission. Switch to <strong>Outline</strong> to keep the conversation open, or choose <strong>Close Chat</strong> to end it. Switching documents ends the chat. <strong>Stop</strong> ends the wait but can’t recall a sent request.</p>
       <details>
         <summary>My provider doesn’t appear</summary>

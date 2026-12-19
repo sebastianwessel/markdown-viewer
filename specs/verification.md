@@ -2,6 +2,14 @@
 
 The native refactor was exercised on arm64 macOS 27.2.1 (26B131), using Xcode 27.2 (27B52). The application and Quick Look extension target macOS 14. Use the same `Examples/Field-Notes.md` and adjacent Assets directory to repeat the checks.
 
+## Sharing across documents, December 19, 2026
+
+**MD-REVIEW-ASSISTANT** now uses one choice per provider across all documents. This replaces the file-specific behavior in the earlier conversation check below. In a separate packaged reader with isolated preferences, the German lock menu opened on Ask. Never Allow disabled Send with an editable draft. Returning to Ask retained the draft and restored Send. No live prompt was sent during this check. The two updated website screenshots replay the earlier Atlas exchange in the current native controls.
+
+Local tests covered the first approval, cancellation with the checkbox selected, separate providers, a different file, multiple windows, blocking Return, an outstanding sheet, cancellation during provider startup and rejection of late replies. The English and German sheets were checked for button sizing and keyboard behavior. A temporary Git repository reproduced a wrong-pane selection. Revealing a Previous comment now selects the intended quote for Chat even when Current has keyboard focus or the context had been changed. The prompt excluded the saved comment.
+
+The direct suite ran 370 tests with 368 passes, two desktop-only skips and no failures. The skipped tests cover GitHub submission and formatted comment editing. First-party line coverage was 84.06%. Both packages built, the direct signature and ZIP passed, and the sandbox rehearsal passed its package checks and 158 selected tests. Live provider responses under the new permission policy, VoiceOver speech and minimum-OS behavior remain unverified.
+
 ## Assistant conversations, December 19, 2026
 
 **MD-REVIEW-ASSISTANT** passed the focused assistant and outline checks. On wide windows Chat shared the inspector with Outline and Summary. Compact windows used a modeless panel. Toolbar and menu reused the conversation and navigation closed it. A long document test followed numbered links without changing the user’s selection. TextKit and Git tests covered formatted quotations, ambiguous or invalid ranges, revision identity and scrolling. Local tests covered discovery, provider and source changes, snapshot replacement, preview fidelity, bounded follow-ups, cancellation, late replies and failure recovery. The restricted command-line test could detect both signed providers but could not start the Codex app server. Failure fixtures cover access, sign-in, network, usage and unsupported options without displaying diagnostic text.

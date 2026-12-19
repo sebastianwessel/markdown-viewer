@@ -69,3 +69,6 @@
 "No matching passage in this view." = "Keine passende Stelle in dieser Ansicht.";
 "No answer could be verified. Try asking about a specific passage." = "Keine Antwort überprüfbar. Frage nach einer bestimmten Textstelle.";
 "After each supported claim, add [[cite:exact excerpt]] using a short, unique, verbatim passage from the supplied text, including Markdown punctuation. Use at most six citations. Omit citations for unsupported claims." = "Ergänze nach jeder belegten Aussage [[cite:exakter Auszug]] mit einer kurzen, eindeutigen, wörtlichen Passage aus dem bereitgestellten Text einschließlich Markdown-Zeichen. Verwende höchstens sechs Belege. Lasse Belege bei unbelegten Aussagen weg.";
+"Sharing" = "Freigabe";
+"All documents" = "Alle Dokumente";
+"Sending blocked. Use the lock to change sharing." = "Senden blockiert. Freigabe über das Schloss ändern.";

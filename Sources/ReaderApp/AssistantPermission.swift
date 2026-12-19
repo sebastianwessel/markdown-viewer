@@ -1,51 +1,56 @@
 #if !APP_STORE
     import AppKit
-    import CryptoKit
 
-    /// A remembered grant follows one file across edits, including atomic saves
-    /// that replace the file's inode. It never follows a rename to a new path.
+    /// A sharing choice applies to exactly one provider, across all reader windows.
+    /// No file path, document contents or previous file grants are used.
     @MainActor
     struct AssistantPermission {
+        enum Mode: String, CaseIterable {
+            case ask, always, never
+
+            @MainActor var title: String {
+                switch self {
+                case .ask: return localized("Ask")
+                case .always: return localized("Always Allow")
+                case .never: return localized("Never Allow")
+                }
+            }
+        }
+
+        static let changed = Notification.Name("AssistantPermission.changed")
         private let provider: AssistantProvider
         private let defaults: UserDefaults
-        private let key: String?
+        private var key: String { "AssistantSharing." + provider.rawValue }
 
-        init(document: URL, provider: AssistantProvider, defaults: UserDefaults) {
+        init(provider: AssistantProvider, defaults: UserDefaults) {
             self.provider = provider
             self.defaults = defaults
-            guard document.isFileURL, !document.hasDirectoryPath, !document.path.isEmpty else {
-                key = nil
-                return
+        }
+
+        var mode: Mode {
+            get { defaults.string(forKey: key).flatMap(Mode.init(rawValue:)) ?? .ask }
+            nonmutating set {
+                guard mode != newValue else { return }
+                if newValue == .ask {
+                    defaults.removeObject(forKey: key)
+                } else {
+                    defaults.set(newValue.rawValue, forKey: key)
+                }
+                NotificationCenter.default.post(name: Self.changed, object: defaults, userInfo: ["provider": provider])
             }
-            let digest = SHA256.hash(data: Data(document.standardizedFileURL.path.utf8))
-            key = "AssistantPermission." + provider.rawValue + "." + Data(digest).base64EncodedString()
         }
 
-        var isRemembered: Bool {
-            guard let key else { return false }
-            return defaults.bool(forKey: key)
-        }
-
-        var forgetTitle: String {
-            Self.localized("Forget permission for %@").replacingOccurrences(of: "%@", with: provider.title)
-        }
-
-        var forgottenMessage: String {
-            Self.localized("You’ll be asked before sending to %@ again.").replacingOccurrences(
-                of: "%@", with: provider.title)
-        }
-
-        func forget() {
-            if let key { defaults.removeObject(forKey: key) }
+        var menuTitle: String {
+            Self.localized("Sharing with %@").replacingOccurrences(of: "%@", with: provider.title)
         }
 
         /// Called only after an affirmative response and after the reader
         /// revalidates the provider, file snapshot and exact preview.
         func rememberIfRequested(in alert: NSAlert) {
-            guard let key, let accessory = alert.accessoryView as? Options, accessory.key == key,
+            guard mode == .ask, let accessory = alert.accessoryView as? Options, accessory.provider == provider,
                 accessory.remember.state == .on
             else { return }
-            defaults.set(true, forKey: key)
+            mode = .always
         }
 
         func alert(context: String, prompt: String) -> NSAlert {
@@ -61,9 +66,10 @@
                 ),
                 assistantString("Retention and charges depend on your account. You cannot recall a sent prompt."),
             ].joined(separator: "\n\n")
-            alert.addButton(withTitle: assistantString("Send and Allow This Chat")).keyEquivalent = ""
+            let send = alert.addButton(withTitle: assistantString("Send and Allow This Chat"))
+            send.keyEquivalent = ""
             alert.addButton(withTitle: assistantString("Cancel")).keyEquivalent = "\u{1b}"
-            alert.accessoryView = Options(key: key, provider: provider)
+            alert.accessoryView = Options(provider: provider, send: send)
             return alert
         }
 
@@ -73,21 +79,22 @@
         }
 
         private final class Options: NSView {
-            let key: String?
+            let provider: AssistantProvider
             let remember: NSButton
-            private let provider: AssistantProvider
+            private weak var send: NSButton?
 
-            init(key: String?, provider: AssistantProvider) {
-                self.key = key
+            init(provider: AssistantProvider, send: NSButton) {
                 self.provider = provider
-                remember = NSButton(
-                    checkboxWithTitle: localized("Remember for this document"), target: nil, action: nil)
-                remember.identifier = NSUserInterfaceItemIdentifier("rememberDocument")
+                self.send = send
+                let title = localized("Always allow %@ for all documents").replacingOccurrences(
+                    of: "%@", with: provider.title)
+                remember = NSButton(checkboxWithTitle: title, target: nil, action: nil)
+                remember.identifier = NSUserInterfaceItemIdentifier("rememberProvider")
                 remember.state = .off
                 remember.sizeToFit()
                 let description = localized(
-                    "Also covers future edits and Git versions you send to %@. You can forget this permission in the chat."
-                ).replacingOccurrences(of: "%@", with: provider.title)
+                    "Skip confirmation for every context, including selections and Git versions. Data is shared only when you send a question. You can change this in Chat."
+                )
                 let detail = NSTextField(wrappingLabelWithString: description)
                 detail.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
                 detail.textColor = .secondaryLabelColor
@@ -101,19 +108,23 @@
                     x: indent, y: privacy.frame.height + 8, width: width - indent,
                     height: ceil(detail.fittingSize.height))
                 remember.setFrameOrigin(NSPoint(x: 0, y: detail.frame.maxY + 4))
-                super.init(
-                    frame: NSRect(
-                        x: 0, y: 0, width: width, height: key == nil ? privacy.frame.height : remember.frame.maxY))
-                if key != nil {
-                    remember.setAccessibilityHelp(description)
-                    addSubview(remember)
-                    addSubview(detail)
-                }
+                super.init(frame: NSRect(x: 0, y: 0, width: width, height: remember.frame.maxY))
+                remember.target = self
+                remember.action = #selector(updateSendTitle)
+                remember.setAccessibilityHelp(description)
+                addSubview(remember)
+                addSubview(detail)
                 privacy.target = self
                 addSubview(privacy)
             }
 
             required init?(coder: NSCoder) { nil }
+
+            @objc private func updateSendTitle() {
+                send?.title =
+                    remember.state == .on
+                    ? localized("Send and Always Allow") : assistantString("Send and Allow This Chat")
+            }
 
             @objc private func openDataUse() {
                 let path =

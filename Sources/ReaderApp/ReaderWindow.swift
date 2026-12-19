@@ -183,7 +183,9 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         review.sidebar = reviewSidebar
         review.canRevealRevision = { [weak comparison] in comparison?.canRevealRevision($0) == true }
         review.revealRevision = { [weak comparison] in comparison?.revealRevision($0) }
-        review.onRevealPassage = { [weak comparison] surface, range in comparison?.followPassage(surface, range: range)
+        review.onRevealPassage = { [weak comparison, weak window] surface, range in
+            window?.rememberRevealedSelection(in: surface, range: range)
+            comparison?.followPassage(surface, range: range)
         }
         comparison.canLeaveRevision = { [weak review] in review?.canLeaveDocument() != false }
         comparison.canStartComment = { [weak review] in review?.canEditNotes == true }
@@ -723,6 +725,8 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
                 chatSelectionReader = surface
                 chatSelectionRange = range
                 self.chat?.selection = selected
+            } else if selected != nil {
+                chat.assistant.preferSelection()
             }
             if chat.assistant.isDocked {
                 outline.isCollapsed = false

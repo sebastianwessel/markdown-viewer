@@ -28,7 +28,7 @@ The [source build](https://sebastianwessel.github.io/markdown-viewer/guide.html#
 
 **[Ask Assistant](docs/reader-guide.md#ask-an-assistant)** opens a **Chat** tab next to **Outline** in the right sidebar. In compact windows, it opens a separate panel. Ask Claude Code or Codex about a selection, a Git diff or the whole file. Click a numbered citation to check the matching passage in the reader.
 
-The app detects supported command-line installations and remembers your provider choice. You can preview what you’ll share and optionally [save permission](https://sebastianwessel.github.io/markdown-viewer/privacy.html#assistant) for that provider and document. You still decide when to send each question.
+The app detects supported command-line installations and remembers your provider choice. Preview what you’ll share before sending. The lock menu in Chat sets [sharing permission](https://sebastianwessel.github.io/markdown-viewer/privacy.html#assistant) across all documents for each provider. Chat keeps saved comments and highlight details private.
 
 ## Get started
 

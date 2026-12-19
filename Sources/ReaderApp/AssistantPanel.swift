@@ -30,7 +30,7 @@ final class AssistantPanel: NSPanel {
     let suggestions = NSStackView()
     #if !APP_STORE
         let providers = NSPopUpButton()
-        let forget = NSButton()
+        let sharing = NSButton()
         let preview = NSButton()
         let reset = NSButton()
         let refresh = NSButton()
@@ -60,16 +60,13 @@ final class AssistantPanel: NSPanel {
             providers.setAccessibilityLabel(assistantString("Assistant"))
             providers.controlSize = .small
             header.spacing = 4
-            forget.bezelStyle = .inline
-            forget.controlSize = .small
-            forget.image = NSImage(systemSymbolName: "lock.open", accessibilityDescription: nil)
-            forget.imagePosition = .imageLeading
-            forget.isHidden = true
+            symbol(sharing, "lock", "Sharing")
+            sharing.isEnabled = false
             symbol(refresh, "arrow.clockwise", "Rescan")
             symbol(preview, "eye", "Preview prompt")
             preview.setButtonType(.toggle)
             symbol(reset, "square.and.pencil", "New Chat")
-            for control in [providers, refresh, NSView(), source, preview, reset] {
+            for control in [providers, sharing, refresh, NSView(), source, preview, reset] {
                 header.addArrangedSubview(control)
             }
             progress.style = .spinning
@@ -146,9 +143,6 @@ final class AssistantPanel: NSPanel {
         let divider = NSBox()
         divider.boxType = .separator
         let stack = NSStackView(views: [header, divider, body, suggestions, editor, footer])
-        #if !APP_STORE
-            stack.insertArrangedSubview(forget, at: 2)
-        #endif
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 10

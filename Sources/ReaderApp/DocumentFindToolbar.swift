@@ -7,6 +7,13 @@ import ReaderRendering
 final class ReaderHostWindow: NSWindow {
     private(set) weak var lastFocusedReader: ReaderView?
 
+    /// Notes can select a passage on either side while the sidebar keeps focus.
+    /// Editing a marker alone must not adopt a different, stale selection.
+    func rememberRevealedSelection(in reader: ReaderView, range: NSRange) {
+        guard reader.window === self, reader.selectedPassageRange == range else { return }
+        lastFocusedReader = reader
+    }
+
     override func makeFirstResponder(_ responder: NSResponder?) -> Bool {
         guard super.makeFirstResponder(responder) else { return false }
         if let text = firstResponder as? NSTextView,

@@ -1,4 +1,7 @@
-"Remember for this document" = "Remember for this document";
-"Also covers future edits and Git versions you send to %@. You can forget this permission in the chat." = "Also covers future edits and Git versions you send to %@. You can forget this permission in the chat.";
-"Forget permission for %@" = "Forget permission for %@";
-"You’ll be asked before sending to %@ again." = "You’ll be asked before sending to %@ again.";
+"Ask" = "Ask";
+"Always Allow" = "Always Allow";
+"Never Allow" = "Never Allow";
+"Sharing with %@" = "Sharing with %@";
+"Always allow %@ for all documents" = "Always allow %@ for all documents";
+"Skip confirmation for every context, including selections and Git versions. Data is shared only when you send a question. You can change this in Chat." = "Skip confirmation for every context, including selections and Git versions. Data is shared only when you send a question. You can change this in Chat.";
+"Send and Always Allow" = "Send and Always Allow";

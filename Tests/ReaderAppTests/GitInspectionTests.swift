@@ -545,6 +545,62 @@ extension GitInspectionTests {
 }
 
 extension GitInspectionTests {
+    #if !APP_STORE
+        @MainActor
+        func testAskAssistantUsesRevealedNotesPaneWithoutTakingKeyboardFocus() async throws {
+            _ = NSApplication.shared
+            let file = root.appendingPathComponent("Guide.md")
+            try Data("Use the **old installer**.".utf8).write(to: file)
+            try git("add", ".")
+            try git("commit", "-qm", "base")
+            try Data("Use the **new installer**.".utf8).write(to: file)
+            let store = ReviewStore(document: file)
+            defer { _ = try? store.update { $0.removeAll() } }
+            let controller = try ReaderWindow(url: file)
+            defer { controller.close() }
+            controller.toggleChanges(nil)
+            let window = try XCTUnwrap(controller.window as? ReaderHostWindow)
+            let split = try XCTUnwrap(window.contentViewController as? NSSplitViewController)
+            let sidebar = try XCTUnwrap(split.splitViewItems.first?.viewController as? ReviewSidebar)
+            let session = try XCTUnwrap(split.splitViewItems[1].viewController as? DocumentReviewSession)
+            try await waitForReview { session.isReady }
+            let previous = try XCTUnwrap(session.reviewContexts.first)
+            let left = previous.reader.textView
+            let right = try XCTUnwrap(session.reviewContexts.last?.reader.textView)
+            left.setSelectedRange((left.string as NSString).range(of: "old installer"))
+            var note = try XCTUnwrap(previous.capture())
+            note.comment = "Private comment"
+            try store.update { $0 = [note] }
+            controller.refreshAfterReview()
+
+            left.setSelectedRange(NSRange(location: 0, length: 0))
+            right.setSelectedRange((right.string as NSString).range(of: "new installer"))
+            XCTAssertTrue(window.makeFirstResponder(right))
+            XCTAssertTrue(window.lastFocusedReader === right.enclosingScrollView)
+            sidebar.revealNote(note.id)
+            XCTAssertTrue(window.firstResponder === right)
+            let item = try XCTUnwrap(window.toolbar?.items.first { $0.itemIdentifier.rawValue == "askAssistant" })
+            XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(item.action), to: item.target, from: item))
+            let panel = try XCTUnwrap(controller.activeAssistant?.panel)
+            panel.preview.state = .on
+            XCTAssertTrue(
+                NSApp.sendAction(try XCTUnwrap(panel.preview.action), to: panel.preview.target, from: panel.preview))
+            let preview = panel.transcript.textView.string
+            XCTAssertTrue(preview.hasSuffix("old installer"))
+            XCTAssertFalse(preview.contains("new installer"))
+            XCTAssertFalse(preview.contains(note.comment))
+
+            panel.source.selectItem(withTitle: assistantString("Current"))
+            XCTAssertTrue(
+                NSApp.sendAction(try XCTUnwrap(panel.source.action), to: panel.source.target, from: panel.source))
+            XCTAssertEqual(panel.source.titleOfSelectedItem, assistantString("Current"))
+            sidebar.revealNote(note.id)
+            XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(item.action), to: item.target, from: item))
+            XCTAssertEqual(panel.source.titleOfSelectedItem, assistantString("Selection"))
+            XCTAssertEqual(panel.transcript.textView.string, preview)
+        }
+    #endif
+
     @MainActor
     func testChangeCommentsFollowOriginalPaneThroughInlineAndMixedRendering() async throws {
         _ = NSApplication.shared

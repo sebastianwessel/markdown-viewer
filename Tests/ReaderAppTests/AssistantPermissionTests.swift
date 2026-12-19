@@ -6,11 +6,9 @@
 
     @MainActor
     final class AssistantPermissionTests: XCTestCase {
-        private let document = URL(fileURLWithPath: "/private/project/Confidential Plan.md")
-
         private func checkbox(_ alert: NSAlert) throws -> NSButton {
             try XCTUnwrap(
-                alert.accessoryView?.subviews.first { $0.identifier?.rawValue == "rememberDocument" } as? NSButton)
+                alert.accessoryView?.subviews.first { $0.identifier?.rawValue == "rememberProvider" } as? NSButton)
         }
 
         func testRememberingIsExplicitAndExplainsScope() throws {
@@ -18,17 +16,17 @@
             let suite = UUID().uuidString
             let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
             defer { defaults.removePersistentDomain(forName: suite) }
+            XCTAssertEqual(Set(AssistantPermission.Mode.allCases.map { $0.title }).count, 3)
             for provider in AssistantProvider.allCases {
-                let grant = AssistantPermission(document: document, provider: provider, defaults: defaults)
+                let grant = AssistantPermission(provider: provider, defaults: defaults)
                 let dialog = grant.alert(context: "Selection", prompt: "sensitive sample")
                 let options = try XCTUnwrap(dialog.accessoryView)
                 let remember = try checkbox(dialog)
                 let detail = try XCTUnwrap(options.subviews.compactMap { $0 as? NSTextField }.first)
                 XCTAssertEqual(remember.state, .off)
-                XCTAssertTrue(detail.stringValue.contains(provider.title))
+                XCTAssertTrue(remember.title.contains(provider.title))
                 XCTAssertTrue(detail.stringValue.contains("Git"))
-                XCTAssertTrue(grant.forgetTitle.contains(provider.title))
-                XCTAssertTrue(grant.forgottenMessage.contains(provider.title))
+                XCTAssertTrue(grant.menuTitle.contains(provider.title))
                 XCTAssertFalse(dialog.informativeText.contains("sensitive sample"))
                 XCTAssertTrue(dialog.informativeText.contains("Selection"))
                 XCTAssertEqual(dialog.buttons.first?.keyEquivalent, "")
@@ -43,75 +41,87 @@
                         $0.title == assistantString("Data use…")
                     })
                 grant.rememberIfRequested(in: dialog)
-                XCTAssertFalse(grant.isRemembered)
-                remember.state = .on
-                XCTAssertFalse(grant.isRemembered, "Checking the box alone cannot grant access")
+                XCTAssertEqual(grant.mode, .ask)
+                let send = try XCTUnwrap(dialog.buttons.first)
+                dialog.layout()
+                dialog.window.defaultButtonCell = nil
+                send.keyEquivalent = ""
+                let original = send.title
+                remember.performClick(nil)
+                XCTAssertEqual(remember.state, .on)
+                XCTAssertNotEqual(send.title, original)
+                XCTAssertNil(dialog.window.defaultButtonCell)
+                XCTAssertEqual(dialog.buttons.last?.keyEquivalent, "\u{1b}")
+                XCTAssertEqual(send.keyEquivalent, "")
+                XCTAssertEqual(grant.mode, .ask, "Checking the box alone cannot grant access")
+                remember.performClick(nil)
+                XCTAssertEqual(send.title, original)
+                XCTAssertEqual(grant.mode, .ask)
             }
         }
 
-        func testRememberedGrantFollowsFileEditsAndOnlyOneProvider() throws {
+        func testOnlyTheSelectedProviderIsAuthorizedAcrossWindowsAndLaunches() throws {
             _ = NSApplication.shared
             let suite = UUID().uuidString
             let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
             defer { defaults.removePersistentDomain(forName: suite) }
-            let folder = FileManager.default.temporaryDirectory.appendingPathComponent(
-                UUID().uuidString, isDirectory: true)
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
-            defer { try? FileManager.default.removeItem(at: folder) }
-            let file = folder.appendingPathComponent(document.lastPathComponent)
-            try "first version".write(to: file, atomically: true, encoding: .utf8)
-            let first = AssistantPermission(document: file, provider: .codex, defaults: defaults)
-            let second = AssistantPermission(document: file, provider: .claude, defaults: defaults)
-            let copy = AssistantPermission(document: document, provider: .codex, defaults: defaults)
-            let dialog = first.alert(context: "Git diff", prompt: "Private sentence")
+            let codex = AssistantPermission(provider: .codex, defaults: defaults)
+            let claude = AssistantPermission(provider: .claude, defaults: defaults)
+            let dialog = codex.alert(context: "Git diff", prompt: "Private sentence")
             try checkbox(dialog).state = .on
-            copy.rememberIfRequested(in: dialog)
-            second.rememberIfRequested(in: dialog)
-            XCTAssertFalse(copy.isRemembered)
-            XCTAssertFalse(second.isRemembered)
-            first.rememberIfRequested(in: dialog)
+            claude.rememberIfRequested(in: dialog)
+            XCTAssertEqual(claude.mode, .ask)
+            codex.rememberIfRequested(in: dialog)
             let stored = try XCTUnwrap(defaults.persistentDomain(forName: suite))
-            let persisted = String(describing: stored)
-            XCTAssertEqual(stored.count, 1)
-            for privateText in [
-                file.path, file.lastPathComponent, folder.lastPathComponent, "Private sentence", "first version",
-            ] {
-                XCTAssertFalse(persisted.contains(privateText))
-            }
-            try "second version".write(to: file, atomically: true, encoding: .utf8)
+            XCTAssertEqual(stored as? [String: String], ["AssistantSharing.codex": "always"])
             let reopenedDefaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-            let reopened = AssistantPermission(document: file, provider: .codex, defaults: reopenedDefaults)
-            XCTAssertTrue(reopened.isRemembered)
-            XCTAssertFalse(second.isRemembered)
-            XCTAssertFalse(copy.isRemembered)
-            let other = second.alert(context: "Document", prompt: "Question")
-            try checkbox(other).state = .on
-            second.rememberIfRequested(in: other)
-            reopened.forget()
-            XCTAssertFalse(first.isRemembered)
-            XCTAssertTrue(second.isRemembered)
-            second.forget()
+            let reopened = AssistantPermission(provider: .codex, defaults: reopenedDefaults)
+            XCTAssertEqual(reopened.mode, .always)
+            XCTAssertEqual(claude.mode, .ask)
+            claude.mode = .never
+            reopened.mode = .ask
+            XCTAssertEqual(codex.mode, .ask)
+            XCTAssertEqual(AssistantPermission(provider: .claude, defaults: reopenedDefaults).mode, .never)
+            claude.mode = .ask
             XCTAssertTrue(defaults.persistentDomain(forName: suite)?.isEmpty ?? true)
         }
 
-        func testRemoteURLsAndFoldersCannotGrantDocumentAccess() throws {
+        func testChangingModeNotifiesOpenWindowsAndBlocksStaleSheets() throws {
             _ = NSApplication.shared
             let suite = UUID().uuidString
             let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
             defer { defaults.removePersistentDomain(forName: suite) }
-            for url in [
-                try XCTUnwrap(URL(string: "https://example.org/Plan.md")), document.deletingLastPathComponent(),
-            ] {
-                let grant = AssistantPermission(document: url, provider: .codex, defaults: defaults)
-                let alert = grant.alert(context: "Selection", prompt: "sample")
-                XCTAssertFalse(
-                    try XCTUnwrap(alert.accessoryView).subviews.contains {
-                        $0.identifier?.rawValue == "rememberDocument"
-                    })
-                grant.rememberIfRequested(in: alert)
-                XCTAssertFalse(grant.isRemembered)
-                grant.forget()
+            let grant = AssistantPermission(provider: .codex, defaults: defaults)
+            let dialog = grant.alert(context: "Document", prompt: "A question")
+            try checkbox(dialog).state = .on
+            let change = expectation(description: "One permission change")
+            change.assertForOverFulfill = true
+            let observer = NotificationCenter.default.addObserver(
+                forName: AssistantPermission.changed, object: defaults, queue: nil
+            ) { event in
+                XCTAssertEqual(event.userInfo?["provider"] as? AssistantProvider, .codex)
+                XCTAssertEqual((event.object as? UserDefaults)?.string(forKey: "AssistantSharing.codex"), "never")
+                change.fulfill()
             }
+            defer { NotificationCenter.default.removeObserver(observer) }
+            grant.mode = .never
+            grant.mode = .never
+            grant.rememberIfRequested(in: dialog)
+            XCTAssertEqual(grant.mode, .never)
+            wait(for: [change], timeout: 1)
+        }
+
+        func testExistingDocumentGrantAndMalformedPreferencesDoNotBroadenAccess() throws {
+            let suite = UUID().uuidString
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+            defer { defaults.removePersistentDomain(forName: suite) }
+            defaults.set(true, forKey: "AssistantPermission.codex.pathDigest")
+            let permission = AssistantPermission(provider: .codex, defaults: defaults)
+            XCTAssertEqual(permission.mode, .ask)
+            defaults.set(true, forKey: "AssistantSharing.codex")
+            XCTAssertEqual(permission.mode, .ask)
+            defaults.set("unknown", forKey: "AssistantSharing.codex")
+            XCTAssertEqual(permission.mode, .ask)
         }
     }
 #endif

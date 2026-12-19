@@ -12,7 +12,6 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
     typealias Scope = AssistantConversation.Scope
     let panel: AssistantPanel
     var onClose: (() -> Void)?
-    private let documentURL: URL
     private(set) var isDocked = false
     private var isShowingChat = true
     private var closed = false
@@ -51,7 +50,7 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         private var request: Task<Void, Never>?
         private weak var activeAlert: NSAlert?
         private var permission: AssistantPermission? {
-            provider.map { AssistantPermission(document: documentURL, provider: $0, defaults: services.defaults) }
+            provider.map { AssistantPermission(provider: $0, defaults: services.defaults) }
         }
         private var consent = [Scope: Set<AssistantProvider>]()
         private var selected: AssistantInstallation? {
@@ -63,7 +62,6 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         document: URL, markdown: String?, diff: String?, selection: String?, current: String? = nil,
         previous: String? = nil
     ) {
-        self.documentURL = document
         conversation = AssistantConversation(
             markdown: markdown, diff: diff, selection: selection, current: current, previous: previous)
         guard let initial = conversation.scopes.first else { return nil }
@@ -85,7 +83,9 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
             panel.transcript.onCitation = { [weak self] turn, number in
                 self?.showEvidence(turn: turn, number: number, scroll: true)
             }
-            connect(panel.forget, #selector(forgetPermission))
+            connect(panel.sharing, #selector(showSharing))
+            NotificationCenter.default.addObserver(
+                self, selector: #selector(sharingChanged(_:)), name: AssistantPermission.changed, object: nil)
             connect(panel.providers, #selector(changeProvider))
             connect(panel.preview, #selector(togglePreview))
             connect(panel.reset, #selector(newChat))
@@ -174,6 +174,7 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         closed = true
         onClearHighlights?()
         #if !APP_STORE
+            NotificationCenter.default.removeObserver(self, name: AssistantPermission.changed, object: nil)
             discovery?.cancel()
             request?.cancel()
             if let sheet = activeAlert?.window, let host = sheet.sheetParent {
@@ -199,6 +200,17 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         panel.source.addItems(withTitles: conversation.scopes.map { assistantString($0.rawValue) })
         changeSource()
         return true
+    }
+
+    /// Asking about the same passage again should restore its existing thread
+    /// even if the user previously switched to the full document.
+    func preferSelection() {
+        guard scope != .selection, let index = conversation.scopes.firstIndex(of: .selection) else { return }
+        #if !APP_STORE
+            guard request == nil else { return }
+        #endif
+        panel.source.selectItem(at: index)
+        changeSource()
     }
 
     @objc private func changeSource() {
@@ -277,9 +289,7 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
             panel.heading.stringValue = assistantString(heading)
             panel.detail.stringValue = assistantString(detail)
             let busy = request != nil
-            panel.forget.isHidden = permission?.isRemembered != true
-            panel.forget.title = permission?.forgetTitle ?? ""
-            panel.forget.isEnabled = !busy
+            updateSharingControl()
             panel.preview.state = previewing ? .on : .off
             panel.preview.isEnabled = !busy
 
@@ -316,7 +326,13 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
                 ? assistantString("Stop")
                 : provider.map { assistantString("Send to %@").replacingOccurrences(of: "%@", with: $0.title) }
                     ?? assistantString("Send")
-            panel.submit.isEnabled = busy || (discovery == nil && selected != nil && !draft.isEmpty && !oversized)
+            let blocked = permission?.mode == .never
+            panel.submit.isEnabled =
+                busy || (!blocked && discovery == nil && selected != nil && !draft.isEmpty && !oversized)
+            if blocked && !busy {
+                panel.status.stringValue = assistantString("Sending blocked. Use the lock to change sharing.")
+                return
+            }
             let hint = busy ? "Waiting for a reply…" : "↩ Send · ⇧↩ New line"
             if !busy && !conversation.hasRecentContext(scope: scope, provider: provider) {
                 panel.status.stringValue =
@@ -368,12 +384,72 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
             render()
         }
 
-        @objc private func forgetPermission() {
-            guard request == nil, let provider, let permission else { return }
-            permission.forget()
-            for key in Array(consent.keys) { consent[key]?.remove(provider) }
-            notice = permission.forgottenMessage
-            render()
+        private func updateSharingControl() {
+            let button = panel.sharing
+            button.isEnabled = permission != nil && discovery == nil && activeAlert == nil
+            let title = permission?.menuTitle ?? assistantString("Sharing")
+            let mode = permission?.mode ?? .ask
+            let symbol: String
+            switch mode {
+            case .ask: symbol = "lock"
+            case .always: symbol = "lock.open"
+            case .never: symbol = "lock.slash"
+            }
+            button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+            button.setAccessibilityLabel(title)
+            button.setAccessibilityValue(mode.title)
+            button.toolTip = title + " · " + mode.title + " · " + assistantString("All documents")
+        }
+
+        func sharingMenu() -> NSMenu? {
+            guard let permission, let provider else { return nil }
+            let menu = NSMenu()
+            menu.autoenablesItems = false
+            let heading = permission.menuTitle + " · " + assistantString("All documents")
+            menu.addItem(withTitle: heading, action: nil, keyEquivalent: "").isEnabled = false
+            menu.addItem(.separator())
+            for mode in AssistantPermission.Mode.allCases {
+                let item = menu.addItem(withTitle: mode.title, action: #selector(setSharing(_:)), keyEquivalent: "")
+                item.target = self
+                item.representedObject = mode
+                item.identifier = NSUserInterfaceItemIdentifier(provider.rawValue)
+                item.state = permission.mode == mode ? .on : .off
+            }
+            return menu
+        }
+
+        @objc private func showSharing() {
+            guard panel.sharing.isEnabled else { return }
+            sharingMenu()?.popUp(
+                positioning: nil, at: NSPoint(x: 0, y: panel.sharing.bounds.minY - 4), in: panel.sharing)
+        }
+
+        @objc private func setSharing(_ item: NSMenuItem) {
+            guard !closed, panel.sharing.isEnabled, let provider, item.identifier?.rawValue == provider.rawValue,
+                let mode = item.representedObject as? AssistantPermission.Mode
+            else { return }
+            permission?.mode = mode
+        }
+
+        @objc private func sharingChanged(_ notification: Notification) {
+            guard !closed, let defaults = notification.object as? UserDefaults, defaults === services.defaults,
+                let changed = notification.userInfo?["provider"] as? AssistantProvider
+            else { return }
+            for key in Array(consent.keys) { consent[key]?.remove(changed) }
+            guard changed == provider else { return }
+            // A sheet opened under the old policy must never authorize the new one.
+            if let alert = activeAlert {
+                request?.cancel()
+                if let host = alert.window.sheetParent { host.endSheet(alert.window, returnCode: .cancel) }
+                finish(nil)
+            } else if permission?.mode == .never, let request {
+                // A request may still be verifying the executable. Stop it
+                // before launch and ignore any reply already on the way.
+                request.cancel()
+                finish("Stopped waiting. A sent prompt cannot be recalled.")
+            }
+            updateSharingControl()
+            updateControls()
         }
 
         @objc private func changeProvider() {
@@ -425,11 +501,13 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
             guard let selected, discovery == nil, !draft.isEmpty, !oversized else { return }
             let question = draft
             let text = prompt
-            guard let host = panel.question.window, host.attachedSheet == nil, !closed, let permission else { return }
+            guard let host = panel.question.window, host.attachedSheet == nil, !closed, let permission,
+                permission.mode != .never
+            else { return }
             let scope = self.scope
             let provider = selected.provider
             let services = self.services
-            let approved = consent[scope]?.contains(provider) == true || permission.isRemembered
+            let approved = consent[scope]?.contains(provider) == true || permission.mode == .always
             let alert = approved ? nil : permission.alert(context: assistantString(scope.rawValue), prompt: text)
             activeAlert = alert
             request = Task { [weak self] in
@@ -448,10 +526,15 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
                     self?.finish(nil)
                     return
                 }
-                if let alert {
+                owner.activeAlert = nil
+                if let alert, permission.mode == .ask {
                     permission.rememberIfRequested(in: alert)
-                    if !permission.isRemembered { owner.consent[scope, default: []].insert(provider) }
-                } else if !permission.isRemembered && owner.consent[scope]?.contains(provider) != true {
+                    if permission.mode == .ask { owner.consent[scope, default: []].insert(provider) }
+                }
+                guard
+                    permission.mode == .always
+                        || (permission.mode == .ask && owner.consent[scope]?.contains(provider) == true)
+                else {
                     owner.finish(nil)
                     return
                 }
@@ -491,6 +574,7 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         }
 
         private func finish(_ key: String?) {
+            activeAlert = nil
             request = nil
             if let pending { setDraft(pending) }
             pending = nil

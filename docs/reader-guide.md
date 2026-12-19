@@ -205,7 +205,15 @@ In the source preview, click **Ask Assistant** in the toolbar or choose **Review
 
 **Check a citation.** The reader scrolls to the first matching passage and marks it in yellow. Click a numbered citation to jump to its source. During a comparison this can reveal **Previous** or switch one side to Markdown. The reader leaves missing or ambiguous quotes unmarked. Check the words yourself before relying on the answer. Switching conversations or ending the chat clears the temporary marks without editing the file.
 
-**Choose how long to allow sharing.** Leave **Remember for this document** unchecked to approve only this chat. Check it before choosing **Send and Allow This Chat** to skip future confirmations for this provider and file path, including later edits, selections and Git versions. You still choose when to send each question. To restore confirmation for Codex, choose **Forget permission for Codex** in Chat. Claude Code has its own permission.
+**Ask about a marked passage.** In **Notes**, click a highlight or comment attached to a passage. Open **Ask Assistant** again and check that **Context** shows **Selection**. Use **Preview prompt** to verify the selected words. Chat doesn’t attach your saved comment or tell the provider that you marked those words. To discuss the comment itself, include the details you want to share in your question.
+
+**Control sharing across documents.** Open the lock menu in Chat, for example **Sharing with Codex**. The setting applies to every document and open chat for that provider. Claude Code and Codex have separate settings.
+
+- **Ask** (default) prompts you the first time you send a question about a context in a chat. Choose **Send and Allow This Chat** to continue with that context.
+- **Always Allow** skips confirmation. You still send each question yourself.
+- **Never Allow** blocks sending to that provider and stops pending requests in open chats. It can’t recall data already sent. You can still draft and preview a question.
+
+You can also check **Always allow Codex for all documents** in the confirmation dialog and choose **Send and Always Allow**. To bring back confirmation, choose **Ask** in the lock menu.
 
 **Start over.** Each provider and context has a separate conversation. Follow-ups can include up to six recent exchanges from that conversation. **New Chat** clears the current conversation and keeps any saved permission. **Stop** ends the wait but can’t recall a sent request. Provider charges, logging and retention may apply. Read [what the assistant shares](https://sebastianwessel.github.io/markdown-viewer/privacy.html#assistant). The separate [App Store rehearsal](app-store.md) only prepares a prompt you can copy.
 
