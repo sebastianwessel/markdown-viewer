@@ -129,7 +129,7 @@ final class MarkdownDocument {
                 let base = attributes(for: run, block: block, style: style)
                 let inline = run.inlinePresentationIntent ?? []
                 if inline.contains(.inlineHTML) || inline.contains(.blockHTML) {
-                    let sourceRange = run.markdownSourcePosition.flatMap { sourceRange(of: $0) }
+                    let sourceRange = run.markdownSourcePosition.flatMap { self.sourceRange(of: $0) }
                     if let sourceRange { sourceCursor = max(sourceCursor, sourceRange.upperBound) }
                     let htmlText = sourceRange.map { String(source[$0]) } ?? content
                     html.consume(htmlText, rawBase: sourceRange.map { NSRange($0, in: source).location },

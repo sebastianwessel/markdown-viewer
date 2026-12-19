@@ -47,11 +47,23 @@ jobs:
         run: xcrun swift test --enable-code-coverage
       - name: Enforce production line coverage
         run: |
-          python3 scripts/check-coverage.py \
-            .build/debug/codecov/default.profdata \
-            .build/debug/ReaderAppTests.xctest/Contents/MacOS/ReaderAppTests \
-            .build/debug/ReaderRenderingTests.xctest/Contents/MacOS/ReaderRenderingTests \
-            .build/debug/ReaderApp .build/debug/ReaderPreview
+          test_dir=.build/debug
+          unified="$test_dir/MarkdownViewerPackageTests.xctest/Contents/MacOS/MarkdownViewerPackageTests"
+          app_tests="$test_dir/ReaderAppTests.xctest/Contents/MacOS/ReaderAppTests"
+          rendering_tests="$test_dir/ReaderRenderingTests.xctest/Contents/MacOS/ReaderRenderingTests"
+          if [[ -f "$unified" ]]; then
+            test_binaries=("$unified")
+          elif [[ -f "$app_tests" && -f "$rendering_tests" ]]; then
+            test_binaries=("$app_tests" "$rendering_tests")
+          else
+            echo 'Could not locate unified or split XCTest binaries.' >&2
+            exit 1
+          fi
+          for file in "$test_dir/codecov/default.profdata" "$test_dir/ReaderApp" "$test_dir/ReaderPreview"; do
+            if [[ ! -f "$file" ]]; then echo "Missing coverage input: $file" >&2; exit 1; fi
+          done
+          python3 scripts/check-coverage.py "$test_dir/codecov/default.profdata" \
+            "${test_binaries[@]}" "$test_dir/ReaderApp" "$test_dir/ReaderPreview"
       - name: Build and verify application archive
         run: |
           ./scripts/build-app.sh
