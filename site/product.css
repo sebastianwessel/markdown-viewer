@@ -77,7 +77,7 @@ header { width: 100%; z-index: 4; position: absolute; top: 0 }
   isolation: isolate;
   overflow: hidden;
   text-align: center;
-  padding: calc(var(--bar) + clamp(38px, 4vw, 72px)) 0 clamp(56px,6vw,104px);
+  padding: calc(var(--bar) + clamp(18px, 2vw, 36px)) 0 clamp(56px,6vw,104px);
   background: #102958;
 }
 .hero::before {
@@ -91,8 +91,28 @@ header { width: 100%; z-index: 4; position: absolute; top: 0 }
   mask-image: linear-gradient(black 80%, transparent);
 }
 h1, h2, h3 { font-weight: 680; text-wrap: balance; line-height: 1.1; letter-spacing: -.055em }
-.hero h1 { font-size: clamp(60px, 6.35vw, 102px); line-height: 1.06; letter-spacing: -.068em }
+.license {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 18px;
+  padding: 8px 14px;
+  background: #ffffff9e;
+  border: 1px solid #ffffffcf;
+  border-radius: 40px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -.02em;
+  transition: background var(--fade);
+}
+.license > span { border-left: 1px solid #132d7240; padding-left: 12px; color: #234880 }
+.license:hover { background: white }
+.hero p a { color: #102f7e; text-decoration: underline; text-underline-offset: .16em; font-weight: 580 }
+.hero p a:hover { text-decoration-thickness: 2px }
+.hero h1 { font-size: clamp(48px, 6.15vw, 100px); line-height: 1.06; letter-spacing: -.068em }
 .hero h1 em {
+  margin-left: .09em;
   color: #132d72;
   font: italic 1.05em/.94 "Times New Roman", Times, serif;
   letter-spacing: -.058em;
@@ -123,7 +143,7 @@ h1, h2, h3 { font-weight: 680; text-wrap: balance; line-height: 1.1; letter-spac
 }
 @media (hover:hover) { .window:hover { transform: translateY(-4px) } }
 @keyframes rise { from { opacity: 0; transform: translateY(18px) } }
-.hero h1, .hero p, .hero .actions, .hero-shot { animation: rise .75s cubic-bezier(.2,.75,.2,1) backwards }
+.license, .hero h1, .hero p, .hero .actions, .hero-shot { animation: rise .75s cubic-bezier(.2,.75,.2,1) backwards }
 .hero p { animation-delay: 80ms }
 .hero .actions { animation-delay: 150ms }
 .hero-shot { animation-delay: 210ms }
@@ -156,7 +176,7 @@ h2 { font-size: clamp(34px,3.8vw,60px) }
 .spread .configuration { width: 100% }
 .story h2 em { display: block }
 #summary code { white-space: nowrap }
-.reading#assistant { padding-top: 0 }
+.reading#assistant { padding-top: 0; scroll-margin-top: 40px }
 #assistant .spread { grid-template-columns: minmax(0, 1.4fr) minmax(0, .85fr) }
 #assistant .story { grid-column: 2; grid-row: 1 }
 .story p:not(.eyebrow) {
@@ -167,6 +187,7 @@ h2 { font-size: clamp(34px,3.8vw,60px) }
   margin-top: 1em;
   text-wrap: pretty;
 }
+.story p.provider-note { font-size: 14px; margin-top: 10px }
 .story .more { display: inline-block; margin: 20px 20px 0 0 }
 .showcase {
   color: white;
@@ -403,6 +424,7 @@ summary:hover { color: var(--blue) }
 .shortcut-list dd { text-align: right }
 .guide footer { border-top: 1px solid var(--line) }
 @media (max-width: 980px) {
+  .top, .links { gap: 18px }
   .hero::before { background-size: 100% 100%, 120% 118% }
   .window { width: 88% }
   .benefits { gap: 3% }
@@ -426,8 +448,9 @@ summary:hover { color: var(--blue) }
   .top:has(.menu[hidden]) .links a { padding: 0; font-size: 13px }
   .top:has(.menu[hidden]) .small { display: none }
   .links a { display: block; padding: 12px 16px }
-  .hero { padding-top: 112px }
-  .hero h1 { font-size: 9.2vw }
+  .hero { padding-top: 92px }
+  .license { font-size: 13px }
+  .hero h1 { font-size: 6.6vw }
   .hero p, .cta p { font-size: 17px; max-width: 490px; margin-top: 18px }
   .hero::before { background-size: 100% 100%, 138% 103% }
   .actions { gap: 10px }
@@ -461,8 +484,10 @@ summary:hover { color: var(--blue) }
   .guide-content section { margin-top: 28px; padding-top: 28px }
 }
 @media (max-width: 540px) {
-  .hero h1 { font-size: 15.5vw; line-height: .99 }
-  .hero h1 em { display: block }
+  .top:has(.menu[hidden]) .brand { font-size: 0; gap: 0 }
+  .top:has(.menu[hidden]) .links { gap: 9px }
+  .hero h1 { font-size: 11.6vw; line-height: 1.04 }
+  .hero h1 em { display: block; margin-left: 0 }
   .hero p { padding: 0 6%; max-width: 350px }
   .hero p br { display: none }
   .hero::before { background-size: 100% 100%, 115% 100% }
@@ -471,7 +496,6 @@ summary:hover { color: var(--blue) }
   .segments svg { display: none }
   .cta .actions { flex-direction: column; gap: 20px }
   .showcase figcaption { font-size: 15px }
-  .top:has(.menu[hidden]) .brand { font-size: 0 }
 }
 @media (max-width: 389px) {
   .wrap { width: 92% }

@@ -1,16 +1,43 @@
 # Reading Markdown on macOS
 
-This guide covers the GitHub edition. Features marked as previews require a build from the current source. For local storage, network access and deletion, see the [privacy policy](https://sebastianwessel.github.io/markdown-viewer/privacy.html).
+Markdown Viewer is a free, open-source Mac app under the [Apache License 2.0](../LICENSE). You can read documents, compare Git revisions and write comments without an AI account. [AI chat](#ask-an-assistant) is optional and uses your own provider account. See the [privacy policy](https://sebastianwessel.github.io/markdown-viewer/privacy.html) for local storage, network access and deletion.
+
+## Install Markdown Viewer
+
+The GitHub download requires an Apple silicon Mac running macOS 14 or later. Check the version on the [latest GitHub release](https://github.com/sebastianwessel/markdown-viewer/releases/latest). If it still says **v0.3.0**, [version 1.0 features](#version-10) such as AI chat require a [build from source](../README.md#build-from-source).
+
+### Download from GitHub
+
+1. [Download the Apple silicon ZIP](https://github.com/sebastianwessel/markdown-viewer/releases/latest/download/MarkdownViewer-macOS-arm64.zip).
+2. Optionally verify the download using the steps below. Double-click the ZIP in Finder and drag **Markdown Viewer.app** into Applications.
+3. Open **Markdown Viewer** from Applications and choose a Markdown file.
+
+The archive is ad-hoc signed and lacks Apple notarization. If macOS blocks it, [build from source](../README.md#build-from-source) or ask your administrator for a signed, notarized build.
+
+To check the download yourself, save [SHA256SUMS.txt](https://github.com/sebastianwessel/markdown-viewer/releases/latest/download/SHA256SUMS.txt) beside the unopened ZIP. In Terminal, open that folder and run `shasum -a 256 -c SHA256SUMS.txt`. Continue only if it prints `MarkdownViewer-macOS-arm64.zip: OK`. If it fails, download both files again from the same [release](https://github.com/sebastianwessel/markdown-viewer/releases).
+
+### Install with Homebrew
+
+Already use [Homebrew](https://brew.sh/)? These commands work once the [project’s default branch](https://github.com/sebastianwessel/markdown-viewer) contains `Casks/markdown-viewer.rb`. Until then, use the GitHub download. Homebrew installs the same archive with the same macOS signing restrictions. Choose one installation method to avoid replacing a copy that Homebrew manages.
+
+```sh
+brew tap sebastianwessel/markdown-viewer https://github.com/sebastianwessel/markdown-viewer.git
+brew install --cask sebastianwessel/markdown-viewer/markdown-viewer
+```
+
+Open the app from Applications. Choose **Markdown Viewer → About Markdown Viewer** to check your version. For future releases, [upgrade with Homebrew](#homebrew-installations).
 
 ## Open a file
 
-Copy **Markdown Viewer.app** into Applications and open it. On launch, choose one or more Markdown files in the file picker. With the app open, use **File → Open…** (⌘O) to open another document. **File → Open Recent** lists recently opened files. **File → Show in Finder** selects the active document in its folder. Opening a document that already has a window brings that window forward. You can also Control-click a file in Finder and choose **Open With → Markdown Viewer**.
+On launch, choose one or more Markdown files in the file picker. With the app open, use **File → Open…** (⌘O) to open another document. **File → Open Recent** lists recently opened files. **File → Show in Finder** selects the active document in its folder. Opening a document that already has a window brings that window forward. You can also Control-click a file in Finder and choose **Open With → Markdown Viewer**.
 
 To make it your default reader, select a Markdown file in Finder, press **⌘I**, expand **Open with**, select **Markdown Viewer**, and click **Change All…**. Finder applies the choice to the file type shown in Get Info.
 
+In version 1.0, the toolbar’s **More (…)** menu groups editor, sharing, appearance and document properties. If you have an earlier version or the window is narrow, use the **File** and **View** menus.
+
 ## Reading appearance
 
-Open **Appearance** in the toolbar or choose **View → Appearance**. **Auto** follows your Mac’s appearance. Choose **Light** or **Dark** to keep one appearance as macOS changes. Choose **View → Text Size** to change the reading size. These choices apply to open documents and are remembered the next time you launch the app.
+Choose **More → Appearance** in the toolbar or **View → Appearance** in the menu bar. **Auto** follows your Mac’s appearance. Choose **Light** or **Dark** to keep one appearance as macOS changes. Choose **View → Text Size** to change the reading size. These choices apply to open documents and are remembered the next time you launch the app.
 
 The reading column stays centered in wide windows. In a narrow window, a table can switch to labeled rows so a long cell can wrap beneath its own header. Quotes and alerts have a leading rule. Headings, paragraphs, lists and code use different spacing to keep related material together.
 
@@ -38,7 +65,7 @@ Highlighting works in the reader and in the raw and rendered comparison views. V
 
 The reader supports reference links, bare web and email addresses, strikethrough, tables, GitHub alerts, footnotes and emoji shortcodes. Select a footnote number to jump to the note, then use its return link to go back. The five alert types include a text label so their meaning is readable in either appearance.
 
-Select a disclosure summary to expand or collapse its contents. README markup can also display keyboard keys, superscripts, subscripts, explicit line breaks, linked image badges and local light/dark picture variants. Open **Document properties** using the info button in the document toolbar or choose **View → Document Properties** to read YAML front matter. Expand nested mappings and lists in the popover. Scroll to reach additional properties and select individual values to copy them. Multiline values wrap in the popover. Site templates, author styles and scripts have no execution environment in the reader.
+Select a disclosure summary to expand or collapse its contents. README markup can also display keyboard keys, superscripts, subscripts, explicit line breaks, linked image badges and local light/dark picture variants. For a file with YAML front matter, choose **More → Document properties** or **View → Document properties**. Expand nested mappings and lists in the popover. Scroll to reach additional properties and select individual values to copy them. Multiline values wrap in the popover. Site templates, author styles and scripts have no execution environment in the reader.
 
 ## Browse repository documentation
 
@@ -58,9 +85,9 @@ Relative links to Markdown files and their headings open in the current window. 
 
 ## Find text
 
-In the source preview, select a word and press **⌘E** to use it for Find, then **⌘G** to move to the next occurrence. The field shows your place among the matches when space permits. A count of **999+** means you can continue searching or narrow the query.
+In version 1.0, select a word and press **⌘E** to use it for Find, then **⌘G** to move to the next occurrence. The field shows your place among the matches when space permits. A count of **999+** means you can continue searching or narrow the query.
 
-The outline follows you as you scroll. Type the first letters of a filename or heading in the focused list to select it. Press **Return** on a folder to expand or collapse it. **File → Open Recent → Clear Menu** clears both the system list and sidebar recents across open windows. Favorites and notes remain.
+In version 1.0, the outline follows you as you scroll. Type the first letters of a filename or heading in the focused list to select it. Press **Return** on a folder to expand or collapse it. **File → Open Recent → Clear Menu** clears both the system list and sidebar recents across open windows. Favorites and notes remain. Version 0.3.0 clears only the system list.
 
 Click **Find in Document** in the toolbar or press **⌘F** and type a phrase. In a side-by-side comparison, click inside the version you want to search first. By default, search uses **Current**, or **Previous** for a removed file.
 
@@ -78,19 +105,19 @@ With the media canvas focused, use the arrow keys to pan, **+** or **−** to zo
 
 Keep relative image files alongside the Markdown file or in one of its subfolders. For example, `![Trail profile](Assets/Trail%20profile.svg)` refers to an image inside an adjacent Assets folder. Write diagrams in fenced code blocks labelled `mermaid`. Supported diagrams render locally and stay sharp when enlarged. If the native renderer cannot interpret a diagram, the reader displays its source. Mermaid styling and interactive directives have limited support.
 
-In the source preview the reader skips nonregular local image files and images with a raster frame larger than 64 megapixels or 32,768 pixels on a side. When an image is unavailable, its description can still explain what it shows.
+In version 1.0, the reader skips nonregular local image files and images with a raster frame larger than 64 megapixels or 32,768 pixels on a side. When an image is unavailable, its description can still explain what it shows.
 
 Documents can also include remote HTTPS images. The reader and Quick Look fetch these automatically, so the image host can see the request and your IP address. Remote images larger than 10 MiB, failed requests, and redirects to non-HTTPS addresses are not displayed. Other document content remains readable when an image is unavailable.
 
 ## Highlight and comment
 
-In **Reading**, drag across a passage and choose **Comment** or **Highlight** beside the selection. You can also select text with the keyboard and press **⇧⌘M** to comment. Your sidebar stays where you left it. For the whole file, choose **Review → Add Document Comment…**.
+In **Reading**, drag across a passage and choose **Comment** or **Highlight** beside the selection. With text selected, you can also click the **Add Comment** speech bubble in the toolbar or press **⇧⌘M**. Your sidebar stays where you left it. For the whole file, choose **Review → Add Document Comment…**.
 
 Start typing beside the passage. **Return** adds a line. Click **Save** or press **⌘Return** to save on your Mac. The default **Private Note** and plain highlights stay out of reviews. Choose **Question**, **Change** or **Preserve** to include a request in a [review preview](#prepare-a-review). Saving sends nothing.
 
 ### Make several comments
 
-Open **Reading** in the toolbar or choose **Review → Commenting Mode**. Pick what you want to do in this window.
+Open **Reading** beside the navigation arrows or choose **Review → Commenting Mode**. In a narrow window, the picker shows just the current mode’s icon. Look for the book in Reading mode. Pick what you want to do in this window.
 
 | Mode | Type selected for you | Example |
 | --- | --- | --- |
@@ -101,7 +128,7 @@ Open **Reading** in the toolbar or choose **Review → Commenting Mode**. Pick w
 
 **Notes** opens for you. Drag across text and the comment box opens immediately. If the selection controls are already visible when you choose a mode, you can start typing for that passage right away. You can change the type for just that comment. Switch to **Files** to browse other pages while you continue reviewing. Choose **Done** or **Reading** to stop opening the comment box automatically.
 
-In a Git comparison, select text in either **Previous** or **Current**, in raw or rendered Markdown. The comment belongs to that revision. In a mixed inline comparison, switch to side by side to comment on crossed-out text. In the source preview, if the whole file was removed, either layout lets you comment on **Previous**.
+In a Git comparison, select text in either **Previous** or **Current**, in raw or rendered Markdown. The comment belongs to that revision. In a mixed inline comparison, switch to side by side to comment on crossed-out text. In version 1.0, if the whole file was removed, either layout lets you comment on **Previous**.
 
 ### Edit, resolve or delete
 
@@ -136,7 +163,7 @@ To document a decision, select a resolved request in **Notes** and choose **Revi
 
 ## Open in an editor
 
-On first use, **Open in Editor** in the toolbar shows the editor list. After choosing an editor, click the icon to open the current Markdown file in that editor. Use the arrow or **File → Open in Editor** to pick another one. The hover help names the remembered editor. **Choose Editor…** lets you browse for an application.
+Choose **More → Open in Editor** or **File → Open in Editor**, then pick an app. If yours is missing, use **Choose Editor…** to find it. The next time you open the list, your last editor appears first with a checkmark.
 
 ## Review Git changes
 
@@ -167,11 +194,11 @@ For a GitHub.com project with an SSH or HTTPS `origin`, install GitHub CLI and s
 
 1. Open a Markdown file in the checkout. Choose **Review → Review a Pull Request…**, select the pull request and click **Compare**. The app shows **Changed files** and starts **Request Changes**. Select a passage on either side to type your feedback.
 2. Choose **Review → Prepare Review…**, select the requests and click **GitHub PR…**. Check the account, repository, pull request and exact preview. Comments without a matching line are omitted unless you include them in the summary. Markdown focus instructions stay out of the GitHub review.
-3. **Create Pending Review** sends the previewed feedback to GitHub. The source preview unchecks delivered requests and leaves local notes open. Choose **Open on GitHub** to check and submit the review there. If GitHub didn’t confirm creation, check for a pending review before trying again.
+3. **Create Pending Review** sends the previewed feedback to GitHub. Version 1.0 unchecks delivered requests and leaves local notes open. Choose **Open on GitHub** to check and submit the review there. If GitHub didn’t confirm creation, check for a pending review before trying again.
 
-## Preview on main
+## Version 1.0
 
-These features are in source builds after version 0.3.0. [See the illustrated walkthrough](https://sebastianwessel.github.io/markdown-viewer/guide.html#preview).
+If your copy is still on version 0.3.0, [check for updates](#check-for-updates) or [build the 1.0 preview](../README.md#build-from-source).
 
 ### Review the important changes first
 
@@ -188,20 +215,22 @@ Use **Review → Review a Pull Request…** with a number, a GitHub.com URL or a
 
 ### Create a pull request and respond to feedback
 
-Edit with **Open in Editor** and use **View → Refresh Changes** to review your saved work. Commit and push the branch with your Git client. Choose **Review → Create Pull Request…** and continue to GitHub to confirm the source and target branches, write the description and create the PR.
+Choose **More → Open in Editor** to make changes. Use **View → Refresh Changes** to review your saved work. Commit and push the branch with your Git client. Choose **Review → Create Pull Request…** and continue to GitHub to confirm the source and target branches, write the description and create the PR.
 
 Choose **Review → Pull Request Comments…** and **Load Comments**. Search by author, filename or text. **Show in Diff** takes you to an exact single-line Markdown comment on the matching revision. For older comments, multiline selections or other files, use **Open Thread**. Reply and resolve on GitHub. Resolving a local note affects only this Mac.
 
 ### Ask an assistant
 
-In the source preview, click **Ask Assistant** in the toolbar or choose **Review → Ask Assistant…**. In the right sidebar, **Chat** sits beside **Outline** and, during a comparison, **Summary**. In a compact window, Chat opens in a separate panel.
+Use **Summary** to check changes offline. For a question about a specific change or passage, click **Ask Assistant** (the sparkles button) in the toolbar or choose **Review → Ask Assistant…**. In the right sidebar, **Chat** sits beside **Outline** and, during a comparison, **Summary**. In a compact window, Chat opens in a separate panel. Your provider may charge for questions you send.
 
 1. **Choose a provider.** Sign in to Claude Code or Codex in Terminal first. The reader detects supported signed native command-line tools, including those bundled with some desktop apps. Choose **Rescan** after installing or updating a tool. The reader remembers your provider choice and won’t redirect a failed request to another provider.
 2. **Check the context.** Chat starts with your selection. Without one, it uses the current file’s Git diff if available or the document itself. In a comparison, use **Context** to ask about **Previous** or **Current** separately. For a different passage, select it in the reader and open **Ask Assistant** again. Switching documents ends the chat.
 3. **Ask a question.** Try **Summarize**, **Review** or **Explain**. With [the Atlas rollout plan](../Examples/Atlas.md) open and **Document** selected, ask “What would trigger a rollback? Answer in one sentence and call this check Amber.” Click the eye button (**Preview prompt**) to check what the reader will share, including any private values or paths. Press **Return** to send or **Shift-Return** for a new line. Confirm sharing when prompted.
 4. **Follow up.** Ask “What did we call that check, and which two tasks are still open? Give a short heading and two bullets.” In our example, Codex recalls **Amber** from the first question. Under **Verification**, the plan confirms the team still needs to run a search from the new region and compare the first ten results.
 
-[See the conversation in the illustrated user guide](https://sebastianwessel.github.io/markdown-viewer/guide.html#assistant).
+![The Atlas rollout plan with an answer from Codex, numbered citations and two highlighted tasks](../site/assets/assistant.webp)
+
+**Review a Git change.** Open [a comparison](#review-git-changes) and choose **Git diff** in **Context**. Ask “Which setup steps changed in this file? Quote the old and new wording for each change.” Check the answer against the comparison. To share a question with the author, [comment on the passage](#highlight-and-comment) and [prepare your review](#prepare-a-review). Chat itself doesn’t post a GitHub comment.
 
 **Check a citation.** The reader scrolls to the first matching passage and marks it in yellow. Click a numbered citation to jump to its source. During a comparison this can reveal **Previous** or switch one side to Markdown. The reader leaves missing or ambiguous quotes unmarked. Check the words yourself before relying on the answer. Switching conversations or ending the chat clears the temporary marks without editing the file.
 
@@ -215,7 +244,7 @@ In the source preview, click **Ask Assistant** in the toolbar or choose **Review
 
 You can also check **Always allow Codex for all documents** in the confirmation dialog and choose **Send and Always Allow**. To bring back confirmation, choose **Ask** in the lock menu.
 
-**Start over.** Each provider and context has a separate conversation. Follow-ups can include up to six recent exchanges from that conversation. **New Chat** clears the current conversation and keeps any saved permission. **Stop** ends the wait but can’t recall a sent request. Provider charges, logging and retention may apply. Read [what the assistant shares](https://sebastianwessel.github.io/markdown-viewer/privacy.html#assistant). The separate [App Store rehearsal](app-store.md) only prepares a prompt you can copy.
+**Start over.** Each provider and context has a separate conversation. Follow-ups can include up to six recent exchanges from that conversation. **New Chat** clears the current conversation and keeps any saved permission. **Stop** ends the wait but can’t recall a sent request. The provider may log or retain requests under its own policies. The separate [App Store rehearsal](app-store.md) only prepares a prompt you can copy.
 
 **If your provider is missing**, check for a current native command-line tool signed by its developer. The reader checks common installation locations, including Homebrew, local and npm directories and some desktop apps. A shell alias or script alone won’t work. If the tool appears but requests fail, check its sign-in and version. Older tools may reject the options the reader uses to restrict tools and session storage.
 
@@ -223,7 +252,7 @@ You can also check **Always allow Codex for all documents** in the confirmation 
 
 Choose **File → Print…** (⌘P) for a paginated copy of the rendered document. The print panel previews the result and offers paper size, scaling and **PDF → Save as PDF**. Printing includes document properties and the contents of disclosures, and leaves your reading position intact. In a ready comparison, Print renders the current snapshot (or the earlier snapshot if the file was removed), not the combined change markup or a different working-copy version.
 
-Click **Share** in the toolbar or choose **File → Share** to send the original Markdown file using an available macOS service such as Mail or AirDrop. To send a self-contained rendered document with its images, save a PDF from the print panel.
+Choose **More → Share** or **File → Share** to send the original Markdown file using an available macOS service such as Mail or AirDrop. To send a self-contained rendered document with its images, save a PDF from the print panel.
 
 ## Preview in Finder
 
@@ -231,11 +260,26 @@ Select a Markdown file and press **Space** to request a Quick Look preview. Pres
 
 ## Check for updates
 
+### Homebrew installations
+
+Quit Markdown Viewer and run the following commands in Terminal to keep Homebrew’s version record in sync.
+
+```sh
+brew update
+brew upgrade --cask sebastianwessel/markdown-viewer/markdown-viewer
+```
+
+The project updates its Homebrew package after publishing each GitHub release. If Homebrew says you’re up to date and GitHub shows a newer release, check again later.
+
+### GitHub downloads
+
+For a GitHub download, check the [latest release notes](https://github.com/sebastianwessel/markdown-viewer/releases/latest) or use the app’s update command.
+
 Choose **Markdown Viewer → Check for Updates…** to check GitHub for a newer stable release. **Automatically Check for Updates** is on by default. Turn it off in the same menu to check manually. A background check contacts GitHub at most once a day while you use the app. It sends no document or folder information.
 
 If a newer release has an archive for your Mac, choose **Download Update…**. The app checks the ZIP against the size and SHA-256 digest published by GitHub. Open the verified ZIP in Finder, quit Markdown Viewer, and drag the new **Markdown Viewer.app** into Applications. Choose **Replace** and reopen the app. The current distribution is ad-hoc signed. macOS may block it because it has not been notarized.
 
-If there is no compatible verified archive, review the release notes or keep using your existing version. A failed check or download leaves the installed app in place.
+If there is no compatible verified archive, review the [available releases](https://github.com/sebastianwessel/markdown-viewer/releases) or keep using your existing version. A failed check or download leaves the installed app in place.
 
 ## Report a problem
 

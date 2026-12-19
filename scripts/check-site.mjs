@@ -43,6 +43,19 @@ for (const [name, {html}] of pages) {
       name + ' must keep ' + source + ' inline with a screenshot button or dark preview');
   }
 }
+const release = 'https://github.com/sebastianwessel/markdown-viewer/releases/latest';
+const landing = pages.get('index.html').html;
+const guide = pages.get('guide.html').html;
+assert(landing.includes('href="' + release + '"'), 'The landing page must link to the current release');
+for (const asset of ['MarkdownViewer-macOS-arm64.zip', 'SHA256SUMS.txt']) {
+  const url = release + '/download/' + asset;
+  assert(guide.includes('href="' + url + '"'), 'Missing latest release asset link: ' + asset);
+}
+const sections = guide.match(/<aside class="guide-nav">([\s\S]*?)<\/aside>/)?.[1];
+assert(sections, 'Missing guide navigation');
+for (const [, id] of sections.matchAll(/href="#([^"]+)"/g)) {
+  assert(guide.includes('<section id="' + id + '"'), 'Guide search needs a section for ' + id);
+}
 const script = readFileSync('site/site.js', 'utf8');
 const scenes = script.match(/const scenes = \[([\s\S]*?)\n  \];/)?.[1];
 assert(scenes, 'Missing screenshot tour');

@@ -17,10 +17,11 @@
     <a class="brand" href="./"><img src="./assets/icon.png" width="40" height="40" alt="">Markdown Viewer</a>
     <div class="links">
       <a href="./#features">Features</a>
+      <a href="./#assistant">AI chat</a>
       <a href="./guide.html">User guide</a>
       <a href="https://github.com/sebastianwessel/markdown-viewer">GitHub <span aria-hidden="true">↗</span></a>
     </div>
-    <a class="pill small" href="./guide.html#install">Get the app</a>
+    <a class="pill small" href="./guide.html#install">Install</a>
     <button class="menu" aria-label="Menu" aria-expanded="false" hidden><span></span><span></span></button>
   </nav>
 </header>
@@ -54,7 +55,7 @@
       <h2>What you share</h2>
       <p>Opening a document in an editor, sharing, exporting, copying or returning feedback to a waiting agent gives the chosen destination access to the file or material you select. A waiting agent may forward your feedback to its model provider. Other apps may read the clipboard. Review the preview before handing off sensitive content.</p>
       <p>GitHub review actions use your signed-in GitHub CLI account to look up repository, branch, pull request and comment details. Creating a pending review sends the previewed feedback to GitHub. <strong>Help → Report a Problem…</strong> shows the app, system and error details first. Choosing <strong>Open GitHub</strong> sends them in a draft URL. Submitting creates a public issue.</p>
-      <h3 id="assistant">Ask Assistant in the source preview</h3>
+      <h3 id="assistant">AI chat in version 1.0</h3>
       <p>Opening <a href="./guide.html#assistant">Ask Assistant</a> and drafting a question happen locally. The reader remembers which provider you chose. This preference alone never grants permission to share. Check <strong>Preview prompt</strong> for sensitive text, file paths and personal data before sending.</p>
       <p>The lock menu in Chat controls sharing across all documents, including selections and Git versions. The reader saves a separate setting for each provider in macOS app preferences. Changes apply to open chats and persist across restarts. If you previously approved individual files, the reader starts with <strong>Ask</strong> when you upgrade.</p>
       <p>With <strong>Ask</strong> (the default), confirm the first send for each provider and context in a chat. <strong>Always Allow</strong> skips those confirmations. You still send each question yourself. Choose <strong>Never Allow</strong> to block sending to that provider or <strong>Ask</strong> to restore confirmation.</p>
@@ -67,7 +68,7 @@
     </section>
     <section id="remove">
       <h2>Remove your data</h2>
-      <p>Notes and saved reviews remain until removed. Delete individual comments in Notes. In <strong>Review → Check Changes…</strong>, choose <strong>Delete Review…</strong> to remove a saved review and its snapshots. In the source preview, clear both the menu and sidebar history in <strong>File → Open Recent</strong> and remove favorites individually. In version 0.3.0 this command clears only the system menu.</p>
+      <p>Notes and saved reviews remain until removed. Delete individual comments in Notes. In <strong>Review → Check Changes…</strong>, choose <strong>Delete Review…</strong> to remove a saved review and its snapshots. In version 1.0, clear both the menu and sidebar history in <strong>File → Open Recent</strong> and remove favorites individually. In version 0.3.0 this command clears only the system menu.</p>
       <p>To erase all local notes and snapshots in the GitHub version, quit the app. In Finder choose <strong>Go → Go to Folder…</strong> and enter <code>~/Library/Application Support/dev.sebastianwessel.MarkdownViewer/Reviews</code>. Move that folder to the Trash only if you no longer need any of those records. Your Markdown files remain in place.</p>
       <p>Exported files, backups and sent copies are separate. Remove them at the destination or contact the receiving provider about retention or deletion. Local deletion cannot recall a sent request.</p>
     </section>

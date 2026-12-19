@@ -2,6 +2,20 @@
 
 The native refactor was exercised on arm64 macOS 27.2.1 (26B131), using Xcode 27.2 (27B52). The application and Quick Look extension target macOS 14. Use the same `Examples/Field-Notes.md` and adjacent Assets directory to repeat the checks.
 
+## Compact toolbar and product tour, December 19, 2026
+
+Native captures of the Atlas example checked the toolbar at 520, 650, 695, 779, 780, 940 and 1160 points in English and German. The mode picker retained its icon and localized tooltip below 780 points and regained its label above the threshold. At 695 points both Add Comment and Ask Assistant remained visible. At 520 points with sidebars collapsed, the system overflow menu exposed More and all four document actions. The updated website uses 13 full-window captures. The chat examples replay a recorded Atlas conversation.
+
+The regular suite passed 369 tests with two desktop-only skips, no failures and 83.31% first-party line coverage. The rebuilt sandbox variant passed 164 selected tests including the new toolbar cases. Both packages passed signature and channel checks. The ZIP digest matched the locally generated 1.0.0 cask. Toolbar tests covered compact and full labels, different symbols, appearance choices, switching documents, deleted originals and metadata availability. A logged-in desktop still needs to exercise the pointer and keyboard with a real sharing destination and external editor. No files were shared during the checks.
+
+## Version 1.0 release rehearsal, December 19, 2026
+
+The regular app and Quick Look extension reported 1.0.0. The archive passed signature and ZIP integrity checks. The regular suite passed 368 tests with 84.06% first-party line coverage. Two tests require a logged-in desktop to present a GitHub submission sheet and edit a formatted comment. The sandboxed build passed its packaging checks and 158 selected tests. Workflow lint, changed-line Swift formatting, localization and documentation checks passed.
+
+The published 0.3.0 ZIP matched GitHub’s digest, the checksum file and the project cask. Homebrew loaded the current cask and a 1.0.0 candidate generated from the local rehearsal. Offline checks rejected malformed versions, downgrades and an archive with a different embedded version. Simulated GitHub responses exercised the release notes and the separate cask update branch. No release was published during the rehearsal.
+
+Browser checks covered the landing page, user guide and privacy page at eleven widths from 320 to 1440 pixels. The AI chat links, inline screenshot zoom, ten-scene tour, guide search and links into collapsed installation instructions worked locally. After merge, check the deployed Pages site and install from the project tap on a clean Mac. After publication, verify the release digest and test upgrades from 0.3.0 through both the app and Homebrew on separate installs. Gatekeeper behavior for a downloaded archive remains a manual check.
+
 ## Sharing across documents, December 19, 2026
 
 **MD-REVIEW-ASSISTANT** now uses one choice per provider across all documents. This replaces the file-specific behavior in the earlier conversation check below. In a separate packaged reader with isolated preferences, the German lock menu opened on Ask. Never Allow disabled Send with an editable draft. Returning to Ask retained the draft and restored Send. No live prompt was sent during this check. The two updated website screenshots replay the earlier Atlas exchange in the current native controls.

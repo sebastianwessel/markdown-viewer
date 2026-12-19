@@ -287,7 +287,7 @@ function setupTour() {
     ['notes', 'Comment on either version', 'Ask about the old region or suggest a link in the new text. Both comments appear in Notes.', 'left 35%', 1.55],
     ['handoff', 'Prepare a review', 'Choose what to share. Private notes and plain highlights stay on your Mac.', 'center top', 1.25],
     ['check', 'Check the result', 'Compare the new link with the original passage, then resolve the request or keep it open.', 'right center', 1.4],
-    ['assistant', 'Check the answer', 'In the source preview, click a numbered citation in Chat to jump to the matching passage in the rollout plan.', 'right center', 1.55]
+    ['assistant', 'Check the answer in one click', 'Ask Claude Code or Codex what’s left before launch. In version 1.0, each matching citation takes you back to the words in the plan.', 'right center', 1.55]
   ];
   const dialog = select('#tour');
   const watch = select('#watch');
@@ -386,25 +386,35 @@ function setupCopy(block) {
 
 function setupGuide() {
   document.querySelectorAll('.terminal').forEach(setupCopy);
+  function showLinkedDetails() {
+    const target = document.getElementById(location.hash.slice(1));
+    if (target instanceof HTMLDetailsElement) target.open = true;
+  }
+  window.addEventListener('hashchange', showLinkedDetails);
+  showLinkedDetails();
   const input = select('.guide-nav input');
   const label = select('.guide-nav p');
   const items = [...document.querySelectorAll('.guide-nav nav a')].map(link => {
     const section = select(link.hash);
-    return {link, section, text: section.textContent.toLowerCase()};
+    return {link, section, text: (link.textContent + ' ' + section.textContent).toLowerCase()};
   });
   if (input) {
     input.hidden = false;
     label.setAttribute('aria-live', 'polite');
     input.addEventListener('input', filter);
     input.addEventListener('keydown', event => {
-      if (event.key === 'Enter') items.find(item => !item.link.hidden)?.link.click();
+      if (event.key !== 'Enter') return;
+      const query = input.value.toLowerCase().trim();
+      const results = items.filter(item => !item.link.hidden);
+      const titleMatch = results.find(item => item.link.textContent.toLowerCase().includes(query));
+      (titleMatch ?? results[0])?.link.click();
     });
   }
   function filter() {
     const words = input.value.toLowerCase().trim().split(/\s+/);
     let count = 0;
     for (const {link, text} of items) {
-      link.hidden = !words.every(word => text.includes(word));
+      link.hidden = !words.every(word => word === 'ai' ? /\bai\b/.test(text) : text.includes(word));
       if (!link.hidden) count++;
     }
     label.textContent = !words[0] ? 'On this page' : count ? 'Matching sections' : 'No sections found';
