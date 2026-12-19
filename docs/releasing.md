@@ -10,7 +10,7 @@ Use a logged-in Mac to test the user journeys that CI cannot cover. Review [the 
 
 ```sh
 node scripts/check-workflow.mjs
-xcrun swift test --enable-code-coverage
+xcrun swift test --force-resolved-versions --enable-code-coverage
 ./scripts/build-app.sh
 xcrun swift scripts/check-launch.swift
 MDVIEWER_CHANNEL=app-store ./scripts/build-app.sh

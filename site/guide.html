@@ -53,10 +53,15 @@
 
     <section id="install">
       <h2>Install and open</h2>
-      <p>Markdown Viewer runs on macOS 14 and later. You can build the app from source now.</p>
+      <p>Markdown Viewer runs on macOS 14 and later. The current release is available for Apple silicon. Build from source to try the <a href="#preview">preview features</a>.</p>
+      <details open>
+        <summary>Install on Apple silicon</summary>
+        <p>Open the <a href="https://github.com/sebastianwessel/markdown-viewer/releases/latest">latest GitHub release</a>. Under <strong>Assets</strong>, download <code>MarkdownViewer-macOS-arm64.zip</code>. Unzip it and drag <strong>Markdown Viewer.app</strong> into Applications.</p>
+        <p>The current archive is ad-hoc signed and lacks Apple notarization. If macOS blocks it, use the source build below or ask your administrator for a signed deployment.</p>
+      </details>
       <details id="build" open>
         <summary>Build from source</summary>
-        <p>Install Xcode with Swift 6.2 or newer and Git. Open Terminal and run these commands. The first build downloads the diagram renderer.</p>
+        <p>Install Git and Xcode with Swift 6.2 or newer. Check <a href="https://developer.apple.com/xcode/system-requirements/">Apple’s Xcode requirements</a> first. Building the app requires a newer Mac operating system than running it. Open Terminal and run these commands. The first build downloads the diagram renderer.</p>
         <div class="terminal">
           <div><span>Terminal</span><button id="copy-build" aria-live="polite" hidden>Copy commands</button></div>
           <pre><code>git clone https://github.com/sebastianwessel/markdown-viewer.git
@@ -65,10 +70,6 @@ cd markdown-viewer
 open build</code></pre>
         </div>
         <p>In the Finder window that opens, drag <strong>Markdown Viewer.app</strong> into Applications. Try <code>Examples/Field-Notes.md</code> in the project folder for a sample document with a diagram and an image.</p>
-      </details>
-      <details>
-        <summary>Install a release when available</summary>
-        <p>On <a href="https://github.com/sebastianwessel/markdown-viewer/releases">GitHub Releases</a>, look under <strong>Assets</strong> for an app ZIP for your Mac. Choose <code>arm64</code> for Apple silicon. Unzip it and drag <strong>Markdown Viewer.app</strong> into Applications. Check the release notes for signing details. macOS may block builds that haven’t been notarized.</p>
       </details>
       <p>Open Markdown Viewer and pick a Markdown file. To explore a whole folder, choose <strong>File → Open Folder…</strong> (<kbd>⇧⌘O</kbd>). Return to this page with <strong>Help → Markdown Viewer User Guide</strong>.</p>
       <h3>Make Markdown Viewer your default</h3>

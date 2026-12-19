@@ -50,7 +50,7 @@ Use **Help → Report a Problem…** to review limited diagnostics and open a dr
 
 ## Build from source
 
-Requirements: macOS, Xcode with Swift 6.2 or newer, Git, and Node.js for the repository workflow checks. Swift Package Manager downloads the pinned MermaidKit dependency on the first build.
+Building requires Git and Xcode with Swift 6.2 or newer. Check [Apple’s Xcode requirements](https://developer.apple.com/xcode/system-requirements/) for the macOS version your toolchain needs. The repository checks also use Node.js, Python 3 and Ruby. Swift Package Manager downloads the pinned MermaidKit release on the first build. CI and packaged builds use the committed lockfile. See [dependency updates](CONTRIBUTING.md#keep-dependencies-current).
 
 ```sh
 git clone https://github.com/sebastianwessel/markdown-viewer.git
@@ -64,7 +64,7 @@ The build script creates an ad-hoc-signed app with the `md-viewer` helper and an
 
 ```sh
 node scripts/check-workflow.mjs
-xcrun swift test
+xcrun swift test --force-resolved-versions
 ./scripts/build-app.sh
 ```
 

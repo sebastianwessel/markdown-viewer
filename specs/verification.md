@@ -2,6 +2,12 @@
 
 The native refactor was exercised on arm64 macOS 27.2.1 (26B131), using Xcode 27.2 (27B52). The application and Quick Look extension target macOS 14. Use the same `Examples/Field-Notes.md` and adjacent Assets directory to repeat the checks.
 
+## Dependency refresh, December 19, 2026
+
+Compared all four pending Dependabot upgrades with the pinned checkout and Pages actions. Checked the artifact actions and Node runtimes. Verified the pinned actionlint archive against the official SHA-256 digest. The release guard accepted lightweight and annotated version tags and rejected a branch dispatch, malformed tag, mismatched commit and a revision outside main.
+
+MermaidKit 2.13.0 resolved to `d1e6de6d30728d1b829ccac836bf1abd2f6359e1`. Its license matched the copy shipped in both bundles. Using the locked revision, the local direct suite passed 314 tests with two graphical-session skips and 82.07% first-party line coverage. The offline configuration passed 130 focused tests. Both builds, archive validation and signed entitlement checks passed.
+
 ## Reading continuity and distribution, December 19, 2026
 
 The final local direct run with Swift 6.4.4 executed 316 tests on Apple silicon. 314 passed, two mounted AppKit cases required a graphical session and none failed. The combined profile covered 16,973 of 20,681 first-party lines (82.07%). The skipped tests cover editing a formatted comment and confirming a GitHub draft. Controlled responses exercised provider consent and failure paths without a live AI request or review post.

@@ -52,7 +52,11 @@ jobs:
           done < <(find Sources -name '*.strings' -print0)
           for plist in Packaging/*.plist Packaging/*.entitlements; do plutil -lint "$plist"; done
       - name: Compile and run tests
-        run: xcrun swift test --enable-code-coverage
+        run: xcrun swift test --force-resolved-versions --enable-code-coverage
+      - name: Check resolved dependency licenses and lockfile
+        run: |
+          cmp Packaging/Licenses/MermaidKit-LICENSE .build/checkouts/MermaidKit/LICENSE
+          git diff --exit-code -- Package.resolved
       - name: Enforce production line coverage
         run: |
           test_dir=.build/debug
@@ -82,4 +86,4 @@ jobs:
         run: |
           MDVIEWER_CHANNEL=app-store ./scripts/build-app.sh
           ./scripts/check-store-build.sh
-          xcrun swift test -Xswiftc -DAPP_STORE --filter 'ReaderDistributionTests|ProblemReporterTests|ReviewAssistantTests|ReaderRenderingTests'
+          xcrun swift test --force-resolved-versions -Xswiftc -DAPP_STORE --filter 'ReaderDistributionTests|ProblemReporterTests|ReviewAssistantTests|ReaderRenderingTests'

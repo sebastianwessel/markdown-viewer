@@ -21,7 +21,7 @@ To test both editions on a Mac with the project toolchain, run these commands fr
 ./scripts/build-app.sh
 MDVIEWER_CHANNEL=app-store ./scripts/build-app.sh
 ./scripts/check-store-build.sh
-xcrun swift test -Xswiftc -DAPP_STORE --filter 'ReaderDistributionTests|ProblemReporterTests|ReviewAssistantTests|ReaderRenderingTests'
+xcrun swift test --force-resolved-versions -Xswiftc -DAPP_STORE --filter 'ReaderDistributionTests|ProblemReporterTests|ReviewAssistantTests|ReaderRenderingTests'
 ```
 
 The second build writes `build/app-store/Markdown Viewer.app` and leaves the GitHub ZIP and app untouched. The channel flag selects Swift compilation conditions, entitlements and packaging together. The check inspects the actual signed app and nested extension, including their executable lists, identifiers, versions, language resources, privacy manifests, entitlements and selected direct-only markers. The GitHub release workflow only publishes the direct archive.

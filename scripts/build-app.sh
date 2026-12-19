@@ -18,8 +18,8 @@ case "$channel" in
         ;;
     *) echo "Unknown MDVIEWER_CHANNEL: $channel (expected direct or app-store)" >&2; exit 1 ;;
 esac
-xcrun swift build -c release "$@"
-products="$(xcrun swift build -c release "$@" --show-bin-path)"
+xcrun swift build --force-resolved-versions -c release "$@"
+products="$(xcrun swift build --force-resolved-versions -c release "$@" --show-bin-path)"
 mkdir -p "$output"
 staging="$(mktemp -d "$PWD/build/stage.XXXXXX")"
 trap 'rm -rf "$staging"' EXIT

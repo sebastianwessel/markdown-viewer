@@ -4,13 +4,13 @@ Start with a small public example that shows the problem. For substantial change
 
 ## Local setup
 
-Use macOS 14 or later and Xcode with Swift 6.2 or newer. The repository checks use Node.js and Ruby with its standard YAML library. CI runs on macOS 26. The first Swift build needs access to the packages in `Package.resolved`.
+The app runs on macOS 14 and later. To build it, use a Mac that supports [Xcode with Swift 6.2 or newer](https://developer.apple.com/xcode/system-requirements/). For example, Xcode 26.2 needs macOS 15.6 or later. Repository checks use Node.js, Python 3 and Ruby with its standard YAML library. CI runs on macOS 26. The first Swift build needs access to the packages in `Package.resolved`.
 
 Run these checks from the repository root.
 
 ```sh
 node scripts/check-workflow.mjs
-xcrun swift test --enable-code-coverage
+xcrun swift test --force-resolved-versions --enable-code-coverage
 ./scripts/build-app.sh
 ```
 
@@ -22,6 +22,14 @@ For changes to Swift files, fetch the base branch and run the same changed-line 
 git fetch origin main
 python3 scripts/lint-changed-swift.py origin/main
 ```
+
+## Keep dependencies current
+
+Dependabot checks Swift packages and GitHub Actions weekly. Routine Actions updates share a pull request. Security updates remain separate. Verify action release notes, Node runtime requirements and pinned commit IDs before merging a group. Check the Pages upload and deployment actions together.
+
+For Swift dependencies, update the exact version in `Package.swift` and run `xcrun swift package resolve`. Inspect the revision in `Package.resolved` and commit both files. Run `xcrun swift test --force-resolved-versions` and test the two packages. CI verifies that the resolved MermaidKit license matches the notice bundled with the app and Quick Look. Check rendering and printing with a complete diagram and confirm incomplete diagrams still show their source.
+
+Review vendored LibYAML, emoji data, Inter and the standalone actionlint binary separately. Their sources and license notices are in [the reader specification](specs/reader.md#yaml-front-matter), [Vendor/LibYAML](Vendor/LibYAML/README.md), [Packaging/Licenses](Packaging/Licenses) and [site/assets](site/assets). Update the release URL and verified SHA-256 together for actionlint.
 
 ## Verify the experience
 

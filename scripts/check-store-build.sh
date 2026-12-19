@@ -32,7 +32,7 @@ for bundle, suffix, exe, permission, manifest in [
         check(info[key] == plist(app / "Contents/Info.plist")[key], f"Inconsistent {key}")
     check(info["CFBundleExecutable"] == exe and [item.name for item in (contents / "MacOS").iterdir()] == [exe],
           f"Unexpected executables in {bundle}")
-    signed = subprocess.check_output(["codesign", "-d", "--entitlements", ":-", str(bundle)],
+    signed = subprocess.check_output(["codesign", "-d", "--xml", "--entitlements", "-", str(bundle)],
                                      stderr=subprocess.DEVNULL)
     check(plistlib.loads(signed) == {"com.apple.security.app-sandbox": True,
           "com.apple.security.files.user-selected." + permission: True}, f"Unexpected entitlements in {bundle}")

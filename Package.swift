@@ -11,7 +11,7 @@ let package = Package(
         .executable(name: "ReaderPreview", targets: ["ReaderPreview"])
     ],
     dependencies: [
-        .package(url: "https://github.com/2389-research/MermaidKit.git", exact: "2.12.1")
+        .package(url: "https://github.com/2389-research/MermaidKit.git", exact: "2.13.0")
     ],
     targets: [
         .target(name: "CLibYAML", path: "Vendor/LibYAML", exclude: ["README.md"], publicHeadersPath: "include",
