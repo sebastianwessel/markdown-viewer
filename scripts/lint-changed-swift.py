@@ -33,8 +33,14 @@ for line in diff.splitlines():
 failed = False
 for path, ranges in changed.items():
     args = ['xcrun', 'swift-format', 'lint', '--no-color-diagnostics']
+    # Xcode 26 ships swift-format without --lines. Use UTF-8 byte offsets
+    # supported by both generations, including for non-ASCII UI strings.
+    offsets = [0]
+    with open(path, 'rb') as source:
+        for line in source:
+            offsets.append(offsets[-1] + len(line))
     for first, last in ranges:
-        args += ['--lines', f'{first}:{last}']
+        args += ['--offsets', f'{offsets[first - 1]}:{offsets[last]}']
     result = subprocess.run(args + [path], text=True, capture_output=True)
     if result.returncode:
         sys.stderr.write(result.stderr)
