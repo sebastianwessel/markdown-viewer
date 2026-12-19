@@ -89,3 +89,7 @@
 "“%@”" = "“%@”";
 "The document or review changed. Refresh and check the passage again." = "The document or review changed. Refresh and check the passage again.";
 "Choose a JSON file for this review. Each request ID needs a text reply." = "Choose a JSON file for this review. Each request ID needs a text reply.";
+"This comparison" = "This comparison";
+"No requests in this comparison" = "No requests in this comparison";
+"Add a question, change or preserve request on a changed file. Leave Compare to prepare a review for the whole folder." = "Add a question, change or preserve request on a changed file. Leave Compare to prepare a review for the whole folder.";
+"Wait for the comparison to load, then reopen Prepare Review." = "Wait for the comparison to load, then reopen Prepare Review.";

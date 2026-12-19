@@ -33,6 +33,77 @@ final class DocumentReviewSession: NSViewController {
     private var options: GitComparisonOptions?
     private(set) var baseline = GitComparisonBaseline.workingTree
     private var snapshot: GitSnapshot?
+    private var snapshotID = UUID()
+
+    var branchReviewScope: ReviewBranchScope? {
+        guard isActive, !isCheckpoint, case .branch = baseline else { return nil }
+        return ReviewBranchScope(snapshot: isReady ? snapshot : nil)
+    }
+
+    var summaryInput: SummaryInput? {
+        guard isReady, !isCheckpoint, let snapshot else { return nil }
+        return SummaryInput(id: snapshotID, snapshot: snapshot)
+    }
+
+    /// Resolve evidence against exactly the blobs used to produce the summary.
+    /// Markdown-only passages can require revealing the original source.
+    @discardableResult
+    func revealSummary(_ id: UUID, item: ReviewBrief.Item, comment: Bool) -> Bool {
+        guard summaryInput?.id == id,
+            let source = item.currentRange ?? item.beforeRange, source.length > 0
+        else { return false }
+        return revealSource(id, range: source, earlier: item.currentRange == nil, comment: comment)
+    }
+
+    /// GitHub numbers LF-delimited lines. Verify that the exact source line
+    /// occurs in the local patch on the indicated side before navigating.
+    func revealPullComment(path: String, line: Int, previous: Bool, head: String) -> Bool {
+        guard line > 0, let input = summaryInput, input.snapshot.currentCommit == head,
+            input.snapshot.change.path.utf8.elementsEqual(path.utf8),
+            let bytes = previous ? input.snapshot.old : input.snapshot.new,
+            let source = String(data: bytes, encoding: .utf8)
+        else { return false }
+        let text = source as NSString
+        var start = 0
+        for _ in 1..<line {
+            let end = text.range(of: "\n", range: NSRange(start..<text.length))
+            guard end.location != NSNotFound else { return false }
+            start = end.upperBound
+        }
+        let end = text.range(of: "\n", range: NSRange(start..<text.length))
+        var limit = end.location == NSNotFound ? text.length : end.location
+        if limit > start && text.character(at: limit - 1) == 13 { limit -= 1 }
+        let range = NSRange(start..<limit)
+        guard range.length > 0,
+            GitHubReviewPreview.lines(
+                for: range, in: source,
+                patch: input.snapshot.diff, previous: previous) == line...line
+        else { return false }
+        return revealSource(input.id, range: range, earlier: previous, comment: false)
+    }
+
+    private func revealSource(_ id: UUID, range source: NSRange, earlier: Bool, comment: Bool) -> Bool {
+        let surface = earlier ? previous : comparison
+        guard let revision = revisions.first(where: { $0.reader === surface }),
+            source.location >= 0, source.location <= revision.rawLength,
+            source.length <= revision.rawLength - source.location
+        else { return false }
+        if displayMode == .inline && (earlier || surface.displayRange(forSourceRange: source) == nil) {
+            setDisplayMode(.sideBySide)
+        }
+        if surface.displayRange(forSourceRange: source) == nil {
+            if earlier { previousMode = .raw } else { currentMode = .raw }
+            renderComparison(preserveViewport: true)
+        }
+        guard summaryInput?.id == id, let range = surface.displayRange(forSourceRange: source) else { return false }
+        guard !comment || canStartComment?() == true else { return false }
+        surface.window?.makeFirstResponder(surface.textView)
+        surface.textView.setSelectedRange(range)
+        surface.revealRange(range)
+        followPassage(surface, range: range)
+        return !comment || surface.commentOnSelection()
+    }
+
     private var isCheckpoint = false
     private var changeList: [ReaderChange] = []
     private var earlierChanges: [ReaderChange] = []
@@ -73,13 +144,13 @@ final class DocumentReviewSession: NSViewController {
             revisions.append(
                 .init(
                     reader: previous, raw: before, side: "previous", commit: snapshot.baseCommit,
-                    path: snapshot.change.oldPath ?? snapshot.change.path))
+                    path: snapshot.change.oldPath ?? snapshot.change.path, comparisonHead: snapshot.currentCommit))
         }
         if snapshot.new != nil {
             revisions.append(
                 .init(
                     reader: comparison, raw: current, commit: snapshot.currentCommit,
-                    path: snapshot.change.path))
+                    path: snapshot.change.path, comparisonHead: snapshot.currentCommit))
         }
     }
 
@@ -478,6 +549,7 @@ final class DocumentReviewSession: NSViewController {
     }
 
     private func reset() {
+        snapshotID = UUID()
         snapshot = nil
         revisions = []
         beforeProperties = nil

@@ -40,7 +40,18 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
     private var previousSidebar: (collapsed: Bool, notes: Bool)?
     private var agentReturn: (intent: ReviewIntent?, collapsed: Bool, notes: Bool)?
     private var reviewingFiles = false
-    private var pendingFileReview: URL?
+    private var pullContext: (root: URL, ref: String, pull: GitHubReviewClient.Pull)?
+    private var activePull: GitHubReviewClient.Pull? {
+        guard let context = pullContext, context.root == repositoryRoot, comparison.isActive,
+            comparison.baseline == .branch(context.ref),
+            comparison.summaryInput?.snapshot.currentCommit == context.pull.head.sha
+        else { return nil }
+        return context.pull
+    }
+    private var pendingComment: PullRequestComment.Anchor?
+    private var pendingFileReview: URL? {
+        didSet { if pendingFileReview == nil { pendingComment = nil } }
+    }
     private var statusUnavailable = false
     private var history = ReaderHistory()
     private var treeRoot: URL?
@@ -109,6 +120,13 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         window.isReleasedWhenClosed = false
         window.collectionBehavior.insert(.fullScreenPrimary)
         window.delegate = self
+        sidebar.summary.onShow = { [weak comparison] id, item, comment in
+            comparison?.revealSummary(id, item: item, comment: comment) == true
+        }
+        sidebar.summary.onAsk = { [weak self] in self?.askAssistant() }
+        reviewFlow.branchScope = { [weak comparison] in comparison?.branchReviewScope }
+        reviewFlow.preferredPull = { [weak self] in self?.activePull }
+        reviewFlow.onHandoffStatusChange = { [weak self] in self?.updateGuidance() }
         sidebar.navigate = { [weak self] id in self?.openHeading(id) }
         reviewSidebar.onOpenFile = { [weak self] url in self?.openSidebarFile(url) }
         comparison.onLoadingFiles = { [weak self] in
@@ -267,11 +285,12 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
 
         updateGuidance()
         if !loadingStatuses, let original = pendingFileReview {
+            let comment = pendingComment
             pendingFileReview = nil
             if original == documentURL, reviewingFiles, !reviewFlow.isWaiting,
                 review?.isComposing != true, window?.attachedSheet == nil
             {
-                startAtChangedFile(original)
+                if let comment { followPullComment(comment) } else { startAtChangedFile(original) }
             }
             return
         }
@@ -337,6 +356,8 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         find.update(document: documentURL)
         properties.update(comparison.displayedProperties, baseline: comparison.propertyBaseline,
                           comparesVersions: comparison.hasPropertyChanges, showsBefore: comparison.showsBefore)
+        sidebar.updateSummary(comparison.summaryInput)
+        if !comparison.isLoading && activePull == nil { pullContext = nil }
         sidebar.update(comparison.focusedReader.headings, selected: history.current?.fragment,
                        status: documentURL == nil ? localized("toolbar.chooseDocument") : nil)
     }
@@ -617,7 +638,8 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
     @objc private func commentOnChange() { comparison.commentOnChange() }
 
     private func addGitActions(to menu: NSMenu) {
-        if isInRepository && !reviewFlow.isWaiting {
+        guard !reviewFlow.isWaiting else { return }
+        if isInRepository {
             menu.addItem(.separator())
             menu.addItem(
                 withTitle: guidanceString("Review Changed Files"), action: #selector(reviewChangedFiles),
@@ -627,7 +649,47 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
                 withTitle: sidebarString("Review a Pull Request…"),
                 action: #selector(reviewPullRequest), keyEquivalent: ""
             ).target = self
+            menu.addItem(
+                withTitle: PullRequestWorkspace.Action.comments.title,
+                action: #selector(pullComments), keyEquivalent: ""
+            ).target = self
+            menu.addItem(
+                withTitle: PullRequestWorkspace.Action.create.title,
+                action: #selector(createPull), keyEquivalent: ""
+            ).target = self
         }
+        if documentURL != nil {
+            menu.addItem(.separator())
+            if comparison.isActive {
+                menu.addItem(withTitle: summaryString("menu"), action: #selector(showSummary), keyEquivalent: "")
+                    .target = self
+            }
+            menu.addItem(
+                withTitle: assistantString("Ask Assistant…"), action: #selector(askAssistant), keyEquivalent: ""
+            ).target = self
+        }
+    }
+
+    @objc private func showSummary() {
+        guard comparison.isReady, window?.attachedSheet == nil, review?.isComposing != true else { return }
+        outline.isCollapsed = false
+        sidebar.showSummary()
+    }
+
+    @objc private func askAssistant() {
+        guard !reviewFlow.isWaiting, let window, window.attachedSheet == nil, review?.isComposing != true,
+            let documentURL, !comparison.isActive || comparison.isReady
+        else { return }
+        let snapshot = comparison.summaryInput?.snapshot
+        let text = (snapshot?.new ?? snapshot?.old).flatMap { String(data: $0, encoding: .utf8) }
+        let selected = findTarget.flatMap { view -> String? in
+            let range = view.selectedRange()
+            guard range.length > 0, let slice = Range(range, in: view.string) else { return nil }
+            return String(view.string[slice])
+        }
+        ReviewAssistant.present(
+            in: window, document: documentURL,
+            markdown: comparison.isActive ? text : readingSource, diff: snapshot?.diff, selection: selected)
     }
 
     private var decisionCandidate: ReviewNote? {
@@ -645,14 +707,20 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         ReviewDecisionRecord.present(note: note, document: documentURL, root: root, on: window)
     }
 
-    @objc private func reviewPullRequest() {
+    @objc private func reviewPullRequest() { openPullRequest(.open) }
+    @objc private func pullComments() { openPullRequest(.comments) }
+    @objc private func createPull() { openPullRequest(.create) }
+
+    private func openPullRequest(_ action: PullRequestWorkspace.Action) {
         guard !reviewFlow.isWaiting, let window, window.attachedSheet == nil, let root = repositoryRoot,
             let documentURL, canLeaveDocument()
         else { return }
-        GitHubReviewSheet.chooseComparison(on: window, root: root) { [weak self] branch in
+        let begin: (GitComparisonBranch, GitHubReviewClient.Pull, PullRequestComment.Anchor?) -> Void = {
+            [weak self] branch, pull, anchor in
             guard let self, self.documentURL == documentURL, repositoryRoot == root else { return }
             cancelStatusRequest()
             pendingSidebarSelection = nil
+            pullContext = (root, branch.ref, pull)
             if comparison.isActive {
                 comparison.refresh(for: documentURL, baseline: .branch(branch.ref), root: root)
             } else {
@@ -660,7 +728,40 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
             }
             beginFileReview()
             pendingFileReview = documentURL
+            pendingComment = anchor
         }
+        PullRequestWorkspace.present(
+            action, on: window, root: root, preferredNumber: activePull?.number,
+            showComment: { branch, pull, path, line, previous in
+                begin(branch, pull, .init(path: path, line: line, previous: previous))
+            }, compare: { branch, pull in begin(branch, pull, nil) })
+    }
+
+    private func followPullComment(_ anchor: PullRequestComment.Anchor) {
+        // Only navigate to paths present in the pinned local changed-file tree.
+        if let pull = activePull,
+            let file = changedFiles.values.first(where: { $0.path.utf8.elementsEqual(anchor.path.utf8) })
+        {
+            if documentURL?.path != file.url.path {
+                openSidebarFile(file.url)
+                if documentURL?.path == file.url.path && comparison.isLoading {
+                    pendingFileReview = documentURL
+                    pendingComment = anchor
+                    return
+                }
+            }
+            if comparison.revealPullComment(
+                path: anchor.path, line: anchor.line,
+                previous: anchor.previous, head: pull.head.sha)
+            {
+                return
+            }
+        }
+        guard let window, window.attachedSheet == nil else { return }
+        let alert = NSAlert()
+        alert.messageText = summaryString("missing")
+        alert.informativeText = summaryString("fallback")
+        alert.beginSheetModal(for: window)
     }
 
     func receiveReviewRequest(_ request: ReviewBridge) {
@@ -697,7 +798,12 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         switch item.action {
         case #selector(commentOnChange): return comparison.commentTitle() != nil
         case #selector(createDecisionRecord): return decisionCandidate != nil
-        case #selector(reviewChangedFiles), #selector(reviewPullRequest):
+        case #selector(showSummary): return comparison.isReady && review?.isComposing != true
+        case #selector(askAssistant):
+            return !reviewFlow.isWaiting && review?.isComposing != true
+                && (comparison.isActive ? comparison.isReady : readingSource != nil)
+        case #selector(reviewChangedFiles), #selector(reviewPullRequest), #selector(createPull),
+            #selector(pullComments):
             return !reviewFlow.isWaiting && isInRepository && documentURL != nil && review?.isComposing != true
         case #selector(showNotes): return documentURL != nil && review?.isComposing != true
         case #selector(findInDocument(_:)): return findTarget != nil
@@ -900,7 +1006,7 @@ extension ReaderWindow {
             if activeCommentIntent == .note && !reviewFlow.isWaiting {
                 showNotes()
             } else {
-                reviewFlow.present(checking: false)
+                reviewSidebar.actions.performPrimary()
             }
         }
         reviewFlow.onAgentChange = { [weak self] waiting in self?.agentChanged(waiting) }
@@ -993,6 +1099,8 @@ extension ReaderWindow {
         pendingSidebarSelection = nil
         contents.isCollapsed = false
         reviewSidebar.showChangedFiles()
+        outline.isCollapsed = false
+        sidebar.showSummary()
         review?.guidedIntent = .change
     }
 
@@ -1003,6 +1111,9 @@ extension ReaderWindow {
         let intent = review.guidedIntent
         let enabled = !review.isComposing && window?.attachedSheet == nil
         commentModes.refresh(mode: intent, enabled: enabled && (review.canEditNotes || intent != nil))
+        if sidebar.summary.available != enabled { sidebar.summary.available = enabled }
+        if sidebar.summary.canAsk == reviewFlow.isWaiting { sidebar.summary.canAsk = !reviewFlow.isWaiting }
+        reviewSidebar.actions.setBranch(comparison.isActive && comparison.baseline != .workingTree)
         let showNext = contents.isCollapsed || !reviewSidebar.isShowingNotes
         guard intent != nil else {
             let waiting = showNext && reviewFlow.isWaiting
@@ -1012,9 +1123,7 @@ extension ReaderWindow {
             return
         }
         let next =
-            reviewFlow.isWaiting
-            ? sidebarString("Preview feedback…")
-            : intent == .note ? guidanceString("Show Notes") : reviewString("Prepare Review…")
+            intent == .note && !reviewFlow.isWaiting ? guidanceString("Show Notes") : reviewSidebar.actions.primaryTitle
         var hint: String?
         let unmappable = review.hasUnmappableSelection
         if comparison.displayMode == .inline && (comparison.showsBefore || unmappable) {

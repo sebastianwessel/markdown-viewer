@@ -163,30 +163,106 @@ final class ReaderReviewFlowTests: XCTestCase {
         XCTAssertFalse(ReviewDraft.markdown(current, root: root).contains(linked.id.uuidString))
     }
 
+    @discardableResult
+    private func git(in root: URL, _ args: String...) throws -> String {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/git")
+        process.currentDirectoryURL = root
+        process.arguments =
+            [
+                "-c", "core.autocrlf=false", "-c", "commit.gpgsign=false",
+                "-c", "user.name=Review", "-c", "user.email=review@example.invalid",
+            ] + args
+        let pipe = Pipe()
+        process.standardOutput = pipe
+        try process.run()
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        XCTAssertEqual(process.terminationStatus, 0)
+        return String(decoding: data, as: UTF8.self).trimmingCharacters(in: .newlines)
+    }
+
+    func testPrepareReviewIncludesOnlyVerifiedChangesOnTheComparedBranch() async throws {
+        let (root, url, _) = try fixture()
+        try git(in: root, "init", "-q")
+        try git(in: root, "add", "Guide.md")
+        try git(in: root, "commit", "-qm", "Base")
+        try git(in: root, "branch", "comparison-base")
+        try git(in: root, "mv", "Guide.md", "Handbook.md")
+        let moved = root.appendingPathComponent("Handbook.md")
+        let updated = original + "Review instructions.\n"
+        try updated.write(to: moved, atomically: true, encoding: .utf8)
+        try git(in: root, "commit", "-qam", "Update")
+        let snapshot = try await GitInspection().snapshot(for: moved, baseline: .branch("refs/heads/comparison-base"))
+        let scope = ReviewBranchScope(snapshot: snapshot)
+        let base = try XCTUnwrap(snapshot.baseCommit)
+        let head = try XCTUnwrap(snapshot.currentCommit)
+        let prior = ReaderView()
+        try prior.showRawMarkdown(original, at: url)
+        let context = ReviewCaptureContext(
+            reader: prior, raw: original, side: "previous", commit: base,
+            path: "Guide.md", comparisonHead: head)
+        var old = try XCTUnwrap(context.capture(wholeDocument: true))
+        old.intent = .preserve
+        old.comment = "Keep this section"
+        let other = ReviewCaptureContext(
+            reader: prior, raw: original, side: "previous", commit: base,
+            path: "Guide.md", comparisonHead: "another-branch")
+        var unrelated = try XCTUnwrap(other.capture(wholeDocument: true))
+        unrelated.intent = .change
+        unrelated.comment = "For another branch"
+        XCTAssertFalse(other.matchesRevision(of: old))
+        var unassigned = old
+        unassigned.source = .init(
+            digest: PassageAnchor.fingerprint(original), range: nil, side: "previous",
+            commit: base, path: "Guide.md")
+        XCTAssertFalse(scope.accepts(unassigned, at: moved))
+        XCTAssertFalse(context.matchesRevision(of: unassigned))
+        XCTAssertFalse(scope.accepts(old, at: url))
+        let current = ReaderView()
+        try current.showRawMarkdown(updated, at: moved)
+        let after = ReviewCaptureContext(
+            reader: current, raw: updated, commit: head,
+            path: "Handbook.md", comparisonHead: head)
+        var fresh = try XCTUnwrap(after.capture(wholeDocument: true))
+        fresh.intent = .question
+        fresh.comment = "When does this change?"
+        var stale = try XCTUnwrap(after.capture(wholeDocument: true))
+        stale.intent = .change
+        stale.comment = "Quoted the wrong side"
+        stale.source = .init(
+            digest: PassageAnchor.fingerprint(original), range: nil,
+            commit: head, path: "Handbook.md", comparisonHead: head)
+        var personal = try XCTUnwrap(after.capture(wholeDocument: true))
+        personal.comment = "Personal"
+        var closed = try XCTUnwrap(after.capture(wholeDocument: true))
+        closed.intent = .change
+        closed.comment = "Already handled"
+        closed.resolved = true
+        var local = try XCTUnwrap(ReviewCaptureContext(reader: current, raw: updated).capture(wholeDocument: true))
+        local.intent = .question
+        local.comment = "Working copy"
+        try ReviewStore(document: moved).update { $0 = [old, fresh, unrelated, personal, closed, local, stale] }
+        try "Later edit".write(to: moved, atomically: true, encoding: .utf8)
+        let drafts = try ReviewDraft.collect(root: root, branch: scope)
+        XCTAssertEqual(drafts.map(\.note), [old, fresh])
+        XCTAssertEqual(drafts.map(\.source), [original, updated])
+        XCTAssertTrue(try ReviewDraft.collect(root: root, branch: .init(snapshot: nil)).isEmpty)
+        XCTAssertEqual(try ReviewDraft.collect(root: root, restrictedTo: moved).count, 5)
+        XCTAssertEqual(try ReviewDraft.collect(root: root).count, 6)
+        let flow = ReaderReviewFlow()
+        flow.branchScope = { scope }
+        let panel = flow.makeWorkspace(root: root, drafts: drafts, checking: false)
+        XCTAssertNotNil(panel.onGitHub)
+        panel.close()
+    }
+
     func testPriorVersionIsPinnedAcrossAWorkingCopyEdit() throws {
         let (root, url, request) = try fixture()
-        @discardableResult
-        func git(_ args: String...) throws -> String {
-            let process = Process()
-            process.executableURL = URL(fileURLWithPath: "/usr/bin/git")
-            process.currentDirectoryURL = root
-            process.arguments =
-                [
-                    "-c", "core.autocrlf=false", "-c", "commit.gpgsign=false",
-                    "-c", "user.name=Review", "-c", "user.email=review@example.invalid",
-                ] + args
-            let pipe = Pipe()
-            process.standardOutput = pipe
-            try process.run()
-            let data = pipe.fileHandleForReading.readDataToEndOfFile()
-            process.waitUntilExit()
-            XCTAssertEqual(process.terminationStatus, 0)
-            return String(decoding: data, as: UTF8.self).trimmingCharacters(in: .newlines)
-        }
-        try git("init", "-q")
-        try git("add", "Guide.md")
-        try git("commit", "-qm", "Initial")
-        let commit = try git("rev-parse", "HEAD")
+        try git(in: root, "init", "-q")
+        try git(in: root, "add", "Guide.md")
+        try git(in: root, "commit", "-qm", "Initial")
+        let commit = try git(in: root, "rev-parse", "HEAD")
         let info = try XCTUnwrap(request.source)
         try ReviewStore(document: url).update {
             $0[0].source = .init(

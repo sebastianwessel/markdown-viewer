@@ -9,15 +9,20 @@ struct ReviewCaptureContext {
     let side: String
     let commit: String?
     let path: String?
+    let comparisonHead: String?
     let rawLength: Int
     private let rawDigest: String
     private let displayDigest: String
 
-    init(reader: ReaderView, raw: String, side: String = "current", commit: String? = nil, path: String? = nil) {
+    init(
+        reader: ReaderView, raw: String, side: String = "current", commit: String? = nil, path: String? = nil,
+        comparisonHead: String? = nil
+    ) {
         self.reader = reader
         self.side = side
         self.commit = commit
         self.path = path
+        self.comparisonHead = comparisonHead
         rawLength = raw.utf16.count
         rawDigest = PassageAnchor.fingerprint(raw)
         displayDigest = PassageAnchor.fingerprint(reader.textView.string)
@@ -46,13 +51,16 @@ struct ReviewCaptureContext {
         ReviewSource(
             digest: rawDigest, range: selection.flatMap { reader.sourceRange(for: $0) },
             side: side, commit: commit, path: path,
-            heading: selection.flatMap { reader.heading(at: $0.location) })
+            heading: selection.flatMap { reader.heading(at: $0.location) }, comparisonHead: comparisonHead)
     }
 
     /// A note taken in Reading belongs to Current when its bytes are identical.
     /// A Git annotation also needs its own revision, including the pre-rename path.
     func matchesRevision(of note: ReviewNote) -> Bool {
         guard let source = note.source, source.side == side, source.digest == rawDigest else { return false }
+        if side == "previous" || source.comparisonHead != nil {
+            guard source.comparisonHead == comparisonHead else { return false }
+        }
         if source.commit == nil && source.path == nil && source.side == "current" { return true }
         return source.commit == commit && source.path == path
     }

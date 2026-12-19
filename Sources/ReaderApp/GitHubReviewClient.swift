@@ -57,7 +57,7 @@ actor GitHubReviewClient {
         return name
     }
 
-    private func checkout() throws -> (repository: String, head: String) {
+    func checkout() throws -> (repository: String, head: String) {
         guard let remote = try? git(["config", "--local", "--no-includes", "--get", "remote.origin.url"]),
             let repository = Self.repository(remote),
             let head = try? git(["rev-parse", "--verify", "HEAD^{commit}"])
@@ -65,15 +65,15 @@ actor GitHubReviewClient {
         return (repository, head)
     }
 
-    private func git(_ args: [String]) throws -> String {
+    func git(_ args: [String]) throws -> String {
         String(decoding: try run(.git(args)), as: UTF8.self).trimmingCharacters(in: .newlines)
     }
 
-    private func read<T: Decodable>(_ path: String) throws -> T {
+    func read<T: Decodable>(_ path: String) throws -> T {
         try JSONDecoder().decode(T.self, from: run(.api(path)))
     }
 
-    private func pages<T: Decodable>(_ path: String) throws -> [T] {
+    func pages<T: Decodable>(_ path: String) throws -> [T] {
         var items = [T]()
         let separator = path.contains("?") ? "&" : "?"
         var page = 1

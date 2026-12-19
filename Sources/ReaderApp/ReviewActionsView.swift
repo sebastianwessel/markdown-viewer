@@ -15,6 +15,17 @@ final class ReviewActionsView: NSView {
     private let row = NSStackView()
     private var agentFile: String?
     private var changed = false
+    private var branch = false
+    private var checking: Bool { changed && agentFile == nil && !branch }
+    var primaryTitle: String { prepare.title }
+
+    func setBranch(_ active: Bool) {
+        guard active != branch else { return }
+        branch = active
+        update()
+    }
+
+    func performPrimary() { begin() }
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -80,10 +91,10 @@ final class ReviewActionsView: NSView {
     }
 
     private func update() {
-        let checking = changed && agentFile == nil
         title.stringValue =
             agentFile.map { sidebarString("Agent waiting") + " · " + $0 }
-            ?? sidebarString(checking ? "Files changed since handoff" : "Folder review")
+            ?? (branch
+                ? summaryString("branch") : sidebarString(checking ? "Files changed since handoff" : "Folder review"))
         title.toolTip = title.stringValue
         title.textColor = checking || agentFile != nil ? .controlAccentColor : .secondaryLabelColor
         prepare.title =
@@ -101,8 +112,8 @@ final class ReviewActionsView: NSView {
             accessibilityDescription: alternate)
     }
 
-    @objc private func begin() { if changed && agentFile == nil { onHistory?() } else { onPrepare?() } }
-    @objc private func check() { if changed { onPrepare?() } else { onHistory?() } }
+    @objc private func begin() { if checking { onHistory?() } else { onPrepare?() } }
+    @objc private func check() { if checking { onPrepare?() } else { onHistory?() } }
     @objc private func finish() { onNoChanges?() }
     @objc private func cancelRequest() { onCancel?() }
 }

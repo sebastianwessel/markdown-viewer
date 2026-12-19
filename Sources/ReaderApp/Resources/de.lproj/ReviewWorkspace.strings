@@ -89,3 +89,7 @@
 "“%@”" = "„%@“";
 "The document or review changed. Refresh and check the passage again." = "Das Dokument oder Review hat sich geändert. Aktualisiere die Ansicht und prüfe die Textstelle erneut.";
 "Choose a JSON file for this review. Each request ID needs a text reply." = "Wähle eine JSON-Datei für dieses Review. Jede Anfrage-ID benötigt eine Antwort als Text.";
+"This comparison" = "Dieser Vergleich";
+"No requests in this comparison" = "Keine Anfragen in diesem Vergleich";
+"Add a question, change or preserve request on a changed file. Leave Compare to prepare a review for the whole folder." = "Stelle in einer geänderten Datei eine Frage oder bitte darum, etwas zu ändern oder beizubehalten. Beende den Vergleich, um ein Review für den ganzen Ordner vorzubereiten.";
+"Wait for the comparison to load, then reopen Prepare Review." = "Warte, bis der Vergleich geladen ist, und öffne „Review vorbereiten“ erneut.";

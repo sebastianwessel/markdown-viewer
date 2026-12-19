@@ -98,6 +98,16 @@ Inline comparison uses underline and tint for added text, strikethrough and tint
 
 Use local Git if available and leave the working tree, index and repository configuration untouched. Disable external diff helpers and configured filters while inspecting the working tree. The user can refresh explicitly after saving in an editor.
 
+### Reviewing a pull request
+
+Start guided file review with the changed tree and the Summary inspector. Allow direct selection of Outline. Rank up to six excerpts from the pinned Markdown pair locally, independently of display layout. Identify omissions. Show both sides with non-color cues, reveal evidence, support comments, and reset private progress when the snapshot changes. Checking an excerpt never acts on GitHub.
+
+Accept a GitHub.com pull URL or number scoped to the current origin. Compare only verified local head and target refs. Keep branch feedback restricted to the verified changed set. Never infer a Previous note’s branch from the common ancestor alone. Revalidate the selected destination before preparing a pending review. Show searchable inline comments on explicit load and navigate only to unambiguous single lines that match the head and patch. Leave checkout, commit and push to the Git client. Use explicit GitHub links to create a PR, reply or resolve a thread.
+
+### Optional assistant
+
+Use the visible selection by default, then the current file diff or Markdown. Display the exact prompt before an explicit clipboard copy or Claude Code request. Keep notes and other files out of this context. Keep the waiting-agent workflow separate. Disable built-in tools and session persistence, use an isolated working directory, verify the local Claude executable, bound reply size and wait time, and allow cancellation. Never auto-apply an answer.
+
 ## Print and share
 
 Offer macOS Print from File and ⌘P. Print the complete rendered document using the selected paper size, light paper colors, local and loaded media, expanded disclosures, and the print panel’s PDF destinations. Exclude interactive reader controls and annotation markers. During comparison print the intact current snapshot, or the earlier snapshot of a removed document, and disable printing while the snapshot is unresolved. Sharing from the toolbar or File passes the active document’s available original Markdown URL to the standard macOS sharing picker; historical-only files are not offered as local originals.

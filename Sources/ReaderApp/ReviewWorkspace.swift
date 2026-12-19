@@ -33,6 +33,7 @@ final class ReviewWorkspace: NSWindowController {
     var activeDocumentURL: URL?
 
     private var selection: ReviewSelection
+    private let branch: ReviewBranchScope?
     private let store: ReviewCheckpointStore
     private var history: [ReviewCheckpoint] = []
     private var evidence: [ReviewEvidence] = []
@@ -62,6 +63,7 @@ final class ReviewWorkspace: NSWindowController {
     private var aboveDecisions: NSLayoutConstraint!
     private var fullDetail: NSLayoutConstraint!
     private let titleField = NSTextField(labelWithString: "")
+    private let folder = NSTextField(labelWithString: "")
     private let text = NSTextView()
     private let status = NSTextField(labelWithString: "")
     private lazy var all = button("Select All", #selector(selectAllRequests))
@@ -80,8 +82,13 @@ final class ReviewWorkspace: NSWindowController {
     private lazy var done = button("Done", #selector(dismiss))
     private lazy var decisions = NSStackView(views: [compare, NSView(), keep, resolve])
 
-    init(root: URL, drafts: [ReviewDraft], checking: Bool = false, store: ReviewCheckpointStore? = nil) {
-        selection = ReviewSelection(root: root, drafts: drafts)
+    init(
+        root: URL, drafts: [ReviewDraft], checking: Bool = false, store: ReviewCheckpointStore? = nil,
+        branch: ReviewBranchScope? = nil
+    ) {
+        self.branch = branch
+        let requests = drafts.filter { branch?.accepts($0.note, at: $0.url) != false }
+        selection = ReviewSelection(root: root, drafts: requests)
         reviewedFiles = Set(drafts.map(\.url))
         self.store = store ?? ReviewCheckpointStore(root: root)
         let panel = NSPanel(
@@ -180,7 +187,7 @@ final class ReviewWorkspace: NSWindowController {
         let sidebar = NSVisualEffectView()
         sidebar.material = .sidebar
         sidebar.blendingMode = .withinWindow
-        let folder = NSTextField(labelWithString: selection.root.lastPathComponent)
+        folder.stringValue = selection.root.lastPathComponent
         folder.font = .systemFont(ofSize: 13, weight: .semibold)
         folder.lineBreakMode = .byTruncatingMiddle
         folder.toolTip = selection.root.path
@@ -329,6 +336,8 @@ final class ReviewWorkspace: NSWindowController {
 
     @objc private func changeReviewMode() {
         loading?.cancel()
+        folder.stringValue =
+            checking || branch == nil ? selection.root.lastPathComponent : workspaceString("This comparison")
         for view in [dates, refresh, trash, responses] { view.isHidden = !checking }
         profiles.isHidden = checking
         all.isHidden = checking
@@ -382,7 +391,15 @@ final class ReviewWorkspace: NSWindowController {
         all.title = workspaceString(count == selection.drafts.count && count > 0 ? "Deselect All" : "Select All")
         actions(preview: true, ready: count > 0)
         if count == 0 {
-            if selection.drafts.isEmpty {
+            if selection.drafts.isEmpty, let branch {
+                display(
+                    workspaceString("No requests in this comparison"),
+                    branch.isReady
+                        ? workspaceString(
+                            "Add a question, change or preserve request on a changed file. Leave Compare to prepare a review for the whole folder."
+                        )
+                        : workspaceString("Wait for the comparison to load, then reopen Prepare Review."))
+            } else if selection.drafts.isEmpty {
                 display(
                     workspaceString("No open requests"),
                     workspaceString("Close this sheet and add a question, change or preserve request from Review."))
@@ -641,7 +658,8 @@ final class ReviewWorkspace: NSWindowController {
                     history[dates.indexOfSelectedItem] = saved
                     throw error
                 }
-                selection.setResolved(decision == .accepted, for: item, allowNew: onReturnFeedback == nil)
+                selection.setResolved(
+                    decision == .accepted, for: item, allowNew: onReturnFeedback == nil && branch == nil)
             }
             history[dates.indexOfSelectedItem] = saved
             showChange(unchecked ?? current)

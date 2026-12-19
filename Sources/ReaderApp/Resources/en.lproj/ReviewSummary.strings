@@ -1,0 +1,17 @@
+"summary" = "Summary";
+"menu" = "Show Change Summary";
+"progress" = "%d of %d highlights checked";
+"scope" = "This file only. Checked items reset on reload and stay private.";
+"more" = "%d other edits in the full comparison.";
+"empty" = "No text changes in this file.";
+"rename" = "The file was renamed. Its text is unchanged.";
+"loading" = "Finding changes…";
+"show" = "Show";
+"comment" = "Comment on this passage";
+"checked" = "Checked";
+"before" = "Previous";
+"after" = "Current";
+"branch" = "Branch review";
+"spacing" = "Only spacing changed. Check the full comparison.";
+"missing" = "This comment could not be located in the current comparison.";
+"fallback" = "Open Pull Request Comments and follow the thread on GitHub, or refresh the comparison.";

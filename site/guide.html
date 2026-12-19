@@ -38,6 +38,7 @@
       <a href="#notes">Comments and notes</a>
       <a href="#feedback">Prepare a review</a>
       <a href="#check">Check the results</a>
+      <a href="#preview">Preview on main</a>
       <a href="#share">Print, share and preview</a>
       <a href="#shortcuts">Keyboard shortcuts</a>
       <a href="#privacy">Privacy and files</a>
@@ -226,7 +227,7 @@ ATLAS_DEBUG=true
         <figcaption>Check the selected requests before copying, exporting or preparing a GitHub review. <a href="./assets/handoff-dark.webp">View in dark mode</a></figcaption>
       </figure>
       <p>If two requests belong together, you can link them before preparing a review. Select one in <strong>Notes</strong>, choose <strong>Review → Link to Another Request…</strong>, select the other and click <strong>Link</strong>. Choose <strong>Unlink Request</strong> on the first request to remove the link.</p>
-      <h3>Reply to a waiting agent</h3>
+      <h3 id="agent">Reply to a waiting agent</h3>
       <p>When you see <strong>Agent waiting</strong> in Notes, select a passage to start a <strong>Change</strong> request. Choose <strong>Preview feedback…</strong> to check the selected requests for that file. Only <strong>Return Feedback</strong> sends them to the agent. Use <strong>… → Cancel request</strong> to stop. See the <a href="https://github.com/sebastianwessel/markdown-viewer/blob/main/docs/agent-review.md">Terminal and MCP setup guide</a>.</p>
       <h3 id="github-review">Create a pending GitHub review</h3>
       <ol>
@@ -246,7 +247,34 @@ ATLAS_DEBUG=true
         <li>Under <strong>Other changes</strong>, choose <strong>Reviewed</strong> or <strong>Flag for Follow-up</strong> for edits outside the requested passages. Use <strong>Next Unchecked</strong> to move on. Your decisions leave the Markdown unchanged.</li>
         <li>Choose <strong>Follow-up</strong> to preview outstanding requests and flagged edits. Use <strong>Copy Follow-up</strong> or <strong>Export…</strong> to share them. The original snapshot stays available.</li>
       </ol>
+      <figure>
+        <a href="./assets/check.webp"><img src="./assets/check.webp" width="1800" height="1130" loading="lazy" decoding="async" alt="Check Changes comparing the original passage with the new setup link added to the guide"></a>
+        <figcaption>The setup link is in place. Resolve this request, then check the next one.</figcaption>
+      </figure>
       <p>To record a decision, select a resolved request in Notes and choose <strong>Review → Create Decision Record…</strong>. Enter a title and rationale, verify the fix and use <strong>Save Proposal…</strong> to create a new Markdown file.</p>
+    </section>
+
+    <section id="preview">
+      <h2>Preview on main</h2>
+      <p><strong>These features are not included in version 0.3.0.</strong> To try them, <a href="#build">build the app from the main branch</a>.</p>
+      <h3>Review a pull request or prepare your own</h3>
+      <p>In <strong>Review → Review a Pull Request…</strong>, paste a GitHub URL, enter the number or choose a match for the current commit. Check out the latest PR commit and fetch the target branch in your Git client first. When comparing branches, <strong>Prepare Review</strong> includes only open requests that match changed files in those revisions. Leave comparison to prepare a folder review.</p>
+      <p>As an author, use <strong>Open in Editor</strong>, then <strong>View → Refresh Changes</strong>. Commit and push in your Git client. Choose <strong>Review → Create Pull Request…</strong> to continue on GitHub, check the branches and submit.</p>
+      <p>Choose <strong>Review → Pull Request Comments…</strong>, enter a number and click <strong>Load Comments</strong>. Filter inline comments by author, file or text. Use <strong>Show in Diff</strong> for a matching Markdown line. <strong>Open Thread</strong> takes you to GitHub to reply or resolve the discussion. Local checkmarks and notes do not change the pull request.</p>
+      <h3>Scan a file’s changes</h3>
+      <p>Open a <a href="#review">Git comparison</a> and select <strong>Summary</strong> beside <strong>Outline</strong> in the right sidebar. You can also choose <strong>Review → Show Change Summary</strong>.</p>
+      <p>The app finds highlights locally. Start with <strong>Check first</strong>, then read the full comparison for other edits. Choose <strong>Show</strong> to jump to a passage or <strong>Comment</strong> to ask about it. Check off each item as you go. Your checkmarks are private and reset when you reload.</p>
+      <figure>
+        <a href="./assets/summary.webp"><img src="./assets/summary.webp" width="2720" height="1716" loading="lazy" decoding="async" alt="The Atlas guide compared side by side, with one of three highlights checked in the Summary sidebar"></a>
+        <figcaption>Review the new link, the change in region and the extra checklist item alongside the full text.</figcaption>
+      </figure>
+      <h3>Ask about a passage or a change</h3>
+      <p>Choose <strong>Review → Ask Assistant…</strong>. Select <strong>Ask</strong>, <strong>Summarize</strong> or <strong>Review</strong>. Use the whole document, the Git diff in a comparison or text you selected before opening the sheet.</p>
+      <figure>
+        <a href="./assets/assistant.webp"><img src="./assets/assistant.webp" width="1520" height="1080" loading="lazy" decoding="async" alt="Ask Assistant previewing a question about the revised setup instructions, with Git diff selected"></a>
+        <figcaption>Read the prompt and the source it includes before sharing it.</figcaption>
+      </figure>
+      <p>Choose <strong>Copy Prompt</strong> to paste the preview into your assistant. If the app detects a supported Claude Code installation, <strong>Send to Claude</strong> sends the preview through your Claude Code account. Usage may incur charges. Check the answer against the original text.</p>
     </section>
 
     <section id="share">

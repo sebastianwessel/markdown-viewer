@@ -17,6 +17,9 @@ final class ReaderReviewFlow {
     var isWaiting: Bool { request != nil }
     var onAgentChange: ((Bool) -> Void)?
     var onRefresh: (() -> Void)?
+    var onHandoffStatusChange: (() -> Void)?
+    var branchScope: (() -> ReviewBranchScope?)?
+    var preferredPull: (() -> GitHubReviewClient.Pull?)?
 
     func bind(window: NSWindow, sidebar: ReviewSidebar, controller: ReviewController) {
         self.window = window
@@ -115,9 +118,11 @@ final class ReaderReviewFlow {
     }
 
     private func reflectChange(_ changed: Bool) {
+        let notify = hasChanges != changed
         hasChanges = changed
         sidebar?.actions.setChanged(changed)
         sidebar?.indicateChanges(changed)
+        if notify { onHandoffStatusChange?() }
     }
 
     func present(checking: Bool) {
@@ -126,15 +131,18 @@ final class ReaderReviewFlow {
         else { return }
         let bridge = request
         let file = bridge?.documentURL
+        let branch = bridge == nil ? branchScope?() : nil
         load = Task { [weak self, weak window] in
             let read = Task.detached(priority: .userInitiated) {
-                try ReviewDraft.collect(root: root, restrictedTo: file)
+                try ReviewDraft.collect(root: root, restrictedTo: file, branch: branch)
             }
             let result = await withTaskCancellationHandler(
                 operation: { await read.result }, onCancel: { read.cancel() })
             guard let self, !Task.isCancelled, let window else { return }
             load = nil
-            guard controller?.isComposing != true, window.attachedSheet == nil, bridge === request else { return }
+            guard controller?.isComposing != true, window.attachedSheet == nil, bridge === request,
+                bridge != nil || branchScope?() == branch
+            else { return }
             do {
                 let workspace = makeWorkspace(root: root, drafts: try result.get(), checking: checking)
                 workspace.present(in: window)
@@ -143,7 +151,8 @@ final class ReaderReviewFlow {
     }
 
     func makeWorkspace(root: URL, drafts: [ReviewDraft], checking: Bool) -> ReviewWorkspace {
-        let workspace = ReviewWorkspace(root: root, drafts: drafts, checking: checking)
+        let branch = request == nil ? branchScope?() : nil
+        let workspace = ReviewWorkspace(root: root, drafts: drafts, checking: checking, branch: branch)
         workspace.activeDocumentURL = document
         if let request {
             workspace.onReturnFeedback = { [weak self, weak request] text in
@@ -153,8 +162,10 @@ final class ReaderReviewFlow {
             }
         }
         if FileManager.default.fileExists(atPath: root.appendingPathComponent(".git").path) {
+            let pull = branch?.isReady == true ? preferredPull?() : nil
             workspace.onGitHub = { parent, selection, completion in
-                GitHubReviewSheet.present(on: parent, root: root, drafts: selection, completion: completion)
+                GitHubReviewSheet.present(
+                    on: parent, root: root, drafts: selection, preferredPull: pull, completion: completion)
             }
         }
         workspace.onCompare = { parent, _, evidence in

@@ -1,5 +1,6 @@
 import AppKit
 import ReaderRendering
+import SwiftUI
 
 @MainActor
 final class ContentsSidebar: NSViewController, NSTableViewDataSource, NSTableViewDelegate {
@@ -7,15 +8,72 @@ final class ContentsSidebar: NSViewController, NSTableViewDataSource, NSTableVie
     private let empty = NSTextField(wrappingLabelWithString: localized("This document has no headings."))
     private var headings: [ReaderHeading] = []
     private var selecting = false
+    let summary = ReviewSummaryModel()
+    private let outlineTitle = NSTextField(labelWithString: sidebarString("Outline"))
+    private let scroll = NSScrollView()
+    private let tabs = NSSegmentedControl()
+    private lazy var highlights = SummaryHost(rootView: ReviewSummaryPane(model: summary))
+    private var prefersSummary = false
+    var showsSummary: Bool { summary.input != nil && prefersSummary }
+
+    func updateSummary(_ input: SummaryInput?) {
+        _ = view
+        summary.update(input)
+        refreshTab()
+    }
+
+    func showSummary() {
+        prefersSummary = true
+        _ = view
+        refreshTab()
+    }
+
+    @objc private func changeTab() {
+        prefersSummary = tabs.selectedSegment == 1
+        refreshTab()
+    }
+
+    private func refreshTab() {
+        outlineTitle.isHidden = summary.input != nil
+        tabs.isHidden = summary.input == nil
+        tabs.selectedSegment = showsSummary ? 1 : 0
+        scroll.isHidden = showsSummary
+        empty.isHidden = showsSummary || !headings.isEmpty
+        if showsSummary {
+            if highlights.superview == nil {
+                highlights.translatesAutoresizingMaskIntoConstraints = false
+                highlights.sizingOptions = []
+                view.addSubview(highlights)
+                NSLayoutConstraint.activate([
+                    highlights.topAnchor.constraint(equalTo: scroll.topAnchor),
+                    highlights.bottomAnchor.constraint(equalTo: scroll.bottomAnchor),
+                    highlights.leadingAnchor.constraint(equalTo: scroll.leadingAnchor),
+                    highlights.trailingAnchor.constraint(equalTo: scroll.trailingAnchor),
+                ])
+            }
+            highlights.isHidden = false
+            summary.load()
+        } else if view.subviews.contains(where: { $0 is SummaryHost }) {
+            highlights.isHidden = true
+        }
+    }
+
     var navigate: ((String) -> Void)?
 
     override func loadView() {
         let sidebar = NSView()
-        let title = NSTextField(labelWithString: sidebarString("Outline"))
-        title.font = .systemFont(ofSize: 13, weight: .semibold)
+        tabs.segmentCount = 2
+        tabs.setLabel(sidebarString("Outline"), forSegment: 0)
+        tabs.setLabel(summaryString("summary"), forSegment: 1)
+        tabs.setAccessibilityLabel(summaryString("menu"))
+        tabs.segmentDistribution = .fillEqually
+        tabs.controlSize = .small
+        tabs.target = self
+        tabs.action = #selector(changeTab)
+        tabs.isHidden = true
+        outlineTitle.font = .systemFont(ofSize: 13, weight: .semibold)
         let separator = NSBox()
         separator.boxType = .separator
-        let scroll = NSScrollView()
         scroll.hasVerticalScroller = true
         scroll.drawsBackground = false
         let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("heading"))
@@ -32,14 +90,17 @@ final class ContentsSidebar: NSViewController, NSTableViewDataSource, NSTableVie
         table.activateSelection = { [weak self] in self?.jumpToSelection() }
         scroll.documentView = table
         empty.textColor = .secondaryLabelColor
-        for child in [title, separator, scroll, empty] as [NSView] {
+        for child in [outlineTitle, separator, scroll, empty, tabs] as [NSView] {
             child.translatesAutoresizingMaskIntoConstraints = false
             sidebar.addSubview(child)
         }
         NSLayoutConstraint.activate([
-            title.leadingAnchor.constraint(equalTo: sidebar.leadingAnchor, constant: 12),
-            title.trailingAnchor.constraint(equalTo: sidebar.trailingAnchor, constant: -12),
-            title.centerYAnchor.constraint(equalTo: sidebar.safeAreaLayoutGuide.topAnchor, constant: 18),
+            tabs.leadingAnchor.constraint(equalTo: sidebar.leadingAnchor, constant: 8),
+            tabs.trailingAnchor.constraint(equalTo: sidebar.trailingAnchor, constant: -8),
+            tabs.centerYAnchor.constraint(equalTo: outlineTitle.centerYAnchor),
+            outlineTitle.leadingAnchor.constraint(equalTo: sidebar.leadingAnchor, constant: 12),
+            outlineTitle.trailingAnchor.constraint(equalTo: sidebar.trailingAnchor, constant: -12),
+            outlineTitle.centerYAnchor.constraint(equalTo: sidebar.safeAreaLayoutGuide.topAnchor, constant: 18),
             separator.topAnchor.constraint(equalTo: sidebar.safeAreaLayoutGuide.topAnchor, constant: 35),
             separator.leadingAnchor.constraint(equalTo: sidebar.leadingAnchor),
             separator.trailingAnchor.constraint(equalTo: sidebar.trailingAnchor),
@@ -62,7 +123,7 @@ final class ContentsSidebar: NSViewController, NSTableViewDataSource, NSTableVie
             table.reloadData()
         }
         empty.stringValue = status ?? localized("This document has no headings.")
-        empty.isHidden = !values.isEmpty
+        empty.isHidden = showsSummary || !values.isEmpty
         selecting = false
         selectHeading(selected)
     }

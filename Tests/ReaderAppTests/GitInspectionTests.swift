@@ -620,3 +620,112 @@ extension GitInspectionTests {
         XCTAssertNil(session.commentTitle(at: 0))
     }
 }
+
+extension GitInspectionTests {
+    @MainActor
+    func testGuidedSummaryRevealsAndCommentsWithoutLosingReviewProgress() async throws {
+        _ = NSApplication.shared
+        let file = root.appendingPathComponent("Terms.md")
+        try Data("# Terms\n\nWait 2 minutes.\n\n[Details](old.md)\n".utf8).write(to: file)
+        try git("add", ".")
+        try git("commit", "-qm", "base")
+        try Data("# Terms\n\nWait 5 minutes.\n\n[Details](new.md)\n".utf8).write(to: file)
+        let controller = try ReaderWindow(url: file)
+        defer { controller.close() }
+        let menu = NSMenu()
+        controller.populateReviewMenu(menu)
+        XCTAssertNotNil(menu.item(withTitle: assistantString("Ask Assistant…")))
+        XCTAssertNotNil(menu.item(withTitle: PullRequestWorkspace.Action.create.title))
+        XCTAssertNotNil(menu.item(withTitle: PullRequestWorkspace.Action.comments.title))
+        let action = try XCTUnwrap(menu.item(withTitle: guidanceString("Review Changed Files")))
+        XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(action.action), to: action.target, from: action))
+        let split = try XCTUnwrap(controller.window?.contentViewController as? NSSplitViewController)
+        let session = try XCTUnwrap(split.splitViewItems[1].viewController as? DocumentReviewSession)
+        let inspector = try XCTUnwrap(split.splitViewItems.last?.viewController as? ContentsSidebar)
+        let model = inspector.summary
+        try await waitForReview { session.isReady && model.brief != nil }
+        XCTAssertTrue(inspector.showsSummary)
+        let items = try XCTUnwrap(model.brief?.items)
+        let id = try XCTUnwrap(model.input?.id)
+        let index = try XCTUnwrap(items.firstIndex { $0.current?.contains("5 minutes") == true })
+        let link = try XCTUnwrap(items.firstIndex { $0.current?.contains("new.md") == true })
+        let current = try XCTUnwrap(session.reviewContexts.last)
+        var selected = ""
+        current.reader.selectionActions = {
+            ReaderSelectionActions(
+                commentTitle: "Comment", highlightTitle: "Highlight",
+                comment: {
+                    selected = current.capture()?.anchor.quote ?? ""
+                }, highlight: {})
+        }
+        defer { current.reader.selectionActions = nil }
+        model.show(index, comment: true)
+        XCTAssertTrue(selected.contains("5 minutes"))
+        model.checked.insert(index)
+        session.setDisplayMode(.inline)
+        model.show(link, comment: false)
+        XCTAssertEqual(model.selected, link)
+        XCTAssertTrue(session.hasMixedRendering)
+        XCTAssertEqual(model.checked, [index])
+        XCTAssertTrue(current.reader.textView.string.contains("new.md"))
+        controller.toggleChanges(nil)
+        XCTAssertFalse(inspector.showsSummary)
+        XCTAssertNil(model.brief)
+        XCTAssertTrue(model.checked.isEmpty)
+        XCTAssertFalse(session.revealSummary(id, item: items[index], comment: true))
+    }
+
+    @MainActor
+    func testReviewFooterPrioritizesBranchAndAgentOverLastHandoff() {
+        _ = NSApplication.shared
+        let footer = ReviewActionsView()
+        var history = 0
+        var preparation = 0
+        footer.onHistory = { history += 1 }
+        footer.onPrepare = { preparation += 1 }
+        footer.setChanged(true)
+        XCTAssertEqual(footer.primaryTitle, reviewString("Check Changes…"))
+        footer.performPrimary()
+        footer.setBranch(true)
+        XCTAssertEqual(footer.primaryTitle, reviewString("Prepare Review…"))
+        footer.performPrimary()
+        footer.setAgent("Guide.md")
+        XCTAssertEqual(footer.primaryTitle, sidebarString("Preview feedback…"))
+        footer.performPrimary()
+        XCTAssertEqual(history, 1)
+        XCTAssertEqual(preparation, 2)
+    }
+}
+
+extension GitInspectionTests {
+    @MainActor
+    func testPullCommentRevealUsesExactSideAndHeadEvenAfterCheckoutEdits() async throws {
+        _ = NSApplication.shared
+        let file = root.appendingPathComponent("Access.md")
+        try Data("# 🔐 Login\r\n\r\nExpire in 2 minutes.\r\n".utf8).write(to: file)
+        try git("add", ".")
+        try git("commit", "-qm", "base")
+        try git("branch", "-M", "main")
+        try git("checkout", "-qb", "short-timeout")
+        try Data("# 🔐 Login\r\n\r\nExpire in 1 minute.\r\n".utf8).write(to: file)
+        try git("commit", "-qam", "shorten")
+        try Data("uncommitted draft".utf8).write(to: file)
+        let controller = try ReaderWindow(url: file)
+        defer { controller.close() }
+        let split = try XCTUnwrap(controller.window?.contentViewController as? NSSplitViewController)
+        let session = try XCTUnwrap(split.splitViewItems[1].viewController as? DocumentReviewSession)
+        session.toggle(for: file, baseline: .branch("refs/heads/main"), root: root)
+        try await waitForReview { session.isReady }
+        let head = try XCTUnwrap(session.summaryInput?.snapshot.currentCommit)
+        XCTAssertFalse(session.revealPullComment(path: "Access.md", line: 3, previous: false, head: "different"))
+        XCTAssertFalse(session.revealPullComment(path: "Other.md", line: 3, previous: false, head: head))
+        XCTAssertFalse(session.revealPullComment(path: "Access.md", line: 1, previous: true, head: head))
+        XCTAssertFalse(session.revealPullComment(path: "Access.md", line: 100, previous: false, head: head))
+        XCTAssertTrue(session.revealPullComment(path: "Access.md", line: 3, previous: false, head: head))
+        XCTAssertEqual(session.reviewContexts.last?.capture()?.anchor.quote, "Expire in 1 minute.")
+        session.setDisplayMode(.inline)
+        XCTAssertTrue(session.revealPullComment(path: "Access.md", line: 3, previous: true, head: head))
+        XCTAssertEqual(session.displayMode, .sideBySide)
+        XCTAssertEqual(session.reviewContexts.first?.capture()?.anchor.quote, "Expire in 2 minutes.")
+    }
+}

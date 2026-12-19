@@ -115,10 +115,13 @@ public struct ReviewSource: Codable, Equatable, Sendable {
     public let commit: String?
     public let path: String?
     public let heading: String?
+    /// Two branches can share the same Previous commit. Keep the compared
+    /// head locally so that requests for one branch stay out of the other.
+    public let comparisonHead: String?
 
     public init(
         digest: String, range: NSRange?, side: String = "current", commit: String? = nil,
-        path: String? = nil, heading: String? = nil
+        path: String? = nil, heading: String? = nil, comparisonHead: String? = nil
     ) {
         self.digest = digest
         self.range = range
@@ -126,6 +129,7 @@ public struct ReviewSource: Codable, Equatable, Sendable {
         self.commit = commit
         self.path = path
         self.heading = heading
+        self.comparisonHead = comparisonHead
     }
 }
 

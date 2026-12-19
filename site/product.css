@@ -95,7 +95,7 @@ h1, h2, h3 { font-weight: 680; text-wrap: balance; line-height: 1.1; letter-spac
   font: italic 1.05em/.94 "Times New Roman", Times, serif;
   letter-spacing: -.058em;
 }
-.hero p, .showcase > p, .cta p, .lead {
+.hero p, .cta p, .lead {
   margin: 21px auto 0;
   font-size: clamp(17px,1.6vw,22px);
   line-height: 1.45;
@@ -125,12 +125,52 @@ h1, h2, h3 { font-weight: 680; text-wrap: balance; line-height: 1.1; letter-spac
 .hero p { animation-delay: 80ms }
 .hero .actions { animation-delay: 150ms }
 .hero-shot { animation-delay: 210ms }
-.showcase, .cta { padding: clamp(68px,7vw,118px) 0; text-align: center }
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .hero::before {
+      animation: drift linear both;
+      animation-timeline: scroll(root);
+      animation-range: 0 760px;
+    }
+    @keyframes drift { to { transform: translateY(120px) scale(1.05) } }
+  }
+}
+.showcase, .cta, .reading, .workflow { padding-block: clamp(78px,8vw,140px) }
+.showcase, .cta { text-align: center }
 h2 { font-size: clamp(34px,3.8vw,60px) }
-.showcase > p, .cta p { max-width: 700px; margin-top: 15px; color: var(--text) }
-.showcase > :is(h2,p), .cta > :is(h2,p), .hero p { padding-inline: 5%; box-sizing: content-box }
+.cta p { max-width: 700px; margin-top: 15px; color: var(--text) }
+.cta > :is(h2,p), .hero p { padding-inline: 5%; box-sizing: content-box }
+.story h2 em, .showcase h2 em {
+  color: #29508c;
+  font: italic 1.09em/1 "Times New Roman", Times, serif;
+  letter-spacing: -.055em;
+}
+.spread, .workflow section {
+  display: grid;
+  grid-template-columns: minmax(0, .85fr) minmax(0, 1.4fr);
+  gap: 7%;
+  align-items: center;
+}
+.spread .configuration { width: 100% }
+.story h2 em { display: block }
+.story p:not(.eyebrow) {
+  color: var(--text);
+  font-size: clamp(16px,1.35vw,19px);
+  line-height: 1.57;
+  letter-spacing: -.02em;
+  margin-top: 1em;
+  text-wrap: pretty;
+}
+.story .more { display: inline-block; margin: 20px 20px 0 0 }
+.showcase {
+  color: white;
+  background: radial-gradient(ellipse at 50% 62%, #224886, #0d1c38 62%, #0a162b);
+}
+.showcase h2 em { color: #b7d7ff }
+.showcase :is(.eyebrow,.more) { color: #a4d5ff }
+.showcase .lead { max-width: 730px; color: #d3ddf2 }
 .controls { margin-top: 32px; justify-content: center; gap: 12px }
-.segments, #dark { background: #ebeef4; padding: 4px; border-radius: 16px }
+.segments, #dark { background: #ffffff19; padding: 4px; border-radius: 16px; box-shadow: inset 0 0 0 1px #ffffff18 }
 .controls button {
   gap: 9px;
   font-size: 15px;
@@ -142,13 +182,57 @@ h2 { font-size: clamp(34px,3.8vw,60px) }
   transition: background var(--fade), box-shadow var(--fade);
 }
 .controls svg, .benefits svg { width: 19px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round }
-.segments button:hover { background: #ffffff7f }
-.segments [aria-pressed=true] { background: white; box-shadow: 0 2px 8px #0816351c }
-#dark { justify-content: center; width: 46px; height: 46px; border-radius: 50% }
-#dark:hover { background: #dce1ec }
-#dark[aria-pressed=true] { background: var(--ink); color: white }
+.segments button:hover, #dark:hover { background: #ffffff28 }
+.segments button[aria-pressed=true], #dark[aria-pressed=true] { color: var(--ink); background: white; box-shadow: 0 2px 8px #0816351c }
+#dark { justify-content: center; width: 46px; height: 46px; border-radius: 50%; padding: 0 }
 .showcase figure { margin-top: 32px }
-.showcase figcaption { margin-top: 30px }
+.showcase figcaption { margin: 30px auto 0; width: 88%; text-wrap: balance }
+.showcase figcaption p { margin-bottom: 8px; color: #d3ddf2 }
+.preview { box-shadow: 0 4px 38px #03102260, 0 0 0 1px #ffffff30 }
+.workflow { display: grid; gap: 80px }
+.workflow section { grid-template-columns: minmax(0, 1.4fr) minmax(0, .85fr) }
+.workflow .story { grid-column: 2; grid-row: 1 }
+.visual {
+  grid-column: 1;
+  grid-row: 1;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1.24;
+  padding: 6%;
+  border-radius: 26px;
+  cursor: zoom-in;
+  background: linear-gradient(160deg, #ddeaff, #b9d1f6);
+}
+#comment .visual {
+  background: linear-gradient(#c0e0ffab, #f5f4ff85 20%, #f7ebff15 46%, transparent 62%),
+              url(./assets/alpine.webp) center / cover;
+}
+#verify .visual { background: linear-gradient(160deg, #def6f3, #a5dbdc) }
+.visual img {
+  width: 100%;
+  border-radius: clamp(8px,1vw,12px);
+  box-shadow: 0 20px 52px -10px #11284c48, 0 0 0 1px #091c3621;
+  transition: transform .45s cubic-bezier(.2,.8,.2,1);
+}
+#comment img { max-width: 398px }
+@media (hover:hover) { .visual:hover img { transform: translateY(-4px) } }
+@media (min-width: 981px) and (min-height: 680px) and (prefers-reduced-motion: no-preference) {
+  .workflow.tracking {
+    grid-template-columns: minmax(0, 1.4fr) minmax(0, .85fr);
+    gap: clamp(96px,20vh,240px) 7%;
+  }
+  .tracking section { display: contents }
+  .tracking .story { grid-row: auto; align-self: center; padding-block: 4vh }
+  .tracking .visual {
+    grid-row: 1 / 4;
+    position: sticky;
+    top: max(40px, 50vh - min(20.8vw, 276px));
+    align-self: start;
+    transition: opacity .55s ease, visibility .55s ease;
+  }
+  .tracking .visual[aria-hidden] { visibility: hidden; opacity: 0; pointer-events: none }
+  .tracking .visual[aria-hidden] img { transform: translateY(18px) scale(.97) }
+}
 .more { font-weight: 560; letter-spacing: -.02em; color: var(--blue) }
 .more span { display: inline-block; transition: transform var(--fade) }
 .more:hover span { transform: translateX(4px) }
@@ -257,12 +341,18 @@ summary:hover { color: var(--blue) }
   .links a { display: block; padding: 12px 16px }
   .hero { padding-top: 112px }
   .hero h1 { font-size: 9.2vw }
-  .hero p, .showcase > p, .cta p { font-size: 17px; max-width: 490px; margin-top: 18px }
+  .hero p, .cta p { font-size: 17px; max-width: 490px; margin-top: 18px }
   .hero::before { background-size: 100% 100%, 138% 103% }
   .actions { gap: 10px }
   .actions .pill { font-size: 15px; min-height: 46px; padding-inline: 20px; gap: 7px }
   .hero-shot { margin-top: 56px }
   .window { width: 92% }
+  .spread, .workflow section { display: flex; flex-direction: column; gap: 34px; align-items: stretch }
+  .workflow, .spread { max-width: 540px; margin-inline: auto }
+  .story p:not(.eyebrow) { margin-top: .8em }
+  .showcase h2 em { display: block }
+  .visual { border-radius: 18px; aspect-ratio: 1.2 }
+  #comment .visual { aspect-ratio: 1.08; padding: 9% }
   .controls button { font-size: 14px; padding: 0 14px; gap: 6px }
   .benefits { grid-template-columns: 1fr; max-width: 450px; gap: 35px }
   .benefits a { display: grid }
@@ -301,8 +391,8 @@ summary:hover { color: var(--blue) }
   .top { gap: 7px }
   .brand { font-size: 15px }
   .actions .pill { padding-inline: 15px; font-size: 14px }
-  .controls button { padding-inline: 7px; font-size: 12px }
-  #dark { width: 38px; height: 38px }
+  .controls button { padding-inline: 9px; font-size: 13px }
+  #dark { width: 44px; height: 44px }
 }
 @media (prefers-reduced-motion: reduce) {
   :root { scroll-behavior: auto }

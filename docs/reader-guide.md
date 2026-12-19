@@ -161,6 +161,37 @@ For a GitHub.com project with an SSH or HTTPS `origin`, install GitHub CLI and s
 2. Choose **Review → Prepare Review…**, select the requests and click **GitHub PR…**. Check the account, repository, pull request and exact preview. Comments without a matching line are omitted unless you include them in the summary. Markdown focus instructions stay out of the GitHub review.
 3. **Create Pending Review** sends the previewed feedback to GitHub. Choose **Open on GitHub** to check and submit the review there. If GitHub didn’t confirm creation, check for a pending review before trying again.
 
+## Preview on main
+
+These features are in source builds after version 0.3.0. [See the illustrated walkthrough](https://sebastianwessel.github.io/markdown-viewer/guide.html#preview).
+
+### Review the important changes first
+
+1. Open a comparison. Choose **Summary** beside **Outline**, or **Review → Show Change Summary** if the inspector is hidden. **Review Changed Files** starts here automatically.
+2. Check the original and new wording. The local summary highlights up to six excerpts in this file. It looks for changes in values, links, requirements and structure. One excerpt can represent several edits. Use the full comparison for context and to catch changes the summary missed.
+3. Choose **Show** to find the passage or **Comment** to open its editor. If a link address is hidden, the reader switches that pane to Markdown. A removal opens on the previous side.
+4. Check off the highlights you’ve reviewed. These marks stay on this Mac until the comparison is reloaded or you move to another file. They never approve a pull request or close a discussion.
+
+### Review a specific pull request
+
+Use **Review → Review a Pull Request…** with a number, a GitHub.com URL or a match for this commit. The reader checks the local checkout and target branch before comparing. If they differ, fetch and check out the PR in your Git client first.
+
+**Prepare Review** in a branch comparison gathers open requests verified against the changed Markdown files and revisions. Private notes, resolved items and unrelated drafts stay out. Older notes on Previous that lack a branch identity are still accessible in a folder review. Leave comparison before preparing that review. Always check the account and destination on the pending review sheet.
+
+### Create a pull request and respond to feedback
+
+Edit with **Open in Editor** and use **View → Refresh Changes** to review your saved work. Commit and push the branch with your Git client. Choose **Review → Create Pull Request…** and continue to GitHub to confirm the source and target branches, write the description and create the PR.
+
+Choose **Review → Pull Request Comments…** and **Load Comments**. Search by author, filename or text. **Show in Diff** takes you to an exact single-line Markdown comment on the matching revision. For older comments, multiline selections or other files, use **Open Thread**. Reply and resolve on GitHub. Resolving a local note affects only this Mac.
+
+### Ask an assistant
+
+Select the smallest relevant passage and choose **Review → Ask Assistant…**. Choose **Ask**, **Summarize** or **Review**. Check the context and read the complete prompt. Without a selection the sheet prefers the displayed file’s Git diff when available, then the document. Source Markdown and patches can contain private values and paths.
+
+- **Copy Prompt** works with any assistant you choose. Paste only after checking the preview.
+- **Send to Claude** is optional. It requires a supported signed native Claude Code installation and an authenticated account. The request uses Claude’s service and may incur charges. The reader requests no built-in tools or saved CLI session. Your organization's account and retention policies can still apply.
+- Check the answer against the source. **Back to Prompt** lets you refine the question. **Stop** ends the wait but cannot recall a sent request. No answer edits a file, posts a comment or approves a PR.
+
 ## Print and share
 
 Choose **File → Print…** (⌘P) for a paginated copy of the rendered document. The print panel previews the result and offers paper size, scaling and **PDF → Save as PDF**. Printing includes document properties and the contents of disclosures, and leaves your reading position intact. In a ready comparison, Print renders the current snapshot (or the earlier snapshot if the file was removed), not the combined change markup or a different working-copy version.

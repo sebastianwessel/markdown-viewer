@@ -3,7 +3,7 @@ import AppKit
 @MainActor
 final class GitHubReviewSheet: NSObject {
     private let client: GitHubReviewClient
-    private let drafts: [ReviewDraft]?
+    private let drafts: [ReviewDraft]
     private let panel: NSPanel
     private let account = NSTextField(labelWithString: "")
     private let picker = NSPopUpButton()
@@ -17,31 +17,28 @@ final class GitHubReviewSheet: NSObject {
 
     private var session: GitHubReviewClient.Session?
     private var preview: GitHubReviewPreview?
-    private var comparison: GitComparisonBranch?
+    private var preferredPull: GitHubReviewClient.Pull?
     private var created: [ReviewDraft]?
     private var task: Task<Void, Never>?
 
-    static func chooseComparison(on parent: NSWindow, root: URL, completion: @escaping (GitComparisonBranch) -> Void) {
-        let sheet = GitHubReviewSheet(client: GitHubReviewClient(root: root), drafts: nil)
-        sheet.begin(on: parent) { if let branch = sheet.comparison { completion(branch) } }
-    }
-
     static func present(
-        on parent: NSWindow, root: URL, drafts: [ReviewDraft], completion: @escaping ([ReviewDraft]) -> Void
+        on parent: NSWindow, root: URL, drafts: [ReviewDraft], preferredPull: GitHubReviewClient.Pull? = nil,
+        completion: @escaping ([ReviewDraft]) -> Void
     ) {
         let sheet = GitHubReviewSheet(client: GitHubReviewClient(root: root), drafts: drafts)
+        sheet.preferredPull = preferredPull
         sheet.begin(on: parent) { if let created = sheet.created { completion(created) } }
     }
 
-    init(client: GitHubReviewClient, drafts: [ReviewDraft]?) {
+    init(client: GitHubReviewClient, drafts: [ReviewDraft]) {
         self.client = client
         self.drafts = drafts
         panel = NSPanel(
-            contentRect: NSRect(x: 0, y: 0, width: 500, height: drafts == nil ? 238 : 470),
+            contentRect: NSRect(x: 0, y: 0, width: 500, height: 470),
             styleMask: [.titled], backing: .buffered, defer: false)
         super.init()
         panel.isReleasedWhenClosed = false
-        panel.title = gitHubReviewString(drafts == nil ? "Review a Pull Request" : "Prepare GitHub Review")
+        panel.title = gitHubReviewString("Prepare GitHub Review")
         let root = NSView()
         panel.contentView = root
         status.preferredMaxLayoutWidth = 460
@@ -59,12 +56,12 @@ final class GitHubReviewSheet: NSObject {
         summary.target = self
         summary.action = #selector(showPayload)
         summary.isEnabled = false
-        action.title = gitHubReviewString(drafts == nil ? "Compare" : "Create Pending Review")
+        action.title = gitHubReviewString("Create Pending Review")
         action.isEnabled = false
         action.target = self
         action.action = #selector(confirm)
         action.keyEquivalent = "\r"
-        action.keyEquivalentModifierMask = drafts == nil ? [] : [.command]
+        action.keyEquivalentModifierMask = [.command]
         cancel.target = self
         cancel.action = #selector(close)
         cancel.keyEquivalent = "\u{1b}"
@@ -81,30 +78,26 @@ final class GitHubReviewSheet: NSObject {
         stack.spacing = 10
         stack.translatesAutoresizingMaskIntoConstraints = false
         root.addSubview(stack)
-        if drafts != nil {
-            let scroll = NSScrollView()
-            scroll.hasVerticalScroller = true
-            scroll.autohidesScrollers = true
-            scroll.borderType = .bezelBorder
-            text.isEditable = false
-            text.isSelectable = true
-            text.isRichText = false
-            text.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
-            text.isVerticallyResizable = true
-            text.isHorizontallyResizable = false
-            text.autoresizingMask = .width
-            text.textContainer?.widthTracksTextView = true
-            text.textContainerInset = NSSize(width: 8, height: 8)
-            text.font = .systemFont(ofSize: 13)
-            text.setAccessibilityLabel(gitHubReviewString("Review preview"))
-            scroll.documentView = text
-            stack.addArrangedSubview(scroll)
-            stack.addArrangedSubview(summary)
-            scroll.setContentHuggingPriority(.defaultLow, for: .vertical)
-            scroll.heightAnchor.constraint(greaterThanOrEqualToConstant: 120).isActive = true
-        } else {
-            stack.addArrangedSubview(NSView())
-        }
+        let scroll = NSScrollView()
+        scroll.hasVerticalScroller = true
+        scroll.autohidesScrollers = true
+        scroll.borderType = .bezelBorder
+        text.isEditable = false
+        text.isSelectable = true
+        text.isRichText = false
+        text.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+        text.isVerticallyResizable = true
+        text.isHorizontallyResizable = false
+        text.autoresizingMask = .width
+        text.textContainer?.widthTracksTextView = true
+        text.textContainerInset = NSSize(width: 8, height: 8)
+        text.font = .systemFont(ofSize: 13)
+        text.setAccessibilityLabel(gitHubReviewString("Review preview"))
+        scroll.documentView = text
+        stack.addArrangedSubview(scroll)
+        stack.addArrangedSubview(summary)
+        scroll.setContentHuggingPriority(.defaultLow, for: .vertical)
+        scroll.heightAnchor.constraint(greaterThanOrEqualToConstant: 120).isActive = true
         stack.addArrangedSubview(buttons)
         for view in stack.arrangedSubviews {
             view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -134,6 +127,18 @@ final class GitHubReviewSheet: NSObject {
                 for pull in session.pulls {
                     picker.addItem(withTitle: "#\(pull.number)  \(pull.title)")
                 }
+                if let preferredPull {
+                    guard
+                        let index = session.pulls.firstIndex(where: {
+                            $0.number == preferredPull.number && $0.head == preferredPull.head
+                                && $0.base == preferredPull.base
+                        })
+                    else {
+                        self.session = nil
+                        throw GitHubReviewError.stale
+                    }
+                    picker.selectItem(at: index)
+                }
                 selectPull()
             } catch { failure(error) }
         }
@@ -150,12 +155,7 @@ final class GitHubReviewSheet: NSObject {
         branch.toolTip = "\(pull.head.ref)  \(pull.head.sha)\n\(pull.base.ref)  \(pull.base.sha)"
         picker.toolTip = picker.titleOfSelectedItem
         open.isHidden = false
-        picker.isEnabled = true
-        guard let drafts else {
-            action.isEnabled = true
-            status.stringValue = gitHubReviewString("compareHelp")
-            return
-        }
+        picker.isEnabled = preferredPull == nil
         preview = nil
         text.string = ""
         summary.state = .off
@@ -169,7 +169,7 @@ final class GitHubReviewSheet: NSObject {
                 let result = try await client.preview(drafts, pull: pull, session: session)
                 guard !Task.isCancelled else { return }
                 preview = result
-                picker.isEnabled = true
+                picker.isEnabled = preferredPull == nil
                 summary.isHidden = result.unmatched.isEmpty
                 summary.isEnabled = !result.unmatched.isEmpty
                 summary.title = String(format: gitHubReviewString("includeSummary"), result.unmatched.count)
@@ -206,9 +206,6 @@ final class GitHubReviewSheet: NSObject {
                     action.isHidden = true
                     cancel.title = gitHubReviewString("Done")
                     cancel.isEnabled = true
-                } else if drafts == nil {
-                    comparison = try await client.comparison(pull, session: session)
-                    close()
                 }
             } catch { failure(error) }
         }
@@ -220,7 +217,7 @@ final class GitHubReviewSheet: NSObject {
         status.stringValue = reason.message
         action.isEnabled = false
         cancel.isEnabled = true
-        picker.isEnabled = session != nil && reason != .uncertain
+        picker.isEnabled = preferredPull == nil && session != nil && reason != .uncertain
         summary.isEnabled = false
     }
 

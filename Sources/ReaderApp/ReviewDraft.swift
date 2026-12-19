@@ -1,6 +1,47 @@
 import Foundation
 import ReaderRendering
 
+/// Keep only the identities of the compared files. An active branch whose
+/// snapshot is still loading must never fall back to collecting the folder.
+struct ReviewBranchScope: Sendable, Equatable {
+    private let base: String?
+    private let head: String?
+    private let changes: [String: GitChange]
+
+    init(snapshot: GitSnapshot?) {
+        base = snapshot?.baseCommit
+        head = snapshot?.currentCommit
+        var files: [String: GitChange] = [:]
+        for change in snapshot?.changes ?? [] where change.status != .clean {
+            files[change.url.standardizedFileURL.path] = change
+        }
+        changes = files
+    }
+
+    var isReady: Bool { base != nil && head != nil }
+
+    func contains(_ url: URL) -> Bool {
+        isReady && changes[url.standardizedFileURL.path] != nil
+    }
+
+    func accepts(_ note: ReviewNote, at url: URL) -> Bool {
+        guard let base, let head, let change = changes[url.standardizedFileURL.path],
+            let source = note.source, source.comparisonHead == nil || source.comparisonHead == head
+        else { return false }
+        switch source.side {
+        case "current":
+            return change.status != .deleted && source.commit == head && source.path == change.path
+        case "previous":
+            // A merge base alone can also belong to a different branch or a
+            // working-tree comparison. Keep unassigned requests in folder review.
+            return source.comparisonHead == head && change.status != .added && source.commit == base
+                && source.path == (change.oldPath ?? change.path)
+        default:
+            return false
+        }
+    }
+}
+
 /// A verified original is kept for comparison only. The outward-facing
 /// projection has an explicit allowlist and never serializes the private record.
 struct ReviewDraft: Identifiable, Sendable {
@@ -17,21 +58,42 @@ struct ReviewDraft: Identifiable, Sendable {
         return parts.dropFirst(prefix.count).joined(separator: "/")
     }
 
-    static func collect(root: URL, restrictedTo document: URL? = nil) throws -> [Self] {
+    static func collect(root: URL, restrictedTo document: URL? = nil, branch: ReviewBranchScope? = nil) throws -> [Self]
+    {
         let root = root.standardizedFileURL.resolvingSymlinksInPath()
         let files = try document.map { [$0] } ?? ReviewStore.documents(in: root)
         var result: [Self] = []
         let git = GitInspection()
         for url in files.sorted(by: { $0.path < $1.path }) {
             try Task.checkCancellation()
-            guard url.pathComponents.starts(with: root.pathComponents), url.path != root.path,
+            guard branch?.contains(url) != false, url.pathComponents.starts(with: root.pathComponents),
+                url.path != root.path,
                 url.standardizedFileURL.resolvingSymlinksInPath().path == url.path
             else { continue }
-            let notes = try ReviewStore(document: url).load().filter(Self.shareable)
+            let notes = try ReviewStore(document: url).load().filter {
+                shareable($0) && branch?.accepts($0, at: url) != false
+            }
             guard !notes.isEmpty else { continue }
-            let working = try? git.reviewText(at: url)
+            if branch != nil {
+                // Every request for the same side of this file has passed the
+                // same commit and path checks. Read each pinned blob only once.
+                var revisions: [String: (digest: String, text: String)] = [:]
+                for note in notes {
+                    guard let info = note.source, let commit = info.commit, let path = info.path else { continue }
+                    if revisions[info.side] == nil {
+                        try Task.checkCancellation()
+                        guard let text = try git.reviewText(path: path, commit: commit, root: root) else { continue }
+                        revisions[info.side] = (PassageAnchor.fingerprint(text), text)
+                    }
+                    guard let revision = revisions[info.side], revision.digest == info.digest else { continue }
+                    result.append(Self(url: url, note: note, source: revision.text))
+                }
+                continue
+            }
             var originals: [String: String] = [:]
-            if let working { originals[PassageAnchor.fingerprint(working)] = working }
+            if let working = try? git.reviewText(at: url) {
+                originals[PassageAnchor.fingerprint(working)] = working
+            }
             for note in notes {
                 let info = note.source
                 if let info, originals[info.digest] == nil,

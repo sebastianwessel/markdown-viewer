@@ -1,0 +1,17 @@
+"summary" = "Überblick";
+"menu" = "Änderungsübersicht einblenden";
+"progress" = "%d von %d Punkten geprüft";
+"scope" = "Nur diese Datei. Häkchen bleiben privat und gelten bis zum Neuladen.";
+"more" = "%d weitere Änderungen im Vergleich.";
+"empty" = "Keine Textänderungen in dieser Datei.";
+"rename" = "Die Datei wurde umbenannt. Der Text ist unverändert.";
+"loading" = "Änderungen werden gesucht …";
+"show" = "Zeigen";
+"comment" = "Diese Textstelle kommentieren";
+"checked" = "Geprüft";
+"before" = "Vorher";
+"after" = "Aktuell";
+"branch" = "Branch-Review";
+"spacing" = "Nur die Abstände haben sich geändert. Prüfe den vollständigen Vergleich.";
+"missing" = "Dieser Kommentar wurde im aktuellen Vergleich nicht gefunden.";
+"fallback" = "Öffne die Pull-Request-Kommentare auf GitHub oder aktualisiere den Vergleich.";

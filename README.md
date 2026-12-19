@@ -22,9 +22,13 @@ Read a document, browse the rest of its repository, and understand what changed�
 
 Unsupported Mermaid diagrams display their source. Some styling and interactive directives are limited. You can annotate a read-only comparison without changing either revision. Branch comparison uses the common ancestor and the checked-out commit. Fetch updated branches in your Git client first. See the [user guide](docs/reader-guide.md) for details and shortcuts.
 
+## Preview on main
+
+The [source build](https://sebastianwessel.github.io/markdown-viewer/guide.html#preview) adds an offline change summary, direct pull request lookup, searchable GitHub inline comments and optional **Ask Assistant**. Review just a selected passage or a file’s diff, copy the preview to any assistant or explicitly send it through Claude Code. These additions follow the [0.3.0 release](https://github.com/sebastianwessel/markdown-viewer/releases/tag/v0.3.0).
+
 ## Get started
 
-Markdown Viewer requires **macOS 14 or later**. When a release is available, download the archive for your Mac from [Releases](https://github.com/sebastianwessel/markdown-viewer/releases), extract it and copy **Markdown Viewer.app** to Applications. Open the app and choose a Markdown file, or choose **File → Open Folder…** to browse a documentation folder.
+Markdown Viewer requires **macOS 14 or later**. Download the archive for your Mac from [Releases](https://github.com/sebastianwessel/markdown-viewer/releases), extract it and copy **Markdown Viewer.app** to Applications. Open the app and choose a Markdown file, or choose **File → Open Folder…** to browse a documentation folder.
 
 The local build is ad-hoc signed, not notarized. macOS Gatekeeper may block it; use an appropriately signed and notarized distribution for a managed deployment. The release page should state its signing and architecture details.
 
