@@ -16,6 +16,11 @@ def validate_workflow(path, config)
 
     steps.each do |step|
       next unless step['uses'].to_s.start_with?('actions/checkout@')
+      # Use the caller's event revision. Only the ancestry check needs main.
+      expected = path.end_with?('/release.yml') && name == 'resolve' ? 'refs/heads/main' : nil
+      unless step.dig('with', 'ref') == expected
+        raise "#{path}: unexpected checkout revision in #{name}"
+      end
       if step.dig('with', 'persist-credentials') != false
         raise "#{path}: disable checkout credential persistence in #{name}"
       end

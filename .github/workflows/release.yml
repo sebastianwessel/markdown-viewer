@@ -4,17 +4,12 @@ on:
   push:
     tags: ['v*']
   workflow_dispatch:
-    inputs:
-      tag:
-        description: Existing version tag (for example v1.2.3)
-        required: true
-        type: string
 
 permissions:
   contents: read
 
 concurrency:
-  group: release-${{ inputs.tag || github.ref_name }}
+  group: release-${{ github.ref_name }}
   cancel-in-progress: false
 
 jobs:
@@ -35,11 +30,11 @@ jobs:
       - name: Pin the version and verify its history
         id: version
         env:
-          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+          RELEASE_TAG: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_REF" != refs/heads/main ]]; then
-            echo 'Run manual releases from main.' >&2
+          if [[ "$GITHUB_REF" != "refs/tags/$RELEASE_TAG" ]]; then
+            echo 'Release runs must start on a version tag.' >&2
             exit 1
           fi
           if [[ ! "$RELEASE_TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
@@ -48,8 +43,8 @@ jobs:
           fi
           tag_object="$(git rev-parse --verify "refs/tags/$RELEASE_TAG")"
           commit="$(git rev-parse --verify "$tag_object^{commit}")"
-          if [[ "$GITHUB_EVENT_NAME" == push && "$commit" != "$(git rev-parse --verify "$GITHUB_SHA^{commit}")" ]]; then
-            echo 'The release tag moved after the push.' >&2
+          if [[ "$commit" != "$(git rev-parse --verify "$GITHUB_SHA^{commit}")" ]]; then
+            echo 'The release tag differs from the triggering revision.' >&2
             exit 1
           fi
           if ! git merge-base --is-ancestor "$commit" HEAD; then
@@ -65,8 +60,6 @@ jobs:
   verify:
     needs: resolve
     uses: ./.github/workflows/verify.yml
-    with:
-      ref: ${{ needs.resolve.outputs.commit }}
   package:
     needs: [resolve, verify]
     runs-on: macos-26
@@ -76,14 +69,15 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.resolve.outputs.commit }}
           persist-credentials: false
       - name: Build and verify the release archive
         env:
+          EXPECTED_COMMIT: ${{ needs.resolve.outputs.commit }}
           APP_VERSION: ${{ needs.resolve.outputs.version }}
           APP_BUILD_NUMBER: ${{ github.run_number }}
         run: |
           set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_COMMIT"
           ./scripts/build-app.sh
           codesign --verify --deep --strict 'build/Markdown Viewer.app'
           test "$(plutil -extract CFBundleShortVersionString raw 'build/Markdown Viewer.app/Contents/Info.plist')" = "$APP_VERSION"

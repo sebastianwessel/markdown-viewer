@@ -41,7 +41,7 @@ Only the publish job receives permission to write repository contents. It downlo
 
 First check the Releases page for a published release or a draft. If publication succeeded, verify the existing assets. Avoid overwriting a public release or moving a tag. If a failed upload left a draft, inspect it before deciding whether to discard the draft and retry.
 
-For a transient failure, rerun the failed jobs in Actions. The intermediate archive is retained for seven days. If it has expired, rerun all jobs. You can also select **Actions → Release → Run workflow**, choose `main` and enter an existing valid tag. If a fix changes the shipped code, merge it into `main` and publish a new version.
+For a transient failure, rerun the failed jobs in Actions. The intermediate archive is retained for seven days. If it has expired, rerun all jobs. For a tag that already contains this workflow, you can start a fresh run with `gh workflow run release.yml --ref v1.2.3` using the existing tag. The workflow rejects branch dispatches. Both verification and packaging check out the triggering revision. No separate tag input can redirect the build. If a fix changes the shipped code, merge it into `main` and publish a new version.
 
 ## Verify the update
 
