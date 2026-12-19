@@ -36,8 +36,14 @@ jobs:
           for script in scripts/*.sh; do bash -n "$script"; done
       - name: Lint GitHub Actions workflows
         run: |
-          GOBIN="$RUNNER_TEMP" go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
-          "$RUNNER_TEMP/actionlint" .github/workflows/*.yml
+          tool="$RUNNER_TEMP/actionlint-1.7.12"
+          mkdir -p "$tool"
+          curl --fail --silent --show-error --location --retry 3 \
+            https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_darwin_arm64.tar.gz \
+            --output "$tool/actionlint.tar.gz"
+          echo "aba9ced2dee8d27fecca3dc7feb1a7f9a52caefa1eb46f3271ea66b6e0e6953f  $tool/actionlint.tar.gz" | shasum -a 256 -c -
+          tar -xzf "$tool/actionlint.tar.gz" -C "$tool" actionlint
+          "$tool/actionlint" .github/workflows/*.yml
       - name: Lint changed Swift lines
         if: github.event_name == 'pull_request'
         env:
