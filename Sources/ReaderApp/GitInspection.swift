@@ -308,8 +308,11 @@ struct GitInspection: Sendable {
         return files.values.sorted { $0.path < $1.path }
     }
 
-    private func markdownBlobs(at commit: String, in root: URL) throws -> [(path: String, id: String, isExecutable: Bool)] {
-        let tree = try run(["ls-tree", "-r", "-z", "--full-tree", commit], in: root)
+    func markdownBlobs(at commit: String, in root: URL, paths: [String] = []) throws -> [(
+        path: String, id: String, isExecutable: Bool
+    )] {
+        let tree = try run(
+            ["--literal-pathspecs", "ls-tree", "-r", "-z", "--full-tree", commit, "--"] + paths, in: root)
         return tree.split(separator: 0).compactMap { record in
             guard let separator = record.firstIndex(of: 9) else { return nil }
             let fields = record[..<separator].split(separator: 32)
@@ -321,7 +324,7 @@ struct GitInspection: Sendable {
         }
     }
 
-    private func matchesBlob(_ contents: Data, id: String) -> Bool {
+    func matchesBlob(_ contents: Data, id: String) -> Bool {
         let header = Data("blob \(contents.count)\0".utf8)
         if id.count == 64 {
             var hash = SHA256()
@@ -454,7 +457,7 @@ struct GitInspection: Sendable {
         guard current.commit == pinned.commit, current.sourceRef == pinned.sourceRef else { throw GitInspectionError.failed }
     }
 
-    private func disabledFilters(in root: URL) throws -> [String] {
+    func disabledFilters(in root: URL) throws -> [String] {
         let keys = try run(["config", "-z", "--name-only", "--get-regexp", #"^filter\..*\.(clean|process|required)$"#],
                            in: root, acceptOne: true)
         return try keys.split(separator: 0).flatMap { raw -> [String] in

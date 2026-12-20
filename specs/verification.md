@@ -1,5 +1,17 @@
 # Verification
 
+## Reviewing several files for one PR update, December 20, 2026
+
+**MD-REVIEW-PULL.** The previous update path accepted one file. Mounted the revised update sheet with 23 paths, including repeated filenames in different folders. Checked mouse and keyboard selection, All, None, disabled empty submission, a custom summary, independent file navigation and mixed source and rendered views. At 780 × 440 the list scrolled beside both comparison panes. Five sheet tests passed in German as well as the default language. With two mounted editors, checked draft exclusion, stale writer identity, refusal to drop a pending file, retention of the unchecked comment and its new PR head, and removal of the included comment bar.
+
+**Git and recovery.** The real push process used a disposable local remote and simulated GitHub responses. The single new commit contained exactly the two checked files with the same basename. The unchecked file changed again after preview. Its changes, a separately staged and edited file, code and an untracked document stayed local. Confirmed that an empty set, further edits or new staging on a selected path prevent the entire commit. Reopening from the unchecked file restored both committed files and rejected a partial retry. A separate 65-file commit crossed the Git batch boundary without invoking the configured clean filter. Independent review covered the selected paths, bytes, mode, parent, index lock and retry handling. The review prompted a correction to post-completion navigation and a shared status refresh for editor tabs.
+
+**Live read-only check.** At 32cb01f, opened Review → Update Pull Request from a mounted README window against PR #5. Seven saved Markdown files appeared and only README was checked. Browsed another row, chose None, verified that Commit and Push was disabled and cancelled. No test commit was sent to GitHub. Chromium followed the landing page link to the new instructions. Checked the guide at 1280 and 390 pixels without horizontal overflow, and verified the privacy wording.
+
+**Local verification.** All 626 tests passed. Workflow, website and localization checks passed. Built the direct archive, verified the signature and ZIP integrity, and launched the packaged app with Field Notes.
+
+**Remaining manual evidence.** With a writable test PR, confirm publication from two comment tabs, refreshed discussion and status indicators, a live permission denial and VoiceOver feedback on checkboxes and retry.
+
 ## Updating an existing pull request, December 20, 2026
 
 **MD-REVIEW-PULL.** Mounted the writer opened from a comment and checked its Review menu, original comparison and selected file. Mounted the update sheet with controlled responses in English and German. Checked rendered and raw comparison, selection and editing of the summary, rejection of empty and overlong summaries, Escape, ordinary Return, ⌘Return, disabled controls during delivery, push-only retry and partial failures. Inspected the compact retry layout at 520 × 420.

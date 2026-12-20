@@ -70,7 +70,7 @@
 "threadRejected" = "GitHub declined the update. Check your access and refresh.";
 "deleteLines" = "Remove the selected lines";
 "checkoutRequired" = "Check out the source branch of this open PR at its latest commit. Updates require a tracked Markdown file and a branch in the same repository.";
-"changeRequired" = "No saved changes in this file. Edit the document first.";
+"changeRequired" = "No eligible saved changes. Save your edits to tracked Markdown files first.";
 "stagedFile" = "This file has staged changes or special index flags. Review its index entry in your Git client before trying again.";
 "unsafeCheckout" = "Check for a Git lock, merge, hooks, signing requirements or file conversions. Finish this update in your Git client if the project requires them.";
 "commitFailed" = "Couldn’t confirm the local commit. Check the branch and file in Git before trying again.";
@@ -78,3 +78,7 @@
 "ambiguousPull" = "Open a pull request for this branch first. If several PRs use it, choose one in Pull Requests and update the file from there.";
 "invalidSummary" = "Enter a single line of up to 256 characters for the commit.";
 "updateMessage" = "Update %@";
+"updateMultiple" = "Address review comments";
+"unsavedDraft" = "A draft has unsaved or conflicting changes. Save it and open the review again.";
+"selectFiles" = "Select at least one file to commit.";
+"updateTooLarge" = "The saved changes are too large to review together. Use your Git client for this update.";

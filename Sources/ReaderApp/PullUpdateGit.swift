@@ -1,7 +1,7 @@
 import Foundation
 import ReaderRendering
 
-/// Local plumbing for one already tracked Markdown path. No checkout, reset or git add.
+/// Local plumbing for the reviewed set of tracked Markdown files. No checkout, reset or git add.
 struct PullUpdateGit {
     struct Incomplete: Error { let commit: String }
     let root: URL
@@ -16,8 +16,7 @@ struct PullUpdateGit {
     func path(of file: URL) throws -> String {
         guard let path = CheckpointFile.path(of: file, in: root),
             file.resolvingSymlinksInPath().path == file.path, ReaderView.isMarkdownFile(file),
-            !path.contains("\\"), path.rangeOfCharacter(from: .controlCharacters) == nil,
-            try output(["rev-parse", "--show-toplevel"]).utf8.elementsEqual(ReaderFileData.physicalPath(root).utf8)
+            !path.contains("\\"), path.rangeOfCharacter(from: .controlCharacters) == nil
         else { throw PullUpdateError.checkoutRequired }
         return path
     }
@@ -40,14 +39,28 @@ struct PullUpdateGit {
         return String(ref.dropFirst(prefix.count))
     }
 
-    private func entry(_ path: String, at sha: String) throws -> (mode: String, blob: String) {
-        let raw = try output(["--literal-pathspecs", "ls-tree", "-z", sha, "--", path])
-        let fields = raw.prefix(while: { $0 != "\t" }).split(separator: " ")
-        guard fields.count == 3, fields[0] == "100644" || fields[0] == "100755",
-            fields[1] == "blob", GitInspection.isCommitID(String(fields[2])),
-            raw.utf8.elementsEqual("\(fields[0]) blob \(fields[2])\t\(path)\0".utf8)
-        else { throw PullUpdateError.checkoutRequired }
-        return (String(fields[0]), String(fields[2]))
+    private struct Entry {
+        let mode: String
+        let blob: String
+    }
+
+    /// Keep argv bounded, and preserve byte-distinct Git paths even when Swift strings compare equal.
+    private func batches(_ paths: [String]) -> [ArraySlice<String>] {
+        stride(from: 0, to: paths.count, by: 64).map { paths[$0..<min($0 + 64, paths.count)] }
+    }
+
+    private func entries(_ paths: [String], at sha: String) throws -> [Data: Entry] {
+        var result: [Data: Entry] = [:]
+        for batch in batches(paths) {
+            for blob in try git.markdownBlobs(at: sha, in: root, paths: Array(batch)) {
+                let key = Data(blob.path.utf8)
+                guard GitInspection.isCommitID(blob.id), result[key] == nil else {
+                    throw PullUpdateError.unsafeCheckout
+                }
+                result[key] = Entry(mode: blob.isExecutable ? "100755" : "100644", blob: blob.id)
+            }
+        }
+        return result
     }
 
     private func metadata() throws -> URL {
@@ -112,47 +125,167 @@ struct PullUpdateGit {
         return parts[1]
     }
 
-    func validate(_ preview: PullUpdatePreview, commit: String?) throws {
+    private func changedPaths(from head: String, to commit: String?) throws -> [String] {
+        let arguments: [String]
+        if let commit {
+            arguments = [
+                "diff-tree", "--no-commit-id", "--no-renames", "--ignore-submodules=none", "--name-only", "-r", "-z",
+                head, commit, "--",
+            ]
+        } else {
+            arguments =
+                try git.disabledFilters(in: root) + [
+                    "diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--ignore-submodules=all",
+                    "--no-relative", "--name-only", "--diff-filter=M", "-z", head, "--",
+                ]
+        }
+        return try output(arguments).split(separator: "\0").map(String.init)
+    }
+
+    /// Build a review from saved files. A pending commit must be reviewed in its entirety.
+    func reviewFiles(at head: String, pending: String?, active: String, saved: Data?) throws -> [PullUpdateFile] {
+        guard try output(["rev-parse", "--show-toplevel"]).utf8.elementsEqual(ReaderFileData.physicalPath(root).utf8)
+        else { throw PullUpdateError.checkoutRequired }
+        if let saved, try Data(savedFile(active).utf8) != saved { throw PullUpdateError.updateChanged }
+        var paths = try changedPaths(from: head, to: pending)
+        // Git may normalize line endings or skip checks for the active file.
+        if pending == nil, !paths.contains(where: { $0.utf8.elementsEqual(active.utf8) }) {
+            paths.append(active)
+        }
+        let candidates = paths.filter {
+            CheckpointFile.valid($0) && ReaderView.isMarkdownFile(root.appendingPathComponent($0))
+        }
+        guard pending == nil || candidates.count == paths.count else { throw PullUpdateError.checkoutRequired }
+        let originals = try entries(candidates, at: head)
+        let expected = try pending.map { try entries(candidates, at: $0) } ?? originals
+        let index = try inspectIndex(candidates)
+        var files: [PullUpdateFile] = []
+        var remaining = ReaderFileData.markdownLimit * 2
+        var issue = PullUpdateError.changeRequired
+        for path in candidates {
+            try Task.checkCancellation()
+            let isActive = path.utf8.elementsEqual(active.utf8)
+            do {
+                guard let originalEntry = originals[Data(path.utf8)] else { throw PullUpdateError.checkoutRequired }
+                let current = try savedFile(path)
+                if isActive, let saved, Data(current.utf8) != saved { throw PullUpdateError.updateChanged }
+                try index.validate(path: path, current: current, expected: expected[Data(path.utf8)])
+                let data = try git.run(["cat-file", "blob", originalEntry.blob], in: root)
+                guard !data.contains(0), let original = String(data: data, encoding: .utf8) else {
+                    throw PullUpdateError.checkoutRequired
+                }
+                guard !current.utf8.elementsEqual(original.utf8) else { throw PullUpdateError.changeRequired }
+                let file = PullUpdateFile(path: path, original: original, current: current)
+                remaining -= current.utf8.count + original.utf8.count
+                guard remaining >= 0 else { throw PullUpdateError.updateTooLarge }
+                files.append(file)
+            } catch let error as PullUpdateError {
+                if pending != nil || error == .updateTooLarge || (isActive && error == .updateChanged) { throw error }
+                if isActive { issue = error }
+            } catch GitInspectionError.unsupported {
+                if pending != nil || isActive { throw PullUpdateError.updateTooLarge }
+            }
+        }
+        guard !files.isEmpty else { throw issue }
+        return files
+    }
+
+    func validateCheckout(_ preview: PullUpdatePreview, commit: String?) throws {
         let sha = commit ?? preview.head
-        let path = preview.path
         guard GitInspection.isCommitID(sha), GitInspection.isCommitID(preview.head),
             try branch().utf8.elementsEqual(preview.branch.utf8),
             try output(["rev-parse", "--verify", "HEAD^{commit}"]) == sha,
-            try savedFile(path).utf8.elementsEqual(preview.current.utf8)
+            try output(["rev-parse", "--show-toplevel"]).utf8.elementsEqual(ReaderFileData.physicalPath(root).utf8)
         else { throw PullUpdateError.updateChanged }
         _ = try metadata()
-        let attributes = try output([
-            "check-attr", "-z", "filter", "working-tree-encoding", "ident", "text", "eol", "--", path,
-        ])
-        .components(separatedBy: "\0")
-        guard attributes.count == 16 else { throw PullUpdateError.unsafeCheckout }
-        for i in stride(from: 2, to: 15, by: 3) where i < 9 || preview.current.utf8.contains(13) {
-            guard ["unspecified", "unset"].contains(attributes[i]) else { throw PullUpdateError.unsafeCheckout }
+    }
+
+    private struct IndexSnapshot {
+        var records = Set<Data>()
+        var conversions = Set<Data>()
+        var normalizesLines = Set<Data>()
+
+        func validate(path: String, current: String, expected: Entry?) throws {
+            let key = Data(path.utf8)
+            guard !conversions.contains(key), !normalizesLines.contains(key) || !current.utf8.contains(13)
+            else { throw PullUpdateError.unsafeCheckout }
+            guard let expected, records.contains(Data("H \(expected.mode) \(expected.blob) 0\t\(path)".utf8))
+            else { throw PullUpdateError.stagedFile }
         }
-        let selected = try entry(path, at: sha)
-        let listed = try output(["--literal-pathspecs", "ls-files", "-v", "--stage", "-z", "--", path])
-        guard listed.utf8.elementsEqual("H \(selected.mode) \(selected.blob) 0\t\(path)\0".utf8) else {
-            throw PullUpdateError.stagedFile
+    }
+
+    /// Batch Git reads so an update never holds the index lock across several processes per file.
+    private func inspectIndex(_ paths: [String]) throws -> IndexSnapshot {
+        var snapshot = IndexSnapshot()
+        let names = ["filter", "working-tree-encoding", "ident", "text", "eol"]
+        for batch in batches(paths) {
+            let listed = try git.run(
+                ["--literal-pathspecs", "ls-files", "-v", "--stage", "-z", "--"] + batch, in: root)
+            snapshot.records.formUnion(listed.split(separator: 0))
+            let attributes = try output(
+                ["check-attr", "--stdin", "-z"] + names,
+                input: Data((batch.joined(separator: "\0") + "\0").utf8)
+            ).components(separatedBy: "\0")
+            var fields = attributes.makeIterator()
+            for path in batch {
+                for name in names {
+                    guard fields.next()?.utf8.elementsEqual(path.utf8) == true, fields.next() == name,
+                        let value = fields.next()
+                    else { throw PullUpdateError.unsafeCheckout }
+                    if value == "unspecified" || value == "unset" { continue }
+                    if name == "text" || name == "eol" {
+                        snapshot.normalizesLines.insert(Data(path.utf8))
+                    } else {
+                        snapshot.conversions.insert(Data(path.utf8))
+                    }
+                }
+            }
+        }
+        return snapshot
+    }
+
+    func validate(_ preview: PullUpdatePreview, commit: String?) throws {
+        let selected = preview.selectedFiles
+        guard !selected.isEmpty, Set(selected.map { Data($0.path.utf8) }).count == selected.count else {
+            throw PullUpdateError.selectFiles
+        }
+        try validateCheckout(preview, commit: commit)
+        let paths = selected.map(\.path)
+        let expected = try entries(paths, at: commit ?? preview.head)
+        let index = try inspectIndex(paths)
+        for file in selected {
+            try index.validate(path: file.path, current: file.current, expected: expected[Data(file.path.utf8)])
+        }
+        // Check the bytes together after the slower Git calls, including under the real index lock.
+        for file in selected {
+            guard try savedFile(file.path).utf8.elementsEqual(file.current.utf8) else {
+                throw PullUpdateError.updateChanged
+            }
         }
         if let commit { try verifyCommit(commit, for: preview) }
     }
 
-    private func verifyCommit(_ commit: String, for preview: PullUpdatePreview, message: String? = nil) throws {
-        let path = preview.path
+    func verifyCommit(_ commit: String, for preview: PullUpdatePreview, message: String? = nil) throws {
         let identity = "\(preview.login) <\(preview.email)>"
         let lines = try output(["cat-file", "commit", commit]).components(separatedBy: "\n")
-        let changed = try output([
-            "diff-tree", "--no-commit-id", "--no-renames", "--ignore-submodules=none", "--name-only", "-r", "-z",
-            preview.head, commit,
-        ])
+        let changed = try changedPaths(from: preview.head, to: commit)
+        let selected = preview.selectedFiles
         guard lines.count == 6, lines[0].hasPrefix("tree "), lines[1] == "parent " + preview.head,
             lines[2].hasPrefix("author " + identity + " "), lines[3].hasPrefix("committer " + identity + " "),
             lines[4].isEmpty, PullUpdatePreview.isValidSummary(lines[5]),
             message.map({ $0.utf8.elementsEqual(lines[5].utf8) }) != false,
-            changed.utf8.elementsEqual((path + "\0").utf8),
-            try entry(path, at: preview.head).mode == entry(path, at: commit).mode,
-            try git.run(["cat-file", "blob", commit + ":" + path], in: root) == Data(preview.current.utf8)
+            changed.count == selected.count,
+            Set(changed.map { Data($0.utf8) }) == Set(selected.map { Data($0.path.utf8) })
         else { throw PullUpdateError.checkoutRequired }
+        let before = try entries(changed, at: preview.head)
+        let after = try entries(changed, at: commit)
+        for file in selected {
+            let key = Data(file.path.utf8)
+            guard let old = before[key], let new = after[key], old.mode == new.mode,
+                git.matchesBlob(Data(file.original.utf8), id: old.blob),
+                git.matchesBlob(Data(file.current.utf8), id: new.blob)
+            else { throw PullUpdateError.checkoutRequired }
+        }
     }
 
     /// The tree starts at the displayed PR head. The real index is never used to construct the commit.
@@ -166,12 +299,18 @@ struct PullUpdateGit {
             at: temporary, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         defer { try? fileManager.removeItem(at: temporary) }
         let scratch = temporary.appendingPathComponent("index")
-        let mode = try entry(preview.path, at: preview.head).mode
-        let blob = try output(["hash-object", "-w", "--no-filters", "--stdin"], input: Data(preview.current.utf8))
-        guard GitInspection.isCommitID(blob) else { throw PullUpdateError.commitFailed }
-        let stage = ["-c", "core.splitIndex=false", "update-index", "--cacheinfo", mode, blob, preview.path]
+        // A single literal, NUL-delimited input updates both indexes with exactly the same entries.
+        let original = try entries(preview.selectedFiles.map(\.path), at: preview.head)
+        var entries = Data()
+        for file in preview.selectedFiles {
+            guard let mode = original[Data(file.path.utf8)]?.mode else { throw PullUpdateError.checkoutRequired }
+            let blob = try output(["hash-object", "-w", "--no-filters", "--stdin"], input: Data(file.current.utf8))
+            guard GitInspection.isCommitID(blob) else { throw PullUpdateError.commitFailed }
+            entries.append(contentsOf: "\(mode) \(blob)\t\(file.path)\0".utf8)
+        }
+        let stage = ["-c", "core.splitIndex=false", "update-index", "-z", "--index-info"]
         _ = try output(["read-tree", preview.head], index: scratch)
-        _ = try output(stage, index: scratch)
+        _ = try output(stage, input: entries, index: scratch)
         let tree = try output(["write-tree"], index: scratch)
         guard GitInspection.isCommitID(tree) else { throw PullUpdateError.commitFailed }
         let identity = ["user", "author", "committer"].flatMap { key in
@@ -195,7 +334,7 @@ struct PullUpdateGit {
         defer { if ownsLock { try? fileManager.removeItem(at: lock) } }
         try validate(preview, commit: nil)
         try Data(contentsOf: index).write(to: lock)
-        _ = try output(stage, index: lock)
+        _ = try output(stage, input: entries, index: lock)
         let ref = "refs/heads/" + preview.branch
         guard try branch().utf8.elementsEqual(preview.branch.utf8) else { throw PullUpdateError.updateChanged }
         do {

@@ -7,6 +7,8 @@
         private let root = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
             .appendingPathComponent(UUID().uuidString, isDirectory: true)
         private var file: URL { root.appendingPathComponent("Guide [1].md") }
+        private var second: URL { root.appendingPathComponent("docs/Guide [1].md") }
+        private var later: URL { root.appendingPathComponent("Later.md") }
         private var head = ""
         private let before = "# Rollback\r\n\r\nWait.\r\n"
         private let after = "# Rollback 🦊\r\n\r\nAct **now**.\r\n"
@@ -25,6 +27,11 @@
             try git("remote", "add", "origin", "git@github.com:editor/docs.git")
             try Data(before.utf8).write(to: file)
             try Data("other".utf8).write(to: root.appendingPathComponent("Other.md"))
+            try FileManager.default.createDirectory(
+                at: second.deletingLastPathComponent(), withIntermediateDirectories: false)
+            try Data("nested".utf8).write(to: second)
+            try Data("later".utf8).write(to: later)
+            try Data("code".utf8).write(to: root.appendingPathComponent("code.swift"))
             try git("add", ".")
             try git("commit", "-qm", "Start")
             head = try git("rev-parse", "HEAD")
@@ -65,7 +72,11 @@
             }
         }
 
-        func testRealCommitAndPushOnlyApprovedFile() async throws {
+        func testRealPushOfTwoSelectedFilesKeepsUncheckedAndStagedWork() async throws {
+            try Data("include this too".utf8).write(to: second)
+            try Data("keep for later".utf8).write(to: later)
+            try Data("untracked".utf8).write(to: root.appendingPathComponent("New.md"))
+            try Data("local code".utf8).write(to: root.appendingPathComponent("code.swift"))
             let other = root.appendingPathComponent("Other.md")
             try Data("staged".utf8).write(to: other)
             try git("add", "Other.md")
@@ -78,11 +89,17 @@
             try git("init", "--bare", "--quiet", destination.path)
             let remote = Remote(head)
             let client = remote.client(root)
-            let preview = try await client.prepareUpdate(file: file)
-            XCTAssertEqual(preview.original, before)
-            XCTAssertEqual(preview.current, after)
+            var preview = try await client.prepareUpdate(file: file)
+            XCTAssertEqual(preview.files.map(\.path), ["Guide [1].md", "Later.md", "docs/Guide [1].md"])
+            XCTAssertEqual(preview.selection, [0])
+            XCTAssertEqual(preview.selectedFiles.first?.original, before)
+            XCTAssertEqual(preview.selectedFiles.first?.current, after)
             XCTAssertEqual(preview.email, "42+alice@users.noreply.github.com")
             XCTAssertEqual(try git("rev-parse", "HEAD"), head)
+            preview.selection.insert(2)
+            XCTAssertEqual(preview.message, pullRequestString("updateMultiple"))
+            // An unselected file can change again while the sheet is open.
+            try Data("further local edits".utf8).write(to: later)
             let push: @Sendable (PullUpdatePreview, String) throws -> Void = { draft, sha in
                 try PullUpdateGit.send(draft, commit: sha, cli: URL(fileURLWithPath: "/opt/homebrew/bin/gh")) {
                     process in
@@ -118,19 +135,110 @@
             ]
             _ = try GitInspection().runBounded(seed)
             XCTAssertEqual(seed.terminationStatus, 0)
-            let result = try await client.publishUpdate(preview, message: summary, retry: sha, push: push)
+            let reopened = try await client.prepareUpdate(file: later)
+            XCTAssertEqual(reopened.pendingCommit, sha)
+            XCTAssertEqual(reopened.selectedFiles.map(\.path), ["Guide [1].md", "docs/Guide [1].md"])
+            XCTAssertEqual(reopened.message, summary)
+            var incomplete = reopened
+            incomplete.selection.remove(0)
+            do {
+                _ = try await client.publishUpdate(incomplete, message: summary, retry: sha) { _, _ in
+                    XCTFail("Partial retry")
+                }
+                XCTFail("Accepted an incomplete retry")
+            } catch PullUpdateError.checkoutRequired {}
+            let result = try await client.publishUpdate(reopened, message: summary, retry: sha, push: push)
             XCTAssertEqual(result, .pushed(sha))
             XCTAssertEqual(try git("rev-parse", "HEAD^"), head)
             XCTAssertEqual(try git("--git-dir=" + destination.path, "rev-parse", "docs/topic"), sha)
             XCTAssertEqual(try git("rev-parse", "refs/remotes/origin/docs/topic"), sha)
             XCTAssertEqual(try git("show", "-s", "--format=%s", sha), summary)
             XCTAssertEqual(try git("show", "HEAD:Other.md"), "other")
+            XCTAssertEqual(try git("show", "HEAD:docs/Guide [1].md"), "include this too")
+            XCTAssertEqual(try git("show", "HEAD:Later.md"), "later")
+            XCTAssertEqual(try git("show", "HEAD:code.swift"), "code")
+            XCTAssertEqual(
+                try git("diff-tree", "--no-commit-id", "--name-only", "-r", head, sha),
+                "Guide [1].md\ndocs/Guide [1].md")
+            XCTAssertEqual(try Data(contentsOf: later), Data("further local edits".utf8))
             XCTAssertEqual(try git("show", ":Other.md"), "staged")
             XCTAssertEqual(try Data(contentsOf: other), Data("unstaged".utf8))
             XCTAssertEqual(
                 try GitInspection().run(["show", "HEAD:" + file.lastPathComponent], in: root), Data(after.utf8))
             XCTAssertEqual(try git("diff", "--cached", "--name-only"), "Other.md")
-            XCTAssertEqual(try git("diff", "--name-only"), "Other.md")
+            XCTAssertEqual(try git("diff", "--name-only"), "Later.md\nOther.md\ncode.swift")
+            let remaining = try await client.prepareUpdate(file: file)
+            XCTAssertEqual(remaining.files.map(\.path), ["Later.md"])
+            XCTAssertTrue(remaining.selection.isEmpty)
+        }
+
+        func testAnyStaleSelectionStopsTheWholeCommit() async throws {
+            try Data("second".utf8).write(to: second)
+            let client = Remote(head).client(root)
+            var preview = try await client.prepareUpdate(file: later)
+            XCTAssertEqual(preview.files.count, 2)
+            XCTAssertTrue(preview.selection.isEmpty)
+            func reject(_ expected: PullUpdateError) async throws {
+                let index = try Data(contentsOf: root.appendingPathComponent(".git/index"))
+                do {
+                    _ = try await client.publishUpdate(preview, message: summary, retry: nil) { _, _ in
+                        XCTFail("Pushed")
+                    }
+                    XCTFail("Committed a stale selection")
+                } catch let error as PullUpdateError { XCTAssertEqual(error, expected) }
+                XCTAssertEqual(try git("rev-parse", "HEAD"), head)
+                XCTAssertEqual(try Data(contentsOf: root.appendingPathComponent(".git/index")), index)
+            }
+            try await reject(.selectFiles)
+            preview.selection = IndexSet(preview.files.indices)
+            try Data("second revised".utf8).write(to: second)
+            try await reject(.updateChanged)
+            try git("--literal-pathspecs", "add", "--", "docs/Guide [1].md")
+            try Data("second".utf8).write(to: second)
+            try await reject(.stagedFile)
+            XCTAssertEqual(try git("show", ":docs/Guide [1].md"), "second revised")
+        }
+
+        func testOmittingActiveFileCommitsOnlyCheckedSibling() async throws {
+            try Data("second".utf8).write(to: second)
+            let remote = Remote(head)
+            let client = remote.client(root)
+            var preview = try await client.prepareUpdate(file: file)
+            preview.selection = [1]
+            let result = try await client.publishUpdate(preview, message: summary, retry: nil) { _, sha in
+                remote.head = sha
+            }
+            XCTAssertEqual(result, .pushed(remote.head))
+            XCTAssertEqual(
+                try git("diff-tree", "--no-commit-id", "--name-only", "-r", head, remote.head), "docs/Guide [1].md")
+            XCTAssertEqual(try git("diff", "--name-only"), file.lastPathComponent)
+            XCTAssertEqual(try Data(contentsOf: file), Data(after.utf8))
+        }
+
+        func testIndexBatchesPreserveExactSelectionAndNeverRunCleanFilters() async throws {
+            let paths = (0..<65).map { "docs/Section-\($0).md" }
+            for path in paths { try Data("old".utf8).write(to: root.appendingPathComponent(path)) }
+            try git("add", "docs")
+            try git("commit", "-qm", "Add chapters")
+            head = try git("rev-parse", "HEAD")
+            try Data("Later.md filter=external".utf8).write(to: root.appendingPathComponent(".gitattributes"))
+            try git("config", "filter.external.clean", "touch filter-ran && cat")
+            try Data("private draft".utf8).write(to: later)
+            for path in paths { try Data(path.utf8).write(to: root.appendingPathComponent(path)) }
+            let remote = Remote(head)
+            let client = remote.client(root)
+            var preview = try await client.prepareUpdate(file: file)
+            XCTAssertEqual(Set(preview.files.map(\.path)), Set(paths + [file.lastPathComponent]))
+            preview.selection = IndexSet(preview.files.indices)
+            preview.selection.remove(0)
+            let result = try await client.publishUpdate(preview, message: summary, retry: nil) { _, sha in
+                remote.head = sha
+            }
+            XCTAssertEqual(result, .pushed(remote.head))
+            let changed = try git("diff-tree", "--no-commit-id", "--name-only", "-r", head, remote.head)
+            XCTAssertEqual(Set(changed.components(separatedBy: "\n")), Set(paths))
+            XCTAssertEqual(try git("show", "HEAD:Later.md"), "later")
+            XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent("filter-ran").path))
         }
 
         func testPushRetrySurvivesReopeningAndLostAcknowledgement() async throws {

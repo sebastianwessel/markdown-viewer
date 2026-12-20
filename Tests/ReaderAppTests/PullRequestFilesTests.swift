@@ -161,6 +161,65 @@ final class PullRequestFilesTests: XCTestCase {
     }
 
     @MainActor
+    func testMultiFileUpdateKeepsUncheckedEditorAndAdvancesItsPullContext() async throws {
+        _ = NSApplication.shared
+        let (_, list, _) = try await localFeedback()
+        let first = root.appendingPathComponent("Plan.md")
+        let second = root.appendingPathComponent("Followup.md")
+        let secondText = "# Follow-up\nSaved edit\n"
+        try Data(secondText.utf8).write(to: second)
+        let one = try ReaderWindow(url: first)
+        let two = try ReaderWindow(url: second)
+        defer {
+            one.close()
+            two.close()
+        }
+        let sessions = WritingSessions()
+        let firstWriter = sessions.show(try MarkdownDraft(contentsOf: first), owner: one)
+        let secondWriter = sessions.show(try MarkdownDraft(contentsOf: second), owner: two)
+        firstWriter.reviewComment = NSTitlebarAccessoryViewController()
+        secondWriter.reviewComment = NSTitlebarAccessoryViewController()
+        firstWriter.reviewPull = list.pull
+        secondWriter.reviewPull = list.pull
+        var preview = PullUpdatePreview(
+            root: root,
+            files: [
+                PullUpdateFile(path: "Plan.md", original: "before", current: plan),
+                PullUpdateFile(path: "Followup.md", original: "before", current: secondText),
+            ],
+            selection: IndexSet(integersIn: 0..<2), repository: "editor/docs", number: 42, branch: "topic",
+            head: list.pull.head.sha, login: "alice", email: "alice@example.invalid", pendingCommit: nil,
+            pendingMessage: nil, base: list.pull.base)
+        XCTAssertEqual(try sessions.filterPullUpdate(preview, sheetHost: nil).files.count, 2)
+        let identities = sessions.pullUpdateWriters(preview)
+        XCTAssertTrue(sessions.validatePullUpdate(preview, sheetHost: nil, writers: identities))
+        XCTAssertFalse(
+            sessions.validatePullUpdate(
+                preview, sheetHost: nil, writers: ["Plan.md": ObjectIdentifier(secondWriter)]))
+        secondWriter.host?.isDocumentEdited = true
+        let filtered = try sessions.filterPullUpdate(preview, sheetHost: nil)
+        XCTAssertEqual(filtered.files.map(\.path), ["Plan.md"])
+        XCTAssertFalse(sessions.validatePullUpdate(preview, sheetHost: nil, writers: identities))
+        let pending = PullUpdatePreview(
+            root: root, files: preview.files, selection: IndexSet(integersIn: 0..<2),
+            repository: preview.repository, number: preview.number, branch: preview.branch,
+            head: preview.head, login: preview.login, email: preview.email,
+            pendingCommit: String(repeating: "e", count: 40), pendingMessage: "Retry", base: preview.base)
+        XCTAssertThrowsError(try sessions.filterPullUpdate(pending, sheetHost: nil)) {
+            XCTAssertEqual($0 as? PullUpdateError, .unsavedDraft)
+        }
+        secondWriter.host?.isDocumentEdited = false
+        preview.selection = IndexSet(integer: 0)
+        XCTAssertTrue(sessions.validatePullUpdate(preview, sheetHost: nil))
+        let newHead = String(repeating: "d", count: 40)
+        sessions.didPublishPullUpdate(preview, head: newHead, sheetHost: nil)
+        XCTAssertNil(firstWriter.reviewComment)
+        XCTAssertNotNil(secondWriter.reviewComment)
+        XCTAssertEqual(secondWriter.reviewPull?.head.sha, newHead)
+        XCTAssertEqual(secondWriter.editor.string, secondText)
+    }
+
+    @MainActor
     func testFeedbackDoesNotReuseCleanEditorWithDifferentSavedBytes() async throws {
         _ = NSApplication.shared
         let (client, list, branch) = try await localFeedback()

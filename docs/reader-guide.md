@@ -358,14 +358,18 @@ To propose changes already on your own branch, commit and push in your Git clien
 
 Use the GitHub build with GitHub CLI signed in. Check out the source branch of an open PR in the same repository as `origin`. Start at the latest pushed commit. You need permission to push to that branch.
 
-1. Choose **Save & Review…** above a draft opened from a comment. You can also choose **Review → Update Pull Request…** in Read, Edit or Compare. This saves any changes in the active editor. If several PRs use the branch, open the one you want first.
-2. Compare the saved file with the PR version. Switch either side to raw Markdown to check the source. Check the repository, PR number, branch, path and GitHub account. The commit uses the displayed GitHub no-reply address.
-3. Edit the commit summary. **Cancel** leaves the saved file on your Mac. **Commit and Push** (⌘Return) commits **all saved edits in this one tracked file** and pushes that commit to the displayed branch. Other files and their staged changes stay untouched.
-4. Choose **Done** after GitHub confirms the update. Return to Comments to reply or resolve the discussion separately.
+1. In Comments, choose **Edit Locally** on a matching comment. Make the change and press **⌘S**. Return to the PR tab and repeat for other files. Leave the tabs open if you want to keep the comments alongside your work.
+2. On the last draft choose **Save & Review…**. You can also choose **Review → Update Pull Request…** in Read, Edit or Compare. This saves the active editor only. If several PRs use the branch, open the one you want first.
+3. Review the saved Markdown changes in the checkout. The current file starts checked if eligible. Click a path or use the arrow keys to compare that file with the PR version. Switch either side to raw Markdown to check the source. Browsing a file leaves its checkbox unchanged.
+4. Check the files you want to include. Press **Space** on a highlighted row to toggle it, or use **All** and **None**. Check the count and paths, especially if several folders contain files with the same name. The list can include edits outside the PR discussion.
+5. Check the repository, PR number, branch, GitHub account and no-reply address. Edit the commit summary. **Commit and Push** (⌘Return) creates **one commit with every saved edit in the checked files** and pushes it to the displayed branch. **Cancel** leaves your saved edits on your Mac without committing.
+6. After GitHub confirms the update, choose **Done**. Unchecked edits stay local for a later update. Return to Comments to reply or resolve discussions separately.
 
-If the push fails or GitHub doesn’t confirm it, keep the local commit. **Retry Push** checks the branch first and reuses that commit. You can also reopen **Update Pull Request…** before making further changes. If someone updated the branch, fetch the changes and review again.
+Only modified, tracked Markdown files are eligible. Save other drafts before opening the sheet. The review can hold up to 64 MiB of Markdown across both versions of all eligible files. Untracked files, staged changes and unsaved drafts stay out of the commit. If a checked file changes, reopen the review to inspect the new version.
 
-Use your Git client for forks, other unpushed commits, staged changes in the selected file, merges, or projects that require hooks, signing or special file conversions.
+If the push fails or GitHub doesn’t confirm it, **Retry Push** checks the branch first and reuses the same local commit. Its file selection is locked. You can also reopen **Update Pull Request…** before making further changes. If someone updated the branch, fetch the changes and review again.
+
+Use your Git client for forks, other unpushed commits, staged files, renames, deletions, merges, or projects that require hooks, signing or special file conversions.
 
 ### Propose a new file on GitHub
 

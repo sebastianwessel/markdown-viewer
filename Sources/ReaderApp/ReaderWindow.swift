@@ -33,6 +33,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
     var writingChanged: (() -> Void)?
     private var changedFiles: [String: GitChange] = [:]
     private var statusRequest: Task<Void, Never>?
+    private var statusRevision = 0
     private var statusRoot: URL?
     private var statusBaseline: GitComparisonBaseline = .workingTree
     private var loadingStatuses = false
@@ -118,6 +119,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
     }
     var onChoosePullRepository: (() -> Void)?
     var onEditPullComment: ((PullRequestEdit) -> Void)?
+    weak var writingSessions: WritingSessions?
     private(set) var editor: EditorMenu?
     private(set) var sharingPicker: NSSharingServicePicker?
     private var mediaWindows: [ObjectIdentifier: MediaWindow] = [:]
@@ -632,6 +634,22 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
     private func cancelStatusRequest() {
         statusRequest?.cancel()
         statusRequest = nil
+        statusRevision &+= 1
+    }
+
+    func beginSharedPullStatusRefresh(in root: URL) -> Int? {
+        guard repositoryRoot == root, !comparison.isActive, !reviewingFiles, pendingFileReview == nil else {
+            return nil
+        }
+        cancelStatusRequest()
+        return statusRevision
+    }
+
+    func applySharedPullStatus(_ files: [GitChange]?, in root: URL, revision: Int) {
+        guard repositoryRoot == root, !comparison.isActive, !reviewingFiles,
+            pendingFileReview == nil, statusRevision == revision
+        else { return }
+        setStatuses(files, root: root)
     }
 
     private func refreshFileStatuses() {
@@ -1460,20 +1478,38 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
             else { return }
             let expected = editor?.draft.savedBytes
             let client = GitHubReviewClient(root: root)
+            var published: PullUpdatePreview?
+            var preparedWriters: [String: ObjectIdentifier] = [:]
             PullUpdateSheet.present(
                 on: window,
-                prepare: { try await client.prepareUpdate(file: file, preferred: preferred, saved: expected) },
+                prepare: { [weak self] in
+                    let preview = try await client.prepareUpdate(file: file, preferred: preferred, saved: expected)
+                    guard let self, self.documentURL == file, self.repositoryRoot == root,
+                        self.writer === editor, editor?.hasChanges != true, editor?.draft.savedBytes == expected
+                    else { throw PullUpdateError.updateChanged }
+                    let filtered = try self.writingSessions?.filterPullUpdate(preview, sheetHost: window) ?? preview
+                    preparedWriters = self.writingSessions?.pullUpdateWriters(filtered) ?? [:]
+                    return filtered
+                },
                 publish: { [weak self, weak editor] preview, message, retry in
                     guard let self, self.documentURL == file, self.repositoryRoot == root, self.writer === editor,
-                        editor?.hasChanges != true, editor?.draft.savedBytes == expected
+                        editor?.hasChanges != true, editor?.draft.savedBytes == expected,
+                        self.writingSessions?.validatePullUpdate(preview, sheetHost: window, writers: preparedWriters)
+                            != false
                     else { throw PullUpdateError.updateChanged }
-                    return try await client.publishUpdate(preview, message: message, retry: retry)
+                    let result = try await client.publishUpdate(preview, message: message, retry: retry)
+                    if case .pushed = result { published = preview }
+                    return result
                 },
                 completion: { [weak self, weak editor, weak source] sha in
-                    editor?.reviewComment = nil
+                    if let published {
+                        self?.writingSessions?.didPublishPullUpdate(
+                            published, head: sha, sheetHost: window, skipSource: source, submitting: self)
+                        if self?.writingSessions == nil { editor?.reviewComment = nil }
+                    }
                     DispatchQueue.main.async {
                         guard let self else { return }
-                        self.refreshFileStatuses()
+                        if self.writingSessions == nil { self.refreshFileStatuses() }
                         guard let preferred, let source else { return }
                         source.refreshUpdatedPull(preferred, in: root, head: sha)
                     }
@@ -1486,7 +1522,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         }
     }
 
-    private func refreshUpdatedPull(_ previous: GitHubReviewClient.Pull, in root: URL, head: String) {
+    func refreshUpdatedPull(_ previous: GitHubReviewClient.Pull, in root: URL, head: String) {
         guard activePull?.matches(previous) == true, repositoryRoot == root,
             let repository = previous.base.repo?.name
         else { return }

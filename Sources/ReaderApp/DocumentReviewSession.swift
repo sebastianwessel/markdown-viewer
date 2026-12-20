@@ -355,7 +355,7 @@ final class DocumentReviewSession: NSViewController {
     /// the reader's history, working copy and selected Git baseline.
     func showCheckpoint(
         root: URL, path: String, original: String?, current: String?, excerpt: String,
-        labels: (previous: String, current: String)? = nil, rendering: DocumentChangesView.RenderMode = .raw
+        labels: (previous: String, current: String)? = nil, rendering: DocumentChangesView.RenderMode? = .raw
     ) {
         _ = view
         isActive = true
@@ -372,9 +372,13 @@ final class DocumentReviewSession: NSViewController {
             change: change, changes: [change], baseCommit: nil, currentCommit: nil,
             old: original.map { Data($0.utf8) }, new: current.map { Data($0.utf8) },
             diff: "")
-        previousMode = rendering
-        currentMode = rendering
-        header.showControls(true, split: true)
+        // Moving through the files in a checkpoint keeps each pane's display choice.
+        if let rendering {
+            previousMode = rendering
+            currentMode = rendering
+        }
+        selected = 0
+        header.showControls(true, split: displayMode == .sideBySide)
         renderComparison(preserveViewport: false)
         if !excerpt.isEmpty {
             let location = (comparison.textView.string as NSString).range(of: excerpt, options: .literal)

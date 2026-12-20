@@ -359,6 +359,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func register(_ reader: ReaderWindow) {
         let id = ObjectIdentifier(reader)
+        reader.writingSessions = writing
         reader.onFileAction = { [weak self, weak reader] action, url in
             guard let reader else { return }
             self?.fileActions.request(action, url: url, from: reader)

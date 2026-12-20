@@ -390,13 +390,16 @@ ATLAS_DEBUG=true
       <h3 id="update-pull">Update an open pull request</h3>
       <p>Start on the PR’s source branch at its latest pushed commit. You need a tracked Markdown file, a branch in the same repository as <code>origin</code> and permission to push.</p>
       <ol>
-        <li>Choose <strong>Save &amp; Review…</strong> above a draft opened from a comment, or <strong>Review → Update Pull Request…</strong> in Read, Edit or Compare. This saves your edits. If several PRs use the branch, open the one you want first.</li>
-        <li>Compare the saved file with the PR version. Switch either side to raw Markdown to check the source. Verify the repository, PR number, branch, file, GitHub account and no-reply address. Edit the commit summary.</li>
-        <li>Choose <strong>Commit and Push</strong> (<kbd>⌘Return</kbd>) to send all saved edits in this file. Other files and their staged changes stay on your Mac. <strong>Cancel</strong> keeps the saved file without committing.</li>
-        <li>After GitHub confirms the update, choose <strong>Done</strong>. Return to Comments to reply or resolve the discussion separately.</li>
+        <li>Choose <strong>Edit Locally</strong> on a comment, edit the file and press <kbd>⌘S</kbd>. Return to the PR tab to address comments in other files.</li>
+        <li>Choose <strong>Save &amp; Review…</strong> above the last draft, or <strong>Review → Update Pull Request…</strong> in Read, Edit or Compare. This saves only the active editor. If several PRs use the branch, open the one you want first.</li>
+        <li>Click a path or use the arrow keys to compare each saved file with the PR version. Switch either side to raw Markdown to check the source. Only the current file starts checked if eligible.</li>
+        <li>Check each file to include it. Press <kbd>Space</kbd> on a highlighted row to toggle it, or use <strong>All</strong> and <strong>None</strong>. Check the count and paths. The list can include edits unrelated to the comments.</li>
+        <li>Verify the repository, PR number, branch, GitHub account and no-reply address. Edit the summary and choose <strong>Commit and Push</strong> (<kbd>⌘Return</kbd>) to send all saved edits in the checked files as one commit. <strong>Cancel</strong> keeps the edits on your Mac.</li>
+        <li>After GitHub confirms the update, choose <strong>Done</strong>. Unchecked changes stay local for later. Return to Comments to reply or resolve discussions separately.</li>
       </ol>
-      <p>If delivery fails or is unclear, <strong>Retry Push</strong> checks GitHub first and reuses the local commit. You can reopen <strong>Update Pull Request…</strong> before editing again. If the branch changed, fetch and review the new version.</p>
-      <p>Use your Git client for forks, other unpushed commits, staged changes in this file, merges, or projects that require signing, hooks or special file conversions.</p>
+      <p>Save other drafts first. Only modified, tracked Markdown files are eligible. Staged files and unsaved drafts stay out of the commit. If a checked file changes, open the review again.</p>
+      <p>If delivery fails or is unclear, <strong>Retry Push</strong> checks GitHub first and reuses the local commit with its file selection locked. You can reopen <strong>Update Pull Request…</strong> before editing again. If the branch changed, fetch and review the new version.</p>
+      <p>Use your Git client for forks, other unpushed commits, staged files, renames, deletions, merges, or projects that require signing, hooks or special file conversions.</p>
       <h3>Scan a file’s changes</h3>
       <p>Open a <a href="#review">Git comparison</a> and select <strong>Summary</strong> beside <strong>Outline</strong> in the right sidebar. You can also choose <strong>Review → Show Change Summary</strong>.</p>
       <p>The app finds highlights locally. Start with <strong>Check first</strong>, then read the full comparison for other edits. Choose <strong>Show</strong> to jump to a passage or <strong>Comment</strong> to ask about it.</p>

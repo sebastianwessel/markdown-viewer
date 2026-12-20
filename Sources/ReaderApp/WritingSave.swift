@@ -144,6 +144,91 @@ final class WritingSessions {
         }
     }
 
+    /// Only saved, stable editors may contribute to a multi-file update.
+    private func canInclude(_ file: PullUpdateFile, root: URL, sheetHost: NSWindow?) -> Bool {
+        let url = root.appendingPathComponent(file.path)
+        guard !isReserved(url) else { return false }
+        guard let writer = existing(for: url) else { return true }
+        guard writer.draft.fileURL.map(key) == key(url), !writer.isSaving,
+            !writer.editor.hasMarkedText(), !writer.hasChanges,
+            writer.host?.attachedSheet == nil || writer.host === sheetHost,
+            writer.draft.savedBytes == Data(file.current.utf8),
+            writer.editor.string.utf8.elementsEqual(writer.draft.text.utf8)
+        else { return false }
+        return true
+    }
+
+    func filterPullUpdate(_ preview: PullUpdatePreview, sheetHost: NSWindow?) throws -> PullUpdatePreview {
+        try preview.filteringFiles { canInclude($0, root: preview.root, sheetHost: sheetHost) }
+    }
+
+    func pullUpdateWriters(_ preview: PullUpdatePreview) -> [String: ObjectIdentifier] {
+        var result: [String: ObjectIdentifier] = [:]
+        for file in preview.files {
+            if let writer = existing(for: preview.root.appendingPathComponent(file.path)) {
+                result[file.path] = ObjectIdentifier(writer)
+            }
+        }
+        return result
+    }
+
+    func validatePullUpdate(
+        _ preview: PullUpdatePreview, sheetHost: NSWindow?, writers: [String: ObjectIdentifier] = [:]
+    ) -> Bool {
+        preview.selectedFiles.allSatisfy { file in
+            if let expected = writers[file.path] {
+                guard let current = existing(for: preview.root.appendingPathComponent(file.path)),
+                    ObjectIdentifier(current) == expected
+                else { return false }
+            }
+            return canInclude(file, root: preview.root, sheetHost: sheetHost)
+        }
+    }
+
+    func didPublishPullUpdate(
+        _ preview: PullUpdatePreview, head: String, sheetHost: NSWindow?, skipSource: ReaderWindow? = nil,
+        submitting: ReaderWindow? = nil
+    ) {
+        let included = Set(preview.selectedFiles.map(\.path))
+        var refreshed = Set<ObjectIdentifier>()
+        for writer in windows.values {
+            guard let pull = writer.reviewPull, pull.number == preview.number,
+                pull.belongs(to: preview.repository), pull.head.ref == preview.branch,
+                pull.head.sha == preview.head,
+                let url = writer.draft.fileURL,
+                key(url).hasPrefix(key(preview.root) + "/")
+            else { continue }
+            let file = preview.files.first(where: { key(preview.root.appendingPathComponent($0.path)) == key(url) })
+            if let source = writer.reviewOrigin, source !== skipSource,
+                refreshed.insert(ObjectIdentifier(source)).inserted
+            {
+                source.refreshUpdatedPull(pull, in: preview.root, head: head)
+            }
+            if let file, included.contains(file.path), canInclude(file, root: preview.root, sheetHost: sheetHost) {
+                writer.reviewComment = nil
+            } else {
+                writer.reviewPull = pull.withHead(head)
+            }
+        }
+        var targets: [ReaderWindow] = []
+        var seen = Set<ObjectIdentifier>()
+        for reader in windows.values.compactMap(\.readerOwner) + [submitting].compactMap({ $0 }) {
+            if seen.insert(ObjectIdentifier(reader)).inserted { targets.append(reader) }
+        }
+        let tickets = targets.compactMap { reader in
+            reader.beginSharedPullStatusRefresh(in: preview.root).map { (reader, $0) }
+        }
+        if !tickets.isEmpty {
+            let root = preview.root
+            Task {
+                let files = try? await GitInspection().changes(in: root)
+                for (reader, revision) in tickets {
+                    reader.applySharedPullStatus(files, in: root, revision: revision)
+                }
+            }
+        }
+    }
+
     // A rename must not race an editor load or a pending Save As in another tab.
     func reserveFiles(_ urls: [URL], perform: () async throws -> Void) async throws {
         let paths = Set(urls.map(key))

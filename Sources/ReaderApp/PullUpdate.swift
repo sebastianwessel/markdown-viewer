@@ -1,20 +1,52 @@
 import Foundation
 import ReaderRendering
 
+struct PullUpdateFile: Sendable {
+    let path: String
+    let original: String
+    let current: String
+}
+
 struct PullUpdatePreview: Sendable {
     let root: URL
-    let path: String
+    private(set) var files: [PullUpdateFile]
+    var selection: IndexSet
     let repository: String
     let number: Int
     let branch: String
     let head: String
     let login: String
     let email: String
-    let original: String
-    let current: String
     let pendingCommit: String?
-    let message: String
+    let pendingMessage: String?
     let base: GitHubReviewClient.Pull.Branch
+
+    var selectedFiles: [PullUpdateFile] {
+        guard selection.last.map({ $0 < files.count }) != false else { return [] }
+        return selection.map { files[$0] }
+    }
+
+    var message: String {
+        if let pendingMessage { return pendingMessage }
+        if selection.count == 1, let file = selectedFiles.first {
+            return String(format: pullRequestString("updateMessage"), (file.path as NSString).lastPathComponent)
+        }
+        return pullRequestString("updateMultiple")
+    }
+
+    func filteringFiles(_ include: (PullUpdateFile) -> Bool) throws -> Self {
+        var result = self
+        result.files = []
+        result.selection = []
+        for (index, file) in files.enumerated() where include(file) {
+            if selection.contains(index) { result.selection.insert(result.files.count) }
+            result.files.append(file)
+        }
+        guard !result.files.isEmpty, pendingCommit == nil || result.files.count == files.count else {
+            throw PullUpdateError.unsavedDraft
+        }
+        return result
+    }
 
     static func isValidSummary(_ summary: String) -> Bool {
         !summary.isEmpty && summary.count <= 256 && summary.rangeOfCharacter(from: .controlCharacters) == nil
@@ -31,8 +63,16 @@ enum PullUpdateResult: Equatable, Sendable {
 
 enum PullUpdateError: String, LocalizedError {
     case checkoutRequired, changeRequired, stagedFile, unsafeCheckout, commitFailed, updateChanged, ambiguousPull,
-        invalidSummary
+        invalidSummary, unsavedDraft, selectFiles, updateTooLarge
     var errorDescription: String? { pullRequestString(rawValue) }
+}
+
+extension GitHubReviewClient.Pull {
+    func withHead(_ sha: String) -> Self {
+        Self(
+            number: number, title: title, state: state,
+            head: Branch(ref: head.ref, sha: sha, repo: head.repo), base: base)
+    }
 }
 
 extension GitHubReviewClient {
@@ -80,30 +120,33 @@ extension GitHubReviewClient {
             throw PullUpdateError.checkoutRequired
         }
         let author = try commitAuthor()
-        let current = try local.savedFile(path)
-        if let saved, saved != Data(current.utf8) { throw PullUpdateError.updateChanged }
-        guard let original = try GitInspection().reviewText(path: path, commit: pull.head.sha, root: root) else {
-            throw PullUpdateError.checkoutRequired
-        }
-        guard !current.utf8.elementsEqual(original.utf8) else { throw PullUpdateError.changeRequired }
         let pending = checkout.head == pull.head.sha ? nil : checkout.head
-        let message =
-            try pending.map { try local.summary(of: $0) }
-            ?? String(format: pullRequestString("updateMessage"), file.lastPathComponent)
+        let pendingMessage = try pending.map { try local.summary(of: $0) }
+        let files = try local.reviewFiles(at: pull.head.sha, pending: pending, active: path, saved: saved)
+        let selection: IndexSet
+        if pending != nil {
+            selection = IndexSet(files.indices)
+        } else if let index = files.firstIndex(where: { $0.path.utf8.elementsEqual(path.utf8) }) {
+            selection = [index]
+        } else {
+            selection = []
+        }
         let preview = PullUpdatePreview(
-            root: root, path: path, repository: checkout.repository, number: pull.number, branch: branch,
-            head: pull.head.sha, login: author.login, email: author.email, original: original, current: current,
-            pendingCommit: pending, message: message, base: pull.base)
-        try local.validate(preview, commit: pending)
+            root: root, files: files, selection: selection, repository: checkout.repository, number: pull.number,
+            branch: branch, head: pull.head.sha, login: author.login, email: author.email,
+            pendingCommit: pending, pendingMessage: pendingMessage, base: pull.base)
+        try local.validateCheckout(preview, commit: pending)
+        if let pending { try local.verifyCommit(pending, for: preview) }
         return preview
     }
 
-    /// The displayed file is the only input. Never infer a different destination on retry.
+    /// The reviewed selection is the only input. Never infer a different destination on retry.
     func publishUpdate(
         _ preview: PullUpdatePreview, message: String, retry: String?,
         push: @Sendable (PullUpdatePreview, String) throws -> Void = { try PullUpdateGit.push($0, commit: $1) }
     ) throws -> PullUpdateResult {
         let local = PullUpdateGit(root: root)
+        guard !preview.selectedFiles.isEmpty else { throw PullUpdateError.selectFiles }
         let pending = retry ?? preview.pendingCommit
         let summary = message.trimmingCharacters(in: .whitespacesAndNewlines)
         guard PullUpdatePreview.isValidSummary(summary) else { throw PullUpdateError.invalidSummary }
