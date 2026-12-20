@@ -18,7 +18,7 @@
 "filter" = "Nach Datei, Autor oder Kommentar filtern";
 "noMatches" = "Keine passenden Kommentare";
 "empty" = "Keine Zeilenkommentare. Öffne GitHub für die ganze Diskussion.";
-"replyHelp" = "Antworte hier oder öffne die Diskussion auf GitHub, um sie zu schließen.";
+"replyHelp" = "Antworte hier oder öffne die Diskussion auf GitHub.";
 "reveal" = "Im Vergleich zeigen";
 "thread" = "Diskussion öffnen ↗";
 "original" = "Ursprünglich";
@@ -58,3 +58,14 @@
 "publishing" = "Pull Request wird erstellt…";
 "publishFailed" = "Pull Request konnte nicht erstellt werden. Prüfe Konto, Branch und Schreibrechte. Kopiere die Beschreibung vor dem Schließen.";
 "createHelp" = "Melde dich bei GitHub CLI an und aktualisiere die Branches. Pushe deinen Branch und hole den Standardbranch oder fahre im Browser fort.";
+"openOnly" = "Nur offene Diskussionen (%ld)";
+"resolved" = "Erledigt";
+"resolve" = "Auf GitHub erledigen";
+"reopen" = "Auf GitHub erneut öffnen";
+"threadCount" = "%ld Kommentare · %ld offene Diskussionen";
+"changingThread" = "Diskussion auf GitHub wird aktualisiert …";
+"threadResolved" = "Diskussion auf GitHub erledigt.";
+"threadReopened" = "Diskussion auf GitHub erneut geöffnet.";
+"threadRefresh" = "Diskussion auf GitHub aktualisiert. Lade die neuesten Kommentare.";
+"threadUncertain" = "Prüfe die Diskussion auf GitHub vor einem erneuten Versuch.";
+"threadRejected" = "GitHub hat die Änderung abgelehnt. Prüfe deinen Zugriff und aktualisiere die Kommentare.";

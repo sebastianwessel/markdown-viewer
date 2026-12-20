@@ -24,6 +24,44 @@ final class PullRequestWorkspaceTests: XCTestCase {
         var comments: [[String: Any]] = []
         var sentReplies: [(String, String)] = []
         var login = "alice"
+        var threadResolved = false
+        var mayChange = true
+        var mutations = [String]()
+        var graphAvailable = true
+        var ambiguous = false
+
+        func graph(_ data: Data?) throws -> Data {
+            guard graphAvailable else { throw GitHubReviewError.cannotRead }
+            let json = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(data)) as? [String: Any])
+            let query = try XCTUnwrap(json["query"] as? String)
+            let variables = try XCTUnwrap(json["variables"] as? [String: Any])
+            if query.hasPrefix("mutation") {
+                XCTAssertEqual(variables["id"] as? String, "thread-19")
+                mutations.append(query)
+                threadResolved.toggle()
+                if ambiguous { throw GitHubReviewError.uncertain }
+                return try JSONSerialization.data(withJSONObject: [
+                    "data": ["result": ["thread": ["id": "thread-19", "isResolved": threadResolved]]]
+                ])
+            }
+            XCTAssertEqual(variables["number"] as? Int, 42)
+            let last = variables["cursor"] as? String == "next"
+            let node: [String: Any] = [
+                "id": "thread-19", "isResolved": threadResolved, "viewerCanResolve": mayChange && !threadResolved,
+                "viewerCanUnresolve": mayChange && threadResolved, "comments": ["nodes": [["databaseId": 19]]],
+            ]
+            let connection: [String: Any] = [
+                "nodes": last ? [node] : [], "pageInfo": ["hasNextPage": !last, "endCursor": "next"],
+            ]
+            let pr: [String: Any] = [
+                "number": 42, "headRefOid": remoteCommit, "baseRefOid": baseID, "reviewThreads": connection,
+            ]
+            let result: [String: Any] = [
+                "viewer": ["login": login], "repository": ["nameWithOwner": repository, "pullRequest": pr],
+            ]
+            return try JSONSerialization.data(withJSONObject: ["data": result])
+        }
+
         var postError: GitHubReviewError?
 
         func client() -> GitHubReviewClient {
@@ -57,6 +95,7 @@ final class PullRequestWorkspaceTests: XCTestCase {
                 }
             case .api(let path, let input):
                 requests.append(path)
+                if path == "graphql" { return try graph(input) }
                 if let input {
                     let json = try XCTUnwrap(JSONSerialization.jsonObject(with: input) as? [String: String])
                     let body = try XCTUnwrap(json["body"])
@@ -226,6 +265,13 @@ final class PullRequestWorkspaceTests: XCTestCase {
         for _ in 0..<150 where !sheet.validateMenuItem(find) { try await Task.sleep(for: .milliseconds(20)) }
         XCTAssertTrue(sheet.validateMenuItem(find))
         XCTAssertEqual(counts, [1])
+        let threadView = try XCTUnwrap(
+            descendants(content).compactMap { $0 as? NSHostingView<PullRequestCommentList?> }.first)
+        let before = try XCTUnwrap(threadView.rootView)
+        before.changeResolution(try XCTUnwrap(before.comments.items.first))
+        for _ in 0..<150 where !primary.isEnabled { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertEqual(threadView.rootView?.comments.openCount, 0)
+        XCTAssertEqual(checkout.mutations.count, 1)
         func load() async throws {
             XCTAssertTrue(primary.sendAction(primary.action, to: primary.target))
             for _ in 0..<150 where !primary.isEnabled { try await Task.sleep(for: .milliseconds(20)) }
@@ -246,7 +292,7 @@ final class PullRequestWorkspaceTests: XCTestCase {
         XCTAssertEqual(host.rootView?.filter, "RAVI")
         checkout.comments.append(comment.merging(["id": 20]) { _, new in new })
         try await load()
-        XCTAssertEqual(counts, [1, 2])
+        XCTAssertEqual(counts, [1, 1, 2])
         XCTAssertEqual(host.rootView?.filter, "RAVI")
         XCTAssertEqual(filter.stringValue, "RAVI")
         let rows = try XCTUnwrap(host.rootView)
@@ -418,6 +464,66 @@ final class PullRequestWorkspaceTests: XCTestCase {
             "path": "docs/Guide.md", "commit_id": headID, "line": 7, "side": "RIGHT",
             "html_url": "https://untrusted.invalid/",
         ]
+    }
+
+    func testResolveAndReopenVerifyThreadPermissionsAndRoot() async throws {
+        let checkout = Checkout()
+        checkout.comments = [comment, comment.merging(["id": 20, "in_reply_to_id": 19]) { _, new in new }]
+        let client = checkout.client()
+        let list = try await client.feedback(target())
+        XCTAssertEqual(list.openCount, 1)
+        XCTAssertEqual(list.matching("", openOnly: true).count, 2)
+        let root = try XCTUnwrap(list.items.first)
+        let reply = try XCTUnwrap(list.items.last)
+        XCTAssertEqual(list.thread(for: reply), list.thread(for: root))
+        do {
+            try await client.changeResolution(of: reply, in: list); XCTFail("Reply is not the root")
+        } catch GitHubReviewError.stale {}
+        checkout.mayChange = false
+        do {
+            try await client.changeResolution(of: root, in: list); XCTFail("Permission changed")
+        } catch GitHubReviewError.stale {}
+        checkout.mayChange = true
+        checkout.login = "other"
+        do { try await client.changeResolution(of: root, in: list); XCTFail("Account changed") } catch GitHubReviewError
+            .stale
+        {}
+        checkout.login = "alice"
+        checkout.comments.append(comment.merging(["id": 21, "in_reply_to_id": 19]) { _, new in new })
+        do { try await client.changeResolution(of: root, in: list); XCTFail("Unseen reply") } catch GitHubReviewError
+            .stale
+        {}
+        checkout.comments.removeLast()
+        XCTAssertTrue(checkout.mutations.isEmpty)
+        try await client.changeResolution(of: root, in: list)
+        XCTAssertTrue(try XCTUnwrap(checkout.mutations.first).contains("result: resolveReviewThread("))
+        do {
+            try await client.changeResolution(of: root, in: list); XCTFail("Already resolved")
+        } catch GitHubReviewError.stale {}
+        let resolved = try await client.feedback(target())
+        XCTAssertEqual(resolved.openCount, 0)
+        XCTAssertEqual(resolved.matching("", openOnly: true).count, 0)
+        try await client.changeResolution(of: root, in: resolved)
+        XCTAssertTrue(try XCTUnwrap(checkout.mutations.last).contains("result: unresolveReviewThread("))
+        XCTAssertEqual(checkout.mutations.count, 2)
+    }
+
+    func testThreadStateFallbackAndUncertainMutation() async throws {
+        let checkout = Checkout()
+        checkout.comments = [comment]
+        let client = checkout.client()
+        checkout.graphAvailable = false
+        let fallback = try await client.feedback(target())
+        XCTAssertEqual(fallback.items.count, 1)
+        XCTAssertNil(fallback.openCount)
+        XCTAssertEqual(fallback.matching("", openOnly: true).count, 1)
+        checkout.graphAvailable = true
+        checkout.ambiguous = true
+        let list = try await client.feedback(target())
+        do {
+            try await client.changeResolution(of: XCTUnwrap(list.items.first), in: list); XCTFail("Uncertain")
+        } catch GitHubReviewError.uncertain {}
+        XCTAssertEqual(checkout.mutations.count, 1)
     }
 
     func testReplyUsesRootThreadAndRejectsChangedFeedback() async throws {

@@ -50,7 +50,7 @@ final class PullRequestWorkspace: NSObject, NSTextFieldDelegate, NSWindowDelegat
     private var pulls = [GitHubReviewClient.Pull]()
     private var discovery: Task<Void, Never>?
     private var request: Task<Void, Never>?
-    private var postingReply = false
+    private var updatingThread = false
     private var destination: Destination?
     private var selectedPull: GitHubReviewClient.Pull?
     private var initialComments: PullRequestComments?
@@ -281,10 +281,11 @@ final class PullRequestWorkspace: NSObject, NSTextFieldDelegate, NSWindowDelegat
                         {
                             initialComments = nil
                             let target = try PullRequestTarget(input: "#\(list.target.number)", repository: origin)
-                            showComments(
-                                PullRequestComments(
-                                    target: target, pull: list.pull, canCompare: list.canCompare,
-                                    isCheckedOut: list.isCheckedOut, items: list.items, login: list.login))
+                            var cached = PullRequestComments(
+                                target: target, pull: list.pull, canCompare: list.canCompare,
+                                isCheckedOut: list.isCheckedOut, items: list.items, login: list.login)
+                            cached.setThreads(list.threads)
+                            showComments(cached)
                             return
                         }
                         lookup(try PullRequestTarget(input: input.stringValue, repository: origin))
@@ -432,11 +433,14 @@ final class PullRequestWorkspace: NSObject, NSTextFieldDelegate, NSWindowDelegat
                     lookup(list.target, comment: (list, .edit(item)))
                 },
             reply: { [weak self] item, body in
-                self?.sendReply(body, to: item, in: list)
+                self?.updateThread(item, in: list, reply: body)
+            },
+            changeResolution: { [weak self] item in
+                self?.updateThread(item, in: list, reply: nil)
             }, filter: filter.stringValue)
     }
 
-    private func sendReply(_ body: String, to item: PullRequestComment, in list: PullRequestComments) {
+    private func updateThread(_ item: PullRequestComment, in list: PullRequestComments, reply: String?) {
         guard primary.isEnabled else { return }
         cancelTasks()
         primary.isEnabled = false
@@ -444,22 +448,34 @@ final class PullRequestWorkspace: NSObject, NSTextFieldDelegate, NSWindowDelegat
         input.isEnabled = false
         picker.isEnabled = false
         comments.rootView?.canReply = false
-        status.stringValue = pullRequestString("sendingReply")
+        status.stringValue = pullRequestString(reply == nil ? "changingThread" : "sendingReply")
         progress.indicate(status.stringValue)
-        postingReply = true
+        updatingThread = true
         request = Task {
             do {
-                defer { postingReply = false }
-                try await client.postReply(body, to: item, in: list)
+                defer { updatingThread = false }
+                if let reply {
+                    try await client.postReply(reply, to: item, in: list)
+                } else {
+                    try await client.changeResolution(of: item, in: list)
+                }
                 try Task.checkCancellation()
-                let refreshed = try? await client.inlineComments(list.target)
+                let refreshed = try? await client.feedback(list.target)
                 try Task.checkCancellation()
                 progress.indicate(nil)
-                replyDrafts.text[item.id] = nil
+                if reply != nil { replyDrafts.text[item.id] = nil }
                 commentsGeneration = UUID()
                 showComments(refreshed ?? list)
                 if refreshed == nil { commentsUpdated?(list.target, nil) }
-                status.stringValue = pullRequestString(refreshed == nil ? "replySentRefresh" : "replySent")
+                if reply != nil {
+                    status.stringValue = pullRequestString(refreshed == nil ? "replySentRefresh" : "replySent")
+                } else {
+                    let resolved = list.thread(for: item)?.isResolved == false
+                    let confirmed = refreshed?.thread(for: item)?.isResolved == resolved
+                    status.stringValue = pullRequestString(
+                        confirmed ? (resolved ? "threadResolved" : "threadReopened") : "threadRefresh")
+                    comments.rootView?.canReply = confirmed
+                }
             } catch {
                 guard !Task.isCancelled else { return }
                 progress.indicate(nil)
@@ -468,10 +484,10 @@ final class PullRequestWorkspace: NSObject, NSTextFieldDelegate, NSWindowDelegat
                 picker.isEnabled = !pulls.isEmpty
                 enablePrimary()
                 if error as? GitHubReviewError == .uncertain {
-                    status.stringValue = pullRequestString("replyUncertain")
+                    status.stringValue = pullRequestString(reply == nil ? "threadUncertain" : "replyUncertain")
                 } else if error as? GitHubReviewError == .rejected {
                     comments.rootView?.canReply = true
-                    status.stringValue = pullRequestString("replyRejected")
+                    status.stringValue = pullRequestString(reply == nil ? "threadRejected" : "replyRejected")
                 } else {
                     comments.rootView?.canReply = true
                     showError(error, number: list.target.number)
@@ -559,7 +575,7 @@ final class PullRequestWorkspace: NSObject, NSTextFieldDelegate, NSWindowDelegat
             defer { if !Task.isCancelled { progress.indicate(nil) } }
             do {
                 if loading {
-                    let list = try await client.inlineComments(target)
+                    let list = try await client.feedback(target)
                     try Task.checkCancellation()
                     showComments(list)
                     return
@@ -623,7 +639,7 @@ final class PullRequestWorkspace: NSObject, NSTextFieldDelegate, NSWindowDelegat
     }
 
     @objc private func close() {
-        guard !postingReply, !creatingPull else { return }
+        guard !updatingThread, !creatingPull else { return }
         cancelTasks()
         panel.sheetParent?.endSheet(panel)
     }

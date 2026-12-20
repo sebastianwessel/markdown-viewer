@@ -1504,7 +1504,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
                 let origin = try await client.origin()
                 guard pull.belongs(to: origin) else { throw GitHubReviewError.stale }
                 let target = try PullRequestTarget(input: "#\(pull.number)", repository: origin)
-                list = try await client.inlineComments(target)
+                list = try await client.feedback(target)
             } catch { list = nil }
             guard !Task.isCancelled, let self else { return }
             pullCommentsLoading = false
@@ -1736,7 +1736,9 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
                 } else if samePull && pullCommentsFailed {
                     label = pullRequestString("commentsUnavailable")
                 } else if samePull, let list = pullCommentsCache, list.pull.matches(pull) {
-                    label = String(format: pullRequestString("commentCount"), list.items.count)
+                    label =
+                        list.openCount.map { String(format: pullRequestString("threadCount"), list.items.count, $0) }
+                        ?? String(format: pullRequestString("commentCount"), list.items.count)
                 } else {
                     label = PullRequestWorkspace.Action.comments.title
                 }

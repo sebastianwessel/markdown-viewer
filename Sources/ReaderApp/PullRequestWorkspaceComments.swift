@@ -58,6 +58,25 @@ struct PullRequestComments {
     let isCheckedOut: Bool
     let items: [PullRequestComment]
     let login: String?
+    private(set) var threads: [Int: PullRequestThread] = [:]
+    private(set) var openCount: Int?
+
+    func thread(for item: PullRequestComment) -> PullRequestThread? {
+        threads[item.inReplyTo ?? item.id]
+    }
+
+    mutating func setThreads(_ values: [Int: PullRequestThread]) {
+        threads = values
+        // Toolbar validation runs frequently. Count each discussion once at refresh time.
+        let roots = Set(items.map { $0.inReplyTo ?? $0.id })
+        openCount =
+            !roots.isEmpty && roots.allSatisfy { values[$0] != nil }
+            ? roots.count { values[$0]?.isResolved == false } : nil
+    }
+
+    func discussion(_ id: Int) -> [PullRequestComment] {
+        items.filter { ($0.inReplyTo ?? $0.id) == id }
+    }
 
     func help(canEdit: Bool) -> String {
         guard !items.isEmpty else { return pullRequestString("empty") }
@@ -68,7 +87,8 @@ struct PullRequestComments {
         return pullRequestString(isCheckedOut ? "editHelp" : "checkoutHelp")
     }
 
-    func matching(_ filter: String) -> [PullRequestComment] {
+    func matching(_ filter: String, openOnly: Bool = false) -> [PullRequestComment] {
+        let items = openOnly ? self.items.filter { thread(for: $0)?.isResolved != true } : self.items
         guard !filter.isEmpty else { return items }
         return items.filter {
             $0.path.localizedCaseInsensitiveContains(filter) || $0.body.localizedCaseInsensitiveContains(filter)
@@ -87,9 +107,18 @@ extension GitHubReviewClient {
         let isCheckedOut = canCompare && (try? git(["rev-parse", "--verify", "HEAD^{commit}"])) == pull.head.sha
         let login = try? signedInLogin()
         var seen = Set<Int>()
+        let unique = comments.filter { $0.id > 0 && seen.insert($0.id).inserted }
+        // Keep a reply next to its root even when other discussions arrived between them.
+        let replies = Dictionary(grouping: unique.filter { $0.inReplyTo != nil }, by: { $0.inReplyTo ?? $0.id })
+        let roots = Set(unique.filter { $0.inReplyTo == nil }.map(\.id))
+        var grouped: [PullRequestComment] = []
+        for item in unique where item.inReplyTo.map(roots.contains) != true {
+            grouped.append(item)
+            if let children = replies[item.id], item.inReplyTo == nil { grouped.append(contentsOf: children) }
+        }
         return PullRequestComments(
             target: target, pull: pull, canCompare: canCompare, isCheckedOut: isCheckedOut,
-            items: comments.filter { $0.id > 0 && seen.insert($0.id).inserted },
+            items: grouped,
             login: login)
     }
 
@@ -159,12 +188,18 @@ struct PullRequestCommentList: View {
     let reveal: (PullRequestComment.Anchor) -> Void
     let edit: ((PullRequestComment) -> Void)?
     let reply: (PullRequestComment, String) -> Void
+    let changeResolution: (PullRequestComment) -> Void
+    @State private var openOnly = false
     var canReply = true
     var filter: String
 
     var body: some View {
         VStack {
-            let items = comments.matching(filter)
+            if let count = comments.openCount {
+                Toggle(String(format: pullRequestString("openOnly"), count), isOn: $openOnly)
+                    .toggleStyle(.checkbox).frame(maxWidth: .infinity, alignment: .leading)
+            }
+            let items = comments.matching(filter, openOnly: openOnly && comments.openCount != nil)
             if items.isEmpty {
                 Spacer()
                 Text(pullRequestString("noMatches")).foregroundStyle(.secondary)
@@ -173,6 +208,9 @@ struct PullRequestCommentList: View {
                 List(items) { item in
                     VStack(alignment: .leading, spacing: 5) {
                         HStack {
+                            if item.inReplyTo != nil {
+                                Image(systemName: "arrow.turn.down.right").accessibilityHidden(true)
+                            }
                             Text(item.path).lineLimit(1).truncationMode(.middle)
                             if let line = item.line, item.commit == comments.pull.head.sha,
                                 item.side == "LEFT" || item.side == "RIGHT"
@@ -188,6 +226,16 @@ struct PullRequestCommentList: View {
                         HStack {
                             Text("@" + (item.user?.login ?? "GitHub")).bold()
                             Spacer(minLength: 0)
+                            if let thread = comments.thread(for: item), item.inReplyTo == nil {
+                                if thread.isResolved {
+                                    Label(pullRequestString("resolved"), systemImage: "checkmark.circle")
+                                }
+                                if thread.canChange && comments.pull.state == "open" {
+                                    Button(pullRequestString(thread.isResolved ? "reopen" : "resolve")) {
+                                        changeResolution(item)
+                                    }.disabled(!canReply).buttonStyle(.borderless)
+                                }
+                            }
                             FullCommentButton(comment: item) { Text(pullRequestString("showComment")) }
                                 .buttonStyle(.borderless)
                         }.font(.caption).lineLimit(1)

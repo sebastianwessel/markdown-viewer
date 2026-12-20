@@ -18,7 +18,7 @@
 "filter" = "Filter by file, author or comment";
 "noMatches" = "No matching comments";
 "empty" = "No inline comments. Open GitHub to see the full conversation.";
-"replyHelp" = "Reply here, or open the thread on GitHub to resolve it.";
+"replyHelp" = "Reply here or open the discussion on GitHub.";
 "reveal" = "Show in Diff";
 "thread" = "Open Thread ↗";
 "original" = "Original";
@@ -58,3 +58,14 @@
 "publishing" = "Creating pull request…";
 "publishFailed" = "Couldn’t create the pull request. Check your account, branch and write access. Copy your description before closing.";
 "createHelp" = "Direct creation needs a signed-in GitHub CLI and up-to-date branches. Push your branch and fetch the default branch, or continue in your browser.";
+"openOnly" = "Only open discussions (%ld)";
+"resolved" = "Resolved";
+"resolve" = "Resolve on GitHub";
+"reopen" = "Reopen on GitHub";
+"threadCount" = "%ld comments · %ld open threads";
+"changingThread" = "Updating discussion on GitHub…";
+"threadResolved" = "Discussion resolved on GitHub.";
+"threadReopened" = "Discussion reopened on GitHub.";
+"threadRefresh" = "Discussion updated on GitHub. Refresh to see the latest comments.";
+"threadUncertain" = "Check the discussion on GitHub before trying again.";
+"threadRejected" = "GitHub declined the update. Check your access and refresh.";
