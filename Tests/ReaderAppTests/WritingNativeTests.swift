@@ -108,7 +108,7 @@ final class WritingNativeTests: XCTestCase {
                 // This headless test process may not have a system pasteboard server.
                 XCTAssertTrue(view.insertLiteral(value, replacing: view.selectedRange()))
             }
-            XCTAssertEqual(view.string, expected)
+            XCTAssertEqual(Array(view.string.utf16), Array(expected.utf16))
             XCTAssertTrue(owner.window?.childWindows?.isEmpty ?? true)
             XCTAssertTrue(writer.hasChanges)
             let undo = try XCTUnwrap(view.undoManager)
@@ -146,14 +146,18 @@ final class WritingNativeTests: XCTestCase {
         let window = try XCTUnwrap(writer.host)
         let scroll = try XCTUnwrap(writer.editor.enclosingScrollView)
         let reader = ReaderView()
+        // A persistent scrollbar occupies space in the populated writer but
+        // not in the empty reader. Compare equal text viewports on both setups.
+        reader.hasVerticalScroller = false
         for width in [940, 560] {
             window.appearance = NSAppearance(named: width == 940 ? .aqua : .darkAqua)
             window.setContentSize(NSSize(width: width, height: 480))
             window.contentView?.layoutSubtreeIfNeeded()
-            reader.frame = scroll.frame
             for size in ReaderTextSize.allCases {
                 writer.textSize = size
+                reader.setFrameSize(scroll.contentSize)
                 reader.textSize = size
+                XCTAssertEqual(reader.contentSize.width, scroll.contentSize.width)
                 XCTAssertEqual(writer.editor.textContainerInset, reader.textView.textContainerInset)
                 XCTAssertGreaterThan(writer.editor.visibleRect.width, 250)
             }

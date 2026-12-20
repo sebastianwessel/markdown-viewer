@@ -128,9 +128,16 @@ final class MarkdownWritingTextView: NSTextView {
         return true
     }
 
+    // AppKit may negotiate another text representation for Services or a drop.
+    // Prefer the plain string so every paste uses the draft's line endings.
+    override func readSelection(from board: NSPasteboard) -> Bool {
+        guard board.availableType(from: [.string]) != nil else { return super.readSelection(from: board) }
+        return readSelection(from: board, type: .string)
+    }
+
     override func readSelection(from board: NSPasteboard, type: NSPasteboard.PasteboardType) -> Bool {
-        guard type == .string, isEditable, !hasMarkedText(), selectedRanges.count == 1,
-            let value = board.string(forType: type)
+        guard isEditable, !hasMarkedText(), selectedRanges.count == 1,
+            let value = board.string(forType: .string)
         else { return super.readSelection(from: board, type: type) }
         return insertLiteral(value, replacing: selectedRange())
     }
