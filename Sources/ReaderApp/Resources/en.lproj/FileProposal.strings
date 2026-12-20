@@ -1,0 +1,12 @@
+"menu" = "Propose File on GitHub…";
+"title" = "Propose File on GitHub";
+"preview" = "Saved Markdown";
+"detail" = "Copy the saved Markdown to this Mac’s clipboard and open the new file on GitHub. Check the path, paste the text and choose Commit changes. Create a new branch to start a pull request.";
+"continue" = "Copy Markdown and Open GitHub";
+"unsaved" = "Save your edits before proposing this file on GitHub.";
+"invalid" = "Choose a visible, nonempty Markdown file saved as UTF-8 in this repository.";
+"unavailable" = "Check your branch and fetch the latest changes in your Git client, then try again.";
+"existing" = "Choose a new, untracked file that Git hasn’t ignored. For a committed file, push your branch and use Review → Create Pull Request…";
+"changed" = "The file or destination changed. Review the current version and try again.";
+"clipboard" = "Couldn’t copy the Markdown. Check the clipboard and try again.";
+"browser" = "Markdown copied. Couldn’t open GitHub. Check your default browser and try again.";

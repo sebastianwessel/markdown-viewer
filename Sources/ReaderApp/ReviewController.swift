@@ -2,8 +2,7 @@ import AppKit
 import ReaderRendering
 
 func reviewString(_ key: String) -> String {
-    let bundle: Bundle = Bundle.main.bundleURL.pathExtension == "app" ? .main : .module
-    return bundle.localizedString(forKey: key, value: nil, table: "Review")
+    localized(key, table: "Review")
 }
 
 private struct ReviewConflict: LocalizedError {
@@ -176,7 +175,7 @@ final class ReviewController: NSObject, NSMenuItemValidation {
             if comment { composePassage(in: current) } else { markPassage(in: current) }
         }
         return ReaderSelectionActions(
-            commentTitle: reviewString("Comment"), highlightTitle: guidanceString("Highlight"),
+            commentTitle: reviewString("Comment"), highlightTitle: reviewString("Highlight Privately"),
             autoCompose: guidedIntent != nil && !detached,
             comment: { invoke(true) }, highlight: { invoke(false) })
     }
@@ -298,7 +297,7 @@ final class ReviewController: NSObject, NSMenuItemValidation {
             item.target = self
             if !shortcut.isEmpty { item.keyEquivalentModifierMask = [.command, .shift] }
         }
-        item("Highlight Selection", #selector(highlight))
+        item("Highlight Privately", #selector(highlight))
         item("Add Comment…", #selector(addComment), shortcut: "m")
         item("Add Document Comment…", #selector(addDocumentComment))
         menu.addItem(.separator())
@@ -351,12 +350,15 @@ final class ReviewController: NSObject, NSMenuItemValidation {
         do {
             let imported = try store.importCompanion()
             let firstNew = imported.first { new in !notes.contains { $0.id == new.id } }
-            showAnnotations?()
-            sidebar?.showNotes()
+            showNotes()
             refresh(imported, reveal: firstNew?.id ?? imported.first?.id)
         } catch {
             reportError(error, window)
         }
+    }
+
+    private func showNotes() {
+        if let showAnnotations { showAnnotations() } else { sidebar?.showNotes() }
     }
 
     private func existingNote(in context: ReviewCaptureContext, highlightOnly: Bool) -> ReviewNote? {
@@ -376,12 +378,13 @@ final class ReviewController: NSObject, NSMenuItemValidation {
     private func markPassage(in passage: ReviewCaptureContext) {
         passage.reader.dismissSelectionActions()
         guard let range = passage.selection, let note = passage.capture() else { return }
-        onRevealPassage?(passage.reader, range)
-        if let existing = existingNote(in: passage, highlightOnly: false) {
-            sidebar?.selectSilently(existing.id)
-            return
+        let existing = existingNote(in: passage, highlightOnly: false)
+        if existing == nil {
+            guard mutate({ $0.append(note) }) else { return }
         }
-        mutate(reveal: note.id) { $0.append(note) }
+        onRevealPassage?(passage.reader, range)
+        showNotes()
+        sidebar?.selectSilently(existing?.id ?? note.id)
     }
 
     @objc func addComment() {

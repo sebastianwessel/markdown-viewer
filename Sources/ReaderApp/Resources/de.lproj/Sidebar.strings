@@ -6,12 +6,14 @@
 "Changed files" = "Geänderte Dateien";
 "No changed files." = "Keine geänderten Dateien.";
 "No notes yet." = "Noch keine Notizen.";
-"Highlight" = "Markierung";
+"Highlight" = "Private Markierung";
 "Heading level %d" = "Überschriftenebene %d";
 "Return to reading to edit notes." = "Kehre zur Leseansicht zurück, um Notizen zu bearbeiten.";
 "Favorites" = "Favoriten";
 "Favorite" = "Favorit";
 "Recents" = "Zuletzt geöffnet";
+"Open in New Tab" = "In neuem Tab öffnen";
+"Open in New Window" = "In neuem Fenster öffnen";
 "Add to Favorites" = "Zu Favoriten hinzufügen";
 "Remove from Favorites" = "Aus Favoriten entfernen";
 "No recent files." = "Keine zuletzt geöffneten Dateien.";
@@ -37,6 +39,9 @@
 "Inspector view" = "Ansicht im Informationsbereich";
 "Files" = "Dateien";
 "Browse folders" = "Ordner durchsuchen";
+"Finder Favorites…" = "Finder-Favoriten …";
+"Includes Finder Favorites" = "Mit Finder-Favoriten";
+"finderFavoritesHelp" = "Wähle im Öffnen-Dialog unter „Favoriten“ in der Seitenleiste eine Datei oder einen Ordner aus.";
 "Locations" = "Orte";
 "Home" = "Benutzerordner";
 "Desktop" = "Schreibtisch";

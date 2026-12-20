@@ -33,6 +33,21 @@ struct ReaderHistory {
     var canGoBack: Bool { !back.isEmpty }
     var canGoForward: Bool { !forward.isEmpty }
 
+    /// Don’t keep Back/Forward destinations that no longer exist. An entry
+    /// pinned to a Git revision still refers to its original path.
+    mutating func fileMoved(from source: URL, to destination: URL?) {
+        func updated(_ entry: Entry) -> Entry? {
+            guard entry.url.path == source.path else { return entry }
+            if let review = entry.review, review.baseline != .workingTree { return entry }
+            return destination.map {
+                Entry(url: $0, fragment: entry.fragment, viewport: entry.viewport, review: entry.review)
+            }
+        }
+        back = back.compactMap(updated)
+        forward = forward.compactMap(updated)
+        if let current { self.current = updated(current) ?? back.popLast() ?? forward.popLast() }
+    }
+
     // A mode switch isn't another page. Keep the original reading position
     // separate from the position in the (possibly much longer) comparison.
     mutating func setReview(_ baseline: GitComparisonBaseline?, readingViewport: CGPoint) {

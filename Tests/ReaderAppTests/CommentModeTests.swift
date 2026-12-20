@@ -108,9 +108,12 @@ final class CommentModeTests: XCTestCase {
         let fromSecond = try select(window)
         fromFirst.highlight()
         XCTAssertTrue(try ReviewStore(document: other).load().isEmpty)
-        fromSecond.highlight()
-        XCTAssertEqual(try ReviewStore(document: other).load().count, 1)
         XCTAssertFalse(sidebar.isShowingNotes)
+        XCTAssertEqual(fromSecond.highlightTitle, reviewString("Highlight Privately"))
+        fromSecond.highlight()
+        XCTAssertTrue(sidebar.isShowingNotes)
+        let saved = try XCTUnwrap(sidebar.selectedNote)
+        XCTAssertEqual(try ReviewStore(document: other).load(), [saved])
         try ReviewStore(document: other).update { $0.removeAll() }
     }
 

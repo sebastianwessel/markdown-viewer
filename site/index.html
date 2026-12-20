@@ -3,24 +3,24 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Markdown Viewer for Mac — Read documentation and review Git changes</title>
-  <meta name="description" content="Free and open source. Compare Markdown side by side and leave notes on the lines that matter. In 1.0, ask Apple Intelligence about the changes.">
+  <title>Markdown Viewer for Mac — Read, write and review Markdown</title>
+  <meta name="description" content="Preview Markdown in Finder, read Mermaid diagrams, write with live formatting and review GitHub pull requests with Apple Intelligence, Codex or Claude Code.">
   <link rel="canonical" href="https://sebastianwessel.github.io/markdown-viewer/">
   <meta name="robots" content="max-image-preview:large">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Markdown Viewer">
   <meta property="og:locale" content="en_US">
   <meta property="og:url" content="https://sebastianwessel.github.io/markdown-viewer/">
-  <meta property="og:title" content="Markdown Viewer for Mac — Read docs. Review Git changes.">
-  <meta property="og:description" content="Free and open source. Compare Markdown side by side and leave notes on the lines that matter. In 1.0, ask Apple Intelligence about the changes.">
+  <meta property="og:title" content="Markdown Viewer for Mac — Read, write and review Markdown">
+  <meta property="og:description" content="Preview Markdown in Finder, read Mermaid diagrams, write with live formatting and review GitHub pull requests with Apple Intelligence, Codex or Claude Code.">
   <meta property="og:image" content="https://sebastianwessel.github.io/markdown-viewer/assets/social-review.jpg">
   <meta property="og:image:type" content="image/jpeg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta property="og:image:alt" content="Markdown Viewer for Mac compares two versions of a guide in dark mode. Lines connect the highlighted edits.">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="Markdown Viewer for Mac — Read docs. Review Git changes.">
-  <meta name="twitter:description" content="Free and open source. Compare Markdown side by side and leave notes on the lines that matter. In 1.0, ask Apple Intelligence about the changes.">
+  <meta name="twitter:title" content="Markdown Viewer for Mac — Read, write and review Markdown">
+  <meta name="twitter:description" content="Preview Markdown in Finder, read Mermaid diagrams, write with live formatting and review GitHub pull requests with Apple Intelligence, Codex or Claude Code.">
   <meta name="twitter:image" content="https://sebastianwessel.github.io/markdown-viewer/assets/social-review.jpg">
   <meta name="twitter:image:alt" content="Markdown Viewer for Mac compares two versions of a guide in dark mode. Lines connect the highlighted edits.">
   <link rel="apple-touch-icon" href="./assets/icon.png">
@@ -29,14 +29,16 @@
   <link rel="stylesheet" href="./product.css">
   <script defer src="./site.js"></script>
 </head>
-<body>
+<body class="landing">
 <a class="skip" href="#main">Skip to content</a>
 <header>
   <nav class="wrap top" aria-label="Main navigation">
     <a class="brand" href="./"><img src="./assets/icon.png" width="40" height="40" alt="">Markdown Viewer</a>
     <div class="links">
-      <a href="./#features">Features</a>
-      <a href="./#assistant">AI chat</a>
+      <a href="#features">Read</a>
+      <a href="#assistant">AI chat</a>
+      <a href="#compare">Review</a>
+      <a href="#write">Write</a>
       <a href="./guide.html">User guide</a>
       <a href="https://github.com/sebastianwessel/markdown-viewer">GitHub <span aria-hidden="true">↗</span></a>
     </div>
@@ -45,136 +47,129 @@
   </nav>
 </header>
 <main id="main">
-  <section class="hero landscape">
-    <a class="license" href="https://github.com/sebastianwessel/markdown-viewer/blob/main/LICENSE">Free and open source <span>Apache 2.0 <span aria-hidden="true">↗</span></span></a>
-    <h1>Read Markdown. <em>Review faster.</em></h1>
-    <p>Review Git changes side by side on your Mac. <br>In 1.0, <a href="#assistant">ask your document a question</a> and jump to the lines behind the answer.</p>
+  <section class="hero" aria-labelledby="title">
+    <h1 id="title">Markdown. <span>Made for Mac.</span></h1>
+    <p class="lead">Read Mermaid diagrams, write in Markdown and review GitHub pull requests.</p>
     <div class="actions">
-      <a class="pill primary" href="https://github.com/sebastianwessel/markdown-viewer/releases/latest"><svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d="M17.1.9c.2 1.4-.5 3-1.3 4-1 1.1-2.3 1.9-3.8 1.8-.2-1.4.5-2.8 1.3-3.8C14.3 1.8 15.9 1 17.1.9ZM21 17.2c-.4 1.1-.9 2-1.5 2.9-1 1.5-2 2.9-3.6 2.9-1.4 0-1.9-.9-3.7-.9s-2.4.9-3.8.9c-1.5 0-2.6-1.4-3.6-2.9C2 16.1 1.7 11 4.1 8.5c1.2-1.3 2.6-1.9 4.1-1.9s2.7.9 3.8.9 2.6-1 4.4-1c1.6 0 3.2.7 4.3 2.2-3.8 2.2-3.5 7 .3 8.5Z"/></svg>Download for Mac</a>
-      <a id="watch" class="pill glass" href="./assets/rollout-review.mp4" aria-label="Watch tour, version 1.0 preview, 49 seconds"><svg aria-hidden="true" viewBox="0 0 20 20" fill="currentColor"><path d="M5 3.7a1 1 0 0 1 1.5-.9l10.2 6.3a1 1 0 0 1 0 1.8L6.5 17.2a1 1 0 0 1-1.5-.9Z"/></svg>Watch tour <span>0:49</span></a>
+      <a class="pill primary" href="https://github.com/sebastianwessel/markdown-viewer/releases/latest/download/MarkdownViewer-macOS-arm64.zip"><svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d="M17.1.9c.2 1.4-.5 3-1.3 4-1 1.1-2.3 1.9-3.8 1.8-.2-1.4.5-2.8 1.3-3.8C14.3 1.8 15.9 1 17.1.9ZM21 17.2c-.4 1.1-.9 2-1.5 2.9-1 1.5-2 2.9-3.6 2.9-1.4 0-1.9-.9-3.7-.9s-2.4.9-3.8.9c-1.5 0-2.6-1.4-3.6-2.9C2 16.1 1.7 11 4.1 8.5c1.2-1.3 2.6-1.9 4.1-1.9s2.7.9 3.8.9 2.6-1 4.4-1c1.6 0 3.2.7 4.3 2.2-3.8 2.2-3.5 7 .3 8.5Z"/></svg>Download for Mac</a>
+      <a id="watch" class="pill glass" href="./assets/rollout-review.mp4" aria-label="Watch the film, Is it safe to roll out? 1 minute 24 seconds"><svg aria-hidden="true" viewBox="0 0 20 20" fill="currentColor"><path d="M5 3.7a1 1 0 0 1 1.5-.9l10.2 6.3a1 1 0 0 1 0 1.8L6.5 17.2a1 1 0 0 1-1.5-.9Z"/></svg>Watch the film <span>1:24</span></a>
     </div>
-    <button type="button" data-zoom disabled class="window hero-shot" aria-label="Enlarge the Markdown reader screenshot">
-      <img src="./assets/reader.webp" width="2320" height="1504" fetchpriority="high" alt="The Atlas guide open in Markdown Viewer, with files on the left and a section outline on the right">
+    <p class="availability">Free and open source · Apple silicon · macOS 14 or later <a href="./guide.html#homebrew">Install with Homebrew</a></p>
+    <button type="button" data-zoom disabled class="window hero-shot">
+      <img src="./assets/diagram.webp" width="2240" height="1494" fetchpriority="high" alt="The Atlas project in Markdown Viewer, with a Mermaid release flowchart between the Files and Outline sidebars">
     </button>
   </section>
-  <section class="reading wrap" id="features" aria-labelledby="read-title">
-    <div class="spread">
+
+  <div class="chapter wrap">
+    <section id="features" class="spread" aria-labelledby="read-title">
       <div class="story" data-reveal>
-        <p class="eyebrow">Native on Mac</p>
-        <h2 id="read-title">Find the answer. <em>Keep your place.</em></h2>
-        <p>Follow a link from the README to the setup guide. Jump to a heading, then go straight back to where you left off.</p>
-        <p>Spot the setting you need in a color-coded example. Copy the whole block in one click, indentation intact.</p>
-        <a class="more" href="./guide.html#navigate">Explore a folder <span aria-hidden="true">→</span></a>
+        <p class="eyebrow">Finder and Quick Look</p>
+        <h2 id="read-title">A plan at <br>a glance.</h2>
+        <p>Select the new rollout plan in Finder and press <kbd>Space</kbd>. Quick Look shows the formatted page, right down to the last checkbox.</p>
+        <p>Open the project to follow the outline, zoom into a diagram or copy code. Press <kbd>⌘P</kbd> to print the page or save a PDF.</p>
+        <a class="more" href="./guide.html#share">Explore Quick Look and printing <span aria-hidden="true">→</span></a>
       </div>
-      <button type="button" data-zoom disabled class="window configuration" data-reveal>
-        <img src="./assets/config-dark.webp" alt="The Atlas configuration guide in dark mode, with highlighted Bash and .env examples and a Copy button on each block" loading="lazy" decoding="async" width="2320" height="1504">
-      </button>
-    </div>
-    <div class="benefits" data-reveal>
-      <a href="./guide.html#share"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 12Q12 -3 22 12 12 27 2 12Z"/><circle cx="12" cy="12" r="4"/></svg><h3>Read at a glance</h3><p>Press Space in Finder to preview a README before opening the project.</p></a>
-      <a href="./guide.html#media"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="8" y="2" width="8" height="6" rx="1.5"/><rect x="2" y="16" width="7" height="6" rx="1.5"/><rect x="15" y="16" width="7" height="6" rx="1.5"/><path d="M12 8v4M5.5 16v-4h13v4"/></svg><h3>Trace a flow</h3><p>Keep a Mermaid diagram beside the instructions and zoom in as you follow each step.</p></a>
-      <a href="./guide.html#reading"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 20 11 4h2l7 16M7 14h10"/></svg><h3>Make it yours</h3><p>Set a comfortable type size and let the page follow your Mac from light to dark.</p></a>
-    </div>
-  </section>
-  <section class="reading wrap" id="assistant" aria-labelledby="assistant-title">
-    <div class="spread">
-      <div class="story" data-reveal>
-        <p class="eyebrow">Optional AI chat · Version 1.0</p>
-        <h2 id="assistant-title">Ask right here. <em>See the source.</em></h2>
-        <p>“What’s left before we ship?” Ask right beside the rollout plan. On supported Macs, Apple Intelligence answers on your device. No account setup or copying text into another app.</p>
-        <p>Click a citation to highlight the exact words. Prefer Claude Code or Codex? Switch in Chat without leaving the page.</p>
-        <a class="more" href="./guide.html#assistant">Try AI chat <span aria-hidden="true">→</span></a>
-        <p class="provider-note">On-device chat requires macOS 26 or later. External providers may charge for usage.</p>
-      </div>
-      <button type="button" data-zoom disabled class="window configuration" data-reveal>
-        <img src="./assets/assistant-dark.webp" alt="The Atlas rollout plan in dark mode with matching passages highlighted beside numbered citations in the Chat sidebar" loading="lazy" decoding="async" width="2320" height="1504">
-      </button>
-    </div>
-    <div class="benefits" data-reveal>
-      <a href="./guide.html#apple-shortcuts"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M9 22h6"/></svg><h3>Start with Siri</h3><p>Save a shortcut to draft your go-to question about the open page. You decide when to send it.</p></a>
-      <a href="./guide.html#assistant-review"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="M12 4v16M5 12h4m6 0h4m-2-2v4"/></svg><h3>Catch the changed rule</h3><p>See which timeouts, thresholds and steps changed. Jump from a cited answer to the exact line.</p></a>
-      <a href="./guide.html#assistant-sharing"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="12" rx="3"/><path d="M7 10V7a5 5 0 0 1 10 0v3M12 15v2"/></svg><h3>Share on your terms</h3><p>Keep a question on your Mac or preview exactly what you’ll share with an external assistant.</p></a>
-    </div>
-  </section>
-  <section class="showcase" id="compare" aria-labelledby="compare-title">
-    <div class="wrap" data-reveal>
-      <p class="eyebrow">Git comparison</p>
-      <h2 id="compare-title">See the edit <em>through a reader’s eyes.</em></h2>
-      <p class="lead">Compare edits or branches as two pages that scroll together. Follow the color bands from old words to new ones. Switch either side to Markdown to check the source.</p>
-    </div>
-    <div class="controls" hidden>
-      <div class="segments" role="group" aria-label="Comparison preview">
-        <button data-view="review" aria-pressed="true"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="M12 4v16M5 9h4m-4 4h4m6-4h4m-4 4h4"/></svg>Rendered</button>
-        <button data-view="mixed" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="M12 4v16M8 9l-3 3 3 3m7-5h4m-4 4h3"/></svg>Source</button>
-        <button data-view="notes" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 4h12a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3h-7l-6 4v-4a3 3 0 0 1-2-3V7a3 3 0 0 1 3-3Z M7 9h10m-10 4h6"/></svg>Notes</button>
-      </div>
-      <button id="dark" aria-pressed="false" aria-label="Dark appearance" title="Dark appearance"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M21 13A9 9 0 1 1 11 3a8 8 0 0 0 10 10Z"/></svg></button>
-    </div>
-    <figure data-reveal>
-      <button type="button" data-zoom disabled class="window preview"><img loading="lazy" decoding="async" src="./assets/review.webp" width="2320" height="1504" alt="Rendered edits linked between the previous and current versions"></button>
-      <figcaption aria-live="polite">
-        <p>Follow the blue band from the old region, us-east, to the new one, eu-west.</p>
-        <a class="more" href="./guide.html#review">Compare local edits or branches <span aria-hidden="true">→</span></a>
-      </figcaption>
-    </figure>
-  </section>
-  <div class="workflow wrap">
-    <section id="comment" aria-labelledby="comment-title">
-      <div class="story" data-reveal>
-        <p class="eyebrow">Comments</p>
-        <h2 id="comment-title">Make every note <em>easy to act on.</em></h2>
-        <p>Select “local server” and ask for a setup link right there. Your comment stays with the passage, even if it only exists in the previous version.</p>
-        <p>Collect questions and change requests as you read. Keep personal notes private when you share feedback.</p>
-        <a class="more" href="./guide.html#compare-notes">Comment on a change <span aria-hidden="true">→</span></a>
-      </div>
-      <button type="button" data-zoom disabled class="visual">
-        <img src="./assets/composer.webp" width="796" height="556" loading="lazy" decoding="async" alt="A change request for a setup link, attached to the words local server on the current page">
+      <button type="button" data-zoom disabled class="window sheet" data-reveal>
+        <img src="./assets/quick-look.webp" alt="Quick Look shows Rollout.md with a Bash example, a verification checklist and a rollback rule" loading="lazy" decoding="async" width="1350" height="1326">
       </button>
     </section>
-    <section id="handoff" aria-labelledby="handoff-title">
+    <section class="spread reverse" id="assistant" aria-labelledby="assistant-title">
       <div class="story" data-reveal>
-        <p class="eyebrow">Review handoff</p>
-        <h2 id="handoff-title">Write feedback <em>once.</em></h2>
-        <p>Turn selected comments into a pending GitHub review. Each request carries its file and quote, ready for you to check and submit.</p>
-        <p>Working with a coding agent? Return your requests directly to a waiting agent and skip writing a second prompt.</p>
-        <a class="more" href="./guide.html#feedback">Prepare a review <span aria-hidden="true">→</span></a>
-        <a class="more" href="./guide.html#agent">Connect an agent <span aria-hidden="true">→</span></a>
+        <p class="eyebrow">AI chat</p>
+        <h2 id="assistant-title">“When do we <span>roll back?”</span></h2>
+        <p>Ask in the sidebar. The new plan says to roll back if the error rate exceeds <strong>5% for five minutes</strong>. Was that always the rule?</p>
+        <p>Use Apple Intelligence on a compatible Mac with macOS 26 or later. Or preview what you share with Codex or Claude Code and follow citations back to the page.</p>
+        <a class="more" href="./guide.html#assistant">Set up AI chat <span aria-hidden="true">→</span></a>
       </div>
-      <button type="button" data-zoom disabled class="visual">
-        <img src="./assets/handoff.webp" width="1800" height="1130" loading="lazy" decoding="async" alt="Prepare Review with the setup link request and the region question selected for sharing">
-      </button>
-    </section>
-    <section id="verify" aria-labelledby="verify-title">
-      <div class="story" data-reveal>
-        <p class="eyebrow">Check changes</p>
-        <h2 id="verify-title">Check the fix <em>in context.</em></h2>
-        <p>Did the author add that link? See the new text beside your request and the original passage, even outside a Git repository.</p>
-        <p>Resolve the request or flag a surprise edit while the details are fresh.</p>
-        <a class="more" href="./guide.html#check">Check the results <span aria-hidden="true">→</span></a>
-      </div>
-      <button type="button" data-zoom disabled class="visual">
-        <img src="./assets/check.webp" width="1800" height="1130" loading="lazy" decoding="async" alt="Check Changes showing the new Markdown link beside the original passage, with Keep Open and Resolve actions">
+      <button type="button" data-zoom disabled class="window" data-reveal>
+        <img src="./assets/chat.webp" alt="On This Mac answers the rollback question beside the Atlas plan in Chat" loading="lazy" decoding="async" width="2340" height="1494">
       </button>
     </section>
   </div>
-  <section class="reading wrap" id="summary" aria-labelledby="summary-title">
-    <div class="spread">
-      <div class="story" data-reveal>
-        <p class="eyebrow">Change summary · Version 1.0</p>
-        <h2 id="summary-title">Know where <em>to look first.</em></h2>
-        <p>One small edit can change where your app runs. Summary flags the switch from <code>us-east</code> to <code>eu-west</code> and takes you to the exact lines.</p>
-        <p>Paste a GitHub PR link to compare both branches without leaving yours. Let Apple Intelligence summarize the changed Markdown files on your Mac, then jump to the passages that need a closer look.</p>
-        <a class="more" href="./guide.html#assistant-review">Review a pull request <span aria-hidden="true">→</span></a>
+
+  <section class="chapter showcase" id="compare" aria-labelledby="compare-title">
+    <div class="intro wrap" data-reveal>
+      <p class="eyebrow">Pull request review</p>
+      <h2 id="compare-title">From <del>2%</del> to <ins>5%</ins>.</h2>
+      <p class="lead">One digit means more errors before the team rolls back. Open the GitHub pull request and compare the two pages without switching branches.</p>
+    </div>
+    <div class="controls" hidden>
+      <div class="segments" role="group" aria-label="Comparison preview">
+        <button data-view="rollout" aria-pressed="true"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="M12 4v16M5 9h4m-4 4h4m6-4h4m-4 4h4"/></svg>Summary</button>
+        <button data-view="mixed" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="M12 4v16M8 9l-3 3 3 3m7-5h4m-4 4h3"/></svg>Source</button>
+        <button data-view="notes" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 4h12a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3h-7l-6 4v-4a3 3 0 0 1-2-3V7a3 3 0 0 1 3-3Z M7 9h10m-10 4h6"/></svg>Comments</button>
       </div>
-      <button type="button" data-zoom disabled class="window configuration" data-reveal>
-        <img src="./assets/summary.webp" alt="The Summary sidebar flags a changed link and the new region, beside the original and updated Markdown" loading="lazy" decoding="async" width="2720" height="1716">
+      <button class="appearance" aria-pressed="false" aria-label="Dark comparison screenshot" title="Dark appearance"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M21 13A9 9 0 1 1 11 3a8 8 0 0 0 10 10Z"/></svg></button>
+    </div>
+    <figure class="wrap">
+      <button type="button" data-zoom disabled class="window preview" data-reveal>
+        <img loading="lazy" decoding="async" src="./assets/rollout.webp" width="2340" height="1494" alt="Atlas rollout before and after the edit. Summary flags the rollback threshold changing from 2% to 5%.">
       </button>
+      <figcaption aria-live="polite">
+        <p>Choose Show in Summary to jump to the changed sentence.</p>
+        <a class="more" href="./guide.html#atlas">Follow the Atlas walkthrough <span aria-hidden="true">→</span></a>
+      </figcaption>
+    </figure>
+    <section class="spread wrap" id="handoff" aria-labelledby="handoff-title">
+      <div class="story" data-reveal>
+        <p class="eyebrow">GitHub feedback</p>
+        <h2 id="handoff-title">Ask on the <br>exact line.</h2>
+        <p>Select the new limit and ask why it changed. Markdown Viewer verifies the revision and line before creating a pending review. Submit it on GitHub. Private notes stay on your Mac.</p>
+        <p>Got feedback on your own work? Choose <a href="./guide.html#pull-requests">Edit Locally</a> on a matching line or <strong>Reply on GitHub</strong> to continue the discussion.</p>
+        <a class="more" href="./guide.html#github-review">Prepare a GitHub review <span aria-hidden="true">→</span></a>
+      </div>
+      <button type="button" data-zoom disabled class="window sheet" data-reveal>
+        <img src="./assets/outgoing.webp" width="1500" height="1506" loading="lazy" decoding="async" alt="Prepare GitHub Review with a question on line 20 of Rollout.md asking why the limit changed from 2% to 5%">
+      </button>
+    </section>
+  </section>
+
+  <section id="write" class="chapter writing" aria-labelledby="write-title">
+    <div class="wrap">
+      <div class="intro" data-reveal>
+        <p class="eyebrow">Live editing</p>
+        <h2 id="write-title">Write the <span>rollback plan.</span></h2>
+        <p class="lead">The team keeps the 2% limit. Create <strong>Rollback.md</strong> in the project’s docs folder. Type <code>**</code> to write in <strong>bold</strong> and press <kbd>Tab</kbd> to keep typing in plain text.</p>
+      </div>
+      <div class="controls" hidden>
+        <div class="segments" role="group" aria-label="Editor preview">
+          <button data-view="editor" aria-pressed="true">Live</button>
+          <button data-view="source" aria-pressed="false">Source</button>
+          <button data-view="split" aria-pressed="false">Preview</button>
+        </div>
+        <button class="appearance" aria-pressed="false" aria-label="Dark editor screenshot" title="Dark appearance"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M21 13A9 9 0 1 1 11 3a8 8 0 0 0 10 10Z"/></svg></button>
+      </div>
+      <figure>
+        <button type="button" data-zoom disabled class="window" data-reveal>
+          <img src="./assets/editor.webp" alt="Rollback.md in Live mode with a formatted recovery checklist between Files and Outline" loading="lazy" decoding="async" width="2320" height="1504">
+        </button>
+        <figcaption aria-live="polite">
+          <p>Follow the recovery checklist as you write it in Live.</p>
+          <a class="more" href="./guide.html#write">Explore the editor <span aria-hidden="true">→</span></a>
+        </figcaption>
+      </figure>
     </div>
   </section>
-  <section class="cta">
-    <h2>Start with your README.</h2>
-    <p>Free and open source for Apple silicon Macs running macOS 14 or later.</p>
-    <div class="actions"><a class="pill primary" href="./guide.html#install"><svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d="M17.1.9c.2 1.4-.5 3-1.3 4-1 1.1-2.3 1.9-3.8 1.8-.2-1.4.5-2.8 1.3-3.8C14.3 1.8 15.9 1 17.1.9ZM21 17.2c-.4 1.1-.9 2-1.5 2.9-1 1.5-2 2.9-3.6 2.9-1.4 0-1.9-.9-3.7-.9s-2.4.9-3.8.9c-1.5 0-2.6-1.4-3.6-2.9C2 16.1 1.7 11 4.1 8.5c1.2-1.3 2.6-1.9 4.1-1.9s2.7.9 3.8.9 2.6-1 4.4-1c1.6 0 3.2.7 4.3 2.2-3.8 2.2-3.5 7 .3 8.5Z"/></svg>Installation guide</a><a class="more" href="./guide.html">Read the guide <span>→</span></a></div>
+
+  <section class="chapter propose wrap" aria-labelledby="propose-title">
+    <div data-reveal>
+      <p class="eyebrow">A new pull request</p>
+      <h2 id="propose-title">Put the plan <span>in the project.</span></h2>
+      <p class="lead">Save <strong>docs/Rollback.md</strong> and choose <strong>Propose File on GitHub</strong>. Check the destination, copy the Markdown and open GitHub. Paste it there, commit to a new branch and start a pull request.</p>
+      <a class="more" href="./guide.html#propose-file">Propose a new file <span aria-hidden="true">→</span></a>
+    </div>
+  </section>
+
+  <section class="chapter cta" aria-labelledby="install-title">
+    <div class="wrap" data-reveal>
+      <img src="./assets/icon.png" width="104" height="104" alt="" loading="lazy">
+      <h2 id="install-title">Open your first README.</h2>
+      <p class="lead">Free for Apple silicon Macs running macOS 14 or later.</p>
+      <div class="actions">
+        <a class="pill primary" href="./guide.html#install">Install Markdown Viewer</a>
+        <a class="more" href="./guide.html#build">Build from source <span aria-hidden="true">→</span></a>
+      </div>
+    </div>
   </section>
 </main>
 <footer>
@@ -190,8 +185,8 @@
 </footer>
 <dialog id="tour" aria-labelledby="tour-title">
   <div class="film-bar">
-    <strong id="tour-title">Would you catch this edit?</strong>
-    <span>1.0 preview</span>
+    <strong id="tour-title">Is it safe to roll out?</strong>
+    <span>Atlas · 1:24</span>
     <a href="./guide.html#tour-transcript">Transcript</a>
     <button type="button" aria-label="Close tour" autofocus>×</button>
   </div>

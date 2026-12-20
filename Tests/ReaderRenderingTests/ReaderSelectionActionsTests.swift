@@ -21,7 +21,8 @@ final class ReaderSelectionActionsTests: XCTestCase {
         view.textView.textLayoutManager?.textViewportLayoutController.layoutViewport()
         XCTAssertTrue(window.makeFirstResponder(view.textView))
         view.selectionActions = {
-            ReaderSelectionActions(commentTitle: "Kommentar", highlightTitle: "Markieren", comment: {}, highlight: {})
+            ReaderSelectionActions(
+                commentTitle: "Kommentar", highlightTitle: "Privat markieren", comment: {}, highlight: {})
         }
         return (window, view)
     }
@@ -35,7 +36,7 @@ final class ReaderSelectionActionsTests: XCTestCase {
         var changes: [String] = []
         view.selectionActions = {
             ReaderSelectionActions(
-                commentTitle: "Kommentar", highlightTitle: "Markieren",
+                commentTitle: "Kommentar", highlightTitle: "Privat markieren",
                 comment: { changes.append("comment") }, highlight: { changes.append("highlight") })
         }
         text.setSelectedRange(selected)
@@ -47,8 +48,10 @@ final class ReaderSelectionActionsTests: XCTestCase {
         let anchor = try XCTUnwrap(view.selectionAnchorRect(for: selected))
         XCTAssertFalse(toolbar.frame.intersects(anchor))
         XCTAssertTrue(text.visibleRect.contains(toolbar.frame))
-        XCTAssertEqual(toolbar.buttons.map { $0.accessibilityLabel() }, ["Kommentar", "Markieren"])
+        XCTAssertEqual(toolbar.buttons.map { $0.accessibilityLabel() }, ["Kommentar", "Privat markieren"])
         for button in toolbar.buttons {
+            XCTAssertEqual(button.imagePosition, .imageLeading)
+            XCTAssertGreaterThanOrEqual(button.frame.width, button.fittingSize.width)
             let center = button.convert(NSPoint(x: button.bounds.midX, y: button.bounds.midY), to: view.superview)
             XCTAssertTrue(view.hitTest(center) === button)
             XCTAssertTrue(view.accessibilityChildren()?.contains { ($0 as? NSButton) === button } == true)
@@ -135,7 +138,8 @@ final class ReaderSelectionActionsTests: XCTestCase {
         let toolbar = try XCTUnwrap(view.selectionToolbar, "viewport: \(view.textView.visibleRect)")
         XCTAssertTrue(view.textView.visibleRect.contains(toolbar.frame))
         XCTAssertEqual(toolbar.buttons.last?.imagePosition, .imageOnly)
-        XCTAssertEqual(toolbar.buttons.last?.accessibilityLabel(), "Markieren")
+        XCTAssertEqual(toolbar.buttons.last?.accessibilityLabel(), "Privat markieren")
+        XCTAssertEqual(toolbar.buttons.last?.toolTip, "Privat markieren")
     }
 
     func testScrollingDropsToolbarAndRevealedRangeHasFreshAnchor() throws {

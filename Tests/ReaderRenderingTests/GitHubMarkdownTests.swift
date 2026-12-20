@@ -3,6 +3,100 @@ import XCTest
 @testable import ReaderRendering
 
 final class GitHubMarkdownTests: XCTestCase {
+    static let example = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        .appendingPathComponent("Examples/Rendering/GitHub.md")
+
+    @MainActor
+    func testReleaseChecklistPreservesSelectionsAnnotationsAndCitations() throws {
+        _ = NSApplication.shared
+        let reader = ReaderView()
+        reader.frame = NSRect(x: 0, y: 0, width: 760, height: 550)
+        let source = try String(contentsOf: Self.example, encoding: .utf8)
+        try reader.openDocument(at: Self.example)
+        reader.layoutSubtreeIfNeeded()
+        let text = reader.textView.string as NSString
+        let task = "Review the rollout plan."
+        XCTAssertTrue(text.contains("☑\tPackage the signed build.\n☐\t" + task + "\n☑\tVerify the German"))
+        let pipe = text.range(of: "walk|cycle")
+        XCTAssertNotEqual(pipe.location, NSNotFound)
+        XCTAssertEqual(reader.sourceRange(for: pipe), (source as NSString).range(of: #"walk\|cycle"#))
+        XCTAssertTrue(text.contains("- [ ] Attach a screenshot.\n> [!NOTE]"))
+        XCTAssertTrue(text.contains("↩ ↩2"))
+        for alert in GitHubAlert.allCases {
+            XCTAssertTrue(text.contains(alert.title + "\n"), alert.title)
+        }
+        for phrase in [
+            task, "German", "offline routing", "Reopen without Wi-Fi.", "cycle", "filter test", "Cached maps",
+            "previous build", "next waypoint", "support desk", "support@example.org",
+        ] {
+            let display = text.range(of: phrase)
+            let raw = (source as NSString).range(of: phrase)
+            XCTAssertNotEqual(display.location, NSNotFound, phrase)
+            XCTAssertEqual(reader.sourceRange(for: display), raw, phrase)
+            XCTAssertEqual(reader.displayRange(forSourceRange: raw), display, phrase)
+        }
+        let citation = (source as NSString).range(of: "  - [ ] " + task)
+        let selection = text.range(of: task)
+        XCTAssertEqual(reader.assistantDisplayRange(forSourceRange: citation), selection)
+        XCTAssertNil(reader.displayRange(forSourceRange: citation))
+        let note = try XCTUnwrap(
+            PassageAnchor(
+                text: text as String, selection: selection, sourceRange: reader.sourceRange(for: selection),
+                digest: PassageAnchor.fingerprint(text as String)))
+        let revised = "Updated after review.\n\n" + source.replacingOccurrences(of: "\n", with: "\r\n")
+        reader.frame.size.width = 340
+        try reader.showDocument(revised, at: Self.example)
+        reader.layoutSubtreeIfNeeded()
+        let body = reader.textView.string
+        let restored = try XCTUnwrap(note.resolve(in: body, digest: PassageAnchor.fingerprint(body)))
+        XCTAssertEqual(reader.sourceRange(for: restored), (revised as NSString).range(of: task))
+        XCTAssertEqual(
+            reader.assistantDisplayRange(forSourceRange: (revised as NSString).range(of: "**offline routing**")),
+            (body as NSString).range(of: "offline routing"))
+    }
+
+    @MainActor
+    func testEscapedPipesKeepInlineAndFollowingCellOffsets() throws {
+        let source = #"""
+            | Route | Status | Owner |
+            | :---- | :----: | ----: |
+            | `\|🚲\|walk` **ready**<br>Set[^go] | A\|B | Zoë |
+
+            [^go]: Test route.
+            """#
+        let doc = try MarkdownDocument(source: source, directory: nil)
+        let row = try XCTUnwrap(doc.tableRanges.first)
+        let text = doc.text.mutableString
+        XCTAssertTrue(text.substring(with: row).contains("\t|🚲|walk ready\u{2028}Set1\tA|B\tZoë"))
+        let reference = try XCTUnwrap(doc.destinations["footnote:1:ref:1"])
+        XCTAssertEqual(doc.sourceRange(for: reference), (source as NSString).range(of: "[^go]"))
+        for (visible, raw) in [("|🚲|", #"\|🚲\|"#), ("🚲", "🚲"), ("ready", "ready"), ("A|B", #"A\|B"#), ("Zoë", "Zoë")] {
+            let display = text.range(of: visible)
+            let origin = (source as NSString).range(of: raw)
+            XCTAssertEqual(doc.sourceRange(for: display), origin, visible)
+            XCTAssertEqual(doc.displayRange(forSourceRange: origin), display, visible)
+        }
+    }
+
+    @MainActor
+    func testFootnoteAutolinksStayInsideTheirOwnDefinitions() throws {
+        let source = """
+            Read the report[^report] before the summary[^summary]. Email team@example.org.
+
+            [^summary]: Short version from team@example.org.
+            [^report]: Full version from team@example.org.
+            """
+        let doc = try MarkdownDocument(source: source, directory: nil)
+        for prefix in ["Email ", "Short version from ", "Full version from "] {
+            let phrase = prefix + "team@example.org"
+            let raw = (source as NSString).range(of: phrase)
+            let display = doc.text.mutableString.range(of: phrase)
+            XCTAssertEqual(doc.sourceRange(for: display), raw)
+            XCTAssertEqual(doc.displayRange(forSourceRange: raw), display)
+        }
+    }
+
     @MainActor
     func testTopLevelGitHubAlertKindsAndLiteralExamples() throws {
         for kind in GitHubAlert.allCases {

@@ -1,8 +1,7 @@
 import AppKit
 
 func reviewControlsString(_ key: String) -> String {
-    let bundle: Bundle = Bundle.main.bundleURL.pathExtension == "app" ? .main : .module
-    return bundle.localizedString(forKey: key, value: nil, table: "ReviewControls")
+    localized(key, table: "ReviewControls")
 }
 
 /// Layout and change navigation stay in the shared bar. In split layout each
@@ -55,6 +54,7 @@ final class DocumentChangesView: NSViewController, NSTableViewDataSource, NSTabl
     private let display = NSSegmentedControl()
     private let previous = NSButton()
     private let next = NSButton()
+    private let progress = NSProgressIndicator.smallSpinner()
     private let status = NSTextField(labelWithString: "")
     private lazy var actions = NSStackView(views: [previous, next, disclosure])
     private let disclosure = NSButton()
@@ -92,7 +92,7 @@ final class DocumentChangesView: NSViewController, NSTableViewDataSource, NSTabl
         let spacer = NSView()
         spacer.setContentHuggingPriority(.init(1), for: .horizontal)
         spacer.setContentCompressionResistancePriority(.init(1), for: .horizontal)
-        let bar = NSStackView(views: [rendering, display, spacer, status, actions])
+        let bar = NSStackView(views: [rendering, display, spacer, progress, status, actions])
         bar.orientation = .horizontal
         bar.alignment = .centerY
         bar.spacing = 6
@@ -233,10 +233,12 @@ final class DocumentChangesView: NSViewController, NSTableViewDataSource, NSTabl
         changes.removeAll()
         table.reloadData()
         setStatus(localized("comparison.loading"))
+        progress.indicate(status.stringValue)
     }
 
     func setStatus(_ text: String?, detail: String? = nil) {
         _ = view
+        progress.indicate(nil)
         status.font = .systemFont(ofSize: 12)
         status.stringValue = text ?? ""
         status.setAccessibilityLabel(detail ?? text)

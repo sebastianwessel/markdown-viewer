@@ -2,8 +2,10 @@ const select = (selector, root = document) => root.querySelector(selector);
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 const menu = select('.menu');
 menu.hidden = false;
-menu.addEventListener('click', () => {
-  menu.setAttribute('aria-expanded', menu.getAttribute('aria-expanded') !== 'true');
+menu.addEventListener('click', event => {
+  const opening = menu.getAttribute('aria-expanded') !== 'true';
+  menu.setAttribute('aria-expanded', opening);
+  if (opening && !event.detail) select('.links a').focus();
 });
 document.addEventListener('click', event => {
   if (!menu.contains(event.target)) menu.setAttribute('aria-expanded', false);
@@ -16,12 +18,14 @@ document.addEventListener('keydown', event => {
 });
 
 const views = {
-  review: ['Rendered edits linked between the previous and current versions', 'review', 'Compare local edits or branches',
-    'Follow the blue band from the old region, us-east, to the new one, eu-west.'],
-  mixed: ['Previous Markdown source and the current rendered page', 'review', 'Compare source with rendered Markdown',
-    'Read the original Markdown on the left and see how the revised guide looks on the right.'],
-  notes: ['The Notes sidebar with a question on the previous version and a change request on the current one', 'compare-notes', 'Comment on either version',
-    'The question about us-east stays with the old version. The setup request is on the new one.'],
+  source: ['Markdown source for Rollback.md with numbered steps to restore service and tasks to verify recovery', 'write', 'Explore the editor',
+    'See every Markdown character in the same draft.'],
+  split: ['The Markdown source of the rollback plan beside the rendered recovery steps and checklist', 'write', 'Explore the editor',
+    'Check the finished page alongside your draft.'],
+  mixed: ['The previous Markdown source beside the current rendered page', 'review', 'Compare source with rendered Markdown',
+    'Check the original Markdown against the revised page.'],
+  notes: ['Comments on two revisions of an Atlas document in the Notes sidebar', 'compare-notes', 'Comment on either version',
+    'Each comment stays with the passage you selected.'],
 };
 const asset = name => './assets/' + name + '.webp';
 
@@ -167,94 +171,62 @@ function setupScreenshots() {
   });
 }
 
-function setupPreview() {
-  const panel = select('.preview');
-  const controls = select('.controls');
-  const dark = select('#dark');
-  const link = select('.showcase figcaption a');
-  let view = controls.querySelector('[data-view][aria-pressed="true"]').dataset.view;
-  let request = 0;
+function setupPreview(section) {
+  const panel = select('.window', section);
+  const link = select('figcaption a', section);
+  const description = select('figcaption p', section);
+  const image = select('img', panel);
+  const initial = [image.alt, link.hash.slice(1), link.firstChild.nodeValue.trim(), description.textContent];
+  const controls = select('.controls', section);
+  const dark = select('.appearance', controls);
+  const variants = [...controls.querySelectorAll('[data-view]')];
+  let view = select('[aria-pressed=true]', controls).dataset.view;
+  let darkMode = false;
+  let loaded = [view, darkMode];
+
+  function show(next, appearance) {
+    if (next === view && appearance === darkMode) return;
+    view = next;
+    darkMode = appearance;
+    dark.setAttribute('aria-pressed', darkMode);
+    for (const variant of variants) variant.setAttribute('aria-pressed', variant.dataset.view === view);
+    // Reuse the image so the browser can cancel superseded downloads on rapid taps.
+    image.src = asset(view + (darkMode ? '-dark' : ''));
+  }
+
+  image.addEventListener('load', () => {
+    if (image.currentSrc !== image.src) return;
+    const changed = view !== loaded[0];
+    loaded = [view, darkMode];
+    if (!changed) return;
+    const [alt, anchor, label, caption] = views[view] ?? initial;
+    image.alt = alt;
+    panel.setAttribute('aria-label', 'Enlarge screenshot. ' + alt);
+    description.textContent = caption;
+    link.href = './guide.html#' + anchor;
+    link.firstChild.nodeValue = label + ' ';
+  });
+  image.addEventListener('error', () => { if (image.complete) show(...loaded); });
   controls.hidden = false;
-  controls.addEventListener('click', async event => {
+  controls.addEventListener('click', event => {
     const button = event.target.closest('button');
-    if (!button) return;
-    if (button === dark) {
-      dark.setAttribute('aria-pressed', dark.getAttribute('aria-pressed') !== 'true');
-    } else {
-      view = button.dataset.view;
-      for (const item of controls.querySelectorAll('[data-view]')) {
-        item.setAttribute('aria-pressed', item === button);
-      }
-    }
-    const id = ++request;
-    const image = new Image(2320, 1504);
-    image.src = asset(view + (dark.getAttribute('aria-pressed') === 'true' ? '-dark' : ''));
-    image.alt = views[view][0];
-    await image.decode().catch(() => {});
-    if (request !== id) return;
-    panel.replaceChildren(image);
-    panel.setAttribute('aria-label', 'Enlarge screenshot. ' + image.alt);
-    select('.showcase figcaption p').textContent = views[view][3];
-    link.href = './guide.html#' + views[view][1];
-    link.firstChild.nodeValue = views[view][2] + ' ';
-    if (!reduced.matches) image.animate([{ opacity: .5, transform: 'scale(1.015)' }, { opacity: 1, transform: 'none' }], 300);
+    if (button === dark) show(view, !darkMode);
+    else if (button) show(button.dataset.view, darkMode);
+  });
+  controls.addEventListener('keydown', event => {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const index = variants.indexOf(event.target);
+    if (index < 0 || !['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
+    event.preventDefault();
+    const step = event.key === 'ArrowLeft' ? -1 : 1;
+    const next = variants[(index + step + variants.length) % variants.length];
+    next.focus();
+    next.click();
   });
 }
 
-// Keep the full sequence readable without animations, JavaScript or a large viewport.
-function setupWalkthrough() {
-  const workflow = select('.workflow');
-  const steps = [...workflow.querySelectorAll('section')].map(section => ({
-    story: select('.story', section),
-    image: select('.visual', section)
-  }));
-  const sticky = matchMedia('(min-width: 981px) and (min-height: 680px) and (prefers-reduced-motion: no-preference)');
-  let frame, active;
-  function follow() {
-    frame = null;
-    const bounds = workflow.getBoundingClientRect();
-    if (active && (bounds.top > innerHeight || bounds.bottom < 0)) return;
-    const midpoint = innerHeight / 2;
-    let current, nearest = Infinity;
-    for (const step of steps) {
-      const {top, height} = step.story.getBoundingClientRect();
-      const distance = Math.abs(top + height / 2 - midpoint);
-      if (distance < nearest) {
-        nearest = distance;
-        current = step;
-      }
-    }
-    if (active === current) return;
-    active = current;
-    for (const step of steps) {
-      step.image.inert = step !== current;
-      if (step === current) step.image.removeAttribute('aria-hidden');
-      else step.image.setAttribute('aria-hidden', 'true');
-    }
-  }
-  function queue() {
-    if (!frame) frame = requestAnimationFrame(follow);
-  }
-  function update() {
-    workflow.classList.toggle('tracking', sticky.matches);
-    if (sticky.matches) {
-      follow();
-      window.addEventListener('scroll', queue, {passive: true});
-      window.addEventListener('resize', queue);
-    } else {
-      window.removeEventListener('scroll', queue);
-      window.removeEventListener('resize', queue);
-      cancelAnimationFrame(frame);
-      frame = active = null;
-      for (const {image} of steps) {
-        image.inert = false;
-        image.removeAttribute('aria-hidden');
-      }
-    }
-  }
-  sticky.addEventListener('change', update);
-  update();
-
+// Without animation support, each chapter remains fully visible.
+function setupReveals() {
   if (!('IntersectionObserver' in window) || !Element.prototype.animate) return;
   const reveal = new IntersectionObserver(entries => {
     for (const {target, isIntersecting} of entries) {
@@ -371,6 +343,9 @@ function setupGuide() {
 
 setupScreenshots();
 if (select('.guide-nav')) setupGuide();
-if (select('.preview')) setupPreview();
-if (select('.workflow')) setupWalkthrough();
+if (select('.landing')) {
+  setupPreview(select('#write'));
+  setupPreview(select('#compare'));
+  setupReveals();
+}
 if (select('#tour')) setupTour();

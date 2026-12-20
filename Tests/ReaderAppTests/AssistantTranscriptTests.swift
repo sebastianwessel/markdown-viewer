@@ -25,6 +25,25 @@ final class AssistantTranscriptTests: XCTestCase {
         }
     }
 
+    func testFocusedTranscriptRoutesReaderFindCommandsToNativeFindBar() throws {
+        let view = makeTranscript()
+        let panel = NSPanel(contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        panel.contentView = view
+        let find = NSMenuItem(title: "", action: #selector(ReaderWindow.findInDocument(_:)), keyEquivalent: "f")
+        find.tag = NSTextFinder.Action.showFindInterface.rawValue
+        XCTAssertFalse(view.validateMenuItem(find))
+        view.preview("Inspect a prompt.")
+        XCTAssertTrue(view.validateMenuItem(find))
+        XCTAssertTrue(view.textView.tryToPerform(try XCTUnwrap(find.action), with: find))
+        XCTAssertTrue(view.isFindBarVisible)
+        find.tag = NSTextFinder.Action.showReplaceInterface.rawValue
+        XCTAssertFalse(view.validateMenuItem(find))
+        find.tag = NSTextFinder.Action.setSearchString.rawValue
+        XCTAssertFalse(view.validateMenuItem(find))
+        view.textView.setSelectedRange(NSRange(location: 0, length: 7))
+        XCTAssertTrue(view.validateMenuItem(find))
+    }
+
     func testPreviewIsExactAndInert() throws {
         let view = makeTranscript()
         let input = "  ## 🦊\r\n\n**Literal**\t`command`\n![image](https://example.org/a.png)\n\n"

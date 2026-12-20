@@ -4,8 +4,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 func decisionRecordString(_ key: String) -> String {
-    let bundle: Bundle = Bundle.main.bundleURL.pathExtension == "app" ? .main : .module
-    return bundle.localizedString(forKey: key, value: nil, table: "DecisionRecord")
+    localized(key, table: "DecisionRecord")
 }
 
 /// A proposal about one resolved request. Never include the document excerpt,

@@ -89,11 +89,9 @@ extension ReleaseCheckTests {
                 XCTAssertEqual($1, "1.2.3")
             })
         let menu = NSMenu()
-        controller.addItems(to: menu)
-        let manual = try XCTUnwrap(menu.item(at: 0))
-        let toggle = try XCTUnwrap(menu.item(at: 1))
+            controller.addItem(to: menu)
+            let manual = try XCTUnwrap(menu.item(at: 0))
         let command = try XCTUnwrap(manual.action)
-        let option = try XCTUnwrap(toggle.action)
         let initial = manual.title
         func waitForResult() async throws {
             for _ in 0..<100 {
@@ -102,8 +100,8 @@ extension ReleaseCheckTests {
             }
             XCTFail("Check remained active")
         }
-        XCTAssertEqual(toggle.state, .on)
-        controller.checkIfDue()
+            XCTAssertTrue(controller.automatic)
+            controller.checkIfDue()
         XCTAssertNotEqual(manual.title, initial)
         XCTAssertFalse(controller.validateMenuItem(manual))
         controller.checkIfDue()
@@ -118,9 +116,9 @@ extension ReleaseCheckTests {
         XCTAssertEqual(lookups, 2)
         guard case .available(let version, _) = results.first ?? nil else { return XCTFail() }
         XCTAssertEqual(version, "2.0.0")
-        XCTAssertTrue(NSApp.sendAction(option, to: toggle.target, from: toggle))
-        XCTAssertEqual(toggle.state, .off)
-        defaults.removeObject(forKey: "LastUpdateCheck")
+            controller.toggleAutomatic()
+            XCTAssertFalse(controller.automatic)
+            defaults.removeObject(forKey: "LastUpdateCheck")
         controller.checkIfDue()
         XCTAssertTrue(controller.validateMenuItem(manual))
         XCTAssertTrue(NSApp.sendAction(command, to: manual.target, from: manual))
@@ -130,9 +128,9 @@ extension ReleaseCheckTests {
         try await waitForResult()
         XCTAssertEqual(results.count, 3)
         XCTAssertNil(results.last ?? nil)
-        XCTAssertTrue(NSApp.sendAction(option, to: toggle.target, from: toggle))
-        XCTAssertEqual(toggle.state, .on)
-    }
+            controller.toggleAutomatic()
+            XCTAssertTrue(controller.automatic)
+        }
 
     @MainActor
     func testAutomaticOfferCanBeCancelledWhileAnotherSheetIsOpen() async throws {
@@ -151,14 +149,13 @@ extension ReleaseCheckTests {
             },
             present: { _, _ in XCTFail("Pending automatic update should have been suppressed") })
         let menu = NSMenu()
-        controller.addItems(to: menu)
-        let manual = try XCTUnwrap(menu.item(at: 0))
-        let toggle = try XCTUnwrap(menu.item(at: 1))
+            controller.addItem(to: menu)
+            let manual = try XCTUnwrap(menu.item(at: 0))
         controller.checkIfDue()
         for _ in 0..<100 where !attempted { try await Task.sleep(for: .milliseconds(5)) }
         XCTAssertTrue(attempted)
-        XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(toggle.action), to: toggle.target, from: toggle))
-        ready = true
+            controller.toggleAutomatic()
+            ready = true
         await Task.yield()
         XCTAssertTrue(controller.validateMenuItem(manual))
         XCTAssertEqual(defaults.object(forKey: "AutomaticallyCheckForUpdates") as? Bool, false)

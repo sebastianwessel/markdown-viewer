@@ -1,8 +1,8 @@
 # Markdown Viewer
 
-**A free, open-source Markdown reader for Mac, licensed under [Apache 2.0](LICENSE).**
+Read, write and review Markdown on your Mac. Open a folder, follow the outline and see what changed between two Git revisions. Leave a question on the exact sentence and check the answer against the document.
 
-Browse project docs, compare Git revisions side by side and leave a comment on the exact sentence. In [version 1.0](#whats-in-version-10), ask about a change on your Mac and follow the answer’s citations back to the page.
+Free and open source under [Apache 2.0](LICENSE).
 
 [Download for Apple silicon](https://github.com/sebastianwessel/markdown-viewer/releases/latest/download/MarkdownViewer-macOS-arm64.zip) · [Latest release](https://github.com/sebastianwessel/markdown-viewer/releases/latest) · [User guide](docs/reader-guide.md) · [Website](https://sebastianwessel.github.io/markdown-viewer/) · [Privacy](https://sebastianwessel.github.io/markdown-viewer/privacy.html) · [Report an issue](https://github.com/sebastianwessel/markdown-viewer/issues/new/choose)
 
@@ -10,51 +10,36 @@ Browse project docs, compare Git revisions side by side and leave a comment on t
 
 ## Get started
 
-On an Apple silicon Mac running **macOS 14 or later**, download the ZIP from the [latest GitHub release](https://github.com/sebastianwessel/markdown-viewer/releases/latest), unzip it and drag **Markdown Viewer.app** into Applications. Open a file or choose **File → Open Folder…** to explore a project.
+The download requires **Apple silicon and macOS 14 or later**.
 
-The GitHub archive is ad-hoc signed and lacks Apple notarization. If macOS blocks it, [build from source](#build-from-source) or ask your administrator for a signed, notarized build. You can [verify the ZIP](docs/reader-guide.md#download-from-github) before opening it.
+1. Open the [latest GitHub release](https://github.com/sebastianwessel/markdown-viewer/releases/latest) and download `MarkdownViewer-macOS-arm64.zip` under **Assets**. You can [verify the ZIP](docs/reader-guide.md#download-from-github) before opening it.
+2. Double-click the ZIP in Finder, drag **Markdown Viewer.app** into **Applications** and open it there.
+3. Press **⌘O** to open a file or folder from Finder Favorites, or **⌘N** to start a new document.
 
-**Prefer Homebrew?** [Install and upgrade from the project tap](docs/reader-guide.md#install-with-homebrew) once the cask reaches the default branch. The tap uses the same GitHub archive.
+The GitHub archive is ad-hoc signed and lacks Apple notarization. If macOS blocks it, [build from source](#build-from-source) or ask your administrator for a notarized build. Already using Homebrew? See [installation and upgrades](docs/reader-guide.md#install-with-homebrew).
 
-## Designed for reading and review
+## Is it safe to roll out?
 
-Start without picking a file. The app reopens your last accessible workspace. Browse files, branches and pull requests on the left. Keep **Notes** open on the right as you move between documents. Switch between **Read** and **Compare** with ⇧⌘D. Press ⇧⌘P to compare a GitHub pull request without switching branches. You can paste its link or type `pull/42`.
+A pull request proposes raising the Atlas rollback threshold from **2%** to **5%**. At a steady 3% for five minutes, the team would keep deploying instead of rolling back. [Watch the walkthrough](site/assets/rollout-review.mp4) or [follow the steps](docs/reader-guide.md#review-an-atlas-rollout).
 
-- **Browse documentation naturally.** Start with a folder, a Markdown file or a pull request. Use the folder menu to move up a directory and the file filter to revisit Favorites or Recents. Follow relative links, jump through the outline and search the active page with ⌘F.
-- **See changes in context.** Compare a working copy with its last commit, or choose any two local or fetched remote branches. Follow the bands between related edits side by side or switch to an inline view.
-- **Choose how to read.** Switch either side of a comparison between raw Markdown and the rendered page. Choose Auto, Light or Dark under **More (…) → Appearance** and adjust the text size in **View**.
-- **Read developer documentation.** Bash, dotenv and other code blocks have syntax colors and copy controls. Task lists, tables, GitHub alerts, footnotes and YAML front matter are supported.
-- **Inspect visuals.** Zoom and pan images and supported Mermaid diagrams inline, in a separate window or full screen. Diagrams render locally.
-- **Comment where you read.** Select text on either side of a [Git comparison](docs/reader-guide.md#review-git-changes) or use the comment button between the pages. Notes remember the version and passage you meant. Click a margin bubble to edit or resolve a comment. For a longer review, [choose a commenting mode](docs/reader-guide.md#highlight-and-comment) and start typing each time you select a passage.
-- **Prepare a review.** Mark questions, changes and passages to preserve. Link requests across files and preview selected feedback before copying Markdown, exporting it, returning it to a [local agent](docs/agent-review.md) or creating a [pending GitHub review](docs/reader-guide.md#create-a-pending-github-review).
-- **Check the result.** Compare working files with local snapshots from a review, resolve requests and flag unexpected edits for follow-up. This also works outside Git.
-- **Use macOS features.** Open documents in your preferred editor, share the original, print or save a PDF, and preview Markdown in Finder using Quick Look.
+1. **Read the plan.** Open [Examples/Atlas.md](Examples/Atlas.md) and choose **Rollback** in Outline. The rule applies for five minutes. Copy the environment settings from the code block and check the open tasks under **Verification**.
+2. **Compare the wording.** In your own GitHub checkout, press **⇧⌘P** in Read and choose a pull request. Open **Summary**, choose **Show** and compare **Previous** with **Current**. Checkmarks track your progress privately.
+3. **Ask for clarification.** Select the changed threshold, choose **Comment** and mark it as a **Question**. Use **Review → Prepare Review…** to check the recipients and wording before creating a [pending review](docs/reader-guide.md#create-a-pending-github-review). Submit it on GitHub.
+4. **Write a follow-up.** The team agrees to keep the 2% limit. Control-click the project’s `docs` folder, choose **New Document** and draft `Rollback.md`. [Propose the saved file on GitHub](docs/reader-guide.md#propose-a-new-file-on-github) or commit it with your Git client.
 
-Unsupported Mermaid diagrams display their source. Some styling and interactive directives are limited. You can annotate a read-only comparison without changing either revision. Branch comparison uses the common ancestor and the selected source commit. Fetch updated branches in your Git client first. See the [user guide](docs/reader-guide.md) for details and shortcuts.
+## Read, write and review
 
-## What’s in version 1.0
-
-In the [49-second film](site/assets/rollout-review.mp4), a rollback threshold changes from 2% to 5%. See how to ask Apple Intelligence about the new rule and check it against the previous version in Git.
-
-Check the tag on the [latest release](https://github.com/sebastianwessel/markdown-viewer/releases/latest). If it still reads **v0.3.0**, the features below are available only in the [1.0 source build](#build-from-source).
-
-- **[Review changes offline](docs/reader-guide.md#review-the-important-changes-first).** Spot a changed timeout or rollback rule. Ask for a structured summary of one file, or use Apple Intelligence to scan changed Markdown files across a branch. Follow the evidence and check off highlights privately.
-- **[Follow a pull request](docs/reader-guide.md#review-a-specific-pull-request).** Look up a GitHub pull request by URL or number and search its inline comments. Jump to the matching Markdown line or open the discussion on GitHub.
-- **Find your place.** The outline follows scrolling. Press **⌘E** to search for selected text, then **⌘G** to jump to the next match.
-- **[Ask Assistant](docs/reader-guide.md#ask-an-assistant).** Ask about a selection, page or Git diff without copying text into another app. Click a citation to check the highlighted words. On eligible Macs running macOS 26 or later, **On This Mac** uses Apple’s on-device model without a separate account.
-- **[Start with Siri](docs/reader-guide.md#siri-and-writing-tools).** Save a shortcut to draft a summary, prepare a question or show the outline. Use Writing Tools where available to polish a comment before you save it.
+- **[Read a project](docs/reader-guide.md#reading-a-project-readme).** Follow links, jump to a heading and search with ⌘F. Try the [GitHub checklist](Examples/Rendering/GitHub.md) for nested tasks, tables, alerts, footnotes and collapsible sections. Zoom into images and Mermaid diagrams or open them separately. Press Space in Finder for Quick Look.
+- **[Write Markdown](docs/reader-guide.md#write-markdown).** Choose **Edit** (⇧⌘E). In **Live**, type `**`, write in bold and press **Tab** to continue in plain text. Toggle a task with **⌘Return**, inspect **Source** or open **Preview** (⇧⌘P) beside the draft.
+- **[Compare revisions](docs/reader-guide.md#review-git-changes).** Review local changes, two branches or a pull request. Use side-by-side or inline comparison, switch either pane to raw Markdown and follow a change back to its source. Fetch new commits in your Git client first.
+- **[Keep notes](docs/reader-guide.md#highlight-and-comment).** Save a private highlight, ask a question or request a change. Copy selected feedback as Markdown, export it or return it to a [local agent](docs/agent-review.md). [Check the result](docs/reader-guide.md#check-changes-after-a-review) against a saved snapshot, even outside Git.
+- **[Ask about a passage](docs/reader-guide.md#ask-an-assistant).** Follow numbered citations back to the page. On supported Macs running macOS 26 or later, **On This Mac** uses Apple’s local model. Claude Code and Codex use your own accounts and may charge for usage. Review sharing choices in **Settings** (⌘,).
 
 ![Codex answering questions beside the rollout plan, with numbered citations and matching highlights](site/assets/assistant.webp)
 
-Chat starts with **On This Mac** when available and remembers any provider you choose. Prefer Claude Code or Codex? The GitHub build detects supported installations. Preview the prompt and choose what to share before sending. External providers use your own account and may charge for usage.
-
-## Try a review
-
-Choose **Review → Auto-open Comments → Request Changes**. Drag across a sentence, type the change you want and press **⌘Return**. Choose **Review → Prepare Review…** to preview your feedback and **Copy Markdown** to copy it. After editing the file, use **Review → Check Changes…** to [compare the result](docs/reader-guide.md#check-changes-after-a-review). Notes and full review snapshots stay in Application Support on your Mac.
-
 ## Updates and support
 
-The GitHub build checks for stable releases daily while in use. Choose **Markdown Viewer → Check for Updates…** for a manual check, or turn off automatic checks in that menu. See [how to upgrade](docs/reader-guide.md#check-for-updates) and [all release notes](https://github.com/sebastianwessel/markdown-viewer/releases).
+The GitHub build checks for stable releases daily while in use. Choose **Markdown Viewer → Check for Updates…** for a manual check. Use **Settings…** (⌘,) to turn off automatic checks. See [how to upgrade](docs/reader-guide.md#check-for-updates) and [all release notes](https://github.com/sebastianwessel/markdown-viewer/releases).
 
 The reader and Finder preview can load remote HTTPS images automatically. See [Privacy](site/privacy.html) for what leaves your Mac and how to clear local history.
 
@@ -69,7 +54,7 @@ git clone https://github.com/sebastianwessel/markdown-viewer.git
 cd markdown-viewer
 ```
 
-If you're previewing a pull request, switch to its branch before building. For the [1.0 preview](https://github.com/sebastianwessel/markdown-viewer/pull/5), run `git fetch origin pull/5/head` followed by `git switch --detach FETCH_HEAD` while that pull request is open. From the project folder, build and open a sample document.
+From the project folder, build and open a sample document.
 
 ```sh
 ./scripts/build-app.sh
@@ -86,7 +71,7 @@ xcrun swift test --force-resolved-versions
 ./scripts/build-app.sh
 ```
 
-CI also builds a separate [offline Mac App Store rehearsal](docs/app-store.md) and checks the signed permissions of the app and Finder extension. This build is for testing only.
+CI also verifies the [sandboxed build configuration](docs/app-store.md) and the signed permissions of the app and Finder extension.
 
 From a logged-in macOS desktop session, you can also run `xcrun swift scripts/check-launch.swift` to launch a separate instance with a sample document and verify that it presents a window. Some system integrations require manual testing; see [verification evidence](specs/verification.md).
 

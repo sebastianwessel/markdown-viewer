@@ -14,6 +14,15 @@ enum AssistantProvider: String, CaseIterable, Sendable {
         case .codex: return "Codex"
         }
     }
+
+    #if !APP_STORE
+        var setupGuide: URL {
+            switch self {
+            case .claude: return URL(string: "https://code.claude.com/docs/en/quickstart")!
+            case .codex: return URL(string: "https://developers.openai.com/codex/cli/")!
+            }
+        }
+    #endif
 }
 
 struct AssistantInstallation: Equatable, Sendable {
@@ -21,6 +30,15 @@ struct AssistantInstallation: Equatable, Sendable {
     let executable: URL
 
     enum Failure: Error { case untrusted }
+
+    /// Settings and Chat check the same local resources. Neither starts a tool or checks credentials.
+    static func scan(
+        availability: @escaping @Sendable () -> AppleAssistant.Availability = { AppleAssistant.availability() },
+        installations: @escaping @Sendable () -> [Self] = { discover() }
+    ) async -> (AppleAssistant.Availability, [Self]) {
+        let scan = Task.detached(priority: .userInitiated) { (availability(), installations()) }
+        return await withTaskCancellationHandler(operation: { await scan.value }, onCancel: { scan.cancel() })
+    }
 
     static func discover() -> [AssistantInstallation] {
         #if APP_STORE

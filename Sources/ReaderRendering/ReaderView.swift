@@ -1,4 +1,5 @@
 import AppKit
+import UniformTypeIdentifiers
 
 @MainActor
 public final class ReaderView: NSScrollView, NSTextViewDelegate {
@@ -30,6 +31,7 @@ public final class ReaderView: NSScrollView, NSTextViewDelegate {
     public var onExternalLink: ((URL) -> Void)?
     public var allowsMediaInspection = true
     public var allowsCodeCopy = true
+    public var allowsRemoteImages = true
     public var showsInlineDocumentProperties = true
     public var documentProperties: ReaderDocumentProperties? { document?.documentProperties }
     /// The exact Markdown used to render this view, even if the file has since changed.
@@ -48,18 +50,7 @@ public final class ReaderView: NSScrollView, NSTextViewDelegate {
 
     private func headingEntry(at offset: Int) -> ReaderHeading? {
         guard let document else { return nil }
-        let headings = document.headings
-        var lower = 0
-        var upper = headings.count
-        while lower < upper {
-            let mid = lower + (upper - lower) / 2
-            if let range = document.destinations[headings[mid].id], range.location <= offset {
-                lower = mid + 1
-            } else {
-                upper = mid
-            }
-        }
-        return lower > 0 ? headings[lower - 1] : nil
+        return ReaderHeading.entry(at: offset, in: document.headings, ranges: document.destinations)
     }
     public static let copyCodeBlockAction = #selector(MediaTextView.copyReaderCodeBlock(_:))
     public var textSize: ReaderTextSize = .standard {
@@ -143,13 +134,11 @@ public final class ReaderView: NSScrollView, NSTextViewDelegate {
     private func updateReadingColumn() {
         let width = contentSize.width
         guard width > 0 else { return }
-        let gutter = min(44, max(14, floor(width * 0.045)))
-        let measure = CGFloat(textSize.rawValue) * 42
         // The first saved comment must not rewrap either pane and invalidate
         // the change connectors. Reserve the lane as soon as review is available.
         let interactive = selectionActions != nil || (textView as? MediaTextView)?.commentMargin.isEmpty == false
         let margin = interactive ? CommentMarkerButton.size.width + 6 : 0
-        let inset = NSSize(width: max(gutter, margin, floor((width - measure) / 2)), height: max(24, gutter))
+        let inset = textSize.columnInsets(for: width, minimumMargin: margin)
         if textView.textContainerInset != inset { textView.textContainerInset = inset }
         let column = width - 2 * inset.width
         if column != tableColumnWidth {
@@ -212,23 +201,15 @@ public final class ReaderView: NSScrollView, NSTextViewDelegate {
     }
 
     public func showRawMarkdown(_ source: String, at url: URL) throws {
-        let next = try MarkdownDocument(source: source, directory: url.deletingLastPathComponent(),
-                                        appearance: effectiveAppearance, allowsCodeCopy: false, showsInlineDocumentProperties: false)
-        next.makeRaw()
-        install(next, at: url)
+        install(try MarkdownDocument(raw: source), at: url)
     }
 
     /// Two revisions in one raw reading surface; current source remains
     /// selectable with inserted old passages carrying deletion styling.
     @discardableResult
     public func showRawComparison(_ source: String, at url: URL, comparedWith baseline: String) throws -> [ReaderChange] {
-        let next = try MarkdownDocument(source: source, directory: url.deletingLastPathComponent(), appearance: effectiveAppearance,
-                                        allowsCodeCopy: false, showsInlineDocumentProperties: false)
-        next.makeRaw()
-        let previous = try MarkdownDocument(
-            source: baseline, directory: url.deletingLastPathComponent(), appearance: effectiveAppearance,
-            allowsCodeCopy: false, showsInlineDocumentProperties: false)
-        previous.makeRaw()
+        let next = try MarkdownDocument(raw: source)
+        let previous = try MarkdownDocument(raw: baseline)
         let changes = next.compareRaw(with: previous)
         if source.isEmpty, !baseline.isEmpty { next.useRemovedOutline(from: previous) }
         install(next, at: url)
@@ -244,17 +225,18 @@ public final class ReaderView: NSScrollView, NSTextViewDelegate {
         _ source: String, at url: URL, against other: String,
         otherURL: URL, isCurrent: Bool, raw: Bool, otherRaw: Bool = false
     ) throws -> [ReaderChange] {
-        let next = try MarkdownDocument(
-            source: source, directory: url.deletingLastPathComponent(), appearance: effectiveAppearance,
-            allowsCodeCopy: allowsCodeCopy && !raw,
-            showsInlineDocumentProperties: !raw && showsInlineDocumentProperties)
+        let next =
+            try raw
+            ? MarkdownDocument(raw: source)
+            : MarkdownDocument(
+                source: source, directory: url.deletingLastPathComponent(), appearance: effectiveAppearance,
+                allowsCodeCopy: allowsCodeCopy, showsInlineDocumentProperties: showsInlineDocumentProperties)
         let edits: [SnapshotEdit]
         let otherText: String
         let projection: SnapshotProjection?
         if raw || otherRaw {
             // Both panes compare the same source lines. Only the rendered
             // pane needs to project those edits into its display coordinates.
-            if raw { next.makeRaw() }
             otherText = other
             edits = DocumentComparison.rawEdits(
                 current: isCurrent ? source : other, baseline: isCurrent ? other : source)
@@ -302,10 +284,15 @@ public final class ReaderView: NSScrollView, NSTextViewDelegate {
         return changes
     }
 
+    package func cancelImageLoading() {
+        imageLoad?.cancel()
+        imageLoad = nil
+    }
+
     private func install(_ next: MarkdownDocument, at url: URL) {
         dismissSelectionActions()
         clearAssistantHighlights()
-        imageLoad?.cancel()
+        cancelImageLoading()
         fileURL = url
         document = next
         setCommentMarkers([])
@@ -331,7 +318,7 @@ public final class ReaderView: NSScrollView, NSTextViewDelegate {
         textView.scrollToBeginningOfDocument(nil)
         onOutline?(next.headings)
 
-        guard !next.downloads.isEmpty else { imageLoad = nil; return }
+        guard allowsRemoteImages, !next.downloads.isEmpty else { return }
         imageLoad = Task { [weak self] in
             await RemoteImageLoader.fill(next.downloads) { range in
                 guard let self, self.document === next else { return }
@@ -346,13 +333,22 @@ public final class ReaderView: NSScrollView, NSTextViewDelegate {
         guard allowsMediaInspection else { return }
         let text = document.text
         let string = text.string as NSString
+        var paragraphEnd = 0
         text.enumerateAttribute(.attachment, in: NSRange(location: 0, length: text.length)) { value, range, _ in
             guard let attachment = value as? MediaAttachment,
                   text.attribute(.link, at: range.location, effectiveRange: nil) == nil else { return }
             host.hasInteractiveMedia = true
             attachment.reader = self
-            let paragraph = string.substring(with: string.paragraphRange(for: range))
-            attachment.standsAlone = paragraph.trimmingCharacters(in: .whitespacesAndNewlines) == "\u{fffc}"
+            // A row of badges only needs one paragraph scan.
+            guard range.location >= paragraphEnd else {
+                attachment.standsAlone = false
+                return
+            }
+            let paragraph = string.paragraphRange(for: range)
+            paragraphEnd = paragraph.upperBound
+            attachment.standsAlone =
+                string.substring(with: paragraph)
+                .trimmingCharacters(in: .whitespacesAndNewlines) == "\u{fffc}"
         }
     }
 
@@ -449,6 +445,7 @@ public final class ReaderView: NSScrollView, NSTextViewDelegate {
     }
 
     public nonisolated static let markdownExtensions = ["md", "markdown", "mdown", "mkd"]
+    public static let markdownContentTypes = markdownExtensions.compactMap { UTType(filenameExtension: $0) }
 
     public nonisolated static func isMarkdownFile(_ url: URL) -> Bool {
         markdownExtensions.contains(url.pathExtension.lowercased())
@@ -501,8 +498,8 @@ public final class ReaderView: NSScrollView, NSTextViewDelegate {
             } else {
                 scrollToHeading(id: id)
             }
-        } else if let fileURL, let target = Self.relativeDocument(url, from: fileURL) {
-            onOpenDocument?(target, URLComponents(url: url, resolvingAgainstBaseURL: false)?.fragment)
+        } else if let onOpenDocument, let fileURL, let target = Self.relativeDocument(url, from: fileURL) {
+            onOpenDocument(target, URLComponents(url: url, resolvingAgainstBaseURL: false)?.fragment)
         } else if let scheme = url.scheme?.lowercased(), ["https", "http", "mailto"].contains(scheme) {
             onExternalLink?(url)
         }

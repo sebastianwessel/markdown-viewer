@@ -1,0 +1,153 @@
+import AppKit
+import XCTest
+
+@testable import ReaderApp
+
+@MainActor
+final class MarkdownWritingInputTests: XCTestCase {
+    private func view(_ source: String, selecting text: String? = nil) -> MarkdownWritingTextView {
+        _ = NSApplication.shared
+        let view = MarkdownWritingTextView(frame: NSRect(x: 0, y: 0, width: 420, height: 220))
+        view.isRichText = false
+        view.allowsUndo = true
+        view.string = source
+        view.setSelectedRange(
+            text.map { (source as NSString).range(of: $0) } ?? NSRange(location: source.utf16.count, length: 0))
+        return view
+    }
+
+    func testInlineFormatRetainsUnicodeSelectionAndToggles() {
+        let view = view("🚲 café 🐈", selecting: "café 🐈")
+        view.format(.bold)
+        XCTAssertEqual(view.string, "🚲 **café 🐈**")
+        XCTAssertEqual((view.string as NSString).substring(with: view.selectedRange()), "café 🐈")
+        view.format(.bold)
+        XCTAssertEqual(view.string, "🚲 café 🐈")
+        view.format(.strike)
+        XCTAssertEqual(view.string, "🚲 ~~café 🐈~~")
+    }
+
+    func testFormattingAnInsertionPointAndMultilineSelection() {
+        let view = view("Text ")
+        view.format(.italic)
+        XCTAssertEqual(view.string, "Text **")
+        XCTAssertEqual(view.selectedRange(), NSRange(location: 6, length: 0))
+        let list = self.view("One\r\nTwo\r\nThree", selecting: "One\r\nTwo\r\n")
+        list.format(.numbered)
+        XCTAssertEqual(list.string, "1. One\r\n2. Two\r\nThree")
+        list.format(.numbered)
+        XCTAssertEqual(list.string, "One\r\nTwo\r\nThree")
+    }
+
+    func testSurroundingSpacesStayOutsideSelectedEmphasis() {
+        let view = view("See  🚲 café  here", selecting: "  🚲 café  ")
+        view.format(.bold)
+        XCTAssertEqual(view.string, "See  **🚲 café**  here")
+        XCTAssertEqual((view.string as NSString).substring(with: view.selectedRange()), "🚲 café")
+        view.format(.bold)
+        XCTAssertEqual(view.string, "See  🚲 café  here")
+    }
+
+    func testContinueAndExitListsPreservingIndentationAndLineEndings() {
+        let view = view("Title\r\n  - [x] Überprüfen 🐈")
+        view.insertNewline(nil)
+        XCTAssertEqual(view.string, "Title\r\n  - [x] Überprüfen 🐈\r\n  - [ ] ")
+        view.insertNewline(nil)
+        XCTAssertEqual(view.string, "Title\r\n  - [x] Überprüfen 🐈\r\n")
+        let numbered = self.view("99) Check")
+        numbered.insertNewline(nil)
+        XCTAssertEqual(numbered.string, "99) Check\n100) ")
+    }
+
+    func testCodeBlockTogglePreservesEmbeddedBackticks() {
+        let view = view("a ``` b", selecting: "a ``` b")
+        view.format(.codeBlock)
+        XCTAssertEqual(view.string, "````\na ``` b\n````")
+        view.format(.codeBlock)
+        XCTAssertEqual(view.string, "a ``` b")
+    }
+
+    func testFenceCompletionAndLiteralCode() {
+        let view = view("```swift")
+        view.insertNewline(nil)
+        XCTAssertEqual(view.string, "```swift\n\n```")
+        XCTAssertEqual(view.selectedRange().location, 9)
+        for text in ["```\n- item", "~~~~\n```\n- item"] {
+            let code = self.view(text)
+            code.insertNewline(nil)
+            XCTAssertEqual(code.string, text + "\n")
+        }
+    }
+
+    func testCommandsOnlyAtBoundariesAndOutsideCode() throws {
+        func command(_ source: String) -> NSRange? {
+            MarkdownWritingInput(source: source, selection: NSRange(location: source.utf16.count, length: 0))
+                .commandRange()
+        }
+        for source in ["https://foo", "a/b", "` /task", "`` /task", "~~~\n/task", "data /task "] {
+            XCTAssertNil(command(source))
+        }
+        XCTAssertNotNil(command("\\` /task"))
+        XCTAssertNotNil(command("``one ` two`` /task"))
+        let source = "🐈 /bold"
+        let trigger = try XCTUnwrap(command(source))
+        let edit = MarkdownWritingInput(source: source, selection: trigger).format(.bold, replacingCommand: true)
+        XCTAssertEqual((source as NSString).replacingCharacters(in: edit.range, with: edit.text), "🐈 ****")
+        XCTAssertEqual(edit.selection.location, 5)
+        XCTAssertEqual(MarkdownWritingChooser.commands(matching: "code", allowInsert: true).first?.shortcut, "code")
+        XCTAssertTrue(MarkdownWritingChooser.commands(matching: "mermaid", allowInsert: false).isEmpty)
+    }
+
+    func testNativeChooserFiltersDismissesAndAcceptsWithoutStealingFocus() throws {
+        let view = view("")
+        let window = NSWindow(contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = view
+        XCTAssertTrue(window.makeFirstResponder(view))
+        func type(_ text: String) {
+            for letter in text { view.insertText(String(letter), replacementRange: view.selectedRange()) }
+        }
+        func key(_ code: UInt16) throws {
+            let event = try XCTUnwrap(
+                NSEvent.keyEvent(
+                    with: .keyDown, location: .zero, modifierFlags: [],
+                    timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: "",
+                    charactersIgnoringModifiers: "",
+                    isARepeat: false, keyCode: code))
+            view.keyDown(with: event)
+        }
+        type("/bold")
+        XCTAssertTrue(window.firstResponder === view)
+        XCTAssertEqual(window.childWindows?.count, 1)
+        try key(53)
+        XCTAssertEqual(view.string, "/bold")
+        XCTAssertTrue(window.childWindows?.isEmpty ?? true)
+        type(" /italic")
+        try key(36)
+        XCTAssertEqual(view.string, "/bold **")
+        XCTAssertEqual(view.selectedRange().location, 7)
+        var inserted: MarkdownInsertController.Kind?
+        view.onInsert = { kind, trigger in
+            inserted = kind
+            XCTAssertEqual((view.string as NSString).substring(with: trigger), "/mermaid")
+        }
+        view.setSelectedRange(NSRange(location: view.string.utf16.count, length: 0))
+        type(" /mermaid")
+        try key(48)
+        XCTAssertEqual(inserted, .mermaid)
+        XCTAssertEqual(view.string, "/bold ** /mermaid")
+    }
+
+    func testFormatIsUndoable() throws {
+        let view = view("My text", selecting: "text")
+        let window = NSWindow(contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = view
+        window.makeFirstResponder(view)
+        view.format(.bold)
+        let undo = try XCTUnwrap(view.undoManager)
+        XCTAssertTrue(undo.canUndo)
+        undo.undo()
+        XCTAssertEqual(view.string, "My text")
+        undo.redo()
+        XCTAssertEqual(view.string, "My **text**")
+    }
+}

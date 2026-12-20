@@ -38,7 +38,10 @@ let package = Package(
         ),
         .testTarget(name: "ReaderRenderingTests", dependencies: ["ReaderRendering"]),
         .testTarget(name: "ReviewCLITests", dependencies: ["ReviewCLI", "ReviewTransport"]),
-        .testTarget(name: "ReaderAppTests", dependencies: ["ReaderApp", "ReaderRendering", "ReviewTransport"])
+        .testTarget(
+            name: "ReaderAppTests",
+            dependencies: ["ReaderApp", "ReaderPreview", "ReaderRendering", "ReviewTransport"]
+        )
     ],
     swiftLanguageModes: [.v5]
 )

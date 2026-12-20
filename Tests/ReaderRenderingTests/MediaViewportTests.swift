@@ -33,6 +33,25 @@ final class MediaViewportTests: XCTestCase {
     }
 
     @MainActor
+    func testRestoredInspectorKeepsCurrentImageDimensionsAndSupportsCopy() throws {
+        _ = NSApplication.shared
+        let image = NSImage(size: NSSize(width: 50, height: 100))
+        var old = MediaFraming(imageSize: NSSize(width: 200, height: 100))
+        old.resize(NSSize(width: 400, height: 300))
+        old.zoom(by: 2, around: .zero)
+        let viewport = MediaViewport(media: ReaderMedia(title: "Trail", image: image), toggleFullScreen: {})
+        viewport.restoreFraming(old)
+        viewport.frame.size = old.viewportSize
+        viewport.layoutSubtreeIfNeeded()
+        XCTAssertEqual(viewport.framing.manualScale, old.manualScale)
+        XCTAssertEqual(viewport.framing.imageSize, image.size)
+        let canvas = try XCTUnwrap(viewport.nextKeyView as? MediaCanvas)
+        let copy = #selector(NSText.copy(_:))
+        XCTAssertTrue(canvas.responds(to: copy))
+        XCTAssertTrue(canvas.menu?.items.first(where: { $0.action == copy })?.target === canvas)
+    }
+
+    @MainActor
     func testVisibleAttachmentsHaveHitTestableControls() throws {
         _ = NSApplication.shared
         let examples = URL(fileURLWithPath: #filePath).deletingLastPathComponent()

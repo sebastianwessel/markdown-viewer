@@ -6,6 +6,11 @@ enum AssistantModel: Hashable, Sendable {
     case onDevice
     case external(AssistantProvider)
 
+    static let lastUsedKey = "PreferredAssistant"
+    #if !APP_STORE
+        static let defaultKey = "DefaultAssistant"
+    #endif
+
     var title: String {
         switch self {
         case .onDevice: return assistantString("On This Mac")

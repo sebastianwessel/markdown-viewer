@@ -18,36 +18,35 @@ final class ReaderNavigationToolbarTests: XCTestCase {
         _ = NSApplication.shared
         let navigation = ReaderNavigationToolbar()
         let item = navigation.makeHistoryItem(identifier: NSToolbarItem.Identifier("history-test"))
-        let stack = try XCTUnwrap(item.view as? NSStackView)
-        let overflow = try XCTUnwrap(item.menuFormRepresentation?.submenu)
-        let buttons = stack.arrangedSubviews.compactMap { $0 as? NSButton }
+        let group = try XCTUnwrap(item as? NSToolbarItemGroup)
+        let buttons = group.subitems
+        func activate(_ index: Int) throws {
+            group.selectedIndex = index
+            XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(group.action), to: group.target, from: group))
+        }
         XCTAssertEqual(buttons.count, 2)
         XCTAssertTrue(buttons[0].toolTip?.contains("⌘[") == true)
         XCTAssertTrue(buttons[1].toolTip?.contains("⌘]") == true)
         XCTAssertTrue(item.isNavigational)
         XCTAssertFalse(buttons[0].isEnabled)
-        XCTAssertEqual(overflow.items.map(\.isEnabled), [false, false])
+        XCTAssertEqual(buttons.map(\.isEnabled), [false, false])
         var wentBack = false
         navigation.onBack = { wentBack = true }
         let root = URL(fileURLWithPath: "/tmp/project", isDirectory: true)
         navigation.update(documentURL: root.appendingPathComponent("guide.md"), rootURL: root,
                           canGoBack: true, canGoForward: false)
-        XCTAssertTrue(buttons[0].isEnabled)
-        XCTAssertFalse(buttons[1].isEnabled)
-        XCTAssertEqual(overflow.items.map(\.isEnabled), [true, false])
-        buttons[0].performClick(nil)
+        XCTAssertEqual(buttons.map(\.isEnabled), [true, false])
+        try activate(0)
         XCTAssertTrue(wentBack)
         wentBack = false
-        let back = overflow.items[0]
-        XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(back.action), to: back.target, from: back))
-        XCTAssertTrue(wentBack)
+        try activate(1)
+        XCTAssertFalse(wentBack)
         var wentForward = false
         navigation.onForward = { wentForward = true }
         navigation.update(documentURL: root.appendingPathComponent("guide.md"), rootURL: root,
                           canGoBack: false, canGoForward: true)
         XCTAssertEqual(buttons.map(\.isEnabled), [false, true])
-        XCTAssertEqual(overflow.items.map(\.isEnabled), [false, true])
-        buttons[1].performClick(nil)
+        try activate(1)
         XCTAssertTrue(wentForward)
     }
 

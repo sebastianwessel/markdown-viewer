@@ -82,7 +82,15 @@ for (const [name, {html}] of pages) {
 const release = 'https://github.com/sebastianwessel/markdown-viewer/releases/latest';
 const landing = pages.get('index.html').html;
 const guide = pages.get('guide.html').html;
-assert(landing.includes('href="' + release + '"'), 'The landing page must link to the current release');
+const download = release + '/download/MarkdownViewer-macOS-arm64.zip';
+assert(landing.includes('href="' + download + '"'), 'Offer a direct download of the latest Apple silicon ZIP');
+for (const [name, {html}] of pages) {
+  assert.doesNotMatch(html, /\b(?:source preview|pre-?release|v\d+\.\d+|(?:Markdown Viewer|version|in|the|build) \d+\.\d+|\d+\.\d+ (?:features|preview))\b|\/releases\/(?:tag|download)\//i,
+    name + ' should describe the current app without pinning a release');
+}
+for (const id of ['install', 'homebrew', 'atlas', 'github-review', 'pull-requests', 'propose-file', 'assistant', 'write']) {
+  assert(landing.includes('href="./guide.html#' + id + '"'), 'Missing landing page guide link for ' + id);
+}
 for (const asset of ['MarkdownViewer-macOS-arm64.zip', 'SHA256SUMS.txt']) {
   const url = release + '/download/' + asset;
   assert(guide.includes('href="' + url + '"'), 'Missing latest release asset link: ' + asset);
@@ -94,6 +102,10 @@ for (const [, id] of sections.matchAll(/href="#([^"]+)"/g)) {
 }
 const movie = landing.match(/<dialog id="tour"[\s\S]*?<\/dialog>/)?.[0];
 assert(movie, 'Missing the product film');
+const title = movie.match(/id="tour-title">([^<]+)</)?.[1];
+const duration = landing.match(/id="watch"[^>]*>.*?<span>(\d+:\d\d)<\/span>/)?.[1];
+assert(title && duration && guide.includes(title + ' (' + duration + ')'),
+  'Match the film title and running time to the guide transcript');
 assert.match(movie, /<video\b[^>]*\bcontrols\b[^>]*\bplaysinline\b[^>]*preload="none"/);
 assert.doesNotMatch(movie, /\bautoplay\b/);
 const film = movie.match(/<source src="\.\/(assets\/[^"]+\.mp4)" type="video\/mp4"/)?.[1];

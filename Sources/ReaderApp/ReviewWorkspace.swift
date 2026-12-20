@@ -22,7 +22,7 @@ private final class ReviewBackground: NSView {
 }
 
 @MainActor
-final class ReviewWorkspace: NSWindowController {
+final class ReviewWorkspace: NSWindowController, NSMenuItemValidation {
     var onGitHub: ((NSWindow, [ReviewDraft], @escaping ([ReviewDraft]) -> Void) -> Void)?
     var onReturnFeedback: ((String) throws -> Void)? {
         didSet { mode.setEnabled(onReturnFeedback == nil, forSegment: 1) }
@@ -65,6 +65,7 @@ final class ReviewWorkspace: NSWindowController {
     private let titleField = NSTextField(labelWithString: "")
     private let folder = NSTextField(labelWithString: "")
     private let text = NSTextView()
+    private let progress = NSProgressIndicator.smallSpinner()
     private let status = NSTextField(labelWithString: "")
     private lazy var all = button("Select All", #selector(selectAllRequests))
     private lazy var refresh = button("Refresh", #selector(recheck), symbol: "arrow.clockwise")
@@ -125,7 +126,14 @@ final class ReviewWorkspace: NSWindowController {
         panel.sheetParent?.endSheet(panel)
     }
 
-    @objc func findInDocument(_ sender: NSMenuItem) { text.performTextFinderAction(sender) }
+    @objc func findInDocument(_ sender: NSMenuItem) {
+        if validateMenuItem(sender) { text.performTextFinderAction(sender) }
+    }
+
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        guard item.action == #selector(findInDocument(_:)) else { return true }
+        return window?.attachedSheet == nil && text.allowsFindAction(item)
+    }
 
     private func button(_ key: String, _ action: Selector, symbol: String? = nil) -> NSButton {
         let title = workspaceString(key)
@@ -240,7 +248,7 @@ final class ReviewWorkspace: NSWindowController {
         github.toolTip = workspaceString("Preview selected requests on GitHub without Markdown focus instructions.")
         for control in [dates, refresh, trash, responses] { control.isHidden = true }
         let header = NSStackView(views: [mode, NSView(), profiles, dates, refresh, responses, trash])
-        let footer = NSStackView(views: [done, NSView(), github, follow, next, export, copy, send])
+        let footer = NSStackView(views: [done, progress, NSView(), github, follow, next, export, copy, send])
         let top = NSBox()
         let bottom = NSBox()
         let divider = NSBox()
@@ -336,6 +344,7 @@ final class ReviewWorkspace: NSWindowController {
 
     @objc private func changeReviewMode() {
         loading?.cancel()
+        progress.indicate(nil)
         folder.stringValue =
             checking || branch == nil ? selection.root.lastPathComponent : workspaceString("This comparison")
         for view in [dates, refresh, trash, responses] { view.isHidden = !checking }
@@ -506,7 +515,13 @@ final class ReviewWorkspace: NSWindowController {
         guard handoff == nil else { return }
         if let followUp {
             do {
-                try ReviewDraft.validateFollowUp(followUp)
+                guard try store.staleRequests(in: followUp).isEmpty else { throw ReviewHint.changed }
+            } catch {
+                loadHistory(preferred: followUp.id)
+                report(ReviewHint.changed)
+                return
+            }
+            do {
                 try operation()
                 message(success)
             } catch { report(error) }
@@ -518,6 +533,7 @@ final class ReviewWorkspace: NSWindowController {
         let controls: [NSControl] = [mode, done, send, copy, export, self.github, profiles, previewMode, all, list]
         for control in controls { control.isEnabled = false }
         message(workspaceString("Saving local snapshot…"))
+        progress.indicate(status.stringValue)
         handoff = Task { [weak self, store] in
             let result = await Task.detached(priority: .userInitiated) {
                 try ReviewDraft.validate(requests)
@@ -528,6 +544,7 @@ final class ReviewWorkspace: NSWindowController {
                 return
             }
             handoff = nil
+            progress.indicate(nil)
             for control in controls { control.isEnabled = true }
             do {
                 let saved = try result.get()
@@ -562,6 +579,7 @@ final class ReviewWorkspace: NSWindowController {
         for control in [dates, responses, trash] { control.isEnabled = false }
         display(workspaceString("Since handoff"), workspaceString("Checking files…"))
         message(selection.root.lastPathComponent)
+        progress.indicate(workspaceString("Checking files…"))
         loading = Task { [weak self, store] in
             let read = Task.detached(priority: .userInitiated) {
                 var unreadable = 0
@@ -574,6 +592,7 @@ final class ReviewWorkspace: NSWindowController {
             let result = await withTaskCancellationHandler(
                 operation: { await read.result }, onCancel: { read.cancel() })
             guard let self, !Task.isCancelled else { return }
+            progress.indicate(nil)
             dates.removeAllItems()
             do {
                 let (saved, index, rows, unreadable) = try result.get()
@@ -687,28 +706,23 @@ final class ReviewWorkspace: NSWindowController {
         }
         // Exclusions belong to this preview only. Never change a saved decision
         // just because a note was edited, made private or removed elsewhere.
-        var skipped = false
-        for item in snapshot.items {
-            let decision = snapshot.decisions[item.note.id] ?? .pending
-            guard decision == .pending || decision == .reopen else { continue }
-            let url = snapshot.reviewRoot.appendingPathComponent(item.path)
-            do { try ReviewDraft.validate([ReviewDraft(url: url, note: item.note, source: nil)]) } catch {
-                snapshot.decisions[item.note.id] = .dismissed
-                skipped = true
-            }
-        }
-        do { try ReviewDraft.validateFollowUp(snapshot) } catch {
-            report(error)
+        let stale: Set<UUID>
+        do { stale = try store.staleRequests(in: snapshot) } catch {
+            loadHistory(preferred: snapshot.id)
+            report(ReviewHint.changed)
             return
         }
+        for id in stale { snapshot.decisions[id] = .dismissed }
         let body = snapshot.followUp(evidence)
-        if skipped { message(workspaceString("Changed or unavailable requests were excluded. Reopen them in Notes.")) }
+        if !stale.isEmpty {
+            message(workspaceString("Changed or unavailable requests were excluded. Reopen them in Notes."))
+        }
         guard !body.isEmpty else { return }
         followUp = snapshot
         list.deselectAll(nil)
         display(workspaceString("Follow-up"), body, markdown: true)
         actions(preview: true, ready: true)
-        if !skipped { message(workspaceString("Only open requests and flagged edits are included.")) }
+        if stale.isEmpty { message(workspaceString("Only open requests and flagged edits are included.")) }
     }
 
     @objc private func importFile() {
@@ -739,14 +753,13 @@ final class ReviewWorkspace: NSWindowController {
 
     @objc private func confirmDeletion() {
         guard let window, let checkpoint else { return }
-        let alert = NSAlert()
-        alert.messageText = workspaceString("Delete this review?")
-        alert.informativeText = workspaceString(
-            "This deletes the local snapshots, responses and decisions. Your documents and notes are kept.")
-        alert.addButton(withTitle: workspaceString("Delete Review")).hasDestructiveAction = true
-        alert.addButton(withTitle: workspaceString("Cancel"))
+        let alert = NSAlert.reviewConfirmation(
+            workspaceString("Delete this review?"),
+            detail: workspaceString(
+                "This deletes the local snapshots, responses and decisions. Your documents and notes are kept."),
+            action: workspaceString("Delete Review"))
         alert.beginSheetModal(for: window) { [weak self] result in
-            guard let self, result == .alertFirstButtonReturn else { return }
+            guard let self, result == .alertSecondButtonReturn else { return }
             do {
                 try store.delete(checkpoint)
                 loadHistory(preferred: nil)

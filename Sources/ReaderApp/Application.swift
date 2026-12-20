@@ -5,16 +5,21 @@ import UniformTypeIdentifiers
 // SwiftPM resolves resources separately when running the executable outside its app bundle.
 private let appStringsBundle: Bundle = Bundle.main.bundleURL.pathExtension == "app" ? .main : .module
 
-func localized(_ key: String) -> String {
-    appStringsBundle.localizedString(forKey: key, value: nil, table: nil)
+func localized(_ key: String, table: String? = nil) -> String {
+    appStringsBundle.localizedString(forKey: key, value: nil, table: table)
 }
 
 @main
 @MainActor
 final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var readers: [ObjectIdentifier: ReaderWindow] = [:]
+    private let writing = WritingSessions()
+    private lazy var fileActions = WorkspaceFileActions(writing: writing) { [weak self] in
+        self.map { Array($0.readers.values) } ?? []
+    }
     private static let delegate = Application()
     private let preferences = ReadingPreferences.shared
+    private let settings = ReaderSettings()
     #if !APP_STORE
     private let updates = UpdateController()
     #endif
@@ -25,6 +30,8 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let recentMenu = NSMenu()
     private let editorMenu = NSMenu()
     private let reviewMenu = NSMenu()
+    private var writingItems: [NSMenuItem] = []
+    private var writerCommands: [NSMenuItem] = []
     private let baselineMenu = NSMenu()
     private var fileMenu: NSMenu?
     private var shareItem = NSMenuItem()
@@ -41,16 +48,24 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        for reader in readers.values where !reader.canLeaveDocument() {
+        guard !fileActions.isMoving else { return .terminateCancel }
+        for reader in readers.values where reader.writer == nil && !reader.canLeaveDocument() {
             reader.showWindow(nil)
             return .terminateCancel
         }
-        return .terminateNow
+        return writing.prepareToQuit()
     }
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         preferences.applyAppearance()
+        writing.textSize = preferences.textSize
+        writing.onSave = { [weak self] url in
+            NSDocumentController.shared.noteNewRecentDocumentURL(url)
+            guard let self else { return }
+            for reader in readers.values { reader.markdownSaved(at: url) }
+        }
         preferences.sizeChanged = { [weak self] size in
+            self?.writing.textSize = size
             self?.readers.values.forEach { $0.setTextSize(size) }
         }
         NSApp.mainMenu = makeMenu()
@@ -142,39 +157,36 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    @objc func newMarkdown(_ sender: Any?) {
+        let reader = sender as? ReaderWindow ?? NSApp.keyWindow?.windowController as? ReaderWindow
+        startDraft(from: reader, directory: reader?.draftDirectory)
+    }
+
+    private func startDraft(from origin: ReaderWindow?, directory: URL?) {
+        let target: ReaderWindow?
+        if let origin, origin.canReplaceEmptyWindow {
+            target = origin
+        } else if let origin, origin.treeRoot != nil {
+            target = openSibling(of: origin, document: nil, destination: .tab)
+        } else {
+            target = showReader(root: nil, document: nil, replacing: nil)
+        }
+        guard let target else { return }
+        writing.show(directory: directory, owner: target)
+    }
+
     @objc func showOpenPanel(_ sender: Any?) {
-        if let openPanel {
-            openPanel.makeKeyAndOrderFront(nil)
-            return
-        }
-        let origin = sender as? ReaderWindow ?? NSApp.keyWindow?.windowController as? ReaderWindow
-        let panel = NSOpenPanel()
-        panel.allowedContentTypes =
-            ReaderView.markdownExtensions.compactMap { UTType(filenameExtension: $0) } + [.folder]
-        panel.canChooseFiles = true
-        panel.canChooseDirectories = true
-        panel.allowsMultipleSelection = true
-        openPanel = panel
-        panel.begin { [weak self, weak origin] result in
-            self?.openPanel = nil
-            guard result == .OK else { return }
-            for url in panel.urls {
-                if url.hasDirectoryPath {
-                    self?.openFolder(url, replacing: origin)
-                } else {
-                    self?.open(url, replacing: origin)
-                }
-            }
-        }
+        choose(.documents, from: sender)
     }
 
     @objc private func showFolderPanel(_ sender: Any?) {
-        let origin = sender as? ReaderWindow ?? NSApp.keyWindow?.windowController as? ReaderWindow
-        chooseFolder(.open, from: origin)
+        choose(.folder, from: sender)
     }
 
-    private enum FolderAction {
-        case open
+    private enum OpenAction {
+        case documents
+        case recent(URL)
+        case folder
         case browse(URL)
         #if !APP_STORE
             case pullRequest
@@ -190,24 +202,38 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
             FileManager.default.isReadableFile(atPath: folder.path),
             FileManager.default.isExecutableFile(atPath: folder.path)
         else {
-            chooseFolder(.browse(input), from: origin)
+            choose(.browse(input), from: origin)
             return
         }
         openFolder(folder, openLandingDocument: false, replacing: origin)
     }
 
-    private func chooseFolder(_ action: FolderAction, from origin: ReaderWindow?) {
+    private func choose(_ action: OpenAction, from sender: Any?) {
         if let openPanel {
             openPanel.makeKeyAndOrderFront(nil)
             return
         }
+        let origin = sender as? ReaderWindow ?? NSApp.keyWindow?.windowController as? ReaderWindow
         let panel = NSOpenPanel()
-        panel.canChooseFiles = false
         panel.canChooseDirectories = true
+        panel.canChooseFiles = false
         panel.prompt = localized("Open Folder")
-        if let folder = origin?.root { panel.directoryURL = folder }
+        if let root = origin?.root { panel.directoryURL = root }
         switch action {
-        case .open:
+        case .documents, .recent:
+            panel.prompt = localized("Open")
+            if case .recent(let url) = action {
+                panel.allowedContentTypes = ReaderView.markdownContentTypes
+                panel.canChooseDirectories = false
+                panel.directoryURL = url.deletingLastPathComponent()
+                panel.message = String(format: localized("openRecent.authorize"), url.lastPathComponent)
+            } else {
+                panel.allowedContentTypes = ReaderView.markdownContentTypes + [.folder]
+                panel.canChooseDirectories = true
+                panel.allowsMultipleSelection = true
+            }
+            panel.canChooseFiles = true
+        case .folder:
             break
         case .browse(let folder):
             panel.directoryURL = folder
@@ -222,10 +248,16 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
         openPanel = panel
         panel.begin { [weak self, weak origin] result in
             self?.openPanel = nil
-            guard result == .OK, let url = panel.url else { return }
+            guard result == .OK, let url = panel.urls.first else { return }
             switch action {
-            case .open:
-                self?.openFolder(url, replacing: origin)
+            case .documents, .recent, .folder:
+                for selected in panel.urls {
+                    if selected.hasDirectoryPath {
+                        self?.openFolder(selected, replacing: origin)
+                    } else {
+                        self?.open(selected, replacing: origin)
+                    }
+                }
             case .browse:
                 self?.openFolder(url, openLandingDocument: false, replacing: origin)
             #if !APP_STORE
@@ -266,13 +298,16 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @discardableResult
     private func open(_ input: URL, replacing origin: ReaderWindow? = nil) -> ReaderWindow? {
         let url = input.standardizedFileURL.resolvingSymlinksInPath()
-        if let reader = readers.values.first(where: { $0.documentURL == url }) {
+        if let reader = writing.existing(for: url)?.readerOwner
+            ?? readers.values.first(where: { $0.documentURL == url })
+        {
+            reader.refreshIfChanged()
             return present(reader, replacing: origin)
         }
         return showReader(root: ReaderWindow.inferredRoot(for: url), document: url, replacing: origin)
     }
 
-    private func showReader(root: URL, document: URL?, replacing origin: ReaderWindow?) -> ReaderWindow? {
+    private func showReader(root: URL?, document: URL?, replacing origin: ReaderWindow?) -> ReaderWindow? {
         do {
             let reader = try ReaderWindow(root: root, document: document, textSize: preferences.textSize)
             register(reader)
@@ -284,7 +319,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func present(_ reader: ReaderWindow, replacing origin: ReaderWindow?) -> ReaderWindow {
-        if let root = reader.root { workspace.remember(root) }
+        if let root = reader.treeRoot { workspace.remember(root) }
         reader.showWindow(nil)
         // Close only the empty window that initiated this successful open.
         // Another document may have arrived while the panel was on screen.
@@ -297,8 +332,62 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return reader
     }
 
+    // Explicit destinations keep the originating tab intact, even when it is a
+    // folder with no selected file. Routine Open still respects system settings.
+    @discardableResult
+    private func openSibling(of origin: ReaderWindow, document: URL?, destination: ReaderOpenDestination)
+        -> ReaderWindow?
+    {
+        guard let host = origin.window, host.attachedSheet == nil else { return nil }
+        do {
+            let sibling = try ReaderWindow(root: origin.treeRoot, document: document, textSize: preferences.textSize)
+            guard let window = sibling.window else { return nil }
+            register(sibling)
+            if let root = sibling.root { workspace.remember(root) }
+            switch destination {
+            case .tab: host.addTabbedWindow(window, ordered: .above)
+            case .window: window.tabbingMode = .disallowed
+            }
+            sibling.showWindow(nil)
+            window.tabbingMode = .automatic
+            return sibling
+        } catch {
+            ProblemReporter.shared.present(error, during: .opening, in: host)
+            return nil
+        }
+    }
+
     private func register(_ reader: ReaderWindow) {
         let id = ObjectIdentifier(reader)
+        reader.onFileAction = { [weak self, weak reader] action, url in
+            guard let reader else { return }
+            self?.fileActions.request(action, url: url, from: reader)
+        }
+        reader.onNewMarkdown = { [weak self, weak reader] directory in
+            self?.startDraft(from: reader, directory: directory)
+        }
+        reader.onEditMarkdown = { [weak self, weak reader] url, selection, source in
+            guard let reader else { return }
+            self?.writing.edit(url, selection: selection, source: source, owner: reader)
+        }
+        reader.writingChanged = { [weak self, weak reader] in
+            if NSApp.keyWindow?.windowController === reader { self?.updateDocumentMenus(for: reader) }
+        }
+        reader.onNewTab = { [weak self, weak reader] in
+            guard let reader else { return }
+            self?.openSibling(of: reader, document: nil, destination: .tab)
+        }
+        reader.onOpenFile = { [weak self, weak reader] url, placement in
+            guard let reader, let host = reader.window else { return }
+            guard ReaderWindow.isReadableOriginal(url) else {
+                let alert = NSAlert()
+                alert.messageText = writingString("noLocalCopy")
+                alert.informativeText = writingString("noLocalCopyDetail")
+                alert.beginSheetModal(for: host)
+                return
+            }
+            self?.openSibling(of: reader, document: url, destination: placement)
+        }
         reader.onOpenDocument = { [weak self, weak reader] in self?.showOpenPanel(reader) }
         reader.onOpenFolder = { [weak self, weak reader] in self?.showFolderPanel(reader) }
         reader.onBrowseFolder = { [weak self, weak reader] url in
@@ -307,11 +396,20 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         #if !APP_STORE
             reader.onChoosePullRepository = { [weak self, weak reader] in
-                self?.chooseFolder(.pullRequest, from: reader)
+                self?.choose(.pullRequest, from: reader)
+            }
+            reader.onEditPullComment = { [weak self, weak reader] edit in
+                guard let self, let reader else { return }
+                writing.address(edit, from: reader) {
+                    self.openSibling(of: reader, document: edit.url, destination: .tab)
+                }
             }
         #endif
         reader.documentChanged = { [weak self, weak reader] url in
-            if reader?.availableOriginalURL != nil { NSDocumentController.shared.noteNewRecentDocumentURL(url) }
+            if reader?.availableOriginalURL != nil {
+                NSDocumentController.shared.noteNewRecentDocumentURL(url)
+                if let root = reader?.treeRoot { self?.workspace.remember(root) }
+            }
             if NSApp.keyWindow?.windowController === reader { self?.updateDocumentMenus(for: reader) }
         }
         reader.didClose = { [weak self, weak reader] in
@@ -336,7 +434,10 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func updateDocumentMenus(for reader: ReaderWindow?) {
         guard let fileMenu else { return }
         let reader = reader?.window?.attachedSheet == nil ? reader : nil
-        let originalAvailable = reader?.availableOriginalURL != nil
+        let writer = reader?.writer
+        for item in writingItems { item.isHidden = writer == nil }
+        for item in writerCommands { item.target = writer }
+        let originalAvailable = reader?.availableOriginalURL != nil && writer == nil
         let picker = originalAvailable ? reader?.sharingPicker : nil
         if picker !== activeSharingPicker {
             activeSharingPicker = picker
@@ -408,10 +509,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if ReaderDistribution.current == .appStore && !FileManager.default.isReadableFile(atPath: url.path) {
             // A recent path can outlive a sandbox grant. Let the user authorize
             // this document again without requesting blanket folder access.
-            showOpenPanel(nil)
-            openPanel?.canChooseDirectories = false
-            openPanel?.directoryURL = url.deletingLastPathComponent()
-            openPanel?.message = String(format: localized("openRecent.authorize"), url.lastPathComponent)
+            choose(.recent(url), from: item)
             return
         }
         open(url, replacing: NSApp.keyWindow?.windowController as? ReaderWindow)
@@ -428,8 +526,13 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let name = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? localized("Markdown Viewer")
         let app = section(name)
         app.addItem(withTitle: String(format: localized("About %@"), name), action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        app.addItem(.separator())
         #if !APP_STORE
-        updates.addItems(to: app)
+            settings.updates = updates
+        #endif
+        settings.addItem(to: app)
+        #if !APP_STORE
+            updates.addItem(to: app)
         #endif
         app.addItem(.separator())
         let services = NSMenu(title: localized("Services"))
@@ -449,6 +552,10 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let file = section(localized("File"))
         fileMenu = file
         file.delegate = self
+        file.addItem(withTitle: writingString("new"), action: #selector(newMarkdown(_:)), keyEquivalent: "n").target =
+            self
+        file.addItem(
+            withTitle: localized("New Tab"), action: #selector(NSResponder.newWindowForTab(_:)), keyEquivalent: "t")
         file.addItem(withTitle: localized("Open…"), action: #selector(showOpenPanel(_:)), keyEquivalent: "o").target = self
         let folder = file.addItem(withTitle: localized("Open Folder…"), action: #selector(showFolderPanel(_:)), keyEquivalent: "o")
         folder.keyEquivalentModifierMask = [.command, .shift]
@@ -459,11 +566,35 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
         recentMenu.autoenablesItems = false
         file.addItem(withTitle: localized("Close Window"), action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         file.addItem(.separator())
+        file.addItem(
+            withTitle: writingString("edit"), action: #selector(ReaderWindow.editMarkdown(_:)),
+            keyEquivalent: "e"
+        ).keyEquivalentModifierMask = [.command, .shift]
+        file.addItem(
+            withTitle: writingString("save"), action: #selector(WritingWindow.saveMarkdown(_:)), keyEquivalent: "s")
+        file.addItem(
+            withTitle: writingString("saveAs"), action: #selector(WritingWindow.saveMarkdownAs(_:)),
+            keyEquivalent: "s"
+        ).keyEquivalentModifierMask = [.command, .shift]
+        #if !APP_STORE
+            file.addItem(
+                withTitle: FileProposal.title, action: #selector(ReaderWindow.proposeDocument(_:)), keyEquivalent: "")
+        #endif
+        file.addItem(.separator())
+        file.addItem(
+            withTitle: localized("rename", table: "Files"), action: #selector(ReaderWindow.renameDocument(_:)),
+            keyEquivalent: "")
+        file.addItem(
+            withTitle: localized("trash", table: "Files"), action: #selector(ReaderWindow.trashDocument(_:)),
+            keyEquivalent: "")
+        file.addItem(.separator())
         editorItem = file.addItem(withTitle: localized("Open in Editor"), action: nil, keyEquivalent: "")
         editorItem.submenu = editorMenu
         editorItem.isEnabled = false
         editorMenu.delegate = self
-        file.addItem(withTitle: localized("Show in Finder"), action: #selector(ReaderWindow.showInFinder(_:)), keyEquivalent: "")
+        file.addItem(
+            withTitle: localized("Show in Finder"), action: #selector(ReaderWindow.showInFinder(_:)),
+            keyEquivalent: "r")
         shareItem = file.addItem(withTitle: localized("Share"), action: nil, keyEquivalent: "")
         shareItem.isEnabled = false
         file.addItem(.separator())
@@ -485,6 +616,10 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
             withTitle: localized("Find…"), action: #selector(ReaderWindow.findInDocument(_:)),
             keyEquivalent: "f")
         find.tag = NSTextFinder.Action.showFindInterface.rawValue
+        let replace = edit.addItem(
+            withTitle: localized("Find and Replace…"), action: find.action, keyEquivalent: "f")
+        replace.keyEquivalentModifierMask = [.command, .option]
+        replace.tag = NSTextFinder.Action.showReplaceInterface.rawValue
         let again = edit.addItem(withTitle: localized("Find Next"), action: find.action, keyEquivalent: "g")
         again.tag = NSTextFinder.Action.nextMatch.rawValue
         let previous = edit.addItem(withTitle: localized("Find Previous"), action: find.action, keyEquivalent: "g")
@@ -493,9 +628,32 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let useSelection = edit.addItem(
             withTitle: localized("Use Selection for Find"), action: find.action, keyEquivalent: "e")
         useSelection.tag = NSTextFinder.Action.setSearchString.rawValue
+        let format = section(writingString("format"))
+        WritingWindow.addCommands(to: format)
+        writingItems = [replace] + menu.items.filter { $0.submenu === format }
         let view = section(localized("View"))
         view.delegate = self
         preferences.addItems(to: view)
+        let sourceItem = view.addItem(
+            withTitle: writingString("sourceMode"), action: #selector(WritingWindow.toggleSource(_:)),
+            keyEquivalent: "r"
+        )
+        let previewItem = view.addItem(
+            withTitle: writingString("preview"), action: #selector(WritingWindow.togglePreview(_:)),
+            keyEquivalent: "p"
+        )
+        sourceItem.keyEquivalentModifierMask = [.command, .shift]
+        previewItem.keyEquivalentModifierMask = [.command, .shift]
+        writingItems += [sourceItem, previewItem]
+        writerCommands =
+            format.items.filter { !$0.isSeparatorItem }.flatMap { $0.submenu?.items ?? [$0] } + [
+                sourceItem, previewItem,
+            ]
+        writerCommands += file.items.filter {
+            $0.action == #selector(WritingWindow.saveMarkdown(_:))
+                || $0.action == #selector(WritingWindow.saveMarkdownAs(_:))
+        }
+        for item in writingItems { item.isHidden = true }
         #if !APP_STORE
         let changes = view.addItem(withTitle: localized("toolbar.compare"), action: #selector(ReaderWindow.toggleChanges(_:)), keyEquivalent: "d")
         changes.keyEquivalentModifierMask = [.command, .shift]
@@ -543,7 +701,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
 }
 
 private func workspaceLaunchString(_ key: String) -> String {
-    appStringsBundle.localizedString(forKey: key, value: nil, table: "WorkspaceLaunch")
+    localized(key, table: "WorkspaceLaunch")
 }
 
 #if !APP_STORE

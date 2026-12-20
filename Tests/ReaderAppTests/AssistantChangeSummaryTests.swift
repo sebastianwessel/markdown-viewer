@@ -47,13 +47,14 @@ final class AssistantChangeSummaryTests: XCTestCase {
         XCTAssertEqual(huge.scopes, [.diff])
     }
 
-    private func showChat(diff: String? = nil) throws -> ReviewAssistant {
+    private func showChat(diff: String? = nil, lastUsed: AssistantModel? = nil) throws -> ReviewAssistant {
         _ = NSApplication.shared
         let chat = try XCTUnwrap(
             ReviewAssistant(
                 document: URL(fileURLWithPath: "/sample/Deploy.md"), markdown: nil, diff: diff ?? patch,
                 selection: "Private"))
         chat.services.defaults = UserDefaults(suiteName: UUID().uuidString)!
+        chat.services.defaults.set(lastUsed?.preference, forKey: AssistantModel.lastUsedKey)
         chat.services.availability = { .available }
         #if !APP_STORE
             chat.services.discover = { [.init(provider: .codex, executable: URL(fileURLWithPath: "/stub/codex"))] }
@@ -150,9 +151,10 @@ final class AssistantChangeSummaryTests: XCTestCase {
 
     #if !APP_STORE
         func testRememberedExternalProviderOnlyGetsADraftEvenWithAlwaysAllow() async throws {
-            let chat = try showChat()
+            let chat = try showChat(lastUsed: .external(.codex))
             defer { chat.close() }
-            chat.services.defaults.set(AssistantModel.external(.codex).preference, forKey: "PreferredAssistant")
+            // A Settings change during discovery must leave this chat on the original destination.
+            chat.services.defaults.set(AssistantModel.onDevice.preference, forKey: AssistantModel.defaultKey)
             AssistantPermission(provider: .codex, defaults: chat.services.defaults).mode = .always
             chat.services.localAnswer = { _ in
                 XCTFail("Never replace an explicit provider choice")

@@ -48,12 +48,13 @@ final class ReaderReviewFlowTests: XCTestCase {
         }
         for excluded in [root.path, "old.md", "Personal reminder"] { XCTAssertFalse(preview.contains(excluded)) }
         XCTAssertEqual(drafts.first?.path(in: other), "Guide.md")
-        let checkpoint = try ReviewCheckpointStore(root: root).capture(drafts)
+        let history = ReviewCheckpointStore(root: root)
+        let checkpoint = try history.capture(drafts)
         XCTAssertNoThrow(try ReviewDraft.validate(drafts))
-        XCTAssertNoThrow(try ReviewDraft.validateFollowUp(checkpoint))
+        XCTAssertTrue(try history.staleRequests(in: checkpoint).isEmpty)
         try ReviewStore(document: url).update { $0[0].intent = .note }
         XCTAssertThrowsError(try ReviewDraft.validate(drafts)) { XCTAssertFalse($0.localizedDescription.isEmpty) }
-        XCTAssertThrowsError(try ReviewDraft.validateFollowUp(checkpoint))
+        XCTAssertEqual(try history.staleRequests(in: checkpoint), [request.id])
         XCTAssertThrowsError(try ReviewDraft.setResolved(true, for: request, at: url))
         XCTAssertEqual(try ReviewDraft.collect(root: root).count, 2)
         XCTAssertEqual(try Data(contentsOf: url), Data(original.utf8))

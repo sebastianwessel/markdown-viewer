@@ -2,8 +2,7 @@ import AppKit
 import ReaderRendering
 
 private func composerString(_ key: String) -> String {
-    let bundle: Bundle = Bundle.main.bundleURL.pathExtension == "app" ? .main : .module
-    return bundle.localizedString(forKey: key, value: nil, table: "Composer")
+    localized(key, table: "Composer")
 }
 
 extension ReviewIntent {
@@ -35,31 +34,12 @@ extension ReviewIntent {
     }
 }
 
-/// Draw the prompt without inserting it into editable text, undo or copied selections.
-private final class CommentInput: NSTextView {
-    var prompt = "" {
-        didSet {
-            setAccessibilityPlaceholderValue(prompt)
-            needsDisplay = true
-        }
-    }
-
-    override func draw(_ dirtyRect: NSRect) {
-        super.draw(dirtyRect)
-        guard string.isEmpty, let font else { return }
-        let x = textContainerOrigin.x + (textContainer?.lineFragmentPadding ?? 0)
-        let rect = bounds.insetBy(dx: x + 1, dy: textContainerOrigin.y)
-        (prompt as NSString).draw(
-            in: rect, withAttributes: [.font: font, .foregroundColor: NSColor.placeholderTextColor])
-    }
-}
-
 /// One editor, anchored beside the passage when visible. Document-wide and
 /// detached notes use the same controls in a sheet when there is no anchor.
 @MainActor
 final class CommentSheet: NSObject, NSTextViewDelegate, NSPopoverDelegate {
     static let editorID = NSUserInterfaceItemIdentifier("ReaderCommentEditor")
-    private let input = CommentInput(frame: NSRect(x: 0, y: 0, width: 360, height: 92))
+    private let input = ReviewDraftTextView(frame: NSRect(x: 0, y: 0, width: 360, height: 92))
     private let saveButton = NSButton()
     private let cancelButton = NSButton()
     private let deleteButton = NSButton()
@@ -120,30 +100,11 @@ final class CommentSheet: NSObject, NSTextViewDelegate, NSPopoverDelegate {
         hint.font = .systemFont(ofSize: 12)
         hint.textColor = .secondaryLabelColor
 
-        let scroll = NSScrollView()
-        scroll.borderType = .bezelBorder
-        scroll.hasVerticalScroller = true
-        scroll.autohidesScrollers = true
-        input.isRichText = false
-        if #available(macOS 15.0, *) {
-            input.writingToolsBehavior = .complete
-            input.allowedWritingToolsResultOptions = [.plainText]
-        }
-        input.allowsUndo = true
-        input.isAutomaticQuoteSubstitutionEnabled = false
-        input.isAutomaticDashSubstitutionEnabled = false
-        input.minSize = .zero
-        input.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
-        input.isVerticallyResizable = true
-        input.isHorizontallyResizable = false
-        input.autoresizingMask = [.width]
-        input.textContainer?.widthTracksTextView = true
-        input.textContainerInset = NSSize(width: 6, height: 8)
-        input.font = .systemFont(ofSize: 14)
+        let scroll = input.makeDraftScrollView()
+        if #available(macOS 15, *) { input.writingToolsBehavior = .complete }
         input.setAccessibilityLabel(reviewString("Comment"))
         input.string = draft.comment
         input.delegate = self
-        scroll.documentView = input
 
         cancelButton.title = reviewString("Cancel")
         cancelButton.bezelStyle = .push
@@ -227,7 +188,7 @@ final class CommentSheet: NSObject, NSTextViewDelegate, NSPopoverDelegate {
             hint.stringValue = composerString("Included in your review. Nothing is sent on save.")
         }
         purpose.setAccessibilityHelp(intent.hint)
-        input.prompt = intent.prompt
+        input.placeholder = intent.prompt
         input.setAccessibilityHelp(hint.stringValue)
         updateActions()
     }
@@ -329,13 +290,11 @@ final class CommentSheet: NSObject, NSTextViewDelegate, NSPopoverDelegate {
     }
 
     static func deleteAlert(_ note: ReviewNote) -> NSAlert {
-        let alert = NSAlert()
-        alert.messageText = composerString(note.comment.isEmpty ? "Delete this highlight?" : "Delete this comment?")
         let selection = note.comment.isEmpty ? note.anchor.quote : note.comment
-        alert.informativeText = String(selection.prefix(180)) + (selection.count > 180 ? "…" : "")
-        alert.addButton(withTitle: reviewString("Cancel")).keyEquivalent = "\u{1b}"
-        alert.addButton(withTitle: composerString("Delete")).hasDestructiveAction = true
-        return alert
+        return .reviewConfirmation(
+            composerString(note.comment.isEmpty ? "Delete this highlight?" : "Delete this comment?"),
+            detail: String(selection.prefix(180)) + (selection.count > 180 ? "…" : ""),
+            action: composerString("Delete"))
     }
 
     private func confirm(_ alert: NSAlert, commit: @escaping () -> Bool) {
@@ -365,11 +324,10 @@ final class CommentSheet: NSObject, NSTextViewDelegate, NSPopoverDelegate {
 
     private func confirmDiscard() {
         guard !confirming else { return }
-        let alert = NSAlert()
-        alert.messageText = composerString("Discard your edits?")
-        alert.informativeText = composerString("Your changes to this comment haven’t been saved.")
-        alert.addButton(withTitle: composerString("Keep Editing")).keyEquivalent = "\u{1b}"
-        alert.addButton(withTitle: composerString("Discard")).hasDestructiveAction = true
+        let alert = NSAlert.reviewConfirmation(
+            composerString("Discard your edits?"),
+            detail: composerString("Your changes to this comment haven’t been saved."),
+            action: composerString("Discard"), cancel: composerString("Keep Editing"))
         confirm(alert) { true }
     }
 

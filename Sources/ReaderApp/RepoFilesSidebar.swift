@@ -32,6 +32,7 @@ final class RepoFilesSidebar: NSViewController, NSOutlineViewDataSource, NSOutli
     ]
 
     private let outline = FileOutlineView()
+    var keyboardTarget: NSOutlineView { outline }
     private var filesCollapsed = false
     private var lastRevealedPath: String?
     private(set) lazy var repositoryNavigation: RepositoryNavigation = RepositoryNavigation(outline: outline) {
@@ -67,7 +68,14 @@ final class RepoFilesSidebar: NSViewController, NSOutlineViewDataSource, NSOutli
     var onOpenFile: ((URL) -> Void)?
     var onFilesExpanded: (() -> Void)?
     var onSelectFolder: ((URL) -> Void)?
-    var fileMenu: ((URL) -> NSMenu?)?
+    var fileMenu: ((URL, Bool) -> NSMenu?)?
+    var fileCommand: ((SidebarFileCommand, URL) -> Bool)?
+    var selectedFolder: URL? {
+        guard outline.selectedRow >= 0, let item = outline.item(atRow: outline.selectedRow) as? Item,
+            item.isDirectory
+        else { return nil }
+        return item.url.standardizedFileURL
+    }
 
     override func loadView() {
         let sidebar = NSView()
@@ -85,17 +93,23 @@ final class RepoFilesSidebar: NSViewController, NSOutlineViewDataSource, NSOutli
         outline.headerView = nil
         outline.backgroundColor = .clear
         outline.setAccessibilityLabel(localized("repository.files"))
+        outline.setAccessibilityHelp(localized("keyboardHelp", table: "Files"))
         outline.delegate = self
         outline.dataSource = self
         outline.target = self
         outline.action = #selector(clickedRow)
         outline.activateSelection = { [weak self] in self?.openSelection() }
         outline.confirmSelection = { [weak self] in self?.confirmSelection() }
+        outline.fileCommand = { [weak self] command in
+            guard let self, self.outline.selectedRow >= 0,
+                let item = self.outline.item(atRow: self.outline.selectedRow) as? Item, !item.isDirectory
+            else { return false }
+            return self.fileCommand?(command, item.url.standardizedFileURL) == true
+        }
         outline.menuForRow = { [weak self] row in
-            guard let self, let item = self.outline.item(atRow: row) as? Item, !item.isDirectory else {
-                return nil
-            }
-            return self.fileMenu?(item.url)
+            guard let self, let item = self.outline.item(atRow: row) as? Item else { return nil }
+            // Directory listings may use /private/var while the workspace uses /var.
+            return self.fileMenu?(item.url.standardizedFileURL, item.isDirectory)
         }
         scroll.documentView = outline
         empty.textColor = .secondaryLabelColor
@@ -259,12 +273,7 @@ final class RepoFilesSidebar: NSViewController, NSOutlineViewDataSource, NSOutli
         guard !urls.isEmpty else { return }
         shortcutTask = Task { [weak self] in
             let available = await Task.detached(priority: .userInitiated) {
-                urls.filter {
-                    if changes[$0.path] != nil { return true }
-                    return $0.resolvingSymlinksInPath().path == $0.path
-                        && FileManager.default.isReadableFile(atPath: $0.path)
-                        && (try? $0.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true
-                }
+                urls.filter { changes[$0.path] != nil || ReaderWindow.isReadableOriginal($0) }
             }.value
             guard let self, !Task.isCancelled, self.root === item else { return }
             item.children = available.map { url in
@@ -661,26 +670,52 @@ final class RepoFilesSidebar: NSViewController, NSOutlineViewDataSource, NSOutli
     }
 }
 
+enum SidebarFileCommand: Int { case rename, trash, copyPath, reveal }
+
 @MainActor
 private final class FileOutlineView: NSOutlineView {
     var activateSelection: (() -> Void)?
     var confirmSelection: (() -> Void)?
     var menuForRow: ((Int) -> NSMenu?)?
+    var fileCommand: ((SidebarFileCommand) -> Bool)?
 
     override func menu(for event: NSEvent) -> NSMenu? {
-        let targetRow = row(at: convert(event.locationInWindow, from: nil))
+        let targetRow = event.type == .keyDown ? selectedRow : row(at: convert(event.locationInWindow, from: nil))
         guard targetRow >= 0 else { return nil }
         return menuForRow?(targetRow)
     }
 
-    override func keyDown(with event: NSEvent) {
-        switch event.keyCode {
-        case 36, 76: confirmSelection?()
-        default:
-            let previous = selectedRow
-            super.keyDown(with: event)
-            if selectedRow != previous { activateSelection?() }
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if window?.firstResponder === self, handleShortcut(event) { return true }
+        return super.performKeyEquivalent(with: event)
+    }
+
+    private func handleShortcut(_ event: NSEvent) -> Bool {
+        let modifiers = event.modifierFlags.intersection([.command, .option, .shift, .control])
+        if modifiers == .command, event.keyCode == 51 {
+            return event.isARepeat || fileCommand?(.trash) == true
         }
+        if modifiers == [.option, .command], event.charactersIgnoringModifiers == "c" {
+            return fileCommand?(.copyPath) == true
+        }
+        return false
+    }
+
+    override func keyDown(with event: NSEvent) {
+        if handleShortcut(event) { return }
+        if event.keyCode == 36 || event.keyCode == 76 {
+            guard !event.isARepeat else { return }
+            if event.keyCode == 36, event.modifierFlags.intersection([.command, .option, .shift, .control]).isEmpty,
+                fileCommand?(.rename) == true
+            {
+                return
+            }
+            confirmSelection?()
+            return
+        }
+        let previous = selectedRow
+        super.keyDown(with: event)
+        if selectedRow != previous { activateSelection?() }
     }
 }
 

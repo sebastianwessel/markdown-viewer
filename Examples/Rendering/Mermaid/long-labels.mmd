@@ -1,0 +1,11 @@
+flowchart LR
+    accTitle: Customer data access review
+    accDescr: A reviewer can approve temporary access, request additional evidence or reject the request. An audit entry records every decision.
+    Start[Request temporary access to customer data] --> Review{Is the business justification sufficient?}
+    Review -->|Approved by the data owner| Grant[Grant access for one working day]
+    Review -->|Missing supporting evidence| Clarify[Ask the requester for more detail]
+    Review -->|Outside the permitted scope| Deny[Decline access and explain why]
+    Clarify -->|Updated justification received| Review
+    Grant --> Audit[Write a record to the audit log]
+    Deny --> Audit
+    Clarify --> Audit

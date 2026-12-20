@@ -1,6 +1,6 @@
 import AppKit
 
-public struct ReaderHeading: Identifiable, Hashable {
+public struct ReaderHeading: Identifiable, Hashable, Sendable {
     public let id: String
     public let title: String
     public let level: Int
@@ -29,10 +29,19 @@ final class MarkdownDocument {
     }
     private var positions: [(rendered: NSRange, source: SourceSpan)] = []
     private var sourceIndex: [PassageSpan]?
-    private var nextHeadingSuffix: [String: Int] = [:]
     private(set) var tableRanges: [NSRange] = []
 
-    init(source: String, directory: URL, appearance: NSAppearance = .currentDrawing(), allowsCodeCopy: Bool = true, showsInlineDocumentProperties: Bool = true) throws {
+    /// Raw comparisons reuse the parser's source mappings and text styles, but
+    /// never read nearby files, prepare downloads, or render diagrams.
+    convenience init(raw source: String) throws {
+        try self.init(source: source, directory: nil, allowsCodeCopy: false, showsInlineDocumentProperties: false)
+        makeRaw()
+    }
+
+    init(
+        source: String, directory: URL?, appearance: NSAppearance = .currentDrawing(), allowsCodeCopy: Bool = true,
+        showsInlineDocumentProperties: Bool = true
+    ) throws {
         self.source = source
         let html = ReaderHTML()
         let frontMatter = DocumentFrontMatter(source)
@@ -46,7 +55,8 @@ final class MarkdownDocument {
         }
         let body = frontMatter?.body ?? source
         var footnotes = FootnoteSection(body, original: sourceLines)
-        let parsed = try AttributedString(markdown: footnotes.body, options: .init(appliesSourcePositionAttributes: true))
+        var math = MarkdownMath()
+        let parsed = try math.parse(footnotes.body, original: sourceLines)
         var table: TableLayout?
         var seenQuotes = Set<Int>()
         var alerts: [Int: GitHubAlert] = [:]
@@ -54,11 +64,12 @@ final class MarkdownDocument {
         if let lastHeaderLine = frontMatter?.lines.last, let header = Range(lastHeaderLine, in: source) {
             sourceCursor = header.upperBound
         }
+        var identifiers = ReaderHeading.Identifiers()
         var markerWidths: [Int: CGFloat] = [:]
         var previousWasList = false
         for (intent, range) in parsed.runs[\.presentationIntent] {
             let block = MarkdownBlock(intent)
-            let style = paragraphStyle(for: block)
+            let style = ReaderTextStyle.paragraphStyle(for: block, first: text.length == 0)
             if previousWasList && block.listItem == nil { style.paragraphSpacingBefore = max(10, style.paragraphSpacingBefore) }
             previousWasList = block.listItem != nil
             let startsBlock = block.table == nil || table?.id != block.table?.id
@@ -111,6 +122,7 @@ final class MarkdownDocument {
             }
             var followsAlertTitle = false
             var codeToCopy = ""
+            var fallbackStart: Int?
             for run in parsed[range].runs {
                 if skipFollowingTaskSpace, taskPrefixLength == 0 {
                     if let first = parsed[run.range].characters.first, first == " " || first == "\t" { taskPrefixLength = 1 }
@@ -127,26 +139,47 @@ final class MarkdownDocument {
                     if !(run.inlinePresentationIntent ?? []).intersection([.softBreak, .lineBreak]).isEmpty { content = "\n" }
                     followsAlertTitle = false
                 }
-                let base = attributes(for: run, block: block, style: style)
+                let base = ReaderTextStyle.attributes(for: run, block: block, style: style)
                 let inline = run.inlinePresentationIntent ?? []
+                let position = run.markdownSourcePosition.map { table == nil ? $0 : sourceLines.tablePosition($0) }
                 if inline.contains(.inlineHTML) || inline.contains(.blockHTML) {
-                    let sourceRange = run.markdownSourcePosition.flatMap { self.sourceRange(of: $0) }
+                    let sourceRange = position.flatMap { self.sourceRange(of: $0) }
                     if let sourceRange { sourceCursor = max(sourceCursor, sourceRange.upperBound) }
                     let htmlText = sourceRange.map { String(source[$0]) } ?? content
                     html.consume(htmlText, rawBase: sourceRange.map { NSRange($0, in: source).location },
                                  base: base, in: text) { image, link, attrs in
                         let start = self.text.length
-                        self.addImage(image.url, alt: image.alt, link: link, attributes: attrs, directory: directory)
-                        guard self.text.length > start, let attachment = self.text.attribute(.attachment, at: start, effectiveRange: nil) as? MediaAttachment else { return }
+                        let attachment: MediaAttachment
+                        let variants = image.variants.compactMapValues { variant in
+                            directory.flatMap { ReaderImage.local(variant.path, below: $0) }
+                        }
+                        if let available = variants[false] ?? variants[true] {
+                            // Prefer local artwork over fetching a remote fallback. A lone
+                            // variant can cover both appearances if the fallback is missing.
+                            var fallback = available
+                            if variants.count == 1, let directory, image.url.scheme == nil, image.url.host == nil,
+                                !image.url.path.hasPrefix("/"),
+                                let local = ReaderImage.local(image.url.path, below: directory)
+                            {
+                                fallback = local
+                            }
+                            let title = ReaderHeading.imageTitle(for: image.url, alt: image.alt)
+                            attachment = self.addMedia(fallback, title: title, link: link, attributes: attrs)
+                        } else {
+                            self.addImage(
+                                image.url, alt: image.alt, link: link, attributes: attrs, directory: directory)
+                            guard self.text.length > start,
+                                let media = self.text.attribute(.attachment, at: start, effectiveRange: nil)
+                                    as? MediaAttachment
+                            else { return }
+                            attachment = media
+                        }
                         attachment.displayWidth = image.width
                         attachment.displayHeight = image.height
                         if !image.variants.isEmpty, let fallback = attachment.resolvedImage {
-                            attachment.appearanceImages = [false: fallback, true: fallback]
-                            for (dark, variant) in image.variants {
-                                if let loaded = ReaderImage.local(variant.path, below: directory) {
-                                    attachment.appearanceImages[dark] = loaded
-                                }
-                            }
+                            attachment.appearanceImages = [
+                                false: variants[false] ?? fallback, true: variants[true] ?? fallback,
+                            ]
                             if let selected = attachment.media?.image(for: appearance) { attachment.install(selected) }
                             self.themedMedia.append((attachment, NSRange(location: start, length: 1)))
                         }
@@ -159,19 +192,39 @@ final class MarkdownDocument {
                 html.beginBody(in: text, base: base)
                 let attributes = html.styled(base)
                 let offset = text.length
-                if let url = imageURL(for: run) {
+                if let literal = math.literal(run, at: position) {
+                    let span = NSRange(literal, in: source)
+                    var mathStyle = attributes
+                    if source[literal].hasPrefix("$$") { mathStyle[ReaderTextStyle.displayMath] = offset }
+                    append(String(source[literal]), attributes: mathStyle)
+                    positions.append((NSRange(location: offset, length: span.length), .literal(span)))
+                } else if let url = imageURL(for: run) {
                     addImage(url, alt: content, link: attributes[.link] as? URL, attributes: attributes, directory: directory)
-                } else if block.isMermaid, let diagram = try? DiagramArtwork(source: content, appearance: appearance),
-                          let image = diagram.image(for: appearance) {
-                    let attachment = addMedia(image, title: NSLocalizedString("Diagram", comment: "Diagram inspector title"), attributes: attributes)
-                    attachment.diagram = diagram
-                    themedMedia.append((attachment, NSRange(location: offset, length: 1)))
+                    if text.length > offset, text.attribute(.attachment, at: offset, effectiveRange: nil) == nil,
+                        let position, let raw = sourceRange(of: position),
+                        let label = source[raw].range(of: content, options: .literal),
+                        source[label].utf16.count == text.length - offset
+                    {
+                        positions.append((NSRange(offset..<text.length), .literal(NSRange(label, in: source))))
+                    }
+                } else if directory != nil, block.isMermaid {
+                    if appendDiagram(content, appearance: appearance, attributes: attributes) {
+                        let start = text.length
+                        fallbackStart = start
+                        append(content, attributes: attributes)
+                        codeToCopy =
+                            run.markdownSourcePosition.map {
+                                mapCodeLines(content, renderedAt: start, position: $0)
+                            } ?? content
+                    }
                 } else if !block.code, run.link == nil, !(run.inlinePresentationIntent ?? []).contains(.code),
-                          appendReferences(content, run: run, notes: &footnotes, attributes: attributes) {
+                    appendReferences(content, position: position, notes: &footnotes, attributes: attributes)
+                {
                     // Reference rendering records source ranges as it writes the replacement text.
                 } else if !block.code, attributes[.link] == nil, !inline.contains(.code), content.contains(":"),
-                          let position = run.markdownSourcePosition, let raw = sourceRange(of: position),
-                          appendEmojiText(content, rawRange: NSRange(raw, in: source), attributes: attributes) {
+                    let position, let raw = sourceRange(of: position),
+                    appendEmojiText(content, rawRange: NSRange(raw, in: source), attributes: attributes)
+                {
                     // Each expanded alias retains its own original source span.
                 } else {
                     append(content, attributes: attributes)
@@ -179,9 +232,11 @@ final class MarkdownDocument {
                     if let recovered = autolinkRange(for: run, text: content, cursor: sourceCursor, excluding: footnotes.removed) {
                         positions.append((rendered, .literal(NSRange(recovered, in: source))))
                         sourceCursor = recovered.upperBound
-                    } else if let position = run.markdownSourcePosition, rendered.length > 0 {
+                    } else if let position, rendered.length > 0 {
                         if block.code {
                             codeToCopy += mapCodeLines(content, renderedAt: offset, position: position)
+                        } else if table != nil {
+                            mapTableText(content, at: rendered, position: position)
                         } else {
                             positions.append((rendered, .markdown(position, skippedPrefix: taskPrefixLength)))
                         }
@@ -189,7 +244,7 @@ final class MarkdownDocument {
                         codeToCopy += content
                     }
                 }
-                if let position = run.markdownSourcePosition, let raw = sourceRange(of: position) {
+                if let position, let raw = sourceRange(of: position) {
                     sourceCursor = max(sourceCursor, source[raw].range(of: content, options: .literal)?.upperBound ?? raw.upperBound)
                 }
                 taskPrefixLength = 0
@@ -197,9 +252,12 @@ final class MarkdownDocument {
             if let language = block.language, !block.isMermaid {
                 CodeHighlighter.highlight(text, range: NSRange(location: start, length: text.length - start), language: language)
             }
-            if block.code, text.length > start, text.attribute(.attachment, at: start, effectiveRange: nil) == nil {
-                let range = NSRange(location: blockStart, length: text.length - blockStart)
-                codeBlocks[blockStart] = ReaderCodeBlock(language: block.language, contents: codeToCopy)
+            let codeStart = fallbackStart ?? blockStart
+            if block.code, text.length > codeStart,
+                text.attribute(.attachment, at: codeStart, effectiveRange: nil) == nil
+            {
+                let range = NSRange(location: codeStart, length: text.length - codeStart)
+                codeBlocks[codeStart] = ReaderCodeBlock(language: block.language, contents: codeToCopy)
                 ReaderTextStyle.styleCodeBlock(in: text, range: range, style: style,
                                                showHeader: allowsCodeCopy || block.language != nil)
             }
@@ -209,18 +267,9 @@ final class MarkdownDocument {
                 text.enumerateAttribute(.attachment, in: renderedRange) { value, span, _ in
                     title += (value as? MediaAttachment)?.title ?? text.mutableString.substring(with: span)
                 }
-                let base = title.lowercased().replacingOccurrences(of: #"[^\p{L}\p{M}\p{N}\s_-]"#, with: "", options: .regularExpression)
-                    .split(whereSeparator: \.isWhitespace).joined(separator: "-")
-                let stem = base.isEmpty ? "heading" : base
-                var id = stem
-                var suffix = nextHeadingSuffix[stem] ?? 1
-                while destinations[id] != nil {
-                    id = "\(stem)-\(suffix)"
-                    suffix += 1
-                }
-                nextHeadingSuffix[stem] = suffix
-                headings.append(ReaderHeading(id: id, title: title, level: level))
-                destinations[id] = renderedRange
+                let heading = identifiers.make(title: title, level: level)
+                headings.append(heading)
+                destinations[heading.id] = renderedRange
             }
             if let table, let column = block.cell {
                 table.measure(in: text, range: NSRange(location: start, length: text.length - start), column: column)
@@ -485,15 +534,46 @@ final class MarkdownDocument {
         MarkdownSourceLines.range(position, in: sourceLines.rows)
     }
 
+    private func mapTableText(
+        _ content: String, at rendered: NSRange, position: AttributedString.MarkdownSourcePosition
+    ) {
+        guard content.contains("|"), let origin = sourceRange(of: position),
+            source[origin] == content.replacingOccurrences(of: "|", with: "\\|")
+        else {
+            positions.append((rendered, .markdown(position, skippedPrefix: 0)))
+            return
+        }
+        // Keep text on either side selectable independently.
+        var display = rendered.location
+        var raw = NSRange(origin, in: source).location
+        for (index, part) in content.split(separator: "|", omittingEmptySubsequences: false).enumerated() {
+            if index > 0 {
+                positions.append(
+                    (NSRange(location: display, length: 1), .transformed(NSRange(location: raw, length: 2))))
+                display += 1
+                raw += 2
+            }
+            let length = part.utf16.count
+            if length > 0 {
+                positions.append(
+                    (NSRange(location: display, length: length), .literal(NSRange(location: raw, length: length))))
+                display += length
+                raw += length
+            }
+        }
+    }
+
     private func autolinkRange(for run: AttributedString.Runs.Run, text: String, cursor: String.Index,
-                               excluding removed: [Range<String.Index>]) -> Range<String.Index>? {
+        excluding removed: [Range<String.Index>] = [], until end: String.Index? = nil
+    ) -> Range<String.Index>? {
         // Foundation supplies the extended autolink URL, but www and email runs can
         // lack source positions entirely. Only infer offsets for an actual autolink.
         guard let link = run.link, !text.isEmpty,
               [text, "http://" + text, "mailto:" + text].contains(link.absoluteString),
               run.markdownSourcePosition == nil else { return nil }
         var next = cursor
-        while let match = source[next...].range(of: text, options: .literal) {
+        let limit = end ?? source.endIndex
+        while next < limit, let match = source[next..<limit].range(of: text, options: .literal) {
             guard let skipped = removed.first(where: { $0.contains(match.lowerBound) }) else { return match }
             next = skipped.upperBound
         }
@@ -527,10 +607,13 @@ final class MarkdownDocument {
         append(title, attributes: attributes)
     }
 
-    private func appendReferences(_ content: String, run: AttributedString.Runs.Run, notes: inout FootnoteSection,
-                                  attributes: [NSAttributedString.Key: Any]) -> Bool {
-        guard !notes.definitions.isEmpty, content.contains("[^"), let position = run.markdownSourcePosition,
-              let span = sourceRange(of: position) else { return false }
+    private func appendReferences(
+        _ content: String, position: AttributedString.MarkdownSourcePosition?,
+        notes: inout FootnoteSection, attributes: [NSAttributedString.Key: Any]
+    ) -> Bool {
+        guard !notes.definitions.isEmpty, content.contains("[^"), let position,
+            let span = sourceRange(of: position)
+        else { return false }
         let visible = content as NSString
         let raw = String(source[span]) as NSString
         let rawStart = NSRange(span, in: source).location
@@ -590,13 +673,17 @@ final class MarkdownDocument {
     private func appendFootnotes(_ notes: FootnoteSection) throws {
         guard !notes.order.isEmpty else { return }
         let headerStyle = NSMutableParagraphStyle()
+        headerStyle.headerLevel = 2
         headerStyle.paragraphSpacingBefore = 16
         headerStyle.paragraphSpacing = 6
         append(NSLocalizedString("Footnotes", comment: "Footnote list heading") + "\n",
                attributes: [.font: NSFont.systemFont(ofSize: 17, weight: .semibold), .foregroundColor: NSColor.labelColor,
                             .paragraphStyle: headerStyle])
         for (index, label) in notes.order.enumerated() {
-            guard let note = notes.definitions[label] else { continue }
+            guard let note = notes.definitions[label], let firstLine = note.lines.first, let lastLine = note.lines.last
+            else { continue }
+            // Definitions can render in a different order than they occur in the file.
+            var cursor = firstLine.startIndex
             let number = index + 1
             let style = NSMutableParagraphStyle()
             style.headIndent = 28
@@ -615,10 +702,15 @@ final class MarkdownDocument {
                     let content = String(parsed[run.range].characters)
                     guard (run.inlinePresentationIntent ?? []).intersection([.inlineHTML, .blockHTML]).isEmpty else { continue }
                     let offset = text.length
-                    append(content, attributes: attributes(for: run, block: MarkdownBlock(intent), style: style))
-                    if let pos = run.markdownSourcePosition, let origin = MarkdownSourceLines.range(pos, in: note.lines),
-                       let literal = source[origin].range(of: content, options: .literal) {
+                    append(
+                        content,
+                        attributes: ReaderTextStyle.attributes(for: run, block: MarkdownBlock(intent), style: style))
+                    let origin = run.markdownSourcePosition.flatMap { MarkdownSourceLines.range($0, in: note.lines) }
+                    if let literal = origin.flatMap({ source[$0].range(of: content, options: .literal) })
+                        ?? autolinkRange(for: run, text: content, cursor: cursor, until: lastLine.endIndex)
+                    {
                         positions.append((NSRange(location: offset, length: text.length - offset), .literal(NSRange(literal, in: source))))
+                        cursor = literal.upperBound
                     }
                 }
             }
@@ -635,35 +727,11 @@ final class MarkdownDocument {
     }
 
     private func appendEmojiText(_ content: String, rawRange: NSRange, attributes: [NSAttributedString.Key: Any]) -> Bool {
-        guard content.contains(":") else { return false }
-        let visible = content as NSString
-        let raw = source as NSString
-        let origin = raw.range(of: content, options: .literal, range: rawRange)
-        guard origin.location != NSNotFound else { return false }
-        let matches = EmojiAliases.pattern.matches(in: content, range: NSRange(location: 0, length: visible.length))
-        var previous = 0
-        func write(_ value: String, for range: NSRange) {
-            guard !value.isEmpty else { return }
+        EmojiAliases.expand(content, in: source, range: rawRange) { value, range in
             let start = text.length
             append(value, attributes: attributes)
-            positions.append((NSRange(location: start, length: text.length - start),
-                              .literal(NSRange(location: origin.location + range.location, length: range.length))))
+            positions.append((NSRange(location: start, length: text.length - start), .literal(range)))
         }
-        for match in matches {
-            guard let emoji = EmojiAliases.values[visible.substring(with: match.range(at: 1))] else { continue }
-            let start = origin.location + match.range.location
-            var escape = start
-            while escape > 0, raw.character(at: escape - 1) == 92 { escape -= 1 }
-            guard (start - escape).isMultiple(of: 2) else { continue }
-            let prefix = NSRange(location: previous, length: match.range.location - previous)
-            write(visible.substring(with: prefix), for: prefix)
-            write(emoji, for: match.range)
-            previous = NSMaxRange(match.range)
-        }
-        guard previous > 0 else { return false }
-        let tail = NSRange(location: previous, length: visible.length - previous)
-        write(visible.substring(with: tail), for: tail)
-        return true
     }
 
     // Foundation exposes task markers as literal text. Check the original spelling so
@@ -858,6 +926,40 @@ final class MarkdownDocument {
 
     private var bodyFont: NSFont { NSFont.systemFont(ofSize: ReaderTextStyle.bodySize) }
 
+    /// Return true when the source needs to remain visible. Keep generated
+    /// explanations outside the copy range and the Markdown source map.
+    private func appendDiagram(
+        _ source: String, appearance: NSAppearance,
+        attributes: [NSAttributedString.Key: Any]
+    ) -> Bool {
+        let issues: [MermaidRenderingError]
+        do {
+            let diagram = try DiagramArtwork(source: source, appearance: appearance)
+            guard let image = diagram.image(for: appearance) else {
+                throw MermaidRenderingError(message: diagramString("draw"))
+            }
+            let offset = text.length
+            let attachment = addMedia(image, title: diagram.accessibilityDescription, attributes: attributes)
+            attachment.diagram = diagram
+            themedMedia.append((attachment, NSRange(location: offset, length: 1)))
+            guard !diagram.warnings.isEmpty else { return false }
+            append("\n", attributes: attributes)
+            issues = diagram.warnings
+        } catch {
+            issues = [error as? MermaidRenderingError ?? MermaidRenderingError(message: diagramString("draw"))]
+        }
+        var shown = Set<String>()
+        for issue in issues where shown.insert(issue.message).inserted {
+            append(
+                issue.diagnostic + "\n",
+                attributes: [
+                    .font: bodyFont, .foregroundColor: NSColor.secondaryLabelColor,
+                    .paragraphStyle: attributes[.paragraphStyle] ?? NSParagraphStyle.default,
+                ])
+        }
+        return true
+    }
+
     private func append(_ value: String, attributes: [NSAttributedString.Key: Any]) {
         text.append(NSAttributedString(string: value, attributes: attributes))
     }
@@ -875,12 +977,11 @@ final class MarkdownDocument {
         return attachment
     }
 
-    private func imageTitle(for url: URL, alt: String) -> String {
-        alt == "\u{fffc}" || alt.isEmpty ? url.lastPathComponent : alt
-    }
-
-    private func addImage(_ url: URL, alt: String, link: URL?, attributes: [NSAttributedString.Key: Any], directory: URL) {
-        let title = imageTitle(for: url, alt: alt)
+    private func addImage(
+        _ url: URL, alt: String, link: URL?, attributes: [NSAttributedString.Key: Any], directory: URL?
+    ) {
+        let title = ReaderHeading.imageTitle(for: url, alt: alt)
+        guard let directory else { return append(title, attributes: attributes) }
         if RemoteImageLoader.allows(url) {
             let offset = text.length
             let attachment = addMedia(nil, title: title, link: link, attributes: attributes)
@@ -893,18 +994,33 @@ final class MarkdownDocument {
             append(title, attributes: attributes)
         }
     }
+}
 
-    private func attributes(for run: AttributedString.Runs.Run, block: MarkdownBlock,
-                            style: NSParagraphStyle) -> [NSAttributedString.Key: Any] {
+extension ReaderTextStyle {
+    static func attributes(
+        for run: AttributedString.Runs.Run, block: MarkdownBlock,
+        style: NSParagraphStyle? = nil, scale: CGFloat = 1, sourceFont: NSFont? = nil
+    ) -> [NSAttributedString.Key: Any] {
         let inline = run.inlinePresentationIntent ?? []
         let mono = block.code || inline.contains(.code)
         let size = block.heading.map { ReaderTextStyle.headingSizes[min(max($0 - 1, 0), 5)] } ?? (mono ? 14 : ReaderTextStyle.bodySize)
         let heavy = block.heading != nil || inline.contains(.stronglyEmphasized) || block.tableHeader
-        var font = mono ? NSFont.monospacedSystemFont(ofSize: CGFloat(size), weight: heavy ? .bold : .regular)
-                        : NSFont.systemFont(ofSize: size, weight: block.heading == 1 ? .bold : heavy ? .semibold : .regular)
+        var font: NSFont
+        if let sourceFont {
+            font =
+                inline.contains(.stronglyEmphasized)
+                ? NSFont.monospacedSystemFont(ofSize: sourceFont.pointSize, weight: .bold) : sourceFont
+        } else if mono {
+            font = .monospacedSystemFont(ofSize: size * scale, weight: heavy ? .bold : .regular)
+        } else {
+            font = .systemFont(ofSize: size * scale, weight: block.heading == 1 ? .bold : heavy ? .semibold : .regular)
+        }
         if inline.contains(.emphasized) { font = NSFontManager.shared.convert(font, toHaveTrait: .italicFontMask) }
-        var attrs: [NSAttributedString.Key: Any] = [.font: font, .paragraphStyle: style,
-            .foregroundColor: block.heading == 6 ? NSColor.secondaryLabelColor : NSColor.labelColor]
+        var attrs: [NSAttributedString.Key: Any] = [.font: font]
+        attrs[.paragraphStyle] = style
+        if sourceFont == nil {
+            attrs[.foregroundColor] = block.heading == 6 ? NSColor.secondaryLabelColor : NSColor.labelColor
+        }
         if block.rule { attrs[ReaderTextStyle.rule] = true; attrs[.foregroundColor] = NSColor.clear }
         if mono && !block.code { attrs[.backgroundColor] = ReaderTextStyle.codeBackground }
         if inline.contains(.strikethrough) { attrs[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
@@ -916,13 +1032,14 @@ final class MarkdownDocument {
         return attrs
     }
 
-    private func paragraphStyle(for block: MarkdownBlock) -> NSMutableParagraphStyle {
+    static func paragraphStyle(for block: MarkdownBlock, first: Bool) -> NSMutableParagraphStyle {
         let p = NSMutableParagraphStyle()
         p.minimumLineHeight = 24
         p.paragraphSpacing = block.listItem == nil ? 14 : 3
         if let level = block.heading {
+            p.headerLevel = level
             p.minimumLineHeight = ceil(ReaderTextStyle.headingSizes[min(max(level - 1, 0), 5)] * 1.25)
-            p.paragraphSpacingBefore = text.length == 0 ? 0 : (level <= 2 ? 14 : 8)
+            p.paragraphSpacingBefore = first ? 0 : (level <= 2 ? 14 : 8)
             p.paragraphSpacing = level <= 2 ? 10 : 6
         }
         if block.rule { p.minimumLineHeight = 14; p.paragraphSpacing = 12 }

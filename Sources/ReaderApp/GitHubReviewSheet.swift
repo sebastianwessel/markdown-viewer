@@ -1,13 +1,14 @@
 import AppKit
 
 @MainActor
-final class GitHubReviewSheet: NSObject {
+final class GitHubReviewSheet: NSObject, NSWindowDelegate, NSMenuItemValidation {
     private let client: GitHubReviewClient
     private let drafts: [ReviewDraft]
-    private let panel: NSPanel
+    let panel: NSPanel
     private let account = NSTextField(labelWithString: "")
     private let picker = NSPopUpButton()
     private let branch = NSTextField(labelWithString: "")
+    private let progress = NSProgressIndicator.smallSpinner()
     private let status = NSTextField(wrappingLabelWithString: "")
     private let text = NSTextView()
     private let summary = NSButton(checkboxWithTitle: "", target: nil, action: nil)
@@ -38,6 +39,7 @@ final class GitHubReviewSheet: NSObject {
             styleMask: [.titled], backing: .buffered, defer: false)
         super.init()
         panel.isReleasedWhenClosed = false
+        panel.delegate = self
         panel.title = gitHubReviewString("Prepare GitHub Review")
         let root = NSView()
         panel.contentView = root
@@ -71,7 +73,7 @@ final class GitHubReviewSheet: NSObject {
         open.action = #selector(openGitHub)
         open.isHidden = true
 
-        let buttons = NSStackView(views: [open, NSView(), cancel, action])
+        let buttons = NSStackView(views: [open, NSView(), progress, cancel, action])
         buttons.spacing = 8
         let stack = NSStackView(views: [account, picker, branch, status])
         stack.orientation = .vertical
@@ -86,6 +88,7 @@ final class GitHubReviewSheet: NSObject {
         scroll.borderType = .bezelBorder
         text.isEditable = false
         text.isSelectable = true
+        text.usesFindBar = true
         text.isRichText = false
         text.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         text.isVerticallyResizable = true
@@ -119,6 +122,7 @@ final class GitHubReviewSheet: NSObject {
             completion()
         }
         status.stringValue = gitHubReviewString("Finding pull requests for this commit…")
+        progress.indicate(status.stringValue)
         task = Task {
             do {
                 let session = try await client.discover(preferred: preferredPull)
@@ -135,6 +139,7 @@ final class GitHubReviewSheet: NSObject {
                     picker.lastItem?.tag = pull.number
                 }
                 if session.pulls.count > 1 {
+                    progress.indicate(nil)
                     picker.isEnabled = true
                     status.stringValue = gitHubReviewString("multiplePulls")
                     return
@@ -163,10 +168,12 @@ final class GitHubReviewSheet: NSObject {
         action.isEnabled = false
         picker.isEnabled = false
         status.stringValue = gitHubReviewString("Checking the pull request diff…")
+        progress.indicate(status.stringValue)
         task = Task {
             do {
                 let result = try await client.preview(drafts, pull: pull, session: session)
                 guard !Task.isCancelled else { return }
+                progress.indicate(nil)
                 preview = result
                 picker.isEnabled = session.pulls.count > 1
                 summary.isHidden = result.unmatched.isEmpty
@@ -186,33 +193,54 @@ final class GitHubReviewSheet: NSObject {
         action.isEnabled = payload != nil
     }
 
+    @objc func findInDocument(_ sender: NSMenuItem) {
+        if validateMenuItem(sender) { text.performTextFinderAction(sender) }
+    }
+
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        guard item.action == #selector(findInDocument(_:)) else { return true }
+        return !text.string.isEmpty && text.allowsFindAction(item)
+    }
+
     @objc private func confirm() {
-        guard let pull = selected, let session, action.isEnabled else { return }
         let includeSummary = summary.state == .on
-        let payload = preview?.payload(includeSummary: includeSummary)
-        let selectedDrafts = preview?.selectedDrafts(includeSummary: includeSummary)
+        guard let pull = selected, let session, action.isEnabled, let preview,
+            let payload = preview.payload(includeSummary: includeSummary)
+        else { return }
+        let selectedDrafts = preview.selectedDrafts(includeSummary: includeSummary)
         picker.isEnabled = false
         summary.isEnabled = false
         action.isEnabled = false
-        cancel.isEnabled = false
         status.stringValue = gitHubReviewString("Checking the current revision…")
+        progress.indicate(status.stringValue)
         task = Task {
             do {
-                if let payload, let selectedDrafts {
-                    try await client.create(payload, pull: pull, session: session, drafts: selectedDrafts)
-                    created = selectedDrafts
-                    status.stringValue = gitHubReviewString("created")
-                    action.isHidden = true
-                    cancel.title = gitHubReviewString("Done")
-                    cancel.isEnabled = true
+                try await client.create(payload, pull: pull, session: session, drafts: selectedDrafts) { [self] in
+                    // Escape still cancels local and remote checks. Once the request
+                    // leaves this Mac we need GitHub's answer before dismissing.
+                    try Task.checkCancellation()
+                    guard panel.sheetParent != nil else { throw CancellationError() }
+                    cancel.isEnabled = false
                 }
+                progress.indicate(nil)
+                created = selectedDrafts
+                status.stringValue = gitHubReviewString("created")
+                action.isHidden = true
+                cancel.title = gitHubReviewString("Done")
+                cancel.isEnabled = true
             } catch { failure(error) }
         }
     }
 
     private func failure(_ error: Error) {
         guard !Task.isCancelled else { return }
+        progress.indicate(nil)
         let reason = error as? GitHubReviewError ?? .cannotRead
+        if reason == .stale {
+            preview = nil
+            text.string = ""
+            summary.isHidden = true
+        }
         status.stringValue = reason.message(for: selected?.number ?? preferredPull?.number)
         action.isEnabled = false
         cancel.isEnabled = true
@@ -224,10 +252,11 @@ final class GitHubReviewSheet: NSObject {
         guard let pull = selected, let session,
             let url = URL(string: "https://github.com/\(session.repository)/pull/\(pull.number)/files")
         else { return }
-        NSWorkspace.shared.open(url)
+        if !NSWorkspace.shared.open(url) { status.stringValue = pullRequestString("browser") }
     }
 
     @objc private func close() {
+        guard cancel.isEnabled else { return }
         task?.cancel()
         panel.sheetParent?.endSheet(panel)
     }

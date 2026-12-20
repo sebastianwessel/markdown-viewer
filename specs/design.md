@@ -1,14 +1,14 @@
 # Native reader design
 
-The document is the largest and most legible surface. Readers can navigate to a document, read it, and review local edits or branch changes in the same window. The reading position and selection survive entering or leaving comparison.
+The document is the largest and most legible surface. Readers can navigate to a document, read it, edit it and review local edits or branch changes in the same window. The reading position and selection survive entering or leaving comparison.
 
 ## Window hierarchy
 
 | Region | Purpose |
 | --- | --- |
-| Unified toolbar | Files and history lead into Read / Compare and Open Pull Request. Keep document comments, assistant, search, More and inspector together on the right. Keep one separator along the full breadcrumb row and hide unavailable change navigation when there are no changes. |
-| Launch window | Restore the last available local folder with no document selected. On a fresh start, show Open Folder in the sidebar and Open File or Folder in the center. The direct build adds Home, Desktop, Documents and Downloads shortcuts to the sidebar and Open Pull Request to the center. |
-| Leading sidebar | The folder button opens a file or folder or moves up to a parent. Below it, one menu beside the star chooses the file list. In a checkout, Branches, Pull Requests and Files share one native, scrollable source list. Collapse groups independently. Mark the comparison with a checkmark and reserve row selection for the current file. The footer shows Previous above Current during comparison. |
+| Unified toolbar | Group Read, Edit and Compare by the document. Show Compare in the direct build. Replace reading actions with Live / Source, Format, Insert, Preview and Save during editing. Keep one separator along the full breadcrumb row and hide unavailable change navigation when there are no changes. |
+| Launch window | Restore the last available local folder with no document selected. On a fresh start, show Open Folder and Finder Favorites in the sidebar and New Document and Open File or Folder in the center. The direct build adds Home, Desktop, Documents and Downloads shortcuts to the sidebar and Open Pull Request to the center. |
+| Leading sidebar | The folder button opens a file or folder or moves up to a parent. The file filter, star and New Document action share the header. In a checkout, Branches, Pull Requests and Files share one native, scrollable source list. Collapse groups independently. Mark the comparison with a checkmark and reserve row selection for the current file. The footer shows Previous above Current during comparison. |
 | Reading surface | A path row spans the center pane. One centered reading column or two equal comparison columns with a 44 pt connecting gutter keep the document dominant; side by side is the initial review layout. Retain the renderer’s body typography, heading hierarchy, and adaptive table layout. |
 | Trailing inspector | A resizable, independently collapsible pane groups Outline, Notes, comparison Summary and Chat. Notes follows the selected document without replacing the file tree. Selecting a heading jumps in the center pane. |
 | Review controls | The layout switch, change counter, previous/next actions and list sit together. Each split revision has its own rendering switch beside its heading. Inline comparison has one rendering switch next to the layout switch. Share the breadcrumb row at sufficient width; preserve a separate path row in a smaller window. |
@@ -32,13 +32,13 @@ The document is the largest and most legible surface. Readers can navigate to a 
 
 ## Reviewing changes in context
 
-Keep Open Pull Request beside Read / Compare, in Review and on the direct build’s start screen. Ask for the local repository first if needed. Loading the file tree or expanding Branches never requests GitHub PRs. Expand Pull Requests to list them, with Number or URL available even while the list loads. Reserve the file tree footer for choosing the target and source. Use one sheet for Changes and Comments. Switching tabs preserves the reference. Give unresolved targets an explicit recovery action and require a choice when several PRs match.
+Keep Open Pull Request beside the document modes outside Edit, in Review and on the direct build’s start screen. Ask for the local repository first if needed. Loading the file tree or expanding Branches never requests GitHub PRs. Expand Pull Requests to list them, with Number or URL available even while the list loads. Reserve the file tree footer for choosing the target and source. Use one sheet for Changes and Comments. Switching tabs preserves the reference. Give unresolved targets an explicit recovery action and require a choice when several PRs match.
 
 Keep the narrow inspector available for deterministic highlights. File summaries open Chat. Branch summaries stay in a separate on-device list, with each answer beside the real document path. Clicking a path must follow the same navigation checks as the repository tree. Preserve the draft when the user returns to Outline, release the extra chat width, and show labeled symbols when three translated tabs no longer fit.
 
 ## Intent, frequency and placement
 
-Reading, comparing revisions and leaving feedback share a single file navigator and outline. Only the comparison session determines which of Read and Compare is selected. Choosing an intent prepares the relevant sidebar and capture controls. Choosing a presentation changes how the versions appear. Each command has one owner so that the toolbar, menus and keyboard agree.
+Reading, editing and reviewing share one file navigator. The active writer or comparison determines the selected document mode. Choosing an intent prepares the relevant sidebar and capture controls. Choosing a presentation changes how the versions appear. Each command has one owner so that the toolbar, menus and keyboard agree.
 
 A passage has two natural entry points. A reader can drag first, then choose Comment or a mode while the selection controls are visible. A reviewer can choose a mode once, then drag each passage and type immediately. Both paths show the excerpt and an editable type above the focused input. A private note stays out of review exports. The sidebar gives an example for each review type. Keep keyboard selections available for copying and search. Require a single continuous range for passage actions. Each saved comment retains its chosen type without changing the next draft.
 
@@ -48,17 +48,21 @@ A passage has two natural entry points. A reader can drag first, then choose Com
 | Show Files, Back/Forward | Frequent during browsing | Native leading toolbar, Go/View menus | Navigation belongs in one familiar group. Back and Forward remain stable and communicate whether a destination exists. |
 | Choose file, reveal folder | Frequent | Leading sidebar, clickable breadcrumb | Both point to the same hierarchy. The breadcrumb is persistent context, not a second file browser. |
 | Navigate headings | Frequent within long documents | Trailing outline, document heading links | Keep the document dominant and make contents independently collapsible. Keep the current selection understandable even if focus is in the document. |
-| Read / Compare | Frequent when reviewing a repository | Document toolbar, View menu | Keep the active mode visible. Use the current document to determine availability and discard stale results. |
+| Keep more than one file open | Frequent in a project | File → New Tab, file context menu, macOS tab bar | Keep file switching separate from mode changes. Reuse the current browsing root and let AppKit manage tab placement. |
+| Read / Edit / Compare | Frequent in a document | Document toolbar, File and View menus | Keep the active mode visible. Use the local file and revision to determine availability. |
+| Manage a file | During project work | Files context menu and File menu for the open file | Scope shortcuts to the file list. Preselect the filename stem. Keep Move to Trash last, separated and confirmed. |
 | Filter changed files | Frequent during review | Changed files in the menu beside the star | Use the same control at every window size. Preserve the comparison and give clear loading and empty states. |
 | Recents / Favorites | Frequent when returning to documents | File list menu, star and per-file context menu | Keep project shortcuts close to the tree. Preserve the order of Recents during keyboard navigation. Show parent paths for repeated filenames and explain how to star a file when Favorites is empty. |
 | Choose review baseline | Usually once per review | Previous and Current in the sidebar footer, plus the View submenu | Keep the repository-wide selection near the affected files and available when the sidebar is hidden. |
 | Side by side / Inline | Occasional in review | Document header and View menu | A layout change affects the entire comparison. Keep the chosen revisions and rendering settings. |
 | Rendered / Raw | Contextual in review | Each split pane’s heading, shared control in inline layout, View menu | Local controls affect their own revision. The shared control and menu affect both. Label each local switch with its version for accessibility. |
 | Previous/Next change, change list, connector | Repeated in review | Review header and directly between passages | Navigation belongs with changes. The list supplies text and an equivalent path for non-pointer input; do not expose fake merge actions. |
-| Add comment / highlight | Repeated at a passage | Selection controls, context menu, toolbar and ⇧⌘M | Leave the file tree in place. Anchor the editor to the intended revision, focus the input and keep the excerpt visible. |
+| Live / Source / Preview | While editing | Writing toolbar, View menu, ⇧⌘R and ⇧⌘P | Keep the same source and undo history. Use read-only Preview for the final layout. |
+| Highlight Privately | Remember a passage | Selection controls, context menu and Review | Open Notes and select the local bookmark. Reuse an existing entry and keep highlights out of feedback. |
+| Add comment | Repeated at a passage | Selection controls, context menu, toolbar and ⇧⌘M | Leave the file tree in place. Anchor the editor to the intended revision, focus the input and keep the excerpt visible. |
 | Choose a commenting mode | Once per task | Review → Auto-open Comments | Distinguish reading from repeated notes, questions, changes and preservation. Reveal the relevant sidebar and show Done only during guided capture. |
 | Ask Assistant | During reading and review | Sparkles button and Review menu | Distinguish chat from the Add Comment speech bubble. Keep the passage available for a question without sending it automatically. |
-| Find text | Frequent within documents | Native toolbar search, Edit menu and keyboard | Search the active document or focused revision. A toolbar click preserves which pane the reader was using. |
+| Find text | Frequent within documents | Native toolbar search, Edit menu and keyboard | Search the focused revision, draft, Preview, Chat transcript or review preview. Keep replacement in the editable draft. |
 | Copy | Frequent within examples | Edit menu, keyboard and code panel | Copy an entire sample from its own header or a selected excerpt with the standard command. |
 | Appearance | Occasional across windows | More → Appearance and View → Appearance | Reflect the selected mode in every window, including Auto when following macOS. |
 | Inspect media | Contextual | Hover/focus controls on that item and detached native window | Preserve the reading place and hide unused controls. |
@@ -75,15 +79,22 @@ These positions follow Apple’s [toolbar grouping](https://developer.apple.com/
 
 ## Updates and support
 
-The application menu owns the manual version check and the preference for automatic checks. Keep background failures silent. Present a newer version only when the user can act on it. The download requires a choice and Finder handles the final replacement. Help contains the reader guide and the report action. Opening an issue form is separate from filing the report, with an explicit diagnostic preview before leaving the app.
+Settings (⌘,) shares appearance and size with View. In the direct build, it also exposes the starting assistant for new chats, signed tool detection and setup, sharing for each external assistant and the update schedule. The application menu retains the manual version check. Keep background failures silent. Present a newer version only when the user can act on it. The download requires a choice and Finder handles the final replacement. Help contains the reader guide and the report action. Opening an issue form is separate from filing the report, with an explicit diagnostic preview before leaving the app.
 
 ## State consistency
 
 | When the user… | The interface must… |
 | --- | --- |
 | Opens a clean document | Display the reader, title/path, matching file selection, outline, properties and notes. |
-| Selects a changed file | Enter review and compare that file at the selected baseline. Update the title, path, status, labels, outline and file selection together. |
+| Selects a changed file | Compare at the selected baseline unless an explicit Read choice applies in an ordinary file list. Update the title, path, status, labels, outline and file selection together. |
 | Chooses a clean file from All files, Recents or Favorites during review | Return to reading that file, without forgetting review preferences. |
+| Opens an empty folder | Focus the file list. Keep the sidebar toggle and available PR command. Show the document toolbar once a file opens. |
+| Renames or trashes a local document | Bind the sheet to a verified file version. Refresh open readers, history, sharing, notes and sidebar shortcuts together. Return to a valid destination after Trash. |
+| Returns to an unsent question | Restore matching draft text in a fresh conversation in the same tab. Require a deliberate send. |
+| Creates a document in Files | Start writing immediately in the selected folder’s context. Keep any open file or review in its existing tab. |
+| Enters Edit | Focus the sole writer for the file. Map the source selection when available and keep the originating tab’s history. |
+| Selects another file in Edit | Navigate in place when saved. While unsaved or saving, open another readable local file in a new tab and leave the draft intact. |
+| Leaves Edit | Resolve unsaved changes first. Cancel restores focus to the draft. Read and Compare show saved content. |
 | Changes baseline | Invalidate old file badges and the old comparison together; show progress, then update both from the same comparison or explain failure. Do not present stale changes as if from the newly selected target. |
 | Opens a renamed or deleted document | Retain its identity and earlier path. Show an explicit absence state rather than a blank or fictitious empty document. Never offer an editor or share action for an unavailable local original. |
 | Switches rendering or layout | Preserve the comparison versions and relevant reading position; rebuild the geometry from the mounted views; show each pane’s actual selection and the shared menu’s mixed state when needed. |
@@ -108,3 +119,11 @@ Use a native resizable sheet with a stable request list and detail pane. Start w
 Exercise the default 1200 pt window, a 940 pt window, and the 520 pt minimum. Use a long repository name, a nested file, and German labels. Check light and dark appearance and keyboard-only operation. Collapse and reopen both side panes. Check the outline against the displayed revision. Open and dismiss the review list, exercise both inline modes and all four pairs of split rendering settings, verify equal reading panes, precise connector endpoints after text reflow, empty anchors and clipping, and scroll both directions across inserted and deleted content. Click a connector and navigate with the keyboard. Resize through the shared-header threshold, verify sidebar footer access, select text to enable comments, and check that the document remains readable and the command layout remains stable. Open Document properties from both More and the View menu, then confirm the current selection and scroll position.
 
 [Apple Toolbars](https://developer.apple.com/design/human-interface-guidelines/toolbars) · [Apple Path Controls](https://developer.apple.com/design/human-interface-guidelines/path-controls) · [Apple Sidebars](https://developer.apple.com/design/human-interface-guidelines/sidebars) · [Apple Split Views](https://developer.apple.com/design/human-interface-guidelines/split-views) · [Apple Segmented Controls](https://developer.apple.com/design/human-interface-guidelines/segmented-controls) · [Apple Writing](https://developer.apple.com/design/human-interface-guidelines/writing) · [Apple Accessibility](https://developer.apple.com/design/human-interface-guidelines/accessibility)
+
+## Editing and multiple documents
+
+A native tab has one reader and its own history. Group readers by project using AppKit’s [automatic tabbing mode](https://developer.apple.com/documentation/appkit/nswindow/tabbingmode-swift.property). Use explicit tab or window placement for the corresponding file commands. New Document reuses an empty reader or opens a project tab and focuses the draft. Keep its folder visible and use it as the initial Save location. The [macOS interaction review](native-review.md) explains the file and mode transitions.
+
+Mount the writer in the center pane. Keep Files available. Show the unsaved outline in the inspector and put the insertion point at the selected heading. Keep editing and reading inspector state separate. Make room for Preview by temporarily hiding Outline, then Files if necessary. Restore those panes when Preview closes. Preserve the same mode control and use AppKit toolbar grouping, overflow, semantic colors and [Liquid Glass](https://developer.apple.com/videos/play/wwdc2025/310/) on supported systems. Keep text on a solid semantic background. Use the same typography as Read for Live prose. Reveal nearby syntax for editing and keep exact source available.
+
+Use the system Open panel for [Finder Favorites](https://support.apple.com/en-gb/guide/mac-help/mchlp2803/27/mac/27) and native save panels for destinations. Reuse [TextKit search](https://developer.apple.com/documentation/appkit/nstextfinder) in the draft and read-only previews. Keep undo local to each draft. Label progress indicators, reserve Escape for cancellation and keep destructive review actions off the default Return key.

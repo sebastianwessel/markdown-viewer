@@ -10,9 +10,9 @@
 
             @MainActor var title: String {
                 switch self {
-                case .ask: return localized("Ask")
-                case .always: return localized("Always Allow")
-                case .never: return localized("Never Allow")
+                case .ask: return permissionString("Ask")
+                case .always: return permissionString("Always Allow")
+                case .never: return permissionString("Never Allow")
                 }
             }
         }
@@ -41,7 +41,7 @@
         }
 
         var menuTitle: String {
-            Self.localized("Sharing with %@").replacingOccurrences(of: "%@", with: provider.title)
+            Self.permissionString("Sharing with %@").replacingOccurrences(of: "%@", with: provider.title)
         }
 
         /// Called only after an affirmative response and after the reader
@@ -73,9 +73,8 @@
             return alert
         }
 
-        private static func localized(_ key: String) -> String {
-            let bundle: Bundle = Bundle.main.bundleURL.pathExtension == "app" ? .main : .module
-            return bundle.localizedString(forKey: key, value: nil, table: "AssistantPermission")
+        private static func permissionString(_ key: String) -> String {
+            localized(key, table: "AssistantPermission")
         }
 
         private final class Options: NSView {
@@ -86,15 +85,13 @@
             init(provider: AssistantProvider, send: NSButton) {
                 self.provider = provider
                 self.send = send
-                let title = localized("Always allow %@ for all documents").replacingOccurrences(
+                let title = permissionString("Always allow %@ for all documents").replacingOccurrences(
                     of: "%@", with: provider.title)
                 remember = NSButton(checkboxWithTitle: title, target: nil, action: nil)
                 remember.identifier = NSUserInterfaceItemIdentifier("rememberProvider")
                 remember.state = .off
                 remember.sizeToFit()
-                let description = localized(
-                    "Skip confirmation for every context, including selections and Git versions. Data is shared only when you send a question. You can change this in Chat."
-                )
+                let description = permissionString("alwaysAllowHelp")
                 let detail = NSTextField(wrappingLabelWithString: description)
                 detail.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
                 detail.textColor = .secondaryLabelColor
@@ -123,7 +120,7 @@
             @objc private func updateSendTitle() {
                 send?.title =
                     remember.state == .on
-                    ? localized("Send and Always Allow") : assistantString("Send and Allow This Chat")
+                    ? permissionString("Send and Always Allow") : assistantString("Send and Allow This Chat")
             }
 
             @objc private func openDataUse() {

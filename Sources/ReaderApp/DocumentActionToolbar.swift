@@ -21,9 +21,10 @@ final class DocumentActionToolbar: NSObject, NSMenuDelegate {
         item.showsIndicator = false
         item.autovalidates = false
         item.visibilityPriority = .high
-        item.menu.title = title
-        item.menu.delegate = self
-        menuNeedsUpdate(item.menu)
+        let actions = NSMenu(title: title)
+        actions.delegate = self
+        menuNeedsUpdate(actions)
+        item.menu = actions
         return item
     }
 
@@ -33,6 +34,8 @@ final class DocumentActionToolbar: NSObject, NSMenuDelegate {
         guard let reader else { return }
         let original = reader.availableOriginalURL
         let edit = menu.addItem(withTitle: localized("Open in Editor"), action: nil, keyEquivalent: "")
+        // The attached pull-down hides the first item when rebuilding its menu.
+        edit.isHidden = false
         edit.image = NSImage(systemSymbolName: "square.and.pencil", accessibilityDescription: nil)
         if original != nil, let editor = reader.editor {
             edit.submenu = NSMenu(title: edit.title)

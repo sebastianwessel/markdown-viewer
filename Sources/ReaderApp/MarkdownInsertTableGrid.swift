@@ -1,0 +1,145 @@
+import AppKit
+
+@MainActor
+final class InsertTableGrid: NSObject, NSTextFieldDelegate {
+    private final class GridView: NSView {
+        override var isFlipped: Bool { true }
+    }
+
+    let controls = NSStackView()
+    let scroll = NSScrollView()
+    private let canvas = GridView()
+    private let rows = NSStepper()
+    private let columns = NSStepper()
+    private let rowCount = NSTextField(labelWithString: "")
+    private let columnCount = NSTextField(labelWithString: "")
+    private var fields: [[NSTextField]] = []
+    private var alignment: [NSPopUpButton] = []
+
+    var firstField: NSTextField? { fields.first?.first }
+
+    var source: MarkdownInsertTable {
+        let count = columns.integerValue
+        let cells = fields.prefix(rows.integerValue + 1).map { $0.prefix(count).map(\.stringValue) }
+        return MarkdownInsertTable(cells: cells, alignment: alignment.prefix(count).map(\.indexOfSelectedItem))
+    }
+
+    init(table: MarkdownInsertTable?, selection: String) {
+        super.init()
+        var values = table?.cells ?? []
+        if table == nil, !selection.isEmpty {
+            let lines = selection.split(whereSeparator: \.isNewline)
+            let data = lines.map { $0.components(separatedBy: "\t") }
+            if data.count <= MarkdownInsertTable.maxRows + 1,
+                data.allSatisfy({ $0.count <= MarkdownInsertTable.maxColumns })
+            {
+                values = data
+            } else {
+                values = [[lines.joined(separator: " ")]]
+            }
+        }
+        let width = table?.alignment.count ?? max(3, values.map(\.count).max() ?? 0)
+        let height = table == nil ? max(2, values.count - 1) : values.count - 1
+        for (name, value, limit, stepper, count) in [
+            ("Columns", width, MarkdownInsertTable.maxColumns, columns, columnCount),
+            ("Rows", height, MarkdownInsertTable.maxRows, rows, rowCount),
+        ] {
+            let title = insertString(name)
+            stepper.minValue = stepper === columns ? 1 : 0
+            stepper.maxValue = Double(limit)
+            stepper.integerValue = value
+            stepper.valueWraps = false
+            stepper.setAccessibilityLabel(title)
+            stepper.target = self
+            stepper.action = #selector(resize)
+            count.alignment = .right
+            count.font = .monospacedDigitSystemFont(ofSize: 13, weight: .medium)
+            count.widthAnchor.constraint(equalToConstant: 20).isActive = true
+            controls.addArrangedSubview(NSTextField(labelWithString: title))
+            controls.addArrangedSubview(count)
+            controls.addArrangedSubview(stepper)
+            controls.setCustomSpacing(20, after: stepper)
+        }
+        scroll.heightAnchor.constraint(equalToConstant: 215).isActive = true
+        scroll.hasVerticalScroller = true
+        scroll.hasHorizontalScroller = true
+        scroll.autohidesScrollers = true
+        scroll.borderType = .bezelBorder
+        scroll.documentView = canvas
+        resize()
+        for (row, cells) in values.enumerated() {
+            for (column, value) in cells.enumerated() {
+                fields[row][column].stringValue = value
+            }
+        }
+        for (column, value) in (table?.alignment ?? []).enumerated() {
+            alignment[column].selectItem(at: value)
+        }
+    }
+
+    // Scroll views form a separate key loop. Move in row order, including
+    // offscreen cells, and let AppKit handle leaving the grid at its ends.
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy command: Selector) -> Bool {
+        let step: Int
+        switch command {
+        case #selector(NSResponder.insertTab(_:)): step = 1
+        case #selector(NSResponder.insertBacktab(_:)): step = -1
+        default: return false
+        }
+        let visible = fields.flatMap { $0.filter { !$0.isHidden } }
+        guard let index = visible.firstIndex(where: { $0 === control }),
+            visible.indices.contains(index + step), let window = control.window
+        else { return false }
+        let destination = visible[index + step]
+        destination.scrollToVisible(destination.bounds)
+        guard window.makeFirstResponder(destination) else { return false }
+        destination.selectText(nil)
+        return true
+    }
+
+    /// Keep hidden fields so a step back restores their contents and alignment.
+    @objc private func resize() {
+        let width = columns.integerValue
+        let height = rows.integerValue + 1
+        columnCount.integerValue = width
+        rowCount.integerValue = height - 1
+        let cellWidth = max(142, floor(558 / CGFloat(width)))
+        canvas.setFrameSize(NSSize(width: cellWidth * CGFloat(width) + 10, height: CGFloat(height * 30 + 42)))
+        while alignment.count < width {
+            let choice = NSPopUpButton()
+            choice.controlSize = .small
+            choice.addItems(withTitles: ["Default", "Left", "Center", "Right"].map(insertString))
+            choice.setAccessibilityLabel(String(format: insertString("Column %ld alignment"), alignment.count + 1))
+            canvas.addSubview(choice)
+            alignment.append(choice)
+        }
+        for (index, menu) in alignment.enumerated() {
+            menu.isHidden = index >= width
+            menu.frame = NSRect(x: CGFloat(index) * cellWidth + 6, y: 6, width: cellWidth - 4, height: 24)
+        }
+        while fields.count < height { fields.append([]) }
+        for row in fields.indices {
+            while fields[row].count < width {
+                let field = NSTextField()
+                field.delegate = self
+                field.usesSingleLineMode = true
+                let column = fields[row].count + 1
+                let title = String(format: insertString("Header %ld"), column)
+                if row == 0 {
+                    field.font = .boldSystemFont(ofSize: 13)
+                    field.placeholderString = title
+                }
+                field.setAccessibilityLabel(
+                    row == 0 ? title : String(format: insertString("Row %ld, column %ld"), row, column))
+                canvas.addSubview(field)
+                fields[row].append(field)
+            }
+            for (index, field) in fields[row].enumerated() {
+                field.isHidden = index >= width || row >= height
+                field.frame = NSRect(
+                    x: CGFloat(index) * cellWidth + 8, y: CGFloat(row * 30 + 36), width: cellWidth - 7, height: 23)
+            }
+        }
+        canvas.window?.recalculateKeyViewLoop()
+    }
+}

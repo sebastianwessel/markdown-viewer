@@ -1,0 +1,354 @@
+import AppKit
+
+/// Styles a plain text editor in place. Markdown always occupies its original
+/// UTF-16 range, including when a delimiter is visually collapsed.
+@MainActor
+public final class MarkdownWritingStyle: NSObject {
+    private static let syntax = NSAttributedString.Key("WritingSyntaxFont")
+    private static let verbatim = NSAttributedString.Key("WritingVerbatim")
+    package static let taskState = NSAttributedString.Key("WritingTaskState")
+    private static let collapsed = NSFont.systemFont(ofSize: 0.1)
+    private static let headingInk = NSColor.readerColor(light: 0x174C98, dark: 0x96C5FF)
+    private weak var storage: NSTextStorage?
+    private var focus = NSRange()
+    private var placeholder: NSRange?
+    private var live = false
+    private var size = ReaderTextSize.standard
+    private var dirty: NSRange?
+    private var applying = false
+
+    public override init() { super.init() }
+
+    @objc private func changed(_ note: Notification) {
+        guard let storage, storage.editedMask.contains(.editedCharacters) else { return }
+        // Coalesced changes, e.g. a multi-range replacement, need a fresh parse.
+        dirty = dirty == nil ? storage.editedRange : NSRange(location: 0, length: storage.length)
+    }
+
+    public func apply(
+        to view: NSTextView, selection: NSRange, live: Bool, textSize: ReaderTextSize,
+        pendingClosingMarker: NSRange? = nil
+    ) {
+        guard !applying, !view.hasMarkedText(), let text = view.textStorage else { return }
+        applying = true
+        defer { applying = false }
+        let reset = storage !== text || self.live != live || size != textSize
+        if storage !== text {
+            let center = NotificationCenter.default
+            center.removeObserver(self, name: NSTextStorage.didProcessEditingNotification, object: storage)
+            storage = text
+            center.addObserver(
+                self, selector: #selector(changed(_:)),
+                name: NSTextStorage.didProcessEditingNotification, object: text)
+        }
+        self.live = live
+        size = textSize
+        let full = NSRange(location: 0, length: text.length)
+        let previous = placeholder
+        placeholder = nil
+        var bold = false
+        if live, let closer = pendingClosingMarker, closer.location == selection.location,
+            closer.upperBound <= text.length
+        {
+            let marker = text.mutableString.substring(with: closer)
+            bold = marker == "**" || marker == "__"
+            let start = closer.location - closer.length
+            if bold || marker == "~~", start >= 0,
+                text.mutableString.substring(with: NSRange(start..<closer.location)) == marker
+            {
+                placeholder = closer
+            } else if bold || marker == "~~" || marker == "*" || marker == "_",
+                closer.location > 0, text.mutableString.character(at: closer.location - 1) == 32
+            {
+                placeholder = NSRange(location: closer.location - 1, length: 1)
+            }
+        }
+
+        let paragraph = NSMutableParagraphStyle()
+        if live { paragraph.minimumLineHeight = 24 * scale } else { paragraph.lineSpacing = 3 * scale }
+        var base: [NSAttributedString.Key: Any] = [
+            .font: live ? NSFont.systemFont(ofSize: CGFloat(size.rawValue)) : mono,
+            .foregroundColor: NSColor.labelColor, .paragraphStyle: paragraph,
+        ]
+        let region = reset ? full : dirty.map { affectedRange(in: text, edit: $0) }
+        dirty = nil
+        text.beginEditing()
+        if !reset, focus.length > 0 {
+            reveal(false, in: NSIntersectionRange(focus, full), text: text)
+        }
+        func refresh(_ range: NSRange) {
+            guard range.length > 0 else { return }
+            text.setAttributes(base, range: range)
+            style(text, range: range)
+        }
+        if let region { refresh(region) }
+        if !reset, previous != placeholder {
+            // Moving away from an unfinished pair must restore the literal Markdown.
+            for span in [previous, placeholder].compactMap({ $0 }) where span.location < text.length {
+                if region?.contains(span.location) != true {
+                    refresh(affectedRange(in: text, edit: NSIntersectionRange(span, full)))
+                }
+            }
+        }
+        if let placeholder, placeholder.length == 2 {
+            let opening = NSRange((placeholder.location - 2)..<placeholder.location)
+            let font = NSFont.systemFont(ofSize: CGFloat(size.rawValue), weight: bold ? .semibold : .regular)
+            text.addAttributes([.font: font, .foregroundColor: NSColor.secondaryLabelColor], range: opening)
+            mark(placeholder, font: font, in: text)
+        }
+        focus = live && pendingClosingMarker == nil ? syntaxToReveal(at: selection, in: text) : NSRange()
+        if focus.length > 0 { reveal(true, in: focus, text: text) }
+        text.endEditing()
+
+        // Avoid inheriting a collapsed marker, link color or strike on insertion.
+        if bold {
+            base[.font] = NSFont.systemFont(ofSize: CGFloat(size.rawValue), weight: .semibold)
+        }
+        view.typingAttributes = base
+    }
+
+    /// Keep a formatted word stable while typing, even at its first and last
+    /// insertion points. Expose punctuation only when navigating inside a
+    /// marker (including a link target) or selecting its adjacent content.
+    private func syntaxToReveal(at selection: NSRange, in text: NSTextStorage) -> NSRange {
+        let full = NSRange(location: 0, length: text.length)
+        guard selection.location <= text.length else { return NSRange() }
+        func marker(at index: Int) -> NSRange? {
+            var range = NSRange()
+            guard full.contains(index), text.attribute(Self.syntax, at: index, effectiveRange: &range) != nil else {
+                return nil
+            }
+            return range
+        }
+        if selection.length == 0 {
+            guard let span = marker(at: selection.location), span.location < selection.location else {
+                return NSRange()
+            }
+            return span
+        }
+        let start = marker(at: selection.location - 1)?.location ?? selection.location
+        let end = marker(at: selection.upperBound)?.upperBound ?? min(selection.upperBound, text.length)
+        return NSRange(start..<end)
+    }
+
+    private var scale: CGFloat { CGFloat(size.rawValue) / ReaderTextStyle.bodySize }
+    private var mono: NSFont { .monospacedSystemFont(ofSize: (live ? 14 : 13) * scale, weight: .regular) }
+
+    /// Keep ordinary typing local. Block fences and front matter can change
+    /// the meaning of every following paragraph, so reparse those as a unit.
+    private func affectedRange(in text: NSTextStorage, edit: NSRange) -> NSRange {
+        let source = text.mutableString
+        let full = NSRange(location: 0, length: source.length)
+        // Include both halves when Return splits a formatted paragraph.
+        var line = source.paragraphRange(for: NSRange(edit.location..<min(edit.upperBound + 1, source.length)))
+        // Four spaces can mean a nested list or indented code. Keep the parent
+        // and its indented children together when either one changes.
+        func continuesBlock(at index: Int) -> Bool {
+            index < source.length && [9, 10, 13, 32].contains(source.character(at: index))
+        }
+        while line.location > 0, continuesBlock(at: line.location) {
+            line = NSUnionRange(line, source.paragraphRange(for: NSRange(location: line.location - 1, length: 1)))
+        }
+        while continuesBlock(at: line.upperBound) {
+            line = NSUnionRange(line, source.paragraphRange(for: NSRange(location: line.upperBound, length: 1)))
+        }
+        // Include neighbors to catch deletion of a complete opening/closing
+        // fence, even if none of its own attributes survived the edit.
+        let check = NSRange(max(0, line.location - 2)..<min(source.length, line.upperBound + 1))
+        let string = source.substring(with: line)
+        if string.contains("```") || string.contains("~~~") || string.contains("---")
+            || string.contains("...") || string.contains("<!--") || string.contains("-->")
+        {
+            return full
+        }
+        var verbatim = false
+        text.enumerateAttribute(Self.verbatim, in: check) { value, _, stop in
+            if value != nil {
+                verbatim = true
+                stop.pointee = true
+            }
+        }
+        return verbatim ? full : line
+    }
+
+    private func reveal(_ visible: Bool, in range: NSRange, text: NSTextStorage) {
+        text.enumerateAttribute(Self.syntax, in: range) { value, span, _ in
+            guard let font = value as? NSFont else { return }
+            text.addAttributes(
+                [
+                    .font: visible ? font : Self.collapsed,
+                    .foregroundColor: visible ? NSColor.secondaryLabelColor : NSColor.clear,
+                ], range: span)
+        }
+    }
+
+    private func mark(_ range: NSRange, font: NSFont, in text: NSTextStorage) {
+        guard live, range.length > 0 else { return }
+        text.addAttributes([Self.syntax: font, .font: Self.collapsed, .foregroundColor: NSColor.clear], range: range)
+    }
+
+    private func style(_ text: NSTextStorage, range: NSRange) {
+        var source = text.mutableString.substring(with: range)
+        // An empty pair can parse as a rule or fence. A space before a
+        // closer can cancel emphasis. Mask either in the parse copy only,
+        // keeping UTF-8 and UTF-16 source offsets identical.
+        if let placeholder, range.contains(placeholder.location), placeholder.upperBound <= range.upperBound {
+            source = (source as NSString).replacingCharacters(
+                in: NSRange(location: placeholder.location - range.location, length: placeholder.length),
+                with: String(repeating: "x", count: placeholder.length))
+        }
+        let metadata = range.location == 0 ? DocumentFrontMatter(source) : nil
+        if let metadata, let last = metadata.lines.last {
+            let end = text.mutableString.lineRange(for: last).upperBound
+            let header = NSRange(0..<text.mutableString.lineRange(for: NSRange(location: end, length: 0)).upperBound)
+            text.addAttributes([Self.verbatim: true, .font: mono], range: header)
+        }
+        guard
+            let parsed = try? AttributedString(
+                markdown: metadata?.body ?? source,
+                options: .init(appliesSourcePositionAttributes: true))
+        else { return }
+        let rows = MarkdownSourceLines(source).rows
+        let raw = text.mutableString
+        var line = NSRange()
+        var cursor = 0
+        var font = NSFont.systemFont(ofSize: CGFloat(size.rawValue))
+        var underline: NSRange?
+        var listPrefix: NSRange?
+        // Source positions cover content and omit the delimiters. Collapse the
+        // gaps only within that line, keeping table cell separators legible.
+        func markGap(to end: Int) {
+            guard live, cursor < end else { return }
+            let gap = NSRange(cursor..<end)
+            if raw.range(of: "|", options: .literal, range: gap).location == NSNotFound {
+                mark(gap, font: font, in: text)
+            }
+        }
+        func finishLine() {
+            // Trailing spaces are real insertion points. Keep them full width.
+            var end = line.upperBound
+            while end > cursor, raw.character(at: end - 1) == 32 { end -= 1 }
+            markGap(to: end)
+            if let listPrefix { styleList(text, prefix: listPrefix, line: line) }
+            listPrefix = nil
+        }
+        for run in parsed.runs {
+            guard let position = run.markdownSourcePosition,
+                let indices = MarkdownSourceLines.range(position, in: rows)
+            else { continue }
+            var span = NSRange(indices, in: source)
+            span.location += range.location
+            guard span.length > 0, span.upperBound <= range.upperBound else { continue }
+            let block = MarkdownBlock(run.presentationIntent)
+            if block.code {
+                styleCode(text, span: span, language: block.language)
+                continue
+            }
+            let intent = run.inlinePresentationIntent ?? []
+            if intent.contains(.blockHTML) {
+                text.addAttribute(Self.verbatim, value: true, range: span)
+                continue
+            }
+            guard position.startLine == position.endLine else { continue }
+            if !NSLocationInRange(span.location, line) {
+                finishLine()
+                underline = nil
+                let row = rows[position.startLine - 1]
+                line = NSRange(row.startIndex..<row.endIndex, in: source)
+                line.location += range.location
+                font = styleLine(text, line: line, block: block)
+                cursor = line.location
+                if block.listItem != nil {
+                    let prefix = raw.range(
+                        of: #"^\s*(?:>\s*)*(?:[-+*]|\d+[.)])\s+"#,
+                        options: .regularExpression, range: line)
+                    if prefix.location != NSNotFound {
+                        cursor = prefix.upperBound
+                        listPrefix = prefix
+                    }
+                }
+            }
+            markGap(to: span.location)
+            cursor = span.upperBound
+            if intent.contains(.inlineHTML) {
+                let tag = raw.substring(with: span).lowercased()
+                if tag == "<u>" { underline = span }
+                if tag == "</u>", let open = underline, open.upperBound <= span.location {
+                    text.addAttribute(
+                        .underlineStyle, value: NSUnderlineStyle.single.rawValue,
+                        range: NSRange(open.upperBound..<span.location))
+                    mark(open, font: font, in: text)
+                    mark(span, font: font, in: text)
+                    underline = nil
+                }
+                continue
+            }
+            var attributes = ReaderTextStyle.attributes(
+                for: run, block: block, scale: scale, sourceFont: live ? nil : font)
+            attributes.removeValue(forKey: .link)  // Keep the label editable.
+            text.addAttributes(attributes, range: span)
+        }
+        finishLine()
+    }
+
+    private func styleLine(_ text: NSTextStorage, line: NSRange, block: MarkdownBlock) -> NSFont {
+        if live {
+            let style = ReaderTextStyle.paragraphStyle(for: block, first: line.location == 0)
+            // Blank lines are still present in the source buffer.
+            if block.heading == nil && block.listItem == nil { style.paragraphSpacing = 0 }
+            if block.listItem != nil { style.headIndent = style.firstLineHeadIndent + 27 }
+            ReaderTextStyle.scaleParagraph(style, by: scale)
+            text.addAttribute(.paragraphStyle, value: style, range: line)
+            return .systemFont(ofSize: CGFloat(size.rawValue))
+        }
+        guard block.heading != nil else { return mono }
+        let font = NSFont.monospacedSystemFont(ofSize: mono.pointSize, weight: .semibold)
+        text.addAttributes([.foregroundColor: Self.headingInk, .font: font], range: line)
+        return font
+    }
+
+    private func styleList(_ text: NSTextStorage, prefix: NSRange, line: NSRange) {
+        let rest = NSRange(prefix.upperBound..<line.upperBound)
+        let task = text.mutableString.range(of: #"^\[[ xX]\](?=\s|$)"#, options: .regularExpression, range: rest)
+        guard task.location != NSNotFound else {
+            if live { text.addAttribute(.foregroundColor, value: NSColor.controlAccentColor, range: prefix) }
+            return
+        }
+        // Expose just the editable character of a parsed task in both Live and Source.
+        let checked = text.mutableString.character(at: task.location + 1) != 32
+        text.addAttribute(Self.taskState, value: checked, range: NSRange(location: task.location + 1, length: 1))
+        guard live else { return }
+        text.addAttribute(.foregroundColor, value: NSColor.controlAccentColor, range: task)
+        mark(prefix, font: mono, in: text)
+        if checked {
+            text.addAttribute(
+                .strikethroughStyle, value: NSUnderlineStyle.single.rawValue,
+                range: NSRange(task.upperBound..<line.upperBound))
+        }
+    }
+
+    private func styleCode(_ text: NSTextStorage, span: NSRange, language: String?) {
+        let raw = text.mutableString
+        text.addAttributes(
+            [Self.verbatim: true, .font: mono, .backgroundColor: ReaderTextStyle.codeBackground], range: span)
+        var code = span
+        let first = NSIntersectionRange(raw.lineRange(for: NSRange(location: span.location, length: 0)), span)
+        let opening = raw.substring(with: first)
+        if let marker = opening.first, marker == "`" || marker == "~" {
+            let fence = opening.prefix { $0 == marker }
+            guard fence.count >= 3 else { return }
+            mark(first, font: mono, in: text)
+            code = NSRange(first.upperBound..<span.upperBound)
+            if code.length > 0 {
+                let last = NSIntersectionRange(
+                    raw.lineRange(for: NSRange(location: span.upperBound - 1, length: 1)), code)
+                let closing = raw.substring(with: last).trimmingCharacters(in: .whitespaces)
+                if closing.count >= fence.count, closing.allSatisfy({ $0 == marker }) {
+                    mark(last, font: mono, in: text)
+                    code.length -= last.length
+                }
+            }
+        }
+        if let language { CodeHighlighter.highlight(text, range: code, language: language) }
+    }
+}

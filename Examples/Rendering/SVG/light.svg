@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="240" height="96" viewBox="0 0 240 96">
+  <title>Day route marker</title>
+  <rect width="240" height="96" rx="12" fill="#EBF6FF"/>
+  <path d="M0 73 60 33 120 73 180 33 240 73" fill="none" stroke="#A9CDDF" stroke-width="3"/>
+  <circle cx="198" cy="23" r="12" fill="#F6A12B"/>
+  <path d="M120 82C114 75 94 54 94 40A26 26 0 1 1 146 40C146 54 126 75 120 82Z" fill="#0058AC"/>
+  <circle cx="120" cy="40" r="10" fill="#EBF6FF"/>
+</svg>

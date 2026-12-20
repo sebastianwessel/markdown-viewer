@@ -3,8 +3,7 @@ import CryptoKit
 import SwiftUI
 
 func summaryString(_ key: String) -> String {
-    let bundle: Bundle = Bundle.main.bundleURL.pathExtension == "app" ? .main : .module
-    return bundle.localizedString(forKey: key, value: nil, table: "ReviewSummary")
+    localized(key, table: "ReviewSummary")
 }
 
 /// One immutable pair of Markdown blobs, independent of wrapping and display mode.

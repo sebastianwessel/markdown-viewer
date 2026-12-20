@@ -114,24 +114,21 @@ struct ReviewDraft: Identifiable, Sendable {
         note.intent != .note && !note.resolved && !note.comment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
-    /// Revalidate the exact items in the preview, including their privacy
-    /// settings, before crossing the local boundary.
-    static func validate(_ drafts: [Self]) throws {
+    /// Recheck privacy and content once per document. An unreadable record
+    /// cannot authorize its old preview, even if other files remain available.
+    static func staleIDs(in drafts: [Self]) -> Set<UUID> {
+        var stale = Set<UUID>()
         for (url, group) in Dictionary(grouping: drafts, by: \.url) {
-            let current = try ReviewStore(document: url).load()
-            guard group.allSatisfy({ shareable($0.note) && current.contains($0.note) }) else {
-                throw ChangedReview()
+            let current = (try? ReviewStore(document: url).load()) ?? []
+            for item in group where !shareable(item.note) || !current.contains(item.note) {
+                stale.insert(item.id)
             }
         }
+        return stale
     }
 
-    static func validateFollowUp(_ checkpoint: ReviewCheckpoint) throws {
-        let drafts = checkpoint.items.compactMap { item -> Self? in
-            let decision = checkpoint.decisions[item.note.id] ?? .pending
-            guard decision == .pending || decision == .reopen else { return nil }
-            return Self(url: checkpoint.reviewRoot.appendingPathComponent(item.path), note: item.note, source: nil)
-        }
-        try validate(drafts)
+    static func validate(_ drafts: [Self]) throws {
+        if !staleIDs(in: drafts).isEmpty { throw ChangedReview() }
     }
 
     private struct ChangedReview: LocalizedError {

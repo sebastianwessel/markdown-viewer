@@ -43,6 +43,13 @@ final class ReaderImageTests: XCTestCase {
     }
 
     @MainActor
+    func testOversizedVectorCanvasCannotBypassTheBitmapLimit() {
+        let svg =
+            #"<svg xmlns="http://www.w3.org/2000/svg" width="65536" height="100"><rect width="1" height="1"/></svg>"#
+        XCTAssertNil(ReaderImage.decode(Data(svg.utf8)))
+    }
+
+    @MainActor
     func testBadgeDimensionsOnlyApplyOnceTheImageArrives() throws {
         let badge = MediaAttachment(image: nil, title: "Build status")
         badge.displayWidth = 12

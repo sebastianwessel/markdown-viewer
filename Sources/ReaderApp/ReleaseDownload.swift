@@ -166,9 +166,8 @@ private final class AssetRedirects: NSObject, URLSessionTaskDelegate {
 }
 
 private func downloadText(_ key: String) -> String {
-    let bundle: Bundle = Bundle.main.bundleURL.pathExtension == "app" ? .main : .module
-    return bundle.localizedString(forKey: key, value: nil, table: "ReleaseDownload")
-}
+        localized(key, table: "ReleaseDownload")
+    }
 
 @MainActor
 private final class DownloadProgress: NSObject {

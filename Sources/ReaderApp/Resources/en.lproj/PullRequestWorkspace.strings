@@ -28,3 +28,11 @@
 "commentsTab" = "Comments";
 "browserOnly" = "You can read these comments here. To see the original changes, open a thread on GitHub.";
 "finding" = "Finding open pull requests…";
+"editLocal" = "Edit Locally";
+"replyOnline" = "Reply on GitHub ↗";
+"localMismatch" = "The local file or branch differs from this comment. Show the diff or refresh the comments.";
+"draftBusy" = "This file is already being edited. Your draft and selection are unchanged.";
+"showComment" = "Show Full Comment";
+"hideComment" = "Hide Comment";
+"editHelp" = "Edit Locally opens the matching line in a separate tab.";
+"checkoutHelp" = "To edit locally, check out the pull request in your Git client and refresh.";

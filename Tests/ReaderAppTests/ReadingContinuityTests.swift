@@ -49,6 +49,30 @@ final class ReadingContinuityTests: XCTestCase {
         XCTAssertEqual(text.selectedRange(), NSRange(location: 1201, length: 1))
     }
 
+    func testFindSurvivesToolbarRebuildOnlyForTheSameFile() {
+        _ = NSApplication.shared
+        let text = NSTextView()
+        text.string = "One two one"
+        let toolbar = DocumentFindToolbar { text }
+        let file = URL(fileURLWithPath: "/tmp/Notes.md")
+        toolbar.update(document: file)
+        autoreleasepool {
+            let item = toolbar.makeItem(identifier: .init("find"))
+            text.setSelectedRange(NSRange(location: 0, length: 3))
+            toolbar.perform(.setSearchString)
+            XCTAssertEqual(item.searchField.stringValue, "One")
+        }
+        toolbar.update(document: file)
+        autoreleasepool {
+            let item = toolbar.makeItem(identifier: .init("find"))
+            XCTAssertEqual(item.searchField.stringValue, "One")
+            toolbar.perform(.nextMatch)
+            XCTAssertEqual(text.selectedRange(), NSRange(location: 8, length: 3))
+        }
+        toolbar.update(document: URL(fileURLWithPath: "/tmp/Other.md"))
+        XCTAssertTrue(toolbar.makeItem(identifier: .init("find")).searchField.stringValue.isEmpty)
+    }
+
     func testScrollFollowsRepeatedTitlesWithoutNavigatingOrTakingFocus() async throws {
         _ = NSApplication.shared
         let reader = ReaderView()

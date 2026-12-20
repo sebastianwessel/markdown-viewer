@@ -26,6 +26,8 @@ public struct ReaderMedia {
 @MainActor
 final class DiagramArtwork {
     private let renderer: MermaidRenderer
+    var warnings: [MermaidRenderingError] { renderer.warnings }
+    var accessibilityDescription: String { renderer.accessibilityDescription }
     private var variants: [Bool: NSImage]
 
     init(source: String, appearance: NSAppearance) throws {

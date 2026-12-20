@@ -81,6 +81,7 @@ final class DocumentFindToolbar: NSObject, NSSearchFieldDelegate {
     func makeItem(identifier: NSToolbarItem.Identifier) -> NSSearchToolbarItem {
         let field = FindField()
         field.placeholderString = label
+        field.stringValue = toolbarItem?.searchField.stringValue ?? previousQuery
         field.setAccessibilityLabel(label)
         field.maximumRecents = 0
         let preferredWidth: CGFloat = 208
@@ -103,17 +104,16 @@ final class DocumentFindToolbar: NSObject, NSSearchFieldDelegate {
     }
 
     func update(document: URL?) {
-        guard let item = toolbarItem else { return }
-        let currentTarget = target()
         if self.document != document {
             self.document = document
-            item.searchField.stringValue = ""
+            previousQuery = ""
+            previousTarget = nil
+            toolbarItem?.searchField.stringValue = ""
         }
         invalidateCount()
-        previousQuery = ""
-        previousTarget = nil
+        guard let item = toolbarItem else { return }
         showResult(found: true)
-        item.isEnabled = currentTarget != nil
+        item.isEnabled = target() != nil
         item.searchField.isEnabled = item.isEnabled
     }
 

@@ -102,6 +102,11 @@ final class ComparisonFooterTests: XCTestCase {
         footer.setComparisonContext(nil, baseline: .workingTree)
         XCTAssertFalse(picker.isEnabled)
         XCTAssertTrue(footer.makeBaselineMenu().items.allSatisfy { !$0.isEnabled })
+        choice = nil
+        let other = GitComparisonOptions(root: URL(fileURLWithPath: "/other"), source: "main", branches: [remote])
+        footer.setComparisonContext(other, baseline: .workingTree)
+        XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(selected.action), to: selected.target, from: selected))
+        XCTAssertNil(choice, "An old menu cannot change a different checkout with the same branch name.")
         let empty = GitComparisonOptions(root: root, source: "main", branches: [])
         footer.setComparisonContext(empty, baseline: .branch("refs/remotes/origin/removed"))
         XCTAssertTrue(picker.isEnabled)

@@ -1,53 +1,142 @@
-# Reading Markdown on macOS
+# Reading and writing Markdown on macOS
 
-Markdown Viewer is a free, open-source Mac app under the [Apache License 2.0](../LICENSE). You can read documents, compare Git revisions and write comments without an AI account. [AI chat](#ask-an-assistant) can run on a supported Mac without a separate account. See the [privacy policy](https://sebastianwessel.github.io/markdown-viewer/privacy.html) for local storage, network access and deletion.
+Start with [a file or folder](#open-a-file), [write a document](#write-markdown) or [follow an Atlas pull request](#review-an-atlas-rollout) from a changed rollback rule to a new runbook. Reading, editing and reviewing work without an AI account. See [Privacy](https://sebastianwessel.github.io/markdown-viewer/privacy.html) for storage, network requests and data deletion.
 
 ## Install Markdown Viewer
 
-The GitHub download requires an Apple silicon Mac running macOS 14 or later. Check the version on the [latest GitHub release](https://github.com/sebastianwessel/markdown-viewer/releases/latest). If it still says **v0.3.0**, [version 1.0 features](#version-10) such as AI chat require a [build from source](../README.md#build-from-source).
+The [latest GitHub release](https://github.com/sebastianwessel/markdown-viewer/releases/latest) requires an Apple silicon Mac running macOS 14 or later. Choose either the ZIP or [Homebrew](#install-with-homebrew). Keep using the same method for upgrades.
 
 ### Download from GitHub
 
-1. [Download the Apple silicon ZIP](https://github.com/sebastianwessel/markdown-viewer/releases/latest/download/MarkdownViewer-macOS-arm64.zip).
-2. Optionally verify the download using the steps below. Double-click the ZIP in Finder and drag **Markdown Viewer.app** into Applications.
-3. Open **Markdown Viewer** from Applications. Start with a file or folder, or choose **Open Pull Request…** in version 1.0.
+1. Under **Assets**, download [MarkdownViewer-macOS-arm64.zip](https://github.com/sebastianwessel/markdown-viewer/releases/latest/download/MarkdownViewer-macOS-arm64.zip).
+2. To verify the ZIP, follow the checksum instructions below before unzipping. Double-click the ZIP in Finder and drag **Markdown Viewer.app** into **Applications**.
+3. Open **Markdown Viewer** from Applications. Press **⌘O** to browse or **⌘N** to start a document.
 
-The archive is ad-hoc signed and lacks Apple notarization. If macOS blocks it, [build from source](../README.md#build-from-source) or ask your administrator for a signed, notarized build.
+The app is ad-hoc signed and lacks Apple notarization. A matching checksum confirms the transfer but can’t verify the publisher. If macOS blocks the app, review [Apple’s guidance about unverified apps](https://support.apple.com/guide/mac-help/open-a-mac-app-from-an-unknown-developer-mh40616/mac). You can [build from source](../README.md#build-from-source) or ask your administrator for a notarized build.
 
 To check the download yourself, save [SHA256SUMS.txt](https://github.com/sebastianwessel/markdown-viewer/releases/latest/download/SHA256SUMS.txt) beside the unopened ZIP. In Terminal, open that folder and run `shasum -a 256 -c SHA256SUMS.txt`. Continue only if it prints `MarkdownViewer-macOS-arm64.zip: OK`. If it fails, download both files again from the same [release](https://github.com/sebastianwessel/markdown-viewer/releases).
 
 ### Install with Homebrew
 
-Already use [Homebrew](https://brew.sh/)? These commands work once the [project’s default branch](https://github.com/sebastianwessel/markdown-viewer) contains `Casks/markdown-viewer.rb`. Until then, use the GitHub download. Homebrew installs the same archive with the same macOS signing restrictions. Choose one installation method to avoid replacing a copy that Homebrew manages.
+If you use [Homebrew](https://brew.sh/), add the project’s tap in Terminal. Its cask installs a GitHub release with the same macOS signing restrictions.
 
 ```sh
 brew tap sebastianwessel/markdown-viewer https://github.com/sebastianwessel/markdown-viewer.git
 brew install --cask sebastianwessel/markdown-viewer/markdown-viewer
 ```
 
-Open the app from Applications. Choose **Markdown Viewer → About Markdown Viewer** to check your version. For future releases, [upgrade with Homebrew](#homebrew-installations).
+Open the app from Applications and [use Homebrew for upgrades](#homebrew-installations). The tap can lag behind a GitHub release. If Homebrew can’t find the cask, use the [release ZIP](#download-from-github).
+
+## Review an Atlas rollout
+
+An on-call engineer reads a proposed migration to **eu-west**. One number has changed. Yesterday the team rolled back when errors exceeded **2% for five minutes**. Today the plan says **5%**. What should the next person on call do?
+
+Atlas is an example. To try the reading steps, download [Examples/Atlas.md](../Examples/Atlas.md) and open it with **⌘O**. For the pull request steps, use your own GitHub checkout and an open request. The names and number below illustrate that workflow.
+
+1. **Read the original.** Select the file in Finder and press **Space** for Quick Look. Open it in Markdown Viewer and choose **Rollback** in Outline. Select the threshold and choose **Highlight Privately** to keep it in Notes. Under **Release settings**, use **Copy** in the Bash block. Check the two unchecked tasks under **Verification**.
+2. **Compare the proposal.** With [GitHub CLI](https://cli.github.com/) signed in and the commits fetched, press **⇧⌘P** in Read. In the example, `atlas-team/atlas#42` proposes `update-rollout` into `main`. Select **Changes**, click **Compare** and open `docs/Rollout.md`. Your local branch stays put.
+3. **Check the evidence.** In **Summary**, click **Show** beside the threshold change. Check **Previous** and **Current** side by side. At 3% errors for five minutes the old rule triggers a rollback. The new one doesn’t. To double-check, open **Ask Assistant**, choose **Git diff**, ask “What changed in the rollback rule?” and follow its citations.
+4. **Ask the author.** Select the changed threshold in **Current**, choose **Comment**, then **Question** and write “Why raise the rollback threshold from 2% to 5%? Which limit should the on-call team use?” Press **⌘Return** to save locally. [Prepare a pending review](#create-a-pending-github-review) and submit it on GitHub when ready.
+5. **Follow through.** [Open the discussion](#create-a-pull-request-and-respond-to-feedback) and check the author’s reply. The team agrees to keep the original threshold. [Document the 2% rule](#propose-a-new-file-on-github) in a separate pull request.
+
+[Watch the Atlas walkthrough](../site/assets/rollout-review.mp4) · [Read the transcript](https://sebastianwessel.github.io/markdown-viewer/guide.html#tour-transcript)
+
+The film shows the app with a demo project, simulated GitHub activity and an example assistant response. The downloadable plan shows the original 2% rule.
 
 ## Open a file
 
-Version 1.0 opens a reader window. Click **Open File or Folder…** in the center or press **⌘O**. On a fresh start, you can also choose **Open Folder…** in the sidebar. The direct build includes shortcuts to **Home**, **Desktop**, **Documents** and **Downloads** under **Locations**. Choose a location to browse it.
+Choose **New Document** (⌘N) to [start writing](#write-markdown). To read a file, click **Open File or Folder…** in the center or press **⌘O**. On a fresh start, you can also choose **Open Folder…** in the sidebar. The direct build includes shortcuts to **Home**, **Desktop**, **Documents** and **Downloads** under **Locations**. Choose a location to browse it.
+
+Choose **Finder Favorites…** in the welcome sidebar or press **⌘O** at any time. Pick a location from **Favorites** in the macOS Open dialog, then choose a file or folder. [Manage these locations in Finder](https://support.apple.com/en-gb/guide/mac-help/mchlp2803/27/mac/27). The star in **Files** saves favorite documents for this project separately.
 
 To [review a pull request](#review-a-specific-pull-request) without opening a document first, click **Open Pull Request…** (⇧⌘P) and choose your local repository if prompted.
 
 Next time, the reader shows the last available local folder. Click the folder name at the top of the sidebar to open another file or folder, or choose a parent folder to browse up a level. **File → Open Recent** lists documents from across your projects.
 
-In Finder, Control-click a document and choose **Open With → Markdown Viewer**. Opening the same document again brings its window forward. **File → Show in Finder** selects the active document in its folder.
+In Finder, Control-click a document and choose **Open With → Markdown Viewer**. Opening the same document again brings its window forward. **File → Show in Finder** (⌘R) selects the active document in its folder.
 
 To make it your default reader, select a Markdown file in Finder, press **⌘I**, expand **Open with**, select **Markdown Viewer**, and click **Change All…**. Finder applies the choice to the file type shown in Get Info.
 
-In version 1.0, the toolbar’s **More (…)** menu groups editor, sharing, appearance and document properties. If you have an earlier version or the window is narrow, use the **File** and **View** menus.
+The toolbar’s **More (…)** menu groups external editors, sharing, appearance and document properties. If the window is narrow, use the **File** and **View** menus.
+
+## Tabs and windows
+
+Click a file in **Files** to browse in the current tab. To keep several documents open, choose one of these options.
+
+- Press **⌘T** for a new tab at the current folder, then choose a file.
+- Control-click a file and choose **Open in New Tab** or **Open in New Window**. Both open the local file, even when you’re comparing a different branch. These options require a readable local copy.
+- Press **Control-Tab** or **Control-Shift-Tab** to switch tabs. Drag a tab out to work in a separate window. For automatic grouping, check [your Mac’s tab preference](https://support.apple.com/en-ie/guide/mac-help/mchla4695cce/27/mac/27) under **System Settings → Desktop & Dock**.
+
+When you return to a clean reading tab, the app checks for external file changes. An active edit or comparison keeps its own content.
+
+While your draft is untitled, has unsaved changes or is being saved, choosing another readable local file in **Files** opens it in a new tab. Your draft stays in the original tab. After saving, the same click navigates in place.
+
+### Manage files in a project
+
+Control-click a local Markdown file in **Files**. Choose **Show in Finder** to reveal it or **Copy Pathname** (⌥⌘C) to copy its full path. The menu acts on the file you click. The **File** menu acts on the open document.
+
+- **Rename…** (Return in Files) selects the name before the extension. Type a new name and press Return. If you omit the extension, the app keeps it. Avoid names already used by another file or saved notes. Working-copy notes and entries in Favorites and Recents follow the rename. Git revision notes and saved reviews keep their original paths.
+- **Move to Trash** (⌘Delete in Files) asks for confirmation. To restore the file, open Trash in Finder and choose **Put Back**. Notes remain on this Mac at the original path. Restoring a different document there can bring those notes back into view.
+
+To rename or trash a file, open its folder with write access. Switch that file to **Read** in all tabs, finish any waiting review and save or cancel open comments. If Chat has an unfinished question, keep a copy before closing it. If the file changed during confirmation, reopen its folder and try again.
+
+## Write Markdown
+
+Choose **Edit** (⇧⌘E) beside **Read** to write in the same tab. Select a passage first to start there. If you’re already editing the file in another tab or window, the app brings that draft forward.
+
+To start a draft, choose **File → New** (⌘N) or click **New Document** on the welcome screen. An empty reader becomes your editor. If a project file is open, the draft starts in another tab.
+
+In **Files**, click **New Document** beside the star. To suggest a save location, Control-click a folder or a file inside it and choose **New Document**. You can change the name and folder when you save.
+
+You can also choose **Edit** from a loaded working-copy comparison. For a branch or pull request, return to **Read** first and check the local file. Historical and deleted versions are read-only.
+
+### Try a checklist
+
+1. In **Live**, type `# Release checklist` and press **Return**. The heading stays formatted. Move the caret back to the heading marker to edit its syntax.
+2. On a new line, type `/task` and press **Return**. Type a task, then press **Return** for the next checkbox. Press **Return** on an empty item to end the list.
+3. Put the cursor on a task, including a nested one, and press **⌘Return** to check or reopen it. You can also use **Format → Mark Task as Complete** or **Mark Task as Incomplete**. Undo with **⌘Z** and save with **⌘S**. Switch to **Source** (⇧⌘R) to see the Markdown.
+4. Choose **Preview** (⇧⌘P) to check the rendered page beside your draft, including tables, local images and diagrams. Preview updates without saving or downloading remote images. In **Read** and **Compare**, ⇧⌘P opens a pull request.
+
+**Outline** follows the headings in your unsaved draft in both **Live** and **Source**. Click a heading to put the caret there. Use **View → Show Inspector** if the outline is hidden. In a narrow window, Preview can temporarily hide Outline or Files. Close Preview to bring those panes back.
+
+### Format text and insert content
+
+On a blank line, type `**` and start writing. **Live** shows the words in bold as you type. Press **Tab** or type the closing marks to continue in regular text. Check **Source** (⇧⌘R) to see both pairs of marks. To reveal syntax in **Live**, move the caret inside a marker or select the words it surrounds.
+
+Both views complete `**`, `__`, `~~`, backticks, brackets, parentheses and braces in prose. **Delete** removes an empty pair. A single `*` stays available for lists. Inside code, type the characters literally. Pasting or dropping text leaves `/` and brackets as written.
+
+Select text and press **⌘B** for bold or **⌘I** for italic. Extra spaces around the selection stay outside the marks. Choose **Format → Heading** or press **⌥⌘1** through **⌥⌘6** to set a heading level. **Format** also offers lists, quotes and code blocks.
+
+Type `/` at the start of a line or after a space to browse commands. Type a few letters to filter, use the arrow keys to choose, then press **Return** or **Tab**. **Escape** closes the list and keeps what you typed.
+
+Use the **Insert** button (+) in the toolbar for any of these items.
+
+- **Link** (⌘K) adds a destination to selected words. Try a web address, `#heading` or `guide.md`.
+- **Table** lets you fill in headers and cells and align each column. Press **Tab** to move between cells. You can also start by selecting tab-separated text.
+- **Image** adds a reference and alternative text. Save the document first to choose a local image in the same folder or a subfolder.
+- **Mermaid Diagram** offers flowchart, sequence and state templates. Enter the diagram code without backticks and check the preview. You can still insert the source if the diagram can’t render.
+
+To revise an item, click inside it and choose the same **Insert** command again. For example, click a table cell and choose **Table** to reopen the grid. Check the fields and click **Apply**. If the editor can’t identify an item, switch to **Source** and select it with its Markdown markers. For a diagram, include both lines of backticks.
+
+### Save your work
+
+Press **⌘S** to save. If the Save dialog already shows `.md`, type just the name in the selected part. Choosing **Read** on an untitled draft also opens the Save dialog. Cancel to keep writing, or use **Preview** to check the draft before saving.
+
+Use **Save As** (⇧⌘S) to continue editing a separate copy. If another app changed the original, save under a different name to keep both versions. Once back in **Read**, use **Back** to return to the original.
+
+For a saved file, choose **Read** (⇧⌘E) or **Compare** (⇧⌘D in a repository) to leave the editor. If you have unsaved changes, save them, discard them or choose **Cancel** to keep editing. Closing the tab or window also protects unsaved work. **Compare** uses saved content. Return to **Read** or **Compare** to comment, ask Assistant, print or share.
+
+Use UTF-8 Markdown files up to 32 MiB with the extension `.md`, `.markdown`, `.mdown` or `.mkd`. If a file mixes line endings, saving edits uses the first line’s ending throughout. For large documents (over 262,144 UTF-16 units), the editor switches to plain source and pauses Preview. Save and open the file in **Read** for a formatted view.
 
 ## Reading appearance
 
-Choose **More → Appearance** in the toolbar or **View → Appearance** in the menu bar. **Auto** follows your Mac’s appearance. Choose **Light** or **Dark** to keep one appearance as macOS changes. Choose **View → Text Size** to change the reading size. These choices apply to open documents and are remembered the next time you launch the app.
+Choose **Markdown Viewer → Settings…** (⌘,) to set **Appearance** and **Text Size** for all windows. The GitHub build also lets you manage [assistant sharing](#ask-an-assistant) and [update checks](#check-for-updates) without opening a file.
+
+**Auto** follows your Mac. Choose **Light** or **Dark** under **View → Appearance** or **More → Appearance** to keep one appearance. Use **View → Text Size** to increase (⌘+), decrease (⌘−) or reset (⌘0) the reading size. These choices persist across launches.
 
 The reading column stays centered in wide windows. In a narrow window, a table can switch to labeled rows so a long cell can wrap beneath its own header. Quotes and alerts have a leading rule. Headings, paragraphs, lists and code use different spacing to keep related material together.
 
-Task lists show checked and unchecked boxes. To change a task, edit its `- [x]` or `- [ ]` marker in the original file. Give a fenced code block a language such as `swift` to see syntax colors. Choose **Copy** in the block header to copy the entire example, including indentation and line endings. A checkmark confirms the copy. You can also Control-click the code or place the selection inside it and press **⇧⌘C**. Use **⌘C** for a selected excerpt. Supported languages include Swift, JavaScript, TypeScript, Python, Bash and other shells, dotenv, JSON, YAML, SQL, C, C++, Java, Go, Rust, HTML/XML, CSS, unified diffs, TOML, INI and Dockerfiles. Unrecognized languages use plain monospace.
+Task lists show checked and unchecked boxes. In Edit, use **⌘Return** on a task in Live or Source. If the command is unavailable, edit the `[x]` or `[ ]` marker directly. Give a fenced code block a language such as `swift` to see syntax colors. Choose **Copy** in the block header to copy the entire example, including indentation and line endings. A checkmark confirms the copy. You can also Control-click the code or place the selection inside it and press **⇧⌘C**. Use **⌘C** for a selected excerpt. Supported languages include Swift, JavaScript, TypeScript, Python, Bash and other shells, dotenv, JSON, YAML, SQL, C, C++, Java, Go, Rust, HTML/XML, CSS, unified diffs, TOML, INI and Dockerfiles. Unrecognized languages use plain monospace.
 
 ### Highlight Bash commands and environment settings
 
@@ -69,6 +158,10 @@ Highlighting works in the reader and in the raw and rendered comparison views. V
 
 ## Reading a project README
 
+Open [the release checklist](../Examples/Rendering/GitHub.md) from the project’s `Examples/Rendering` folder. Keep the adjacent `SVG` folder with it. Follow **rollout plan** to the table and narrow the window to see the cells reflow. Jump to the support footnote and use the return arrow. Under **Release details**, expand **Route marker & keyboard checks** and switch between light and dark appearance to see the matching artwork.
+
+The reader keeps math as selectable TeX source, including inline expressions like `$a*b*c$`. For long expressions, use a fenced `math` block. Use a backslash before a literal dollar sign or put a shell variable in a code span.
+
 The reader supports reference links, bare web and email addresses, strikethrough, tables, GitHub alerts, footnotes and emoji shortcodes. Select a footnote number to jump to the note, then use its return link to go back. The five alert types include a text label so their meaning is readable in either appearance.
 
 Select a disclosure summary to expand or collapse its contents. README markup can also display keyboard keys, superscripts, subscripts, explicit line breaks, linked image badges and local light/dark picture variants. For a file with YAML front matter, choose **More → Document properties** or **View → Document properties**. Expand nested mappings and lists in the popover. Scroll to reach additional properties and select individual values to copy them. Multiline values wrap in the popover. Site templates, author styles and scripts have no execution environment in the reader.
@@ -88,25 +181,25 @@ In a Git checkout, **Branches**, **Pull Requests** and **Files** share one scrol
 
 Use **Outline** on the right to jump to a heading, or open **Notes** there to read comments and highlights for the selected file. Move between files without closing Notes. Drag either divider to resize. This window remembers a separate width for Chat. Use the toolbar or the View menu to show or hide each pane independently.
 
-The separate App Store test build can browse files and folders you authorize. Open the folder to grant access to related pages. Use the direct build for Git comparisons and GitHub actions.
-
 Recents and Favorites are saved in the app’s settings on this Mac, separately for each folder you open as a project. No extra files are added to the project. If you open a subfolder as its own project, it has its own lists.
 
 Relative links to Markdown files and their headings open in the current window. A relative directory link opens a README or index in that folder when one exists. Use the leading toolbar arrows or **Go → Back / Forward** to revisit your reading position and comparison context.
 
+Type the first letters of a filename or heading in the focused list to select it. Press **Return** on a folder to expand or collapse it. **File → Open Recent → Clear Menu** clears system and sidebar recents and forgets the startup folder. Favorites and notes remain.
+
 ## Find text
 
-In version 1.0, select a word and press **⌘E** to use it for Find, then **⌘G** to move to the next occurrence. The field shows your place among the matches when space permits. A count of **999+** means you can continue searching or narrow the query.
+Press **⌘F** and type a phrase, or select text and press **⌘E** to use it for Find. In a split comparison, click the version to search first. Find defaults to **Current**, or **Previous** for a removed file. Switching files clears the query. Returning from Edit to the same file keeps it.
 
-In version 1.0, the outline follows you as you scroll. Type the first letters of a filename or heading in the focused list to select it. Press **Return** on a folder to expand or collapse it. **File → Open Recent → Clear Menu** clears the system list, sidebar recents across open windows and the remembered startup folder. Favorites and notes remain. Version 0.3.0 clears only the system list.
+Find ignores case and accents, so `cafe` also finds `Café`. Press **Return** or **⌘G** for the next match and **Shift-Return** or **⇧⌘G** for the previous one. Search wraps. A count of **999+** means you can keep searching or narrow the query. Press **Escape** to clear the search and return to the text.
 
-Click **Find in Document** in the toolbar or press **⌘F** and type a phrase. In a side-by-side comparison, click inside the version you want to search first. By default, search uses **Current**, or **Previous** for a removed file.
-
-Find ignores case and accents, so searching for `cafe` also finds `Café`. Press **Return** or **⌘G** for the next match and **Shift-Return** or **⇧⌘G** for the previous one. The search wraps at either end of the document. Press **Escape** to clear the search and return to the text.
+Click the draft, Preview, a Chat reply, a review preview or the pending GitHub review text before pressing **⌘F** to search just that view. In the draft, use **Edit → Find and Replace…** (⌥⌘F) to change matches.
 
 ## Inspect images and diagrams
 
 Move the pointer over an unlinked image or Mermaid diagram to reveal its controls. They float over the image and disappear when the pointer leaves. Tabbing to the media also reveals them for keyboard navigation. Zoom with **+** and **−**, a pinch, or ⌘ and the scroll wheel. Drag to pan the enlarged content. Double-click or choose **Zoom to Fit** to see the whole item again. Ordinary scrolling over inline media continues to scroll the document. On a small image, open the ellipsis menu for the same actions. You can also Control-click media.
+
+To copy an image or diagram, Control-click it and choose **Copy**, or focus it and press **⌘C**. To copy the Mermaid source instead, switch to **Source** in Edit.
 
 Choose **Open in Separate Window** to inspect the item alongside the document. The inspector centers the whole item and fits it to the available space as you resize the window. After zooming manually, use **Zoom to Fit** to resume automatic fitting.
 
@@ -114,17 +207,27 @@ Use the item's **Toggle Full Screen** control to fill the screen. If you enter f
 
 With the media canvas focused, use the arrow keys to pan, **+** or **−** to zoom, **0** to fit, and **F** for full screen. **O** opens inline media in a separate window. Images wrapped in a Markdown link open their link.
 
-Keep relative image files alongside the Markdown file or in one of its subfolders. For example, `![Trail profile](Assets/Trail%20profile.svg)` refers to an image inside an adjacent Assets folder. Write diagrams in fenced code blocks labelled `mermaid`. Supported diagrams render locally and stay sharp when enlarged. If the native renderer cannot interpret a diagram, the reader displays its source. Mermaid styling and interactive directives have limited support.
+Keep relative image files alongside the Markdown file or in one of its subfolders. For example, `![Trail profile](Assets/Trail%20profile.svg)` refers to an image inside an adjacent Assets folder. For SVGs, use static, self-contained files. The reader keeps the original colors. Supply a light and dark version in a `<picture>` if the artwork blends into the page. SVGs that reference other files, scripts or web resources are blocked. Give them useful alternative text.
 
-Version 1.0 opens Markdown files up to 32 MiB. Keep local images under 64 MiB. The reader skips special files and images exceeding 64 megapixels across all frames, 1,024 frames or 32,768 pixels per side. When an image is unavailable, its description can still explain what it shows.
+Write diagrams in fenced code blocks labelled `mermaid`. Supported diagrams render locally and stay sharp when enlarged. If a statement can’t be rendered, check the message above the source. Line numbers start inside the fence. A preview may appear alongside the source when the app uses its own styling or disables an action.
+
+Markdown Viewer opens Markdown files up to 32 MiB. Keep local images under 64 MiB. The reader skips special files and images exceeding 64 megapixels across all frames, 1,024 frames or 32,768 pixels per side. When an image is unavailable, its description can still explain what it shows.
 
 Documents can also include remote HTTPS images. The reader and Quick Look fetch these automatically, so the image host can see the request and your IP address. Remote images must be at most 10 MiB. Use a public HTTPS hostname without embedded credentials. The app checks redirects too and skips IP literals and local names such as localhost. Other document content remains readable when an image is unavailable.
 
 ## Highlight and comment
 
-In **Read**, drag across a passage and choose **Comment** or **Highlight** beside the selection. With text selected, you can also click the **Add Comment** speech bubble in the toolbar or press **⇧⌘M**. Your sidebar stays where you left it. For the whole file, choose **Review → Add Document Comment…**.
+### Save a passage for later
 
-Start typing beside the passage. **Return** adds a line. Click **Save** or press **⌘Return** to save on your Mac. The default **Private Note** and plain highlights stay out of reviews. Choose **Question**, **Change** or **Preserve** to include a request in a [review preview](#prepare-a-review). Saving sends nothing.
+In **Read** or **Compare**, select a passage you want to revisit. Choose **Highlight Privately** beside the selection or from **Review**. **Notes** opens with the **Private Highlight** selected. The mark stays on this Mac, leaves the Markdown unchanged and stays out of reviews. Marking the same passage again reveals its existing entry.
+
+Choose **Review → Show Notes** and click the entry to return to the passage. To turn the highlight into a comment, click **Comment…** or press **Return**. Choose **Private Note** or a review request type, enter your comment and press **⌘Return**. The saved comment replaces the highlight.
+
+### Leave a comment
+
+Drag across a passage and choose **Comment** beside the selection. With text selected, you can also click the **Add Comment** speech bubble in the toolbar or press **⇧⌘M**. For the whole file, choose **Review → Add Document Comment…**.
+
+Type beside the passage. **Return** adds a line. Keep **Private Note** for yourself or choose **Question**, **Change** or **Preserve** to include a request in your [review preview](#prepare-a-review). Click **Save** or press **⌘Return** to save locally. Saving sends nothing.
 
 ### Make several comments
 
@@ -139,11 +242,11 @@ To open a comment box each time you select a passage, choose **Review → Auto-o
 
 **Notes** opens on the right. Drag across text and the comment box opens immediately. If the selection controls are already visible when you choose a mode, you can start typing for that passage right away. You can change the type for just that comment. Choose the next document on the left to continue reviewing. Choose **Done** or **Auto-open Comments → Off** to stop opening the comment box automatically.
 
-In a Git comparison, select text in either **Previous** or **Current**, in raw or rendered Markdown. The comment belongs to that revision. In a mixed inline comparison, switch to side by side to comment on crossed-out text. In version 1.0, if the whole file was removed, either layout lets you comment on **Previous**.
+In a Git comparison, select text in either **Previous** or **Current**, in raw or rendered Markdown. The comment belongs to that revision. In a mixed inline comparison, switch to side by side to comment on crossed-out text. If the whole file was removed, either layout lets you comment on **Previous**.
 
 ### Edit, resolve or delete
 
-- Click a margin bubble to edit its comment beside the passage. If several comments share a line, choose one from the bubble. In **Notes**, double-click an item or select it and press **Return**. This also lets you add a comment to a highlight.
+- Click a margin bubble to edit its comment beside the passage. If several comments share a line, choose one from the bubble. In **Notes**, double-click an item or select it and press **Return**.
 - Choose **Resolve** to hide the marker and keep the comment in **Notes**. Choose **Reopen** there to bring it back.
 - To remove a comment or highlight, click the trash button beside its entry in Notes or in the editor. You can also select the item in **Notes** and press **Delete**. Confirm the deletion.
 - If an external edit moves a passage, reopen the file. If you see **Passage unavailable**, switch to **Read**, select the note in **Notes**, select the intended text and choose **Review → Attach to Selection**.
@@ -168,13 +271,15 @@ When you copy or export a review, return feedback or create a GitHub draft, the 
 2. Choose **Resolve** or **Keep Open** for each request. Under **Other changes**, mark edits outside the requested passages **Reviewed** or **Flag for Follow-up**. **Next Unchecked** moves to another undecided item. These decisions leave the files unchanged.
 3. Choose **Follow-up** to preview outstanding requests and flagged edits, then **Copy Follow-up** or **Export…**. The original snapshot stays available for another check.
 
+If a request has changed or become unavailable, check it in **Notes** before preparing feedback again. Follow-up leaves those requests out. If a review changes in another window, check the latest decisions before copying or exporting.
+
 **Delete Review…** removes the selected local snapshots, responses and decisions. Your documents, notes and previously shared copies remain.
 
 To document a decision, select a resolved request in **Notes** and choose **Review → Create Decision Record…**. Enter a title and rationale, verify the fix and check the preview. Use **Save Proposal…** to create a new Markdown file. The proposal includes the request and its file path.
 
 ## Open in an editor
 
-Choose **More → Open in Editor** or **File → Open in Editor**, then pick an app. If yours is missing, use **Choose Editor…** to find it. The next time you open the list, your last editor appears first with a checkmark.
+Choose **Edit** to [write in Markdown Viewer](#write-markdown). To use another app, choose **More → Open in Editor** or **File → Open in Editor**, then pick an app. If yours is missing, use **Choose Editor…** to find it. The next time you open the list, your last editor appears first with a checkmark.
 
 ## Review Git changes
 
@@ -203,25 +308,24 @@ Choose a layout beside the document path or from **View**.
 - **Side-by-side comparison** starts with both pages formatted. **Previous** is on the left and **Current** is on the right. Each heading has its own **Rendered Markdown** (document icon) and **Raw Markdown** (code icon) switch. For example, switch only **Current** to raw to inspect a changed link’s address while reading the earlier page. A missing version has no active switch.
 - **Inline comparison** combines both versions on one page. Additions are underlined and removals are struck through. It follows the rendering of **Current**, or **Previous** for a removed file. Switching back to side by side restores each page’s setting.
 
-**Raw Markdown** keeps the literal source, including every delimiter. Bold, italic, strikethrough, underlined text (`<u>` and `<ins>`), link labels and inline code retain visual cues. Copying a passage includes its Markdown. Code examples stay literal.
+**Raw Markdown** preserves delimiters and shows emphasis, strikethrough, underlines, link labels and inline code. Copy a passage and its Markdown comes with it. A raw pane shows image links and diagram source without loading that media.
 
 To use the same rendering on both sides, choose **View → Rendered Markdown** or **View → Raw Markdown**. Changing rendering in the inline view also sets both sides. The window remembers your layout and rendering choices as you move between documents or hide and reopen Changes.
 
-Curved connections between the two pages show exactly which passages correspond. Green bands widen toward newly added content; red bands taper toward where text was removed; blue bands connect replacements, with red on the earlier edge and green on the current edge. A short endpoint marks a missing or offscreen counterpart. Changed words within comparable replacements have stronger highlighting. Code panels of the same language highlight changed lines while preserving the original syntax colors and unmodified lines. Hover a band for its description and click it to jump to the change, or use the change list and arrow buttons. Red and green margin marks also identify removed and added content. The sides scroll together using matching change locations; large changes and differently wrapped content may not align exactly line for line. An absent version is labeled. Relative image files load from the working copy. Back and Forward remember the review baseline and reading context of the destination.
+Green bands widen toward additions. Red bands narrow where text was removed. Blue bands join rewritten passages. Hover over a band for a description or click it to jump there. Use the change list and arrows to move between edits. Within a changed passage, stronger shading marks changed words. Code panels keep their syntax colors.
+
+The pages scroll together. Long edits and different line wrapping can put corresponding lines at different heights. Rendered pages load relative images from your working copy. Back and Forward remember the comparison and reading position.
 
 In a rendered comparison, select **Document properties changed** in the change list to inspect both versions of the YAML front matter. When one page shows raw Markdown, look for YAML changes in the source. The **Changed files** list includes added, changed, renamed and deleted Markdown documents for this comparison. Selecting a file opens its comparison and keeps both selected branches. Use **View → Refresh Changes** after saving local edits, committing, or fetching an updated target branch. While loading, the comparison reports progress instead of showing the preceding file’s revisions, and the tree updates to the selected target. Click **Read** or press **⇧⌘D** again to return to reading. The original reading position is restored. Files unavailable in the working copy can still be reviewed using Git, but Open in Editor and Share are unavailable for them.
 
 ### Create a pending GitHub review
 
-For a GitHub.com project with an SSH or HTTPS `origin`, install GitHub CLI and sign in with `gh auth login`. Fetch the latest changes in your Git client. You can stay on your own branch.
+For a GitHub.com project with an SSH or HTTPS `origin`, install [GitHub CLI](https://cli.github.com/) and sign in with `gh auth login`. Fetch the latest changes in your Git client. You can stay on your own branch.
 
 1. Open the checkout folder or a Markdown file inside it. Select **Pull Requests** on the left and choose an open PR. If you already have the number or URL, press **⇧⌘P**, enter it and press **Return**. Select a passage on either side and choose **Comment**.
-2. Choose **Review → Prepare Review…**, select the requests and click **GitHub PR…**. Check the account, repository, pull request and exact preview. Comments without a matching line are omitted unless you include them in the summary. Markdown focus instructions stay out of the GitHub review.
-3. **Create Pending Review** sends the previewed feedback to GitHub. Version 1.0 unchecks delivered requests and leaves local notes open. Choose **Open on GitHub** to check and submit the review there. If GitHub didn’t confirm creation, check for a pending review before trying again.
-
-## Version 1.0
-
-If your copy is still on version 0.3.0, [check for updates](#check-for-updates) or [build the 1.0 preview](../README.md#build-from-source).
+2. Choose **Review → Prepare Review…**, select the requests and click **GitHub PR…**. Check the account, repository and pull request. Click the preview and press **⌘F** to find a passage. Comments without a matching line are omitted unless you include them in the summary. Focus instructions stay out of the GitHub review.
+3. Choose **Create Pending Review**. **Escape** cancels while the app checks the review. Once sending starts, wait for GitHub’s response. If the preview is out of date, reopen the review and check the latest version.
+4. Choose **Open on GitHub** to inspect and submit the pending review. If creation wasn’t confirmed, check GitHub before retrying. Delivered requests are unchecked and the local notes stay open.
 
 ### Review the important changes first
 
@@ -238,7 +342,7 @@ If your copy is still on version 0.3.0, [check for updates](#check-for-updates) 
 
 ### Review a specific pull request
 
-Press **⇧⌘P** in the reader, even before you choose a file. If prompted, select your local checkout or a folder inside it, then click **Choose Repository**. If you already have the repository open, you can also expand **Pull Requests** in the left sidebar and select a title or **Number or URL…**.
+Press **⇧⌘P** on the welcome screen or in **Read** or **Compare**. If prompted, select your local checkout or a folder inside it, then click **Choose Repository**. If you already have the repository open, you can also expand **Pull Requests** in the left sidebar and select a title or **Number or URL…**.
 
 Choose an open PR, paste its GitHub.com URL or enter `42`, `#42`, `pull/42` or `owner/repo#42`. The app suggests a PR when exactly one matches the current commit. Switch between **Changes** and **Comments** without retyping the number.
 
@@ -252,15 +356,32 @@ For a branch with multiple changed Markdown files, open **Summary → Branch ove
 
 ### Create a pull request and respond to feedback
 
-Choose **More → Open in Editor** to make changes. Use **View → Refresh Changes** to review your saved work. Commit and push the branch with your Git client. Choose **Review → Create Pull Request…** and continue to GitHub to confirm the source and target branches, write the description and create the PR.
+Choose **Review → Pull Request Comments…** and click **Load Comments**. Search by author, filename or text. **Show in Diff** takes you to an exact single-line Markdown comment on the matching revision. Use **Reply on GitHub ↗** to respond or resolve the discussion. Resolving a local note affects only this Mac.
 
-Choose **Review → Pull Request Comments…** and **Load Comments**. Search by author, filename or text. **Show in Diff** takes you to an exact single-line Markdown comment on the matching revision. For older comments, multiline selections or other files, use **Open Thread**. Reply and resolve on GitHub. Resolving a local note affects only this Mac.
+To address a comment yourself, check out the PR’s latest commit in your Git client and reload the comments. For a matching **Current** line, choose **Edit Locally**. The app selects the passage in a separate tab or returns to a clean editor already open for that file. Click the comment above the draft to read it in full. An unsaved draft stays untouched.
 
-### Ask an assistant
+Press **⌘S** to save. Commit and push with your Git client to update the PR. Choose **Reply on GitHub ↗** to tell the author what changed. Close the editing tab with **⌘W** to return to the comparison. Reopen the PR to see new commits.
 
-Use **Summary** to check changes offline. For a question about a specific change or passage, click **Ask Assistant** (the sparkles button) in the toolbar or choose **Review → Ask Assistant…**. In the right sidebar, **Chat** sits beside **Outline**, **Notes** and, during a comparison, **Summary**. In a compact window, Chat opens in a separate panel.
+To propose changes already on your own branch, commit and push in your Git client. Choose **Review → Create Pull Request…**. Check the source and target branches, write the description and create the PR on GitHub.
 
-1. **Check the destination.** On a supported Mac running macOS 26 or later, Chat starts with **On This Mac** if Apple’s on-device model is available. You can ask questions offline once the model is ready. If you’ve already chosen a provider, Chat remembers it. Check the name before sending. Signing into ChatGPT in Siri settings leaves **On This Mac** on Apple’s local model. Use it for focused questions. For a complex review, choose an installed **Codex** or **Claude Code** in Chat and check the preview before sharing.
+### Propose a new file on GitHub
+
+The Atlas team decided to keep the 2% threshold. The next person on call needs the rule and recovery steps in one place. Put it in `docs/Rollback.md` and propose that file separately against `main`.
+
+1. Open the local project and Control-click its `docs` folder in **Files**. Choose **New Document**. In **Live**, type `# Rollback plan` and press **Return**.
+2. Type “When the error rate exceeds” followed by a space. Type `**`, write `2% for five minutes` and press **Tab** to finish the bold phrase. Complete the sentence with “, route traffic back to us-east.” Add the steps for restoring service.
+3. Under `## Verify recovery`, type `/task` on a new line and press **Return**. Write “Confirm the error rate is below 2%.” Add a second task to notify the on-call engineer.
+4. Choose **Preview** (⇧⌘P). Press **⌘S**, save as `Rollback.md` in the `docs` folder and return to **Read**. Check the saved wording.
+5. Choose **File → Propose File on GitHub…** or Control-click the saved file in **Files**. Verify the repository, target branch, path and saved text. Choose **Copy Markdown and Open GitHub**. This copies the saved text to the clipboard and opens GitHub’s new-file page. The app leaves your local Git history unchanged.
+6. On GitHub, verify the path, paste the Markdown and select **Commit changes…**. Choose a new branch and start a pull request. Check the base branch and review the diff before submitting. Your local copy remains untracked.
+
+Use this action for a new, nonempty Markdown file in a GitHub checkout. Leave it unstaged and check that Git doesn’t ignore it. The app suggests the default branch recorded for `origin`, or your local branch if it can’t find that default. If the file exists there, use the [branch workflow](#create-a-pull-request-and-respond-to-feedback).
+
+## Ask an assistant
+
+Use Assistant from **Read** or **Compare** after leaving Edit. Use **Summary** to check changes offline. For a question about a specific change or passage, click **Ask Assistant** (the sparkles button) in the toolbar or choose **Review → Ask Assistant…**. In the right sidebar, **Chat** sits beside **Outline**, **Notes** and, during a comparison, **Summary**. In a compact window, Chat opens in a separate panel.
+
+1. **Check the destination.** In **Markdown Viewer → Settings… → Assistant**, **Default Assistant** controls new chats. **Last Used** initially prefers **On This Mac** if Apple’s model is ready on a supported Mac running macOS 26 or later. Choose a specific default to start future chats there. Existing chats and drafts keep their destination. On This Mac works offline and uses Apple’s local model even if you connect Siri to ChatGPT.
 2. **Check the context.** Chat starts with your selection. Without one, it uses the current file’s Git diff if available or the document itself. In a comparison, use **Context** to ask about **Previous** or **Current** separately. For a different passage, select it in the reader and open **Ask Assistant** again. Switching documents ends the chat.
 3. **Ask a question.** Try **Summarize**, **Find Issues** or **Explain**. With [the Atlas rollout plan](../Examples/Atlas.md) open and **Document** selected, ask “What would trigger a rollback? Answer in one sentence and call this check Amber.” Click the eye button (**Preview prompt**) to check the question, context and recent conversation. Press **Return** to send or **Shift-Return** for a new line. Confirm sharing when prompted.
 4. **Follow up.** Ask “What did we call that check, and which two tasks are still open? Give a short heading and two bullets.” In our example, Codex recalls **Amber** from the first question. Under **Verification**, the plan confirms the team still needs to run a search from the new region and compare the first ten results.
@@ -275,9 +396,9 @@ Use **Summary** to check changes offline. For a question about a specific change
 
 **If On This Mac is unavailable**, check [Apple Intelligence support](https://support.apple.com/en-us/121115) for your Mac, language and region. On macOS 26, check that Apple Intelligence is enabled in System Settings. If the model is downloading, wait for it to finish and choose **Rescan**. For a question that’s too long, select a shorter passage or use **New Chat** to clear earlier exchanges. The reader never redirects a failed request to another provider.
 
-**Use Claude Code or Codex.** The GitHub build detects supported installations. Install your preferred command-line tool, sign in through Terminal, choose **Rescan** and select it in Chat. If the on-device model is unavailable on first use, Chat can offer an installed tool. If your saved choice is missing, choose a provider yourself. External providers may charge for usage and handle requests under their own policies.
+**Set up Claude Code or Codex.** In **Settings → External Assistants**, open the **Setup Guide** beside your preferred tool. Install it and sign in, then choose **Rescan**. **Verified** means the app found a supported signed tool. It doesn’t check your sign-in. Choose the provider in Chat and review the prompt before sharing. External providers may charge for usage.
 
-**Control sharing across documents.** The lock menu appears for external providers. Open it in Chat, for example **Sharing with Codex**. The setting applies to every document and open chat for that provider. Claude Code and Codex have separate settings.
+**Control sharing across documents.** In **Settings → External Assistants**, set permissions separately for Claude Code and Codex, even when a tool is missing. You can also use the lock menu in Chat. Each choice applies across documents and open chats.
 
 - **Ask** (default) prompts you the first time you send a question about a context in a chat. Choose **Send and Allow This Chat** to continue with that context.
 - **Always Allow** skips confirmation. You still send each question yourself.
@@ -285,11 +406,15 @@ Use **Summary** to check changes offline. For a question about a specific change
 
 You can also check **Always allow Codex for all documents** in the confirmation dialog and choose **Send and Always Allow**. To bring back confirmation, choose **Ask** in the lock menu.
 
-**Start over.** Each provider and context has a separate conversation. Follow-ups can include up to six recent exchanges from that conversation. **New Chat** clears the current conversation and keeps any saved permission. **Stop** ends the wait but can’t recall a sent request. The separate [App Store rehearsal](app-store.md) supports local chat and offers **Copy Prompt** when local chat is unavailable.
+**Resume an unfinished question.** Switching files or changing the comparison ends the conversation. Return to the file in the same tab and open **Ask Assistant**. The app can restore an unsent question after navigation or **Edit → Save → Read**. Check the current context and provider before sending. The new chat starts without the old replies, citations or temporary approvals.
+
+Each tab keeps up to eight unsent questions of up to 2 MiB each in memory. Recovery needs a matching local file version. If you rename the file in Markdown Viewer, the question follows it. Moving the file to Trash clears it. Closing the tab forgets its questions.
+
+**Start over.** Each provider and context has a separate conversation. Follow-ups can include up to six recent exchanges. **New Chat** clears the current conversation and draft and keeps saved sharing settings. **Close Chat** ends the session. **Stop** ends the wait but can’t recall a sent request.
 
 **If Claude Code or Codex is missing**, check for a current native command-line tool signed by its developer. The reader checks common installation locations, including Homebrew, local and npm directories and some desktop apps. A shell alias or script alone won’t work. If the tool appears but requests fail, check its sign-in and version. Older tools may reject the options the reader uses to restrict tools and session storage.
 
-### Siri and Writing Tools
+## Siri and Writing Tools
 
 **Ask Siri to start a summary.** Save a shortcut once on your Mac. Use a name you’ll remember, such as “Review my page”.
 
@@ -305,13 +430,15 @@ macOS handles Siri and Writing Tools separately from **On This Mac**. Chat permi
 
 ## Print and share
 
-Choose **File → Print…** (⌘P) for a paginated copy of the rendered document. The print panel previews the result and offers paper size, scaling and **PDF → Save as PDF**. Printing includes document properties and the contents of disclosures, and leaves your reading position intact. In a ready comparison, Print renders the current snapshot (or the earlier snapshot if the file was removed), not the combined change markup or a different working-copy version.
+Choose **File → Print…** (⌘P) and check the preview. Use **PDF → Save as PDF** for a formatted copy. Printing includes document properties and expanded disclosures. Unavailable images appear as searchable text labels. A comparison prints the current snapshot, or the earlier one for a removed file, without the change marks.
 
-Choose **More → Share** or **File → Share** to send the original Markdown file using an available macOS service such as Mail or AirDrop. To send a self-contained rendered document with its images, save a PDF from the print panel.
+Choose **More → Share** or **File → Share** to send the original Markdown file using Mail, AirDrop or another macOS service. Include local images separately. To send selected comments, [prepare a review](#prepare-a-review).
 
 ## Preview in Finder
 
-Select a Markdown file and press **Space** to request a Quick Look preview. Press **Space** again to dismiss it. If Finder shows source text, check whether the Markdown Viewer Quick Look extension is enabled in System Settings. Search Settings for “Extensions” to locate the controls on your version of macOS. Quick Look shows disclosure contents expanded and omits the copy and media controls. It displays text and local media first. Images linked over HTTPS can appear as they download. Open it in the app to inspect media or work with annotations. Finder manages preview providers separately from the default app. If a local image appears in the reader but is missing in Quick Look, the preview extension may only have access to the Markdown file. Open the document in the app to view its adjacent assets.
+Select a Markdown file and press **Space** for Quick Look. Use the arrow keys to preview another file or press **Space** again to close. When you switch files, Quick Look clears the old page while the next file loads. It expands disclosures and renders supported Mermaid diagrams. Finder may only have access to the Markdown file. If you see an image label, open the containing folder in Markdown Viewer. In the GitHub build, HTTPS images can appear as they download. Open the document in the app to copy code, inspect media or add notes.
+
+If Finder shows source text, search System Settings for **Extensions** and check the Markdown Viewer Quick Look extension. Finder manages preview providers separately from the default app.
 
 ## Check for updates
 
@@ -330,7 +457,7 @@ The project updates its Homebrew package after publishing each GitHub release. I
 
 For a GitHub download, check the [latest release notes](https://github.com/sebastianwessel/markdown-viewer/releases/latest) or use the app’s update command.
 
-Choose **Markdown Viewer → Check for Updates…** to check GitHub for a newer stable release. **Automatically Check for Updates** is on by default. Turn it off in the same menu to check manually. A background check contacts GitHub at most once a day while you use the app. It sends no document or folder information.
+Choose **Markdown Viewer → Check for Updates…** to check GitHub for a newer stable release. Automatic checks run at most once a day while the app is open. To use manual checks only, open **Settings…** (⌘,) and turn off **Automatically Check for Updates**. Update checks send no document or folder information.
 
 If a newer release has an archive for your Mac, choose **Download Update…**. The app checks the ZIP against the size and SHA-256 digest published by GitHub. Open the verified ZIP in Finder, quit Markdown Viewer, and drag the new **Markdown Viewer.app** into Applications. Choose **Replace** and reopen the app. The current distribution is ad-hoc signed. macOS may block it because it has not been notarized.
 

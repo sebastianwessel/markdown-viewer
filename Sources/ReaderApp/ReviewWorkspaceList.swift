@@ -2,8 +2,7 @@ import AppKit
 import ReaderRendering
 
 func workspaceString(_ key: String, _ arguments: CVarArg...) -> String {
-    let bundle: Bundle = Bundle.main.bundleURL.pathExtension == "app" ? .main : .module
-    let format = bundle.localizedString(forKey: key, value: nil, table: "ReviewWorkspace")
+    let format = localized(key, table: "ReviewWorkspace")
     return arguments.isEmpty ? format : String(format: format, arguments: arguments)
 }
 
@@ -44,13 +43,8 @@ struct ReviewSelection {
     }
 
     mutating func removeStaleRequests() {
-        let groups = Dictionary(grouping: drafts.indices) { drafts[$0].url }
-        var stale = IndexSet()
-        for (url, indices) in groups {
-            let notes = (try? ReviewStore(document: url).load()) ?? []
-            for index in indices where !notes.contains(drafts[index].note) { stale.insert(index) }
-        }
-        for index in stale.reversed() { remove(index) }
+        let stale = ReviewDraft.staleIDs(in: drafts)
+        for index in drafts.indices.reversed() where stale.contains(drafts[index].id) { remove(index) }
     }
 
     private mutating func remove(_ index: Int) {
@@ -178,7 +172,9 @@ final class ReviewWorkspaceList: NSTableView, NSTableViewDataSource, NSTableView
     }
 
     override func keyDown(with event: NSEvent) {
-        if isEnabled, event.charactersIgnoringModifiers == " ", rows.indices.contains(selectedRow),
+        if isEnabled, event.charactersIgnoringModifiers == " ",
+            event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty,
+            rows.indices.contains(selectedRow),
             case .request(let index, _, _, _, let checked) = rows[selectedRow], checked != nil
         {
             onToggle?(index)

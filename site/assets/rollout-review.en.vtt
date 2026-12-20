@@ -1,11 +1,11 @@
 WEBVTT
 
-00:00:00.240 --> 00:00:03.860
-A two becomes a five.
-Easy to miss in a pull request.
+00:00:00.150 --> 00:00:03.780
+[Music] Release day. In Finder,
+select Rollout.md and press Space.
 
-00:00:03.900 --> 00:00:06.620
-But it changes when your team rolls back.
+00:00:04.040 --> 00:00:06.620
+Quick Look displays the release plan.
 
 00:00:06.940 --> 00:00:09.960
 Here’s the new rollout plan
@@ -28,12 +28,12 @@ Five percent for five minutes.
 00:00:21.460 --> 00:00:23.360
 Was that always the rule?
 
-00:00:23.700 --> 00:00:25.100
-Click Show Changes.
+00:00:23.700 --> 00:00:25.280 line:12%
+[Compare pull request #42.]
 
-00:00:25.100 --> 00:00:28.660
-The original is on the left,
-and the update is on the right.
+00:00:25.450 --> 00:00:28.660
+[The original is on the left,
+the proposed update on the right.]
 
 00:00:29.000 --> 00:00:30.280
 Open Summary.
@@ -49,8 +49,46 @@ Two percent.
 00:00:37.880 --> 00:00:40.520 line:12%
 The new plan lets more errors through.
 
-00:00:40.940 --> 00:00:43.560
-Once you’ve checked the change, tick it off.
+00:00:41.100 --> 00:00:44.050 line:10%
+[Ask why the rollback threshold
+changed from 2% to 5%.]
 
-00:00:43.560 --> 00:00:46.300
-Now you know exactly what’s left to review.
+00:00:44.220 --> 00:00:46.810 line:10%
+[Save the question on that passage.]
+
+00:00:47.250 --> 00:00:52.380
+[Check the comment and destination,
+then create a pending review.]
+
+00:00:52.720 --> 00:00:56.170
+[On GitHub, choose Comment,
+then Submit review.]
+
+00:00:56.650 --> 00:01:00.010
+[The team agrees to keep 2%
+and document the decision.]
+
+00:01:00.300 --> 00:01:02.610 line:12%
+[Create a file in the docs folder.]
+
+00:01:02.960 --> 00:01:06.850
+[Typing] The rollback rule appears
+in bold as the reviewer writes.
+
+00:01:07.000 --> 00:01:11.420 line:12%
+[Add the recovery steps and
+save the file as Rollback.md.]
+
+00:01:11.620 --> 00:01:13.390 line:12%
+[Choose Propose File on GitHub.]
+
+00:01:13.640 --> 00:01:17.900
+[Check the path and the new guide.
+Copy the Markdown and open GitHub.]
+
+00:01:18.220 --> 00:01:21.930
+[Paste it, commit to a new branch
+and create the pull request.]
+
+00:01:22.220 --> 00:01:23.960
+[Markdown Viewer. Music fades.]

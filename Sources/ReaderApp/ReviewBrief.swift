@@ -2,8 +2,7 @@ import Foundation
 import ReaderRendering
 
 func reviewBriefString(_ key: String) -> String {
-    let bundle: Bundle = Bundle.main.bundleURL.pathExtension == "app" ? .main : .module
-    return bundle.localizedString(forKey: key, value: nil, table: "ReviewBrief")
+    localized(key, table: "ReviewBrief")
 }
 
 /// A short reading order for this comparison. The renderer owns the actual diff.

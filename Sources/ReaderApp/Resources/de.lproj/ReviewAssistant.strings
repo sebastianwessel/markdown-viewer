@@ -6,6 +6,7 @@
 "Context" = "Kontext";
 "Copy Prompt" = "Prompt kopieren";
 "Ask a question" = "Frage eingeben";
+"Question restored. Check the context before sending." = "Frage wiederhergestellt. Prüfe vor dem Senden den Kontext.";
 "Answer the following question." = "Beantworte die folgende Frage.";
 "Summarize the main points, decisions and open questions." = "Fasse die wichtigsten Punkte, Entscheidungen und offenen Fragen zusammen.";
 "Review for errors, inconsistencies and missing details. Cite each relevant passage and suggest a correction." = "Prüfe den Text auf Fehler, Widersprüche und fehlende Details. Zitiere die jeweilige Stelle und schlage eine Korrektur vor.";
@@ -33,9 +34,9 @@
 "Looking for assistants…" = "Assistenten werden gesucht …";
 "You can start writing your question." = "Du kannst deine Frage bereits eingeben.";
 "Set up an assistant" = "Assistenten einrichten";
-"Install the signed Claude Code or Codex command-line tool, sign in, then click Rescan." = "Installiere die signierte Kommandozeilenversion von Claude Code oder Codex. Melde dich dort an und klicke auf „Erneut suchen“.";
+"setupHelp" = "Anleitungen für Claude Code und Codex findest du in den Einstellungen (⌘,). Melde dich im Tool an und klicke hier auf „Erneut suchen“.";
 "Choose an assistant" = "Assistenten auswählen";
-"Your previous assistant is unavailable. Choose another above or rescan." = "Dein bisheriger Assistent ist nicht verfügbar. Wähle oben einen anderen oder suche erneut.";
+"unavailableHelp" = "Der gewählte Assistent ist nicht verfügbar. Wähle oben einen anderen oder prüfe die Einstellungen (⌘,).";
 "Ask about this passage" = "Fragen zur Auswahl";
 "Ask about this document" = "Fragen zum Dokument";
 "Ask about these changes" = "Fragen zu den Änderungen";

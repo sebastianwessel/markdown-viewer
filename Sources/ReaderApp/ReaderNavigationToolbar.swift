@@ -7,50 +7,35 @@ final class ReaderNavigationToolbar: NSObject {
     var onForward: (() -> Void)?
     var onRevealFolder: ((URL) -> Void)?
 
-    private let backButton = NSButton()
-    private let forwardButton = NSButton()
-    private let backMenuItem = NSMenuItem(title: localized("Back"), action: #selector(goBack), keyEquivalent: "")
-    private let forwardMenuItem = NSMenuItem(title: localized("Forward"), action: #selector(goForward), keyEquivalent: "")
+    private weak var history: NSToolbarItemGroup?
     private let pathControl = ReaderBreadcrumb()
 
     override init() {
         super.init()
-        configure(backButton, symbol: "chevron.left", label: localized("Back"), action: #selector(goBack))
-        configure(forwardButton, symbol: "chevron.right", label: localized("Forward"), action: #selector(goForward))
-        backButton.toolTip = backMenuItem.title + " (⌘[)"
-        forwardButton.toolTip = forwardMenuItem.title + " (⌘])"
-        backButton.isEnabled = false
-        forwardButton.isEnabled = false
-        for item in [backMenuItem, forwardMenuItem] {
-            item.target = self
-            item.isEnabled = false
-        }
         pathControl.onSelectFolder = { [weak self] url in self?.onRevealFolder?(url) }
         pathControl.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         pathControl.setContentHuggingPriority(.defaultLow, for: .horizontal)
     }
 
     func makeHistoryItem(identifier: NSToolbarItem.Identifier) -> NSToolbarItem {
-        let stack = NSStackView(views: [backButton, forwardButton])
-        stack.orientation = .horizontal
-        stack.spacing = 0
-        stack.alignment = .centerY
-        let item = NSToolbarItem(itemIdentifier: identifier)
+        let labels = [localized("Back"), localized("Forward")]
+        let images = zip(["chevron.backward", "chevron.forward"], labels).map {
+            NSImage(systemSymbolName: $0, accessibilityDescription: $1) ?? NSImage()
+        }
+        let item = NSToolbarItemGroup(
+            itemIdentifier: identifier, images: images, selectionMode: .momentary,
+            labels: labels, target: self, action: #selector(navigate(_:)))
         item.label = localized("History")
         item.paletteLabel = item.label
         item.isNavigational = true
+        item.autovalidates = false
         item.visibilityPriority = .high
-        item.view = stack
-        let overflow = NSMenuItem(title: item.label, action: nil, keyEquivalent: "")
-        let menu = NSMenu(title: item.label)
-        menu.autoenablesItems = false
-        for command in [backMenuItem, forwardMenuItem] {
-            command.menu?.removeItem(command)
-            menu.addItem(command)
+        for (index, button) in item.subitems.enumerated() {
+            button.toolTip = labels[index] + (index == 0 ? " (⌘[)" : " (⌘])")
+            button.autovalidates = false
+            button.isEnabled = false
         }
-        overflow.submenu = menu
-        item.menuFormRepresentation = overflow
-        stack.heightAnchor.constraint(equalToConstant: 28).isActive = true
+        history = item
         return item
     }
 
@@ -69,10 +54,8 @@ final class ReaderNavigationToolbar: NSObject {
     }
 
     func update(documentURL: URL, rootURL: URL, canGoBack: Bool, canGoForward: Bool) {
-        backButton.isEnabled = canGoBack
-        forwardButton.isEnabled = canGoForward
-        backMenuItem.isEnabled = canGoBack
-        forwardMenuItem.isEnabled = canGoForward
+        history?.subitems[0].isEnabled = canGoBack
+        history?.subitems[1].isEnabled = canGoForward
         pathControl.update(urls: Self.pathURLs(documentURL: documentURL, rootURL: rootURL))
     }
 
@@ -91,19 +74,11 @@ final class ReaderNavigationToolbar: NSObject {
         return urls
     }
 
-    private func configure(_ button: NSButton, symbol: String, label: String, action: Selector) {
-        button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: label)
-        button.imagePosition = .imageOnly
-        button.bezelStyle = .automatic
-        button.setAccessibilityLabel(label)
-        button.target = self
-        button.action = action
-        button.widthAnchor.constraint(equalToConstant: 28).isActive = true
+    @objc private func navigate(_ sender: NSToolbarItemGroup) {
+        let index = sender.selectedIndex
+        guard sender.subitems.indices.contains(index), sender.subitems[index].isEnabled else { return }
+        if index == 0 { onBack?() } else { onForward?() }
     }
-
-    @objc private func goBack() { if backButton.isEnabled { onBack?() } }
-    @objc private func goForward() { if forwardButton.isEnabled { onForward?() } }
-
 }
 
 /// Native text buttons provide visible path components even on systems where

@@ -16,7 +16,7 @@ final class MediaWindow: NSWindowController, NSWindowDelegate {
         window.contentView = viewport
         window.initialFirstResponder = viewport.nextKeyView
         window.minSize = NSSize(width: 220, height: 160)
-        window.title = media.title.isEmpty ? localized("Media") : media.title
+        window.title = media.title.split(whereSeparator: \.isNewline).first.map(String.init) ?? localized("Media")
         window.isReleasedWhenClosed = false
         window.collectionBehavior.insert(.fullScreenPrimary)
         window.delegate = self

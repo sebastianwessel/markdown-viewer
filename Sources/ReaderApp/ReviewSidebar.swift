@@ -2,25 +2,25 @@ import AppKit
 import ReaderRendering
 
 func sidebarString(_ key: String) -> String {
-    let bundle: Bundle = Bundle.main.bundleURL.pathExtension == "app" ? .main : .module
-    return bundle.localizedString(forKey: key, value: nil, table: "Sidebar")
+    localized(key, table: "Sidebar")
 }
 
 func notesUIString(_ key: String) -> String {
-    let bundle: Bundle = Bundle.main.bundleURL.pathExtension == "app" ? .main : .module
-    return bundle.localizedString(forKey: key, value: nil, table: "NotesUI")
+    localized(key, table: "NotesUI")
 }
 
 func workspaceNoteString(_ key: String) -> String {
-    let bundle: Bundle = Bundle.main.bundleURL.pathExtension == "app" ? .main : .module
-    return bundle.localizedString(forKey: key, value: nil, table: "WorkspaceNotes")
+    localized(key, table: "WorkspaceNotes")
 }
+
+enum ReaderOpenDestination: Int { case tab, window }
 
 @MainActor
 final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewDelegate {
     private enum FileScope: Int { case all, changed, recent, favorites }
 
     private let files = RepoFilesSidebar()
+    var fileList: NSOutlineView { files.keyboardTarget }
     let comparisonFooter = ComparisonFooter()
     var repositoryNavigation: RepositoryNavigation { files.repositoryNavigation }
     let locations = WorkspaceLocations()
@@ -36,8 +36,17 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
     private var activeFile: URL?
     private var revealedFolder: URL?
     var onOpenFile: ((URL) -> Void)?
+    var onOpenSeparately: ((URL, ReaderOpenDestination) -> Void)?
+    var onProposeFile: ((URL) -> Void)?
+    var onRenameFile: ((URL) -> Void)?
+    var onTrashFile: ((URL) -> Void)?
+    var onNewDocument: ((URL) -> Void)? {
+        didSet { newDocumentButton.isEnabled = onNewDocument != nil }
+    }
     private let fileScope = NSPopUpButton(frame: .zero, pullsDown: false)
     private let favoriteButton = NSButton()
+    private let newDocumentButton = NSButton()
+    private static let newDocumentSymbol = "doc.badge.plus"
     private var workspace: WorkspaceFiles?
     // Keep an arrow-key traversal stable while recording the actual open order.
     private var recentOrder: [URL]?
@@ -137,7 +146,8 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
             if self?.revealedFolder != url { self?.revealedFolder = nil }
         }
         files.onFilesExpanded = { [weak self] in self?.revealSelection(preservingCollapse: true) }
-        files.fileMenu = { [weak self] url in self?.favoriteMenu(for: url) }
+        files.fileMenu = { [weak self] url, isFolder in self?.fileMenu(for: url, isFolder: isFolder) }
+        files.fileCommand = { [weak self] command, url in self?.perform(command, on: url) == true }
         for (title, symbol) in [
             ("All files", "list.bullet"), ("Changed files", "plus.forwardslash.minus"),
             ("Recents", "clock"), ("Favorites", "star"),
@@ -154,11 +164,20 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
         fileScope.cell?.lineBreakMode = .byTruncatingTail
         fileScope.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         fileScope.setAccessibilityLabel(sidebarString("Show files"))
-        favoriteButton.isBordered = false
-        favoriteButton.imagePosition = .imageOnly
+        for button in [favoriteButton, newDocumentButton] {
+            button.isBordered = false
+            button.imagePosition = .imageOnly
+            button.target = self
+        }
         favoriteButton.setButtonType(.pushOnPushOff)
-        favoriteButton.target = self
         favoriteButton.action = #selector(toggleFavorite(_:))
+        let newTitle = writingString("newDocument")
+        newDocumentButton.identifier = .init("newDocument")
+        newDocumentButton.image = NSImage(systemSymbolName: Self.newDocumentSymbol, accessibilityDescription: nil)
+        newDocumentButton.setAccessibilityLabel(newTitle)
+        newDocumentButton.toolTip = newTitle + " (⌘N)"
+        newDocumentButton.isEnabled = onNewDocument != nil
+        newDocumentButton.action = #selector(createDocument(_:))
         noteContext.font = .systemFont(ofSize: 12, weight: .semibold)
         noteContext.textColor = .secondaryLabelColor
         noteContext.lineBreakMode = .byTruncatingMiddle
@@ -330,7 +349,7 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
         let folder = locations.menu
         let places = locations.places
         let footer = comparisonFooter.view
-        for child in [fileScope, favoriteButton, folder, places, files.view, footer] as [NSView] {
+        for child in [fileScope, favoriteButton, newDocumentButton, folder, places, files.view, footer] as [NSView] {
             child.translatesAutoresizingMaskIntoConstraints = false
             root.addSubview(child)
         }
@@ -338,14 +357,19 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
             folder.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 12),
             folder.topAnchor.constraint(equalTo: root.safeAreaLayoutGuide.topAnchor, constant: 8),
             folder.heightAnchor.constraint(equalToConstant: 26),
-            folder.trailingAnchor.constraint(equalTo: fileScope.leadingAnchor, constant: -9),
+            // Pop-up button frames extend beyond their Auto Layout alignment rects.
+            folder.trailingAnchor.constraint(equalTo: fileScope.leadingAnchor, constant: -8),
             fileScope.centerYAnchor.constraint(equalTo: folder.centerYAnchor),
             fileScope.widthAnchor.constraint(equalToConstant: 40),
             fileScope.trailingAnchor.constraint(equalTo: favoriteButton.leadingAnchor, constant: -6),
             favoriteButton.centerYAnchor.constraint(equalTo: folder.centerYAnchor),
             favoriteButton.widthAnchor.constraint(equalToConstant: 24),
             favoriteButton.heightAnchor.constraint(equalToConstant: 24),
-            favoriteButton.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -10),
+            favoriteButton.trailingAnchor.constraint(equalTo: newDocumentButton.leadingAnchor, constant: -4),
+            newDocumentButton.centerYAnchor.constraint(equalTo: folder.centerYAnchor),
+            newDocumentButton.widthAnchor.constraint(equalTo: favoriteButton.widthAnchor),
+            newDocumentButton.heightAnchor.constraint(equalTo: favoriteButton.heightAnchor),
+            newDocumentButton.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -10),
             places.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 12),
             places.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -12),
             places.topAnchor.constraint(equalTo: root.safeAreaLayoutGuide.topAnchor, constant: 10),
@@ -465,6 +489,7 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
         files.view.isHidden = folder == nil
         fileScope.isHidden = folder == nil
         favoriteButton.isHidden = folder == nil
+        newDocumentButton.isHidden = repositoryRoot == nil
         if let folder { locations.display(folder) }
         let count = changeStatus == nil ? changes?.count : nil
         let title = sidebarString("Changed files")
@@ -489,18 +514,146 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
         favoriteButton.setAccessibilityHelp(activeFile?.lastPathComponent)
     }
 
-    private func favoriteMenu(for url: URL) -> NSMenu? {
-        guard let workspace, workspace.relativePath(for: url) != nil else { return nil }
-        let marked = workspace.favorites.contains { $0.path == url.path }
+    var draftDirectory: URL? {
+        guard let root = repositoryRoot else { return nil }
+        if let folder = revealedFolder ?? files.selectedFolder, isDraftFolder(folder) { return folder }
+        if let file = activeFile, workspace?.relativePath(for: file) != nil, ReaderWindow.isReadableOriginal(file) {
+            let folder = file.deletingLastPathComponent()
+            if isDraftFolder(folder) { return folder }
+        }
+        return isDraftFolder(root) ? root : nil
+    }
+
+    // Changed files can contain virtual folders, or paths outside a nested workspace.
+    private func isDraftFolder(_ url: URL) -> Bool {
+        guard let root = repositoryRoot, url.isFileURL, url.pathComponents.starts(with: root.pathComponents),
+            url.resolvingSymlinksInPath().path == url.path,
+            let values = try? url.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey])
+        else { return false }
+        return values.isDirectory == true && values.isPackage != true
+    }
+
+    @objc private func createDocument(_ sender: Any) {
+        if let item = sender as? NSMenuItem {
+            guard let folder = item.representedObject as? URL, isDraftFolder(folder) else { return }
+            onNewDocument?(folder)
+        } else if let folder = draftDirectory {
+            onNewDocument?(folder)
+        }
+    }
+
+    private func hasLocalFile(_ url: URL) -> Bool {
+        guard url.isFileURL, ReaderView.isMarkdownFile(url),
+            workspace?.relativePath(for: url) != nil || (isShowingChangedFiles && changes?[url.path] != nil)
+        else { return false }
+        return ReaderWindow.isReadableOriginal(url)
+    }
+
+    private func canMoveFile(_ url: URL) -> Bool {
+        workspace?.relativePath(for: url) != nil
+            && FileManager.default.isWritableFile(atPath: url.deletingLastPathComponent().path)
+    }
+
+    private func fileMenu(for url: URL, isFolder: Bool) -> NSMenu? {
         let menu = NSMenu()
-        let title = sidebarString(marked ? "Remove from Favorites" : "Add to Favorites")
-        let item = menu.addItem(
-            withTitle: title, action: #selector(toggleFavorite(_:)), keyEquivalent: "")
-        item.image = NSImage(
-            systemSymbolName: marked ? "star.slash" : "star", accessibilityDescription: nil)
-        item.representedObject = url
-        item.target = self
-        return menu
+        @discardableResult
+        func add(_ title: String, _ symbol: String, _ action: Selector, tag: Int = 0) -> NSMenuItem {
+            let item = menu.addItem(withTitle: title, action: action, keyEquivalent: "")
+            item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+            item.representedObject = url
+            item.target = self
+            item.tag = tag
+            return item
+        }
+        func command(
+            _ action: SidebarFileCommand, _ title: String, _ symbol: String,
+            key: String = "", modifiers: NSEvent.ModifierFlags = []
+        ) {
+            let item = add(title, symbol, #selector(performFileCommand(_:)), tag: action.rawValue)
+            item.keyEquivalent = key
+            item.keyEquivalentModifierMask = modifiers
+        }
+        let local = !isFolder && hasLocalFile(url)
+        let folder = isFolder ? url : url.deletingLastPathComponent()
+        if onNewDocument != nil, isFolder || local, isDraftFolder(folder) {
+            add(writingString("newDocument"), Self.newDocumentSymbol, #selector(createDocument(_:)))
+                .representedObject = folder
+        }
+        if isFolder { return menu.numberOfItems == 0 ? nil : menu }
+        if local, onOpenSeparately != nil {
+            add(
+                sidebarString("Open in New Tab"), "plus.square.on.square", #selector(openSeparately(_:)),
+                tag: ReaderOpenDestination.tab.rawValue)
+            add(
+                sidebarString("Open in New Window"), "macwindow", #selector(openSeparately(_:)),
+                tag: ReaderOpenDestination.window.rawValue)
+        }
+        let movable = local && canMoveFile(url)
+        if local {
+            if menu.numberOfItems > 0 { menu.addItem(.separator()) }
+            command(.reveal, localized("Show in Finder"), "folder")
+            command(
+                .copyPath, localized("copyPath", table: "Files"), "doc.on.doc", key: "c",
+                modifiers: [.option, .command])
+            if movable, onRenameFile != nil {
+                command(.rename, localized("rename", table: "Files"), "pencil", key: "\r")
+            }
+        }
+        if let workspace, workspace.relativePath(for: url) != nil {
+            if menu.numberOfItems > 0 { menu.addItem(.separator()) }
+            let marked = workspace.favorites.contains { $0.path == url.path }
+            add(
+                sidebarString(marked ? "Remove from Favorites" : "Add to Favorites"),
+                marked ? "star.slash" : "star", #selector(toggleFavorite(_:)))
+        }
+        if local, workspace?.relativePath(for: url) != nil, ReaderDistribution.current.supportsExternalTools,
+            repositoryNavigation.isPresent, onProposeFile != nil
+        {
+            menu.addItem(.separator())
+            add(FileProposal.title, "arrow.triangle.pull", #selector(proposeFile(_:)))
+        }
+        if movable, onTrashFile != nil {
+            menu.addItem(.separator())
+            command(.trash, localized("trash", table: "Files"), "trash", key: "\u{8}", modifiers: .command)
+        }
+        return menu.numberOfItems == 0 ? nil : menu
+    }
+
+    @objc private func proposeFile(_ item: NSMenuItem) {
+        guard let url = item.representedObject as? URL, hasLocalFile(url), repositoryNavigation.isPresent,
+            workspace?.relativePath(for: url) != nil
+        else { return }
+        onProposeFile?(url)
+    }
+
+    @objc private func performFileCommand(_ item: NSMenuItem) {
+        guard let command = SidebarFileCommand(rawValue: item.tag), let url = item.representedObject as? URL else {
+            return
+        }
+        perform(command, on: url)
+    }
+
+    @discardableResult
+    private func perform(_ command: SidebarFileCommand, on url: URL) -> Bool {
+        guard view.window?.attachedSheet == nil, hasLocalFile(url) else { return false }
+        switch command {
+        case .rename, .trash:
+            guard let callback = command == .rename ? onRenameFile : onTrashFile, canMoveFile(url) else { return false }
+            callback(url)
+        case .reveal:
+            NSWorkspace.shared.activateFileViewerSelecting([url])
+        case .copyPath:
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(url.path, forType: .string)
+        }
+        return true
+    }
+
+    @objc private func openSeparately(_ sender: NSMenuItem) {
+        guard let url = sender.representedObject as? URL, hasLocalFile(url),
+            let destination = ReaderOpenDestination(rawValue: sender.tag)
+        else { return }
+        onOpenSeparately?(url, destination)
     }
 
     @objc private func toggleFavorite(_ sender: Any) {
@@ -510,6 +663,22 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
 
     func refreshFiles() {
         updateFiles(forceReload: true)
+    }
+
+    func fileMoved(from source: URL, to destination: URL?) {
+        guard let workspace, workspace.relativePath(for: source) != nil else { return }
+        workspace.fileMoved(from: source, to: destination)
+        let target = destination.flatMap { workspace.relativePath(for: $0) == nil ? nil : $0 }
+        if activeFile?.path == source.path { setActiveFile(target) }
+        // Preserve the sequence frozen for arrow-key navigation in Recents.
+        if let order = recentOrder, order.contains(where: { $0.path == source.path }) {
+            recentOrder = order.compactMap { url in
+                if url.path == source.path { return target }
+                return url.path == target?.path ? nil : url
+            }
+        }
+        updateFavorites()
+        updateFiles(forceReload: true, preservingCollapse: true)
     }
 
     @discardableResult
@@ -545,15 +714,19 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
         }
     }
 
+    private func setActiveFile(_ url: URL?) {
+        activeFile = url
+        noteContext.stringValue = url?.lastPathComponent ?? ""
+        noteContext.toolTip = url?.path
+        noteContext.setAccessibilityHelp(url?.path)
+    }
+
     func revealFile(_ url: URL) {
         _ = view
         let changed = activeFile?.path != url.path
-        activeFile = url
+        setActiveFile(url)
         revealedFolder = nil
         if changed {
-            noteContext.stringValue = url.lastPathComponent
-            noteContext.toolTip = url.path
-            noteContext.setAccessibilityHelp(url.path)
             workspace?.record(url)
             if scope == .recent, recentOrder?.contains(where: { $0.path == url.path }) != true {
                 recentOrder = nil
@@ -1037,6 +1210,19 @@ private struct WorkspaceFiles {
         var values = defaults.stringArray(forKey: favoriteKey) ?? []
         if values.contains(path) { values.removeAll { $0 == path } } else { values.append(path) }
         save(values, to: favoriteKey)
+    }
+
+    func fileMoved(from source: URL, to destination: URL?) {
+        guard let old = relativePath(for: source) else { return }
+        let new = destination.flatMap { relativePath(for: $0) }
+        for key in [recentKey, favoriteKey] {
+            guard let paths = defaults.stringArray(forKey: key), paths.contains(old) else { continue }
+            let updated = paths.compactMap { path -> String? in
+                if path == old { return new }
+                return path == new ? nil : path
+            }
+            if updated.isEmpty { defaults.removeObject(forKey: key) } else { defaults.set(updated, forKey: key) }
+        }
     }
 
     private func save(_ values: [String], to key: String) {

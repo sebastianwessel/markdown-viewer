@@ -4,9 +4,44 @@ import AppKit
 /// Markdown contains emoji. Keep line identity across masked definition blocks.
 struct MarkdownSourceLines {
     let rows: [Substring]
+    private var tableLine = 0
+    private var tableOffsets: [Int] = []
 
     init(_ source: String) {
         rows = source.split(omittingEmptySubsequences: false) { $0 == "\n" || $0 == "\r\n" || $0 == "\r" }
+    }
+
+    // Foundation removes the backslash in \| before measuring inline runs,
+    // then resumes absolute byte columns at the next cell (GFM example 200).
+    mutating func tablePosition(_ position: AttributedString.MarkdownSourcePosition)
+        -> AttributedString.MarkdownSourcePosition
+    {
+        guard position.startLine == position.endLine, rows.indices.contains(position.startLine - 1) else {
+            return position
+        }
+        if tableLine != position.startLine {
+            tableLine = position.startLine
+            tableOffsets.removeAll()
+            let line = rows[tableLine - 1]
+            if line.contains("\\|") {
+                tableOffsets = Array(0...line.utf8.count)
+                var removed = 0
+                var previous: UInt8?
+                for (offset, byte) in line.utf8.enumerated() {
+                    if byte == UInt8(ascii: "|") {
+                        removed = previous == UInt8(ascii: "\\") ? removed + 1 : 0
+                    }
+                    tableOffsets[offset + 1 - removed] = offset + 1
+                    previous = byte
+                }
+            }
+        }
+        guard tableOffsets.indices.contains(position.startColumn - 1),
+            tableOffsets.indices.contains(position.endColumn)
+        else { return position }
+        return .init(
+            startLine: tableLine, startColumn: tableOffsets[position.startColumn - 1] + 1,
+            endLine: tableLine, endColumn: tableOffsets[position.endColumn])
     }
 
     static func range(_ position: AttributedString.MarkdownSourcePosition, in rows: [Substring]) -> Range<String.Index>? {

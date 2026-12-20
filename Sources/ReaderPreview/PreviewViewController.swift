@@ -18,10 +18,13 @@ final class PreviewViewController: NSViewController, QLPreviewingController {
         try Task.checkCancellation()
         let request = UUID()
         latestRequest = request
+        reader.cancelImageLoading()
+        reader.isHidden = true
         let source = try await Self.readMarkdown(at: url)
         try Task.checkCancellation()
         guard latestRequest == request else { throw CancellationError() }
         try reader.showDocument(source, at: url)
+        reader.isHidden = false
     }
 
     // Finder may switch files while a cloud-backed document is still loading.

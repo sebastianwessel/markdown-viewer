@@ -61,13 +61,14 @@ final class NavigationStateCoherenceTests: XCTestCase {
         let controller = try ReaderWindow(root: files.root)
         defer { controller.close() }
         let window = try XCTUnwrap(controller.window)
+        let command = menuItem(#selector(ReaderWindow.findInDocument(_:)))
+        command.tag = NSTextFinder.Action.nextMatch.rawValue
+        XCTAssertFalse(controller.validateMenuItem(command))
+        XCTAssertNil(window.toolbar?.items.first { $0 is NSSearchToolbarItem })
+        controller.navigate(to: files.edited)
         let toolbar = try XCTUnwrap(window.toolbar)
         let item = try XCTUnwrap(toolbar.items.compactMap { $0 as? NSSearchToolbarItem }.first)
         let field = item.searchField
-        let command = menuItem(#selector(ReaderWindow.findInDocument(_:)))
-        command.tag = NSTextFinder.Action.nextMatch.rawValue
-        XCTAssertFalse(field.isEnabled)
-        controller.navigate(to: files.edited)
         XCTAssertTrue(field.isEnabled)
         func find(_ query: String, in reader: ReaderView) {
             field.stringValue = query
@@ -116,9 +117,9 @@ final class NavigationStateCoherenceTests: XCTestCase {
         let split = try XCTUnwrap(controller.window?.contentViewController as? NSSplitViewController)
         let sidebar = try XCTUnwrap(split.splitViewItems.first?.viewController as? ReviewSidebar)
         let session = try XCTUnwrap(split.splitViewItems[1].viewController as? DocumentReviewSession)
-        let toolbar = try XCTUnwrap(controller.window?.toolbar)
-        let identifiers = toolbar.items.map(\.itemIdentifier)
-        let toggle = try XCTUnwrap(toolbar.items.first)
+        let project = try XCTUnwrap(controller.window?.toolbar)
+        XCTAssertTrue(controller.window?.initialFirstResponder === sidebar.fileList)
+        let toggle = try XCTUnwrap(project.items.first)
         XCTAssertTrue(toggle.isNavigational)
         XCTAssertEqual(toggle.action, #selector(ReaderWindow.toggleSidebar(_:)))
         let initiallyCollapsed = split.splitViewItems[0].isCollapsed
@@ -128,29 +129,34 @@ final class NavigationStateCoherenceTests: XCTestCase {
             XCTAssertTrue(controller.validateToolbarItem(toggle))
             XCTAssertEqual(toggle.toolTip, localized(collapsed ? "Show Sidebar" : "Hide Sidebar"))
         }
-        let button = try XCTUnwrap(
-            toolbar.items.first { $0.action == #selector(ReaderWindow.toggleChanges(_:)) }
-                as? NSToolbarItemGroup)
-        XCTAssertFalse(button.isEnabled)
+        XCTAssertNil(project.items.first { $0.action == #selector(ReaderWindow.toggleChanges(_:)) })
         XCTAssertNil(controller.documentURL)
         XCTAssertFalse(controller.validateMenuItem(menuItem(#selector(ReaderWindow.printMarkdown(_:)))))
         sidebar.onOpenFile?(files.edited)
         try await waitUntil { session.isReady }
         XCTAssertEqual(controller.documentURL, files.edited)
+        let toolbar = try XCTUnwrap(controller.window?.toolbar)
+        let identifiers = toolbar.items.map(\.itemIdentifier)
+        XCTAssertEqual(identifiers.first, toggle.itemIdentifier)
+        let button = try XCTUnwrap(
+            toolbar.items.first { $0.action == #selector(ReaderWindow.toggleChanges(_:)) }
+                as? NSToolbarItemGroup)
         XCTAssertTrue(button.isEnabled)
-        XCTAssertEqual(button.selectedIndex, 1)
+        XCTAssertEqual(button.selectedIndex, 2)
         XCTAssertFalse(controller.validateMenuItem(menuItem(#selector(ReaderWindow.goBack(_:)))))
         controller.navigate(to: external)
         XCTAssertFalse(session.isActive)
         XCTAssertEqual(controller.availableOriginalURL, external)
         XCTAssertEqual(button.selectedIndex, 0)
-        XCTAssertFalse(button.isEnabled)
-        XCTAssertEqual(toolbar.items.map(\.itemIdentifier), identifiers)
+        XCTAssertTrue(button.isEnabled)
+        XCTAssertFalse(button.subitems[2].isEnabled)
+        XCTAssertTrue(button.subitems[1].isEnabled)
+        XCTAssertEqual(controller.window?.toolbar?.items.map(\.itemIdentifier), identifiers)
         controller.goBack(nil)
         try await waitUntil { session.isReady }
         XCTAssertTrue(button.isEnabled)
         XCTAssertEqual(controller.documentURL, files.edited)
-        XCTAssertEqual(toolbar.items.map(\.itemIdentifier), identifiers)
+        XCTAssertEqual(controller.window?.toolbar?.items.map(\.itemIdentifier), identifiers)
     }
 
     func testReadingChoiceKeepsChangedFilesReadableAndPRIsDirectFromFolder() async throws {
@@ -168,16 +174,17 @@ final class NavigationStateCoherenceTests: XCTestCase {
         let open = try XCTUnwrap(menu.item(withTitle: PullRequestWorkspace.Action.open.title))
         XCTAssertEqual(open.action, pull.action)
         XCTAssertTrue(controller.validateMenuItem(open))
-        let mode = try XCTUnwrap(
-            toolbar.items.first { $0.itemIdentifier.rawValue == "compareDocument" } as? NSToolbarItemGroup)
+        XCTAssertNil(toolbar.items.first { $0.itemIdentifier.rawValue == "compareDocument" })
         let split = try XCTUnwrap(window.contentViewController as? NSSplitViewController)
         let sidebar = try XCTUnwrap(split.splitViewItems.first?.viewController as? ReviewSidebar)
         let session = try XCTUnwrap(split.splitViewItems[1].viewController as? DocumentReviewSession)
         controller.navigate(to: files.clean)
-        mode.selectedIndex = 1
+        let mode = try XCTUnwrap(
+            window.toolbar?.items.first { $0.itemIdentifier.rawValue == "compareDocument" } as? NSToolbarItemGroup)
+        mode.selectedIndex = 2
         controller.toggleChanges(mode)
         try await waitUntil { session.isReady }
-        XCTAssertEqual(mode.selectedIndex, 1)
+        XCTAssertEqual(mode.selectedIndex, 2)
         XCTAssertTrue(sidebar.isShowingChangedFiles)
         XCTAssertNil(controller.activeCommentIntent)
         controller.toggleChanges(mode)
@@ -192,7 +199,7 @@ final class NavigationStateCoherenceTests: XCTestCase {
         sidebar.showChangedFiles()
         sidebar.onOpenFile?(files.edited)
         try await waitUntil { session.isReady }
-        XCTAssertEqual(mode.selectedIndex, 1)
+        XCTAssertEqual(mode.selectedIndex, 2)
     }
 
     func testOpeningPullFromFolderOrFilePinsBothSidesWithoutDisturbingLocalEdits() async throws {
@@ -229,6 +236,8 @@ final class NavigationStateCoherenceTests: XCTestCase {
                 Notification(name: NSWindow.didBecomeKeyNotification, object: controller.window))
             try await waitUntil { session.isReady && controller.documentURL == files.edited }
             XCTAssertEqual(session.summaryInput?.snapshot.currentCommit, head)
+            XCTAssertFalse(controller.canBeginEditing(files.edited))
+            XCTAssertFalse(controller.validateMenuItem(menuItem(#selector(ReaderWindow.editMarkdown(_:)))))
             XCTAssertEqual(session.summaryInput?.snapshot.targetCommit, base)
             XCTAssertEqual(session.branchReviewScope?.isReady, true)
             XCTAssertEqual(inspector.summary.pullNumber, 5)
@@ -248,6 +257,37 @@ final class NavigationStateCoherenceTests: XCTestCase {
             XCTAssertEqual(try revision("HEAD"), base)
             XCTAssertEqual(try Data(contentsOf: files.edited), local)
         }
+    }
+
+    func testEditFromWorkingCopyUsesCurrentPassageAndReturnsToComparison() async throws {
+        _ = NSApplication.shared
+        let files = try Fixture()
+        defer { try? FileManager.default.removeItem(at: files.root) }
+        let controller = try ReaderWindow(url: files.edited)
+        defer { controller.close() }
+        let window = try XCTUnwrap(controller.window)
+        let split = try XCTUnwrap(window.contentViewController as? NSSplitViewController)
+        let session = try XCTUnwrap(split.splitViewItems[1].viewController as? DocumentReviewSession)
+        let writers = WritingSessions()
+        controller.onEditMarkdown = { [weak controller] url, range, source in
+            guard let controller else { return }
+            writers.edit(url, selection: range, source: source, owner: controller)
+        }
+        controller.toggleChanges(nil)
+        try await waitUntil { session.isReady }
+        let text = session.focusedReader.textView
+        let phrase = "Section 17"
+        window.makeFirstResponder(text)
+        text.setSelectedRange((text.string as NSString).range(of: phrase))
+        controller.editMarkdown(nil)
+        try await waitUntil { controller.writer != nil }
+        let editor = try XCTUnwrap(controller.writer?.editor)
+        XCTAssertEqual(editor.selectedRange(), (editor.string as NSString).range(of: phrase))
+        controller.toggleChanges(nil)
+        try await waitUntil { session.isReady }
+        XCTAssertNil(controller.writer)
+        XCTAssertEqual(session.baseline, .workingTree)
+        XCTAssertEqual(controller.documentURL, files.edited)
     }
 
     func testLatestSidebarActivationAndHistoryRestoreReadingAndReview() async throws {
@@ -364,7 +404,7 @@ final class NavigationStateCoherenceTests: XCTestCase {
         XCTAssertNil(controller.availableOriginalURL)
         XCTAssertNil(controller.editor)
         XCTAssertNil(controller.sharingPicker)
-        XCTAssertTrue(controller.reader.textView.string.contains(localized("comparison.deletedDocument")))
+        XCTAssertTrue(controller.reader.textView.string.contains(localized("reader.unsupportedFile")))
         XCTAssertFalse(controller.validateMenuItem(menuItem(#selector(ReaderWindow.printMarkdown(_:)))))
         try Data("# Valid again".utf8).write(to: files.edited)
         controller.refreshChanges(nil)

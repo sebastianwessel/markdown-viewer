@@ -6,6 +6,7 @@
 "Context" = "Context";
 "Copy Prompt" = "Copy Prompt";
 "Ask a question" = "Ask a question";
+"Question restored. Check the context before sending." = "Question restored. Check the context before sending.";
 "Answer the following question." = "Answer the following question.";
 "Summarize the main points, decisions and open questions." = "Summarize the main points, decisions and open questions.";
 "Review for errors, inconsistencies and missing details. Cite each relevant passage and suggest a correction." = "Review for errors, inconsistencies and missing details. Cite each relevant passage and suggest a correction.";
@@ -33,9 +34,9 @@
 "Looking for assistants…" = "Looking for assistants…";
 "You can start writing your question." = "You can start writing your question.";
 "Set up an assistant" = "Set up an assistant";
-"Install the signed Claude Code or Codex command-line tool, sign in, then click Rescan." = "Install the signed Claude Code or Codex command-line tool, sign in, then click Rescan.";
+"setupHelp" = "Open Settings (⌘,) for Claude Code and Codex setup guides. Sign in with the tool, then click Rescan here.";
 "Choose an assistant" = "Choose an assistant";
-"Your previous assistant is unavailable. Choose another above or rescan." = "Your previous assistant is unavailable. Choose another above or rescan.";
+"unavailableHelp" = "Your chosen assistant is unavailable. Choose another above or check Settings (⌘,).";
 "Ask about this passage" = "Ask about this passage";
 "Ask about this document" = "Ask about this document";
 "Ask about these changes" = "Ask about these changes";

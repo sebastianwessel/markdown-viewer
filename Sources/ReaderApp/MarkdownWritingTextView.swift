@@ -1,0 +1,296 @@
+import AppKit
+import ReaderRendering
+
+@MainActor
+final class MarkdownWritingTextView: NSTextView {
+    enum Format: Equatable {
+        case bold, italic, strike, code, bullet, task, quote, numbered, codeBlock
+        case heading(Int)
+    }
+
+    var onInsert: ((MarkdownInsertController.Kind, NSRange) -> Void)?
+    var documentURL: URL?
+    private var chooser: MarkdownWritingChooser?
+    private var trigger: NSRange?
+    private var updatingQuery = false
+
+    // TextKit moves temporary attributes along with edits without putting
+    // completion state in the document, clipboard, or undo history.
+    private static let closingMarker = NSAttributedString.Key("MarkdownClosingMarker")
+    private var completion: (opening: String, range: NSRange)? {
+        let start = selectedRange().upperBound
+        var span = NSRange()
+        guard isEditable, !hasMarkedText(), selectedRanges.count == 1,
+            let storage = textStorage, start < storage.length,
+            let marker = layoutManager?.temporaryAttribute(
+                Self.closingMarker, atCharacterIndex: start,
+                longestEffectiveRange: &span, in: NSRange(start..<min(start + 2, storage.length))) as? String
+        else { return nil }
+        // Two successive wraps of the same selection form one Markdown delimiter.
+        let opening = span.length == 2 && ["*", "_", "~"].contains(marker) ? marker + marker : marker
+        let range = NSRange(location: start, length: min(opening.utf16.count, span.length))
+        let closing = MarkdownWritingInput.pairs[opening] ?? opening
+        guard storage.mutableString.substring(with: range) == closing.suffix(range.length) else { return nil }
+        return (opening, range)
+    }
+
+    var pendingClosingMarker: NSRange? {
+        selectedRange().length == 0 ? completion?.range : nil
+    }
+
+    private var emptyPair: NSRange? {
+        guard selectedRange().length == 0, let (opening, range) = completion,
+            range.length == opening.utf16.count, range.location >= range.length,
+            (string as NSString).substring(with: NSRange((range.location - range.length)..<range.location)) == opening
+        else { return nil }
+        return NSRange((range.location - range.length)..<range.upperBound)
+    }
+
+    private func skip(_ range: NSRange) {
+        layoutManager?.removeTemporaryAttribute(Self.closingMarker, forCharacterRange: range)
+        setSelectedRange(NSRange(location: range.upperBound, length: 0))
+        scrollRangeToVisible(selectedRange())
+    }
+
+    override func insertTab(_ sender: Any?) {
+        guard let (opening, range) = completion else { return super.insertTab(sender) }
+        accept(opening, at: range)
+    }
+
+    private func accept(_ opening: String, at range: NSRange) {
+        // A space immediately inside emphasis would turn it back into literal Markdown.
+        if ["*", "**", "_", "__", "~~"].contains(opening) {
+            let source = string as NSString
+            // A typed first asterisk may already have advanced into the pair.
+            let marker = range.upperBound - opening.utf16.count
+            var start = marker
+            while start > 0, source.character(at: start - 1) == 32 { start -= 1 }
+            if start < marker, source.substring(with: NSRange(marker..<range.upperBound)) == opening {
+                let spaces = source.substring(with: NSRange(start..<marker))
+                replace(
+                    .init(
+                        range: NSRange(start..<range.upperBound), text: opening + spaces,
+                        selection: NSRange(location: range.upperBound, length: 0)))
+                return
+            }
+        }
+        skip(range)
+    }
+
+    func format(_ format: Format) {
+        apply(format, to: selectedRange())
+    }
+
+    var currentTask: (range: NSRange, checked: Bool)? {
+        guard let storage = textStorage, selectedRanges.count == 1 else { return nil }
+        let selection = selectedRange()
+        let line = storage.mutableString.lineRange(for: NSRange(location: selection.location, length: 0))
+        guard selection.upperBound <= line.upperBound else { return nil }
+        var task: (NSRange, Bool)?
+        storage.enumerateAttribute(MarkdownWritingStyle.taskState, in: line) { value, range, stop in
+            guard let checked = value as? Bool, range.length == 1 else { return }
+            task = (range, checked)
+            stop.pointee = true
+        }
+        return task
+    }
+
+    func toggleTask() {
+        guard isEditable, !hasMarkedText(), let task = currentTask else { return }
+        dismissChooser()
+        replace(.init(range: task.range, text: task.checked ? " " : "x", selection: selectedRange()))
+    }
+
+    private func apply(_ format: Format, to range: NSRange, replacingCommand: Bool = false) {
+        guard isEditable, !hasMarkedText(), selectedRanges.count == 1 else { return }
+        dismissChooser()
+        let edit = MarkdownWritingInput(source: string, selection: range)
+        replace(edit.format(format, replacingCommand: replacingCommand))
+    }
+
+    // Use the ordinary text system for delegate validation, undo and change notifications.
+    @discardableResult
+    private func replace(_ edit: MarkdownWritingInput.Edit) -> Bool {
+        breakUndoCoalescing()
+        guard let storage = textStorage, shouldChangeText(in: edit.range, replacementString: edit.text) else {
+            return false
+        }
+        storage.replaceCharacters(in: edit.range, with: edit.text)
+        if let opening = edit.pairedOpening {
+            layoutManager?.addTemporaryAttribute(
+                Self.closingMarker, value: opening,
+                forCharacterRange: NSRange(location: edit.selection.upperBound, length: opening.utf16.count))
+        }
+        setSelectedRange(edit.selection)
+        didChangeText()
+        breakUndoCoalescing()
+        scrollRangeToVisible(edit.selection)
+        return true
+    }
+
+    override func readSelection(from board: NSPasteboard, type: NSPasteboard.PasteboardType) -> Bool {
+        guard type == .string, isEditable, !hasMarkedText(), selectedRanges.count == 1,
+            let value = board.string(forType: type)
+        else { return super.readSelection(from: board, type: type) }
+        return insertLiteral(value, replacing: selectedRange())
+    }
+
+    // Paste, drop and Insert sheets never trigger completion, even for one slash or bracket.
+    @discardableResult
+    func insertLiteral(_ value: String, replacing range: NSRange) -> Bool {
+        dismissChooser()
+        let text = MarkdownDraft.normalized(value)
+        let caret = NSRange(location: range.location + text.utf16.count, length: 0)
+        return replace(.init(range: range, text: text, selection: caret))
+    }
+
+    override func insertNewline(_ sender: Any?) {
+        dismissChooser()
+        if isEditable, !hasMarkedText(), selectedRanges.count == 1,
+            let edit = MarkdownWritingInput(source: string, selection: selectedRange()).continuation()
+        {
+            replace(edit)
+        } else {
+            super.insertNewline(sender)
+        }
+    }
+
+    override func insertText(_ value: Any, replacementRange range: NSRange) {
+        let text = (value as? String) ?? (value as? NSAttributedString)?.string
+        if let key = text, key.utf16.count == 1,
+            MarkdownWritingInput.pairs[key] != nil || MarkdownWritingInput.pairs.values.contains(key),
+            isEditable, !hasMarkedText(), selectedRanges.count == 1,
+            range.location == NSNotFound || range == selectedRange()
+        {
+            let pending = selectedRange().length == 0 ? completion : nil
+            if let (opening, closer) = pending, (string as NSString).character(at: closer.location) == key.utf16.first {
+                if closer.length == 2, emptyPair != nil {
+                    replace(
+                        .init(range: closer, text: key, selection: NSRange(location: closer.location + 1, length: 0)))
+                } else if closer.length == 1 {
+                    accept(opening, at: closer)
+                } else {
+                    skip(NSRange(location: closer.location, length: 1))
+                }
+                return
+            }
+            let input = MarkdownWritingInput(source: string, selection: selectedRange())
+            if let edit = input.completion(for: key, beforeClosingMarker: pending != nil) {
+                replace(edit)
+                return
+            }
+        }
+        let query = !hasMarkedText() && (text == "/" || (trigger != nil && text?.count == 1))
+        updatingQuery = query
+        super.insertText(text.map(MarkdownDraft.normalized) ?? value, replacementRange: range)
+        updatingQuery = false
+        if query {
+            updateChooser()
+        } else {
+            dismissChooser()
+        }
+    }
+
+    override func deleteBackward(_ sender: Any?) {
+        if let range = emptyPair {
+            replace(.init(range: range, text: "", selection: NSRange(location: range.location, length: 0)))
+            return
+        }
+        updatingQuery = trigger != nil
+        super.deleteBackward(sender)
+        updatingQuery = false
+        if trigger != nil { updateChooser() }
+    }
+
+    override func keyDown(with event: NSEvent) {
+        if let chooser, trigger != nil, !hasMarkedText(),
+            event.modifierFlags.intersection([.shift, .option, .control, .command]).isEmpty
+        {
+            switch event.keyCode {
+            case 53:
+                dismissChooser()
+                return
+            case 125:
+                chooser.move(1)
+                return
+            case 126:
+                chooser.move(-1)
+                return
+            case 36, 76, 48:
+                chooser.accept()
+                return
+            default: break
+            }
+        }
+        super.keyDown(with: event)
+    }
+
+    override func setSelectedRanges(
+        _ ranges: [NSValue], affinity: NSSelectionAffinity, stillSelecting flag: Bool
+    ) {
+        if trigger != nil, !updatingQuery { dismissChooser() }
+        super.setSelectedRanges(ranges, affinity: affinity, stillSelecting: flag)
+    }
+
+    override func scrollWheel(with event: NSEvent) {
+        dismissChooser()
+        super.scrollWheel(with: event)
+    }
+
+    override func resignFirstResponder() -> Bool {
+        dismissChooser()
+        return super.resignFirstResponder()
+    }
+
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        dismissChooser()
+        super.viewWillMove(toWindow: newWindow)
+    }
+
+    override func cancelOperation(_ sender: Any?) {
+        if trigger != nil { dismissChooser() } else { super.cancelOperation(sender) }
+    }
+
+    private func dismissChooser() {
+        guard trigger != nil else { return }
+        trigger = nil
+        chooser?.hide()
+    }
+
+    private func updateChooser() {
+        guard let window, window.firstResponder === self, !hasMarkedText(), selectedRanges.count == 1,
+            let range = MarkdownWritingInput(source: string, selection: selectedRange()).commandRange()
+        else {
+            dismissChooser()
+            return
+        }
+        let query = String((string as NSString).substring(with: range).dropFirst())
+        let choices = MarkdownWritingChooser.commands(matching: query, allowInsert: onInsert != nil)
+        guard !choices.isEmpty else {
+            dismissChooser()
+            return
+        }
+        let anchor = firstRect(forCharacterRange: selectedRange(), actualRange: nil)
+        if chooser == nil {
+            chooser = MarkdownWritingChooser { [weak self] command in self?.choose(command) }
+        }
+        trigger = range
+        chooser?.show(choices, at: anchor, in: window)
+    }
+
+    private func choose(_ command: MarkdownWritingChooser.Command) {
+        guard let trigger, window?.firstResponder === self, isEditable, !hasMarkedText(),
+            MarkdownWritingInput(source: string, selection: selectedRange()).commandRange() == trigger
+        else {
+            dismissChooser()
+            return
+        }
+        dismissChooser()
+        switch command {
+        case .format(let style):
+            apply(style, to: trigger, replacingCommand: true)
+        case .insert(let kind):
+            onInsert?(kind, trigger)
+        }
+    }
+}

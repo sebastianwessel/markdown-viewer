@@ -16,6 +16,12 @@ public enum ReaderTextSize: Int, CaseIterable {
     case standard = 16
     case large = 20
     case extraLarge = 24
+
+    public func columnInsets(for width: CGFloat, minimumMargin: CGFloat = 0) -> NSSize {
+        let gutter = min(44, max(14, floor(width * 0.045)))
+        let measure = CGFloat(rawValue) * 42
+        return NSSize(width: max(gutter, minimumMargin, floor((width - measure) / 2)), height: max(24, gutter))
+    }
 }
 
 @MainActor
@@ -24,6 +30,7 @@ enum ReaderTextStyle {
     static let quotePath = NSAttributedString.Key("ReaderQuotePath")
     static let quoteTint = NSAttributedString.Key("ReaderQuoteTint")
     static let rule = NSAttributedString.Key("ReaderThematicBreak")
+    static let displayMath = NSAttributedString.Key("ReaderDisplayMath")
     static let tableRow = NSAttributedString.Key("ReaderTableRow")
     static let headingSizes: [CGFloat] = [32, 24, 20, 18, 16, 15]
     static let bodySize: CGFloat = 16
@@ -84,17 +91,22 @@ enum ReaderTextStyle {
         }
         original.enumerateAttribute(.paragraphStyle, in: full) { value, range, _ in
             guard let style = (value as? NSParagraphStyle)?.mutableCopy() as? NSMutableParagraphStyle else { return }
-            style.paragraphSpacing *= scale
-            style.paragraphSpacingBefore *= scale
-            style.lineSpacing *= scale
-            style.minimumLineHeight *= scale
-            style.tailIndent *= scale
-            style.firstLineHeadIndent *= scale
-            style.headIndent *= scale
-            style.tabStops = style.tabStops.map {
-                NSTextTab(textAlignment: $0.alignment, location: $0.location * scale, options: $0.options)
-            }
+            scaleParagraph(style, by: scale)
             storage.addAttribute(.paragraphStyle, value: style, range: range)
+        }
+    }
+
+    static func scaleParagraph(_ style: NSMutableParagraphStyle, by scale: CGFloat) {
+        guard scale != 1 else { return }
+        style.paragraphSpacing *= scale
+        style.paragraphSpacingBefore *= scale
+        style.lineSpacing *= scale
+        style.minimumLineHeight *= scale
+        style.tailIndent *= scale
+        style.firstLineHeadIndent *= scale
+        style.headIndent *= scale
+        style.tabStops = style.tabStops.map {
+            NSTextTab(textAlignment: $0.alignment, location: $0.location * scale, options: $0.options)
         }
     }
 }

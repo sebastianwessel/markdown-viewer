@@ -2,8 +2,7 @@ import AppKit
 import ReaderRendering
 
 func guidanceString(_ key: String) -> String {
-    let bundle: Bundle = Bundle.main.bundleURL.pathExtension == "app" ? .main : .module
-    return bundle.localizedString(forKey: key, value: nil, table: "CommentGuidance")
+    localized(key, table: "CommentGuidance")
 }
 
 extension ReviewIntent {

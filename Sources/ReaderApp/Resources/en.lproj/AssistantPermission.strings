@@ -3,5 +3,5 @@
 "Never Allow" = "Never Allow";
 "Sharing with %@" = "Sharing with %@";
 "Always allow %@ for all documents" = "Always allow %@ for all documents";
-"Skip confirmation for every context, including selections and Git versions. Data is shared only when you send a question. You can change this in Chat." = "Skip confirmation for every context, including selections and Git versions. Data is shared only when you send a question. You can change this in Chat.";
+"alwaysAllowHelp" = "Skip confirmation for all selections, documents and Git versions. Only sending a question shares data. Change this in Chat or Settings.";
 "Send and Always Allow" = "Send and Always Allow";

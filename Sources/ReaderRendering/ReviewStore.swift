@@ -126,6 +126,60 @@ public struct ReviewStore: Sendable {
     /// the write. A throwing change leaves the previous record intact.
     @discardableResult
     public func update(_ change: (inout [ReviewNote]) throws -> Void) throws -> [ReviewNote] {
+        try withLock {
+            var notes = try load()
+            try change(&notes)
+            try write(notes)
+            return notes
+        }
+    }
+
+    package enum MoveFailure: Error { case occupied, cleanup }
+
+    /// Keep historical review anchors at the revision path. Only working-copy
+    /// notes follow a local file. Stage their new record before moving any bytes.
+    package func moveDocument(to target: URL, move: () throws -> Void) throws {
+        let directory = url.deletingLastPathComponent()
+        let next = ReviewStore(pinnedDocument: target, directory: directory)
+        try withLock {
+            guard try Self.read(next.url) == nil else { throw MoveFailure.occupied }
+            var local: [ReviewNote] = []
+            var historical: [ReviewNote] = []
+            for var note in try load() {
+                if let source = note.source {
+                    guard source.side == "current", source.commit == nil, source.comparisonHead == nil else {
+                        historical.append(note)
+                        continue
+                    }
+                    // A working-tree comparison records the repository-relative
+                    // path, while a note made in Read has no path to change.
+                    if let path = source.path {
+                        let prefix = path.lastIndex(of: "/").map { String(path[...$0]) } ?? ""
+                        note.source = ReviewSource(
+                            digest: source.digest, range: source.range, path: prefix + target.lastPathComponent,
+                            heading: source.heading)
+                    }
+                }
+                local.append(note)
+            }
+            guard !local.isEmpty else { return try move() }
+
+            // Readers do not take the writer lock. Publish only after the
+            // document move succeeds and never overwrite another record.
+            let staged = directory.appendingPathComponent(".\(UUID().uuidString).pending", isDirectory: false)
+            try next.encoded(local).write(to: staged, options: .withoutOverwriting)
+            defer { _ = unlink(staged.path) }
+            try move()
+            guard renamex_np(staged.path, next.url.path, UInt32(RENAME_EXCL)) == 0 else { throw MoveFailure.cleanup }
+            do {
+                try write(historical)
+            } catch {
+                throw MoveFailure.cleanup
+            }
+        }
+    }
+
+    private func withLock<T>(_ body: () throws -> T) throws -> T {
         let folder = url.deletingLastPathComponent()
         try FileManager.default.createDirectory(
             at: folder, withIntermediateDirectories: true,
@@ -139,18 +193,22 @@ public struct ReviewStore: Sendable {
             if errno == EINTR { continue }
             throw Self.ioError()
         }
-        var notes = try load()
-        try change(&notes)
+        return try body()
+    }
+
+    private func encoded(_ notes: [ReviewNote]) throws -> Data {
         guard Set(notes.map(\.id)).count == notes.count else { throw CocoaError(.fileWriteUnknown) }
+        let data = try JSONEncoder().encode(Record(path: document.path, notes: notes))
+        guard data.count <= Self.recordLimit else { throw CocoaError(.fileWriteUnknown) }
+        return data
+    }
+
+    private func write(_ notes: [ReviewNote]) throws {
         if notes.isEmpty {
             if unlink(url.path) != 0, errno != ENOENT { throw Self.ioError() }
         } else {
-            let record = Record(path: document.path, notes: notes)
-            let data = try JSONEncoder().encode(record)
-            guard data.count <= Self.recordLimit else { throw CocoaError(.fileWriteUnknown) }
-            try data.write(to: url, options: .atomic)
+            try encoded(notes).write(to: url, options: .atomic)
         }
-        return notes
     }
 
     private static func ioError() -> POSIXError {

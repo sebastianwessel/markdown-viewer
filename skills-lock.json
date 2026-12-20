@@ -1,0 +1,54 @@
+{
+  "skills": {
+    "macos-auto-update": {
+      "commit": "a60365ae85bfc3d1f2f8b260b080d77bfb2f3ec0",
+      "computedHash": "51cb90c73ede6235b403dfa70335f8fd25bb39af51f01705032515ca09d79b20",
+      "skillPath": "auto-update/SKILL.md",
+      "source": "fayazara/macos-app-skills",
+      "sourceType": "github"
+    },
+    "macos-build": {
+      "commit": "a60365ae85bfc3d1f2f8b260b080d77bfb2f3ec0",
+      "computedHash": "c6d892ea4d16cd0a1627c4f2c816535eecda2b9493b635e03c12d562ff6fbec1",
+      "skillPath": "build/SKILL.md",
+      "source": "fayazara/macos-app-skills",
+      "sourceType": "github"
+    },
+    "macos-design": {
+      "commit": "8f528a2364f996cd42f02a10b1b27198a74ca2a3",
+      "computedHash": "4f40918ca9996e31faf5cf9f679405db00dcb8eddb313a7c990a32d536e026da",
+      "skillPath": "SKILL.md",
+      "source": "ceorkm/macos-design-skill",
+      "sourceType": "github"
+    },
+    "macos-notch-ui": {
+      "commit": "a60365ae85bfc3d1f2f8b260b080d77bfb2f3ec0",
+      "computedHash": "851bc1a6e7377401367ea5aaa37fb3a90e537462ad820b810ebd841ab052c300",
+      "skillPath": "notch-ui/SKILL.md",
+      "source": "fayazara/macos-app-skills",
+      "sourceType": "github"
+    },
+    "macos-patterns": {
+      "commit": "a60365ae85bfc3d1f2f8b260b080d77bfb2f3ec0",
+      "computedHash": "112d19cf0a023ff5c8595d54b32db4bc65b69abdf78ae5ab7e2b3f97c09d18a3",
+      "skillPath": "macos-patterns/SKILL.md",
+      "source": "fayazara/macos-app-skills",
+      "sourceType": "github"
+    },
+    "macos-release": {
+      "commit": "a60365ae85bfc3d1f2f8b260b080d77bfb2f3ec0",
+      "computedHash": "4e0af08a3eb7c6efcf8c95b5248e25e14f0d3f27182ee6bb9fa86f715c13b0e2",
+      "skillPath": "release/SKILL.md",
+      "source": "fayazara/macos-app-skills",
+      "sourceType": "github"
+    },
+    "macos-settings-ui": {
+      "commit": "a60365ae85bfc3d1f2f8b260b080d77bfb2f3ec0",
+      "computedHash": "f031591aba4764458767c42d44848243636fcd81960c6ff027f4a065810cf1c7",
+      "skillPath": "settings-ui/SKILL.md",
+      "source": "fayazara/macos-app-skills",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}

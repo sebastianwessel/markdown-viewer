@@ -88,6 +88,11 @@ public final class MediaViewport: NSView {
         tray.isHidden = true
         tray.setAccessibilityElement(false)
         addSubview(tray)
+        actions.addItem(
+            withTitle: NSLocalizedString("Copy", comment: "Copy the image"),
+            action: #selector(NSText.copy(_:)), keyEquivalent: ""
+        ).target = canvas
+        actions.addItem(.separator())
         addControl("Zoom Out", symbol: "minus.magnifyingglass", action: #selector(zoomOut))
         addControl("Zoom In", symbol: "plus.magnifyingglass", action: #selector(zoomIn))
         addControl("Zoom to Fit", symbol: "arrow.up.left.and.down.right.magnifyingglass", action: #selector(fit))
@@ -338,6 +343,7 @@ final class MediaCanvas: NSView {
         super.setFrameSize(newSize)
         if let remembered = framingToRestore, newSize.width > 0, newSize.height > 0 {
             framing = remembered
+            framing.imageSize = displayedImage.size
             framingToRestore = nil
         }
         framing.resize(bounds.size)
@@ -395,7 +401,16 @@ final class MediaCanvas: NSView {
         }
     }
 
+    @objc func copy(_ sender: Any?) {
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        if !pasteboard.writeObjects([displayedImage]) { NSSound.beep() }
+    }
+
     override func keyDown(with event: NSEvent) {
+        guard event.modifierFlags.intersection([.command, .control, .option]).isEmpty else {
+            return super.keyDown(with: event)
+        }
         (superview as? MediaViewport)?.revealForKeyboard()
         switch event.keyCode {
         case 123: pan(dx: 30, dy: 0)

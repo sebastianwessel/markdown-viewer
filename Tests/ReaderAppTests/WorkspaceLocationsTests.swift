@@ -18,8 +18,21 @@ final class WorkspaceLocationsTests: XCTestCase {
         let buttons = sidebar.locations.places.arrangedSubviews.compactMap { $0 as? NSButton }
         var chosen: URL?
         var requested = false
+        var opens = 0
         reader.onBrowseFolder = { chosen = $0 }
         reader.onOpenFolder = { requested = true }
+        reader.onOpenDocument = { opens += 1 }
+        let favorites = try XCTUnwrap(buttons.first { $0.title == sidebarString("Finder Favorites…") })
+        sidebar.view.setFrameSize(NSSize(width: 205, height: 360))
+        sidebar.view.layoutSubtreeIfNeeded()
+        XCTAssertLessThanOrEqual(favorites.intrinsicContentSize.width, favorites.bounds.width)
+        let center = NSPoint(x: favorites.bounds.midX, y: favorites.bounds.midY)
+        XCTAssertTrue(sidebar.view.hitTest(favorites.convert(center, to: sidebar.view.superview)) === favorites)
+        XCTAssertNotNil(favorites.image)
+        XCTAssertEqual(favorites.toolTip, sidebarString("finderFavoritesHelp"))
+        XCTAssertEqual(opens, 0)
+        favorites.performClick(nil)
+        XCTAssertEqual(opens, 1)
         XCTAssertNil(chosen)
         XCTAssertFalse(requested)
         try XCTUnwrap(buttons.first { $0.title == localized("Open Folder…") }).performClick(nil)
@@ -28,7 +41,7 @@ final class WorkspaceLocationsTests: XCTestCase {
             try XCTUnwrap(buttons.first { $0.title == sidebarString("Home") }).performClick(nil)
             XCTAssertEqual(chosen, FileManager.default.homeDirectoryForCurrentUser)
         } else {
-            XCTAssertEqual(buttons.count, 1)
+            XCTAssertEqual(buttons.count, 2)
         }
     }
 
@@ -50,7 +63,12 @@ final class WorkspaceLocationsTests: XCTestCase {
         let parent = try XCTUnwrap(menu.items.first { $0.title == "sample-docs" })
         menu.performActionForItem(at: menu.index(of: parent))
         XCTAssertEqual(chosen?.path, folder.deletingLastPathComponent().path)
-        menu.performActionForItem(at: menu.indexOfItem(withTitle: localized("welcome.open")))
+        let open = try XCTUnwrap(menu.item(withTitle: localized("welcome.open")))
+        XCTAssertEqual(open.toolTip, sidebarString("finderFavoritesHelp"))
+        if #available(macOS 14.4, *) {
+            XCTAssertEqual(open.subtitle, sidebarString("Includes Finder Favorites"))
+        }
+        menu.performActionForItem(at: menu.index(of: open))
         XCTAssertEqual(opens, 1)
         locations.display(folder.deletingLastPathComponent())
         XCTAssertFalse(menu.items.contains { $0.representedObject is URL })

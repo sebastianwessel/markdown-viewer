@@ -10,7 +10,7 @@ final class WorkspaceLocations: NSObject {
     var openFolder: (() -> Void)?
     var browse: ((URL) -> Void)?
     private var location: URL?
-    private var shortcuts: [URL] = []
+    private let favoritesHelp = sidebarString("finderFavoritesHelp")
 
     override init() {
         super.init()
@@ -25,6 +25,11 @@ final class WorkspaceLocations: NSObject {
         places.alignment = .leading
         places.spacing = 4
         addShortcut(localized("Open Folder…"), symbol: "folder.badge.plus", action: #selector(chooseFolder))
+        // The system Open panel owns Finder's sidebar and grants access to the chosen URLs.
+        let favorites = addShortcut(
+            sidebarString("Finder Favorites…"), symbol: "star", action: #selector(chooseDocument))
+        favorites.toolTip = favoritesHelp
+        favorites.setAccessibilityHelp(favoritesHelp)
         if ReaderDistribution.current.supportsExternalTools {
             let heading = NSTextField(labelWithString: sidebarString("Locations"))
             heading.font = .systemFont(ofSize: 12, weight: .semibold)
@@ -48,9 +53,8 @@ final class WorkspaceLocations: NSObject {
 
     private func addPlace(_ url: URL, title: String, symbol: String) {
         let button = addShortcut(title, symbol: symbol, action: #selector(selectShortcut(_:)))
-        button.tag = shortcuts.count
+        button.cell?.representedObject = url
         button.toolTip = url.path
-        shortcuts.append(url)
     }
 
     @discardableResult
@@ -81,10 +85,13 @@ final class WorkspaceLocations: NSObject {
         menu.setAccessibilityLabel(sidebarString("Browse folders"))
         menu.setAccessibilityValue(folder.path)
         guard let list = menu.menu else { return }
-        list.addItem(withTitle: localized("welcome.open"), action: #selector(chooseDocument), keyEquivalent: "")
+        let open = list.addItem(
+            withTitle: localized("welcome.open"), action: #selector(chooseDocument), keyEquivalent: "")
+        open.target = self
+        open.toolTip = favoritesHelp
+        if #available(macOS 14.4, *) { open.subtitle = sidebarString("Includes Finder Favorites") }
+        list.addItem(withTitle: localized("Open Folder…"), action: #selector(chooseFolder), keyEquivalent: "")
             .target = self
-        list.addItem(withTitle: localized("Open Folder…"), action: #selector(chooseFolder), keyEquivalent: "").target =
-            self
         var parent = folder.deletingLastPathComponent()
         if parent.path != "/" { list.addItem(.separator()) }
         while parent.path != "/" && parent.path != "" {
@@ -103,7 +110,7 @@ final class WorkspaceLocations: NSObject {
     @objc private func chooseDocument() { openDocument?() }
     @objc private func chooseFolder() { openFolder?() }
     @objc private func selectShortcut(_ button: NSButton) {
-        if shortcuts.indices.contains(button.tag) { browse?(shortcuts[button.tag]) }
+        if let folder = button.cell?.representedObject as? URL { browse?(folder) }
     }
 
     @objc private func selectParent(_ item: NSMenuItem) {

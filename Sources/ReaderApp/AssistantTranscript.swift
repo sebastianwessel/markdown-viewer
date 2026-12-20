@@ -72,7 +72,7 @@ private final class TranscriptTextView: NSTextView {
 /// Selectable text only. Neither provider replies nor prompt previews enter
 /// the document renderer, which can resolve links and load external images.
 @MainActor
-final class AssistantTranscript: NSScrollView, NSTextViewDelegate {
+final class AssistantTranscript: NSScrollView, NSTextViewDelegate, NSMenuItemValidation {
     private let transcript = TranscriptTextView(usingTextLayoutManager: true)
     var textView: NSTextView { transcript }
     var onCitation: ((Int, Int) -> Void)?
@@ -116,6 +116,16 @@ final class AssistantTranscript: NSScrollView, NSTextViewDelegate {
     }
 
     required init?(coder: NSCoder) { nil }
+
+    // Respond only while the transcript or its own Find bar has focus.
+    @objc func findInDocument(_ sender: NSMenuItem) {
+        if validateMenuItem(sender) { textView.performTextFinderAction(sender) }
+    }
+
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        guard item.action == #selector(findInDocument(_:)) else { return true }
+        return !isHiddenOrHasHiddenAncestor && !textView.string.isEmpty && textView.allowsFindAction(item)
+    }
 
     func textView(_ textView: NSTextView, clickedOnLink link: Any, at charIndex: Int) -> Bool {
         guard textView === transcript, let token = link as? Citation,

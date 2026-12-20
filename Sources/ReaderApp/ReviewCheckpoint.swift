@@ -83,16 +83,20 @@ struct ReviewCheckpoint: Sendable {
         state.responses.merge(validated) { _, reply in reply }
     }
 
-    func followUp(_ evidence: [ReviewEvidence] = []) -> String {
+    func openDrafts(_ evidence: [ReviewEvidence] = []) -> [ReviewDraft] {
         let root = reviewRoot
-        let drafts = items.compactMap { item -> ReviewDraft? in
+        return items.compactMap { item -> ReviewDraft? in
             let decision = decisions[item.note.id] ?? .pending
             guard decision == .pending || decision == .reopen else { return nil }
             let path = evidence.first { $0.id == item.note.id }?.path ?? item.path
             // The handoff line may no longer locate this passage.
             return ReviewDraft(url: root.appendingPathComponent(path), note: item.note, source: nil)
         }
-        var body = ReviewDraft.markdown(drafts, root: root)
+    }
+
+    func followUp(_ evidence: [ReviewEvidence] = []) -> String {
+        let drafts = openDrafts(evidence)
+        var body = ReviewDraft.markdown(drafts, root: reviewRoot)
         for row in evidence where row.item == nil && decisions[row.id] == .reopen {
             if body.isEmpty { body = "# Review requests" }
             body += "\n\n## Recheck additional edit · \(row.path)\nID: \(row.id.uuidString)"
@@ -221,6 +225,20 @@ struct ReviewCheckpointStore: Sendable {
         return checkpoint
     }
 
+    private func requireCurrent(_ checkpoint: ReviewCheckpoint) throws {
+        guard checkpoint.snapshot.root == root.path,
+            FileManager.default.fileExists(atPath: snapshotURL(checkpoint.id).path),
+            try state(checkpoint.id)?.revision == checkpoint.state.revision
+        else { throw CocoaError(.fileWriteFileExists) }
+    }
+
+    // An open follow-up can outlive a deletion or a decision in another
+    // window, even if the underlying comments themselves haven't changed.
+    func staleRequests(in checkpoint: ReviewCheckpoint) throws -> Set<UUID> {
+        try locked { try requireCurrent(checkpoint) }
+        return ReviewDraft.staleIDs(in: checkpoint.openDrafts())
+    }
+
     // The full documents are immutable. Only write the small decision record
     // on a click and reject stale edits from another window.
     func save(_ checkpoint: inout ReviewCheckpoint, deciding row: ReviewEvidence? = nil) throws {
@@ -237,10 +255,7 @@ struct ReviewCheckpointStore: Sendable {
         }
         next.fingerprints = next.fingerprints.filter { next.decisions[$0.key] != nil }
         try locked {
-            guard checkpoint.snapshot.root == root.path,
-                FileManager.default.fileExists(atPath: snapshotURL(checkpoint.id).path),
-                try state(checkpoint.id)?.revision == checkpoint.state.revision
-            else { throw CocoaError(.fileWriteFileExists) }
+            try requireCurrent(checkpoint)
             next.revision = UUID()
             let data = try JSONEncoder().encode(next)
             guard data.count <= Self.stateLimit else { throw CocoaError(.fileReadTooLarge) }
@@ -251,10 +266,7 @@ struct ReviewCheckpointStore: Sendable {
 
     func delete(_ checkpoint: ReviewCheckpoint) throws {
         try locked {
-            guard checkpoint.snapshot.root == root.path else { throw CocoaError(.fileWriteNoPermission) }
-            guard try state(checkpoint.id)?.revision == checkpoint.state.revision else {
-                throw CocoaError(.fileWriteFileExists)
-            }
+            try requireCurrent(checkpoint)
             let state = stateURL(checkpoint.id)
             if FileManager.default.fileExists(atPath: state.path) { try FileManager.default.removeItem(at: state) }
             try FileManager.default.removeItem(at: snapshotURL(checkpoint.id))

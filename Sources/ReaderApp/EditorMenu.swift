@@ -7,11 +7,10 @@ final class EditorMenu: NSObject, NSMenuDelegate, NSOpenSavePanelDelegate {
     private let file: URL
     private let preference = "preferredEditorBundleID"
 
-    var preferredApplication: URL? {
-        guard let app = UserDefaults.standard.string(forKey: preference).flatMap({
+    private var preferredApplication: URL? {
+        UserDefaults.standard.string(forKey: preference).flatMap {
             NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0)
-        }), !isReader(app) else { return nil }
-        return app
+        }
     }
 
     weak var window: NSWindow?
@@ -19,27 +18,38 @@ final class EditorMenu: NSObject, NSMenuDelegate, NSOpenSavePanelDelegate {
     init(file: URL) { self.file = file }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
+        populate(
+            menu, candidates: NSWorkspace.shared.urlsForApplications(toOpen: file), preferred: preferredApplication)
+    }
+
+    func populate(_ menu: NSMenu, candidates: [URL], preferred: URL?) {
         menu.removeAllItems()
-        let installed = LSCopyApplicationURLsForURL(file as CFURL, .editor)?.takeRetainedValue() as? [URL] ?? []
-        let remembered = preferredApplication
-        let apps = Set(installed + [remembered].compactMap { $0 })
-            .filter { !isReader($0) }
-            .sorted { first, second in
-                if (first == remembered) != (second == remembered) { return first == remembered }
-                return displayName(first).localizedStandardCompare(displayName(second)) == .orderedAscending
-            }
+        // Check the editor role for this file. A viewer can edit unrelated document types.
+        var apps = Set(candidates).filter { app in
+            guard app != preferred, !isReader(app) else { return false }
+            var accepts: DarwinBoolean = false
+            let status = LSCanURLAcceptURL(file as CFURL, app as CFURL, .editor, .acceptDefault, &accepts)
+            return status == noErr && accepts.boolValue
+        }.sorted { displayName($0).localizedStandardCompare(displayName($1)) == .orderedAscending }
+        // Keep an explicit Choose Editor selection even if the app doesn't register Markdown.
+        if let preferred, !isReader(preferred) { apps.insert(preferred, at: 0) }
         for app in apps {
             let item = menu.addItem(withTitle: displayName(app), action: #selector(openEditor(_:)), keyEquivalent: "")
+            let icon = NSWorkspace.shared.icon(forFile: app.path)
+            icon.size = NSSize(width: 16, height: 16)
+            item.image = icon
             item.target = self
             item.representedObject = app
-            item.state = app == remembered ? .on : .off
+            item.state = app == preferred ? .on : .off
         }
         if !apps.isEmpty { menu.addItem(.separator()) }
-        menu.addItem(withTitle: localized("Choose Editor…"), action: #selector(chooseEditor(_:)), keyEquivalent: "").target = self
+        menu.addItem(withTitle: localized("Choose Editor…"), action: #selector(chooseEditor(_:)), keyEquivalent: "")
+            .target = self
     }
 
     private func isReader(_ app: URL) -> Bool {
-        app.standardizedFileURL.resolvingSymlinksInPath() == Bundle.main.bundleURL.standardizedFileURL.resolvingSymlinksInPath()
+        app.standardizedFileURL.resolvingSymlinksInPath()
+            == Bundle.main.bundleURL.standardizedFileURL.resolvingSymlinksInPath()
     }
 
     private func displayName(_ app: URL) -> String {
@@ -74,7 +84,9 @@ final class EditorMenu: NSObject, NSMenuDelegate, NSOpenSavePanelDelegate {
                     ProblemReporter.shared.present(error, during: .editing, in: self.window)
                     return
                 }
-                if let id = Bundle(url: app)?.bundleIdentifier, UserDefaults.standard.string(forKey: self.preference) != id {
+                if let id = Bundle(url: app)?.bundleIdentifier,
+                    UserDefaults.standard.string(forKey: self.preference) != id
+                {
                     UserDefaults.standard.set(id, forKey: self.preference)
                 }
             }

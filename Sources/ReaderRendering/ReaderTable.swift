@@ -145,7 +145,14 @@ final class ReaderTableRow: NSObject {
         if geometry.labelGutter != nil {
             for (index, position) in separators.enumerated() {
                 let separator = index == 0 ? "\u{200B}" : number == 0 ? "\u{2003}" : "\u{2028}"
-                displayed.replaceCharacters(in: NSRange(location: position, length: 1), with: separator)
+                let range = NSRange(location: position, length: 1)
+                displayed.replaceCharacters(in: range, with: separator)
+                if number == 0, index > 0 {
+                    // The original tab has no font. Give its replacement the
+                    // same em width as the adjacent scaled heading.
+                    let font = NSFont.systemFont(ofSize: geometry.style.minimumLineHeight * 2 / 3)
+                    displayed.addAttribute(.font, value: font, range: range)
+                }
             }
         }
         displayed.addAttribute(.paragraphStyle, value: geometry.style, range: NSRange(location: 0, length: displayed.length))

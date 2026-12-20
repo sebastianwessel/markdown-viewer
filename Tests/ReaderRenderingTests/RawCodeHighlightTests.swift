@@ -13,6 +13,26 @@ final class RawCodeHighlightTests: XCTestCase {
         return try XCTUnwrap(text.attribute(.foregroundColor, at: start, effectiveRange: nil) as? NSColor)
     }
 
+    func testRawParseSkipsMediaBeforeProjectingSourceStyles() throws {
+        let source = """
+            # ![Map](https://example.org/atlas.png)
+
+            ```mermaid
+            graph TD
+              A --> B
+            ```
+            """
+        let parsed = try MarkdownDocument(source: source, directory: nil)
+        XCTAssertTrue(parsed.downloads.isEmpty)
+        XCTAssertTrue(parsed.themedMedia.isEmpty)
+        XCTAssertFalse(parsed.text.string.contains("\u{fffc}"))
+        XCTAssertTrue(parsed.text.string.contains("A --> B"))
+        let raw = try MarkdownDocument(raw: source)
+        XCTAssertEqual(raw.headings.map(\.title), ["Map"])
+        XCTAssertEqual(raw.text.string, source)
+        XCTAssertNotEqual(try ink("# !", in: raw.text), .labelColor)
+    }
+
     func testBashAndEnvRetainColorsCopyTextAndOffsetsAcrossReviewModes() throws {
         _ = NSApplication.shared
         let snippets = [

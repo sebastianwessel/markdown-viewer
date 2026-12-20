@@ -12,7 +12,7 @@
   --line: #e4e6ed;
   --paper: #fcfcfd;
   --fade: 200ms ease;
-  --bar: clamp(72px, 6vw, 88px);
+  --bar: clamp(64px, 5vw, 76px);
   font: 16px/1.55 Inter, -apple-system, system-ui, sans-serif;
   color: var(--ink);
   background: var(--paper);
@@ -33,7 +33,7 @@ button[data-zoom]:disabled { cursor: default; opacity: 1 }
 .skip { position: fixed; top: -80px; left: 10px; padding: 10px 24px; background: white; z-index: 20 }
 .skip:focus { top: 10px }
 .wrap { width: min(1180px, 89%); margin-inline: auto }
-header { width: 100%; z-index: 4; position: absolute; top: 0 }
+header { width: 100%; z-index: 4; position: sticky; top: 0; background: #fcfcfdec; backdrop-filter: blur(20px); border-bottom: 1px solid var(--line) }
 .top, .bottom, .links, .bottom nav, .brand, .actions, .pill, .controls, .segments, .controls button {
   display: flex;
   align-items: center;
@@ -72,206 +72,149 @@ header { width: 100%; z-index: 4; position: absolute; top: 0 }
 .pill:hover { transform: translateY(-2px); box-shadow: 0 8px 20px #071a5033 }
 .pill:active { transform: scale(.97) }
 .menu { display: none }
+
+h1, h2, h3 { font-weight: 680; text-wrap: balance; line-height: 1.1; letter-spacing: -.055em }
+.lead {
+  margin: 20px auto 0;
+  max-width: 33em;
+  font-size: clamp(18px,1.7vw,24px);
+  line-height: 1.4;
+  letter-spacing: -.03em;
+  color: var(--text);
+  text-wrap: balance;
+}
+.actions { justify-content: center; gap: 16px; margin: 28px auto 0 }
+.more { font-weight: 560; letter-spacing: -.02em; color: var(--blue) }
+.more span { display: inline-block; transition: transform var(--fade) }
+.more:hover span { transform: translateX(4px) }
+
+.landing { --space: clamp(80px,9vw,152px) }
+.landing section { scroll-margin-top: var(--bar) }
+.landing .spread[id] { scroll-margin-top: calc(var(--bar) + 32px) }
+.landing .links { font-size: 14px; gap: clamp(14px,2.4vw,36px) }
 .hero {
   position: relative;
   isolation: isolate;
   overflow: hidden;
   text-align: center;
-  padding: calc(var(--bar) + clamp(18px, 2vw, 36px)) 0 clamp(56px,6vw,104px);
-  background: #102958;
+  padding: clamp(52px,5.25vw,100px) 0 clamp(58px,6.5vw,114px);
+  background: #112952;
 }
 .hero::before {
   content: "";
   position: absolute;
   inset: 0;
   z-index: -1;
-  background: linear-gradient(180deg, #c0e0ffab 0%, #f5f4ff85 25%, #f7ebff15 46%, transparent 62%),
-              url(./assets/alpine.webp) center bottom / 100% 141% no-repeat;
-  bottom: 12%;
-  mask-image: linear-gradient(black 80%, transparent);
+  background: linear-gradient(#daedffed, #e6ecffcc 24%, #f6e5ff36 45%, transparent 65%),
+              url(./assets/alpine.webp) center bottom / cover no-repeat;
 }
-h1, h2, h3 { font-weight: 680; text-wrap: balance; line-height: 1.1; letter-spacing: -.055em }
-.license {
-  display: inline-flex;
-  align-items: center;
-  gap: 12px;
-  margin-bottom: 18px;
-  padding: 8px 14px;
-  background: #ffffff9e;
-  border: 1px solid #ffffffcf;
-  border-radius: 40px;
-  font-size: 14px;
-  font-weight: 600;
-  line-height: 1.25;
-  letter-spacing: -.02em;
-  transition: background var(--fade);
-}
-.license > span { border-left: 1px solid #132d7240; padding-left: 12px; color: #234880 }
-.license:hover { background: white }
-.hero p a { color: #102f7e; text-decoration: underline; text-underline-offset: .16em; font-weight: 580 }
-.hero p a:hover { text-decoration-thickness: 2px }
-.hero h1 { font-size: clamp(48px, 6.15vw, 100px); line-height: 1.06; letter-spacing: -.068em }
-.hero h1 em {
-  margin-left: .09em;
-  color: #132d72;
-  font: italic 1.05em/.94 "Times New Roman", Times, serif;
-  letter-spacing: -.058em;
-}
-.hero p, .cta p, .lead {
-  margin: 21px auto 0;
-  font-size: clamp(17px,1.6vw,22px);
-  line-height: 1.45;
-  letter-spacing: -.028em;
-  color: #25283a;
-  text-wrap: balance;
-}
-.actions { justify-content: center; gap: 16px; margin: 28px auto 0 }
+.hero h1 { font-size: clamp(46px,7vw,116px); line-height: 1.04; letter-spacing: -.072em }
+.hero h1 span { color: #174eae }
+.hero .lead { color: #202b42; font-weight: 500; padding-inline: 5%; max-width: none }
+.availability { margin: 16px auto 0; font-size: 14px; color: #28334a; letter-spacing: -.015em; text-wrap: balance; padding-inline: 5% }
+.availability a { margin-inline-start: .7em; color: #123472; text-decoration: underline; text-underline-offset: .15em }
+.availability a:hover { text-decoration-thickness: 2px }
 .window {
   display: block;
-  width: min(77%, 1072px);
-  margin: auto;
+  width: 100%;
+  margin-inline: auto;
   overflow: hidden;
-  border-radius: clamp(8px,1.1vw,17px);
-  cursor: zoom-in;
-  box-shadow: 0 1px 2px #07112522, 0 26px 64px -16px #0f173637, 0 9px 16px -12px #11183b26;
-  transition: transform .45s cubic-bezier(.2,.8,.2,1);
+  border-radius: clamp(7px,1.1vw,18px);
+  box-shadow: 0 1px 3px #07112522, 0 32px 68px -20px #0f173645, 0 12px 20px -12px #11183b26;
 }
 .window img { width: 100% }
 .hero-shot {
-  margin-top: clamp(56px, 5vw, 86px);
+  width: min(81%, 1120px);
+  margin-top: clamp(42px,4.2vw,80px);
   box-shadow: 0 36px 68px -15px #03153782, 0 2px 6px #0c193127, 0 0 0 1px #ffffff57;
 }
-@media (hover:hover) { .window:hover { transform: translateY(-4px) } }
 @keyframes rise { from { opacity: 0; transform: translateY(18px) } }
-.license, .hero h1, .hero p, .hero .actions, .hero-shot { animation: rise .75s cubic-bezier(.2,.75,.2,1) backwards }
-.hero p { animation-delay: 80ms }
-.hero .actions { animation-delay: 150ms }
-.hero-shot { animation-delay: 210ms }
-@supports (animation-timeline: view()) {
+.hero-shot { animation: rise .75s cubic-bezier(.2,.75,.2,1) }
+@supports (animation-timeline: scroll()) {
   @media (prefers-reduced-motion: no-preference) {
     .hero::before {
       animation: drift linear both;
       animation-timeline: scroll(root);
       animation-range: 0 760px;
     }
-    @keyframes drift { to { transform: translateY(120px) scale(1.05) } }
+    @keyframes drift { to { transform: translateY(100px) scale(1.05) } }
   }
 }
-.showcase, .cta, .reading, .workflow { padding-block: clamp(78px,8vw,140px) }
-.showcase, .cta { text-align: center }
-h2 { font-size: clamp(34px,3.8vw,60px) }
-.cta p { max-width: 700px; margin-top: 15px; color: var(--text) }
-.cta > :is(h2,p), .hero p { padding-inline: 5%; box-sizing: content-box }
-.story h2 em, .showcase h2 em {
-  color: #29508c;
-  font: italic 1.09em/1 "Times New Roman", Times, serif;
-  letter-spacing: -.055em;
-}
-.spread, .workflow section {
+
+.chapter { text-align: center; padding-block: var(--space) }
+.chapter .eyebrow { font-size: clamp(15px,1.3vw,19px); letter-spacing: -.025em }
+.chapter h2 { font-size: clamp(40px,6vw,92px); letter-spacing: -.065em; line-height: 1.06 }
+.intro { margin-bottom: clamp(38px,4vw,74px) }
+.spread {
   display: grid;
-  grid-template-columns: minmax(0, .85fr) minmax(0, 1.4fr);
-  gap: 7%;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  max-width: 1000px;
+  margin-inline: auto;
+  gap: 9%;
   align-items: center;
+  text-align: left;
 }
-.spread .configuration { width: 100% }
-.story h2 em { display: block }
-#summary code { white-space: nowrap }
-.reading#assistant { padding-top: 0; scroll-margin-top: 40px }
-#assistant .spread { grid-template-columns: minmax(0, 1.4fr) minmax(0, .85fr) }
-#assistant .story { grid-column: 2; grid-row: 1 }
+.story h2 { font-size: clamp(38px,4.6vw,68px) }
 .story p:not(.eyebrow) {
   color: var(--text);
-  font-size: clamp(16px,1.35vw,19px);
-  line-height: 1.57;
+  font-size: clamp(16px,1.4vw,20px);
+  line-height: 1.48;
   letter-spacing: -.02em;
   margin-top: 1em;
   text-wrap: pretty;
 }
-.story p.provider-note { font-size: 14px; margin-top: 10px }
-.story .more { display: inline-block; margin: 20px 20px 0 0 }
+.story .more, .propose .more { display: inline-block; margin-top: 18px }
+.story p a { color: var(--blue); text-decoration: underline; text-underline-offset: .15em }
+.writing { background: linear-gradient(#f6f7fc 22%, #d2e3ff 74%, #e8ebfc) }
+.writing h2 span, .writing code { color: #4b49bd }
+.writing code { font: bold 1.12em/1 ui-monospace, monospace }
+.writing strong { color: var(--ink) }
+figure { max-width: 1072px }
+.writing figure { margin-inline: auto }
+figcaption { display: flex; align-items: center; justify-content: center; gap: 30px; margin-top: 40px; letter-spacing: -.02em }
+.writing .intro { margin-bottom: 30px }
+.writing .segments, .writing .appearance { background: #dce3f5 }
+.writing .controls button:hover { background: #ffffff70 }
+.writing .controls button[aria-pressed=true] { color: white; background: var(--ink) }
+
 .showcase {
   color: white;
-  background: radial-gradient(ellipse at 50% 62%, #224886, #0d1c38 62%, #0a162b);
+  --text: #c3ccdc;
+  --blue: #99cfff;
+  background: radial-gradient(ellipse at 50% 40%, #233450, #0b1019 62%, #080b11);
 }
-.showcase h2 em { color: #b7d7ff }
-.showcase :is(.eyebrow,.more) { color: #a4d5ff }
-.showcase .lead { max-width: 730px; color: #d3ddf2 }
-.controls { margin-top: 32px; justify-content: center; gap: 12px }
-.segments, #dark { background: #ffffff19; padding: 4px; border-radius: 16px; box-shadow: inset 0 0 0 1px #ffffff18 }
+.showcase del { color: #ffaba9; text-decoration-thickness: .055em }
+.showcase ins { color: #87e2bc; text-decoration: none }
+.showcase .intro .lead { max-width: 31em }
+.showcase .intro { margin-bottom: 30px }
+.showcase .window { box-shadow: 0 0 0 1px #ffffff21, 0 24px 64px -12px #0007 }
+.controls { margin-bottom: clamp(28px,3vw,54px); justify-content: center; gap: 12px }
+.segments, .appearance { background: #ffffff19; padding: 4px; border-radius: 28px; box-shadow: inset 0 0 0 1px #ffffff18 }
 .controls button {
   gap: 9px;
   font-size: 15px;
   letter-spacing: -.02em;
   font-weight: 550;
-  padding: 0 28px;
-  min-height: 40px;
-  border-radius: 12px;
-  transition: background var(--fade), box-shadow var(--fade);
+  padding: 0 22px;
+  min-height: 42px;
+  border-radius: 24px;
+  transition: background var(--fade), color var(--fade);
 }
-.controls svg, .benefits svg { width: 19px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round }
-.segments button:hover, #dark:hover { background: #ffffff28 }
-.segments button[aria-pressed=true], #dark[aria-pressed=true] { color: var(--ink); background: white; box-shadow: 0 2px 8px #0816351c }
-#dark { justify-content: center; width: 46px; height: 46px; border-radius: 50%; padding: 0 }
-.showcase figure { margin-top: 32px }
-.showcase figcaption { margin: 30px auto 0; width: 88%; text-wrap: balance }
-.showcase figcaption p { margin-bottom: 8px; color: #d3ddf2 }
-.preview { box-shadow: 0 4px 38px #03102260, 0 0 0 1px #ffffff30 }
-.workflow { display: grid; gap: 80px }
-.workflow section { grid-template-columns: minmax(0, 1.4fr) minmax(0, .85fr) }
-.workflow .story { grid-column: 2; grid-row: 1 }
-.visual {
-  grid-column: 1;
-  grid-row: 1;
-  display: grid;
-  place-items: center;
-  aspect-ratio: 1.24;
-  padding: 6%;
-  border-radius: 26px;
-  cursor: zoom-in;
-  background: linear-gradient(160deg, #ddeaff, #b9d1f6);
-}
-#comment .visual {
-  background: linear-gradient(#c0e0ffab, #f5f4ff85 20%, #f7ebff15 46%, transparent 62%),
-              url(./assets/alpine.webp) center / cover;
-}
-#verify .visual { background: linear-gradient(160deg, #def6f3, #a5dbdc) }
-.visual img {
-  width: 100%;
-  border-radius: clamp(8px,1vw,12px);
-  box-shadow: 0 20px 52px -10px #11284c48, 0 0 0 1px #091c3621;
-  transition: transform .45s cubic-bezier(.2,.8,.2,1);
-}
-#comment img { max-width: 398px }
-@media (hover:hover) { .visual:hover img { transform: translateY(-4px) } }
-@media (min-width: 981px) and (min-height: 680px) and (prefers-reduced-motion: no-preference) {
-  .workflow.tracking {
-    grid-template-columns: minmax(0, 1.4fr) minmax(0, .85fr);
-    gap: clamp(96px,20vh,240px) 7%;
-  }
-  .tracking section { display: contents }
-  .tracking .story { grid-row: auto; align-self: center; padding-block: 4vh }
-  .tracking .visual {
-    grid-row: 1 / 4;
-    position: sticky;
-    top: max(40px, 50vh - min(20.8vw, 276px));
-    align-self: start;
-    transition: opacity .55s ease, visibility .55s ease;
-  }
-  .tracking .visual[aria-hidden] { visibility: hidden; opacity: 0; pointer-events: none }
-  .tracking .visual[aria-hidden] img { transform: translateY(18px) scale(.97) }
-}
-.more { font-weight: 560; letter-spacing: -.02em; color: var(--blue) }
-.more span { display: inline-block; transition: transform var(--fade) }
-.more:hover span { transform: translateX(4px) }
-.benefits { display: grid; grid-template-columns: repeat(3,1fr); gap: 5%; margin-top: clamp(60px,7vw,110px); text-align: left }
-.benefits a { display: grid; grid-template-columns: auto 1fr; gap: 8px 18px; align-content: start }
-.benefits svg { grid-row: span 2; width: 52px; padding: 12px; border-radius: 15px; color: #075fd6; background: #deedff; transition: transform var(--fade) }
-.benefits a:nth-child(2) svg { background: #ede8ff; color: #6740cc }
-.benefits a:last-child svg { background: #d7f6ec; color: #087c68 }
-.benefits a:hover svg { transform: translateY(-4px) rotate(-5deg) }
-.benefits h3 { font-size: 21px; line-height: 1.3; letter-spacing: -.035em }
-.benefits p { color: var(--text); letter-spacing: -.015em }
-.cta { background: linear-gradient(#d3eaffb5,#fbfdffde), url(./assets/alpine.webp) center 30% / cover }
+.controls svg { width: 19px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round }
+.controls .appearance { width: 50px; height: 50px; justify-content: center; flex: none; padding: 0 }
+.controls button:hover { background: #ffffff25 }
+.showcase .controls button[aria-pressed=true] { background: white; color: var(--ink) }
+.showcase figcaption { color: var(--text) }
+.sheet { max-width: 450px }
+.reverse, #handoff { margin-top: var(--space) }
+.reverse { grid-template-columns: minmax(0, 1.48fr) minmax(0, .85fr); gap: 6%; max-width: none }
+.reverse .story { grid-column: 2; grid-row: 1 }
+#assistant h2 span { color: #6d47c4; white-space: nowrap }
+.propose h2 span { color: var(--blue) }
+.propose .lead { text-wrap: pretty; max-width: 30em }
+.cta { background: linear-gradient(#d3eaffda,#fbfdffe8), url(./assets/alpine.webp) center 30% / cover }
+.cta img { margin: 0 auto 20px; filter: drop-shadow(0 10px 12px #0d256229) }
+.cta h2 { font-size: clamp(38px,4.8vw,72px) }
 .cta .actions { gap: 26px }
 .bottom { padding-block: 36px; gap: 20px }
 .bottom .brand { font-size: 17px }
@@ -305,6 +248,7 @@ dialog::backdrop { background: #020718bf; backdrop-filter: blur(12px) }
 }
 @media (max-width: 430px) {
   .hero .actions { flex-wrap: wrap }
+  .hero .pill { min-height: 44px; padding-inline: 14px; font-size: 14px }
   #watch span { display: none }
 }
 
@@ -387,7 +331,6 @@ dialog::backdrop { background: #020718bf; backdrop-filter: blur(12px) }
   #screenshot[open] { grid-template-rows: auto minmax(0,1fr); gap: 6px }
 }
 
-.guide header { position: sticky; background: #fcfcfdec; backdrop-filter: blur(20px); border-bottom: 1px solid var(--line) }
 .guide-layout { display: grid; grid-template-columns: 230px minmax(0,745px); max-width: 1100px; width: 90%; gap: 8%; margin: 60px auto 110px }
 .guide-nav { position: sticky; top: calc(var(--bar) + 32px); align-self: start; max-height: calc(100dvh - var(--bar) - 48px); overflow: auto }
 .guide-nav p, .eyebrow { font-weight: 630; font-size: 14px; color: var(--blue); margin-bottom: 14px }
@@ -430,16 +373,15 @@ summary:hover { color: var(--blue) }
 .shortcut-list > * { border-bottom: 1px solid var(--line); padding: 10px 0; margin: 0 }
 .shortcut-list dd { text-align: right }
 .guide footer { border-top: 1px solid var(--line) }
+
 @media (max-width: 980px) {
   .top, .links { gap: 18px }
-  .hero::before { background-size: 100% 100%, 120% 118% }
-  .window { width: 88% }
-  .benefits { gap: 3% }
-  .benefits a { display: block }
-  .benefits h3 { margin: 17px 0 8px }
+  .hero-shot { width: 89% }
+  .spread { gap: 4% }
+  .reverse { grid-template-columns: minmax(0,1.1fr) minmax(0,.9fr) }
   .guide-layout { gap: 4%; grid-template-columns: 205px minmax(0,1fr) }
 }
-@media (max-width: 760px) {
+@media (max-width: 830px) {
   :root { --bar: 68px }
   .top { gap: 12px }
   .brand { gap: 6px; font-size: 16px }
@@ -455,25 +397,19 @@ summary:hover { color: var(--blue) }
   .top:has(.menu[hidden]) .links a { padding: 0; font-size: 13px }
   .top:has(.menu[hidden]) .small { display: none }
   .links a { display: block; padding: 12px 16px }
-  .hero { padding-top: 92px }
-  .license { font-size: 13px }
-  .hero h1 { font-size: 6.6vw }
-  .hero p, .cta p { font-size: 17px; max-width: 490px; margin-top: 18px }
-  .hero::before { background-size: 100% 100%, 138% 103% }
+  .hero { padding-top: 54px }
+  .hero h1 { font-size: clamp(40px,11vw,70px) }
+  .hero h1 span { display: block }
+  .hero .lead { max-width: 26em }
+  .availability { font-size: 13px }
+  .availability a { display: block; margin: .25em auto 0 }
   .actions { gap: 10px }
   .actions .pill { font-size: 15px; min-height: 46px; padding-inline: 20px; gap: 7px }
-  .hero-shot { margin-top: 56px }
-  .window { width: 92% }
-  .spread, .workflow section { display: flex; flex-direction: column; gap: 34px; align-items: stretch }
-  .workflow, .spread { max-width: 540px; margin-inline: auto }
-  .story p:not(.eyebrow) { margin-top: .8em }
-  .showcase h2 em { display: block }
-  .visual { border-radius: 18px; aspect-ratio: 1.2 }
-  #comment .visual { aspect-ratio: 1.08; padding: 9% }
+  .hero-shot { width: 92% }
+  .spread { display: flex; flex-direction: column; gap: 34px; align-items: stretch; max-width: 540px }
+  .story h2 br { display: none }
   .controls button { font-size: 14px; padding: 0 14px; gap: 6px }
-  .benefits { grid-template-columns: 1fr; max-width: 450px; gap: 35px }
-  .benefits a { display: grid }
-  .benefits h3 { margin: 0 }
+  .chapter figcaption { flex-direction: column; gap: 8px; text-wrap: balance }
   .bottom { flex-direction: column }
   .bottom .brand { margin: auto }
   .bottom nav { gap: 20px; flex-wrap: wrap; justify-content: center }
@@ -491,24 +427,23 @@ summary:hover { color: var(--blue) }
 @media (max-width: 540px) {
   .top:has(.menu[hidden]) .brand { font-size: 0; gap: 0 }
   .top:has(.menu[hidden]) .links { gap: 9px }
-  .hero h1 { font-size: 11.6vw; line-height: 1.04 }
-  .hero h1 em { display: block; margin-left: 0 }
-  .hero p { padding: 0 6%; max-width: 350px }
-  .hero p br { display: none }
-  .hero::before { background-size: 100% 100%, 115% 100% }
+
+  .top:has(.menu[hidden]) .links { flex-wrap: wrap; justify-content: end; gap: 4px 10px }
+  .hero::before { background-image: linear-gradient(#daedffed, #e6ecffe0 47%, #f6e5ff36 64%, transparent 80%), url(./assets/alpine.webp) }
+  .chapter h2 span { display: block }
   .controls { gap: 7px }
   .controls button { padding: 0 12px; font-size: 13px }
   .segments svg { display: none }
-  .cta .actions { flex-direction: column; gap: 20px }
-  .showcase figcaption { font-size: 15px }
+  .cta .actions, .writing figcaption { flex-direction: column; gap: 16px }
+  .cta img { width: 80px }
 }
 @media (max-width: 389px) {
   .wrap { width: 92% }
   .top { gap: 7px }
   .brand { font-size: 15px }
   .actions .pill { padding-inline: 15px; font-size: 14px }
-  .controls button { padding-inline: 9px; font-size: 13px }
-  #dark { width: 44px; height: 44px }
+  .controls button { padding-inline: clamp(5px, 2vw, 9px); font-size: 13px }
+  .controls .appearance { width: 44px; height: 44px }
 }
 @media (prefers-reduced-motion: reduce) {
   :root { scroll-behavior: auto }

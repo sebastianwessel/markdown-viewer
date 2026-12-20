@@ -85,12 +85,13 @@ final class DocumentToolbarTests: XCTestCase {
         let ids = toolbar.items.map { $0.itemIdentifier.rawValue }
         #if APP_STORE
             XCTAssertEqual(Array(ids.prefix(2)), ["filesSidebar", "history"])
-            XCTAssertTrue(Set(ids).isDisjoint(with: ["compareDocument", "openPullRequest"]))
+            XCTAssertFalse(ids.contains("openPullRequest"))
+            XCTAssertEqual((toolbar.items[2] as? NSToolbarItemGroup)?.subitems.count, 2)
         #else
             XCTAssertEqual(Array(ids.prefix(4)), ["filesSidebar", "history", "compareDocument", "openPullRequest"])
             let modes = try XCTUnwrap(toolbar.items[2] as? NSToolbarItemGroup)
             XCTAssertTrue(modes.isNavigational)
-            XCTAssertEqual(modes.subitems.count, 2)
+            XCTAssertEqual(modes.subitems.count, 3)
             XCTAssertEqual(modes.selectedIndex, 0)
             XCTAssertFalse(reader.validateToolbarItem(toolbar.items[3]))
         #endif
@@ -110,6 +111,7 @@ final class DocumentToolbarTests: XCTestCase {
             let actions = menu.items.filter { !$0.isSeparatorItem }
             XCTAssertEqual(actions.count, 4)
             let edit = try XCTUnwrap(menu.item(withTitle: localized("Open in Editor")))
+            XCTAssertFalse(edit.isHidden)
             XCTAssertEqual(edit.isEnabled, original)
             if original { XCTAssertTrue(edit.submenu?.delegate === reader.editor) }
             XCTAssertEqual(actions[1].isEnabled, original)
@@ -134,6 +136,59 @@ final class DocumentToolbarTests: XCTestCase {
         XCTAssertTrue(properties.hasProperties)
         properties.update(nil)
         XCTAssertFalse(properties.hasProperties)
+    }
+
+    func testTextSizeCommandsUseTheSamePreferenceAndStopAtLimits() throws {
+        _ = NSApplication.shared
+        let preferences = ReadingPreferences()
+        let defaults = UserDefaults.standard
+        let saved = defaults.object(forKey: "ReaderTextSize")
+        defer { defaults.set(saved, forKey: "ReaderTextSize") }
+        defaults.removeObject(forKey: "ReaderTextSize")
+        let view = NSMenu()
+        preferences.addItems(to: view)
+        let sizes = try XCTUnwrap(view.items.last?.submenu)
+        var changes: [ReaderTextSize] = []
+        preferences.sizeChanged = { changes.append($0) }
+        func invoke(_ key: String, enabled: Bool = true) throws {
+            let item = try XCTUnwrap(sizes.items.first { $0.keyEquivalent == key })
+            XCTAssertEqual(preferences.validateMenuItem(item), enabled)
+            if enabled { XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(item.action), to: item.target, from: item)) }
+        }
+        try invoke("-")
+        try invoke("-", enabled: false)
+        try invoke("0")
+        try invoke("+")
+        try invoke("+")
+        try invoke("+", enabled: false)
+        XCTAssertEqual(changes, [.compact, .standard, .large, .extraLarge])
+        XCTAssertEqual(ReadingPreferences().textSize, .extraLarge)
+    }
+
+    func testReaderTabIdentityFollowsTheProjectAndNewTabKeepsCurrentDocument() throws {
+        _ = NSApplication.shared
+        let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Examples/Field-Notes.md")
+        let root = file.deletingLastPathComponent()
+        let original = try ReaderWindow(root: root, document: file)
+        let sibling = try ReaderWindow(root: root)
+        let other = try ReaderWindow(root: root.deletingLastPathComponent())
+        defer {
+            original.close()
+            sibling.close()
+            other.close()
+        }
+        let window = try XCTUnwrap(original.window)
+        XCTAssertEqual(window.tabbingMode, .automatic)
+        XCTAssertEqual(window.tabbingIdentifier, sibling.window?.tabbingIdentifier)
+        XCTAssertNotEqual(window.tabbingIdentifier, other.window?.tabbingIdentifier)
+        XCTAssertEqual(window.tab.toolTip, file.path)
+        var requested = false
+        original.onNewTab = { requested = true }
+        original.newWindowForTab(nil)
+        XCTAssertTrue(requested)
+        XCTAssertEqual(original.documentURL, file)
     }
 
     func testReadingPreferenceMenusKeepSingleCurrentChoice() throws {

@@ -1,0 +1,4 @@
+"rename" = "Rename…";
+"trash" = "Move to Trash";
+"copyPath" = "Copy Pathname";
+"keyboardHelp" = "Select a local file and press Return to rename it, Command-Delete to move it to the Trash or Option-Command-C to copy its path.";

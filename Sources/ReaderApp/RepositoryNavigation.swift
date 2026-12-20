@@ -1,8 +1,7 @@
 import AppKit
 
 private func navigationString(_ key: String) -> String {
-    let bundle: Bundle = Bundle.main.bundleURL.pathExtension == "app" ? .main : .module
-    return bundle.localizedString(forKey: key, value: nil, table: "RepositoryNavigation")
+    localized(key, table: "RepositoryNavigation")
 }
 
 /// A disclosure is the only trigger for discovery. Opening a document, changing

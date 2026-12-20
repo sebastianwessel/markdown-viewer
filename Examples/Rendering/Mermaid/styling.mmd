@@ -1,0 +1,6 @@
+flowchart LR
+    Request[Request] --> Allowed[Approved]
+    Request --> Blocked[Denied]:::risk
+    classDef risk fill:#ffcdd2,stroke:#b71c1c
+    style Allowed fill:#c8e6c9
+    linkStyle 1 stroke:#b71c1c,stroke-width:3px

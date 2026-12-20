@@ -1,6 +1,7 @@
 import AppKit
 import PDFKit
 import XCTest
+
 @testable import ReaderRendering
 
 final class ReaderPrintingTests: XCTestCase {
@@ -14,27 +15,32 @@ final class ReaderPrintingTests: XCTestCase {
         let pdf = folder.appendingPathComponent("Manual.pdf")
         let rows = (1...72).map { "Row-\(String(format: "%03d", $0)) contains selectable **formatted text**." }
         let source = """
-        ---
-        team: Archive
-        ---
+            ---
+            team: Archive
+            ---
 
-        # Reference
+            # Reference
 
-        <details>
-        <summary>Details</summary>
+            <img src="https://example.org/a.png" alt="Offline map" width="12">
 
-        Include these folded instructions.
+            ![Other trail](https://example.org/b.png)
 
-        </details>
+            <details>
+            <summary>Details</summary>
 
-        \(rows.joined(separator: "\n\n"))
+            Include these folded instructions.
 
-        ```swift
-        let finalToken = 123
-        ```
-        """
+            </details>
+
+            \(rows.joined(separator: "\n\n"))
+
+            ```swift
+            let finalToken = 123
+            ```
+            """
         try source.write(to: file, atomically: true, encoding: .utf8)
         let reader = ReaderView()
+        reader.allowsRemoteImages = false
         reader.showsInlineDocumentProperties = false
         reader.frame.size = NSSize(width: 720, height: 480)
         reader.appearance = NSAppearance(named: .darkAqua)
@@ -60,6 +66,8 @@ final class ReaderPrintingTests: XCTestCase {
         XCTAssertTrue(contents.contains("finalToken"))
         XCTAssertTrue(contents.contains("Swift"))
         XCTAssertTrue(contents.contains("Archive"))
+        XCTAssertTrue(contents.contains("Offline map"))
+        XCTAssertTrue(contents.contains("Other trail"))
         XCTAssertTrue(contents.contains("Include these folded instructions."))
         XCTAssertFalse(contents.contains("```"))
         XCTAssertEqual(reader.textView.selectedRange(), selected)

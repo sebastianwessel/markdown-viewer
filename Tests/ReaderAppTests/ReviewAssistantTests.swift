@@ -60,6 +60,31 @@ final class ReviewAssistantTests: XCTestCase {
         return chat
     }
 
+    func testDraftEditingUsesNativeUndoAndDropsUndoHistoryOnNewChat() async throws {
+        let chat = try await localChat()
+        defer { chat.close() }
+        let question = chat.panel.question
+        XCTAssertEqual(question.accessibilityPlaceholderValue(), assistantString("Ask a question"))
+        XCTAssertEqual(question.enclosingScrollView?.borderType, .bezelBorder)
+        let undo = try XCTUnwrap(question.undoManager)
+        question.insertText("Ask 🦊", replacementRange: question.selectedRange())
+        question.breakUndoCoalescing()
+        XCTAssertTrue(undo.canUndo)
+        undo.undo()
+        XCTAssertTrue(question.string.isEmpty)
+        undo.redo()
+        XCTAssertEqual(question.string, "Ask 🦊")
+        try press(chat.panel.reset)
+        XCTAssertTrue(question.string.isEmpty)
+        XCTAssertFalse(undo.canUndo)
+        XCTAssertFalse(undo.canRedo)
+        question.insertText("New draft", replacementRange: question.selectedRange())
+        chat.panel.source.selectItem(at: 1)
+        try press(chat.panel.source)
+        XCTAssertEqual(question.string, "New draft")
+        XCTAssertFalse(undo.canUndo)
+    }
+
     func testLocalWelcomeDistinguishesSiriAndOnlySuggestsAvailableDestinations() async throws {
         let chat = try await localChat()
         defer { chat.close() }
@@ -142,10 +167,15 @@ final class ReviewAssistantTests: XCTestCase {
         }
         try press(panel.submit)
         try await wait { panel.question.string.isEmpty }
+        XCTAssertNil(chat.unsentQuestion)
+        XCTAssertFalse(panel.progress.isHidden)
+        XCTAssertEqual(panel.progress.accessibilityLabel(), assistantString("Waiting for a reply…"))
         XCTAssertFalse(chat.prepareDraft("Replacement"))
         try press(panel.submit)
         await Task.yield()
         XCTAssertEqual(panel.question.string, "Question")
+        XCTAssertEqual(chat.unsentQuestion, "Question")
+        XCTAssertTrue(panel.progress.isHidden)
         XCTAssertFalse(panel.transcript.textView.string.contains("Late reply"))
         XCTAssertEqual(panel.providers.titleOfSelectedItem, assistantString("On This Mac"))
     }
@@ -179,6 +209,35 @@ final class ReviewAssistantTests: XCTestCase {
     #if !APP_STORE
         private let claude = AssistantInstallation(provider: .claude, executable: URL(fileURLWithPath: "/stub/claude"))
         private let codex = AssistantInstallation(provider: .codex, executable: URL(fileURLWithPath: "/stub/codex"))
+
+        func testDefaultOnlyAffectsNewChatsAndNeverFallsBackForAnUnavailableAssistant() async throws {
+            let suite = UUID().uuidString
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+            defer { defaults.removePersistentDomain(forName: suite) }
+            defaults.set(AssistantModel.onDevice.preference, forKey: AssistantModel.lastUsedKey)
+            let original = try await localChat(defaults: defaults)
+            defer { original.close() }
+            type("Private draft", in: original)
+            defaults.set("codex", forKey: AssistantModel.defaultKey)
+            try press(original.panel.refresh)
+            try await wait { original.panel.refresh.isEnabled }
+            XCTAssertEqual(original.panel.providers.titleOfSelectedItem, AssistantModel.onDevice.title)
+            XCTAssertEqual(original.panel.question.string, "Private draft")
+            let next = try await localChat(defaults: defaults)
+            defer { next.close() }
+            XCTAssertEqual(next.panel.providers.titleOfSelectedItem, "Codex")
+            next.panel.providers.selectItem(withTitle: AssistantModel.onDevice.title)
+            try press(next.panel.providers)
+            XCTAssertEqual(defaults.string(forKey: AssistantModel.defaultKey), "codex")
+            let missing = try await makeChat([claude], defaults: defaults)
+            type("Choose first", in: missing)
+            XCTAssertFalse(missing.panel.submit.isEnabled)
+            XCTAssertEqual(missing.panel.providers.titleOfSelectedItem, assistantString("Assistant"))
+            defaults.removeObject(forKey: AssistantModel.defaultKey)
+            let restored = try await localChat(defaults: defaults)
+            defer { restored.close() }
+            XCTAssertEqual(restored.panel.providers.titleOfSelectedItem, AssistantModel.onDevice.title)
+        }
 
         private func makeChat(
             _ available: [AssistantInstallation], defaults: UserDefaults? = nil,

@@ -1,8 +1,7 @@
 import AppKit
 
 private func footerString(_ key: String) -> String {
-    let bundle: Bundle = Bundle.main.bundleURL.pathExtension == "app" ? .main : .module
-    return bundle.localizedString(forKey: key, value: nil, table: "ComparisonFooter")
+    localized(key, table: "ComparisonFooter")
 }
 
 /// Keep the two selectors in the same order as the revision panes. Each
@@ -15,6 +14,7 @@ final class ComparisonFooter: NSViewController {
     private var options: GitComparisonOptions?
     private var baseline = GitComparisonBaseline.workingTree
     private var status: String?
+    private var menuGeneration = 0
 
     override func loadView() {
         let root = NSView()
@@ -129,6 +129,8 @@ final class ComparisonFooter: NSViewController {
     }
 
     private func rebuildMenus() {
+        // The View menu can still be tracking a choice from a previous repository.
+        menuGeneration += 1
         for picker in [previous, current] {
             picker.removeAllItems()
             guard options != nil else {
@@ -137,6 +139,7 @@ final class ComparisonFooter: NSViewController {
             }
             let title = footerString(picker === previous ? "lastCommit" : "workingCopy")
             picker.addItem(withTitle: title)
+            picker.lastItem?.tag = menuGeneration
             picker.lastItem?.representedObject = GitComparisonBaseline.workingTree
             picker.lastItem?.toolTip = localized("comparison.baseline")
         }
@@ -172,6 +175,7 @@ final class ComparisonFooter: NSViewController {
                     }
                     let value = comparison(picking: branch, for: picker, source: source, target: target)
                     let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+                    item.tag = menuGeneration
                     item.representedObject = value
                     item.isEnabled = !missing && value != nil
                     item.indentationLevel = heading.isEmpty ? 0 : 1
@@ -236,6 +240,7 @@ final class ComparisonFooter: NSViewController {
             let destination = picker === previous ? menu : source.submenu
             for entry in picker.itemArray {
                 let item = NSMenuItem(title: entry.title, action: nil, keyEquivalent: "")
+                item.tag = menuGeneration
                 item.isEnabled = entry.isEnabled && picker.isEnabled
                 item.indentationLevel = entry.indentationLevel
                 item.representedObject = entry.representedObject
@@ -258,7 +263,7 @@ final class ComparisonFooter: NSViewController {
     }
 
     @objc private func selectMenuItem(_ item: NSMenuItem) {
-        if item.isEnabled, let value = item.representedObject as? GitComparisonBaseline {
+        if item.tag == menuGeneration, item.isEnabled, let value = item.representedObject as? GitComparisonBaseline {
             onBaselineChange?(value)
         }
     }

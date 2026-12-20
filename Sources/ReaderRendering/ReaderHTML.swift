@@ -107,15 +107,25 @@ final class ReaderHTML {
             if original.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                original.contains(where: \.isNewline) { return }
             beginBody(in: text, base: base)
-            let attrs = styled(base)
+            mapText(range, at: text.length, attributes: styled(base))
+        }
+        // The image renderer already writes fallback text. Map that text to its
+        // alt attribute using the same entity boundaries as ordinary HTML prose.
+        func mapText(_ range: NSRange, at start: Int, attributes: [NSAttributedString.Key: Any]? = nil) {
+            var offset = start
             func append(_ span: NSRange, as replacement: String? = nil) {
                 guard span.length > 0 else { return }
-                let start = text.length
-                text.append(NSAttributedString(string: replacement ?? raw.substring(with: span), attributes: attrs))
+                let length = replacement?.utf16.count ?? span.length
+                if let attributes {
+                    text.append(
+                        NSAttributedString(string: replacement ?? raw.substring(with: span), attributes: attributes))
+                }
                 if let rawBase {
-                    map(NSRange(location: start, length: text.length - start),
+                    map(
+                        NSRange(location: offset, length: length),
                         NSRange(location: rawBase + span.location, length: span.length))
                 }
+                offset += length
             }
             var cursor = range.location
             for match in Self.entities.matches(in: html, range: range) {
@@ -148,11 +158,16 @@ final class ReaderHTML {
                 continue
             }
             var fields: [String: String] = [:]
+            var altRange: NSRange?
             let rest = NSRange(location: NSMaxRange(parts.range), length: token.length - NSMaxRange(parts.range))
             for attr in Self.attributes.matches(in: token as String, range: rest) {
                 let key = token.substring(with: attr.range(at: 1)).lowercased()
                 let value = (2...4).map { attr.range(at: $0) }.first { $0.location != NSNotFound }
-                if fields[key] == nil { fields[key] = value.map { Self.decodeEntities(token.substring(with: $0)) } ?? "" }
+                guard fields[key] == nil else { continue }
+                fields[key] = value.map { Self.decodeEntities(token.substring(with: $0)) } ?? ""
+                if key == "alt", let value {
+                    altRange = NSRange(location: match.range.location + value.location, length: value.length)
+                }
             }
             if !closing, let anchor = fields["id"] ?? (name == "a" ? fields["name"] : nil), !anchor.isEmpty,
                anchors[anchor] == nil { anchors[anchor] = NSRange(location: text.length, length: 0) }
@@ -182,12 +197,16 @@ final class ReaderHTML {
                 }
             case "img" where !closing:
                 let alt = fields["alt"] ?? ""
+                let start = text.length
                 if let path = fields["src"], !path.isEmpty, let url = URL(string: path) {
                     let attrs = styled(base)
                     let width = Self.dimension(fields["width"]), height = Self.dimension(fields["height"])
                     image(Image(url: url, alt: alt, width: width, height: height, variants: pictureSources ?? [:]),
                           link ?? (base[.link] as? URL), attrs)
                 } else if !alt.isEmpty { text.append(NSAttributedString(string: alt, attributes: styled(base))) }
+                if let altRange, !alt.isEmpty, text.length > start, text.mutableString.substring(from: start) == alt {
+                    mapText(altRange, at: start)
+                }
             case "details":
                 endLine()
                 if closing {

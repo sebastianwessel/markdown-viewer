@@ -1,0 +1,11 @@
+"menu" = "Settings…";
+"title" = "Settings";
+"defaultAssistant" = "Default Assistant";
+"lastUsed" = "Last Used";
+"defaultHelp" = "New chats use this assistant. Last Used starts with On This Mac when available.";
+"sharing" = "External Assistants";
+"verified" = "Verified";
+"notFound" = "No signed tool found";
+"guide" = "Setup Guide";
+"guideError" = "Couldn’t open guide";
+"sharingHelp" = "Install the tool and sign in there, then click Rescan. Verification checks only the tool’s signature. Sharing applies to all documents and includes your question, selected context and recent messages.";

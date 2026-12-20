@@ -24,6 +24,11 @@ final class ReviewWorkspaceTests: XCTestCase {
         return ReviewDraft(url: root.appendingPathComponent(file), note: note, source: source)
     }
 
+    func testWorkspaceUsesFullDeliveryMessageFromReviewTable() {
+        // This key is only the first sentence in both languages.
+        XCTAssertNotEqual(workspaceString("GitHub draft created."), "GitHub draft created.")
+    }
+
     func testPrepareReviewExcludesPrivateResolvedAndEmptyRequests() throws {
         let first = try draft("guide.md", "Fix this")
         let second = try draft("README.md", "Why?", intent: .question)
@@ -129,6 +134,13 @@ final class ReviewWorkspaceTests: XCTestCase {
                 with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
                 windowNumber: 0, context: nil, characters: " ",
                 charactersIgnoringModifiers: " ", isARepeat: false, keyCode: 49))
+        let modified = try XCTUnwrap(
+            NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: .option, timestamp: 0,
+                windowNumber: 0, context: nil, characters: "\u{a0}",
+                charactersIgnoringModifiers: " ", isARepeat: false, keyCode: 49))
+        table.keyDown(with: modified)
+        XCTAssertEqual(preview.string, ReviewDraft.markdown([second], root: folder))
         table.keyDown(with: space)
         XCTAssertEqual(preview.string, ReviewDraft.markdown([first, second], root: folder))
         let profile = try XCTUnwrap(descendants(NSPopUpButton.self, in: view).first { $0.numberOfItems > 0 })
@@ -291,6 +303,30 @@ final class ReviewWorkspaceTests: XCTestCase {
         try press(mode)
         XCTAssertTrue(preview.string.contains(first.note.comment))
         XCTAssertFalse(preview.string.contains(second.note.comment))
+    }
+
+    func testFollowUpReloadsAfterAnotherWindowDeletesTheReview() async throws {
+        _ = NSApplication.shared
+        let folder = try makeFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let draft = try request(in: folder, file: "review.md", comment: "Verify this")
+        let store = ReviewCheckpointStore(root: folder, directory: folder)
+        let saved = try store.capture([draft])
+        let workspace = ReviewWorkspace(root: folder, drafts: [draft], checking: true, store: store)
+        let view = try XCTUnwrap(workspace.window?.contentView)
+        let preview = try XCTUnwrap(descendants(NSTextView.self, in: view).first)
+        try press(XCTUnwrap(descendants(NSSegmentedControl.self, in: view).first))
+        try await waitFor { preview.string.contains(draft.note.comment) }
+        let follow = try XCTUnwrap(
+            descendants(NSButton.self, in: view).first { $0.title == workspaceString("Follow-up") })
+        try store.delete(saved)
+        try press(follow)
+        try await waitFor {
+            preview.string.contains(
+                workspaceString("Prepare a review and copy or export the Markdown to save a comparison point."))
+        }
+        XCTAssertFalse(preview.string.contains(draft.note.comment))
+        XCTAssertTrue(follow.isHidden)
     }
 
     func testEvidenceEmphasisPreservesSharedPunctuationAndUnicode() {

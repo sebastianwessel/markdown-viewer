@@ -4,6 +4,12 @@ import ReaderRendering
 @MainActor
 final class ReadingPreferences: NSObject, NSMenuItemValidation {
     static let shared = ReadingPreferences()
+    static let changed = Notification.Name("ReadingPreferences.changed")
+    let defaults: UserDefaults
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+    }
 
     private enum Theme: String, CaseIterable {
         case system = "System"
@@ -28,10 +34,10 @@ final class ReadingPreferences: NSObject, NSMenuItemValidation {
     }
 
     private var theme: Theme {
-        Theme(rawValue: UserDefaults.standard.string(forKey: "ReaderTheme") ?? "") ?? .system
+        Theme(rawValue: defaults.string(forKey: "ReaderTheme") ?? "") ?? .system
     }
     var textSize: ReaderTextSize {
-        ReaderTextSize(rawValue: UserDefaults.standard.integer(forKey: "ReaderTextSize")) ?? .standard
+        ReaderTextSize(rawValue: defaults.integer(forKey: "ReaderTextSize")) ?? .standard
     }
     var sizeChanged: ((ReaderTextSize) -> Void)?
 
@@ -56,8 +62,23 @@ final class ReadingPreferences: NSObject, NSMenuItemValidation {
     func addItems(to viewMenu: NSMenu) {
         let appearance = makeAppearanceMenu()
         viewMenu.addItem(withTitle: appearance.title, action: nil, keyEquivalent: "").submenu = appearance
-        let sizeMenu = NSMenu(title: localized("Text Size"))
+        let sizeMenu = makeSizeMenu(includeCommands: true)
         viewMenu.addItem(withTitle: sizeMenu.title, action: nil, keyEquivalent: "").submenu = sizeMenu
+    }
+
+    func makeSizeMenu(includeCommands: Bool = false) -> NSMenu {
+        let sizeMenu = NSMenu(title: localized("Text Size"))
+        if includeCommands {
+            for (command, key, step) in [
+                ("Make Text Bigger", "+", 1), ("Make Text Smaller", "-", -1), ("Actual Size", "0", 0),
+            ] {
+                let item = sizeMenu.addItem(
+                    withTitle: localized(command), action: #selector(stepSize(_:)), keyEquivalent: key)
+                item.tag = step
+                item.target = self
+            }
+            sizeMenu.addItem(.separator())
+        }
         for size in ReaderTextSize.allCases {
             let title = String(format: localized("%d pt"), size.rawValue)
             let item = sizeMenu.addItem(withTitle: title, action: #selector(chooseSize(_:)), keyEquivalent: "")
@@ -65,30 +86,47 @@ final class ReadingPreferences: NSObject, NSMenuItemValidation {
             item.target = self
             item.state = size == textSize ? .on : .off
         }
+        return sizeMenu
     }
 
     @objc private func chooseTheme(_ sender: NSMenuItem) {
         guard let value = sender.representedObject as? String, let choice = Theme(rawValue: value) else { return }
         if theme != choice {
-            UserDefaults.standard.set(choice.rawValue, forKey: "ReaderTheme")
+            defaults.set(choice.rawValue, forKey: "ReaderTheme")
             applyAppearance()
+            NotificationCenter.default.post(name: Self.changed, object: self)
         }
         markChoice(sender)
     }
 
     @objc private func chooseSize(_ sender: NSMenuItem) {
         guard let size = ReaderTextSize(rawValue: sender.tag) else { return }
-        if textSize != size {
-            UserDefaults.standard.set(size.rawValue, forKey: "ReaderTextSize")
-            sizeChanged?(size)
-        }
+        setSize(size)
         markChoice(sender)
+    }
+
+    private func steppedSize(_ step: Int) -> ReaderTextSize? {
+        let sizes = ReaderTextSize.allCases
+        guard let index = sizes.firstIndex(of: textSize), sizes.indices.contains(index + step) else { return nil }
+        return step == 0 ? .standard : sizes[index + step]
+    }
+
+    @objc private func stepSize(_ sender: NSMenuItem) {
+        if let size = steppedSize(sender.tag) { setSize(size) }
+    }
+
+    private func setSize(_ size: ReaderTextSize) {
+        guard size != textSize else { return }
+        defaults.set(size.rawValue, forKey: "ReaderTextSize")
+        sizeChanged?(size)
+        NotificationCenter.default.post(name: Self.changed, object: self)
     }
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         switch item.action {
         case #selector(chooseTheme(_:)):
             item.state = (item.representedObject as? String) == theme.rawValue ? .on : .off
+        case #selector(stepSize(_:)): return steppedSize(item.tag) != nil
         case #selector(chooseSize(_:)):
             item.state = item.tag == textSize.rawValue ? .on : .off
         default: break

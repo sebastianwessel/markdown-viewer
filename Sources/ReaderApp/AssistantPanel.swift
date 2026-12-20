@@ -1,30 +1,11 @@
 import AppKit
 
-@MainActor
-final class AssistantQuestion: NSTextView {
-    var placeholder = assistantString("Ask a question") {
-        didSet { if placeholder != oldValue { needsDisplay = true } }
-    }
-
-    override func draw(_ dirtyRect: NSRect) {
-        super.draw(dirtyRect)
-        guard string.isEmpty, isEditable else { return }
-        let start = NSPoint(
-            x: textContainerOrigin.x + (textContainer?.lineFragmentPadding ?? 0), y: textContainerOrigin.y)
-        (placeholder as NSString).draw(
-            at: start,
-            withAttributes: [
-                .foregroundColor: NSColor.placeholderTextColor, .font: font ?? NSFont.systemFont(ofSize: 14),
-            ])
-    }
-}
-
 /// Native controls shared by the chat window and sandboxed prompt preview.
 @MainActor
 final class AssistantPanel: NSPanel {
     let source = NSPopUpButton()
     let transcript = AssistantTranscript(frame: .zero)
-    let question = AssistantQuestion()
+    let question = ReviewDraftTextView()
     let status = NSTextField(wrappingLabelWithString: "")
     let submit = NSButton()
     let suggestions = NSStackView()
@@ -33,7 +14,7 @@ final class AssistantPanel: NSPanel {
     let preview = NSButton()
     let reset = NSButton()
     let refresh = NSButton()
-    let progress = NSProgressIndicator()
+    let progress = NSProgressIndicator.smallSpinner()
     let welcome = NSStackView()
     let heading = NSTextField(labelWithString: "")
     let detail = NSTextField(wrappingLabelWithString: "")
@@ -66,9 +47,6 @@ final class AssistantPanel: NSPanel {
         for control in [providers, sharing, refresh, NSView(), source, preview, reset] {
             header.addArrangedSubview(control)
         }
-        progress.style = .spinning
-        progress.controlSize = .small
-        progress.isDisplayedWhenStopped = false
         footer.addArrangedSubview(progress)
         status.font = .systemFont(ofSize: 12)
         status.textColor = .secondaryLabelColor
@@ -80,31 +58,11 @@ final class AssistantPanel: NSPanel {
         submit.bezelColor = .controlAccentColor
         submit.setContentCompressionResistancePriority(.required, for: .horizontal)
         footer.addArrangedSubview(submit)
-        let editor = NSScrollView()
-        editor.hasVerticalScroller = true
-        editor.autohidesScrollers = true
-        editor.borderType = .noBorder
-        editor.wantsLayer = true
-        editor.layer?.cornerRadius = 11
-        editor.layer?.borderWidth = 1
-        editor.layer?.borderColor = NSColor.gray.withAlphaComponent(0.28).cgColor
-        editor.layer?.masksToBounds = true
-        question.isRichText = false
-        if #available(macOS 15.0, *) {
-            question.writingToolsBehavior = .limited
-            question.allowedWritingToolsResultOptions = [.plainText]
-        }
-        question.isAutomaticQuoteSubstitutionEnabled = false
-        question.isAutomaticDashSubstitutionEnabled = false
+        let editor = question.makeDraftScrollView()
+        if #available(macOS 15, *) { question.writingToolsBehavior = .limited }
         question.isAutomaticTextReplacementEnabled = false
-        question.font = .systemFont(ofSize: 14)
-        question.isVerticallyResizable = true
-        question.isHorizontallyResizable = false
-        question.autoresizingMask = .width
-        question.textContainer?.widthTracksTextView = true
-        question.textContainerInset = NSSize(width: 6, height: 7)
-        question.setAccessibilityLabel(assistantString("Ask a question"))
-        editor.documentView = question
+        question.placeholder = assistantString("Ask a question")
+        question.setAccessibilityLabel(question.placeholder)
         editor.heightAnchor.constraint(equalToConstant: 72).isActive = true
         for key in ["Summarize", "Find Issues", "Explain"] {
             let item = NSButton(title: assistantString(key), target: nil, action: nil)

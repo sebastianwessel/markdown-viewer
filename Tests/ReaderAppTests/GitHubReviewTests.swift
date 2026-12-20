@@ -194,6 +194,30 @@ extension GitHubReviewTests {
         }
     }
 
+    func testCancelAtEndOfChecksPreventsPostingAndRemovesSnapshot() async throws {
+        let fixture = Fixture()
+        try FileManager.default.createDirectory(at: fixture.root, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        let draft = try fixture.draft(comment: "A request")
+        let notes = ReviewStore(document: draft.url)
+        try notes.update { $0 = [draft.note] }
+        defer { _ = try? notes.update { $0.removeAll() } }
+        let client = GitHubReviewClient(root: fixture.root, run: fixture.run)
+        let session = try await client.discover()
+        let pull = try XCTUnwrap(session.pulls.first)
+        let preview = try await client.preview([draft], pull: pull, session: session)
+        let payload = try XCTUnwrap(preview.payload(includeSummary: false))
+        do {
+            try await client.create(payload, pull: pull, session: session, drafts: [draft]) {
+                throw CancellationError()
+            }
+            XCTFail("Cancelled review was sent")
+        } catch is CancellationError {}
+        XCTAssertTrue(fixture.posts.isEmpty)
+        XCTAssertNil(try ReviewCheckpointStore(root: fixture.root).latest())
+        XCTAssertEqual(try notes.load(), [draft.note])
+    }
+
     func testMakingARequestPrivateDuringFinalChecksCancelsDeliveryAndRemovesSnapshot() async throws {
         let fixture = Fixture()
         try FileManager.default.createDirectory(at: fixture.root, withIntermediateDirectories: false)
@@ -332,6 +356,30 @@ extension GitHubReviewTests {
     }
 
     @MainActor
+    func testPreviewFindUsesReadOnlyTextAndRequiresLoadedFeedback() async throws {
+        _ = NSApplication.shared
+        let fixture = Fixture()
+        let client = GitHubReviewClient(root: fixture.root, run: fixture.run)
+        let sheet = GitHubReviewSheet(client: client, drafts: [try fixture.draft(comment: "Check this")])
+        let parent = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 540, height: 600),
+            styleMask: [.titled], backing: .buffered, defer: false)
+        parent.isReleasedWhenClosed = false
+        defer { parent.close() }
+        let find = NSMenuItem(title: "", action: #selector(ReaderWindow.findInDocument(_:)), keyEquivalent: "f")
+        find.tag = NSTextFinder.Action.showFindInterface.rawValue
+        XCTAssertFalse(sheet.validateMenuItem(find))
+        sheet.begin(on: parent) {}
+        defer { if let attached = parent.attachedSheet { parent.endSheet(attached) } }
+        for _ in 0..<150 where !sheet.validateMenuItem(find) { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertTrue(sheet.validateMenuItem(find))
+        XCTAssertTrue(sheet.panel.delegate === sheet)
+        find.tag = NSTextFinder.Action.showReplaceInterface.rawValue
+        XCTAssertFalse(sheet.validateMenuItem(find))
+        XCTAssertTrue(fixture.posts.isEmpty)
+    }
+
+    @MainActor
     func testMultipleMatchingPRsRequireExplicitSelectionBeforeLoadingFeedback() async throws {
         try XCTSkipIf(CGSessionCopyCurrentDictionary() == nil, "Requires a logged-in macOS desktop.")
         _ = NSApplication.shared
@@ -400,6 +448,7 @@ extension GitHubReviewTests {
         let text = try XCTUnwrap(descendants(content).compactMap { $0 as? NSTextView }.first)
         XCTAssertTrue(text.string.contains("Unmatched request"))
         XCTAssertGreaterThan(text.visibleRect.height, 0)
+        XCTAssertTrue(text.usesFindBar)
         let cancel = try XCTUnwrap(controls.first { $0.title == reviewString("Cancel") })
         XCTAssertEqual(cancel.keyEquivalent, "\u{1b}")
         cancel.performClick(nil)

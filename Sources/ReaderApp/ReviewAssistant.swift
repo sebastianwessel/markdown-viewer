@@ -1,8 +1,20 @@
 import AppKit
 
 func assistantString(_ key: String) -> String {
-    let bundle: Bundle = Bundle.main.bundleURL.pathExtension == "app" ? .main : .module
-    return bundle.localizedString(forKey: key, value: nil, table: "ReviewAssistant")
+    localized(key, table: "ReviewAssistant")
+}
+
+extension AppleAssistant.Availability {
+    var hint: String {
+        switch self {
+        case .available: return assistantString("local.providerHint")
+        case .unsupported:
+            return assistantString("On-device chat requires macOS 26 or later and a Mac with Apple Intelligence.")
+        case .disabled: return assistantString("Turn on Apple Intelligence in System Settings, then click Rescan.")
+        case .preparing: return assistantString("Apple Intelligence is getting ready. Rescan in a few minutes.")
+        case .unavailable: return AppleAssistant.Failure.unavailable.message
+        }
+    }
 }
 
 /// The panel belongs to one reader snapshot. A change of source or provider
@@ -54,7 +66,6 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
             }
         #endif
     }
-    private let preference = "PreferredAssistant"
     var services = Services()
     private var installations = [AssistantInstallation]()
     private var discovery: Task<Void, Never>?
@@ -219,6 +230,7 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         let index = panel.source.indexOfSelectedItem
         guard conversation.scopes.indices.contains(index) else { return }
         let next = conversation.scopes[index]
+        panel.question.resetDraftHistory()
         if next != scope, !draft.isEmpty, let external = provider?.externalProvider { consent[next]?.remove(external) }
         if scope == .diffExcerpts || next == .diffExcerpts, draft == scope.summaryQuestion {
             setDraft(next.summaryQuestion)
@@ -254,6 +266,20 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
 
     var canReplaceDraft: Bool {
         !closed && request == nil && draft.isEmpty && !editingDraft
+    }
+
+    /// Keep the exact editable text, including indentation. A request already
+    /// sent to a provider must never reappear as an unsent question.
+    var unsentQuestion: String? {
+        guard !closed, pending == nil, !oversized, !draft.isEmpty else { return nil }
+        return panel.question.string
+    }
+
+    func restoreQuestion(_ text: String) {
+        guard canReplaceDraft else { return }
+        setDraft(text)
+        notice = assistantString("Question restored. Check the context before sending.")
+        updateControls()
     }
 
     /// Only the explicit Summary action may start a local review. Even an
@@ -292,13 +318,15 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
     func prepareDraft(_ text: String) -> Bool {
         guard !closed, request == nil, !editingDraft else { return false }
         let question = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard question.isEmpty || draft.isEmpty else { return false }
-        if !question.isEmpty { setDraft(question) }
+        guard !question.isEmpty else { return true }
+        guard draft.isEmpty else { return false }
+        setDraft(question)
         resetNotice()
         return true
     }
 
     private func setDraft(_ text: String) {
+        panel.question.resetDraftHistory()
         panel.question.string = text
         panel.question.setSelectedRange(NSRange(location: text.utf16.count, length: 0))
         panel.question.scrollRangeToVisible(panel.question.selectedRange())
@@ -333,14 +361,11 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
             #if APP_STORE
                 detail = localHint
             #else
-                detail =
-                    localHint + "\n"
-                    + assistantString(
-                        "Install the signed Claude Code or Codex command-line tool, sign in, then click Rescan.")
+                detail = localHint + "\n" + assistantString("setupHelp")
             #endif
         } else if provider == nil {
             heading = "Choose an assistant"
-            detail = assistantString("Your previous assistant is unavailable. Choose another above or rescan.")
+            detail = assistantString("unavailableHelp")
         } else {
             switch scope {
             case .selection: heading = "Ask about this passage"
@@ -368,26 +393,26 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         panel.preview.isEnabled = !busy
 
         panel.refresh.isEnabled = !busy && discovery == nil
-        panel.progress.isHidden = !busy && discovery == nil
         panel.providers.isEnabled = !busy && discovery == nil && !models.isEmpty
         panel.question.isEditable = !busy
         panel.source.isEnabled = !busy && conversation.scopes.count > 1
-        if busy || discovery != nil {
-            panel.progress.startAnimation(nil)
-        } else {
-            panel.progress.stopAnimation(nil)
-        }
+        panel.progress.indicate(
+            discovery != nil
+                ? assistantString("Looking for assistants…")
+                : busy ? assistantString("Waiting for a reply…") : nil)
         updateControls()
     }
 
     private func updateControls() {
+        let tooLong = oversized
+        let hasQuestion = tooLong || !draft.isEmpty
         for case let button as NSButton in panel.suggestions.arrangedSubviews {
-            button.isEnabled = draft.isEmpty && pending == nil
+            button.isEnabled = !hasQuestion && pending == nil
         }
         let busy = request != nil
         let approved = provider?.externalProvider.map { consent[scope]?.contains($0) == true } ?? false
         let history = !conversation.turns(scope: scope, provider: provider).isEmpty
-        panel.reset.isEnabled = !busy && provider != nil && (approved || history || !draft.isEmpty)
+        panel.reset.isEnabled = !busy && provider != nil && (approved || history || hasQuestion)
         if busy {
             panel.submit.title = assistantString("Stop")
         } else if copyOnly {
@@ -405,8 +430,12 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
             let blocked = permission?.mode == .never
         #endif
         panel.submit.isEnabled =
-            busy || (!blocked && discovery == nil && (provider != nil || copyOnly) && !draft.isEmpty && !oversized)
-        if provider == nil && !copyOnly && !oversized {
+            busy || (!blocked && discovery == nil && (provider != nil || copyOnly) && hasQuestion && !tooLong)
+        if tooLong && !busy {
+            panel.status.stringValue = assistantString("Please shorten your question.")
+            return
+        }
+        if provider == nil && !copyOnly {
             panel.status.stringValue = notice ?? ""
             return
         }
@@ -426,7 +455,7 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
             panel.status.stringValue =
                 notice ?? assistantString("Last exchange too long to include. Ask a standalone question.")
         } else {
-            panel.status.stringValue = notice ?? assistantString(oversized ? "Please shorten your question." : hint)
+            panel.status.stringValue = notice ?? assistantString(hint)
         }
     }
 
@@ -444,34 +473,28 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         return localHint
     }
 
-    private var localHint: String {
-        switch availability {
-        case .available: return assistantString("local.providerHint")
-        case .unsupported:
-            return assistantString("On-device chat requires macOS 26 or later and a Mac with Apple Intelligence.")
-        case .disabled: return assistantString("Turn on Apple Intelligence in System Settings, then click Rescan.")
-        case .preparing: return assistantString("Apple Intelligence is getting ready. Rescan in a few minutes.")
-        case .unavailable: return AppleAssistant.Failure.unavailable.message
-        }
-    }
+    private var localHint: String { availability.hint }
 
     @objc private func rescan() {
         guard request == nil, discovery == nil else { return }
+        #if !APP_STORE
+            // Capture the default before discovery. A change in Settings only affects new chats.
+            if panel.providers.numberOfItems == 0 {
+                preferredModel =
+                    services.defaults.string(forKey: AssistantModel.defaultKey)
+                    ?? services.defaults.string(forKey: AssistantModel.lastUsedKey)
+            }
+        #endif
         let discover = services.discover
         let check = services.availability
         discovery = Task { [weak self] in
-            let scan = Task.detached(priority: .userInitiated) { (check(), discover()) }
-            let (local, available) = await withTaskCancellationHandler(
-                operation: { await scan.value }, onCancel: { scan.cancel() })
+            let (local, available) = await AssistantInstallation.scan(availability: check, installations: discover)
             guard !Task.isCancelled, let self else { return }
             discovery = nil
             availability = local
             installations = available
             models = (local == .available ? [.onDevice] : []) + available.map { .external($0.provider) }
             // A missing model must never route its draft to a different provider on rescan.
-            #if !APP_STORE
-                if preferredModel == nil { preferredModel = services.defaults.string(forKey: preference) }
-            #endif
             if let preferredModel {
                 provider = models.first { $0.preference == preferredModel }
             } else {
@@ -592,12 +615,13 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
             let model = models.first(where: { $0.title == panel.providers.titleOfSelectedItem })
         else { return }
         if provider == nil { panel.providers.removeItem(at: 0) }
+        if provider != model { panel.question.resetDraftHistory() }
         provider = model
         if !draft.isEmpty, let external = model.externalProvider { consent[scope]?.remove(external) }
         panel.providers.selectItem(withTitle: model.title)
         panel.providers.toolTip = model == .onDevice ? localHint : assistantString("Assistant")
         preferredModel = model.preference
-        services.defaults.set(model.preference, forKey: preference)
+        services.defaults.set(model.preference, forKey: AssistantModel.lastUsedKey)
         resetNotice()
     }
 
@@ -698,7 +722,7 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
     }
 
     private func run(_ question: String, model: AssistantModel, generate: @MainActor () async throws -> String) async {
-        services.defaults.set(model.preference, forKey: preference)
+        services.defaults.set(model.preference, forKey: AssistantModel.lastUsedKey)
         previewing = false
         pending = question
         setDraft("")

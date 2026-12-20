@@ -1,14 +1,14 @@
 #if !APP_STORE
 import AppKit
 
-private func updateString(_ key: String) -> String {
-    let bundle: Bundle = Bundle.main.bundleURL.pathExtension == "app" ? .main : .module
-    return bundle.localizedString(forKey: key, value: nil, table: "Update")
-}
+    func updateString(_ key: String) -> String {
+        localized(key, table: "Update")
+    }
 
-@MainActor
+    @MainActor
 final class UpdateController: NSObject, NSMenuItemValidation {
-    private static let enabledKey = "AutomaticallyCheckForUpdates"
+        static let changed = Notification.Name("UpdateController.changed")
+        private static let enabledKey = "AutomaticallyCheckForUpdates"
     private static let lastCheckKey = "LastUpdateCheck"
     private let defaults: UserDefaults
     private let lookup: (String) async throws -> ReleaseCheck.Result
@@ -16,8 +16,13 @@ final class UpdateController: NSObject, NSMenuItemValidation {
     private let canPresent: () -> Bool
     private let installed: String
     private var schedule: Task<Void, Never>?
-    private var check: Task<Void, Never>?
-    private var automaticRequest = false
+        private var check: Task<Void, Never>? {
+            didSet {
+                manualItem?.title = checkTitle
+                NotificationCenter.default.post(name: Self.changed, object: self)
+            }
+        }
+        private var automaticRequest = false
     private weak var manualItem: NSMenuItem?
 
     static func canShowAlert() -> Bool {
@@ -52,32 +57,26 @@ final class UpdateController: NSObject, NSMenuItemValidation {
         check?.cancel()
     }
 
-    private var automatic: Bool { defaults.object(forKey: Self.enabledKey) as? Bool ?? true }
+        var automatic: Bool { defaults.object(forKey: Self.enabledKey) as? Bool ?? true }
+        var checkTitle: String { updateString(check == nil ? "check" : "checking") }
+        var canCheck: Bool { check == nil && canPresent() }
 
-    func addItems(to menu: NSMenu) {
-        let manual = menu.addItem(withTitle: updateString("check"), action: #selector(checkNow), keyEquivalent: "")
-        manual.target = self
+        func addItem(to menu: NSMenu) {
+            let manual = menu.addItem(withTitle: checkTitle, action: #selector(checkNow), keyEquivalent: "")
+            manual.target = self
         manualItem = manual
-        let toggle = menu.addItem(
-            withTitle: updateString("automatic"), action: #selector(toggleAutomatic(_:)), keyEquivalent: "")
-        toggle.target = self
-        toggle.state = automatic ? .on : .off
-        toggle.toolTip = updateString("schedule")
     }
 
-    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
-        if menuItem.action == #selector(checkNow) { return check == nil && canPresent() }
-        return true
-    }
+        func validateMenuItem(_ menuItem: NSMenuItem) -> Bool { canCheck }
 
-    @objc private func toggleAutomatic(_ sender: NSMenuItem) {
-        defaults.set(!automatic, forKey: Self.enabledKey)
-        sender.state = automatic ? .on : .off
+        @objc func toggleAutomatic() {
+            defaults.set(!automatic, forKey: Self.enabledKey)
         if !automatic && automaticRequest {
             check?.cancel()
             check = nil
-            manualItem?.title = updateString("check")
-        }
+            } else {
+                NotificationCenter.default.post(name: Self.changed, object: self)
+            }
         start()
     }
 
@@ -107,21 +106,19 @@ final class UpdateController: NSObject, NSMenuItemValidation {
         begin(automatically: true)
     }
 
-    @objc private func checkNow() { begin(automatically: false) }
+        @objc func checkNow() { begin(automatically: false) }
 
-    private func begin(automatically: Bool) {
+        private func begin(automatically: Bool) {
         guard check == nil else { return }
         schedule?.cancel()
         defaults.set(Date(), forKey: Self.lastCheckKey)
         automaticRequest = automatically
-        manualItem?.title = updateString("checking")
         check = Task { [weak self, installed, lookup] in
             let result = try? await lookup(installed)
             guard !Task.isCancelled else { return }
             defer {
                 if !Task.isCancelled {
                     self?.check = nil
-                    self?.manualItem?.title = updateString("check")
                     self?.start()
                 }
             }
@@ -134,7 +131,6 @@ final class UpdateController: NSObject, NSMenuItemValidation {
             }
             guard let self, !Task.isCancelled else { return }
             self.automaticRequest = false
-            self.manualItem?.title = updateString("check")
             await self.present(result, installed)
         }
     }

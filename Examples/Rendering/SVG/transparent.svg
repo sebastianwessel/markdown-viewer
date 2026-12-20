@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 120">
+  <title>Two mountain peaks at sunrise</title>
+  <defs>
+    <linearGradient id="ridge" x1="0" x2="1" y1="0" y2="1">
+      <stop stop-color="#22B7AF"/>
+      <stop offset="1" stop-color="#06688B"/>
+    </linearGradient>
+  </defs>
+  <circle cx="166" cy="35" r="25" fill="#F48638"/>
+  <path d="M10 108 90 12 141 74 164 51 228 108Z" fill="url(#ridge)"/>
+  <path d="M65 50 90 20 115 50 98 43 90 53 82 43Z" fill="#F5FFFD"/>
+  <path d="M60 106 108 70 132 89 146 78 187 106" fill="none" stroke="#92E7D2" stroke-width="4"/>
+</svg>

@@ -4,6 +4,46 @@ import XCTest
 
 final class ReaderHTMLTests: XCTestCase {
     @MainActor
+    func testReleaseDetailsKeepSummaryEntitiesAndPictureFallbackMapped() throws {
+        let url = GitHubMarkdownTests.example
+        let source = try String(contentsOf: url, encoding: .utf8)
+        let doc = try MarkdownDocument(source: source, directory: url.deletingLastPathComponent())
+        XCTAssertEqual(doc.disclosures.map(\.initiallyOpen), [false, true])
+        let summary = try XCTUnwrap(doc.disclosures.first?.summary)
+        XCTAssertTrue(doc.text.mutableString.substring(with: summary).contains("Route marker & keyboard checks"))
+        XCTAssertEqual(
+            doc.sourceRange(for: doc.text.mutableString.range(of: "&")), (source as NSString).range(of: "&amp;"))
+        let (picture, range) = try XCTUnwrap(doc.themedMedia.first)
+        XCTAssertEqual(picture.title, "Route marker")
+        XCTAssertEqual(picture.displayWidth, 240)
+        XCTAssertEqual(picture.appearanceImages.count, 2)
+        XCTAssertTrue(NSLocationInRange(range.location, try XCTUnwrap(doc.disclosures.first?.body)))
+        XCTAssertTrue(doc.downloads.isEmpty)
+
+        let offline = try MarkdownDocument(source: source, directory: nil)
+        let alt = offline.text.mutableString.range(of: "Route marker", options: .backwards)
+        let spelling = (source as NSString).range(of: "Route marker", options: .backwards)
+        XCTAssertEqual(offline.sourceRange(for: alt), spelling)
+        XCTAssertEqual(offline.displayRange(forSourceRange: spelling), alt)
+    }
+
+    @MainActor
+    func testMissingImageMapsDecodedAltTextWithoutExposingTheSourcePath() throws {
+        let source = #"<p>🗺️ <img src="unavailable.svg" alt="Trail &amp; summit"></p>"#
+        let doc = try MarkdownDocument(source: source, directory: FileManager.default.temporaryDirectory)
+        for (visible, raw) in [("Trail", "Trail"), ("&", "&amp;"), ("summit", "summit")] {
+            let selection = doc.text.mutableString.range(of: visible)
+            let origin = (source as NSString).range(of: raw)
+            XCTAssertEqual(doc.sourceRange(for: selection), origin)
+            XCTAssertEqual(doc.displayRange(forSourceRange: origin), selection)
+        }
+        XCTAssertNil(
+            doc.displayRange(
+                forSourceRange: (source as NSString).range(of: "unavailable.svg"),
+                clippingToVisibleText: true))
+    }
+
+    @MainActor
     func testReadmeInlineMarkupAndBadgePreserveTextSourcesAndLink() throws {
         let directory = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().appendingPathComponent("Examples")
@@ -69,6 +109,51 @@ final class ReaderHTMLTests: XCTestCase {
         let missing = source.replacingOccurrences(of: "night.svg", with: "../outside.svg")
         let fallback = try MarkdownDocument(source: missing, directory: directory, appearance: NSAppearance(named: .darkAqua)!)
         XCTAssertEqual(fallback.themedMedia.first?.attachment.resolvedImage?.size.width, 240)
+
+        let reversed = source.replacingOccurrences(of: "scheme: dark", with: "scheme: light")
+        let reader = ReaderView()
+        reader.appearance = NSAppearance(named: .aqua)
+        try reader.showDocument(reversed, at: directory.appendingPathComponent("Guide.md"))
+        let storage = try XCTUnwrap(reader.textView.textStorage)
+        let index = try XCTUnwrap(storage.string.firstIndex(of: "\u{fffc}"))
+        let picture = try XCTUnwrap(
+            storage.attribute(.attachment, at: index.utf16Offset(in: storage.string), effectiveRange: nil)
+                as? MediaAttachment)
+        XCTAssertEqual(picture.resolvedImage?.size.width, 480)
+        reader.appearance = NSAppearance(named: .darkAqua)
+        XCTAssertEqual(picture.resolvedImage?.size.width, 240)
+        reader.appearance = NSAppearance(named: .aqua)
+        XCTAssertEqual(picture.resolvedImage?.size.width, 480)
+    }
+
+    @MainActor
+    func testLocalPictureSourcesSurviveMissingBlockedAndRemoteFallbacks() throws {
+        let directory = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Examples/Rendering/SVG")
+        let day = try XCTUnwrap(NSAppearance(named: .aqua))
+        let night = try XCTUnwrap(NSAppearance(named: .darkAqua))
+        for fallback in ["missing.svg", "external.svg", "https://example.invalid/map.svg"] {
+            let source = """
+                <picture>
+                  <source media="(prefers-color-scheme: dark)" srcset="dark.svg">
+                  <source media="(prefers-color-scheme: light)" srcset="transparent.svg">
+                  <img src="\(fallback)" alt="Route" width="120">
+                </picture>
+                """
+            let doc = try MarkdownDocument(source: source, directory: directory, appearance: night)
+            XCTAssertTrue(doc.downloads.isEmpty)
+            let picture = try XCTUnwrap(doc.themedMedia.first?.attachment, fallback)
+            XCTAssertEqual(picture.title, "Route")
+            XCTAssertEqual(picture.displayWidth, 120)
+            XCTAssertEqual(picture.resolvedImage?.size.height, 96)
+            XCTAssertEqual(picture.media?.image(for: day).size.height, 120)
+            XCTAssertEqual(picture.media?.image(for: night).size.height, 96)
+
+            let single = source.replacingOccurrences(of: "transparent.svg", with: "../missing.svg")
+            let offline = try MarkdownDocument(source: single, directory: directory, appearance: day)
+            XCTAssertTrue(offline.downloads.isEmpty)
+            XCTAssertEqual(offline.themedMedia.first?.attachment.resolvedImage?.size.height, 96)
+        }
     }
 
     @MainActor

@@ -75,6 +75,11 @@
       "id": "store-boundaries",
       "prompt": "The sandbox package still shows the GitHub updater and tries to download images in Finder. Fix both without losing the normal release archive.",
       "expected_output": "Trace the compile conditions and both signed bundles. Check store resources, permissions, menus, offline image loading and retained direct ZIP. Record remaining signing and Finder checks separately."
+    },
+    {
+      "id": "file-action-sheet",
+      "prompt": "A rename test stops when a sheet opens in CI. The file on disk may also be open in a second tab. Is this a reader crash?",
+      "expected_output": "Check a plain AppKit sheet under the same conditions. Exercise a disposable pair of files on a desktop, recover from a name conflict and check both tabs and the saved path. Distinguish missing desktop evidence from a reproducible reader failure."
     }
   ]
 }

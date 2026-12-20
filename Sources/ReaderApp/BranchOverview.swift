@@ -119,7 +119,7 @@ struct BranchOverviewPane: View {
             }
             if overview.running {
                 HStack {
-                    ProgressView().controlSize(.small)
+                    ProgressView().controlSize(.small).accessibilityLabel(assistantString("Waiting for a reply…"))
                     Button(summaryString("stop")) { overview.stop() }
                 }
             } else if overview.nextCount > 0 {

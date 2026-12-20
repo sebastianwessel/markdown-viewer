@@ -1,5 +1,6 @@
-import Foundation
+import AppKit
 import XCTest
+
 @testable import ReaderApp
 
 final class PullRequestFilesTests: XCTestCase {
@@ -59,6 +60,169 @@ final class PullRequestFilesTests: XCTestCase {
         try git("commit", "-qm", "Moved checkout")
         let after = try await inspection.pullRequestFiles(in: root, base: base, head: head)
         XCTAssertEqual(after, files)
+    }
+
+    private let plan = "# Plan 🐈\r\nUpdate **this**.\r\n"
+
+    private func localFeedback() async throws -> (GitHubReviewClient, PullRequestComments, GitComparisonBranch) {
+        try git("remote", "add", "origin", "https://github.com/editor/docs.git")
+        try git("checkout", "-q", "topic")
+        try Data(plan.utf8).write(to: root.appendingPathComponent("Plan.md"))
+        try git("commit", "-qm", "Write plan", "--", "Plan.md")
+        let head = try git("rev-parse", "HEAD")
+        let base = try git("rev-parse", "main")
+        let client = GitHubReviewClient(root: root) { [root] command in
+            switch command {
+            case .git(let args): return try GitInspection().run(args, in: root)
+            case .api(let path, let input):
+                XCTAssertNil(input)
+                if path.contains("/comments") {
+                    return Data(
+                        """
+                        [
+                        {"id":19,"path":"Plan.md","body":"Clarify","line":2,"side":"RIGHT","commit_id":"\(head)"},
+                        {"id":20,"path":"Plan.md","body":"Old","line":2,"side":"LEFT","commit_id":"\(head)"},
+                        {"id":21,"path":"Plan.md","body":"Missing","line":9,"side":"RIGHT","commit_id":"\(head)"}
+                        ]
+                        """.utf8)
+                }
+                return Data(
+                    """
+                    {"state":"open","title":"Review","number":42,"head":{"ref":"topic","sha":"\(head)"},
+                     "base":{"ref":"main","sha":"\(base)","repo":{"full_name":"editor/docs"}}}
+                    """.utf8)
+            }
+        }
+        let target = try PullRequestTarget(input: "#42", repository: "editor/docs")
+        let list = try await client.inlineComments(target)
+        let (branch, _) = try await client.comparePullRequest(target)
+        return (client, list, branch)
+    }
+
+    func testFeedbackRejectsPreviousMissingModifiedAndMovedRevisions() async throws {
+        let (client, list, branch) = try await localFeedback()
+        func reject(_ item: PullRequestComment) async throws {
+            do {
+                _ = try await client.localEdit(for: item, in: list, against: branch)
+                XCTFail("Unverified feedback opened a local edit")
+            } catch PullRequestWorkspaceError.localMismatch {}
+        }
+        for item in list.items.dropFirst() { try await reject(item) }
+        let url = root.appendingPathComponent("Plan.md")
+        let modified = plan + "Local addition"
+        try Data(modified.utf8).write(to: url)
+        try await reject(list.items[0])
+        XCTAssertEqual(try Data(contentsOf: url), Data(modified.utf8))
+        try Data(plan.utf8).write(to: url)
+        try git("commit", "-qm", "Move HEAD")
+        try await reject(list.items[0])
+    }
+
+    @MainActor
+    func testFeedbackDoesNotReuseCleanEditorWithDifferentSavedBytes() async throws {
+        _ = NSApplication.shared
+        let (client, list, branch) = try await localFeedback()
+        let url = root.appendingPathComponent("Plan.md")
+        try Data(MarkdownDraft.normalized(plan).utf8).write(to: url)
+        let stale = try MarkdownDraft(contentsOf: url)
+        try Data(plan.utf8).write(to: url)
+        let edit = try await client.localEdit(for: list.items[0], in: list, against: branch)
+        let original = try ReaderWindow(url: url)
+        let tab = try ReaderWindow(url: url)
+        defer {
+            tab.close()
+            original.close()
+        }
+        let sessions = WritingSessions()
+        let writer = sessions.show(stale, owner: tab)
+        XCTAssertFalse(writer.hasChanges)
+        XCTAssertEqual(writer.editor.string, edit.draft.text)
+        sessions.address(edit, from: original) {
+            XCTFail("Opened a second editor for the outdated draft")
+            return nil
+        }
+        XCTAssertNil(writer.reviewComment)
+        XCTAssertEqual(writer.editor.selectedRange(), NSRange(location: 0, length: 0))
+    }
+
+    @MainActor
+    func testVerifiedFeedbackUsesSeparateEditorAndPreservesOpenDraftAndIndex() async throws {
+        _ = NSApplication.shared
+        let (client, list, branch) = try await localFeedback()
+        let index = root.appendingPathComponent(".git/index")
+        let before = try Data(contentsOf: index)
+        let edit = try await client.localEdit(for: list.items[0], in: list, against: branch)
+        XCTAssertEqual(edit.thread.absoluteString, "https://github.com/editor/docs/pull/42#discussion_r19")
+        let origin = try ReaderWindow(url: edit.url)
+        let tab = try ReaderWindow(url: edit.url)
+        defer {
+            tab.close()
+            origin.close()
+        }
+        let split = try XCTUnwrap(origin.window?.contentViewController as? NSSplitViewController)
+        let review = try XCTUnwrap(split.splitViewItems[1].viewController as? DocumentReviewSession)
+        origin.beginPullReview(in: root, target: branch, pull: list.pull)
+        for _ in 0..<150 where !review.isReady { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertEqual(review.summaryInput?.snapshot.currentCommit, list.pull.head.sha)
+        tab.onEditMarkdown = { _, _, _ in }
+        let sessions = WritingSessions()
+        sessions.onSave = { [weak tab, weak origin] in
+            tab?.markdownSaved(at: $0)
+            origin?.markdownSaved(at: $0)
+        }
+        try await sessions.reserveFiles([edit.url]) {
+            sessions.address(edit, from: origin) {
+                XCTFail("Opened a file during rename")
+                return nil
+            }
+        }
+        sessions.address(edit, from: origin) { tab }
+        let writer = try XCTUnwrap(tab.writer)
+        let host = try XCTUnwrap(tab.window)
+        writer.editor.setSelectedRange(NSRange(location: 0, length: 0))
+        let previous = try XCTUnwrap(writer.reviewComment)
+        sessions.address(edit, from: origin) {
+            XCTFail("Duplicated a clean editor")
+            return nil
+        }
+        host.contentView?.layoutSubtreeIfNeeded()
+        XCTAssertTrue(host.firstResponder === writer.editor)
+        XCTAssertEqual(writer.editor.selectedRange(), (writer.editor.string as NSString).range(of: "Update **this**."))
+        let bar = try XCTUnwrap(writer.reviewComment)
+        XCTAssertFalse(host.titlebarAccessoryViewControllers.contains(previous))
+        XCTAssertTrue(host.titlebarAccessoryViewControllers.contains(bar))
+        let scroll = try XCTUnwrap(writer.editor.enclosingScrollView)
+        let editorBounds = scroll.convert(scroll.bounds, to: nil)
+        XCTAssertLessThanOrEqual(editorBounds.maxY, bar.view.convert(bar.view.bounds, to: nil).minY)
+        XCTAssertNil(origin.writer)
+        XCTAssertFalse(origin.window?.titlebarAccessoryViewControllers.contains(bar) == true)
+        writer.editor.insertLiteral("Revised", replacing: edit.selection)
+        let cursor = writer.editor.selectedRange()
+        sessions.address(edit, from: origin) {
+            XCTFail("Duplicated a dirty document")
+            return nil
+        }
+        XCTAssertTrue(writer.reviewComment === bar)
+        XCTAssertEqual(writer.editor.selectedRange(), cursor)
+        XCTAssertTrue(writer.editor.string.contains("Revised"))
+        XCTAssertEqual(try Data(contentsOf: edit.url), Data(plan.utf8))
+        if let sheet = origin.window?.attachedSheet { origin.window?.endSheet(sheet) }
+        let saved = await withCheckedContinuation { result in
+            writer.save(asCopy: false) { result.resume(returning: $0) }
+        }
+        XCTAssertTrue(saved)
+        XCTAssertEqual(try Data(contentsOf: edit.url), Data("# Plan 🐈\r\nRevised\r\n".utf8))
+        XCTAssertTrue(writer.reviewComment === bar)
+        tab.editMarkdown(nil)
+        XCTAssertNil(tab.writer)
+        XCTAssertFalse(host.titlebarAccessoryViewControllers.contains(bar))
+        XCTAssertEqual(review.summaryInput?.snapshot.new, Data(plan.utf8))
+        XCTAssertEqual(review.summaryInput?.snapshot.currentCommit, list.pull.head.sha)
+        sessions.address(edit, from: origin) {
+            XCTFail("Reused feedback after disk changed")
+            return nil
+        }
+        XCTAssertEqual(try Data(contentsOf: index), before)
     }
 
     func testExplicitPairReadsRemoteSourceAndLocalTargetWithoutSwitchingCheckout() async throws {

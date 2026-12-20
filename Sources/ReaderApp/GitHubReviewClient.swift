@@ -262,7 +262,10 @@ actor GitHubReviewClient {
         }
     }
 
-    func create(_ payload: GitHubReviewPreview.Payload, pull: Pull, session: Session, drafts: [ReviewDraft]) throws {
+    func create(
+        _ payload: GitHubReviewPreview.Payload, pull: Pull, session: Session, drafts: [ReviewDraft],
+        willPost: @MainActor @Sendable () throws -> Void = {}
+    ) async throws {
         guard payload.commitID == pull.head.sha else { throw GitHubReviewError.stale }
         if session.isPinned { _ = try verifiedMergeBase(for: pull, session: session, drafts: drafts) }
         let input = try JSONEncoder().encode(payload)
@@ -274,6 +277,8 @@ actor GitHubReviewClient {
         // Another window may have edited, resolved or made a request private.
         do {
             try verify(pull, session: session, checkPending: true)
+            try Task.checkCancellation()
+            try await willPost()
             do { try ReviewDraft.validate(drafts) } catch { throw GitHubReviewError.stale }
             try Task.checkCancellation()
         } catch {

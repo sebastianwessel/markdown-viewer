@@ -8,25 +8,11 @@ import XCTest
 final class FlowchartLayoutTests: XCTestCase {
     @MainActor
     func testReviewFlowSelectsLessObstructedRoutesAndDrawsThemInPDF() throws {
-        let source = """
-        flowchart LR
-            Review -->|assign| Editor
-            Intake --> Triage
-            Check --> Review
-            Triage --> Draft
-            Editor -->|verify| Check
-            Intake --> Review
-            Notify --> Archive
-            Editor --> Notify
-            Draft -->|store| Archive
-            Archive --> Review
-            Notify --> Triage
-            Draft --> Notify
-        """
+        let source = try mermaidFixture("review")
         let diagram = try XCTUnwrap(MermaidParser.parse(source))
         let measure = MermaidRender.MermaidRenderer.textMeasurer
         let baseline = DiagramScene.lower(diagram, measure: measure)
-        let spacing = FlowchartLayoutSelection.spacing(for: diagram)
+        let spacing = FlowchartLayoutSelection(for: diagram).spacing
         let selected = DiagramScene.lower(diagram, measure: measure, spacing: spacing)
         XCTAssertLessThan(FlowchartLayoutSelection.crossingCount(in: selected),
                           FlowchartLayoutSelection.crossingCount(in: baseline))
@@ -50,7 +36,7 @@ final class FlowchartLayoutTests: XCTestCase {
     func testCleanAndNonFlowchartLayoutsUseRegularSpacing() throws {
         for source in ["flowchart TD\n A --> B --> C", "sequenceDiagram\n Alice->>Bob: Hello"] {
             let diagram = try XCTUnwrap(MermaidParser.parse(source))
-            XCTAssertEqual(FlowchartLayoutSelection.spacing(for: diagram), .regular)
+            XCTAssertEqual(FlowchartLayoutSelection(for: diagram).spacing, .regular)
         }
     }
 }

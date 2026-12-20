@@ -80,6 +80,89 @@ final class ShortcutRoutingTests: XCTestCase {
         XCTAssertTrue(panel.transcript.textView.string.hasSuffix("Deploy on Friday."))
     }
 
+    func testNavigationRestoresOnlyTheUnsentQuestionInItsOriginalTab() throws {
+        let reader = try reader()
+        defer { reader.close() }
+        let file = try XCTUnwrap(reader.documentURL)
+        let other = file.deletingLastPathComponent().appendingPathComponent("Other.md")
+        try Data("Another file".utf8).write(to: other)
+        let text = reader.reader.textView
+        text.setSelectedRange((text.string as NSString).range(of: "Friday"))
+        XCTAssertTrue(reader.performShortcut(.ask("")))
+        let first = try XCTUnwrap(reader.activeAssistant)
+        let question = "Which day?\n    Give an example. 🦊 "
+        first.panel.question.insertText(question, replacementRange: NSRange(location: 0, length: 0))
+        reader.navigate(to: other)
+        XCTAssertNil(reader.activeAssistant)
+        XCTAssertTrue(reader.performShortcut(.ask("Other question")))
+        let sibling = try ReaderWindow(url: file)
+        defer { sibling.close() }
+        XCTAssertTrue(sibling.performShortcut(.ask("")))
+        XCTAssertEqual(sibling.activeAssistant?.panel.question.string, "")
+        reader.goBack(nil)
+        XCTAssertFalse(reader.performShortcut(.summarize))
+        let restored = try XCTUnwrap(reader.activeAssistant)
+        XCTAssertFalse(restored === first)
+        XCTAssertEqual(restored.panel.source.titleOfSelectedItem, assistantString("Document"))
+        XCTAssertEqual(restored.panel.question.string, question)
+        XCTAssertEqual(restored.panel.question.undoManager?.canUndo, false)
+        XCTAssertEqual(
+            restored.panel.status.stringValue, assistantString("Question restored. Check the context before sending."))
+        XCTAssertTrue(restored.panel.transcript.textView.string.isEmpty)
+        restored.close()
+        XCTAssertTrue(reader.performShortcut(.ask("")))
+        XCTAssertEqual(reader.activeAssistant?.panel.question.string, "")
+        reader.goForward(nil)
+        XCTAssertTrue(reader.performShortcut(.ask("")))
+        XCTAssertEqual(reader.activeAssistant?.panel.question.string, "Other question")
+    }
+
+    func testCompactChatForgetsRemovedOrReplacedFiles() throws {
+        let reader = try reader(width: 640)
+        defer { reader.close() }
+        let file = try XCTUnwrap(reader.documentURL)
+        let other = file.deletingLastPathComponent().appendingPathComponent("Other.md")
+        try Data("Another file".utf8).write(to: other)
+        for replace in [false, true] {
+            XCTAssertTrue(reader.performShortcut(.ask("Private question")))
+            reader.navigate(to: other)
+            if replace {
+                try Data("Unrelated replacement".utf8).write(to: file, options: .atomic)
+            } else {
+                reader.forgetChatDraft(for: file)
+            }
+            reader.goBack(nil)
+            XCTAssertTrue(reader.performShortcut(.ask("")))
+            XCTAssertEqual(reader.activeAssistant?.panel.question.string, "")
+        }
+    }
+
+    func testEditSaveReadRestoresTheQuestionAgainstTheSavedMarkdown() async throws {
+        let reader = try reader()
+        defer { reader.close() }
+        let file = try XCTUnwrap(reader.documentURL)
+        let sessions = WritingSessions()
+        sessions.onSave = { [weak reader] in reader?.markdownSaved(at: $0) }
+        XCTAssertTrue(reader.performShortcut(.ask("Which day?")))
+        let writer = sessions.show(try MarkdownDraft(contentsOf: file), owner: reader)
+        writer.editor.insertText("Monday", replacementRange: (writer.editor.string as NSString).range(of: "Friday"))
+        XCTAssertFalse(reader.performShortcut(.ask("")))
+        let saved = await withCheckedContinuation { result in
+            writer.write(to: file) { result.resume(returning: $0) }
+        }
+        XCTAssertTrue(saved)
+        reader.editMarkdown(nil)
+        XCTAssertNil(reader.activeAssistant)
+        XCTAssertTrue(reader.performShortcut(.ask("")))
+        let panel = try XCTUnwrap(reader.activeAssistant?.panel)
+        XCTAssertEqual(panel.question.string, "Which day?")
+        panel.preview.state = .on
+        XCTAssertTrue(
+            NSApp.sendAction(try XCTUnwrap(panel.preview.action), to: panel.preview.target, from: panel.preview))
+        XCTAssertTrue(panel.transcript.textView.string.contains("Monday"))
+        XCTAssertFalse(panel.transcript.textView.string.contains("Friday"))
+    }
+
     #if !APP_STORE
         func testSavedSharingPermissionNeverSendsShortcutDraft() async throws {
             let controller = try reader()

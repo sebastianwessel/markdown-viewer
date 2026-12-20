@@ -50,7 +50,17 @@ struct PullRequestComments {
     let target: PullRequestTarget
     let pull: GitHubReviewClient.Pull
     let canCompare: Bool
+    let isCheckedOut: Bool
     let items: [PullRequestComment]
+
+    func help(canEdit: Bool) -> String {
+        guard !items.isEmpty else { return pullRequestString("empty") }
+        guard canCompare else { return pullRequestString("browserOnly") }
+        guard canEdit, items.contains(where: { $0.anchor(in: self)?.previous == false }) else {
+            return pullRequestString("replyHelp")
+        }
+        return pullRequestString(isCheckedOut ? "editHelp" : "checkoutHelp")
+    }
 
     func matching(_ filter: String) -> [PullRequestComment] {
         guard !filter.isEmpty else { return items }
@@ -68,10 +78,28 @@ extension GitHubReviewClient {
         let pull = try pullRequest(target)
         let comments: [PullRequestComment] = try pages(endpoint + "/comments")
         let canCompare = pull.state == "open" && (try? requireRevisions(pull)) != nil
+        let isCheckedOut = canCompare && (try? git(["rev-parse", "--verify", "HEAD^{commit}"])) == pull.head.sha
         var seen = Set<Int>()
         return PullRequestComments(
-            target: target, pull: pull, canCompare: canCompare,
+            target: target, pull: pull, canCompare: canCompare, isCheckedOut: isCheckedOut,
             items: comments.filter { $0.id > 0 && seen.insert($0.id).inserted })
+    }
+}
+
+struct FullCommentButton<Label: View>: View {
+    let comment: PullRequestComment
+    @ViewBuilder let label: () -> Label
+    @State private var expanded = false
+
+    var body: some View {
+        Button(action: { expanded.toggle() }, label: label)
+            .help(pullRequestString("showComment"))
+            .popover(isPresented: $expanded) {
+                ScrollView {
+                    Text(verbatim: comment.body).lineLimit(nil).textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }.frame(width: 350, height: 160).padding()
+            }
     }
 }
 
@@ -80,15 +108,15 @@ struct PullRequestCommentList: View {
     let canReveal: Bool
     let open: (URL) -> Void
     let reveal: (PullRequestComment.Anchor) -> Void
-    @State private var filter = ""
+    let edit: ((PullRequestComment) -> Void)?
+    var filter: String
 
     var body: some View {
         VStack {
-            TextField(workspaceString("filter"), text: $filter)
             let items = comments.matching(filter)
             if items.isEmpty {
                 Spacer()
-                Text(workspaceString("noMatches")).foregroundStyle(.secondary)
+                Text(pullRequestString("noMatches")).foregroundStyle(.secondary)
                 Spacer()
             } else {
                 List(items) { item in
@@ -100,20 +128,28 @@ struct PullRequestCommentList: View {
                             {
                                 Text("\(gitHubReviewString(item.side == "LEFT" ? "Previous" : "Current")) · \(line)")
                             } else if let line = item.originalLine ?? item.line {
-                                Text("\(workspaceString("original")) · \(line)")
+                                Text("\(pullRequestString("original")) · \(line)")
                             }
                         }.font(.caption).foregroundStyle(.secondary)
-                        Text(verbatim: item.body).lineLimit(3).textSelection(.enabled)
+                        Text(verbatim: item.body).lineLimit(filter.isEmpty ? 3 : nil).textSelection(.enabled)
                         HStack {
-                            Text("@" + (item.user?.login ?? "GitHub")).font(.caption.bold()).lineLimit(1)
-                            Spacer()
+                            Text("@" + (item.user?.login ?? "GitHub")).bold()
+                            Spacer(minLength: 0)
+                            FullCommentButton(comment: item) { Text(pullRequestString("showComment")) }
+                                .buttonStyle(.borderless)
+                        }.font(.caption).lineLimit(1)
+                        HStack(spacing: 14) {
                             if canReveal, let anchor = item.anchor(in: comments) {
-                                Button(workspaceString("reveal")) { reveal(anchor) }
+                                Button(pullRequestString("reveal")) { reveal(anchor) }
+                                if let edit, comments.isCheckedOut, !anchor.previous {
+                                    Button(pullRequestString("editLocal")) { edit(item) }
+                                }
                             }
+                            Spacer(minLength: 0)
                             if let url = item.destination(for: comments.target) {
-                                Button(workspaceString("thread")) { open(url) }
+                                Button(pullRequestString("replyOnline")) { open(url) }
                             }
-                        }.buttonStyle(.borderless)
+                        }.buttonStyle(.borderless).lineLimit(1)
                     }.padding(.vertical, 6)
                 }.listStyle(.inset)
             }

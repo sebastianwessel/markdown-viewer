@@ -14,7 +14,7 @@ package enum ReaderFileData {
         return source
     }
 
-    private static func physicalPath(_ file: URL) throws -> String {
+    package static func physicalPath(_ file: URL) throws -> String {
         guard file.isFileURL, !file.path.utf8.contains(0) else {
             throw CocoaError(.fileReadUnsupportedScheme)
         }

@@ -2,6 +2,14 @@ import AppKit
 import ReaderRendering
 
 extension GitSnapshot {
+    func verifiedCommentLine(path: String, line: Int, previous: Bool, head: String) -> (String, NSRange)? {
+        guard currentCommit == head, change.path.utf8.elementsEqual(path.utf8),
+            let (source, range) = sourceLine(line, previous: previous), range.length > 0,
+            GitHubReviewPreview.lines(for: range, in: source, patch: diff, previous: previous) == line...line
+        else { return nil }
+        return (source, range)
+    }
+
     /// Git counts LF only. Retain the CR in offsets but exclude it from the
     /// selected line, including for a file with mixed line endings.
     fileprivate func sourceLine(_ line: Int, previous: Bool) -> (String, NSRange)? {
@@ -123,14 +131,8 @@ final class DocumentReviewSession: NSViewController {
     /// GitHub numbers LF-delimited lines. Verify that the exact source line
     /// occurs in the local patch on the indicated side before navigating.
     func revealPullComment(path: String, line: Int, previous: Bool, head: String) -> Bool {
-        guard line > 0, let input = summaryInput, input.snapshot.currentCommit == head,
-            input.snapshot.change.path.utf8.elementsEqual(path.utf8),
-            let (source, range) = input.snapshot.sourceLine(line, previous: previous)
-        else { return false }
-        guard range.length > 0,
-            GitHubReviewPreview.lines(
-                for: range, in: source,
-                patch: input.snapshot.diff, previous: previous) == line...line
+        guard let input = summaryInput,
+            let (_, range) = input.snapshot.verifiedCommentLine(path: path, line: line, previous: previous, head: head)
         else { return false }
         return revealSource(input.id, range: range, earlier: previous, comment: false)
     }

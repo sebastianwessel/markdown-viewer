@@ -1,0 +1,4 @@
+"rename" = "Umbenennen …";
+"trash" = "In den Papierkorb legen";
+"copyPath" = "Pfadname kopieren";
+"keyboardHelp" = "Wähle eine lokale Datei aus. Mit der Eingabetaste benennst du sie um, mit ⌘⌫ legst du sie in den Papierkorb und mit ⌥⌘C kopierst du den Pfad.";

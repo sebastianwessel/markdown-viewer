@@ -4,34 +4,41 @@ import MermaidRender
 
 /// Compare the geometry that MermaidKit actually draws. More room for a rank
 /// can separate a crossing or move a label off a neighboring connector.
-enum FlowchartLayoutSelection {
-    static func spacing(for diagram: MermaidDiagram) -> DiagramSpacing {
-        // Scene lint and route comparison are pairwise. Keep the extra passes
-        // bounded while retaining the engine's full routing for larger charts.
-        guard case .flowchart(let chart) = diagram, (2...48).contains(chart.edges.count),
-              chart.nodes.count + chart.subgraphs.count <= 32 else { return .regular }
+struct FlowchartLayoutSelection {
+    private(set) var spacing = DiagramSpacing.regular
+    private(set) var findings: [LayoutViolation] = []
 
-        var best = DiagramSpacing.regular
-        var bestScore = score(diagram, spacing: best)
-        for candidate in [DiagramSpacing.comfortable, DiagramSpacing(nodeGap: 60, layerGap: 100), .compact] {
-            if bestScore == (0, 0, 0) { break }
-            let candidateScore = score(diagram, spacing: candidate)
-            if candidateScore < bestScore {
-                best = candidate
-                bestScore = candidateScore
+    init(for diagram: MermaidDiagram) {
+        // Scene lint and route comparison are pairwise. Limit the search to
+        // four layouts, retaining the engine's full routing for larger charts.
+        guard case .flowchart(let chart) = diagram, (2...48).contains(chart.edges.count),
+            chart.nodes.count + chart.subgraphs.count <= 32
+        else { return }
+
+        func evaluate(_ spacing: DiagramSpacing) -> (score: (Int, Int, Int), findings: [LayoutViolation]) {
+            let scene = DiagramScene.lower(
+                diagram, measure: MermaidRender.MermaidRenderer.textMeasurer, spacing: spacing)
+            let findings = DiagramLayoutLinter.lint(scene).filter { $0.kind != "edge-crossings" }
+            let errors = findings.count { $0.severity == .error }
+            return ((errors, findings.count - errors, Self.crossingCount(in: scene)), findings)
+        }
+
+        // Snapping can separate connectors sharing a lane even when more
+        // space alone doesn't. Only try it when regular has geometric defects.
+        var best = evaluate(spacing)
+        let alternatives: [DiagramSpacing] =
+            best.score.0 > 0
+            ? [.init(gridSnap: 4), .comfortable, .init(nodeGap: 60, layerGap: 100)]
+            : [.comfortable, .init(nodeGap: 60, layerGap: 100), .compact]
+        for candidate in alternatives {
+            if best.score == (0, 0, 0) { break }
+            let result = evaluate(candidate)
+            if result.score < best.score {
+                spacing = candidate
+                best = result
             }
         }
-        return best
-    }
-
-    /// Keep boxes, edges and labels legible first, then minimize crossings.
-    /// Ties retain the earlier candidate, starting with the original layout.
-    private static func score(_ diagram: MermaidDiagram, spacing: DiagramSpacing) -> (Int, Int, Int) {
-        let scene = DiagramScene.lower(diagram, measure: MermaidRender.MermaidRenderer.textMeasurer, spacing: spacing)
-        let findings = DiagramLayoutLinter.lint(scene)
-        let defects = findings.filter { $0.severity == .error }.count
-        let warnings = findings.filter { $0.severity == .warning && $0.kind != "edge-crossings" }.count
-        return (defects, warnings, crossingCount(in: scene))
+        findings = best.findings
     }
 
     /// The linter emits one warning above a threshold. Count intersections

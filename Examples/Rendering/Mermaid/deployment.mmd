@@ -1,0 +1,16 @@
+flowchart TD
+    accTitle: Production deployment
+    accDescr: Publish a verified build to a canary, promote it after checks, or restore the last release if either health check fails.
+    Build[Build artifact] --> Tests{Tests pass?}
+    Tests -->|No| Fix[Fix and retry]
+    Fix --> Build
+    Tests -->|Yes| Sign[Sign release]
+    Sign --> Canary[Deploy canary]
+    Canary --> Health{Error rate below 2%?}
+    Health -->|Yes| Promote[Promote to all regions]
+    Health -->|No| Restore[Restore last release]
+    Promote --> Verify{All regions healthy?}
+    Verify -->|No| Restore
+    Verify -->|Yes| Complete[Record successful release]
+    Restore --> Alert[Notify on-call engineer]
+    Alert --> Fix

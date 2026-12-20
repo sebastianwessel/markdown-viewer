@@ -28,7 +28,7 @@ app="$staging/Markdown Viewer.app"
 extension="$app/Contents/PlugIns/Markdown Preview.appex"
 for bundle in "$app" "$extension"; do
     mkdir -p "$bundle/Contents/MacOS" "$bundle/Contents/Resources"
-    cp Sources/ReaderRendering/Resources/emoji-aliases.tsv "$bundle/Contents/Resources/"
+    ditto Sources/ReaderRendering/Resources "$bundle/Contents/Resources"
     ditto Packaging/Licenses "$bundle/Contents/Resources/Licenses"
 done
 cp Packaging/App-Info.plist "$app/Contents/Info.plist"

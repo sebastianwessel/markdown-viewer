@@ -1,8 +1,7 @@
 import AppKit
 
 private func reportString(_ key: String) -> String {
-    let bundle: Bundle = Bundle.main.bundleURL.pathExtension == "app" ? .main : .module
-    return bundle.localizedString(forKey: key, value: nil, table: "ProblemReporter")
+    localized(key, table: "ProblemReporter")
 }
 
 /// The only information allowed to cross the browser boundary. Keep this

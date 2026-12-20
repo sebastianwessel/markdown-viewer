@@ -114,6 +114,7 @@ final class ReviewCheckpointTests: XCTestCase {
         checkpoint.decisions[b.id] = .reopen
         try store.save(&checkpoint)
         XCTAssertThrowsError(try store.save(&stale))
+        XCTAssertThrowsError(try store.staleRequests(in: stale))
         let first = try XCTUnwrap(same.history().first)
         XCTAssertEqual(first.decisions, checkpoint.decisions)
         XCTAssertEqual(first.responses, checkpoint.responses)
@@ -134,6 +135,7 @@ final class ReviewCheckpointTests: XCTestCase {
         XCTAssertEqual(try store.history().map(\.id), [newer.id, checkpoint.id])
         try store.delete(checkpoint)
         XCTAssertThrowsError(try same.save(&checkpoint))
+        XCTAssertThrowsError(try same.staleRequests(in: checkpoint))
         XCTAssertEqual(try same.history().map(\.id), [newer.id])
         try same.delete(newer)
         XCTAssertTrue(try store.history().isEmpty)

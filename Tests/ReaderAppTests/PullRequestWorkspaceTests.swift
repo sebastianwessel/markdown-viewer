@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import XCTest
 
 @testable import ReaderApp
@@ -133,7 +134,6 @@ final class PullRequestWorkspaceTests: XCTestCase {
 
     @MainActor
     func testRetryRechecksCheckoutAndOffersTheOnlyMatchingPullWithoutNestedMenus() async throws {
-        try XCTSkipIf(CGSessionCopyCurrentDictionary() == nil, "Requires a logged-in macOS desktop.")
         _ = NSApplication.shared
         let checkout = Checkout()
         checkout.origin = nil
@@ -142,32 +142,107 @@ final class PullRequestWorkspaceTests: XCTestCase {
             contentRect: NSRect(x: 0, y: 0, width: 650, height: 480),
             styleMask: [.titled], backing: .buffered, defer: false)
         parent.isReleasedWhenClosed = false
-        parent.makeKeyAndOrderFront(nil)
+        let hasDesktop = CGSessionCopyCurrentDictionary() != nil
+        if hasDesktop { parent.makeKeyAndOrderFront(nil) }
         defer { parent.close() }
         var compared: Int?
         sheet.begin(on: parent) { branch, pull, _ in
             XCTAssertEqual(branch.ref, "refs/remotes/origin/main")
             compared = pull.number
         }
-        let panel = try XCTUnwrap(parent.attachedSheet)
+        let panel = sheet.panel
+        if hasDesktop { XCTAssertTrue(parent.attachedSheet === panel) }
         defer { if parent.attachedSheet === panel { parent.endSheet(panel) } }
         let content = try XCTUnwrap(panel.contentView)
         func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
         let primary = try XCTUnwrap(
-            descendants(content).compactMap { $0 as? NSButton }.first { $0.keyEquivalent == "\r" })
+            descendants(content).compactMap { $0 as? NSButton }.first {
+                $0.title == gitHubReviewString("Compare") || $0.title == pullRequestString("retry")
+            })
         for _ in 0..<150 where !primary.isEnabled { try await Task.sleep(for: .milliseconds(20)) }
-        XCTAssertEqual(primary.title, workspaceString("retry"))
+        XCTAssertEqual(primary.title, pullRequestString("retry"))
+        XCTAssertEqual(primary.keyEquivalent, "\r")
         XCTAssertTrue(checkout.requests.isEmpty)
         checkout.origin = "git@github.com:editor/docs.git"
-        primary.performClick(nil)
+        XCTAssertTrue(primary.sendAction(primary.action, to: primary.target))
         for _ in 0..<150 where !primary.isEnabled { try await Task.sleep(for: .milliseconds(20)) }
         XCTAssertEqual(primary.title, gitHubReviewString("Compare"))
-        let field = try XCTUnwrap(descendants(content).compactMap { $0 as? NSTextField }.first { $0.isEditable })
+        let field = try XCTUnwrap(
+            descendants(content).compactMap { $0 as? NSTextField }.first {
+                $0.accessibilityLabel() == pullRequestString("input")
+            })
         XCTAssertEqual(field.stringValue, "#42")
         XCTAssertEqual(checkout.requests, ["repos/editor/docs/pulls?state=open&per_page=100&page=1"])
+        XCTAssertTrue(primary.isEnabled)
+        XCTAssertEqual(primary.keyEquivalent, "\r")
+        // AppKit runs the sheet completion only for a visible parent.
+        guard hasDesktop else { return }
         primary.performClick(nil)
         for _ in 0..<150 where compared == nil { try await Task.sleep(for: .milliseconds(20)) }
         XCTAssertEqual(compared, 42)
+    }
+
+    @MainActor
+    func testLoadedCommentsUseNativeSearchAndKeepFilterOnRefresh() async throws {
+        _ = NSApplication.shared
+        let checkout = Checkout()
+        checkout.comments = [comment]
+        let client = checkout.client()
+        let pull = try await client.openPulls(in: "editor/docs").first
+        let sheet = PullRequestWorkspace(action: .comments, client: client, preferredPull: pull)
+        let parent = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 650, height: 480),
+            styleMask: [.titled], backing: .buffered, defer: false)
+        parent.isReleasedWhenClosed = false
+        defer { parent.close() }
+        sheet.begin(
+            on: parent, canReveal: true, editComment: { _ in XCTFail("Stale comment opened an editor") },
+            completion: { _, _, _ in XCTFail("Search must not open a comparison") })
+        let panel = sheet.panel
+        defer { if parent.attachedSheet === panel { parent.endSheet(panel) } }
+        let content = try XCTUnwrap(panel.contentView)
+        content.layoutSubtreeIfNeeded()
+        func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+        let primary = try XCTUnwrap(
+            descendants(content).compactMap { $0 as? NSButton }.first {
+                $0.title == pullRequestString("commentsButton")
+            })
+        let find = NSMenuItem(title: "", action: #selector(ReaderWindow.findInDocument(_:)), keyEquivalent: "f")
+        find.tag = NSTextFinder.Action.showFindInterface.rawValue
+        XCTAssertFalse(sheet.validateMenuItem(find))
+        for _ in 0..<150 where !primary.isEnabled { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertEqual(primary.keyEquivalent, "\r")
+        func load() async throws {
+            XCTAssertTrue(primary.sendAction(primary.action, to: primary.target))
+            for _ in 0..<150 where !primary.isEnabled { try await Task.sleep(for: .milliseconds(20)) }
+            XCTAssertTrue(sheet.validateMenuItem(find))
+        }
+        try await load()
+        content.layoutSubtreeIfNeeded()
+        let filter = try XCTUnwrap(descendants(content).compactMap { $0 as? NSSearchField }.first)
+        let host = try XCTUnwrap(
+            descendants(content).compactMap { $0 as? NSHostingView<PullRequestCommentList?> }.first)
+        XCTAssertTrue(primary.keyEquivalent.isEmpty)
+        sheet.findInDocument(find)
+        XCTAssertNotNil(filter.currentEditor())
+        XCTAssertGreaterThan(filter.bounds.width, 200)
+        XCTAssertGreaterThan(host.bounds.height, 60)
+        XCTAssertEqual(filter.accessibilityLabel(), pullRequestString("filter"))
+        filter.stringValue = "RAVI"
+        XCTAssertTrue(filter.sendAction(filter.action, to: filter.target))
+        XCTAssertEqual(host.rootView?.filter, "RAVI")
+        try await load()
+        XCTAssertEqual(host.rootView?.filter, "RAVI")
+        XCTAssertEqual(filter.stringValue, "RAVI")
+        let rows = try XCTUnwrap(host.rootView)
+        checkout.forcePush = true
+        let edit = try XCTUnwrap(rows.edit)
+        edit(try XCTUnwrap(rows.comments.items.first))
+        for _ in 0..<150 where !primary.isEnabled { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertTrue(primary.isEnabled)
+        XCTAssertEqual(host.rootView?.filter, "RAVI")
+        let message = GitHubReviewError.stale.message(for: 42)
+        XCTAssertTrue(descendants(content).compactMap { $0 as? NSTextField }.contains { $0.stringValue == message })
     }
 
     func testRepositoryIdentitySurvivesRedirectsAndOriginChanges() async throws {
@@ -227,6 +302,8 @@ final class PullRequestWorkspaceTests: XCTestCase {
             XCTAssertEqual(branch.pinnedCommit, baseID)
             XCTAssertEqual(pull.head.sha, headID)
             let comments = try await client.inlineComments(target())
+            XCTAssertFalse(comments.isCheckedOut)
+            XCTAssertEqual(comments.help(canEdit: true), pullRequestString("checkoutHelp"))
             XCTAssertEqual(comments.items.first?.anchor(in: comments)?.line, 7)
             let session = try await client.discover(preferred: pull)
             XCTAssertTrue(session.isPinned)
@@ -336,6 +413,9 @@ final class PullRequestWorkspaceTests: XCTestCase {
             "line": 8, "side": "LEFT",
         ])
         let comments = try await checkout.client().inlineComments(target())
+        XCTAssertTrue(comments.isCheckedOut)
+        XCTAssertEqual(comments.help(canEdit: true), pullRequestString("editHelp"))
+        XCTAssertEqual(comments.help(canEdit: false), pullRequestString("replyHelp"))
         XCTAssertEqual(comments.items.count, 2)
         XCTAssertEqual(checkout.requests.count, 3)
         XCTAssertEqual(comments.matching("RAVI").map(\.id), [19])
@@ -370,10 +450,14 @@ final class PullRequestWorkspaceTests: XCTestCase {
         }
         let comments = try await checkout.client().inlineComments(target())
         XCTAssertEqual(comments.items.count, changes.count)
+        XCTAssertEqual(comments.help(canEdit: true), pullRequestString("replyHelp"))
         for item in comments.items {
             XCTAssertNil(item.anchor(in: comments))
             XCTAssertNotNil(item.destination(for: comments.target))
         }
+        checkout.comments = [comment.merging(["side": "LEFT"]) { _, value in value }]
+        let previous = try await checkout.client().inlineComments(target())
+        XCTAssertEqual(previous.help(canEdit: true), pullRequestString("replyHelp"))
         checkout.comments = [comment]
         checkout.remoteCommit = otherID
         let other = try await checkout.client().inlineComments(target())

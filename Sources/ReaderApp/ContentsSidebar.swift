@@ -18,7 +18,13 @@ final class ContentsSidebar: NSViewController, NSTableViewDataSource, NSTableVie
     private let empty = NSTextField(wrappingLabelWithString: localized("This document has no headings."))
     private var headings: [ReaderHeading] = []
     private var selecting = false
-    private weak var followedReader: ReaderView?
+    private weak var followedText: NSTextView?
+    private var headingID: ((Int) -> String?)?
+    var isEditingDocument = false {
+        didSet {
+            if isEditingDocument { showOutline() } else { refreshTab() }
+        }
+    }
     private var lastBounds: NSRect?
     private var followScheduled = false
     private var headingRows: [String: Int] = [:]
@@ -198,9 +204,11 @@ final class ContentsSidebar: NSViewController, NSTableViewDataSource, NSTableVie
 
     private func refreshTab() {
         choices = [.outline]
-        if notesView != nil { choices.append(.notes) }
-        if summary.input != nil { choices.append(.summary) }
-        if chatView != nil { choices.append(.chat) }
+        if !isEditingDocument {
+            if notesView != nil { choices.append(.notes) }
+            if summary.input != nil { choices.append(.summary) }
+            if chatView != nil { choices.append(.chat) }
+        }
         let selected = showsChat ? Tab.chat : (choices.contains(navigation) ? navigation : .outline)
         let wasShowingNotes = showsNotes
         showsNotes = selected == .notes
@@ -324,20 +332,26 @@ final class ContentsSidebar: NSViewController, NSTableViewDataSource, NSTableVie
     /// Follow the current revision, including the surviving pane of a deletion.
     /// Passive scrolling changes only the outline selection, never navigation history.
     func follow(_ reader: ReaderView) {
-        if followedReader !== reader {
+        follow(reader.textView) { [weak reader] in reader?.headingID(at: $0) }
+    }
+
+    func follow(_ text: NSTextView, headingID: @escaping (Int) -> String?) {
+        guard let clip = text.enclosingScrollView?.contentView else { return }
+        self.headingID = headingID
+        if followedText !== text {
             let center = NotificationCenter.default
-            if let previous = followedReader?.contentView {
+            if let previous = followedText?.enclosingScrollView?.contentView {
                 center.removeObserver(self, name: NSView.boundsDidChangeNotification, object: previous)
             }
-            followedReader = reader
-            reader.contentView.postsBoundsChangedNotifications = true
+            followedText = text
+            clip.postsBoundsChangedNotifications = true
             center.addObserver(
                 self, selector: #selector(scheduleFollow),
-                name: NSView.boundsDidChangeNotification, object: reader.contentView)
+                name: NSView.boundsDidChangeNotification, object: clip)
         }
         // Keep explicit jumps to headings near the lower edge selected until
         // another scroll. A heading need not be the first visible line.
-        lastBounds = table.selectedRow == -1 ? nil : reader.contentView.bounds
+        lastBounds = table.selectedRow == -1 ? nil : clip.bounds
         scheduleFollow()
     }
 
@@ -352,12 +366,11 @@ final class ContentsSidebar: NSViewController, NSTableViewDataSource, NSTableVie
     }
 
     private func followVisibleHeading() {
-        guard let reader = followedReader, !scroll.isHidden, !headings.isEmpty,
+        guard let text = followedText, let reader = text.enclosingScrollView, !scroll.isHidden, !headings.isEmpty,
             !reader.isHiddenOrHasHiddenAncestor, !view.isHiddenOrHasHiddenAncestor
         else { return }
         let bounds = reader.contentView.bounds
         guard bounds != lastBounds, bounds.height > 0 else { return }
-        let text = reader.textView
         let visible = text.visibleRect
         guard !visible.isEmpty else { return }
         lastBounds = bounds
@@ -371,7 +384,7 @@ final class ContentsSidebar: NSViewController, NSTableViewDataSource, NSTableVie
             let point = NSPoint(x: origin.x + 1, y: visible.minY + min(visible.height / 4, origin.y + 10))
             index = text.characterIndexForInsertion(at: point)
         }
-        if index != NSNotFound { selectHeading(reader.headingID(at: index)) }
+        if index != NSNotFound { selectHeading(headingID?(index)) }
     }
 
     override func viewDidAppear() {
@@ -432,7 +445,7 @@ final class ContentsSidebar: NSViewController, NSTableViewDataSource, NSTableVie
         let row = table.selectedRow
         if headings.indices.contains(row) {
             navigate?(headings[row].id)
-            lastBounds = followedReader?.contentView.bounds
+            lastBounds = followedText?.enclosingScrollView?.contentView.bounds
         }
     }
 }

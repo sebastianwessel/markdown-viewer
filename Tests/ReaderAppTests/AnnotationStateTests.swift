@@ -29,7 +29,7 @@ final class AnnotationStateTests: XCTestCase {
         let comment = review.makeCommentItem(identifier: .init("comment"))
         let menu = NSMenu()
         review.populateMenu(menu)
-        let highlight = try XCTUnwrap(menu.items.first { $0.title == reviewString("Highlight Selection") })
+        let highlight = try XCTUnwrap(menu.item(withTitle: reviewString("Highlight Privately")))
         let delete = try XCTUnwrap(menu.items.first { $0.title == reviewString("Delete Annotation") })
         let store = ReviewStore(document: url)
 
@@ -45,13 +45,15 @@ final class AnnotationStateTests: XCTestCase {
         XCTAssertTrue(comment.isEnabled)
         XCTAssertTrue(review.validateMenuItem(highlight))
         for _ in 0..<2 {
+            sidebar.setNotesVisible(false)
             XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(highlight.action), to: highlight.target, from: highlight))
+            XCTAssertTrue(sidebar.isShowingNotes)
+            XCTAssertEqual(sidebar.selectedNote, try store.load().first)
+            XCTAssertEqual(reader.textView.selectedRange(), selection)
         }
         let saved = try XCTUnwrap(store.load().first)
         XCTAssertEqual(try store.load().count, 1)
-        XCTAssertFalse(sidebar.isShowingNotes)
-        sidebar.showNotes()
-        XCTAssertEqual(sidebar.selectedNote?.id, saved.id)
+        XCTAssertFalse(ReviewDraft.shareable(saved))
         XCTAssertEqual(saved.intent, .note)
         XCTAssertEqual(saved.source?.range, (source as NSString).range(of: "ridge"))
         XCTAssertEqual(saved.source?.heading, "Review")
