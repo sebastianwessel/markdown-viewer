@@ -75,8 +75,13 @@ final class InspectorResizeTests: XCTestCase {
         // A wide Chat preference must fit around Files in a narrower window.
         window.setContentSize(NSSize(width: 1000, height: 650))
         window.contentView?.layoutSubtreeIfNeeded()
+        let document = controller.splitViewItems[1]
+        let spare = document.viewController.view.frame.width - document.minimumThickness
+        let maximumChat = sidebar.view.frame.width + spare
+        XCTAssertLessThan(maximumChat, 510)
         sidebar.showChat()
-        checkWidth(1000 - filesWidth - controller.splitViewItems[1].minimumThickness)
+        checkWidth(maximumChat)
+        XCTAssertEqual(document.viewController.view.frame.width, document.minimumThickness, accuracy: 1)
         sidebar.showNotes()
         checkWidth(315)
         window.setContentSize(NSSize(width: 1200, height: 700))

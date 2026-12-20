@@ -1387,8 +1387,11 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
     private static let minimumChatWidth: CGFloat = 400
 
     private var availableInspectorWidth: CGFloat {
-        let files = contents.isCollapsed ? 0 : reviewSidebar.view.frame.width
-        return split.splitView.bounds.width - files - split.splitViewItems[1].minimumThickness
+        // The sidebar content can be inset from its split item. Measure from
+        // the document's actual leading edge, including any system spacing.
+        let panes = split.splitView
+        let leadingEdge = panes.convert(comparison.view.bounds, from: comparison.view).minX
+        return panes.bounds.maxX - leadingEdge - split.splitViewItems[1].minimumThickness
     }
 
     private func resizeInspector(forChat visible: Bool) {
