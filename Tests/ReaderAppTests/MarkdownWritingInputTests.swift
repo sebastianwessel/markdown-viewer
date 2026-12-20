@@ -27,6 +27,24 @@ final class MarkdownWritingInputTests: XCTestCase {
         XCTAssertEqual(view.string, "🚲 ~~café 🐈~~")
     }
 
+    func testUnwrapSelectedMarkersPreservesUnicodeAndSelection() {
+        let formats: [(String, MarkdownWritingTextView.Format)] = [
+            ("**", .bold), ("*", .italic), ("~~", .strike), ("`", .code)
+        ]
+        for (marker, format) in formats {
+            for content in ["café 🐈", "e\u{301} 👩‍👩‍👧‍👦", "\u{301}mark", "mark\u{301}"] {
+                let marked = marker + content + marker
+                let editor = view("Before " + marked + " after", selecting: marked)
+                editor.format(format)
+                XCTAssertEqual(editor.string, "Before " + content + " after")
+                // AppKit expands a selection to include the preceding space when
+                // a leading combining mark joins that space's grapheme cluster.
+                let selected = (editor.string as NSString).substring(with: editor.selectedRange())
+                XCTAssertEqual(selected, content.hasPrefix("\u{301}") ? " " + content : content)
+            }
+        }
+    }
+
     func testFormattingAnInsertionPointAndMultilineSelection() {
         let view = view("Text ")
         view.format(.italic)

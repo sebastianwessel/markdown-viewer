@@ -1,5 +1,9 @@
 # Verification
 
+**MD-WRITE (Unicode delimiter regression).** The focused Swift test passed for unwrapping selected bold, italic, strike and code markers around emoji and combining characters, including a combining mark adjacent to a delimiter. AppKit expands the selection to the preceding space when a leading combining mark joins that space; the document text remains intact. The full Swift suite passed, including 423 application tests. The workflow check and direct app build passed. A packaged desktop editing check remains outstanding.
+
+**MD-DISTRIBUTION.** Served the revised landing page locally in the in-app browser, verified the fictional Atlas disclosure and opened the film dialog; the video began playing and the close control returned to the page. Audio and responsive layouts were not rechecked in this pass.
+
 The native refactor was exercised on arm64 macOS 27.2.1 (26B131), using Xcode 27.2 (27B52). The application and Quick Look extension target macOS 14. Use the same `Examples/Field-Notes.md` and adjacent Assets directory to repeat the checks.
 
 ## Narrated walkthrough and website checks, December 20, 2026

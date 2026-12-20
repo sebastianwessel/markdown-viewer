@@ -91,10 +91,13 @@ struct MarkdownWritingInput {
         func unwrapped(_ range: NSRange, _ content: String) -> Edit {
             Edit(range: range, text: content, selection: NSRange(location: range.location, length: content.utf16.count))
         }
-        if body.hasPrefix(marker), body.hasSuffix(marker), body.utf16.count >= 2 * width,
+        if body.utf16.count >= 2 * width,
+            (body as NSString).substring(with: NSRange(location: 0, length: width)) == marker,
+            (body as NSString).substring(with: NSRange(location: body.utf16.count - width, length: width)) == marker,
             marker != "*" || !body.hasPrefix("**") || body.hasPrefix("***")
         {
-            return unwrapped(selection, String(body.dropFirst(width).dropLast(width)))
+            let content = (body as NSString).substring(with: NSRange(location: width, length: body.utf16.count - 2 * width))
+            return unwrapped(selection, content)
         }
         if body.utf16.count == selection.length, start >= width, end + width <= ns.length,
             ns.substring(with: outer) == marker + body + marker,
