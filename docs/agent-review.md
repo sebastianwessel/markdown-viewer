@@ -2,7 +2,7 @@
 
 Use the helper bundled with Markdown Viewer to pause a coding agent while you read a Markdown file on your Mac. Your existing agent keeps its own model, account and permissions. You can try the same workflow in Terminal first.
 
-To ask your own questions while reading, choose [Ask Assistant](reader-guide.md#ask-an-assistant) in version 1.0. Chat can use Apple’s on-device model or a supported Claude Code or Codex installation. It needs no waiting agent or MCP setup. Returning feedback to a waiting agent is a separate action. The sharing settings for Claude Code and Codex in Chat apply only to Chat.
+To ask your own questions while reading, choose [Ask Assistant](reader-guide.md#ask-an-assistant) in version 1.0. Chat can use Apple’s on-device model or a supported Claude Code or Codex installation. It needs no waiting agent or MCP setup. Returning feedback to a waiting agent is a separate action. Close Chat before requesting a review of the same document. If a chat is still open, the reader declines the incoming request to protect your draft. The sharing settings for Claude Code and Codex in Chat apply only to Chat.
 
 ## Try it in Terminal
 

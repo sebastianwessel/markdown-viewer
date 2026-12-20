@@ -66,8 +66,7 @@ extension GitHubReviewClient {
         let checkout = try checkout()
         guard checkout.repository == target.repository else { throw GitHubReviewError.stale }
         let endpoint = "repos/\(checkout.repository)/pulls/\(target.number)"
-        let pull: Pull = try read(endpoint)
-        guard pull.number == target.number else { throw GitHubReviewError.stale }
+        let pull = try pullRequest(target)
         let comments: [PullRequestComment] = try pages(endpoint + "/comments")
         var seen = Set<Int>()
         return PullRequestComments(

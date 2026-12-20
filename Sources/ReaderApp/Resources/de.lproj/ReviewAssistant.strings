@@ -87,3 +87,9 @@
 "The on-device model declined this request. Try rephrasing your question." = "Das lokale Modell hat die Anfrage abgelehnt. Formuliere deine Frage anders.";
 "The on-device model is busy. Try again in a moment." = "Das lokale Modell ist beschäftigt. Versuche es gleich noch einmal.";
 "The on-device model couldn’t answer. Try again." = "Das lokale Modell konnte nicht antworten. Versuche es erneut.";
+"Diff excerpts" = "Auszüge aus dem Diff";
+"change.summary.full" = "Fasse zusammen, was sich in dieser Datei geändert hat und warum das wichtig ist.";
+"change.summary.partial" = "Fasse nur diese Auszüge zusammen. Die Prüfung deckt einen Teil der Änderungen ab.";
+"change.summary.evidence" = "Vergleiche nur diese Datei. In jedem @@-Abschnitt markiert - die vorherigen Zeilen, + die aktuellen und ein Leerzeichen den unveränderten Kontext. Ignoriere Dateiköpfe und Zeilennummern. Zitiere für jeden Beleg den genauen Wortlaut einer geänderten Zeile.";
+"change.summary.limits" = "Du siehst nur einzelne Abschnitte. Weise zu Beginn kurz auf die Teilprüfung hin. Ziehe keine Schlüsse über die fehlenden Abschnitte.";
+"change.summary.format" = "Schreibe eine kurze Markdown-Liste in einfachem Deutsch. Gruppiere Änderungen unter fett gedruckten Themen. Nenne konkrete Änderungen als kurze Unterpunkte, das Wichtigste zuerst. Übernimm alte und neue Werte samt Einheiten exakt. Benenne hinzugefügte, entfernte oder umgestellte Schritte. Unterscheide präzisere Formulierungen von geänderten Anforderungen. Erkläre nur belegte Auswirkungen. Ignoriere reine Formatierung. Sag, wenn keine inhaltliche Änderung erkennbar ist.";

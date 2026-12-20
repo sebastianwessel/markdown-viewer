@@ -4,6 +4,45 @@ import XCTest
 
 final class ComparisonFooterTests: XCTestCase {
     @MainActor
+    func testReviewActionKeepsBaselineAndRechecksAvailability() throws {
+        _ = NSApplication.shared
+        let footer = ComparisonFooter()
+        let picker = try XCTUnwrap(footer.view.subviews.compactMap { $0 as? NSPopUpButton }.first)
+        let root = URL(fileURLWithPath: "/sample")
+        let branch = GitComparisonBranch(ref: "refs/heads/main", name: "main", isRemote: false)
+        let context = GitComparisonOptions(root: root, source: "feature", branches: [branch])
+        let baseline = GitComparisonBaseline.branch(branch.ref)
+        var reviews = 0
+        var allowed = true
+        footer.onBaselineChange = { _ in XCTFail("Opening a sheet cannot change the comparison") }
+        footer.canReviewPullRequest = { allowed }
+        footer.onReviewPullRequest = { reviews += 1 }
+        footer.setComparisonContext(context, baseline: baseline)
+        let title = sidebarString("Review a Pull Request…")
+        let viewMenu = footer.makeBaselineMenu()
+        guard ReaderDistribution.current.supportsExternalTools else {
+            XCTAssertNil(picker.item(withTitle: title))
+            XCTAssertNil(viewMenu.item(withTitle: title))
+            return
+        }
+        let review = try XCTUnwrap(picker.item(withTitle: title))
+        let menuReview = try XCTUnwrap(viewMenu.item(withTitle: title))
+        try XCTUnwrap(picker.menu).performActionForItem(at: picker.index(of: review))
+        XCTAssertEqual(picker.selectedItem?.representedObject as? GitComparisonBaseline, baseline)
+        XCTAssertEqual(reviews, 1)
+        XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(menuReview.action), to: menuReview.target, from: menuReview))
+        XCTAssertEqual(reviews, 2)
+        allowed = false
+        NotificationCenter.default.post(name: NSPopUpButton.willPopUpNotification, object: picker)
+        XCTAssertFalse(review.isEnabled)
+        XCTAssertFalse(try XCTUnwrap(footer.makeBaselineMenu().item(withTitle: title)).isEnabled)
+        XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(menuReview.action), to: menuReview.target, from: menuReview))
+        XCTAssertEqual(reviews, 2)
+        footer.setComparisonContext(nil, baseline: .workingTree)
+        XCTAssertNil(picker.item(withTitle: title))
+    }
+
+    @MainActor
     func testCompactFooterRemainsAtBottomAndDoesNotOverlapListing() throws {
         _ = NSApplication.shared
         let sidebar = ReviewSidebar()

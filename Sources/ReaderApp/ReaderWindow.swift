@@ -47,7 +47,8 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
     private var activePull: GitHubReviewClient.Pull? {
         guard let context = pullContext, context.root == repositoryRoot, comparison.isActive,
             comparison.baseline == .branch(context.ref),
-            comparison.summaryInput?.snapshot.currentCommit == context.pull.head.sha
+            let snapshot = comparison.summaryInput?.snapshot,
+            snapshot.currentCommit == context.pull.head.sha, snapshot.targetCommit == context.pull.base.sha
         else { return nil }
         return context.pull
     }
@@ -127,8 +128,20 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
             comparison?.revealSummary(id, item: item, comment: comment) == true
         }
         sidebar.onEndChat = { [weak self] in self?.activeAssistant?.close() }
-        sidebar.onChatVisibility = { [weak self] visible in self?.activeAssistant?.setChatVisible(visible) }
-        sidebar.summary.onAsk = { [weak self] in self?.askAssistant() }
+        sidebar.onChatVisibility = { [weak self] visible in
+            guard let self else { return }
+            resizeInspector(forChat: visible)
+            activeAssistant?.setChatVisible(visible)
+        }
+        sidebar.summary.onAsk = { [weak self] id in self?.summarizeChanges(id) }
+        sidebar.summary.onOpenChange = { [weak self] id, url in
+            guard let self, comparison.summaryInput?.id == id, changedFiles[url.path]?.url == url,
+                canReviewRepository
+            else { return }
+            openSidebarFile(url)
+        }
+        reviewSidebar.comparisonFooter.onReviewPullRequest = { [weak self] in self?.reviewPullRequest() }
+        reviewSidebar.comparisonFooter.canReviewPullRequest = { [weak self] in self?.canReviewRepository == true }
         reviewFlow.branchScope = { [weak comparison] in comparison?.branchReviewScope }
         reviewFlow.preferredPull = { [weak self] in self?.activePull }
         reviewFlow.onHandoffStatusChange = { [weak self] in self?.updateGuidance() }
@@ -371,6 +384,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         find.update(document: documentURL)
         properties.update(comparison.displayedProperties, baseline: comparison.propertyBaseline,
                           comparesVersions: comparison.hasPropertyChanges, showsBefore: comparison.showsBefore)
+        sidebar.summary.pullNumber = activePull?.number
         sidebar.updateSummary(comparison.summaryInput)
         if !comparison.isLoading && activePull == nil { pullContext = nil }
         sidebar.update(comparison.focusedReader.headings, selected: history.current?.fragment,
@@ -516,15 +530,15 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         return left.utf8.elementsEqual(right.utf8)
     }
 
-    private func display(_ entry: ReaderHistory.Entry, reloading: Bool = false) throws {
+    private func display(_ entry: ReaderHistory.Entry, reloading: Bool = false, reloadResources: Bool = false) throws {
         guard entry.url != documentURL || reloading else { return }
         let original: String?
         if Self.isReadableOriginal(entry.url) {
             // A branch snapshot can be readable even if the working file is not UTF-8.
             if reloading || (entry.snapshotRoot != nil && entry.review != nil) {
-                original = try? String(contentsOf: entry.url, encoding: .utf8)
+                original = try? ReaderFileData.text(entry.url)
             } else {
-                original = try String(contentsOf: entry.url, encoding: .utf8)
+                original = try ReaderFileData.text(entry.url)
             }
         } else if entry.snapshotRoot != nil || reloading {
             original = nil
@@ -532,6 +546,10 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
             throw CocoaError(.fileReadNoSuchFile, userInfo: [NSURLErrorKey: entry.url])
         }
         if reloading, Self.sameSource(readingSource, original) {
+            if reloadResources, let original {
+                try reader.showDocument(original, at: entry.url)
+                activeAssistant?.refreshHighlights()
+            }
             review?.reload()
             return
         }
@@ -555,11 +573,11 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
     }
 
     @discardableResult
-    private func refreshReadingCopy() -> Bool {
+    private func refreshReadingCopy(reloadResources: Bool = false) -> Bool {
         guard let entry = history.current else { return true }
         let viewport = reader.contentView.bounds.origin
         do {
-            try display(entry, reloading: true)
+            try display(entry, reloading: true, reloadResources: reloadResources)
             reader.restoreScrollPosition(viewport)
             updateDocumentPresentation()
             updateReviewActions()
@@ -679,6 +697,8 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
             if comparison.isActive {
                 menu.addItem(withTitle: summaryString("menu"), action: #selector(showSummary), keyEquivalent: "")
                     .target = self
+                menu.addItem(withTitle: summaryString("summarize"), action: #selector(summarizeFile), keyEquivalent: "")
+                    .target = self
             }
             menu.addItem(
                 withTitle: assistantString("Ask Assistant…"), action: #selector(askAssistant), keyEquivalent: ""
@@ -690,6 +710,22 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         guard comparison.isReady, window?.attachedSheet == nil, review?.isComposing != true else { return }
         outline.isCollapsed = false
         sidebar.showSummary()
+    }
+
+    @objc private func summarizeFile() {
+        if let id = comparison.summaryInput?.id { summarizeChanges(id) }
+    }
+
+    private func summarizeChanges(_ id: UUID) {
+        guard canAsk, let window, let input = comparison.summaryInput, input.id == id,
+            input.hasPatch, activeAssistant?.panel.attachedSheet == nil
+        else { return }
+        if let assistant = activeAssistant, !assistant.canReplaceDraft {
+            revealChat(assistant, in: window)
+            return
+        }
+        askAssistant()
+        activeAssistant?.prepareChangeSummary()
     }
 
     private var canAskAboutSnapshot: Bool {
@@ -791,12 +827,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
             return
         }
         previousInspector = (outline.isCollapsed, sidebar.view.frame.width)
-        outline.maximumThickness = 580
-        outline.minimumThickness = 400
-        outline.preferredThicknessFraction = 0.37
         outline.isCollapsed = false
-        split.view.layoutSubtreeIfNeeded()
-        split.splitView.setPosition(size.width - max(410, min(480, size.width * 0.37)), ofDividerAt: 1)
         assistant.dock(in: sidebar)
         inspectorObservation = outline.observe(\.isCollapsed, options: [.new]) { [weak self] _, _ in
             MainActor.assumeIsolated {
@@ -806,20 +837,37 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         }
     }
 
+    private func resizeInspector(forChat visible: Bool) {
+        guard let previousInspector else { return }
+        let width = split.splitView.bounds.width
+        let target: CGFloat
+        if visible {
+            guard outline.minimumThickness != 400 else { return }
+            outline.maximumThickness = 580
+            outline.minimumThickness = 400
+            outline.preferredThicknessFraction = 0.37
+            target = max(410, min(480, width * 0.37))
+        } else {
+            outline.minimumThickness = 180
+            outline.maximumThickness = 340
+            outline.preferredThicknessFraction = 0.20
+            target = previousInspector.width > 0 ? previousInspector.width : width * 0.20
+        }
+        if !outline.isCollapsed {
+            split.view.layoutSubtreeIfNeeded()
+            split.splitView.setPosition(width - target, ofDividerAt: 1)
+        }
+    }
+
     private func endChat() {
         chat = nil
         chatSelectionReader = nil
         inspectorObservation = nil
         guard let previousInspector else { return }
-        self.previousInspector = nil
         sidebar.detachChat()
-        outline.minimumThickness = 180
-        outline.maximumThickness = 340
-        outline.preferredThicknessFraction = 0.20
+        resizeInspector(forChat: false)
+        self.previousInspector = nil
         outline.isCollapsed = previousInspector.collapsed
-        if !outline.isCollapsed {
-            split.splitView.setPosition(split.splitView.bounds.width - previousInspector.width, ofDividerAt: 1)
-        }
     }
 
     private func showEvidence(
@@ -844,13 +892,13 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
             let found = surface.showAssistantHighlights(absolute, selected: selected, source: false, scroll: scroll)
             if found && scroll { comparison.followPassage(surface, range: absolute[selected]) }
             return found
-        case .diff, .current, .previous:
+        case .diff, .diffExcerpts, .current, .previous:
             guard let revision = chat.revision else { return false }
             var passages = [(range: NSRange, previous: Bool)]()
             var focus: Int?
             for (index, range) in ranges.enumerated() {
                 let passage =
-                    scope == .diff
+                    scope == .diff || scope == .diffExcerpts
                     ? comparison.assistantDiffPassage(range, revision: revision)
                     : (range: range, previous: scope == .previous)
                 guard let passage else { continue }
@@ -881,8 +929,12 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
     @objc private func pullComments() { openPullRequest(.comments) }
     @objc private func createPull() { openPullRequest(.create) }
 
+    private var canReviewRepository: Bool {
+        !reviewFlow.isWaiting && isInRepository && review?.isComposing != true && window?.attachedSheet == nil
+    }
+
     private func openPullRequest(_ action: PullRequestWorkspace.Action) {
-        guard !reviewFlow.isWaiting, let window, window.attachedSheet == nil, let root = repositoryRoot,
+        guard canReviewRepository, let window, let root = repositoryRoot,
             let documentURL, canLeaveDocument()
         else { return }
         let begin: (GitComparisonBranch, GitHubReviewClient.Pull, PullRequestComment.Anchor?) -> Void = {
@@ -901,7 +953,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
             pendingComment = anchor
         }
         PullRequestWorkspace.present(
-            action, on: window, root: root, preferredNumber: activePull?.number,
+            action, on: window, root: root, preferredPull: activePull,
             showComment: { branch, pull, path, line, previous in
                 begin(branch, pull, .init(path: path, line: line, previous: previous))
             }, compare: { branch, pull in begin(branch, pull, nil) })
@@ -935,7 +987,8 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
     }
 
     func receiveReviewRequest(_ request: ReviewBridge) {
-        guard !reviewFlow.isWaiting, review?.isComposing != true, request.documentURL == documentURL,
+        guard !reviewFlow.isWaiting, activeAssistant == nil, review?.isComposing != true,
+            request.documentURL == documentURL,
             window?.attachedSheet == nil,
             refreshReadingCopy(), availableOriginalURL != nil
         else {
@@ -968,11 +1021,12 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         switch item.action {
         case #selector(commentOnChange): return comparison.commentTitle() != nil
         case #selector(createDecisionRecord): return decisionCandidate != nil
-        case #selector(showSummary): return comparison.isReady && review?.isComposing != true
+        case #selector(showSummary): return comparison.summaryInput != nil && review?.isComposing != true
+        case #selector(summarizeFile): return canAsk && comparison.summaryInput?.hasPatch == true
         case #selector(askAssistant): return canAsk
         case #selector(reviewChangedFiles), #selector(reviewPullRequest), #selector(createPull),
             #selector(pullComments):
-            return !reviewFlow.isWaiting && isInRepository && documentURL != nil && review?.isComposing != true
+            return canReviewRepository
         case #selector(showNotes): return documentURL != nil && review?.isComposing != true
         case #selector(findInDocument(_:)):
             guard let findTarget else { return false }
@@ -1138,6 +1192,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
     func windowShouldClose(_ sender: NSWindow) -> Bool { canLeaveDocument() }
 
     func windowWillClose(_ notification: Notification) {
+        sidebar.summary.overview.reset()
         review?.dismissComposer()
         chat?.assistant.close()
         reviewFlow.close()
@@ -1150,7 +1205,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         reviewSidebar.refreshFiles()
         if ReaderDistribution.current == .appStore && review?.isComposing != true && window?.attachedSheet == nil {
             // A folder selected after a single file can unlock adjacent images and links.
-            if documentURL != nil { _ = refreshReadingCopy() }
+            if documentURL != nil { _ = refreshReadingCopy(reloadResources: true) }
         }
     }
 

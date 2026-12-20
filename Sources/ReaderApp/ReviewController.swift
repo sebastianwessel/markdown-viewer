@@ -184,7 +184,7 @@ final class ReviewController: NSObject, NSMenuItemValidation {
     func openDocument(at url: URL) {
         dismissComposer()
         documentGeneration = UUID()
-        let next = ReviewStore(document: url)
+        let next = ReviewStore(pinnedDocument: url)
         if next.url != store?.url { resetSurfaces() }
         store = next
         readingContext =

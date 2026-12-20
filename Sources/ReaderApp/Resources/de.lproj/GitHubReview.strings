@@ -32,3 +32,6 @@
 "uncertain" = "GitHub hat den Entwurf nicht bestätigt. Der lokale Stand bleibt gesichert. Prüfe GitHub, bevor du es erneut versuchst.";
 "checkpoint" = "Der lokale Stand der ausgewählten Dateien konnte nicht gesichert werden. Dein Feedback wurde nicht gesendet.";
 "rejected" = "Der Entwurf konnte nicht erstellt werden. Prüfe deine Zugriffsrechte und den Pull Request auf GitHub.";
+"choosePull" = "Pull Request auswählen…";
+"multiplePulls" = "Mehrere Pull Requests enthalten diesen Commit. Wähle aus, welchen du prüfen möchtest.";
+"tooLarge" = "Das Review ist zu groß. Öffne es auf GitHub oder gib die Nummer eines einzelnen Pull Requests ein.";

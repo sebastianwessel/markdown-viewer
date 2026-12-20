@@ -30,7 +30,13 @@ public struct ReviewStore: Sendable {
     }
 
     init(document: URL, directory: URL) {
-        self.document = document.standardizedFileURL.resolvingSymlinksInPath()
+        self.init(pinnedDocument: document.standardizedFileURL.resolvingSymlinksInPath(), directory: directory)
+    }
+
+    /// Reader navigation has already resolved explicit aliases. A path in a
+    /// committed tree may now be a symlink to a different person's document.
+    package init(pinnedDocument: URL, directory: URL = Self.directory) {
+        self.document = pinnedDocument
         companionURL = self.document.appendingPathExtension("review.json")
         url = Self.recordURL(path: self.document.path, directory: directory)
     }
@@ -71,7 +77,8 @@ public struct ReviewStore: Sendable {
 
     private static func read(_ file: URL) throws -> Record? {
         do {
-            let record = try JSONDecoder().decode(Record.self, from: readRegularFile(file))
+            let data = try ReaderFileData.read(file, maximumBytes: recordLimit, requireSingleLink: true)
+            let record = try JSONDecoder().decode(Record.self, from: data)
             guard
                 recordURL(path: record.path, directory: file.deletingLastPathComponent()).lastPathComponent
                     == file.lastPathComponent,
@@ -80,7 +87,7 @@ public struct ReviewStore: Sendable {
                 throw CocoaError(.fileReadCorruptFile)
             }
             return record
-        } catch let error as POSIXError where error.code == .ENOENT {
+        } catch CocoaError.fileReadNoSuchFile {
             return nil
         }
     }
@@ -91,26 +98,15 @@ public struct ReviewStore: Sendable {
         return record.notes
     }
 
-    // Validate the same descriptor we read. Reject aliases, hard links and
-    // special files such as FIFOs before attempting to consume their contents.
-    private static func readRegularFile(_ file: URL) throws -> Data {
-        let fd = open(file.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
-        guard fd >= 0 else { throw ioError() }
-        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
-        defer { try? handle.close() }
-        var info = stat()
-        guard fstat(fd, &info) == 0 else { throw ioError() }
-        guard (info.st_mode & S_IFMT) == S_IFREG, info.st_nlink == 1 else {
-            throw CocoaError(.fileReadNoPermission)
-        }
-        return try handle.readToEnd() ?? Data()
-    }
+    private static let recordLimit = 64 * 1024 * 1024
 
     /// Only an explicit import reads the neighboring file. A companion may be
     /// part of an untrusted checkout. Never import request or revision metadata.
     @discardableResult
     public func importCompanion() throws -> [ReviewNote] {
-        let imported = try JSONDecoder().decode([ReviewNote].self, from: Self.readRegularFile(companionURL))
+        let data = try ReaderFileData.read(
+            companionURL, maximumBytes: ReaderFileData.markdownLimit, requireSingleLink: true)
+        let imported = try JSONDecoder().decode([ReviewNote].self, from: data)
         guard Set(imported.map(\.id)).count == imported.count else { throw CocoaError(.fileReadCorruptFile) }
         return try update { notes in
             var known = Set(notes.map(\.id))
@@ -150,7 +146,9 @@ public struct ReviewStore: Sendable {
             if unlink(url.path) != 0, errno != ENOENT { throw Self.ioError() }
         } else {
             let record = Record(path: document.path, notes: notes)
-            try JSONEncoder().encode(record).write(to: url, options: .atomic)
+            let data = try JSONEncoder().encode(record)
+            guard data.count <= Self.recordLimit else { throw CocoaError(.fileWriteUnknown) }
+            try data.write(to: url, options: .atomic)
         }
         return notes
     }

@@ -4,7 +4,26 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>User guide — Markdown Viewer for Mac</title>
-  <meta name="description" content="Install Markdown Viewer, review Git changes, use on-device chat or connect Claude Code or Codex. Set up Siri shortcuts and use Writing Tools on Mac.">
+  <meta name="description" content="Open a project, compare Git revisions and annotate a passage. Learn to review pull requests and ask Apple Intelligence, Claude Code or Codex in 1.0.">
+  <link rel="canonical" href="https://sebastianwessel.github.io/markdown-viewer/guide.html">
+  <meta name="robots" content="max-image-preview:large">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Markdown Viewer">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:url" content="https://sebastianwessel.github.io/markdown-viewer/guide.html">
+  <meta property="og:title" content="User guide — Markdown Viewer for Mac">
+  <meta property="og:description" content="Open a project, compare Git revisions and annotate a passage. Learn to review pull requests and ask Apple Intelligence, Claude Code or Codex in 1.0.">
+  <meta property="og:image" content="https://sebastianwessel.github.io/markdown-viewer/assets/social-guide.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Markdown Viewer Guide. A project folder, rendered Markdown and a clickable outline shown together in light mode.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="User guide — Markdown Viewer for Mac">
+  <meta name="twitter:description" content="Open a project, compare Git revisions and annotate a passage. Learn to review pull requests and ask Apple Intelligence, Claude Code or Codex in 1.0.">
+  <meta name="twitter:image" content="https://sebastianwessel.github.io/markdown-viewer/assets/social-guide.jpg">
+  <meta name="twitter:image:alt" content="Markdown Viewer Guide. A project folder, rendered Markdown and a clickable outline shown together in light mode.">
+  <link rel="apple-touch-icon" href="./assets/icon.png">
   <link rel="icon" href="./assets/icon.png">
   <link rel="preload" href="./assets/inter.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="./product.css">
@@ -306,7 +325,7 @@ ATLAS_DEBUG=true
         <p>The counter moves from zero to one of three highlights checked. Checkmarks are private. They don’t approve a pull request.</p>
       </details>
       <h3>Review a pull request or prepare your own</h3>
-      <p>In <strong>Review → Review a Pull Request…</strong>, paste a GitHub URL, enter the number or choose a match for the current commit. Check out the latest PR commit and fetch the target branch in your Git client first. When comparing branches, <strong>Prepare Review</strong> includes only open requests that match changed files in those revisions. Leave comparison to prepare a folder review.</p>
+      <p>In <strong>Review → Review a Pull Request…</strong>, paste a GitHub URL, enter <code>#42</code> or <code>owner/repo#42</code>, or choose a match for the current commit. You can also start from the comparison menu below the file tree. Switch between <strong>Changes</strong> and <strong>Comments</strong> in the same window. Check out the latest PR commit and fetch the target branch in your Git client first. When comparing branches, <strong>Prepare Review</strong> includes only open requests that match changed files in those revisions. Leave comparison to prepare a folder review.</p>
       <p>As an author, use <strong>More → Open in Editor</strong>, then <strong>View → Refresh Changes</strong>. Commit and push in your Git client. Choose <strong>Review → Create Pull Request…</strong> to continue on GitHub, check the branches and submit.</p>
       <p>Choose <strong>Review → Pull Request Comments…</strong>, enter a number and click <strong>Load Comments</strong>. Filter inline comments by author, file or text. Use <strong>Show in Diff</strong> for a matching Markdown line. <strong>Open Thread</strong> takes you to GitHub to reply or resolve the discussion. Local checkmarks and notes do not change the pull request.</p>
       <h3>Find a phrase again</h3>
@@ -350,7 +369,16 @@ ATLAS_DEBUG=true
       <p>The reader scrolls to the first passage it can match. Click a numbered citation in the answer to jump to the matching text, temporarily marked in yellow. A citation confirms where the words appear. You still need to check the assistant’s interpretation.</p>
       <p>In the example, the rollback rule is an error rate above 2% for five minutes. Codex gets the name Amber from the first question. The two open tasks come from <strong>Verification</strong>. The team still needs to run a search from the new region and compare the first ten results.</p>
       <p>During a comparison, following a citation can reveal <strong>Previous</strong> or switch one side to Markdown. The reader leaves missing or ambiguous quotes unmarked. Switching conversations or ending the chat clears the marks. They don’t change your file or add comments.</p>
-      <h3 id="assistant-review">Review a Git change</h3>
+      <h3 id="assistant-review">Find the change that matters</h3>
+      <p>Suppose a timeout went from 30 to 90 seconds. Choose <strong>Summarize File Changes</strong> in Summary or the Review menu to ask what changed for the person following the instructions. Look for old and new values, changes to steps and wording that only clarifies an existing rule.</p>
+      <ul>
+        <li><strong>On This Mac</strong> starts right away. <strong>Diff excerpts</strong> means a partial review of a large file. Check the rest in the comparison.</li>
+        <li>With <strong>Claude Code</strong> or <strong>Codex</strong>, review the prepared question and press <strong>Send</strong>. If a draft is already open, finish it first.</li>
+        <li>Scan headings, nested bullets and code in Chat. Verify important claims using the numbered references. Other links in generated answers stay passive. Switch to Outline or Summary for more reading space and back to Chat to continue.</li>
+      </ul>
+      <h4>Review several files in a pull request</h4>
+      <p>After opening a <a href="#preview">pull request or branch comparison</a> with multiple changed Markdown files, choose <strong>PR #… overview</strong> or <strong>Branch overview</strong> in Summary. Choose <strong>Summarize</strong> to review up to five files per batch with Apple Intelligence. Click a file path to check the original lines. Stop at any time. Completed answers stay in this window for the same revisions.</p>
+      <p>The overview uses committed Markdown on your Mac. Open very large changes, unavailable files or files beyond the first 100 individually. If Apple Intelligence is unavailable, the local highlights and full comparison still work.</p>
       <p>Open a <a href="#review">comparison</a>. Start in <strong>Summary</strong> to find changes offline. For a closer look, open <strong>Ask Assistant</strong>, choose <strong>Git diff</strong> and ask “Which setup steps changed? Quote the lines that support each answer.” Follow the citations and <a href="#compare-notes">comment on the change</a> if it needs work.</p>
       <p>Chat leaves your document and GitHub review untouched. To send your requests to a coding agent that’s waiting for feedback, use <a href="#agent">Prepare Review</a>.</p>
       <h3 id="assistant-context">Choose the passage or version</h3>
@@ -424,7 +452,7 @@ ATLAS_DEBUG=true
       <h2>Privacy and files</h2>
       <p>In version 1.0, choose <strong>File → Open Recent → Clear Menu</strong> to clear both the sidebar and system menu. Version 0.3.0 clears only the system menu. See the <a href="./privacy.html">privacy policy</a> for network requests, sharing and how to remove local review data.</p>
       <p>Mermaid diagrams render locally. Git comparisons use the history on your Mac. Relative images in earlier versions come from your current working folder, so an image may differ from the one originally committed.</p>
-      <p>The app and Quick Look automatically request remote HTTPS images referenced by a document. The image host can see the request and your IP address. Remote images larger than 10 MiB and redirects to non-HTTPS addresses are blocked.</p>
+      <p>The app and Quick Look automatically request remote HTTPS images referenced by a document. The image host can see the request and your IP address. Remote images must use HTTPS and stay within 10 MiB. In version 1.0, avoid embedded credentials, IP addresses and local hostnames. These checks also apply to redirects. The reader accepts Markdown files up to 32 MiB and local images up to 64 MiB.</p>
       <p>Recents and Favorites are saved in the app’s preferences on your Mac, separately for each folder.</p>
       <p><a href="#updates">Update checks</a> contact GitHub for public release information. GitHub can see your IP address. The app compares versions on your Mac. <a href="#report">Problem reports</a> stay on your Mac until you choose to open GitHub.</p>
       <p>Notes and review history live in Application Support on your Mac. Snapshots include the full available text of reviewed working files. In <strong>Check Changes</strong>, choose <strong>Delete Review…</strong> to remove a review’s snapshots, replies and decisions. Your documents, notes and shared copies remain. Check for older <code>*.review.json</code> files before committing or sharing a folder.</p>

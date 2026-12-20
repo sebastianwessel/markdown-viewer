@@ -17,6 +17,7 @@ final class ContentsSidebar: NSViewController, NSTableViewDataSource, NSTableVie
     private let outlineTitle = NSTextField(labelWithString: sidebarString("Outline"))
     private let scroll = NSScrollView()
     private let tabs = NSSegmentedControl()
+    private var usesCompactTabs = false
     private lazy var highlights = SummaryHost(rootView: ReviewSummaryPane(model: summary))
     private var prefersSummary = false
     private var chatView: NSView?
@@ -28,8 +29,21 @@ final class ContentsSidebar: NSViewController, NSTableViewDataSource, NSTableVie
 
     func attachChat(_ content: NSView) {
         _ = view
+        if chatView !== content { chatView?.removeFromSuperview() }
         chatView = content
         content.translatesAutoresizingMaskIntoConstraints = false
+        showChat()
+    }
+
+    /// Keep a draft and its transcript alive without letting a hidden chat's
+    /// controls hold the inspector open or receive keyboard focus.
+    private func updateChatLayout() {
+        guard let content = chatView else { return }
+        guard showsChat else {
+            content.removeFromSuperview()
+            return
+        }
+        guard content.superview == nil else { return }
         view.addSubview(content)
         NSLayoutConstraint.activate([
             content.topAnchor.constraint(equalTo: scroll.topAnchor),
@@ -37,7 +51,6 @@ final class ContentsSidebar: NSViewController, NSTableViewDataSource, NSTableVie
             content.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             content.trailingAnchor.constraint(equalTo: view.trailingAnchor),
         ])
-        showChat()
     }
 
     func showChat() {
@@ -69,11 +82,12 @@ final class ContentsSidebar: NSViewController, NSTableViewDataSource, NSTableVie
     func showSummary() { showNavigation(summary: true) }
 
     private func showNavigation(summary: Bool) {
-        if showsChat { onChatVisibility?(false) }
+        let wasChat = showsChat
         showsChat = false
         prefersSummary = summary
         _ = view
         refreshTab()
+        if wasChat { onChatVisibility?(false) }
     }
 
     @objc private func changeTab() {
@@ -84,19 +98,44 @@ final class ContentsSidebar: NSViewController, NSTableViewDataSource, NSTableVie
         if wasChat != showsChat { onChatVisibility?(showsChat) }
     }
 
+    override func viewWillLayout() {
+        super.viewWillLayout()
+        if usesCompactTabs != shouldCompactTabs { updateTabLabels() }
+    }
+
+    // At the minimum inspector width three text labels can touch, especially
+    // in German. Reuse the same symbols as the inspector and chat actions.
+    private var shouldCompactTabs: Bool {
+        summary.input != nil && chatView != nil && view.bounds.width < 220
+    }
+
+    private func updateTabLabels() {
+        usesCompactTabs = shouldCompactTabs
+        var choices = [(sidebarString("Outline"), "list.bullet")]
+        if summary.input != nil { choices.append((summaryString("summary"), "checklist")) }
+        if chatView != nil { choices.append((assistantString("Chat"), "sparkles")) }
+        if tabs.segmentCount != choices.count { tabs.segmentCount = choices.count }
+        for (index, choice) in choices.enumerated() {
+            let (title, symbol) = choice
+            let image = usesCompactTabs ? NSImage(systemSymbolName: symbol, accessibilityDescription: title) : nil
+            let label = image == nil ? title : ""
+            guard tabs.label(forSegment: index) != label || tabs.toolTip(forSegment: index) != title else { continue }
+            tabs.setImage(image, forSegment: index)
+            tabs.setLabel(label, forSegment: index)
+            tabs.setToolTip(title, forSegment: index)
+        }
+    }
+
     private func refreshTab() {
         let hasSummary = summary.input != nil
         let hasChat = chatView != nil
         outlineTitle.isHidden = hasSummary || hasChat
         tabs.isHidden = !hasSummary && !hasChat
-        tabs.segmentCount = 1 + (hasSummary ? 1 : 0) + (hasChat ? 1 : 0)
-        tabs.setLabel(sidebarString("Outline"), forSegment: 0)
-        if hasSummary { tabs.setLabel(summaryString("summary"), forSegment: 1) }
-        if hasChat { tabs.setLabel(assistantString("Chat"), forSegment: tabs.segmentCount - 1) }
+        updateTabLabels()
         tabs.selectedSegment = showsChat ? tabs.segmentCount - 1 : (showsSummary ? 1 : 0)
-        tabsTrailing?.constant = hasChat ? -40 : -8
-        closeChat.isHidden = !hasChat
-        chatView?.isHidden = !showsChat
+        tabsTrailing?.constant = showsChat ? -40 : -8
+        closeChat.isHidden = !showsChat
+        updateChatLayout()
         scroll.isHidden = showsSummary || showsChat
         empty.isHidden = showsSummary || showsChat || !headings.isEmpty
         if !showsSummary && !showsChat { scheduleFollow() }
@@ -116,6 +155,7 @@ final class ContentsSidebar: NSViewController, NSTableViewDataSource, NSTableVie
             summary.load()
         } else if view.subviews.contains(where: { $0 is SummaryHost }) {
             highlights.isHidden = true
+            if summary.overview.running { summary.overview.stop() }
         }
     }
 
@@ -123,11 +163,8 @@ final class ContentsSidebar: NSViewController, NSTableViewDataSource, NSTableVie
 
     override func loadView() {
         let sidebar = NSView()
-        tabs.segmentCount = 2
-        tabs.setLabel(sidebarString("Outline"), forSegment: 0)
-        tabs.setLabel(summaryString("summary"), forSegment: 1)
-        tabs.setAccessibilityLabel(summaryString("menu"))
-        tabs.segmentDistribution = .fillEqually
+        tabs.setAccessibilityLabel(sidebarString("Inspector view"))
+        tabs.segmentDistribution = .fillProportionally
         tabs.controlSize = .small
         tabs.target = self
         tabs.action = #selector(changeTab)
@@ -224,7 +261,7 @@ final class ContentsSidebar: NSViewController, NSTableViewDataSource, NSTableVie
     }
 
     @objc private func scheduleFollow() {
-        guard !followScheduled, !headings.isEmpty, !showsSummary else { return }
+        guard !followScheduled, !headings.isEmpty, !scroll.isHidden else { return }
         followScheduled = true
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
@@ -234,15 +271,15 @@ final class ContentsSidebar: NSViewController, NSTableViewDataSource, NSTableVie
     }
 
     private func followVisibleHeading() {
-        guard let reader = followedReader, !showsSummary, !headings.isEmpty,
+        guard let reader = followedReader, !scroll.isHidden, !headings.isEmpty,
             !reader.isHiddenOrHasHiddenAncestor, !view.isHiddenOrHasHiddenAncestor
         else { return }
         let bounds = reader.contentView.bounds
         guard bounds != lastBounds, bounds.height > 0 else { return }
-        lastBounds = bounds
         let text = reader.textView
         let visible = text.visibleRect
         guard !visible.isEmpty else { return }
+        lastBounds = bounds
         let index: Int
         if visible.minY > 0, visible.maxY >= text.bounds.maxY - 1 {
             index = text.textStorage?.length ?? 0

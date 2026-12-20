@@ -30,6 +30,7 @@ struct ReviewBrief: Sendable, Equatable {
         let current: String?
         let beforeRange: NSRange?
         let currentRange: NSRange?
+        var transition: String?
     }
 
     let items: [Item]
@@ -66,19 +67,24 @@ struct ReviewBrief: Sendable, Equatable {
             let a = left?.excerpt(focus: change.before, common: common)
             let b = right?.excerpt(focus: change.current, common: common)
             if let b, left != nil { section = updated.section(at: b.range.location) }
-            sectionOrder[section.name] = sectionOrder[section.name] ?? entries.count
-            entries.append(
+            if sectionOrder[section.name] == nil { sectionOrder[section.name] = sectionOrder.count }
+            // Only six cards are displayed. Keep a stable top six instead of
+            // retaining and sorting every excerpt from a long generated file.
+            let position =
+                entries.firstIndex { item in
+                    if item.priority != change.priority { return item.priority.rawValue > change.priority.rawValue }
+                    return sectionOrder[item.section, default: 0] > sectionOrder[section.name, default: 0]
+                } ?? entries.count
+            guard position < 6 else { continue }
+            entries.insert(
                 Item(
                     section: section.name, priority: change.priority,
                     title: reviewBriefString(change.title), rationale: reviewBriefString(change.reason),
-                    before: a?.text, current: b?.text, beforeRange: a?.range, currentRange: b?.range))
+                    before: a?.text, current: b?.text, beforeRange: a?.range, currentRange: b?.range,
+                    transition: change.transition), at: position)
+            if entries.count > 6 { entries.removeLast() }
         }
-        // Stable ordering inside each group keeps keyboard navigation predictable.
-        entries.sort { lhs, rhs in
-            if lhs.priority != rhs.priority { return lhs.priority.rawValue < rhs.priority.rawValue }
-            return sectionOrder[lhs.section, default: 0] < sectionOrder[rhs.section, default: 0]
-        }
-        items = Array(entries.prefix(6))
+        items = entries
     }
 
     private struct Change {
@@ -87,6 +93,7 @@ struct ReviewBrief: Sendable, Equatable {
         let reason: String
         var before: String.Index? = nil
         var current: String.Index? = nil
+        var transition: String? = nil
     }
 
     private static func classify(_ left: Passage?, _ right: Passage?, heading: Bool, common: Int) -> Change {
@@ -122,10 +129,21 @@ struct ReviewBrief: Sendable, Equatable {
             let b = new.matches(of: rule.pattern)
             let common = zip(a, b).prefix { $0.0.output == $0.1.output }.count
             if common < a.count || common < b.count {
+                // Only pair values when the surrounding sentence is identical.
+                // An inserted step or differently named limit can shift token positions.
+                var transition: String?
+                if rule.title == "Value changed", a.count == b.count,
+                    old[..<a[common].range.lowerBound] == new[..<b[common].range.lowerBound],
+                    old[a[common].range.upperBound...] == new[b[common].range.upperBound...],
+                    a[common].output.count <= 40, b[common].output.count <= 40
+                {
+                    transition = "\(a[common].output) → \(b[common].output)"
+                }
                 return Change(
                     priority: .high, title: rule.title, reason: rule.reason,
                     before: a.indices.contains(common) ? a[common].range.lowerBound : nil,
-                    current: b.indices.contains(common) ? b[common].range.lowerBound : nil)
+                    current: b.indices.contains(common) ? b[common].range.lowerBound : nil,
+                    transition: transition)
             }
         }
         if left == nil {

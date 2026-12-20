@@ -22,6 +22,8 @@ final class ReaderNavigationToolbarTests: XCTestCase {
         let overflow = try XCTUnwrap(item.menuFormRepresentation?.submenu)
         let buttons = stack.arrangedSubviews.compactMap { $0 as? NSButton }
         XCTAssertEqual(buttons.count, 2)
+        XCTAssertTrue(buttons[0].toolTip?.contains("⌘[") == true)
+        XCTAssertTrue(buttons[1].toolTip?.contains("⌘]") == true)
         XCTAssertTrue(item.isNavigational)
         XCTAssertFalse(buttons[0].isEnabled)
         XCTAssertEqual(overflow.items.map(\.isEnabled), [false, false])
@@ -74,6 +76,8 @@ final class ReaderNavigationToolbarTests: XCTestCase {
         header.layoutSubtreeIfNeeded()
         let folders = path.subviews.compactMap { $0 as? NSButton }.filter { !$0.isHidden && !$0.title.isEmpty }
         XCTAssertEqual(folders.count, 2)
+        navigation.update(documentURL: document, rootURL: root, canGoBack: true, canGoForward: false)
+        XCTAssertTrue(folders.allSatisfy { $0.superview === path })
         var revealed: URL?
         navigation.onRevealFolder = { revealed = $0 }
         folders[1].performClick(nil)

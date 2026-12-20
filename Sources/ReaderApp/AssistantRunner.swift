@@ -256,19 +256,9 @@
             try files.createDirectory(
                 at: folder, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
             defer { try? files.removeItem(at: folder) }
-            func descriptor(_ name: String) throws -> FileHandle {
-                let path = folder.appendingPathComponent(name).path
-                let fd = Darwin.open(path, O_CREAT | O_EXCL | O_RDWR | O_CLOEXEC, 0o600)
-                guard fd >= 0 else { throw Failure.process }
-                let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
-                guard unlink(path) == 0 else { throw Failure.process }
-                return handle
-            }
-            let stdin = try descriptor("input")
-            let stdout = try descriptor("output")
-            let stderr = try descriptor("diagnostics")
-            try stdin.write(contentsOf: Data(input.utf8))
-            try stdin.seek(toOffset: 0)
+            let stdin = try PrivateCommandFile.make(in: folder, contents: Data(input.utf8))
+            let stdout = try PrivateCommandFile.make(in: folder)
+            let stderr = try PrivateCommandFile.make(in: folder)
             let process = Process()
             process.executableURL = executable
             process.arguments = arguments

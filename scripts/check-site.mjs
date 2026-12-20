@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
-const base = new URL('https://example.invalid/markdown-viewer/');
+const base = new URL('https://sebastianwessel.github.io/markdown-viewer/');
 const pages = new Map();
 for (const name of readdirSync('site').filter(name => name.endsWith('.html'))) {
   const html = readFileSync(join('site', name), 'utf8');
@@ -22,7 +22,43 @@ function check(ref) {
   if (url.hash) assert(pages.get(name)?.ids.includes(url.hash.slice(1)), 'Missing section: ' + ref);
 }
 
+// Link preview crawlers read the original head without running site.js.
+const previews = new Set();
+function checkPreview(name, html) {
+  const head = html.split('</head>')[0];
+  const url = new URL(name === 'index.html' ? './' : name, base).href;
+  assert.equal(head.match(/<link rel="canonical" href="([^"]+)"/)?.[1], url, name + ' canonical URL');
+  const meta = new Map();
+  for (const [, attribute, key, content] of head.matchAll(/<meta (property|name)="((?:og|twitter):[^"]+)" content="([^"]*)"/g)) {
+    assert.equal(attribute, key.startsWith('og:') ? 'property' : 'name', name + ' ' + key);
+    assert(!meta.has(key) && content.trim(), name + ' has duplicate or empty ' + key);
+    meta.set(key, content);
+  }
+  assert.equal(meta.get('og:url'), url);
+  assert.equal(meta.get('og:type'), 'website');
+  assert.equal(meta.get('twitter:card'), 'summary_large_image');
+  for (const key of ['title', 'description', 'image', 'image:alt']) {
+    assert(meta.has('og:' + key), name + ' needs og:' + key);
+    assert.equal(meta.get('twitter:' + key), meta.get('og:' + key), name + ' inconsistent ' + key);
+  }
+  const image = meta.get('og:image');
+  const asset = image.slice(base.href.length);
+  assert(image.startsWith(base.href) && /^assets\/[\w-]+\.jpg$/.test(asset), name + ' needs a hosted JPEG');
+  assert(!previews.has(image), name + ' needs its own preview image');
+  previews.add(image);
+  assert.equal(meta.get('og:image:type'), 'image/jpeg');
+  assert.equal(meta.get('og:image:width'), '1200');
+  assert.equal(meta.get('og:image:height'), '630');
+  const bytes = readFileSync(join('site', asset));
+  assert(bytes.length < 300_000 && bytes.readUInt16BE(0) === 0xffd8, 'Expected a compact JPEG: ' + image);
+  // A baseline JPEG frame stores the height and width as big-endian integers.
+  const frame = bytes.indexOf(Buffer.from([0xff, 0xc0]));
+  assert(frame > 0 && bytes.readUInt16BE(frame + 5) === 630 && bytes.readUInt16BE(frame + 7) === 1200,
+    'Expected a 1200 × 630 baseline JPEG: ' + image);
+}
+
 for (const [name, {html}] of pages) {
+  checkPreview(name, html);
   if (name === 'index.html' || name === 'guide.html') {
     assert.match(html, /<footer>[\s\S]*href="\.\/privacy\.html"/, name + ' needs a privacy link in its footer');
   }

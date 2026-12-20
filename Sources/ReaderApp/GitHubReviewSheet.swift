@@ -52,6 +52,7 @@ final class GitHubReviewSheet: NSObject {
         picker.target = self
         picker.action = #selector(selectPull)
         picker.isEnabled = false
+        picker.autoenablesItems = false
         summary.isHidden = true
         summary.target = self
         summary.action = #selector(showPayload)
@@ -119,25 +120,23 @@ final class GitHubReviewSheet: NSObject {
         status.stringValue = gitHubReviewString("Finding pull requests for this commit…")
         task = Task {
             do {
-                let session = try await client.discover()
+                let session = try await client.discover(preferred: preferredPull)
                 guard !Task.isCancelled else { return }
                 self.session = session
                 account.stringValue = "\(session.repository) · @\(session.login)"
                 account.toolTip = account.stringValue
+                if session.pulls.count > 1 {
+                    picker.addItem(withTitle: gitHubReviewString("choosePull"))
+                    picker.lastItem?.isEnabled = false
+                }
                 for pull in session.pulls {
                     picker.addItem(withTitle: "#\(pull.number)  \(pull.title)")
+                    picker.lastItem?.tag = pull.number
                 }
-                if let preferredPull {
-                    guard
-                        let index = session.pulls.firstIndex(where: {
-                            $0.number == preferredPull.number && $0.head == preferredPull.head
-                                && $0.base == preferredPull.base
-                        })
-                    else {
-                        self.session = nil
-                        throw GitHubReviewError.stale
-                    }
-                    picker.selectItem(at: index)
+                if session.pulls.count > 1 {
+                    picker.isEnabled = true
+                    status.stringValue = gitHubReviewString("multiplePulls")
+                    return
                 }
                 selectPull()
             } catch { failure(error) }
@@ -145,8 +144,8 @@ final class GitHubReviewSheet: NSObject {
     }
 
     private var selected: GitHubReviewClient.Pull? {
-        guard let pulls = session?.pulls, pulls.indices.contains(picker.indexOfSelectedItem) else { return nil }
-        return pulls[picker.indexOfSelectedItem]
+        guard let number = picker.selectedItem?.tag else { return nil }
+        return session?.pulls.first { $0.number == number }
     }
 
     @objc private func selectPull() {
@@ -155,7 +154,6 @@ final class GitHubReviewSheet: NSObject {
         branch.toolTip = "\(pull.head.ref)  \(pull.head.sha)\n\(pull.base.ref)  \(pull.base.sha)"
         picker.toolTip = picker.titleOfSelectedItem
         open.isHidden = false
-        picker.isEnabled = preferredPull == nil
         preview = nil
         text.string = ""
         summary.state = .off
@@ -169,7 +167,7 @@ final class GitHubReviewSheet: NSObject {
                 let result = try await client.preview(drafts, pull: pull, session: session)
                 guard !Task.isCancelled else { return }
                 preview = result
-                picker.isEnabled = preferredPull == nil
+                picker.isEnabled = session.pulls.count > 1
                 summary.isHidden = result.unmatched.isEmpty
                 summary.isEnabled = !result.unmatched.isEmpty
                 summary.title = String(format: gitHubReviewString("includeSummary"), result.unmatched.count)
@@ -217,7 +215,7 @@ final class GitHubReviewSheet: NSObject {
         status.stringValue = reason.message
         action.isEnabled = false
         cancel.isEnabled = true
-        picker.isEnabled = preferredPull == nil && session != nil && reason != .uncertain
+        picker.isEnabled = (session?.pulls.count ?? 0) > 1 && reason != .uncertain
         summary.isEnabled = false
     }
 

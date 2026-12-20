@@ -29,6 +29,12 @@ The document is the largest and most legible surface. Readers can navigate to a 
 - Use plain language in the reading and review controls. Keep source syntax in Markdown view. Use **Since the last commit** for local edits and **Compare with** followed by the target branch for branch review. Keep repository selection in a sidebar footer and provide a View submenu if the sidebar is closed. Use **Previous** and **Current** to identify the two side-by-side versions, and **Previous change** for navigation. Use narrow red/green margin marks adjacent to edited content. In the split, use subdued curved connections with distinct tapered insertion/removal anchors and a blue replacement band edged in red and green. Emphasize only hovered or selected bands. Keep them within the scrollable area below the version headers. Retain textual descriptions in the change list and avoid merge-action arrows because review is read-only.
 - Prefer temporary views for short contextual details. Properties and the change list close with Escape. Keep the relevant action reachable from the window and menu even if its toolbar item moves into overflow.
 
+## Reviewing changes in context
+
+Keep PR selection with the comparison controls below the file tree and in the menus. Use one sheet for Changes and Comments. Switching tabs preserves the reference. Give unresolved targets an explicit recovery action and require a choice when several PRs match.
+
+Keep the narrow inspector available for deterministic highlights. File summaries open Chat. Branch summaries stay in a separate on-device list, with each answer beside the real document path. Clicking a path must follow the same navigation checks as the repository tree. Preserve the draft when the user returns to Outline, release the extra chat width, and show labeled symbols when three translated tabs no longer fit.
+
 ## Intent, frequency and placement
 
 Reading, comparing revisions and leaving feedback share a single file navigator and outline. The toolbar identifies the commenting intent independently of the displayed version. Choosing an intent prepares the relevant sidebar and capture controls. Choosing a presentation changes how the versions appear. Each command has one owner so that the toolbar, menus and keyboard agree.

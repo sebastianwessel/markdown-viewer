@@ -166,7 +166,7 @@ public final class ReaderView: NSScrollView, NSTextViewDelegate {
     }
 
     public func openDocument(at url: URL) throws {
-        let source = try String(contentsOf: url, encoding: .utf8)
+        let source = try ReaderFileData.text(url.resolvingSymlinksInPath())
         try showDocument(source, at: url)
     }
 

@@ -11,6 +11,7 @@ func summaryString(_ key: String) -> String {
 struct SummaryInput: Sendable {
     let id: UUID
     let snapshot: GitSnapshot
+    var hasPatch: Bool { snapshot.diff.contains("\n@@ ") }
 
     func analyze() -> ReviewBrief {
         ReviewBrief(
@@ -59,7 +60,11 @@ final class ReviewSummaryModel: ObservableObject {
     @Published var available = true
     @Published var canAsk = true
     var onShow: ((UUID, ReviewBrief.Item, Bool) -> Bool)?
-    var onAsk: (() -> Void)?
+    var onAsk: ((UUID) -> Void)?
+    var onOpenChange: ((UUID, URL) -> Void)?
+    var pullNumber: Int?
+    let overview = BranchOverview()
+    @Published var showsOverview = false
     private var worker: Task<(SummaryKey, ReviewBrief), Never>?
     private(set) var input: SummaryInput?
 
@@ -67,6 +72,9 @@ final class ReviewSummaryModel: ObservableObject {
 
     func update(_ next: SummaryInput?) {
         guard input?.id != next?.id else { return }
+        showsOverview = false
+        overview.stop()
+        if let next { overview.update(next.snapshot) }
         worker?.cancel()
         worker = nil
         if let key {
@@ -124,55 +132,82 @@ struct ReviewSummaryPane: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if let brief = model.brief {
-                let count = brief.items.count
-                if count == 0 {
-                    Text(
-                        summaryString(
-                            brief.totalCount > 0
-                                ? "spacing" : model.input?.snapshot.change.oldPath == nil ? "empty" : "rename")
-                    )
-                    .foregroundStyle(detail).padding(12)
-                    Spacer()
-                } else {
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text(String(format: summaryString("progress"), model.checked.count, count))
-                            .font(.headline).monospacedDigit().foregroundStyle(ink)
-                        ProgressView(value: Double(model.checked.count), total: Double(count))
-                            .accessibilityLabel(summaryString("checked"))
-                        Text(summaryString("scope")).foregroundStyle(detail).font(.caption)
-                        if brief.omittedCount > 0 {
-                            Text(String(format: summaryString("more"), brief.omittedCount)).font(.caption)
-                                .foregroundStyle(detail)
-                        }
-                    }.frame(maxWidth: .infinity, alignment: .leading).padding(12)
-                    Divider()
-                    ScrollViewReader { proxy in
-                        ScrollView {
-                            LazyVStack(alignment: .leading, spacing: 0) {
-                                ForEach(brief.items.indices, id: \.self) { i in
-                                    card(i, item: brief.items[i], snapshot: model.input?.id).id(i)
-                                    Divider()
-                                }
-                            }
-                        }.onAppear {
-                            if let selected = model.selected { proxy.scrollTo(selected, anchor: .top) }
-                        }
-                    }.id(model.input?.id)
-                }
-            } else {
-                ProgressView(summaryString("loading")).controlSize(.small).padding()
-                Spacer()
-            }
-            if model.canAsk {
+            if let input = model.input, model.overview.revision != nil {
+                Button {
+                    if model.showsOverview { model.overview.stop() }
+                    model.showsOverview.toggle()
+                } label: {
+                    Label(
+                        model.showsOverview
+                            ? summaryString("backToFile")
+                            : model.pullNumber.map { String(format: summaryString("prOverview"), $0) }
+                                ?? summaryString("overview"),
+                        systemImage: model.showsOverview ? "chevron.backward" : "doc.on.doc"
+                    ).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
+                }.buttonStyle(.link).padding(10)
                 Divider()
-                Button(action: { model.onAsk?() }) {
-                    Label(assistantString("Ask Assistant…"), systemImage: "bubble.left.and.text.bubble.right")
-                        .frame(maxWidth: .infinity)
-                }.padding(9)
+                if model.showsOverview {
+                    BranchOverviewPane(overview: model.overview) { url in
+                        guard model.input?.id == input.id else { return }
+                        model.overview.stop()
+                        model.showsOverview = false
+                        model.onOpenChange?(input.id, url)
+                    }
+                }
             }
+            if !model.showsOverview { fileSummary }
         }.disabled(!model.available)
             .environment(\.colorScheme, model.dark ? .dark : .light)
+    }
+
+    @ViewBuilder private var fileSummary: some View {
+        if let brief = model.brief {
+            let count = brief.items.count
+            if count == 0 {
+                Text(
+                    summaryString(
+                        brief.totalCount > 0
+                            ? "spacing" : model.input?.snapshot.change.oldPath == nil ? "empty" : "rename")
+                )
+                .foregroundStyle(detail).padding(12)
+                Spacer()
+            } else {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(String(format: summaryString("progress"), model.checked.count, count))
+                        .font(.headline).monospacedDigit().foregroundStyle(ink)
+                    ProgressView(value: Double(model.checked.count), total: Double(count))
+                        .accessibilityLabel(summaryString("checked"))
+                    Text(summaryString("scope")).foregroundStyle(detail).font(.caption)
+                    if brief.omittedCount > 0 {
+                        Text(String(format: summaryString("more"), brief.omittedCount)).font(.caption)
+                            .foregroundStyle(detail)
+                    }
+                }.frame(maxWidth: .infinity, alignment: .leading).padding(12)
+                Divider()
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 0) {
+                            ForEach(brief.items.indices, id: \.self) { i in
+                                card(i, item: brief.items[i], snapshot: model.input?.id).id(i)
+                                Divider()
+                            }
+                        }
+                    }.onAppear {
+                        if let selected = model.selected { proxy.scrollTo(selected, anchor: .top) }
+                    }
+                }.id(model.input?.id)
+            }
+        } else {
+            ProgressView(summaryString("loading")).controlSize(.small).padding()
+            Spacer()
+        }
+        if model.canAsk, let input = model.input, input.hasPatch {
+            Divider()
+            Button(action: { model.onAsk?(input.id) }) {
+                Label(summaryString("summarize"), systemImage: "sparkles")
+                    .fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity)
+            }.help(summaryString("summarizeHelp")).padding(9)
+        }
     }
 
     private func card(_ index: Int, item: ReviewBrief.Item, snapshot: UUID?) -> some View {
@@ -193,7 +228,7 @@ struct ReviewSummaryPane: View {
                 .accessibilityLabel(Text(summaryString("checked") + " · " + item.section + " · " + item.title))
             }.controlSize(.small)
             Text(verbatim: item.section).font(.caption).lineLimit(2).foregroundStyle(detail)
-            Text(verbatim: item.title).font(.headline).foregroundStyle(ink)
+            Text(verbatim: item.transition ?? item.title).font(.headline).foregroundStyle(ink)
             if let old = item.before { excerpt(old, added: false) }
             if let new = item.current { excerpt(new, added: true) }
             Text(verbatim: item.rationale).font(.callout).foregroundStyle(detail).fixedSize(

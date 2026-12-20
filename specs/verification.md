@@ -2,6 +2,18 @@
 
 The native refactor was exercised on arm64 macOS 27.2.1 (26B131), using Xcode 27.2 (27B52). The application and Quick Look extension target macOS 14. Use the same `Examples/Field-Notes.md` and adjacent Assets directory to repeat the checks.
 
+## Git review, assistant and social previews, December 20, 2026
+
+**MD-REVIEW-PULL and MD-REVIEW-SUMMARY.** Opened the packaged direct reader in German with a temporary repository containing Deployment.md and Support.md. Used ⇧⌘D and the comparison footer, which offered the pull request command next to the branches. Switching to main changed the file count from one working edit to two committed changes. The inspector displayed the exact 30 seconds → 90 seconds transition. In Branch overview, Apple Intelligence correctly described the timeout, the change in rollback threshold from 2% to 5%, and the additional team notification. Following Support.md selected it in Files and opened the paired text. Both summaries survived the file switch. The working edit remained unchanged.
+
+**MD-REVIEW-ASSISTANT and MD-REVIEW-LOCAL-CHAT.** On the same Mac, Summarize File Changes opened a prepared German question for the remembered Codex provider in Git diff context. Switching to Summary and back preserved the draft. No external question was sent. Tests cover local submission, incomplete context, permission boundaries, citations, stale drafts, Markdown lists, code, passive links and raw preview. Focused TextKit checks included light and dark chat at 316 pt and a German inspector at 180 pt. At compact widths, the three inspector tabs use labeled symbols. The file sidebar was checked at 205 and 295 pt.
+
+**Security and reliability review.** Inspected document, image, checkpoint, Git, GitHub CLI, assistant and update boundaries. Tested descriptor and size limits, symlink replacement and note isolation, disabled Git replacement objects and transports, stale PR identity, bounded CLI responses, cancellation and pending-review failure handling. Local tests use GitHub fixtures. No live review submission, production release download or Finder extension invocation was performed. Host checks on image requests and redirects do not validate DNS results. The direct archive remains ad-hoc signed. This review does not certify third-party services or the absence of other issues.
+
+**Checks.** Direct XCTest reported 419 passes, four skips and no failures. First-party line coverage was 19,846 of 23,683 (83.80%). The App Store selection reported 201 passes, one skip and no failures. Both production builds, the direct ZIP test, signatures, sandbox rehearsal checks, 42 localization files, website and workflow checks passed. SwiftPM used the pinned checkout and a writable local module cache. The test process and launch script could not access WindowServer. The manual packaged-reader checks above used the desktop separately. Skipped automation covers two GitHub sheets, a comment popover and the open-sheet shortcut test.
+
+**Sharing.** The home, guide and privacy pages each include canonical URLs, Open Graph metadata and X large-image cards with their own 1200 × 630 JPEG. Local checks retrieved the pages and images using LinkedIn, X and Facebook crawler user agents without JavaScript. Production crawlers and platform caches require a Pages deployment from main.
+
 ## Narrated review film, December 20, 2026
 
 Captured the reader window in an English recording build using a temporary Git repository and a sample `Rollout.md`. Apple Intelligence answered the rollback question on the Mac. The recording follows Show Changes, Summary, Show and the first checked highlight. Editing shortened waits and added camera moves, pointer emphasis and English narration synthesized locally with Kokoro-82M (`af_heart`).

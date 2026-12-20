@@ -36,7 +36,7 @@ In the [49-second film](site/assets/rollout-review.mp4), a rollback threshold ch
 
 Check the tag on the [latest release](https://github.com/sebastianwessel/markdown-viewer/releases/latest). If it still reads **v0.3.0**, the features below are available only in the [1.0 source build](#build-from-source).
 
-- **[Review changes offline](docs/reader-guide.md#review-the-important-changes-first).** Start with a summary of changed settings, requirements and links. Check off highlights and return to the same comparison to pick up where you left off.
+- **[Review changes offline](docs/reader-guide.md#review-the-important-changes-first).** Spot a changed timeout or rollback rule. Ask for a structured summary of one file, or use Apple Intelligence to scan changed Markdown files across a branch. Follow the evidence and check off highlights privately.
 - **[Follow a pull request](docs/reader-guide.md#review-a-specific-pull-request).** Look up a GitHub pull request by URL or number and search its inline comments. Jump to the matching Markdown line or open the discussion on GitHub.
 - **Find your place.** The outline follows scrolling. Press **⌘E** to search for selected text, then **⌘G** to jump to the next match.
 - **[Ask Assistant](docs/reader-guide.md#ask-an-assistant).** Ask about a selection, page or Git diff without copying text into another app. Click a citation to check the highlighted words. On eligible Macs running macOS 26 or later, **On This Mac** uses Apple’s on-device model without a separate account.

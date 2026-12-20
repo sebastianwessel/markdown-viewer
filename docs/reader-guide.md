@@ -105,9 +105,9 @@ With the media canvas focused, use the arrow keys to pan, **+** or **−** to zo
 
 Keep relative image files alongside the Markdown file or in one of its subfolders. For example, `![Trail profile](Assets/Trail%20profile.svg)` refers to an image inside an adjacent Assets folder. Write diagrams in fenced code blocks labelled `mermaid`. Supported diagrams render locally and stay sharp when enlarged. If the native renderer cannot interpret a diagram, the reader displays its source. Mermaid styling and interactive directives have limited support.
 
-In version 1.0, the reader skips nonregular local image files and images with a raster frame larger than 64 megapixels or 32,768 pixels on a side. When an image is unavailable, its description can still explain what it shows.
+Version 1.0 opens Markdown files up to 32 MiB. Keep local images under 64 MiB. The reader skips special files and images exceeding 64 megapixels across all frames, 1,024 frames or 32,768 pixels per side. When an image is unavailable, its description can still explain what it shows.
 
-Documents can also include remote HTTPS images. The reader and Quick Look fetch these automatically, so the image host can see the request and your IP address. Remote images larger than 10 MiB, failed requests, and redirects to non-HTTPS addresses are not displayed. Other document content remains readable when an image is unavailable.
+Documents can also include remote HTTPS images. The reader and Quick Look fetch these automatically, so the image host can see the request and your IP address. Remote images must be at most 10 MiB. Use a public HTTPS hostname without embedded credentials. The app checks redirects too and skips IP literals and local names such as localhost. Other document content remains readable when an image is unavailable.
 
 ## Highlight and comment
 
@@ -207,9 +207,17 @@ If your copy is still on version 0.3.0, [check for updates](#check-for-updates) 
 3. Choose **Show** to find the passage or **Comment** to open its editor. If a link address is hidden, the reader switches that pane to Markdown. A removal opens on the previous side.
 4. Check off the highlights you’ve reviewed. This window remembers up to 128 recent comparisons. Come back to an unchanged comparison to pick up where you left off. New contents or a changed revision start a fresh checklist. They never approve a pull request or close a discussion.
 
+**What changed for readers?** Choose **Summarize File Changes** in Summary or the Review menu. Chat uses the file’s changes even if you have text selected. It asks for short bullets grouped by topic, including old and new values with units, added or removed steps, and clarifications. For example, a timeout moving from 30 to 90 seconds changes how long a deployment waits. Follow any numbered references to verify the answer. AI can miss details.
+
+- **On This Mac** starts the summary immediately. **Diff excerpts** means only complete sections of a large comparison fit. Check the full diff for omissions.
+- With **Claude Code** or **Codex**, check the prepared question and context, then press **Send**. This applies even with Always Allow. If you already have an unsent question, the reader returns to it.
+- Switch to **Outline** or **Summary** to give the page more room. Return to **Chat** to continue. Replies support headings, nested lists, tables, quotes and code. Only verified references jump to the page. Links in generated text stay passive.
+
 ### Review a specific pull request
 
-Use **Review → Review a Pull Request…** with a number, a GitHub.com URL or a match for this commit. The reader checks the local checkout and target branch before comparing. If they differ, fetch and check out the PR in your Git client first.
+Open a document in the local repository. Choose **Review → Review a Pull Request…** or use the comparison menu below the file tree. Paste a GitHub.com PR link, enter `#42` or `owner/repo#42`, or pick a match for this commit. Switch between **Changes** and **Comments** without retyping the number. If the head or target differs, fetch the target and check out the latest PR commit in your Git client first.
+
+For a branch with multiple changed Markdown files, open **Summary → Branch overview** (or **PR #… overview**). Choose **Summarize** to run Apple Intelligence on up to five files at a time. Click a file path to compare its exact wording. **Stop** keeps completed results in this window. A different comparison clears them. The overview uses committed Markdown only, never your unsaved edits, private notes or an external assistant. For very large changes, unavailable files or files beyond the first 100, open the individual comparison. Without Apple Intelligence you can still review local highlights and ask your chosen assistant about one file.
 
 **Prepare Review** in a branch comparison gathers open requests verified against the changed Markdown files and revisions. Private notes, resolved items and unrelated drafts stay out. Older notes on Previous that lack a branch identity are still accessible in a folder review. Leave comparison before preparing that review. Always check the account and destination on the pending review sheet.
 

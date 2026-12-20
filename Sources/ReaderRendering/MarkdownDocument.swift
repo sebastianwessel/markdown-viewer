@@ -861,7 +861,7 @@ final class MarkdownDocument {
 
     private func addImage(_ url: URL, alt: String, link: URL?, attributes: [NSAttributedString.Key: Any], directory: URL) {
         let title = imageTitle(for: url, alt: alt)
-        if url.scheme?.lowercased() == "https" {
+        if RemoteImageLoader.allows(url) {
             let offset = text.length
             let attachment = addMedia(nil, title: title, link: link, attributes: attributes)
             downloads.append((url, attachment, NSRange(location: offset, length: 1)))
@@ -918,7 +918,7 @@ final class MarkdownDocument {
     }
 }
 
-private struct MarkdownBlock {
+struct MarkdownBlock {
     var heading: Int?
     var code = false
     var language: String?

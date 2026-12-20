@@ -82,6 +82,37 @@ final class ReviewSidebarTests: XCTestCase {
         XCTAssertEqual(scope.selectedItem?.title, sidebarString("All files"))
     }
 
+    func testCompactAndTallFileSelectorsKeepOrderCountAndScope() throws {
+        _ = NSApplication.shared
+        let sidebar = ReviewSidebar()
+        let (_, menu, _) = try controls(sidebar)
+        let root = URL(fileURLWithPath: "/sample-docs", isDirectory: true)
+        let file = root.appendingPathComponent("Notes.md")
+        sidebar.setRepositoryRoot(root)
+        sidebar.setChangedFiles([(file, "Changed")], root: root)
+        sidebar.view.setFrameSize(NSSize(width: 205, height: 720))
+        sidebar.view.layoutSubtreeIfNeeded()
+        let stack = try XCTUnwrap(
+            sidebar.view.subviews.compactMap { $0 as? NSStackView }
+                .first { $0.accessibilityLabel() == sidebarString("Show files") })
+        let buttons = stack.arrangedSubviews.compactMap { $0 as? NSButton }
+        XCTAssertEqual(buttons.map(\.tag), Array(0..<menu.numberOfItems))
+        let changed = try XCTUnwrap(buttons.first { $0.tag == 1 })
+        XCTAssertEqual(changed.title, sidebarString("Changed files") + " (1)")
+        try activate(changed)
+        XCTAssertEqual(changed.state, .on)
+        XCTAssertEqual(menu.indexOfSelectedItem, changed.tag)
+        sidebar.setChangedFiles(nil, root: root, loading: true)
+        XCTAssertEqual(changed.title, sidebarString("Changed files"))
+        XCTAssertEqual(changed.toolTip, localized("comparison.loading"))
+        sidebar.setChangedFiles([], root: root)
+        sidebar.view.setFrameSize(NSSize(width: 205, height: 420))
+        sidebar.view.layoutSubtreeIfNeeded()
+        XCTAssertFalse(menu.isHidden)
+        XCTAssertEqual(menu.selectedItem?.toolTip, sidebarString("Changed files") + " (0)")
+        XCTAssertEqual(menu.indexOfSelectedItem, changed.tag)
+    }
+
     func testAllFilesMergesDiskAndGitAndRespectsScopeAndNotes() async throws {
         _ = NSApplication.shared
         let sidebar = ReviewSidebar()
@@ -176,6 +207,16 @@ final class ReviewSidebarTests: XCTestCase {
         XCTAssertEqual(outline.numberOfRows, 2)
         XCTAssertEqual(outline.selectedRow, 1)
         XCTAssertFalse(outline.isItemExpanded(try XCTUnwrap(outline.item(atRow: 0))))
+
+        sidebar.revealFile(nested)
+        XCTAssertEqual(outline.selectedRow, 1)
+        outline.collapseItem(try XCTUnwrap(outline.item(atRow: 0)))
+        sidebar.setChangedFiles([(current, "Changed"), (nested, "Added")], root: root)
+        XCTAssertEqual(outline.numberOfRows, 2)
+        XCTAssertEqual(outline.selectedRow, -1)
+        sidebar.revealFile(nested)
+        XCTAssertEqual(outline.numberOfRows, 3)
+        XCTAssertEqual(outline.selectedRow, 1)
     }
 
     func testRefreshRescansDiskAndKeepsBreadcrumbFolderSelected() async throws {

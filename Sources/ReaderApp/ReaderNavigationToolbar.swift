@@ -17,6 +17,8 @@ final class ReaderNavigationToolbar: NSObject {
         super.init()
         configure(backButton, symbol: "chevron.left", label: localized("Back"), action: #selector(goBack))
         configure(forwardButton, symbol: "chevron.right", label: localized("Forward"), action: #selector(goForward))
+        backButton.toolTip = backMenuItem.title + " (⌘[)"
+        forwardButton.toolTip = forwardMenuItem.title + " (⌘])"
         backButton.isEnabled = false
         forwardButton.isEnabled = false
         for item in [backMenuItem, forwardMenuItem] {
@@ -101,7 +103,6 @@ final class ReaderNavigationToolbar: NSObject {
         button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: label)
         button.imagePosition = .imageOnly
         button.bezelStyle = .automatic
-        button.toolTip = label
         button.setAccessibilityLabel(label)
         button.target = self
         button.action = action
@@ -149,6 +150,9 @@ final class ReaderBreadcrumb: NSView {
     required init?(coder: NSCoder) { nil }
 
     func update(urls: [URL]) {
+        // History availability can change while the path stays put. Preserve
+        // keyboard focus and avoid looking up every folder name again.
+        guard self.urls != urls else { return }
         self.urls = urls
         componentNames = urls.map { FileManager.default.displayName(atPath: $0.path) }
         toolTip = componentNames.joined(separator: " / ")
@@ -224,8 +228,7 @@ final class ReaderBreadcrumb: NSView {
         button.controlSize = .small
         button.font = .systemFont(ofSize: 12)
         button.cell?.lineBreakMode = .byTruncatingMiddle
-        button.imagePosition = .imageOnly
-        if button !== overflow { button.imagePosition = .noImage }
+        button.imagePosition = button === overflow ? .imageOnly : .noImage
     }
 
     @objc private func selectFolder(_ sender: NSButton) {

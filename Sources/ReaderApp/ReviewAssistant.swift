@@ -25,6 +25,7 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
     private var preferredModel: String?
     private var copyOnly = false
     private var pending: String?
+    private var summaryAfterDiscovery = false
     private var oversized: Bool { panel.question.string.utf8.count > 2 * 1024 * 1024 }
     private var notice: String?
     private var previewing = false
@@ -127,6 +128,7 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
             refreshHighlights()
             panel.question.window?.makeFirstResponder(panel.question)
         } else {
+            summaryAfterDiscovery = false
             onClearHighlights?()
         }
     }
@@ -215,11 +217,15 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         guard conversation.scopes.indices.contains(index) else { return }
         let next = conversation.scopes[index]
         if next != scope, !draft.isEmpty, let external = provider?.externalProvider { consent[next]?.remove(external) }
+        if scope == .diffExcerpts || next == .diffExcerpts, draft == scope.summaryQuestion {
+            setDraft(next.summaryQuestion)
+        }
         scope = next
         resetNotice()
     }
 
     private func resetNotice() {
+        summaryAfterDiscovery = false
         notice = nil
         render()
         showEvidence(scroll: false)
@@ -228,11 +234,13 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
 
     @objc private func suggest(_ sender: NSButton) {
         let starters = [
-            "Summarize the main points, decisions and open questions.",
-            "Review for errors, inconsistencies and missing details. Cite each relevant passage and suggest a correction.",
-            "Explain this in plain language with an example.",
+            scope.summaryQuestion,
+            assistantString(
+                "Review for errors, inconsistencies and missing details. Cite each relevant passage and suggest a correction."
+            ),
+            assistantString("Explain this in plain language with an example."),
         ]
-        setDraft(assistantString(starters[sender.tag]))
+        setDraft(starters[sender.tag])
         resetNotice()
     }
 
@@ -243,6 +251,38 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
 
     var canReplaceDraft: Bool {
         !closed && request == nil && draft.isEmpty && !editingDraft
+    }
+
+    /// Only the explicit Summary action may start a local review. Even an
+    /// always-allowed external assistant must wait for the user to press Send.
+    @discardableResult
+    func prepareChangeSummary() -> Bool {
+        guard canReplaceDraft, conversation.scopes.contains(.diff) else { return false }
+        previewing = false
+        focusDiff(.diff)
+        if discovery != nil {
+            summaryAfterDiscovery = true
+        } else {
+            runLocalSummaryIfReady()
+        }
+        return true
+    }
+
+    private func focusDiff(_ source: Scope) {
+        guard let index = conversation.scopes.firstIndex(of: source) else { return }
+        panel.source.selectItem(at: index)
+        scope = source
+        setDraft(source.summaryQuestion)
+        resetNotice()
+    }
+
+    private func runLocalSummaryIfReady() {
+        summaryAfterDiscovery = false
+        guard provider == .onDevice, isShowingChat, !closed, !previewing, request == nil,
+            scope == .diff, draft == scope.summaryQuestion, !editingDraft
+        else { return }
+        if conversation.scopes.contains(.diffExcerpts) { focusDiff(.diffExcerpts) }
+        sendOrStop()
     }
 
     /// Shortcuts may prepare a question, but cannot submit or replace an unsent one.
@@ -262,6 +302,7 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
     }
 
     func textDidChange(_ notification: Notification) {
+        summaryAfterDiscovery = false
         notice = nil
         if previewing { panel.transcript.preview(prompt) }
         updateControls()
@@ -301,7 +342,7 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
             switch scope {
             case .selection: heading = "Ask about this passage"
             case .document, .current, .previous: heading = "Ask about this document"
-            case .diff: heading = "Ask about these changes"
+            case .diff, .diffExcerpts: heading = "Ask about these changes"
             }
             detail =
                 provider == .onDevice
@@ -442,6 +483,7 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
             }
             render()
             showEvidence(scroll: false)
+            if summaryAfterDiscovery { runLocalSummaryIfReady() }
         }
         notice = nil
         consent.removeAll()

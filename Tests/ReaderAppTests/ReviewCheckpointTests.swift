@@ -309,6 +309,27 @@ final class ReviewCheckpointTests: XCTestCase {
         XCTAssertEqual(reopened.responses[request.id], "See guide")
     }
 
+    func testOversizedOrRedirectedDecisionsCannotReplaceEarlierReview() throws {
+        let source = "Read"
+        try Data(source.utf8).write(to: file)
+        let request = try draft(source, source)
+        var checkpoint = try store.capture([request])
+        checkpoint.decisions[request.id] = .accepted
+        try store.save(&checkpoint)
+        let urls = try XCTUnwrap(FileManager.default.enumerator(at: workspace, includingPropertiesForKeys: nil))
+        let state = try XCTUnwrap((urls.allObjects as? [URL])?.first { $0.pathExtension == "state" })
+        let saved = try Data(contentsOf: state)
+        checkpoint.responses[request.id] = String(repeating: "a", count: 4 * 1024 * 1024)
+        XCTAssertThrowsError(try store.save(&checkpoint))
+        XCTAssertEqual(try Data(contentsOf: state), saved)
+        XCTAssertEqual(try store.latest()?.decisions[request.id], .accepted)
+        let redirected = workspace.appendingPathComponent("moved")
+        try FileManager.default.moveItem(at: state, to: redirected)
+        try FileManager.default.createSymbolicLink(at: state, withDestinationURL: redirected)
+        XCTAssertThrowsError(try store.latest())
+        XCTAssertEqual(try Data(contentsOf: redirected), saved)
+    }
+
     func testCorruptReviewDoesNotHideHealthyHistoryOrLoseDecisionsSilently() throws {
         let source = "Read"
         try Data(source.utf8).write(to: file)

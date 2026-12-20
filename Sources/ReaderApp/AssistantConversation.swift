@@ -35,6 +35,15 @@ struct AssistantConversation: Sendable {
         case current = "Current"
         case previous = "Previous"
         case diff = "Git diff"
+        case diffExcerpts = "Diff excerpts"
+
+        var summaryQuestion: String {
+            switch self {
+            case .diff: assistantString("change.summary.full")
+            case .diffExcerpts: assistantString("change.summary.partial")
+            default: assistantString("Summarize the main points, decisions and open questions.")
+            }
+        }
     }
 
     struct Turn: Equatable, Sendable {
@@ -80,9 +89,35 @@ struct AssistantConversation: Sendable {
             guard let text, Self.hasContent(text) else { return nil }
             return text
         }
+        contexts[.diffExcerpts] = contexts[.diff].flatMap(Self.excerpts)
     }
 
-    var scopes: [Scope] { [.selection, .diff, .current, .previous, .document].filter { contexts[$0] != nil } }
+    var scopes: [Scope] {
+        [.selection, .diff, .diffExcerpts, .current, .previous, .document].filter { contexts[$0] != nil }
+    }
+
+    /// Keep a separate, plainly labelled thread when a file may exceed the
+    /// local context window. Never cut a hunk between its old and new lines.
+    /// Bound both scanning and output. A byte budget cannot guarantee token fit.
+    private static func excerpts(_ patch: String) -> String? {
+        let budget = 8192
+        let size = patch.utf8.count
+        guard size > budget else { return nil }
+        let bytes = Data(patch.utf8.prefix(128 * 1024))
+        let marker = Data("\n@@ ".utf8)
+        var start = bytes.range(of: marker).map { $0.lowerBound + 1 }
+        var selected = Data()
+        while let first = start {
+            let next = bytes.range(of: marker, in: first..<bytes.endIndex).map { $0.lowerBound + 1 }
+            // If the scan stopped inside a hunk, that hunk is not eligible.
+            guard let end = next ?? (bytes.count == size ? size : nil) else { break }
+            if end - first <= budget - selected.count {
+                selected.append(bytes[first..<end])
+            }
+            start = next
+        }
+        return selected.isEmpty ? nil : String(data: selected, encoding: .utf8)
+    }
 
     private static func hasContent(_ text: String) -> Bool {
         text.unicodeScalars.contains { !$0.properties.isWhitespace }
@@ -100,7 +135,8 @@ struct AssistantConversation: Sendable {
 
     mutating func append(question: String, answer: String, scope: Scope, provider: AssistantModel) {
         guard let context = contexts[scope], Self.hasContent(question), Self.hasContent(answer) else { return }
-        let parsed = AssistantEvidence.parse(answer, in: context)
+        let parsed = AssistantEvidence.parse(
+            answer, in: context, originalPatch: scope == .diffExcerpts ? contexts[.diff] : nil)
         let turn = Turn(
             question: question.trimmingCharacters(in: .whitespacesAndNewlines), answer: parsed.answer,
             evidence: parsed.evidence)
@@ -142,7 +178,16 @@ struct AssistantConversation: Sendable {
                     "After each supported claim, add [[cite:exact excerpt]] using a short, unique, verbatim passage from the supplied text, including Markdown punctuation. Use at most six citations. Omit citations for unsupported claims."
                 ))
         }
-        parts += history(for: turns(scope: scope, provider: provider))
+        if scope == .diff || scope == .diffExcerpts {
+            parts.append(assistantString("change.summary.evidence"))
+            if scope == .diffExcerpts { parts.append(assistantString("change.summary.limits")) }
+        }
+        if (scope == .diff || scope == .diffExcerpts) && query == scope.summaryQuestion {
+            // Anchor a new review in the pinned patch, independent of earlier opinions.
+            parts.append(assistantString("change.summary.format"))
+        } else {
+            parts += history(for: turns(scope: scope, provider: provider))
+        }
         parts.append(assistantString(scope.rawValue))
         parts.append(context)
         return parts.joined(separator: "\n\n")

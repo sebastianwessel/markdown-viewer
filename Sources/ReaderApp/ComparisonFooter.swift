@@ -10,6 +10,8 @@ private func footerString(_ key: String) -> String {
 @MainActor
 final class ComparisonFooter: NSViewController {
     var onBaselineChange: ((GitComparisonBaseline) -> Void)?
+    var onReviewPullRequest: (() -> Void)?
+    var canReviewPullRequest: (() -> Bool)?
 
     private let source = NSTextField(labelWithString: "")
     private let branchIcon = NSImageView()
@@ -20,12 +22,15 @@ final class ComparisonFooter: NSViewController {
     private var status: String?
     private var detailText = ""
     private var populatedChoices: [Choice] = []
+    private weak var reviewItem: NSMenuItem?
+    private static let reviewID = NSUserInterfaceItemIdentifier("reviewPullRequest")
 
-    private struct Choice: Equatable {
+    private struct Choice {
         let title: String
         var baseline: GitComparisonBaseline? = nil
         var indented = false
         var separator = false
+        var review = false
         var unavailable = false
     }
 
@@ -47,6 +52,9 @@ final class ComparisonFooter: NSViewController {
         picker.autoenablesItems = false
         picker.target = self
         picker.action = #selector(selectPopupItem)
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(validateReviewAction),
+            name: NSPopUpButton.willPopUpNotification, object: picker)
         picker.setAccessibilityLabel(localized("branchPicker.baseline"))
         picker.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         picker.setContentHuggingPriority(.defaultLow, for: .horizontal)
@@ -71,17 +79,26 @@ final class ComparisonFooter: NSViewController {
             picker.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -12)
         ])
         view = root
-        updateContext(snapshot: nil)
+        updateContext(snapshot: nil, reloadChoices: true)
     }
 
     func setComparisonContext(_ options: GitComparisonOptions?, baseline: GitComparisonBaseline,
                               snapshot: GitSnapshot? = nil, status: String? = nil) {
         _ = view
+        let hasReviewItem = reviewItem != nil
+        let needsReviewItem = options != nil && offersPullRequest
+        let reloadChoices =
+            self.options?.branches != options?.branches || self.baseline != baseline
+            || (options == nil && self.status != status) || hasReviewItem != needsReviewItem
         self.options = options
         self.baseline = baseline
         self.status = status
         noCommits = baseline == .workingTree && snapshot != nil && snapshot?.baseCommit == nil
-        updateContext(snapshot: snapshot)
+        updateContext(snapshot: snapshot, reloadChoices: reloadChoices)
+    }
+
+    private var offersPullRequest: Bool {
+        ReaderDistribution.current.supportsExternalTools && onReviewPullRequest != nil
     }
 
     private var choices: [Choice] {
@@ -89,6 +106,9 @@ final class ComparisonFooter: NSViewController {
             return [Choice(title: status ?? localized("comparison.loading"))]
         }
         var result = [Choice(title: localized("comparison.baseline"), baseline: .workingTree)]
+        if offersPullRequest {
+            result.append(Choice(title: sidebarString("Review a Pull Request…"), review: true))
+        }
         if !options.branches.isEmpty {
             result.append(Choice(title: "", separator: true))
             let branchesByName = Dictionary(grouping: options.branches, by: \.name)
@@ -115,45 +135,67 @@ final class ComparisonFooter: NSViewController {
         return result
     }
 
-    private func updateContext(snapshot: GitSnapshot?) {
-        let branch = options?.source ?? localized("branchPicker.detached")
-        let titleKey = baseline == .workingTree ? "workingCopy" : "currentVersion"
-        source.stringValue = options == nil ? footerString("comparisonContext") : String(format: footerString(titleKey), branch)
-        source.setAccessibilityLabel(source.stringValue)
-        let visibleChoices = choices
-        if visibleChoices != populatedChoices {
-            populatedChoices = visibleChoices
-            picker.removeAllItems()
-            for choice in visibleChoices {
-                if choice.separator {
-                    picker.menu?.addItem(.separator())
-                } else if let value = choice.baseline {
-                    // Native popup insertion requires a unique title; use full ref
-                    // for insertion and restore the localized display title.
-                    let insertionTitle: String
-                    switch value {
-                    case .workingTree: insertionTitle = choice.title
-                    case .branch(let ref): insertionTitle = ref
-                    }
-                    picker.addItem(withTitle: insertionTitle)
-                    guard let item = picker.lastItem else { continue }
-                    item.title = choice.title
-                    item.representedObject = value
-                    item.isEnabled = !choice.unavailable
-                    if case let .branch(ref) = value { item.toolTip = ref }
-                    item.indentationLevel = choice.indented ? 1 : 0
-                } else {
-                    let heading = NSMenuItem(title: choice.title, action: nil, keyEquivalent: "")
-                    heading.isEnabled = false
-                    picker.menu?.addItem(heading)
-                }
+    private var reviewEnabled: Bool {
+        options != nil && offersPullRequest && canReviewPullRequest?() == true
+    }
+
+    @objc private func validateReviewAction() {
+        reviewItem?.isEnabled = reviewEnabled
+    }
+
+    /// The popup and View menu share titles, refs and enabled states. AppKit
+    /// dispatches popup items through the button and View items individually.
+    private func populate(_ menu: NSMenu, popup: Bool) {
+        for choice in populatedChoices {
+            if choice.separator {
+                menu.addItem(.separator())
+                continue
             }
+            let actionable = choice.baseline != nil || choice.review
+            let item = NSMenuItem(
+                title: choice.title, action: !popup && actionable ? #selector(selectMenuItem(_:)) : nil,
+                keyEquivalent: "")
+            if !popup { item.target = self }
+            item.isEnabled = actionable && !choice.unavailable
+            item.representedObject = choice.baseline
+            item.indentationLevel = choice.indented ? 1 : 0
+            if case .branch(let ref)? = choice.baseline { item.toolTip = ref }
+            if choice.review {
+                item.identifier = Self.reviewID
+                item.isEnabled = reviewEnabled
+                if popup { reviewItem = item }
+            }
+            if !popup, choice.baseline == baseline {
+                item.state = .on
+                item.toolTip = detailText
+            }
+            menu.addItem(item)
         }
+    }
+
+    private func selectCurrentBaseline() {
         if let item = picker.itemArray.first(where: { $0.representedObject as? GitComparisonBaseline == baseline }) {
             if picker.selectedItem !== item { picker.select(item) }
         } else {
             picker.selectItem(at: 0)
         }
+    }
+
+    private func updateContext(snapshot: GitSnapshot?, reloadChoices: Bool) {
+        let branch = options?.source ?? localized("branchPicker.detached")
+        let titleKey = baseline == .workingTree ? "workingCopy" : "currentVersion"
+        source.stringValue =
+            options == nil ? footerString("comparisonContext") : String(format: footerString(titleKey), branch)
+        source.setAccessibilityLabel(source.stringValue)
+        // A new document or commit needs updated help, not an entirely new
+        // list of localized branch titles and menu items.
+        if reloadChoices, let menu = picker.menu {
+            populatedChoices = choices
+            picker.removeAllItems()
+            populate(menu, popup: true)
+        }
+        validateReviewAction()
+        selectCurrentBaseline()
         picker.isEnabled = options != nil
         var sourceDetail = options == nil ? footerString("comparisonContext") : String(format: localized(baseline == .workingTree ? "branchPicker.workingCopy" : "branchPicker.source"), branch)
         if let sourceRef = options?.source { sourceDetail += "\nrefs/heads/" + sourceRef }
@@ -183,26 +225,19 @@ final class ComparisonFooter: NSViewController {
         context.isEnabled = false
         context.toolTip = detailText
         menu.addItem(context)
-        for choice in choices {
-            if choice.separator {
-                menu.addItem(.separator())
-                continue
-            }
-            let item = NSMenuItem(title: choice.title, action: choice.baseline == nil ? nil : #selector(selectMenuItem(_:)), keyEquivalent: "")
-            item.target = self
-            item.isEnabled = choice.baseline != nil && !choice.unavailable
-            item.representedObject = choice.baseline
-            item.indentationLevel = choice.indented ? 1 : 0
-            if case let .branch(ref)? = choice.baseline { item.toolTip = ref }
-            if choice.baseline == baseline { item.state = .on; item.toolTip = detailText }
-            menu.addItem(item)
-        }
+        populate(menu, popup: false)
         return menu
     }
 
     @objc private func selectMenuItem(_ item: NSMenuItem) {
-        guard item.isEnabled, let baseline = item.representedObject as? GitComparisonBaseline else { return }
-        onBaselineChange?(baseline)
+        if item.identifier == Self.reviewID {
+            // Choosing a PR opens a sheet. Cancellation must leave the current
+            // branch visible, even for keyboard selection in the popup.
+            selectCurrentBaseline()
+            if item.isEnabled && reviewEnabled { onReviewPullRequest?() }
+        } else if item.isEnabled, let value = item.representedObject as? GitComparisonBaseline {
+            onBaselineChange?(value)
+        }
     }
 
     @objc private func selectPopupItem() {

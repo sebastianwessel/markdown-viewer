@@ -66,7 +66,10 @@ struct GitHubReviewPreview {
         readBlob: (String, String) -> Data?
     ) {
         self.head = head
-        var fingerprints: [String: String] = [:]
+        var fingerprints: [Data: String] = [:]
+        // Git paths are byte sequences. Swift String equality would collapse distinct
+        // filenames that use different Unicode normalization forms.
+        let byPath = Dictionary(grouping: files, by: { Data($0.filename.utf8) })
         for draft in drafts where ReviewDraft.shareable(draft.note) {
             let note = draft.note
             guard let path = CheckpointFile.path(of: draft.url.standardizedFileURL, in: root) else { continue }
@@ -84,12 +87,14 @@ struct GitHubReviewPreview {
                 else { return nil }
                 let previous = anchor.side == "previous"
                 guard let commit = previous ? mergeBase : head,
+                    anchor.comparisonHead == head || (!previous && anchor.comparisonHead == nil),
                     anchor.commit == commit || (!previous && anchor.commit == nil),
-                    let file = files.first(where: { $0.filename == path }), let patch = file.patch
+                    let candidates = byPath[Data(path.utf8)], candidates.count == 1,
+                    let file = candidates.first, let patch = file.patch
                 else { return nil }
                 let original = previous ? file.previousFilename ?? path : path
-                guard anchor.path == nil || anchor.path == original else { return nil }
-                let key = commit + ":" + original
+                if let path = anchor.path, !path.utf8.elementsEqual(original.utf8) { return nil }
+                let key = Data((commit + ":" + original).utf8)
                 if fingerprints[key] == nil, let bytes = readBlob(commit, original),
                     let source = String(data: bytes, encoding: .utf8)
                 {

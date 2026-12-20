@@ -1,4 +1,5 @@
 import AppKit
+import ReaderRendering
 
 /// Non-URL values keep clicks inside the transcript, even for text that looks like a link.
 private final class Citation: NSObject, NSCopying {
@@ -253,8 +254,6 @@ final class AssistantTranscript: NSScrollView, NSTextViewDelegate {
         _, new in new
     }
 
-    /// Style headings, bullets, emphasis and literal code. Unknown syntax stays
-    /// visible and large responses can be read immediately as plain text.
     private static func answer(_ turn: AssistantConversation.Turn, index: Int) -> NSAttributedString {
         // Mark only verified UTF-16 ranges, before removing any Markdown delimiters.
         // An identical number elsewhere in the answer is always ordinary text.
@@ -273,57 +272,6 @@ final class AssistantTranscript: NSScrollView, NSTextViewDelegate {
                     .font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .semibold),
                 ], range: range)
         }
-        guard source.utf8.count <= 64 * 1024,
-            source.contains("**") || source.contains("`") || source.contains("#") || source.contains("- ")
-                || source.contains("* "),
-            source.lazy.filter({ $0 == "`" || $0 == "*" }).prefix(512).count < 512
-        else {
-            return original
-        }
-        let result = NSMutableAttributedString()
-        func append(_ fragment: Substring, attributes: Attributes = [:]) {
-            let range = NSRange(fragment.startIndex..<fragment.endIndex, in: source)
-            let start = result.length
-            result.append(original.attributedSubstring(from: range))
-            if !attributes.isEmpty {
-                result.addAttributes(attributes, range: NSRange(location: start, length: range.length))
-            }
-        }
-        var start = source.startIndex
-        for match in source.matches(
-            of:
-                #/(?m)^```[^\r\n]*\R([\s\S]*?)^```\h*$|`([^`\r\n]+)`|\*\*([^*\r\n]+)\*\*|^[#]{1,6}\h+([^\r\n]+)|^([-*])\h+(?=\S)/#
-        ) {
-            append(source[start..<match.range.lowerBound])
-            var attributes = body
-            let value: Substring
-            if var block = match.1 {
-                attributes = code
-                if block.last?.isNewline == true { block = block.dropLast() }
-                value = block
-            } else if let inline = match.2 {
-                attributes = code
-                attributes[.backgroundColor] = NSColor.quaternaryLabelColor
-                value = inline
-            } else if let bold = match.3 {
-                attributes[.font] = NSFont.systemFont(ofSize: 14, weight: .semibold)
-                value = bold
-            } else if let title = match.4 {
-                attributes[.font] = NSFont.systemFont(ofSize: 16, weight: .semibold)
-                value =
-                    title.hasPrefix("**") && title.hasSuffix("**") && title.count > 4
-                    ? title.dropFirst(2).dropLast(2) : title
-            } else if match.5 != nil {
-                result.append(NSAttributedString(string: "• ", attributes: body))
-                start = match.range.upperBound
-                continue
-            } else {
-                continue
-            }
-            append(value, attributes: attributes)
-            start = match.range.upperBound
-        }
-        append(source[start...])
-        return result
+        return AssistantMarkdown.render(original)
     }
 }

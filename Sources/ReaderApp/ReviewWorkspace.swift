@@ -563,13 +563,16 @@ final class ReviewWorkspace: NSWindowController {
         display(workspaceString("Since handoff"), workspaceString("Checking files…"))
         message(selection.root.lastPathComponent)
         loading = Task { [weak self, store] in
-            let result = await Task.detached(priority: .userInitiated) {
+            let read = Task.detached(priority: .userInitiated) {
                 var unreadable = 0
                 var saved = try store.history { unreadable += 1 }
+                try Task.checkCancellation()
                 let index = saved.firstIndex { $0.id == preferred } ?? 0
                 let rows = saved.isEmpty ? [] : store.verify(&saved[index])
                 return (saved, index, rows, unreadable)
-            }.result
+            }
+            let result = await withTaskCancellationHandler(
+                operation: { await read.result }, onCancel: { read.cancel() })
             guard let self, !Task.isCancelled else { return }
             dates.removeAllItems()
             do {

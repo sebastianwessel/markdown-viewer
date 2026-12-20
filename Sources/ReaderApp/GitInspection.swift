@@ -25,6 +25,9 @@ struct GitSnapshot: Sendable {
     let old: Data?
     let new: Data?
     let diff: String
+    // PR verification must match the fetched target tip, which can differ
+    // from the common ancestor whose bytes appear on the left.
+    var targetCommit: String?
 }
 
 enum GitComparisonBaseline: Equatable, Sendable {
@@ -64,7 +67,7 @@ struct GitInspection: Sendable {
 
     init(
         executable: URL = URL(fileURLWithPath: "/usr/bin/git"), timeout: Duration = .seconds(30),
-        outputLimit: Int = 32 * 1024 * 1024
+        outputLimit: Int = ReaderFileData.markdownLimit
     ) {
         self.executable = executable
         self.timeout = timeout
@@ -290,11 +293,13 @@ struct GitInspection: Sendable {
         let relative = String(path.dropFirst(repo.root.path.count + 1))
         let base: String?
         let head: String?
+        let targetCommit: String?
         switch baseline {
         case .workingTree:
             if context != nil { try verifyCheckout(repo) }
             base = repo.commit
             head = nil
+            targetCommit = nil
         case .branch(let ref):
             guard ref.hasPrefix("refs/heads/") || ref.hasPrefix("refs/remotes/"), let commit = repo.commit else {
                 throw GitInspectionError.branchUnavailable
@@ -305,11 +310,12 @@ struct GitInspection: Sendable {
             let target = try run(["rev-parse", "--verify", "--quiet", "--end-of-options", "\(ref)^{commit}"],
                                  in: repo.root, acceptOne: true)
             guard !target.isEmpty else { throw GitInspectionError.branchUnavailable }
-            let targetCommit = String(decoding: target.dropLast(), as: UTF8.self)
-            let ancestor = try run(["merge-base", targetCommit, commit], in: repo.root, acceptOne: true)
+            let tip = String(decoding: target.dropLast(), as: UTF8.self)
+            let ancestor = try run(["merge-base", tip, commit], in: repo.root, acceptOne: true)
             guard !ancestor.isEmpty else { throw GitInspectionError.noCommonAncestor }
             base = String(decoding: ancestor.dropLast(), as: UTF8.self)
             head = commit
+            targetCommit = tip
         }
         var new: Data?
         if let head {
@@ -362,8 +368,9 @@ struct GitInspection: Sendable {
         }) else { throw GitInspectionError.unsupported }
         let diff = try patch(change, old: old, new: new)
         if head == nil { try verifyCheckout(repo) }
-        return GitSnapshot(change: change, changes: files, baseCommit: base, currentCommit: head,
-                           old: old, new: new, diff: diff)
+        return GitSnapshot(
+            change: change, changes: files, baseCommit: base, currentCommit: head,
+            old: old, new: new, diff: diff, targetCommit: targetCommit)
     }
 
     private func verifyCheckout(_ pinned: Checkout) throws {
@@ -414,9 +421,10 @@ struct GitInspection: Sendable {
             // The old filename of a case-only rename resolves to the new filename
             // on a case-insensitive volume. There is no separate working version.
             guard file.resolvingSymlinksInPath().path == file.path else { return nil }
-            return try Data(contentsOf: file)
-        }
-        catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
+            return try ReaderFileData.read(file, maximumBytes: outputLimit)
+        } catch CocoaError.fileReadTooLarge {
+            throw GitInspectionError.unsupported
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
             return nil
         }
     }
@@ -452,7 +460,7 @@ struct GitInspection: Sendable {
         return headers + output[output.index(after: hunk.lowerBound)...]
     }
 
-    private func run(_ arguments: [String], in directory: URL, acceptOne: Bool = false) throws -> Data {
+    func run(_ arguments: [String], in directory: URL, acceptOne: Bool = false) throws -> Data {
         #if APP_STORE
             throw GitInspectionError.unavailable
         #else
@@ -467,16 +475,37 @@ struct GitInspection: Sendable {
                 ] + arguments
             process.environment = [
                 "PATH": "/usr/bin:/bin", "GIT_TERMINAL_PROMPT": "0", "GIT_NO_LAZY_FETCH": "1",
+                // Inspect only the actual objects behind the pinned revisions.
+                // Deny transports even on a Git version without GIT_NO_LAZY_FETCH.
+                "GIT_NO_REPLACE_OBJECTS": "1", "GIT_ALLOW_PROTOCOL": "",
                 "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1",
             ]
+            let output = try runBounded(process)
+            guard process.terminationStatus == 0 || (acceptOne && process.terminationStatus == 1) else {
+                throw GitInspectionError.failed
+            }
+            return output
+        #endif
+    }
+
+    #if !APP_STORE
+        /// Both Git and GitHub CLI share cancellation and output budgets.
+        /// The caller interprets normal exit codes, including rejected reviews.
+        func runBounded(_ process: Process, input: Data? = nil) throws -> Data {
+            try Task.checkCancellation()
             let pipe = Pipe()
             process.standardOutput = pipe
             process.standardError = FileHandle.nullDevice
-            process.standardInput = FileHandle.nullDevice
+            do {
+                process.standardInput =
+                    try input.map { try PrivateCommandFile.make(contents: $0) }
+                    ?? FileHandle.nullDevice
+            } catch { throw GitInspectionError.unavailable }
             let exited = DispatchSemaphore(value: 0)
             process.terminationHandler = { _ in exited.signal() }
             let deadline = ContinuousClock.now.advanced(by: timeout)
             defer { try? pipe.fileHandleForReading.close() }
+            try Task.checkCancellation()
             do { try process.run() } catch { throw GitInspectionError.unavailable }
             do {
                 let output = try readOutput(pipe.fileHandleForReading, until: deadline)
@@ -486,18 +515,14 @@ struct GitInspection: Sendable {
                     try checkDeadline(deadline)
                 }
                 try checkDeadline(deadline)
-                guard process.terminationReason == .exit,
-                    process.terminationStatus == 0 || (acceptOne && process.terminationStatus == 1)
-                else { throw GitInspectionError.failed }
+                guard process.terminationReason == .exit else { throw GitInspectionError.failed }
                 return output
             } catch {
                 stop(process, exited: exited)
                 throw error
             }
-        #endif
-    }
+        }
 
-    #if !APP_STORE
         private func checkDeadline(_ deadline: ContinuousClock.Instant) throws {
             try Task.checkCancellation()
             guard ContinuousClock.now < deadline else { throw GitInspectionError.failed }
@@ -541,4 +566,25 @@ struct GitInspection: Sendable {
             process.waitUntilExit()
         }
     #endif
+}
+
+extension GitInspection {
+    /// Read exactly one already-listed Markdown pair. Never consult HEAD, index,
+    /// working files, or a filename supplied by the language model.
+    func branchPatch(_ change: GitChange, base: String, head: String) async throws -> String {
+        guard [base, head].allSatisfy({ [40, 64].contains($0.utf8.count) && $0.allSatisfy(\.isHexDigit) }),
+            [change.path, change.oldPath].compactMap({ $0 }).allSatisfy({
+                !$0.isEmpty && !$0.hasPrefix("/") && !$0.contains("\0") && !$0.contains(where: \.isNewline)
+                    && !$0.split(separator: "/").contains("..")
+                    && ReaderView.isMarkdownFile(change.root.appendingPathComponent($0))
+            })
+        else { throw GitInspectionError.unsupported }
+        let old =
+            change.status == .added ? nil : try committedFile(change.oldPath ?? change.path, at: base, in: change.root)
+        let new = change.status == .deleted ? nil : try committedFile(change.path, at: head, in: change.root)
+        guard old != nil || change.status == .added, new != nil || change.status == .deleted,
+            [old, new].compactMap({ $0 }).allSatisfy({ !$0.contains(0) && String(data: $0, encoding: .utf8) != nil })
+        else { throw GitInspectionError.unsupported }
+        return old == new ? "" : try patch(change, old: old, new: new)
+    }
 }

@@ -158,10 +158,11 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
             let image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
             fileScope.addItem(withTitle: sidebarString(title))
             fileScope.lastItem?.image = image
-            let button = FileScopeButton(
+            let button = NSButton(
                 title: sidebarString(title), target: self, action: #selector(selectScope(_:)))
             button.tag = index
-            button.isBordered = false
+            button.bezelStyle = .recessed
+            button.showsBorderOnlyWhileMouseInside = true
             button.setButtonType(.pushOnPushOff)
             button.image = image
             button.imagePosition = .imageLeading
@@ -171,8 +172,8 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
             button.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
             scopeButtons.append(button)
         }
-        for index in [FileScope.all, .recent, .favorites, .changed] {
-            let button = scopeButtons[index.rawValue]
+        // Preserve the same order when the window switches to a compact popup.
+        for button in scopeButtons {
             scopeList.addArrangedSubview(button)
             button.widthAnchor.constraint(equalTo: scopeList.widthAnchor).isActive = true
             button.heightAnchor.constraint(equalToConstant: 27).isActive = true
@@ -454,7 +455,7 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
         fileScope.toolTip = changeStatus
         fileScope.setAccessibilityHelp(changeStatus)
         switchTab()
-        if !updateFiles(), showChanges { revealSelection() }
+        if !updateFiles(preservingCollapse: !showChanges), showChanges { revealSelection() }
     }
 
     func setRepositoryRoot(_ root: URL) {
@@ -518,7 +519,13 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
         for button in scopeButtons {
             button.state = button.tag == scope.rawValue ? .on : .off
             button.isHidden = fileScope.item(at: button.tag)?.isHidden ?? true
-            if button.tag == FileScope.changed.rawValue { button.toolTip = changeStatus }
+            if button.tag == FileScope.changed.rawValue {
+                let title = sidebarString("Changed files")
+                let count = changeStatus == nil ? changes?.count : nil
+                button.title = count.map { title + " (\($0))" } ?? title
+                button.toolTip = changeStatus ?? button.title
+                fileScope.item(at: button.tag)?.toolTip = button.toolTip
+            }
         }
         let next: NSLayoutConstraint =
             !inFiles ? contextBelowTabs : compact ? contextBelowScope : contextBelowList
@@ -528,7 +535,12 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
         }
         let location =
             inFiles ? (isShowingChangedFiles ? changeRoot : nil) ?? repositoryRoot : activeFile
-        context.stringValue = location?.lastPathComponent ?? ""
+        let name = location?.lastPathComponent ?? ""
+        if compact, inFiles, isShowingChangedFiles, changeStatus == nil, let changes {
+            context.stringValue = name + " (\(changes.count))"
+        } else {
+            context.stringValue = name
+        }
         context.toolTip = location?.path
         context.setAccessibilityHelp(location?.path)
     }
@@ -572,7 +584,7 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
     }
 
     @discardableResult
-    private func updateFiles(forceReload: Bool = false) -> Bool {
+    private func updateFiles(forceReload: Bool = false, preservingCollapse: Bool = false) -> Bool {
         let changedOnly = isShowingChangedFiles
         guard let root = (changedOnly ? changeRoot : nil) ?? repositoryRoot else { return false }
         if let workspace, scope == .recent || scope == .favorites {
@@ -590,17 +602,17 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
             root, changes: changes ?? [:], changedOnly: changedOnly,
             status: changeStatus, forceReload: forceReload)
         {
-            revealSelection()
+            revealSelection(preservingCollapse: preservingCollapse)
             return true
         }
         return false
     }
 
-    private func revealSelection() {
+    private func revealSelection(preservingCollapse: Bool = false) {
         if let revealedFolder {
             files.reveal(revealedFolder, expandFolder: true)
         } else if let activeFile {
-            files.reveal(activeFile)
+            files.reveal(activeFile, preservingCollapse: preservingCollapse)
         }
     }
 
@@ -1024,32 +1036,6 @@ private final class NotesTableView: NSTableView {
         case 51, 117: if !event.isARepeat { deleteSelection?() }
         default: super.keyDown(with: event)
         }
-    }
-}
-
-/// Keep AppKit's button actions, keyboard focus and accessibility while leaving
-/// the strong selection color for the single active document in the outline.
-@MainActor
-private final class FileScopeButton: NSButton {
-    override func draw(_ dirtyRect: NSRect) {
-        let selected = state == .on
-        let accent = NSColor.controlAccentColor
-        if selected || isHighlighted {
-            (selected ? accent : NSColor.labelColor).withAlphaComponent(isHighlighted ? 0.2 : 0.12)
-                .setFill()
-            NSBezierPath(roundedRect: bounds, xRadius: 6, yRadius: 6).fill()
-        }
-        let foreground =
-            selected ? accent.blended(withFraction: 0.32, of: .labelColor) ?? .labelColor : .labelColor
-        let placement = NSRect(x: 10, y: (bounds.height - 16) / 2, width: 16, height: 16)
-        let configuration = NSImage.SymbolConfiguration(paletteColors: [foreground])
-        image?.withSymbolConfiguration(configuration)?.draw(in: placement)
-        let font = NSFont.systemFont(
-            ofSize: NSFont.systemFontSize, weight: selected ? .medium : .regular)
-        let text = NSAttributedString(
-            string: title, attributes: [.font: font, .foregroundColor: foreground])
-        text.draw(
-            at: NSPoint(x: placement.maxX + 8, y: floor((bounds.height - text.size().height) / 2)))
     }
 }
 

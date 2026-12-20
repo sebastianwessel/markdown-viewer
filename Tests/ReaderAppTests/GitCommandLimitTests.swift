@@ -37,6 +37,16 @@
             XCTAssertEqual(status, ESRCH)
         }
 
+        func testBoundedCommandPreservesInputAndRejectedResponseForCaller() throws {
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: "/bin/sh")
+            process.arguments = ["-c", "/bin/cat; exit 1"]
+            let input = Data(repeating: 0x61, count: 262_144)
+            let result = try GitInspection().runBounded(process, input: input)
+            XCTAssertEqual(result, input)
+            XCTAssertEqual(process.terminationStatus, 1)
+        }
+
         func testTimeoutStillAppliesWhenChildClosesOutputAndIgnoresTermination() async throws {
             let (git, root) = try command(
                 """

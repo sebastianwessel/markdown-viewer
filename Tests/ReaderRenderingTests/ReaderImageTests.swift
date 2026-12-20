@@ -63,6 +63,8 @@ final class ReaderImageTests: XCTestCase {
         XCTAssertFalse(ReaderImage.accepts(width: 8000, height: 8001))
         XCTAssertFalse(ReaderImage.accepts(width: .max, height: .max))
         XCTAssertFalse(ReaderImage.accepts(width: 0, height: 1))
+        XCTAssertTrue(ReaderImage.accepts(width: 10, height: 10, budget: 100))
+        XCTAssertFalse(ReaderImage.accepts(width: 10, height: 10, budget: 99))
     }
 
     @MainActor

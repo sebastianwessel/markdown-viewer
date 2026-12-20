@@ -69,11 +69,7 @@ struct CheckpointFile: Codable, Sendable {
         guard fd >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
         let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
         defer { try? handle.close() }
-        var attributes = stat()
-        guard fstat(fd, &attributes) == 0, attributes.st_mode & S_IFMT == S_IFREG else {
-            throw CocoaError(.fileReadUnsupportedScheme)
-        }
-        let data = try handle.readToEnd() ?? Data()
+        let data = try ReaderFileData.read(handle, file: url, maximumBytes: ReaderFileData.markdownLimit)
         guard let text = String(data: data, encoding: .utf8) else {
             throw CocoaError(.fileReadInapplicableStringEncoding)
         }

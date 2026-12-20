@@ -43,6 +43,7 @@ final class GitInspectionTests: XCTestCase {
         let result = try await inspection.snapshot(for: file)
         XCTAssertNotNil(result.baseCommit)
         XCTAssertNil(result.currentCommit)
+        XCTAssertNil(result.targetCommit)
         XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent("invoked").path))
         XCTAssertEqual(result.changes, [result.change])
         XCTAssertEqual(result.change.status, .modified)
@@ -92,6 +93,30 @@ final class GitInspectionTests: XCTestCase {
         XCTAssertEqual(result.change.status, .renamed)
         XCTAssertEqual(result.change.oldPath, "old.md")
         XCTAssertEqual(result.old, result.new)
+    }
+
+    func testRawCommitContentIsIndependentOfLocalReplacementRefs() async throws {
+        let file = root.appendingPathComponent("Guide.md")
+        try Data("first version\n".utf8).write(to: file)
+        try git("add", ".")
+        try git("commit", "-qm", "base")
+        try Data("current version\n".utf8).write(to: file)
+        try git("commit", "-qam", "current")
+        try git("replace", "HEAD", "HEAD^")
+        let snapshot = try await inspection.snapshot(for: file)
+        XCTAssertEqual(snapshot.change.status, .clean)
+        XCTAssertEqual(snapshot.old, Data("current version\n".utf8))
+    }
+
+    func testWorkingFileSharesTheGitObjectByteLimit() throws {
+        let file = root.appendingPathComponent("Guide.md")
+        let limited = GitInspection(outputLimit: 4)
+        try Data("text".utf8).write(to: file)
+        XCTAssertEqual(try limited.reviewText(at: file), "text")
+        try Data("extra".utf8).write(to: file)
+        XCTAssertThrowsError(try limited.reviewText(at: file)) { error in
+            guard case GitInspectionError.unsupported = error else { return XCTFail("Unexpected error: \(error)") }
+        }
     }
 
     func testOutsideRepository() async throws {
@@ -149,6 +174,9 @@ final class GitInspectionTests: XCTestCase {
         let comparison = try await inspection.snapshot(for: guide, baseline: .branch("refs/heads/main"))
         let baseRevision = try XCTUnwrap(comparison.baseCommit)
         let currentRevision = try XCTUnwrap(comparison.currentCommit)
+        let targetRevision = try XCTUnwrap(comparison.targetCommit)
+        XCTAssertNotEqual(targetRevision, baseRevision)
+        try git("diff", "--quiet", targetRevision, "refs/heads/main")
         XCTAssertNotEqual(baseRevision, currentRevision)
         try git("diff", "--quiet", baseRevision, "HEAD^")
         try git("diff", "--quiet", currentRevision, "HEAD")
@@ -160,6 +188,7 @@ final class GitInspectionTests: XCTestCase {
         let remote = try await inspection.snapshot(for: guide, baseline: .branch("refs/remotes/origin/main"))
         XCTAssertEqual(remote.baseCommit, baseRevision)
         XCTAssertEqual(remote.currentCommit, currentRevision)
+        XCTAssertEqual(remote.targetCommit, targetRevision)
         XCTAssertEqual(remote.changes, comparison.changes)
         XCTAssertEqual(remote.diff, comparison.diff)
 

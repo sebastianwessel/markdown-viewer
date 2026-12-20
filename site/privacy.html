@@ -4,7 +4,26 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Privacy — Markdown Viewer for Mac</title>
-  <meta name="description" content="What stays on your Mac, which services can receive data and how to remove local review history.">
+  <meta name="description" content="See what stays on your Mac, when Markdown Viewer connects to the internet, what AI assistants receive and how to clear your review history.">
+  <link rel="canonical" href="https://sebastianwessel.github.io/markdown-viewer/privacy.html">
+  <meta name="robots" content="max-image-preview:large">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Markdown Viewer">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:url" content="https://sebastianwessel.github.io/markdown-viewer/privacy.html">
+  <meta property="og:title" content="Privacy — Markdown Viewer for Mac">
+  <meta property="og:description" content="See what stays on your Mac, when Markdown Viewer connects to the internet, what AI assistants receive and how to clear your review history.">
+  <meta property="og:image" content="https://sebastianwessel.github.io/markdown-viewer/assets/social-privacy.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Markdown Viewer Privacy. A padlock beside the Markdown Viewer icon above an alpine landscape.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Privacy — Markdown Viewer for Mac">
+  <meta name="twitter:description" content="See what stays on your Mac, when Markdown Viewer connects to the internet, what AI assistants receive and how to clear your review history.">
+  <meta name="twitter:image" content="https://sebastianwessel.github.io/markdown-viewer/assets/social-privacy.jpg">
+  <meta name="twitter:image:alt" content="Markdown Viewer Privacy. A padlock beside the Markdown Viewer icon above an alpine landscape.">
+  <link rel="apple-touch-icon" href="./assets/icon.png">
   <link rel="icon" href="./assets/icon.png">
   <link rel="preload" href="./assets/inter.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="./product.css">
@@ -47,7 +66,7 @@
     </section>
     <section id="network">
       <h2>Network requests</h2>
-      <p>In the GitHub version, the reader and Quick Look automatically request HTTPS images referenced by a document. The image host can see your IP address and the requested URL, including any identifying parameters. Avoid previewing untrusted documents online if this matters to you.</p>
+      <p>In the GitHub version, the reader and Quick Look automatically request HTTPS images referenced by a document. The image host can see your IP address and the requested URL, including any identifying parameters. The reader checks HTTPS hostnames and redirects and rejects embedded credentials, IP literals and common local hostnames. A hostname can still resolve to a private address. Avoid previewing untrusted documents online if this matters to you.</p>
       <p>The GitHub version checks for releases daily while in use. Turn off <strong>Markdown Viewer → Automatically Check for Updates</strong> to check manually. GitHub receives normal request details such as IP address and the endpoint or download you request. No document text is included.</p>
       <p>GitHub Pages hosts this site, including this policy. See the <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">GitHub privacy statement</a> for its handling of requests.</p>
     </section>
@@ -58,6 +77,7 @@
       <h3 id="assistant">AI chat in version 1.0</h3>
       <p>Opening <a href="./guide.html#assistant">Ask Assistant</a> and drafting a question happen locally. Check the destination and <strong>Preview prompt</strong> before sending. The reader remembers the provider you choose. This preference alone never grants permission to share.</p>
       <p><strong>On This Mac</strong> uses Apple’s on-device model when available on macOS 26 or later. The question and supporting text stay on your Mac. The reader never retries with another provider. The App Store test build supports local chat and copying prompts to the clipboard. It never launches external providers.</p>
+      <p><strong>Summarize File Changes</strong> starts directly with On This Mac. External assistants receive a draft only after you press Send. For a large change, <strong>Diff excerpts</strong> uses selected sections and keeps its conversation separate from the full diff. The multi-file overview uses only Apple Intelligence, one committed Markdown change at a time. It keeps results in memory and never posts a review.</p>
       <p>Each request includes your question and the selected passage, Git diff or document version. Follow-ups can include up to six recent completed exchanges with that provider about that context, up to 32 KiB of chat history. Chat doesn’t attach saved comments, highlight markers or their metadata. Text you marked can still be part of the selection, document or diff you send.</p>
       <p>The reader keeps conversations in memory. <strong>New Chat</strong> clears the chosen conversation and keeps any saved permission. The reader matches quoted passages locally. Clicking a citation jumps to the document without contacting the provider.</p>
       <h3>Claude Code and Codex</h3>

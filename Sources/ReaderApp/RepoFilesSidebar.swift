@@ -311,13 +311,21 @@ final class RepoFilesSidebar: NSViewController, NSOutlineViewDataSource, NSOutli
         return lhs.url.lastPathComponent.localizedStandardCompare(rhs.url.lastPathComponent) == .orderedAscending
     }
 
-    func reveal(_ url: URL, expandFolder: Bool = false) {
+    func reveal(_ url: URL, expandFolder: Bool = false, preservingCollapse: Bool = false) {
         revealTask?.cancel()
         guard let root else { return }
         let normalized = url.standardizedFileURL
         if shortcuts != nil {
             shortcutSelection = normalized
             select(root.children.first { $0.url.path == normalized.path } ?? root)
+            return
+        }
+        // A background status update must not reopen an explicitly collapsed
+        // branch just because the current document happens to be inside it.
+        if preservingCollapse, changedOnly,
+            collapsedChangedFolders.contains(where: { normalized.path.hasPrefix($0 + "/") })
+        {
+            outline.deselectAll(nil)
             return
         }
         let components = changes[normalized.path] == nil

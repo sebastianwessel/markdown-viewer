@@ -24,3 +24,6 @@
 "thread" = "Open Thread ↗";
 "original" = "Original";
 "refresh" = "Refresh";
+"changesTab" = "Changes";
+"commentsTab" = "Comments";
+"browserOnly" = "You can read these comments here. To see the original changes, open a thread on GitHub.";

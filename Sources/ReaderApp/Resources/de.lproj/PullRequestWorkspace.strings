@@ -24,3 +24,6 @@
 "thread" = "Diskussion öffnen ↗";
 "original" = "Ursprünglich";
 "refresh" = "Aktualisieren";
+"changesTab" = "Änderungen";
+"commentsTab" = "Kommentare";
+"browserOnly" = "Hier kannst du die Kommentare lesen. Öffne die Diskussion auf GitHub, um die ursprünglichen Änderungen zu sehen.";

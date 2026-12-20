@@ -87,3 +87,9 @@
 "The on-device model declined this request. Try rephrasing your question." = "The on-device model declined this request. Try rephrasing your question.";
 "The on-device model is busy. Try again in a moment." = "The on-device model is busy. Try again in a moment.";
 "The on-device model couldn’t answer. Try again." = "The on-device model couldn’t answer. Try again.";
+"Diff excerpts" = "Diff excerpts";
+"change.summary.full" = "Summarize what changed in this file and why it matters.";
+"change.summary.partial" = "Summarize these excerpts only. This is a partial review.";
+"change.summary.evidence" = "Compare this file only. Inside each @@ section, - marks previous lines, + marks current lines and a space marks unchanged context. Ignore file headers and line numbers. Quote exact text from a changed line for each citation.";
+"change.summary.limits" = "Only some sections are included. Begin with a short partial-review notice. Never infer what happened in omitted sections.";
+"change.summary.format" = "Write a concise Markdown list in plain English. Group related changes under bold topic bullets. Nest short bullets for specific changes, most important first. Keep exact old and new values with units. Name steps added, removed or reordered. Distinguish clarified wording from a changed requirement. Explain consequences only when supported. Skip formatting noise. If no substantive change is visible, say so.";

@@ -59,6 +59,7 @@ extension GitHubReviewTests {
         let previous = "Title 🦊\nold\nafter\nPrivate context"
         var remoteHead = "head"
         var pending = false
+        var multiplePulls = false
         var localBase = "base"
         var confirm = true
         var rejected = false
@@ -73,7 +74,7 @@ extension GitHubReviewTests {
             let anchor = try XCTUnwrap(PassageAnchor(text: text, selection: range, sourceRange: range, digest: digest))
             let source = ReviewSource(
                 digest: digest, range: range, side: old ? "previous" : "current",
-                commit: commit, path: old ? "old.md" : "guide.md")
+                commit: commit, path: old ? "old.md" : "guide.md", comparisonHead: old ? "head" : nil)
             let note = ReviewNote(anchor: anchor, comment: comment, intent: intent, source: source)
             return ReviewDraft(url: root.appendingPathComponent("guide.md"), note: note, source: text)
         }
@@ -93,7 +94,7 @@ extension GitHubReviewTests {
             case .api(let path, let input):
                 let pull = """
                     {"state":"open","title":"Review","number":42,"head":{"ref":"topic","sha":"\(remoteHead)"},
-                     "base":{"ref":"main","sha":"base"}}
+                     "base":{"ref":"main","sha":"base","repo":{"full_name":"editor/docs"}}}
                     """
                 let review = #"{"state":"PENDING","user":{"login":"alice"}}"#
                 if let input {
@@ -106,7 +107,10 @@ extension GitHubReviewTests {
                 }
                 switch path.components(separatedBy: "?").first {
                 case "user": return Data(#"{"login":"alice"}"#.utf8)
-                case "repos/editor/docs/pulls": return Data("[\(pull)]".utf8)
+                case "repos/editor/docs/pulls":
+                    guard multiplePulls else { return Data("[\(pull)]".utf8) }
+                    let other = pull.replacingOccurrences(of: #""number":42"#, with: #""number":51"#)
+                    return Data("[\(pull),\(other),\(pull)]".utf8)
                 case "repos/editor/docs/pulls/42": return Data(pull.utf8)
                 case "repos/editor/docs/pulls/42/reviews": return Data((pending ? "[\(review)]" : "[]").utf8)
                 case "repos/editor/docs/pulls/42/files":
@@ -162,6 +166,19 @@ extension GitHubReviewTests {
         XCTAssertEqual(json["commit_id"] as? String, "head")
         for value in ["Secret", "Private context", "Out of date", "event", current.url.path, current.id.uuidString] {
             XCTAssertFalse(String(decoding: sent, as: UTF8.self).contains(value))
+        }
+    }
+
+    func testPreviousFeedbackNeedsTheExactHeadAndOneUnambiguousPatch() throws {
+        let fixture = Fixture()
+        let draft = try fixture.draft(comment: "Old request", previous: true, commit: "ancestor")
+        let file = GitHubReviewPreview.File(filename: "guide.md", previousFilename: "old.md", patch: patch)
+        for (head, files) in [("unrelated", [file]), ("head", [file, file])] {
+            let preview = GitHubReviewPreview(
+                root: fixture.root, drafts: [draft], files: files, head: head, mergeBase: "ancestor"
+            ) { _, _ in Data(fixture.previous.utf8) }
+            XCTAssertNil(preview.payload(includeSummary: false))
+            XCTAssertTrue(preview.payload(includeSummary: true)?.body?.contains("Old request") == true)
         }
     }
 
@@ -258,6 +275,39 @@ extension GitHubReviewTests {
             XCTAssertTrue(summary.body?.contains("Check me") == true)
             XCTAssertEqual(preview.selectedDrafts(includeSummary: true).map(\.id), [draft.id])
         }
+        XCTAssertTrue(fixture.posts.isEmpty)
+    }
+
+    @MainActor
+    func testMultipleMatchingPRsRequireExplicitSelectionBeforeLoadingFeedback() async throws {
+        try XCTSkipIf(CGSessionCopyCurrentDictionary() == nil, "Requires a logged-in macOS desktop.")
+        _ = NSApplication.shared
+        let fixture = Fixture()
+        fixture.multiplePulls = true
+        let client = GitHubReviewClient(root: fixture.root, run: fixture.run)
+        let sheet = GitHubReviewSheet(client: client, drafts: [try fixture.draft(comment: "A request")])
+        let parent = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 540, height: 600),
+            styleMask: [.titled], backing: .buffered, defer: false)
+        parent.isReleasedWhenClosed = false
+        parent.makeKeyAndOrderFront(nil)
+        defer { parent.close() }
+        sheet.begin(on: parent) {}
+        let panel = try XCTUnwrap(parent.attachedSheet)
+        defer { parent.endSheet(panel) }
+        let content = try XCTUnwrap(panel.contentView)
+        func descendants(_ view: NSView) -> [NSView] {
+            [view] + view.subviews.flatMap(descendants)
+        }
+        let picker = try XCTUnwrap(descendants(content).compactMap { $0 as? NSPopUpButton }.first)
+        for _ in 0..<150 where !picker.isEnabled { try await Task.sleep(nanoseconds: 20_000_000) }
+        XCTAssertTrue(picker.isEnabled)
+        XCTAssertEqual(picker.numberOfItems, 3)
+        XCTAssertEqual(picker.titleOfSelectedItem, gitHubReviewString("choosePull"))
+        XCTAssertEqual(picker.itemArray.dropFirst().map(\.tag), [42, 51])
+        let buttons = descendants(content).compactMap { $0 as? NSButton }
+        let submit = try XCTUnwrap(buttons.first { $0.title == gitHubReviewString("Create Pending Review") })
+        XCTAssertFalse(submit.isEnabled)
         XCTAssertTrue(fixture.posts.isEmpty)
     }
 

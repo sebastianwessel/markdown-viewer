@@ -1,7 +1,8 @@
 import Foundation
 
 enum GitHubReviewError: String, Error {
-    case missingCLI, signIn, noOrigin, noPull, missingBase, stale, pending, cannotRead, uncertain, checkpoint, rejected
+    case missingCLI, signIn, noOrigin, noPull, missingBase, stale, pending, cannotRead, tooLarge, uncertain, checkpoint,
+        rejected
 
     var message: String { gitHubReviewString(rawValue) }
 }
@@ -12,12 +13,26 @@ actor GitHubReviewClient {
         struct Branch: Decodable, Equatable {
             let ref: String
             let sha: String
+            // A fork can disappear. Only the base repository owns the PR number.
+            struct Repository: Decodable, Equatable {
+                enum CodingKeys: String, CodingKey { case name = "full_name" }
+                let name: String
+            }
+            let repo: Repository?
         }
         let number: Int
         let title: String
         let state: String
         let head: Branch
         let base: Branch
+
+        func belongs(to repository: String) -> Bool {
+            number > 0 && base.repo?.name.lowercased() == repository.lowercased()
+        }
+
+        func matches(_ other: Pull) -> Bool {
+            number == other.number && head == other.head && base == other.base
+        }
     }
 
     struct Session {
@@ -76,29 +91,54 @@ actor GitHubReviewClient {
     func pages<T: Decodable>(_ path: String) throws -> [T] {
         var items = [T]()
         let separator = path.contains("?") ? "&" : "?"
-        var page = 1
-        while true {
+        // Never silently truncate a pending-review check or a list of changed files.
+        var remaining = 32 * 1_024 * 1_024
+        for page in 1...100 {
             try Task.checkCancellation()
-            let next: [T] = try read("\(path)\(separator)per_page=100&page=\(page)")
+            let bytes = try run(.api("\(path)\(separator)per_page=100&page=\(page)"))
+            remaining -= bytes.count
+            guard remaining >= 0 else { throw GitHubReviewError.tooLarge }
+            let next = try JSONDecoder().decode([T].self, from: bytes)
             items.append(contentsOf: next)
             if next.count < 100 { return items }
-            page += 1
         }
+        throw GitHubReviewError.tooLarge
     }
 
-    func discover() throws -> Session {
+    func pullRequest(_ target: PullRequestTarget) throws -> Pull {
+        let pull: Pull = try read("repos/\(target.repository)/pulls/\(target.number)")
+        guard pull.number == target.number, pull.belongs(to: target.repository) else { throw GitHubReviewError.stale }
+        return pull
+    }
+
+    func discover(preferred: Pull? = nil) throws -> Session {
         let checkout = try checkout()
+        if let preferred, !preferred.belongs(to: checkout.repository) || preferred.head.sha != checkout.head {
+            throw GitHubReviewError.stale
+        }
         let user: User
         do { user = try read("user") } catch GitHubReviewError.missingCLI { throw GitHubReviewError.missingCLI } catch {
             throw GitHubReviewError.signIn
         }
+        if let preferred {
+            // A known destination needs one lookup, even for repositories with thousands of open PRs.
+            let target = try PullRequestTarget(input: String(preferred.number), repository: checkout.repository)
+            let current = try pullRequest(target)
+            guard current.state == "open", current.matches(preferred) else { throw GitHubReviewError.stale }
+            return Session(repository: checkout.repository, login: user.login, pulls: [current])
+        }
         let pulls: [Pull] = try pages("repos/\(checkout.repository)/pulls?state=open")
-        let matches = pulls.filter { $0.state == "open" && $0.head.sha == checkout.head }
+        var seen = Set<Int>()
+        let matches = pulls.filter {
+            $0.state == "open" && $0.head.sha == checkout.head && $0.belongs(to: checkout.repository)
+                && seen.insert($0.number).inserted
+        }
         guard !matches.isEmpty else { throw GitHubReviewError.noPull }
         return Session(repository: checkout.repository, login: user.login, pulls: matches)
     }
 
     private func verify(_ pull: Pull, session: Session, checkPending: Bool) throws {
+        guard pull.belongs(to: session.repository) else { throw GitHubReviewError.stale }
         let endpoint = "repos/\(session.repository)/pulls/\(pull.number)"
         if checkPending {
             let reviews: [Review] = try pages(endpoint + "/reviews")
@@ -110,8 +150,7 @@ actor GitHubReviewClient {
         let latest: Pull = try read(endpoint)
         let current = try checkout()
         guard current.repository == session.repository, current.head == pull.head.sha,
-            user.login == session.login, latest.state == "open", latest.number == pull.number,
-            latest.head == pull.head, latest.base == pull.base
+            user.login == session.login, latest.state == "open", latest.matches(pull)
         else { throw GitHubReviewError.stale }
     }
 
@@ -183,60 +222,43 @@ actor GitHubReviewClient {
         #if APP_STORE
             throw GitHubReviewError.missingCLI
         #else
-        try Task.checkCancellation()
-        let process = Process()
-        process.environment = [
-            "PATH": "/usr/bin:/bin", "GIT_TERMINAL_PROMPT": "0", "GIT_NO_LAZY_FETCH": "1",
-            "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1",
-            "HOME": NSHomeDirectory(), "GH_PROMPT_DISABLED": "1", "GH_NO_UPDATE_NOTIFIER": "1",
-        ]
-        var input: Data?
-        switch command {
-        case .git(let args):
-            process.currentDirectoryURL = root
-            process.executableURL = URL(fileURLWithPath: "/usr/bin/git")
-            process.arguments =
-                [
-                    "--no-pager", "--no-optional-locks", "-c", "core.fsmonitor=false",
-                    "-c", "core.hooksPath=/dev/null",
-                ] + args
-        case .api(let path, let body):
-            // Don't let the repository choose an executable, host, pager or credentials.
-            let locations = ["/opt/homebrew/bin/gh", "/usr/local/bin/gh", "/opt/local/bin/gh"]
-            guard let gh = locations.first(where: FileManager.default.isExecutableFile(atPath:)) else {
-                throw GitHubReviewError.missingCLI
+            try Task.checkCancellation()
+            switch command {
+            case .git(let args):
+                return try GitInspection().run(args, in: root)
+            case .api(let path, let body):
+                // Don't let the repository choose an executable, host, pager or credentials.
+                let locations = ["/opt/homebrew/bin/gh", "/usr/local/bin/gh", "/opt/local/bin/gh"]
+                guard let gh = locations.first(where: FileManager.default.isExecutableFile(atPath:)) else {
+                    throw GitHubReviewError.missingCLI
+                }
+                let process = Process()
+                process.environment = [
+                    "PATH": "/usr/bin:/bin", "HOME": NSHomeDirectory(),
+                    "GH_PROMPT_DISABLED": "1", "GH_NO_UPDATE_NOTIFIER": "1",
+                ]
+                process.currentDirectoryURL = URL(fileURLWithPath: "/")
+                process.executableURL = URL(fileURLWithPath: gh)
+                process.arguments =
+                    ["api", "--hostname", "github.com", path]
+                    + (body == nil ? ["--method", "GET"] : ["--method", "POST", "--input", "-", "--include"])
+                let data: Data
+                do {
+                    data = try GitInspection(timeout: .seconds(45), outputLimit: 16 * 1_024 * 1_024)
+                        .runBounded(process, input: body)
+                } catch {
+                    // After launch even cancellation can race a successful POST.
+                    if body != nil {
+                        throw process.processIdentifier > 0 ? GitHubReviewError.uncertain : GitHubReviewError.rejected
+                    }
+                    if error is CancellationError { throw error }
+                    if case GitInspectionError.unsupported = error { throw GitHubReviewError.tooLarge }
+                    throw GitHubReviewError.cannotRead
+                }
+                if body != nil { return try postResponse(data, exitStatus: process.terminationStatus) }
+                guard process.terminationStatus == 0 else { throw GitHubReviewError.cannotRead }
+                return data
             }
-            process.currentDirectoryURL = URL(fileURLWithPath: "/")
-            process.executableURL = URL(fileURLWithPath: gh)
-            process.arguments =
-                ["api", "--hostname", "github.com", path]
-                + (body == nil ? ["--method", "GET"] : ["--method", "POST", "--input", "-", "--include"])
-            input = body
-        }
-        let output = Pipe()
-        let stdin = Pipe()
-        process.standardOutput = output
-        process.standardError = FileHandle.nullDevice
-        if input != nil { process.standardInput = stdin } else { process.standardInput = FileHandle.nullDevice }
-        do { try process.run() } catch {
-            throw input == nil ? GitHubReviewError.cannotRead : GitHubReviewError.rejected
-        }
-        let timeout = DispatchWorkItem { if process.isRunning { process.terminate() } }
-        DispatchQueue.global().asyncAfter(deadline: .now() + 45, execute: timeout)
-        defer { timeout.cancel() }
-        if let input {
-            let writer = stdin.fileHandleForWriting
-            _ = fcntl(writer.fileDescriptor, F_SETNOSIGPIPE, 1)
-            DispatchQueue.global().async {
-                try? writer.write(contentsOf: input)
-                try? writer.close()
-            }
-        }
-        let data = output.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
-        if input != nil { return try postResponse(data, exitStatus: process.terminationStatus) }
-        guard process.terminationStatus == 0 else { throw GitHubReviewError.cannotRead }
-        return data
         #endif
     }
 

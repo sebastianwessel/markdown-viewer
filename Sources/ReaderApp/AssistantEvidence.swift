@@ -5,7 +5,7 @@ import Foundation
 struct AssistantEvidence: Equatable, Sendable {
     let number: Int
     let quote: String
-    /// UTF-16 offsets in precisely the context shown in the prompt preview.
+    /// UTF-16 offsets in the original source, including for a subset of Git hunks.
     let sourceRange: NSRange
     /// UTF-16 offsets in the cleaned answer, before transcript styling.
     let markerRange: NSRange
@@ -20,10 +20,12 @@ struct AssistantEvidence: Equatable, Sendable {
 
     private static let separators = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: ".,:;!?"))
 
-    static func parse(_ reply: String, in context: String) -> (answer: String, evidence: [Self]) {
+    static func parse(_ reply: String, in context: String, originalPatch: String? = nil) -> (
+        answer: String, evidence: [Self]
+    ) {
         guard reply.contains("["), let tokens else { return (reply, []) }
 
-        let source = context as NSString
+        let source = (originalPatch ?? context) as NSString
         let text = reply as NSString
         let result = NSMutableString()
         var evidence: [Self] = []
@@ -51,7 +53,8 @@ struct AssistantEvidence: Equatable, Sendable {
             attempts += 1
             guard evidence.count < 6, attempts <= 12, quote.length <= 1024,
                 NSMaxRange(quote) + (single ? 1 : 2) == cursor,
-                let range = uniqueRange(of: text.substring(with: quote), in: source, context: context)
+                let range = uniqueRange(of: text.substring(with: quote), in: source, context: originalPatch ?? context),
+                originalPatch == nil || context.range(of: source.substring(with: range), options: .literal) != nil
             else {
                 // Remove the space before a discarded marker without joining words.
                 let leading = text.substring(with: prefix)

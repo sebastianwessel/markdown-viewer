@@ -27,6 +27,6 @@ final class PreviewViewController: NSViewController, QLPreviewingController {
     // Finder may switch files while a cloud-backed document is still loading.
     // Keep file I/O off the UI actor and only install the most recent request.
     nonisolated private static func readMarkdown(at url: URL) async throws -> String {
-        try String(contentsOf: url, encoding: .utf8)
+        try ReaderFileData.text(url.resolvingSymlinksInPath())
     }
 }

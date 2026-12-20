@@ -133,6 +133,9 @@ final class ReviewNoteTests: XCTestCase {
         try store.update { $0 = [request, general] }
         try other.update { $0.append(general) }
         XCTAssertEqual(try ReviewStore(document: alias, directory: directory).load(), [request, general])
+        let snapshot = ReviewStore(pinnedDocument: alias, directory: directory)
+        XCTAssertNotEqual(snapshot.url, store.url)
+        XCTAssertTrue(try snapshot.load().isEmpty)
         XCTAssertEqual(try ReviewStore.documents(in: repo, directory: directory), [original.resolvingSymlinksInPath()])
         XCTAssertEqual(try fm.attributesOfItem(atPath: directory.path)[.posixPermissions] as? Int, 0o700)
         XCTAssertEqual(try fm.contentsOfDirectory(atPath: nested.path), ["guide.md"])
@@ -213,6 +216,29 @@ final class ReviewNoteTests: XCTestCase {
         XCTAssertEqual(mkfifo(store.companionURL.path, 0o600), 0)
         XCTAssertThrowsError(try store.importCompanion())
         XCTAssertEqual(try Data(contentsOf: other), data)
+        XCTAssertFalse(fm.fileExists(atPath: store.url.path))
+    }
+
+    func testCompanionImportRejectsAReplacedParentAndOversizedData() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let docs = root.appendingPathComponent("docs")
+        try fm.createDirectory(at: docs, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: root) }
+        let store = ReviewStore(
+            document: docs.appendingPathComponent("guide.md"), directory: root.appendingPathComponent("private"))
+        try Data("[]".utf8).write(to: store.companionURL)
+        let handle = try FileHandle(forWritingTo: store.companionURL)
+        try handle.truncate(atOffset: UInt64(ReaderFileData.markdownLimit + 1))
+        try handle.close()
+        XCTAssertThrowsError(try store.importCompanion()) { error in
+            XCTAssertEqual((error as? CocoaError)?.code, .fileReadTooLarge)
+        }
+        try Data("[]".utf8).write(to: store.companionURL)
+        let outside = root.appendingPathComponent("elsewhere")
+        try fm.moveItem(at: docs, to: outside)
+        try fm.createSymbolicLink(at: docs, withDestinationURL: outside)
+        XCTAssertThrowsError(try store.importCompanion())
         XCTAssertFalse(fm.fileExists(atPath: store.url.path))
     }
 

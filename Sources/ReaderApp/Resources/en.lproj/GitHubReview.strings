@@ -32,3 +32,6 @@
 "uncertain" = "GitHub didn’t confirm a pending review. The local snapshot was kept. Check GitHub before trying again.";
 "checkpoint" = "Couldn’t save a local snapshot of the selected files. Your feedback hasn’t been sent.";
 "rejected" = "The review couldn’t be created. Check your access and the pull request on GitHub.";
+"choosePull" = "Choose a pull request…";
+"multiplePulls" = "Several pull requests share this commit. Choose the one you want to review.";
+"tooLarge" = "This review is too large to load here. Open it on GitHub or enter a specific pull request number.";

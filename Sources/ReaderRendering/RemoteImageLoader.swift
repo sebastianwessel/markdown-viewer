@@ -33,13 +33,15 @@ enum RemoteImageLoader {
             // and its Quick Look extension without creating a network session.
             return nil
         #else
-            guard url.scheme?.lowercased() == "https" else { return nil }
+            guard allows(url) else { return nil }
             let configuration = URLSessionConfiguration.ephemeral
             configuration.timeoutIntervalForRequest = 15
             configuration.timeoutIntervalForResource = 30
             configuration.httpShouldSetCookies = false
+            configuration.httpCookieStorage = nil
             configuration.urlCredentialStorage = nil
-            let session = URLSession(configuration: configuration, delegate: HTTPSRedirectsOnly(), delegateQueue: nil)
+            configuration.urlCache = nil
+            let session = URLSession(configuration: configuration, delegate: ImageRedirects(), delegateQueue: nil)
             defer { session.invalidateAndCancel() }
             do {
                 let (bytes, response) = try await session.bytes(from: url)
@@ -59,9 +61,29 @@ enum RemoteImageLoader {
         #endif
     }
 
+    /// Apply the same rule to the first URL and every hop. This checks URL
+    /// syntax and explicit local destinations, not where a DNS name resolves.
+    static func allows(_ url: URL) -> Bool {
+        guard url.scheme?.lowercased() == "https", url.user == nil, url.password == nil,
+            var host = url.host?.lowercased()
+        else { return false }
+        if host.hasSuffix(".") { host.removeLast() }
+        let labels = host.split(separator: ".", omittingEmptySubsequences: false)
+        // A DNS suffix beginning with a letter excludes IPv4 literals, short
+        // forms and hexadecimal components. IPv6 literals contain colons.
+        guard labels.count > 1, let suffix = labels.last, suffix.first?.isLetter == true,
+            !["localhost", "local", "internal"].contains(suffix),
+            host != "home.arpa", !host.hasSuffix(".home.arpa")
+        else { return false }
+        return labels.allSatisfy { label in
+            (1...63).contains(label.utf8.count)
+                && label.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") }
+        }
+    }
+
     static func accepts(_ response: URLResponse) -> Bool {
         guard let response = response as? HTTPURLResponse,
-            response.url?.scheme?.lowercased() == "https",
+            let url = response.url, allows(url),
             (200..<300).contains(response.statusCode),
             response.expectedContentLength <= maximumBytes
         else { return false }
@@ -69,11 +91,11 @@ enum RemoteImageLoader {
     }
 }
 
-private final class HTTPSRedirectsOnly: NSObject, URLSessionTaskDelegate {
+private final class ImageRedirects: NSObject, URLSessionTaskDelegate {
     func urlSession(
         _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
         newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void
     ) {
-        completionHandler(request.url?.scheme?.lowercased() == "https" ? request : nil)
+        completionHandler(request.url.map(RemoteImageLoader.allows) == true ? request : nil)
     }
 }

@@ -45,6 +45,14 @@ final class ReviewBriefTests: XCTestCase {
         XCTAssertEqual(try passage(changedURL, item.currentRange), changedURL)
     }
 
+    func testCompactTransitionOnlyPairsTheSameValueInContext() {
+        XCTAssertEqual(
+            brief("Wait 30 seconds.", "Wait 90 seconds.").items.first?.transition, "30 seconds → 90 seconds")
+        XCTAssertEqual(brief("Rate 2% for 5 min", "Rate 5% for 5 min").items.first?.transition, "2% → 5%")
+        XCTAssertNil(brief("Errors 2%", "Failures 5%").items.first?.transition)
+        XCTAssertNil(brief("Wait 2 minutes.", "After 1 retry wait 2 minutes.").items.first?.transition)
+    }
+
     func testOnlyAvailableRevisionCarriesARange() throws {
         let text = "\r\n## Additional help\r\nContact us.\r\n"
         let added = try XCTUnwrap(brief("", text).items.first)
