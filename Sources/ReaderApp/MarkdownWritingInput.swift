@@ -96,7 +96,8 @@ struct MarkdownWritingInput {
             (body as NSString).substring(with: NSRange(location: body.utf16.count - width, length: width)) == marker,
             marker != "*" || !body.hasPrefix("**") || body.hasPrefix("***")
         {
-            let content = (body as NSString).substring(with: NSRange(location: width, length: body.utf16.count - 2 * width))
+            let content = (body as NSString).substring(
+                with: NSRange(location: width, length: body.utf16.count - 2 * width))
             return unwrapped(selection, content)
         }
         if body.utf16.count == selection.length, start >= width, end + width <= ns.length,

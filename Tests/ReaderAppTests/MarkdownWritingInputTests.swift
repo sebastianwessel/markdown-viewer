@@ -29,7 +29,7 @@ final class MarkdownWritingInputTests: XCTestCase {
 
     func testUnwrapSelectedMarkersPreservesUnicodeAndSelection() {
         let formats: [(String, MarkdownWritingTextView.Format)] = [
-            ("**", .bold), ("*", .italic), ("~~", .strike), ("`", .code)
+            ("**", .bold), ("*", .italic), ("~~", .strike), ("`", .code),
         ]
         for (marker, format) in formats {
             for content in ["café 🐈", "e\u{301} 👩‍👩‍👧‍👦", "\u{301}mark", "mark\u{301}"] {
