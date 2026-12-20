@@ -159,7 +159,7 @@ brew upgrade --cask sebastianwessel/markdown-viewer/markdown-viewer</code></pre>
       <p>Keep <strong>Files</strong> open on the left and <strong>Notes</strong> on the right to see each document’s comments as you browse. Switch to <strong>Outline</strong> to jump to a heading. Drag either divider to resize or use the toolbar to hide each pane independently.</p>
       <p>In a Git checkout, expand <strong>Branches</strong> above the tree to compare your current branch with another local or fetched branch. If a branch is missing, fetch it in your Git client and reopen the section. Expand <strong>Pull Requests</strong> to load open requests from GitHub. Click a title to review the listed revisions without switching branches. Collapse and reopen the section to refresh it after a push. Browsing files alone doesn’t request the PR list.</p>
       <h3>Find a phrase again</h3>
-      <p>Select a phrase and press <kbd>⌘E</kbd>, then <kbd>⌘G</kbd> to step through matches. The search field shows your position when there’s room. To search just a draft, Preview, Chat reply, review preview or pending GitHub review, click inside it and press <kbd>⌘F</kbd>. In a draft, use <kbd>⌥⌘F</kbd> to replace text.</p>
+      <p>Select a phrase and press <kbd>⌘E</kbd>, then <kbd>⌘G</kbd> to step through matches. The search field shows your position when there’s room. To search just a draft, Preview, Chat reply, review preview or GitHub review, click inside it and press <kbd>⌘F</kbd>. In a draft, use <kbd>⌥⌘F</kbd> to replace text.</p>
       <h3 id="files">Manage local files</h3>
       <p>Control-click a local Markdown file in <strong>Files</strong>. Choose <strong>Show in Finder</strong> to reveal it or <strong>Copy Pathname</strong> (<kbd>⌥⌘C</kbd>) to copy its full path. The row menu acts on the file you click. The <strong>File</strong> menu acts on the open document.</p>
       <ul>
@@ -254,7 +254,7 @@ ATLAS_DEBUG=true
         <li>Choose <strong>Changed files</strong> beside the star and move through the documents. Both branches stay selected as you switch files.</li>
       </ol>
       <p><strong>Previous</strong> shows the last commit the branches shared. <strong>Current</strong> shows the latest commit on your selected source branch. Choose <strong>Working Copy</strong> to see your own uncommitted edits.</p>
-      <p>For a GitHub pull request, you can also <a href="#github-review">compare the branches and prepare a pending review</a>.</p>
+      <p>For a GitHub pull request, you can also <a href="#github-review">compare the branches and submit a review</a>.</p>
       <figure>
         <button type="button" data-zoom disabled><img src="./assets/review.webp" alt="A side-by-side comparison with connected changes between the two versions" loading="lazy" decoding="async"></button>
         <figcaption>The two pages scroll together. Click a connecting band to jump to that change.</figcaption>
@@ -348,13 +348,14 @@ ATLAS_DEBUG=true
       <p>If two requests belong together, you can link them before preparing a review. Select one in <strong>Notes</strong>, choose <strong>Review → Link to Another Request…</strong>, select the other and click <strong>Link</strong>. Choose <strong>Unlink Request</strong> on the first request to remove the link.</p>
       <h3 id="agent">Reply to a waiting agent</h3>
       <p>When you see <strong>Agent waiting</strong> in Notes, select a passage to start a <strong>Change</strong> request. Choose <strong>Preview feedback…</strong> to check the selected requests for that file. Only <strong>Return Feedback</strong> sends them to the agent, which may forward them to its model provider. Use <strong>… → Cancel request</strong> to stop. See the <a href="https://github.com/sebastianwessel/markdown-viewer/blob/main/docs/agent-review.md">Terminal and MCP setup guide</a>.</p>
-      <h3 id="github-review">Create a pending GitHub review</h3>
+      <h3 id="github-review">Submit a GitHub review</h3>
       <ol>
         <li>Use a checkout with a GitHub.com <code>origin</code>. Install GitHub CLI and sign in with <code>gh auth login</code>. Fetch the latest changes. You can leave your branch and local edits in place.</li>
         <li>Click <strong>Open Pull Request…</strong> or press <kbd>⇧⌘P</kbd>. If prompted, choose your local checkout or a folder inside it. Confirm the suggested PR or enter its number, then press Return. Select text on either side and choose <strong>Comment</strong>.</li>
-        <li>In <strong>Prepare Review</strong>, select requests and choose <strong>GitHub PR…</strong>. Check the account and pull request. Click the preview and press <kbd>⌘F</kbd> to find a passage. Comments without a matching line are omitted unless you include them in the summary. Focus instructions apply only to Markdown.</li>
-        <li>Choose <strong>Create Pending Review</strong>. Press <kbd>Escape</kbd> to cancel during checks. Once sending starts, wait for GitHub’s response. If the preview is out of date, reopen the review to check the latest version.</li>
-        <li>Choose <strong>Open on GitHub</strong> to inspect and submit the pending review. If creation wasn’t confirmed, check GitHub before retrying. Delivered requests are unchecked and the local notes stay open.</li>
+        <li>In <strong>Prepare Review</strong>, select requests and choose <strong>GitHub PR…</strong>. Check the account and pull request. Add a summary and switch between <strong>Preview</strong> and <strong>Markdown</strong> to check your wording. Click the preview and press <kbd>⌘F</kbd> to find a passage. Comments without a matching line are omitted unless you include them in the summary. Focus instructions apply only to Markdown.</li>
+        <li>For an eligible comment on current lines, choose <strong>Suggest Changes…</strong> and edit the complete lines. The author can apply the replacement on GitHub. Closing the review discards unsent suggestions.</li>
+        <li>Choose <strong>Submit Review</strong> to send the review. To submit later on GitHub, select <strong>Save as a pending review instead</strong> and choose <strong>Create Pending Review</strong>. Press <kbd>Escape</kbd> to cancel during checks. Once sending starts, wait for GitHub’s response. If the preview is out of date, reopen the review to check the latest version.</li>
+        <li>Choose <strong>Open on GitHub</strong> to inspect the review and submit it if pending. If delivery wasn’t confirmed, check GitHub before retrying. Delivered requests are unchecked and the local notes stay open.</li>
       </ol>
     </section>
 
@@ -381,9 +382,9 @@ ATLAS_DEBUG=true
       <ol>
         <li>Expand <strong>Pull Requests</strong> in Files and choose a title. Or press <kbd>⇧⌘P</kbd> in Read or Compare and paste a GitHub URL or enter a number like <code>42</code>. If prompted, choose your local repository.</li>
         <li>Select <strong>Changes</strong> and click <strong>Compare</strong>. The comparison follows the exact PR revisions without switching your local branch. Open the PR again after a push. If a commit is missing, fetch the target branch and PR. For example, run <code>git fetch origin</code> and <code>git fetch origin pull/42/head</code> for PR 42.</li>
-        <li>Choose <strong>Review → Pull Request Comments…</strong> and <strong>Load Comments</strong>. Search by author, file or comment. Choose <strong>Show Full Comment</strong> to read or copy the complete message, even if the line has changed. <strong>Show in Diff</strong> locates a matching Markdown line. Use <strong>Reply on GitHub ↗</strong> to reply or resolve the discussion in your browser.</li>
-        <li>To edit a matching <strong>Current</strong> line, check out the PR’s latest commit in your Git client and reload the comments. Choose <strong>Edit Locally</strong>. The app selects the passage in a separate tab or returns to a clean editor already open for that file. Click the comment above the draft to read it in full.</li>
-        <li>Press <kbd>⌘S</kbd> to save. Commit and push with your Git client, then choose <strong>Reply on GitHub ↗</strong> to explain the change. Press <kbd>⌘W</kbd> to close the editing tab. Reopen the PR to see new commits.</li>
+        <li>Inline comments load when you compare the pull request. Open the comment count in the toolbar or choose <strong>Review → Pull Request Comments…</strong>. Search by author, file or comment. Choose <strong>Show Full Comment</strong> to read or copy the complete message, even if the line has changed. <strong>Show in Diff</strong> locates a matching Markdown line or range. Choose <strong>Reply…</strong>, check the account, preview your response and choose <strong>Send Reply</strong>. Open the thread on GitHub to resolve it.</li>
+        <li>To edit a matching <strong>Current</strong> line, check out the PR’s latest commit in your Git client and reload the comments. Choose <strong>Edit Locally</strong>. The app selects the passage in a separate tab or returns to a clean editor already open for that file. For an eligible suggestion, <strong>Apply Suggestion</strong> changes the local draft. Review the result or undo with <kbd>⌘Z</kbd>. Click the comment above the draft to read it in full.</li>
+        <li>Press <kbd>⌘S</kbd> to save. Commit and push with your Git client, then press <kbd>⌘W</kbd> to close the editing tab. Reopen the PR to see new commits. Use <strong>Reply…</strong> in Comments to explain the change.</li>
       </ol>
       <p>To <a href="#github-review">send feedback</a>, choose <strong>Review → Prepare Review…</strong>. In a branch comparison, this includes only open requests matched to the changed files and revisions. Leave comparison to prepare a folder review.</p>
       <h3>Scan a file’s changes</h3>
@@ -398,14 +399,15 @@ ATLAS_DEBUG=true
 
     <section id="propose-file">
       <h2>Propose a new file on GitHub</h2>
-      <p>Use this when you’ve written a new Markdown file in a GitHub checkout and want to propose it from your browser. The file must contain text, be untracked and unstaged, and be visible to Git. For a tracked file, commit and push your branch in your Git client, then choose <strong>Review → Create Pull Request…</strong>.</p>
+      <p>Use this when you’ve written a new Markdown file in a GitHub checkout. The file must contain text, be untracked and unstaged, and be visible to Git. Sign in with GitHub CLI and fetch the default branch. For a tracked file, commit and push your branch in your Git client, then choose <strong>Review → Create Pull Request…</strong>.</p>
       <ol>
         <li>In <strong>Files</strong>, Control-click the destination folder and choose <strong>New Document</strong>. Write your page and use <strong>Preview</strong> (<kbd>⇧⌘P</kbd>) to check it.</li>
         <li>Press <kbd>⌘S</kbd> to save in the project. Return to <strong>Read</strong> and choose <strong>File → Propose File on GitHub…</strong>. You can also Control-click the saved file in Files.</li>
         <li>Check the repository, branch, path and saved text. The suggested branch comes from the default recorded for <code>origin</code>, or your local branch if that default is unavailable.</li>
-        <li>Choose <strong>Copy Markdown and Open GitHub</strong>. The app copies the saved text to this Mac’s clipboard and opens GitHub’s new-file page. The URL contains the destination. Your local file stays untracked.</li>
-        <li>Check the path on GitHub. Paste the Markdown and select <strong>Commit changes…</strong>. Choose a new branch and start a pull request. Confirm the base branch and review the diff before submitting.</li>
+        <li>Choose <strong>Create Pull Request</strong> to create a branch, add the saved file and open a pull request. If creation cannot be confirmed, check GitHub before trying again.</li>
+        <li>To use your browser instead, choose <strong>Copy Markdown and Open GitHub</strong>. Paste it, commit to a new branch and open a pull request. Your local file stays untracked.</li>
       </ol>
+      <p>For a pushed branch, choose <strong>Review → Create Pull Request…</strong>. Check the title, base and head, write a description and switch between <strong>Markdown</strong> and <strong>Preview</strong>. Choose <strong>Create Pull Request</strong> when ready, or continue on GitHub.</p>
     </section>
 
     <section id="assistant">
@@ -508,7 +510,7 @@ ATLAS_DEBUG=true
       <ol>
         <li><strong>Read the plan.</strong> In Finder, select the file and press <kbd>Space</kbd> for Quick Look. Open it in Markdown Viewer and choose <strong>Rollback</strong> in Outline. The sample team switches back if errors exceed 2% for five minutes.</li>
         <li><strong>Find the edit.</strong> In Read, press <kbd>⇧⌘P</kbd> to <a href="#pull-requests">open a pull request</a>. Choose <strong>Changes → Compare</strong>. In <strong>Summary</strong>, choose <strong>Show</strong> to compare the old and new wording. In the film the proposed limit is 5%.</li>
-        <li><strong>Ask the author.</strong> Select the changed words, choose <strong>Comment</strong>, then <strong>Question</strong>. Ask which rule the team should follow. Press <kbd>⌘Return</kbd> to save locally. <a href="#github-review">Prepare a pending review</a> and submit it on GitHub when ready.</li>
+        <li><strong>Ask the author.</strong> Select the changed words, choose <strong>Comment</strong>, then <strong>Question</strong>. Ask which rule the team should follow. Press <kbd>⌘Return</kbd> to save locally. <a href="#github-review">Prepare and submit a review</a>, or save a pending review for later.</li>
         <li><strong>Document the decision.</strong> The team keeps the original limit. Create a new document in the project’s <code>docs</code> folder, write the recovery steps and save it as <code>Rollback.md</code>. <a href="#propose-file">Propose the file on GitHub</a> for the team to review.</li>
       </ol>
       <details>
@@ -539,11 +541,11 @@ When the error rate exceeds **2% for five minutes**, route traffic back to **us-
         <p><strong>0:22 · <a href="#pull-requests">Compare both versions</a></strong><br>Open the GitHub pull request and choose Compare. See both versions, side by side.</p>
         <p><strong>0:29 · <a href="#review">Find the exact change</a></strong><br>Open Summary to spot changes, even a single digit buried in a paragraph. Click Show to jump straight to that sentence. In our example, the limit went from two percent to five.</p>
         <p><strong>0:41 · <a href="#compare-notes">Ask the author</a></strong><br>Select the new limit and leave a question for the author. Was that change intentional?</p>
-        <p><strong>0:47 · <a href="#github-review">Send the review</a></strong><br>Preview your comment, check the destination, then create a pending review. On GitHub, choose Comment and submit your review.</p>
+        <p><strong>0:47 · <a href="#github-review">Send the review</a></strong><br>Preview your comment, check the destination, then submit your review. You can also save a pending review for later.</p>
         <p><strong>0:56 · <a href="#write">Document the decision</a></strong><br>Our team keeps the original limit. Let’s document that decision. In your project, create a new Markdown file.</p>
         <p><strong>1:03 · <a href="#write">Write with live formatting</a></strong><br>Type two asterisks for bold. Press Tab to keep writing. See the formatting as you type. Add the steps and save.</p>
-        <p><strong>1:11 · <a href="#propose-file">Propose a new document</a></strong><br>Choose Propose File on GitHub. Check the path, then copy your Markdown and open GitHub.</p>
-        <p><strong>1:18 · <a href="#propose-file">Create a pull request</a></strong><br>Paste it, commit to a new branch, and open a pull request. Markdown Viewer for Mac.</p>
+        <p><strong>1:11 · <a href="#propose-file">Propose a new document</a></strong><br>Choose Propose File on GitHub. Check the file and destination, then create a pull request.</p>
+        <p><strong>1:18 · <a href="#propose-file">Create a pull request</a></strong><br>Your team can review the new document on GitHub. Markdown Viewer for Mac.</p>
       </details>
     </section>
 
