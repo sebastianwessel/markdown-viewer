@@ -120,6 +120,15 @@ const captions = movie.match(/<track kind="captions"[^>]+src="\.\/(assets\/[^"]+
 assert(captions && readFileSync(join('site', captions), 'utf8').startsWith('WEBVTT\n'),
   'Provide English captions for the film');
 assert(movie.includes('href="./guide.html#tour-transcript"'), 'Link to the film transcript');
+const walkthrough = guide.match(/<video\b[\s\S]*?<\/video>/)?.[0];
+assert(walkthrough?.includes('src="./' + film + '"') && walkthrough.includes('src="./' + captions + '"'),
+  'Use the same film and caption track in the guide');
+const narration = guide.match(/<details id="tour-transcript">([\s\S]*?)<\/details>/)?.[1];
+const words = text => text.replace(/\s+/g, ' ').trim();
+const spoken = readFileSync(join('site', captions), 'utf8').trim().split(/\n\n+/).slice(1)
+  .map(cue => cue.slice(cue.indexOf('\n') + 1)).join(' ');
+assert.equal(words([...narration.matchAll(/<br>(.*?)<\/p>/g)].map(match => match[1]).join(' ')),
+  words(spoken), 'Keep the spoken transcript and film captions in sync');
 const css = readFileSync('site/product.css', 'utf8');
 for (const [, ref] of css.matchAll(/url\(([^)]+)\)/g)) check(ref);
 console.log('Website links and preview assets passed.');

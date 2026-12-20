@@ -2,9 +2,15 @@
 
 The native refactor was exercised on arm64 macOS 27.2.1 (26B131), using Xcode 27.2 (27B52). The application and Quick Look extension target macOS 14. Use the same `Examples/Field-Notes.md` and adjacent Assets directory to repeat the checks.
 
+## Narrated walkthrough and website checks, December 20, 2026
+
+**MD-DISTRIBUTION.** The 84-second film uses the original Kokoro-82M voice (`af_heart`) throughout. The voice starts in the first tenth of a second. Listened to the opening, comparison, questions, writing and GitHub handoff. Decoded all 2,520 video frames and the 48 kHz stereo track. Checked that all 32 English cues are ordered, fit the running time and match the transcript. The website check now verifies the same movie and captions are available in the guide.
+
+In Chromium, served local files via Playwright routing with media range support. Played and sought the captioned movie on both pages at 0.22, 12.13, 39.6, 64.9 and 82.6 seconds. Escape returned focus to Watch the film. Checked both pages from 320 to 1440 pixels and all six screenshot choices in light and dark. In a 568 × 320 window the navigation menu scrolled within the screen and closed on Tab out. Checked Homebrew, shasum, Reply on GitHub and GitHub CLI in the guide search. Published playback, Safari and VoiceOver were not exercised in this pass.
+
 ## Native paste, layout and product walkthrough, December 20, 2026
 
-**MD-WRITE.** The hosted macOS run exposed a paste mismatch and different margins in two panes with different usable widths. The editor now requests plain text before normalizing line endings. The test compares UTF-16 units, checks Undo and gives both panes the same viewport width. The local rerun passed 590 tests with five desktop-only skips, including a pass for both affected cases. A headless run can exercise the fallback insertion path. A desktop pasteboard run is still needed. The direct application rebuilt and passed signature and ZIP checks.
+**MD-WRITE.** The hosted macOS run exposed a paste mismatch and different margins in two panes with different usable widths. The editor now requests plain text before normalizing line endings. The test compares UTF-16 units, checks Undo and gives both panes the same viewport width. The local rerun passed 590 tests with five desktop-only skips, including a pass for both affected cases. A headless run can exercise the fallback insertion path. The [hosted macOS workflow](https://github.com/sebastianwessel/markdown-viewer/actions/runs/50653808892) passed on commit `8505953`. Its logs do not establish which pasteboard path ran. The direct application rebuilt and passed signature and ZIP checks.
 
 **MD-DISTRIBUTION.** Checked the revised landing page and guide at 320, 375, 430, 834, 1024 and 1440 pixels without horizontal overflow. All twelve light and dark comparison and editing views loaded in the browser. The guide now introduces the example after the general instructions. Checked the film’s introductory and closing frames, chapter cards and timing of all 26 English caption cues.
 

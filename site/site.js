@@ -1,14 +1,18 @@
 const select = (selector, root = document) => root.querySelector(selector);
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 const menu = select('.menu');
+const links = select('.links');
 menu.hidden = false;
 menu.addEventListener('click', event => {
   const opening = menu.getAttribute('aria-expanded') !== 'true';
   menu.setAttribute('aria-expanded', opening);
-  if (opening && !event.detail) select('.links a').focus();
+  if (opening && !event.detail) select('a', links).focus();
 });
 document.addEventListener('click', event => {
   if (!menu.contains(event.target)) menu.setAttribute('aria-expanded', false);
+});
+document.addEventListener('focusin', event => {
+  if (event.target !== menu && !links.contains(event.target)) menu.setAttribute('aria-expanded', false);
 });
 document.addEventListener('keydown', event => {
   if (event.key === 'Escape' && menu.getAttribute('aria-expanded') === 'true') {
@@ -304,27 +308,43 @@ function setupGuide() {
   showLinkedDetails();
   const input = select('.guide-nav input');
   const label = select('.guide-nav p');
+  const normalize = value => value.toLowerCase().trim().replace(/\s+/g, ' ');
+  const contains = (text, query) => query === 'ai' ? /\bai\b/.test(text) : text.includes(query);
   const items = [...document.querySelectorAll('.guide-nav nav a')].map(link => {
     const section = select(link.hash);
-    return {link, section, text: (link.textContent + ' ' + section.textContent).toLowerCase()};
+    const title = normalize(link.textContent);
+    return {link, section, title, text: title + ' ' + normalize(section.textContent)};
   });
   if (input) {
     input.hidden = false;
     label.setAttribute('aria-live', 'polite');
     input.addEventListener('input', filter);
     input.addEventListener('keydown', event => {
-      if (event.key !== 'Enter') return;
-      const query = input.value.toLowerCase().trim();
+      const query = normalize(input.value);
+      if (event.key !== 'Enter' || event.isComposing || !query) return;
       const results = items.filter(item => !item.link.hidden);
-      const titleMatch = results.find(item => item.link.textContent.toLowerCase().includes(query));
-      (titleMatch ?? results[0])?.link.click();
+      const best = results.find(item => contains(item.title, query))
+        ?? results.find(item => contains(item.text, query)) ?? results[0];
+      best?.link.click();
     });
+    for (const {link, section, title} of items) {
+      link.addEventListener('click', event => {
+        const query = normalize(input.value);
+        if (!query || contains(title, query) || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+        const target = [...section.querySelectorAll('h2, h3, summary, p, li, pre, dt, dd, figcaption')]
+          .find(node => contains(normalize(node.textContent), query));
+        if (!target) return;
+        for (let box = target.closest('details'); box; box = box.parentElement.closest('details')) box.open = true;
+        // Keep native section navigation and history, then reveal the matching passage.
+        requestAnimationFrame(() => target.scrollIntoView({block: 'center'}));
+      });
+    }
   }
   function filter() {
-    const words = input.value.toLowerCase().trim().split(/\s+/);
+    const words = normalize(input.value).split(' ');
     let count = 0;
     for (const {link, text} of items) {
-      link.hidden = !words.every(word => word === 'ai' ? /\bai\b/.test(text) : text.includes(word));
+      link.hidden = !words.every(word => contains(text, word));
       if (!link.hidden) count++;
     }
     label.textContent = !words[0] ? 'On this page' : count ? 'Matching sections' : 'No sections found';

@@ -233,7 +233,7 @@ dialog[open] { animation: rise .26s ease-out }
 dialog::backdrop { background: #020718bf; backdrop-filter: blur(12px) }
 #watch span { font-size: .84em; color: #404b63; font-variant-numeric: tabular-nums }
 #tour { width: min(94vw, calc((94dvh - 56px) * 16 / 9), 1440px); max-height: 94dvh }
-#tour video { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; background: black }
+video { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; background: black }
 .film-bar { display: flex; align-items: center; gap: 16px; padding: 8px 10px 8px 20px; font-size: 15px }
 .film-bar span { color: #b7c5df }
 .film-bar a { margin-left: auto; color: #d3e2ff; text-decoration: underline; text-underline-offset: .2em }
@@ -353,6 +353,7 @@ dialog::backdrop { background: #020718bf; backdrop-filter: blur(12px) }
 .guide-content li::marker { color: var(--blue); font-weight: 650 }
 .guide-content a { color: var(--blue); text-decoration: underline; text-underline-offset: .15em }
 .guide-content figure { margin: 32px 0 }
+.guide-content video { margin-block: 24px 12px; border-radius: 10px }
 .guide-content figure > button { display: block; width: 100%; box-shadow: 0 10px 26px #152b511c; overflow: hidden; border-radius: 10px }
 .guide-content figure img { width: 100%; height: auto }
 .guide-content figure [data-zoom] img:not([width]) { aspect-ratio: 2320 / 1504 }
@@ -393,7 +394,7 @@ summary:hover { color: var(--blue) }
   .menu[aria-expanded=true] span:first-child { transform: translateY(3.5px) rotate(45deg) }
   .menu[aria-expanded=true] span:last-child { transform: translateY(-3.5px) rotate(-45deg) }
   .links { display: none; position: absolute; top: calc(100% - 5px); right: 5%; background: white; box-shadow: 0 14px 40px #0e1e4b33; padding: 9px; border-radius: 16px; width: min(90%,310px) }
-  .top:has(.menu[aria-expanded=true]) .links, .top:has(.menu[hidden]) .links { display: block }
+  .top:has(.menu[aria-expanded=true]) .links { display: block; max-height: calc(100dvh - var(--bar) - 8px); overflow-y: auto; overscroll-behavior: contain }
   .top:has(.menu[hidden]) .links { position: static; width: auto; display: flex; padding: 0; background: none; box-shadow: none; gap: 12px }
   .top:has(.menu[hidden]) .links a { padding: 0; font-size: 13px }
   .top:has(.menu[hidden]) .small { display: none }
@@ -427,8 +428,6 @@ summary:hover { color: var(--blue) }
 }
 @media (max-width: 540px) {
   .top:has(.menu[hidden]) .brand { font-size: 0; gap: 0 }
-  .top:has(.menu[hidden]) .links { gap: 9px }
-
   .top:has(.menu[hidden]) .links { flex-wrap: wrap; justify-content: end; gap: 4px 10px }
   .hero::before { background-image: linear-gradient(#daedffed, #e6ecffe0 47%, #f6e5ff36 64%, transparent 80%), url(./assets/alpine.webp) }
   .chapter h2 span { display: block }
