@@ -219,6 +219,10 @@ extension GitHubReviewTests {
         XCTAssertTrue(
             try XCTUnwrap(comments.first?["body"] as? String).hasSuffix("```suggestion\n1. `new`\n2. more\n```"))
         XCTAssertFalse(String(decoding: input, as: UTF8.self).contains("Unrelated"))
+        XCTAssertTrue(preview.suggest("", at: 0))
+        let deletion = try XCTUnwrap(preview.payload(includeSummary: false)?.comments.first)
+        XCTAssertTrue(deletion.body.hasSuffix("```suggestion\n```"))
+        XCTAssertEqual(PullRequestSuggestion.replacement(in: deletion.body), "")
         XCTAssertTrue(preview.suggest(nil, at: 0))
         XCTAssertFalse(try XCTUnwrap(preview.payload(includeSummary: false)).text.contains("```suggestion"))
     }

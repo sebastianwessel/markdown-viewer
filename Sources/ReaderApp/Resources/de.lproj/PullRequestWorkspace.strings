@@ -69,3 +69,4 @@
 "threadRefresh" = "Diskussion auf GitHub aktualisiert. Lade die neuesten Kommentare.";
 "threadUncertain" = "Prüfe die Diskussion auf GitHub vor einem erneuten Versuch.";
 "threadRejected" = "GitHub hat die Änderung abgelehnt. Prüfe deinen Zugriff und aktualisiere die Kommentare.";
+"deleteLines" = "Ausgewählte Zeilen entfernen";

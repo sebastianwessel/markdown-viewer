@@ -133,6 +133,9 @@ final class PullRequestFilesTests: XCTestCase {
             PullRequestSuggestion.replacement(in: "Please change:\n```suggestion\nNew 🐈\nSecond\n```"), "New 🐈\nSecond")
         XCTAssertEqual(PullRequestSuggestion.replacement(in: "```suggestion\n```"), "")
         let example = "```swift\nlet i = 1\n```"
+        let parts = try XCTUnwrap(PullRequestSuggestion.parts(in: "Before\n````suggestion\n\(example)\n````\nAfter"))
+        XCTAssertEqual(parts.prose, "Before\nAfter")
+        XCTAssertEqual(parts.replacement, example)
         XCTAssertEqual(PullRequestSuggestion.replacement(in: "````suggestion\n\(example)\n````"), example)
         for body in [
             "```suggestion:-1+1\nvalue\n```", "~~~suggestion\nvalue\n~~~",

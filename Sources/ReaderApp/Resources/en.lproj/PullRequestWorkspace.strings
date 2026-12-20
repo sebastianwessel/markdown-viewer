@@ -69,3 +69,4 @@
 "threadRefresh" = "Discussion updated on GitHub. Refresh to see the latest comments.";
 "threadUncertain" = "Check the discussion on GitHub before trying again.";
 "threadRejected" = "GitHub declined the update. Check your access and refresh.";
+"deleteLines" = "Remove the selected lines";

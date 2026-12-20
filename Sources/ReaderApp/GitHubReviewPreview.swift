@@ -163,7 +163,8 @@ struct GitHubReviewPreview {
             // A Markdown example may contain its own closing backticks.
             let longest = replacement.utf8.split { $0 != 96 }.map(\.count).max() ?? 0
             let fence = String(repeating: "`", count: max(3, longest + 1))
-            result[index].body += "\n\n" + fence + "suggestion\n" + replacement + "\n" + fence
+            let lines = replacement.isEmpty ? "" : replacement + "\n"
+            result[index].body += "\n\n" + fence + "suggestion\n" + lines + fence
         }
         return result
     }

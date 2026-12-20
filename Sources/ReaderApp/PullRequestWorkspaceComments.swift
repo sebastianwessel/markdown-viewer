@@ -222,7 +222,7 @@ struct PullRequestCommentList: View {
                                 Text("\(pullRequestString("original")) · \(line)")
                             }
                         }.font(.caption).foregroundStyle(.secondary)
-                        Text(verbatim: item.body).lineLimit(filter.isEmpty ? 3 : nil).textSelection(.enabled)
+                        CommentExcerpt(bodyText: item.body, searching: !filter.isEmpty)
                         HStack {
                             Text("@" + (item.user?.login ?? "GitHub")).bold()
                             Spacer(minLength: 0)
@@ -253,11 +253,39 @@ struct PullRequestCommentList: View {
                             )
                             .disabled(comments.login == nil)
                             if let url = item.destination(for: comments.target) {
-                                Button(pullRequestString("replyOnline")) { open(url) }
+                                Button(pullRequestString("thread")) { open(url) }
                             }
                         }.buttonStyle(.borderless).lineLimit(1)
                     }.padding(.vertical, 6)
                 }.listStyle(.inset).id(generation)
+            }
+        }
+    }
+}
+
+/// Keep the full source searchable. For ordinary browsing render only the
+/// visible excerpt and label replacements separately from the reviewer's prose.
+private struct CommentExcerpt: View {
+    let bodyText: String
+    let searching: Bool
+
+    var body: some View {
+        if searching {
+            Text(verbatim: bodyText).textSelection(.enabled)
+        } else {
+            let parts = PullRequestSuggestion.parts(in: bodyText)
+            let prose = String((parts?.prose ?? bodyText).prefix(1024))
+            if !prose.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                let rendered = AssistantMarkdown.render(NSAttributedString(string: prose))
+                Text(AttributedString(rendered)).lineLimit(3).textSelection(.enabled)
+            }
+            if let suggestion = parts?.replacement {
+                Label(gitHubReviewString("Suggested change"), systemImage: "pencil.line")
+                    .font(.caption).foregroundStyle(.secondary)
+                Text(verbatim: suggestion.isEmpty ? pullRequestString("deleteLines") : String(suggestion.prefix(512)))
+                    .font(.system(.callout, design: .monospaced)).lineLimit(2).textSelection(.enabled)
+                    .padding(6).frame(maxWidth: .infinity, alignment: .leading)
+                    .background(.quaternary, in: RoundedRectangle(cornerRadius: 5))
             }
         }
     }

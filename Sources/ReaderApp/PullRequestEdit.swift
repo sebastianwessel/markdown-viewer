@@ -14,6 +14,11 @@ struct PullRequestEdit {
 
 enum PullRequestSuggestion {
     static func replacement(in body: String) -> String? {
+        parts(in: body)?.replacement
+    }
+
+    static func parts(in body: String) -> (prose: String, replacement: String)? {
+        guard body.utf8.count <= 65_536, body.contains("```suggestion") else { return nil }
         let lines = MarkdownDraft.normalized(body).components(separatedBy: "\n")
         // A replacement may itself contain a fenced Markdown example. Only
         // accept a single unambiguous, unindented outer suggestion.
@@ -29,7 +34,8 @@ enum PullRequestSuggestion {
             }), lines[end] == fence,
             !lines.dropFirst(end + 1).contains(where: isFence)
         else { return nil }
-        return lines[(start + 1)..<end].joined(separator: "\n")
+        let prose = (lines[..<start] + lines[(end + 1)...]).joined(separator: "\n")
+        return (prose, lines[(start + 1)..<end].joined(separator: "\n"))
     }
 
     static func editRange(_ range: NSRange, in text: String, replacement: String) -> NSRange? {
