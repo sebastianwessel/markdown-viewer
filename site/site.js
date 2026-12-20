@@ -18,13 +18,13 @@ document.addEventListener('keydown', event => {
 });
 
 const views = {
-  source: ['Markdown source for Rollback.md with numbered steps to restore service and tasks to verify recovery', 'write', 'Explore the editor',
+  source: ['Markdown source with numbered steps and a task list', 'write', 'Explore the editor',
     'See every Markdown character in the same draft.'],
-  split: ['The Markdown source of the rollback plan beside the rendered recovery steps and checklist', 'write', 'Explore the editor',
+  split: ['Editable Markdown source beside the rendered steps and checklist', 'write', 'Explore the editor',
     'Check the finished page alongside your draft.'],
   mixed: ['The previous Markdown source beside the current rendered page', 'review', 'Compare source with rendered Markdown',
     'Check the original Markdown against the revised page.'],
-  notes: ['Comments on two revisions of an Atlas document in the Notes sidebar', 'compare-notes', 'Comment on either version',
+  notes: ['Comments on two revisions of a document in the Notes sidebar', 'compare-notes', 'Comment on either version',
     'Each comment stays with the passage you selected.'],
 };
 const asset = name => './assets/' + name + '.webp';

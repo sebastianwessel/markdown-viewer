@@ -2,6 +2,12 @@
 
 The native refactor was exercised on arm64 macOS 27.2.1 (26B131), using Xcode 27.2 (27B52). The application and Quick Look extension target macOS 14. Use the same `Examples/Field-Notes.md` and adjacent Assets directory to repeat the checks.
 
+## Native paste, layout and product walkthrough, December 20, 2026
+
+**MD-WRITE.** The hosted macOS run exposed a paste mismatch and different margins in two panes with different usable widths. The editor now requests plain text before normalizing line endings. The test compares UTF-16 units, checks Undo and gives both panes the same viewport width. The local rerun passed 590 tests with five desktop-only skips, including a pass for both affected cases. A headless run can exercise the fallback insertion path. A desktop pasteboard run is still needed. The direct application rebuilt and passed signature and ZIP checks.
+
+**MD-DISTRIBUTION.** Checked the revised landing page and guide at 320, 375, 430, 834, 1024 and 1440 pixels without horizontal overflow. All twelve light and dark comparison and editing views loaded in the browser. The guide now introduces the example after the general instructions. Checked the film’s introductory and closing frames, chapter cards and timing of all 26 English caption cues.
+
 ## Atlas review and follow-up, December 20, 2026
 
 **MD-REVIEW-PULL and MD-WRITE.** Ran the pinned comparison and local edit tests with fixture comments and Git checkouts. Checked the matching Current line, unavailable and stale destinations, preservation of a draft, and the unchanged comparison. The retry test now identifies the Compare button by its accessible title before checking the enabled Return shortcut. The proposal tests exercised file eligibility, default branch selection, conflicts, destination escaping, preview, changed content and clipboard failure. Clipboard and browser calls were substituted in tests. No remote review, reply, commit or pull request was created by these checks.

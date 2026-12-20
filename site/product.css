@@ -183,8 +183,7 @@ figcaption { display: flex; align-items: center; justify-content: center; gap: 3
   --blue: #99cfff;
   background: radial-gradient(ellipse at 50% 40%, #233450, #0b1019 62%, #080b11);
 }
-.showcase del { color: #ffaba9; text-decoration-thickness: .055em }
-.showcase ins { color: #87e2bc; text-decoration: none }
+.showcase h2 span { color: #87e2bc }
 .showcase .intro .lead { max-width: 31em }
 .showcase .intro { margin-bottom: 30px }
 .showcase .window { box-shadow: 0 0 0 1px #ffffff21, 0 24px 64px -12px #0007 }
@@ -244,7 +243,9 @@ dialog::backdrop { background: #020718bf; backdrop-filter: blur(12px) }
 #tour [role="status"] a { text-decoration: underline }
 @media (max-width: 640px), (max-height: 440px) {
   .film-bar { gap: 10px; font-size: 14px; padding-left: 12px }
-  .film-bar strong { display: none }
+  .film-bar span { display: none }
+  .film-bar strong { line-height: 1.15; text-wrap: balance }
+  .film-bar button { flex: none }
 }
 @media (max-width: 430px) {
   .hero .actions { flex-wrap: wrap }

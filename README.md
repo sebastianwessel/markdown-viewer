@@ -1,6 +1,6 @@
 # Markdown Viewer
 
-Read, write and review Markdown on your Mac. Open a folder, follow the outline and see what changed between two Git revisions. Leave a question on the exact sentence and check the answer against the document.
+Open a Markdown file on your Mac and read it as a formatted page. Browse a folder of docs, write with live formatting or compare revisions side by side. Select a passage to save a private note, ask a question or prepare feedback for the author.
 
 Free and open source under [Apache 2.0](LICENSE).
 
@@ -18,24 +18,18 @@ The download requires **Apple silicon and macOS 14 or later**.
 
 The GitHub archive is ad-hoc signed and lacks Apple notarization. If macOS blocks it, [build from source](#build-from-source) or ask your administrator for a notarized build. Already using Homebrew? See [installation and upgrades](docs/reader-guide.md#install-with-homebrew).
 
-## Is it safe to roll out?
-
-A pull request proposes raising the Atlas rollback threshold from **2%** to **5%**. At a steady 3% for five minutes, the team would keep deploying instead of rolling back. [Watch the walkthrough](site/assets/rollout-review.mp4) or [follow the steps](docs/reader-guide.md#review-an-atlas-rollout).
-
-1. **Read the plan.** Open [Examples/Atlas.md](Examples/Atlas.md) and choose **Rollback** in Outline. The rule applies for five minutes. Copy the environment settings from the code block and check the open tasks under **Verification**.
-2. **Compare the wording.** In your own GitHub checkout, press **⇧⌘P** in Read and choose a pull request. Open **Summary**, choose **Show** and compare **Previous** with **Current**. Checkmarks track your progress privately.
-3. **Ask for clarification.** Select the changed threshold, choose **Comment** and mark it as a **Question**. Use **Review → Prepare Review…** to check the recipients and wording before creating a [pending review](docs/reader-guide.md#create-a-pending-github-review). Submit it on GitHub.
-4. **Write a follow-up.** The team agrees to keep the 2% limit. Control-click the project’s `docs` folder, choose **New Document** and draft `Rollback.md`. [Propose the saved file on GitHub](docs/reader-guide.md#propose-a-new-file-on-github) or commit it with your Git client.
-
 ## Read, write and review
 
 - **[Read a project](docs/reader-guide.md#reading-a-project-readme).** Follow links, jump to a heading and search with ⌘F. Try the [GitHub checklist](Examples/Rendering/GitHub.md) for nested tasks, tables, alerts, footnotes and collapsible sections. Zoom into images and Mermaid diagrams or open them separately. Press Space in Finder for Quick Look.
 - **[Write Markdown](docs/reader-guide.md#write-markdown).** Choose **Edit** (⇧⌘E). In **Live**, type `**`, write in bold and press **Tab** to continue in plain text. Toggle a task with **⌘Return**, inspect **Source** or open **Preview** (⇧⌘P) beside the draft.
 - **[Compare revisions](docs/reader-guide.md#review-git-changes).** Review local changes, two branches or a pull request. Use side-by-side or inline comparison, switch either pane to raw Markdown and follow a change back to its source. Fetch new commits in your Git client first.
+- **[Work with GitHub](docs/reader-guide.md#review-a-specific-pull-request).** Open a pull request, read inline comments and check the wording on either side of a change. Prepare a pending review or [propose a new document](docs/reader-guide.md#propose-a-new-file-on-github). You submit the review or create the pull request on GitHub.
 - **[Keep notes](docs/reader-guide.md#highlight-and-comment).** Save a private highlight, ask a question or request a change. Copy selected feedback as Markdown, export it or return it to a [local agent](docs/agent-review.md). [Check the result](docs/reader-guide.md#check-changes-after-a-review) against a saved snapshot, even outside Git.
 - **[Ask about a passage](docs/reader-guide.md#ask-an-assistant).** Follow numbered citations back to the page. On supported Macs running macOS 26 or later, **On This Mac** uses Apple’s local model. Claude Code and Codex use your own accounts and may charge for usage. Review sharing choices in **Settings** (⌘,).
 
-![Codex answering questions beside the rollout plan, with numbered citations and matching highlights](site/assets/assistant.webp)
+![Codex answering a question beside a document, with numbered citations and matching highlights](site/assets/assistant.webp)
+
+**[Watch Markdown Viewer in action](site/assets/rollout-review.mp4) (1:24).** Imagine you’re about to release a product and a teammate has changed the instructions. The [optional walkthrough](docs/reader-guide.md#example-walkthrough-for-a-release-plan) shows how to spot the edit, ask about it and write a follow-up guide.
 
 ## Updates and support
 

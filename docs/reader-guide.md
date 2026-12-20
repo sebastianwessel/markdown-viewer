@@ -1,6 +1,8 @@
 # Reading and writing Markdown on macOS
 
-Start with [a file or folder](#open-a-file), [write a document](#write-markdown) or [follow an Atlas pull request](#review-an-atlas-rollout) from a changed rollback rule to a new runbook. Reading, editing and reviewing work without an AI account. See [Privacy](https://sebastianwessel.github.io/markdown-viewer/privacy.html) for storage, network requests and data deletion.
+[Open a file or folder](#open-a-file) to browse formatted documents, follow links and [find text](#find-text). [Write Markdown](#write-markdown) with live formatting, [keep private notes](#highlight-and-comment) or [compare Git revisions](#review-git-changes) and send feedback to the author.
+
+You can read, write and review without an AI account. If you [ask an assistant](#ask-an-assistant) about a passage, check the selected text and destination before sending. See [Privacy](https://sebastianwessel.github.io/markdown-viewer/privacy.html) for storage, network requests and data deletion.
 
 ## Install Markdown Viewer
 
@@ -27,25 +29,9 @@ brew install --cask sebastianwessel/markdown-viewer/markdown-viewer
 
 Open the app from Applications and [use Homebrew for upgrades](#homebrew-installations). The tap can lag behind a GitHub release. If Homebrew can’t find the cask, use the [release ZIP](#download-from-github).
 
-## Review an Atlas rollout
-
-An on-call engineer reads a proposed migration to **eu-west**. One number has changed. Yesterday the team rolled back when errors exceeded **2% for five minutes**. Today the plan says **5%**. What should the next person on call do?
-
-Atlas is an example. To try the reading steps, download [Examples/Atlas.md](../Examples/Atlas.md) and open it with **⌘O**. For the pull request steps, use your own GitHub checkout and an open request. The names and number below illustrate that workflow.
-
-1. **Read the original.** Select the file in Finder and press **Space** for Quick Look. Open it in Markdown Viewer and choose **Rollback** in Outline. Select the threshold and choose **Highlight Privately** to keep it in Notes. Under **Release settings**, use **Copy** in the Bash block. Check the two unchecked tasks under **Verification**.
-2. **Compare the proposal.** With [GitHub CLI](https://cli.github.com/) signed in and the commits fetched, press **⇧⌘P** in Read. In the example, `atlas-team/atlas#42` proposes `update-rollout` into `main`. Select **Changes**, click **Compare** and open `docs/Rollout.md`. Your local branch stays put.
-3. **Check the evidence.** In **Summary**, click **Show** beside the threshold change. Check **Previous** and **Current** side by side. At 3% errors for five minutes the old rule triggers a rollback. The new one doesn’t. To double-check, open **Ask Assistant**, choose **Git diff**, ask “What changed in the rollback rule?” and follow its citations.
-4. **Ask the author.** Select the changed threshold in **Current**, choose **Comment**, then **Question** and write “Why raise the rollback threshold from 2% to 5%? Which limit should the on-call team use?” Press **⌘Return** to save locally. [Prepare a pending review](#create-a-pending-github-review) and submit it on GitHub when ready.
-5. **Follow through.** [Open the discussion](#create-a-pull-request-and-respond-to-feedback) and check the author’s reply. The team agrees to keep the original threshold. [Document the 2% rule](#propose-a-new-file-on-github) in a separate pull request.
-
-[Watch the Atlas walkthrough](../site/assets/rollout-review.mp4) · [Read the transcript](https://sebastianwessel.github.io/markdown-viewer/guide.html#tour-transcript)
-
-The film shows the app with a demo project, simulated GitHub activity and an example assistant response. The downloadable plan shows the original 2% rule.
-
 ## Open a file
 
-Choose **New Document** (⌘N) to [start writing](#write-markdown). To read a file, click **Open File or Folder…** in the center or press **⌘O**. On a fresh start, you can also choose **Open Folder…** in the sidebar. The direct build includes shortcuts to **Home**, **Desktop**, **Documents** and **Downloads** under **Locations**. Choose a location to browse it.
+Press **⌘O** or click **Open File or Folder…**. Choose a Markdown file to read it, or a folder to browse the documents inside. Press **⌘N** to [start writing](#write-markdown). On a fresh start, you can also choose **Open Folder…** in the sidebar. The direct build includes shortcuts to **Home**, **Desktop**, **Documents** and **Downloads** under **Locations**. Choose a location to browse it.
 
 Choose **Finder Favorites…** in the welcome sidebar or press **⌘O** at any time. Pick a location from **Favorites** in the macOS Open dialog, then choose a file or folder. [Manage these locations in Finder](https://support.apple.com/en-gb/guide/mac-help/mchlp2803/27/mac/27). The star in **Files** saves favorite documents for this project separately.
 
@@ -356,7 +342,7 @@ For a branch with multiple changed Markdown files, open **Summary → Branch ove
 
 ### Create a pull request and respond to feedback
 
-Choose **Review → Pull Request Comments…** and click **Load Comments**. Search by author, filename or text. **Show in Diff** takes you to an exact single-line Markdown comment on the matching revision. Use **Reply on GitHub ↗** to respond or resolve the discussion. Resolving a local note affects only this Mac.
+Choose **Review → Pull Request Comments…** and click **Load Comments**. Search by author, filename or text. Choose **Show Full Comment** to read or copy the complete message, even if the line has changed. **Show in Diff** takes you to an exact single-line Markdown comment on the matching revision. Use **Reply on GitHub ↗** to respond or resolve the discussion. Resolving a local note affects only this Mac.
 
 To address a comment yourself, check out the PR’s latest commit in your Git client and reload the comments. For a matching **Current** line, choose **Edit Locally**. The app selects the passage in a separate tab or returns to a clean editor already open for that file. Click the comment above the draft to read it in full. An unsaved draft stays untouched.
 
@@ -366,16 +352,13 @@ To propose changes already on your own branch, commit and push in your Git clien
 
 ### Propose a new file on GitHub
 
-The Atlas team decided to keep the 2% threshold. The next person on call needs the rule and recovery steps in one place. Put it in `docs/Rollback.md` and propose that file separately against `main`.
+Use this when you’ve written a new Markdown file in a GitHub checkout and want to propose it from your browser. The file must contain text, be untracked and unstaged, and be visible to Git. For a file already in the repository, use the [branch workflow](#create-a-pull-request-and-respond-to-feedback).
 
-1. Open the local project and Control-click its `docs` folder in **Files**. Choose **New Document**. In **Live**, type `# Rollback plan` and press **Return**.
-2. Type “When the error rate exceeds” followed by a space. Type `**`, write `2% for five minutes` and press **Tab** to finish the bold phrase. Complete the sentence with “, route traffic back to us-east.” Add the steps for restoring service.
-3. Under `## Verify recovery`, type `/task` on a new line and press **Return**. Write “Confirm the error rate is below 2%.” Add a second task to notify the on-call engineer.
-4. Choose **Preview** (⇧⌘P). Press **⌘S**, save as `Rollback.md` in the `docs` folder and return to **Read**. Check the saved wording.
-5. Choose **File → Propose File on GitHub…** or Control-click the saved file in **Files**. Verify the repository, target branch, path and saved text. Choose **Copy Markdown and Open GitHub**. This copies the saved text to the clipboard and opens GitHub’s new-file page. The app leaves your local Git history unchanged.
-6. On GitHub, verify the path, paste the Markdown and select **Commit changes…**. Choose a new branch and start a pull request. Check the base branch and review the diff before submitting. Your local copy remains untracked.
-
-Use this action for a new, nonempty Markdown file in a GitHub checkout. Leave it unstaged and check that Git doesn’t ignore it. The app suggests the default branch recorded for `origin`, or your local branch if it can’t find that default. If the file exists there, use the [branch workflow](#create-a-pull-request-and-respond-to-feedback).
+1. In **Files**, Control-click the destination folder and choose **New Document**. Write your page and use **Preview** (⇧⌘P) to check it.
+2. Press **⌘S** to save in the project. Return to **Read**, then choose **File → Propose File on GitHub…**. You can also Control-click the saved file in **Files**.
+3. Check the repository, branch, path and saved text. The suggested branch is the default recorded for `origin`, or your local branch if that default is unavailable.
+4. Choose **Copy Markdown and Open GitHub**. The app copies the saved text to this Mac’s clipboard and opens GitHub’s new-file page. The URL contains the destination. Your local file stays untracked.
+5. On GitHub, verify the path, paste the Markdown and select **Commit changes…**. Choose a new branch and start a pull request. Check the base branch and review the diff before submitting.
 
 ## Ask an assistant
 
@@ -383,10 +366,10 @@ Use Assistant from **Read** or **Compare** after leaving Edit. Use **Summary** t
 
 1. **Check the destination.** In **Markdown Viewer → Settings… → Assistant**, **Default Assistant** controls new chats. **Last Used** initially prefers **On This Mac** if Apple’s model is ready on a supported Mac running macOS 26 or later. Choose a specific default to start future chats there. Existing chats and drafts keep their destination. On This Mac works offline and uses Apple’s local model even if you connect Siri to ChatGPT.
 2. **Check the context.** Chat starts with your selection. Without one, it uses the current file’s Git diff if available or the document itself. In a comparison, use **Context** to ask about **Previous** or **Current** separately. For a different passage, select it in the reader and open **Ask Assistant** again. Switching documents ends the chat.
-3. **Ask a question.** Try **Summarize**, **Find Issues** or **Explain**. With [the Atlas rollout plan](../Examples/Atlas.md) open and **Document** selected, ask “What would trigger a rollback? Answer in one sentence and call this check Amber.” Click the eye button (**Preview prompt**) to check the question, context and recent conversation. Press **Return** to send or **Shift-Return** for a new line. Confirm sharing when prompted.
-4. **Follow up.** Ask “What did we call that check, and which two tasks are still open? Give a short heading and two bullets.” In our example, Codex recalls **Amber** from the first question. Under **Verification**, the plan confirms the team still needs to run a search from the new region and compare the first ten results.
+3. **Ask a question.** Try **Summarize**, **Find Issues** or **Explain**, or type a question such as “Which steps are still open?” Click the eye button (**Preview prompt**) to check your question, the context and recent messages. Press **Return** to send or **Shift-Return** for a new line. Confirm sharing when prompted.
+4. **Follow up.** Ask “Which paragraph describes the first step?” Click a numbered citation to check the original wording before relying on the answer.
 
-![The Atlas rollout plan with an answer from Codex, numbered citations and two highlighted tasks](../site/assets/assistant.webp)
+![An example answer from Codex with numbered citations and two matching tasks highlighted](../site/assets/assistant.webp)
 
 **Review a Git change.** Open [a comparison](#review-git-changes) and choose **Git diff** in **Context**. Ask “Which setup steps changed in this file? Quote the old and new wording for each change.” Check the answer against the comparison. To share a question with the author, [comment on the passage](#highlight-and-comment) and [prepare your review](#prepare-a-review). Chat itself doesn’t post a GitHub comment.
 
@@ -439,6 +422,19 @@ Choose **More → Share** or **File → Share** to send the original Markdown fi
 Select a Markdown file and press **Space** for Quick Look. Use the arrow keys to preview another file or press **Space** again to close. When you switch files, Quick Look clears the old page while the next file loads. It expands disclosures and renders supported Mermaid diagrams. Finder may only have access to the Markdown file. If you see an image label, open the containing folder in Markdown Viewer. In the GitHub build, HTTPS images can appear as they download. Open the document in the app to copy code, inspect media or add notes.
 
 If Finder shows source text, search System Settings for **Extensions** and check the Markdown Viewer Quick Look extension. Finder manages preview providers separately from the default app.
+
+## Example walkthrough for a release plan
+
+Imagine you’re about to release a product. A teammate has edited the plan for what to do if the release goes wrong. You want to check exactly what changed, ask the author about it and put the agreed steps somewhere the team can find them.
+
+[Watch Markdown Viewer in action (1:24)](../site/assets/rollout-review.mp4) · [Read the transcript](https://sebastianwessel.github.io/markdown-viewer/guide.html#tour-transcript)
+
+The film uses a fictional project called Atlas, simulated GitHub activity and an example assistant response. You can try the reading steps with [the sample plan](../Examples/Atlas.md). To try the GitHub steps, use your own checkout and an open pull request.
+
+1. **Read the plan.** Select the file in Finder and press **Space** for Quick Look. Open it in Markdown Viewer and choose **Rollback** in Outline. In the sample, the team switches back if errors exceed 2% for five minutes.
+2. **Find the edit.** In Read, press **⇧⌘P** to [open a pull request](#review-a-specific-pull-request). Choose **Changes → Compare**. In **Summary**, click **Show** to check the old and new wording side by side. In the film, the proposed limit is 5%.
+3. **Ask the author.** Select the changed words, choose **Comment**, then **Question**. Ask which rule the team should follow. Press **⌘Return** to save locally. [Prepare a pending review](#create-a-pending-github-review) and submit it on GitHub when ready.
+4. **Document the decision.** The example team keeps the original limit. Create a new document in the project’s `docs` folder, write the recovery steps and save it as `Rollback.md`. [Propose the file on GitHub](#propose-a-new-file-on-github) for the team to review.
 
 ## Check for updates
 
