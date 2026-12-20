@@ -19,8 +19,8 @@
 "noMatches" = "Keine passenden Kommentare";
 "empty" = "Keine Zeilenkommentare. Öffne GitHub für die ganze Diskussion.";
 "replyHelp" = "Antworte hier oder öffne die Diskussion auf GitHub.";
-"reveal" = "Im Vergleich zeigen";
-"thread" = "Diskussion öffnen ↗";
+"reveal" = "Zum Diff";
+"thread" = "Thread ↗";
 "original" = "Ursprünglich";
 "refresh" = "Aktualisieren";
 "changesTab" = "Änderungen";
@@ -107,7 +107,7 @@
 "switchPRTitle" = "Branch für PR #%ld auschecken?";
 "fetchPRTitle" = "Versionen für PR #%ld laden?";
 "switchPRFrom" = "Aktueller Branch  %@";
-"switchPRTo" = "PR-Branch  %@  ·  %@";
+"switchPRTo" = "PR-Branch  %@\nCommit  %@";
 "switchPRNew" = "Der Branch wird lokal erstellt. Die Projektdateien wechseln zu diesem Branch.";
 "switchPRExisting" = "Die Projektdateien wechseln zum vorhandenen lokalen Branch.";
 "switchPRAdvance" = "Der lokale PR-Branch wird auf den angezeigten Commit vorgezogen. Die Projektdateien werden aktualisiert.";
