@@ -37,6 +37,8 @@ final class InsertSheet: NSObject, NSTextFieldDelegate, NSTextViewDelegate {
     private let progress = NSProgressIndicator.smallSpinner()
     let address = NSTextField()
     let label = NSTextField()
+    let linkTitle = NSTextField()
+    private var originalLink: MarkdownInsertLink?
     let preview = NSImageView()
     let code = NSTextView()
     var grid: InsertTableGrid?
@@ -116,6 +118,9 @@ final class InsertSheet: NSObject, NSTextFieldDelegate, NSTextViewDelegate {
     private func setUpLink(_ link: MarkdownInsertLink?, selection: String) {
         let image = kind == .image
         let isAddress = ["https://", "http://", "mailto:", "#"].contains { selection.hasPrefix($0) }
+        originalLink = link
+        linkTitle.stringValue = link?.title ?? ""
+        let titleText = insertString("Title (optional)")
         address.stringValue = link?.address ?? (isAddress ? selection : "")
         label.stringValue = link?.label ?? (isAddress ? "" : selection)
         let labelText = insertString(image ? "Alternative Text" : "Link Text")
@@ -123,7 +128,7 @@ final class InsertSheet: NSObject, NSTextFieldDelegate, NSTextViewDelegate {
         address.placeholderString = insertString(
             image ? "images/photo.png or https://…" : "https://…, #heading or guide.md")
         label.placeholderString = insertString(image ? "Describe the image" : "Use the destination as text")
-        for (field, name) in [(label, labelText), (address, addressText)] {
+        for (field, name) in [(label, labelText), (address, addressText), (linkTitle, titleText)] {
             field.setAccessibilityLabel(name)
             field.usesSingleLineMode = true
             field.lineBreakMode = .byTruncatingMiddle
@@ -137,6 +142,8 @@ final class InsertSheet: NSObject, NSTextFieldDelegate, NSTextViewDelegate {
         browse.isEnabled = document != nil
         browse.toolTip = insertString(document == nil ? "Save the document to choose a file." : "Choose a local file")
         add(NSStackView(views: [address, browse]))
+        form.addArrangedSubview(NSTextField(labelWithString: titleText))
+        add(linkTitle)
         if image {
             preview.imageScaling = .scaleProportionallyDown
             preview.heightAnchor.constraint(equalToConstant: 126).isActive = true
@@ -211,8 +218,11 @@ final class InsertSheet: NSObject, NSTextFieldDelegate, NSTextViewDelegate {
     private var source: String? {
         switch kind {
         case .link, .image:
-            return MarkdownInsertLink(label: label.stringValue, address: address.stringValue, image: kind == .image)
-                .markdown
+            var link = originalLink ?? MarkdownInsertLink(label: "", address: "", image: kind == .image)
+            link.label = label.stringValue
+            link.address = address.stringValue
+            link.title = linkTitle.stringValue
+            return link.markdown
         case .mermaid: return MarkdownInsertDiagram.markdown(code.string)
         case .table: return grid?.source.markdown
         }

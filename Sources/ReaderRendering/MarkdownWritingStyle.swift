@@ -16,6 +16,21 @@ public final class MarkdownWritingStyle: NSObject {
     private var size = ReaderTextSize.standard
     private var dirty: NSRange?
     private var applying = false
+    private var tableWidth: CGFloat = 0
+
+    package func resizeTables(in view: NSTextView) {
+        guard live, !applying, !view.hasMarkedText(), let text = view.textStorage,
+            let container = view.textContainer
+        else { return }
+        let width = container.size.width - 2 * container.lineFragmentPadding
+        guard width != tableWidth, width > 0 else { return }
+        applying = true
+        tableWidth = width
+        text.beginEditing()
+        MarkdownWritingTable.layout(in: text, changed: NSRange(0..<text.length), width: width, scale: scale)
+        text.endEditing()
+        applying = false
+    }
 
     public override init() { super.init() }
 
@@ -72,12 +87,14 @@ public final class MarkdownWritingStyle: NSObject {
         ]
         let region = reset ? full : dirty.map { affectedRange(in: text, edit: $0) }
         dirty = nil
+        var changed = NSIntersectionRange(focus, full)
         text.beginEditing()
         if !reset, focus.length > 0 {
             reveal(false, in: NSIntersectionRange(focus, full), text: text)
         }
         func refresh(_ range: NSRange) {
             guard range.length > 0 else { return }
+            changed = changed.length > 0 ? NSUnionRange(changed, range) : range
             text.setAttributes(base, range: range)
             style(text, range: range)
         }
@@ -98,6 +115,15 @@ public final class MarkdownWritingStyle: NSObject {
         }
         focus = live && pendingClosingMarker == nil ? syntaxToReveal(at: selection, in: text) : NSRange()
         if focus.length > 0 { reveal(true, in: focus, text: text) }
+        if live, let container = view.textContainer {
+            if focus.length > 0 { changed = changed.length > 0 ? NSUnionRange(changed, focus) : focus }
+            let width = container.size.width - 2 * container.lineFragmentPadding
+            if width != tableWidth { changed = full }
+            tableWidth = width
+            if changed.length > 0 {
+                MarkdownWritingTable.layout(in: text, changed: changed, width: width, scale: scale)
+            }
+        }
         text.endEditing()
 
         // Avoid inheriting a collapsed marker, link color or strike on insertion.
@@ -152,11 +178,25 @@ public final class MarkdownWritingStyle: NSObject {
         while continuesBlock(at: line.upperBound) {
             line = NSUnionRange(line, source.paragraphRange(for: NSRange(location: line.upperBound, length: 1)))
         }
+        let original = source.substring(with: line)
+        // A cell edit can move every column. Include the header, delimiter,
+        // new rows and neighboring rows whose markup just became invalid.
+        func tableLine(at index: Int) -> NSRange? {
+            guard full.contains(index) else { return nil }
+            let row = source.lineRange(for: NSRange(location: index, length: 1))
+            guard
+                source.range(of: "|", range: row).location != NSNotFound
+                    || text.attribute(MarkdownWritingTable.key, at: row.location, effectiveRange: nil) != nil
+            else { return nil }
+            return row
+        }
+        while let row = tableLine(at: line.location - 1) { line = NSUnionRange(line, row) }
+        while let row = tableLine(at: line.upperBound) { line = NSUnionRange(line, row) }
         // Include neighbors to catch deletion of a complete opening/closing
         // fence, even if none of its own attributes survived the edit.
         let check = NSRange(max(0, line.location - 2)..<min(source.length, line.upperBound + 1))
         let string = source.substring(with: line)
-        if string.contains("```") || string.contains("~~~") || string.contains("---")
+        if string.contains("```") || string.contains("~~~") || original.contains("---")
             || string.contains("...") || string.contains("<!--") || string.contains("-->")
         {
             return full
@@ -208,38 +248,60 @@ public final class MarkdownWritingStyle: NSObject {
                 markdown: metadata?.body ?? source,
                 options: .init(appliesSourcePositionAttributes: true))
         else { return }
-        let rows = MarkdownSourceLines(source).rows
+        var lines = MarkdownSourceLines(source)
+        let rows = lines.rows
+        var tables: [Int: (first: Int, last: Int, columns: [PresentationIntent.TableColumn])] = [:]
         let raw = text.mutableString
         var line = NSRange()
         var cursor = 0
         var font = NSFont.systemFont(ofSize: CGFloat(size.rawValue))
         var underline: NSRange?
         var listPrefix: NSRange?
+        var tableLine = false
         // Source positions cover content and omit the delimiters. Collapse the
         // gaps only within that line, keeping table cell separators legible.
-        func markGap(to end: Int) {
+        func markGap(to end: Int, trailing: Bool = false) {
             guard live, cursor < end else { return }
             let gap = NSRange(cursor..<end)
-            if raw.range(of: "|", options: .literal, range: gap).location == NSNotFound {
+            let pipe = raw.range(of: "|", options: .literal, range: gap)
+            if pipe.location == NSNotFound {
                 mark(gap, font: font, in: text)
+            } else if tableLine {
+                // Markdown ignores extra cells. Never hide their contents
+                // while the author is adding or removing columns.
+                var before = pipe.location
+                while before > cursor, raw.character(at: before - 1) == 32 { before -= 1 }
+                mark(NSRange(cursor..<before), font: font, in: text)
+                var after = raw.range(of: "|", options: .backwards, range: gap).upperBound
+                while after < end, raw.character(at: after) == 32 { after += 1 }
+                if !trailing {
+                    mark(NSRange(after..<end), font: font, in: text)
+                }
             }
         }
         func finishLine() {
             // Trailing spaces are real insertion points. Keep them full width.
             var end = line.upperBound
             while end > cursor, raw.character(at: end - 1) == 32 { end -= 1 }
-            markGap(to: end)
+            markGap(to: end, trailing: true)
             if let listPrefix { styleList(text, prefix: listPrefix, line: line) }
             listPrefix = nil
         }
         for run in parsed.runs {
-            guard let position = run.markdownSourcePosition,
-                let indices = MarkdownSourceLines.range(position, in: rows)
-            else { continue }
+            guard var position = run.markdownSourcePosition else { continue }
+            let block = MarkdownBlock(run.presentationIntent)
+            if let table = block.table {
+                position = lines.tablePosition(position)
+                if live, block.listItem == nil, block.quoteDepth == 0 {
+                    let row = position.startLine - 1
+                    let first = row - block.row - (block.tableHeader ? 0 : 1)
+                    tables[table.id] = (first, max(first + 1, row), table.columns)
+                }
+            }
+            guard let indices = MarkdownSourceLines.range(position, in: rows) else { continue }
             var span = NSRange(indices, in: source)
             span.location += range.location
             guard span.length > 0, span.upperBound <= range.upperBound else { continue }
-            let block = MarkdownBlock(run.presentationIntent)
             if block.code {
                 styleCode(text, span: span, language: block.language)
                 continue
@@ -256,6 +318,7 @@ public final class MarkdownWritingStyle: NSObject {
                 let row = rows[position.startLine - 1]
                 line = NSRange(row.startIndex..<row.endIndex, in: source)
                 line.location += range.location
+                tableLine = block.table != nil && block.listItem == nil && block.quoteDepth == 0
                 font = styleLine(text, line: line, block: block)
                 cursor = line.location
                 if block.listItem != nil {
@@ -285,10 +348,35 @@ public final class MarkdownWritingStyle: NSObject {
             }
             var attributes = ReaderTextStyle.attributes(
                 for: run, block: block, scale: scale, sourceFont: live ? nil : font)
-            attributes.removeValue(forKey: .link)  // Keep the label editable.
+            // Show the target on hover, but keep clicks available for editing the label.
+            attributes.removeValue(forKey: .link)
+            if let target = run.link ?? run.imageURL { attributes[.toolTip] = target.absoluteString }
             text.addAttributes(attributes, range: span)
+            if live, tableLine {
+                var rest = span
+                while rest.length > 0 {
+                    let escape = raw.range(of: "\\|", range: rest)
+                    guard escape.location != NSNotFound else { break }
+                    mark(NSRange(location: escape.location, length: 1), font: font, in: text)
+                    rest = NSRange(escape.upperBound..<rest.upperBound)
+                }
+            }
         }
         finishLine()
+        for (first, last, columns) in tables.values where rows.indices.contains(first) && rows.indices.contains(last) {
+            var end = last
+            while rows.indices.contains(end + 1), rows[end + 1].contains("|"),
+                rows[end + 1].allSatisfy({ $0.isWhitespace || $0 == "|" })
+            { end += 1 }
+            var extent = NSRange(rows[first].startIndex..<rows[end].endIndex, in: source)
+            extent.location += range.location
+            let table = MarkdownWritingTable(columns: columns, source: raw.substring(with: extent) as NSString)
+            text.addAttribute(MarkdownWritingTable.key, value: table, range: extent)
+            let separator = rows[first + 1]
+            var delimiter = NSRange(separator.startIndex..<separator.endIndex, in: source)
+            delimiter.location += range.location
+            mark(delimiter, font: mono, in: text)
+        }
     }
 
     private func styleLine(_ text: NSTextStorage, line: NSRange, block: MarkdownBlock) -> NSFont {
@@ -342,9 +430,19 @@ public final class MarkdownWritingStyle: NSObject {
             if code.length > 0 {
                 let last = NSIntersectionRange(
                     raw.lineRange(for: NSRange(location: span.upperBound - 1, length: 1)), code)
-                let closing = raw.substring(with: last).trimmingCharacters(in: .whitespaces)
-                if closing.count >= fence.count, closing.allSatisfy({ $0 == marker }) {
-                    mark(last, font: mono, in: text)
+                // Foundation omits the first quote prefix from the span but keeps later
+                // ones. Never treat a quoted closing fence as a JS template literal.
+                let openingLine = raw.lineRange(for: NSRange(location: span.location, length: 0))
+                let prefix = raw.substring(with: NSRange(openingLine.location..<span.location))
+                let line = raw.substring(with: last)
+                let closing = line.drop(while: { $0 == ">" || $0 == " " || $0 == "\t" })
+                let indentation = line[..<closing.startIndex]
+                let markers = closing.prefix { $0 == marker }
+                if markers.count >= fence.count, closing.dropFirst(markers.count).allSatisfy(\.isWhitespace),
+                    prefix.filter({ $0 == ">" }).count == indentation.filter({ $0 == ">" }).count
+                {
+                    let start = last.location + indentation.utf16.count
+                    mark(NSRange(location: start, length: markers.count), font: mono, in: text)
                     code.length -= last.length
                 }
             }

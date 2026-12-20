@@ -107,7 +107,10 @@ final class RepositoryNavigationTests: XCTestCase {
         navigation.isEnabled = false
         XCTAssertFalse(try button(3, in: outline).isEnabled)
         XCTAssertTrue(outline.isEnabled)
+        navigation.refreshAfterCreation()
         navigation.isEnabled = true
+        try await waitForRows(7, in: outline)
+        XCTAssertTrue(try button(3, in: outline).attributedTitle.string.contains("#42"))
         navigation.update(root: nil, baseline: .workingTree, pullNumber: nil)
         entry.performClick(nil)
         XCTAssertEqual(results, [nil, pull], "An old PR cannot be opened after leaving its repository")

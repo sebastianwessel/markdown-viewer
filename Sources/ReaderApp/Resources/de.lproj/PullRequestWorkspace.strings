@@ -1,5 +1,5 @@
 "open" = "Pull Request öffnen…";
-"create" = "Pull Request erstellen…";
+"create" = "Pull Request aus gepushtem Branch erstellen …";
 "comments" = "Kommentare zum Pull Request…";
 "createButton" = "Weiter auf GitHub";
 "loading" = "Repository wird geprüft…";
@@ -82,3 +82,13 @@
 "unsavedDraft" = "Ein Entwurf enthält ungesicherte oder abweichende Änderungen. Sichere ihn und öffne die Vorschau erneut.";
 "selectFiles" = "Wähle mindestens eine Datei für den Commit aus.";
 "updateTooLarge" = "Die gesicherten Änderungen sind für eine gemeinsame Vorschau zu groß. Verwende deinen Git-Client.";
+"createFromFiles" = "Pull Request erstellen …";
+"addMessage" = "%@ hinzufügen";
+"newFilesMessage" = "Dokumentation aktualisieren";
+"branchExists" = "Dieser Branch ist bereits vorhanden. Wähle einen neuen Namen.";
+"invalidBranch" = "Wähle einen gültigen neuen Branch-Namen, der sich vom Basisbranch unterscheidet.";
+"baseNotPushed" = "Der aktuelle Branch muss mit dem neuesten Commit auf GitHub übereinstimmen. Synchronisiere ihn und versuche es erneut.";
+"creationChanged" = "Branch, Repository, Konto oder Dateien wurden geändert. Prüfe den aktuellen Stand, bevor du fortfährst.";
+"noProposedFiles" = "Keine passenden Änderungen gefunden. Sichere zuerst eine neue oder geänderte Markdown-Datei im Repository.";
+"invalidDetails" = "Gib einen Titel mit bis zu 256 Zeichen und eine Beschreibung mit bis zu 64 KiB ein.";
+"branchSupport" = "Zum Erstellen eines Branches muss Git Transaktionen für symbolische Referenzen unterstützen. Aktualisiere die Command Line Tools von Apple und versuche es erneut.";

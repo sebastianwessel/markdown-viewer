@@ -60,6 +60,7 @@
       <a href="#feedback">Prepare a review</a>
       <a href="#check">Check the results</a>
       <a href="#pull-requests">Pull requests and replies</a>
+      <a href="#create-pull">Create a pull request</a>
       <a href="#propose-file">Propose a new file</a>
       <a href="#assistant">AI chat</a>
       <a href="#apple-shortcuts">Siri and Writing Tools</a>
@@ -230,12 +231,15 @@ ATLAS_DEBUG=true
       <p>Type <code>/</code> on a new line or after a space to browse commands. Type a few letters to filter, choose with the arrow keys and press <kbd>Return</kbd> or <kbd>Tab</kbd>. Press <kbd>Escape</kbd> to keep the literal text.</p>
       <p>Use the <strong>Insert</strong> button (+) in the toolbar for any of these items.</p>
       <ul>
-        <li><strong>Link</strong> (<kbd>⌘K</kbd>) adds a destination to selected words. Try a web address, <code>#heading</code> or <code>guide.md</code>.</li>
-        <li><strong>Table</strong> lets you fill in headers and cells and align each column. Press <kbd>Tab</kbd> to move between cells. You can also start by selecting tab-separated text.</li>
+        <li><strong>Link</strong> (<kbd>⌘K</kbd>) adds a destination to selected words. Try a web address, <code>#heading</code> or <code>guide.md</code>. Hover to check the destination. Select part of the link and press <kbd>⌘K</kbd> to edit its label, destination or optional title.</li>
+        <li><strong>Table</strong> lets you fill in headers and cells and align each column. In <strong>Live</strong>, use <kbd>Tab</kbd> and <kbd>Shift-Tab</kbd> to select adjacent cells. Type to replace a cell. Switch to <strong>Source</strong> to see the Markdown delimiters. You can also start by selecting tab-separated text.</li>
         <li><strong>Image</strong> adds a reference and alternative text. Save the document first to choose a local image in the same folder or a subfolder.</li>
         <li><strong>Mermaid Diagram</strong> offers flowchart, sequence and state templates. Enter the diagram code without backticks and check the preview. You can still insert the source if the diagram can’t render.</li>
       </ul>
       <p>To revise an item, click inside it and choose the same <strong>Insert</strong> command again. For example, click a table cell and choose <strong>Table</strong> to reopen the grid. Check the fields and click <strong>Apply</strong>. If the editor can’t identify an item, switch to <strong>Source</strong> and select it with its Markdown markers. For a diagram, include both lines of backticks.</p>
+      <h3>Code colors</h3>
+      <p>Add a language name after the opening backticks. Try <code>ts</code> or <code>typescript</code> for TypeScript and <code>tsx</code> for TypeScript with JSX. Live, Source and Read use the same language names. Unknown languages stay in plain monospace.</p>
+      <details><summary>Which languages get syntax colors?</summary><p>Swift, JavaScript and JSX, TypeScript and TSX, Python, Bash and other shells, PowerShell, dotenv, JSON and JSONL, JSON5 and JSONC, YAML, SQL, C, C++, C#, Objective-C, Kotlin, Scala, Dart, PHP, Ruby, Lua and Luau, R, GraphQL, Terraform and HCL, Java, Rust, Go, HTML, XML, SVG, unified diffs, CSS, SCSS, TOML, INI and Dockerfiles.</p></details>
       <h3>Save your work</h3>
       <p>Press <kbd>⌘S</kbd> to save. If the Save dialog already shows <code>.md</code>, type just the name in the selected part. Choosing <strong>Read</strong> on an untitled draft also opens the Save dialog. Cancel to keep writing, or choose <strong>Preview</strong> to check it before saving. <strong>Save As</strong> (<kbd>⇧⌘S</kbd>) lets you continue editing a separate copy. If another app changed the original, save under a different name to keep both versions.</p>
       <p>For a saved file, choose <strong>Read</strong> or <strong>Compare</strong> to leave Edit. If you have unsaved changes, save, discard or cancel to keep editing. Compare uses saved content.</p>
@@ -410,9 +414,22 @@ ATLAS_DEBUG=true
       </figure>
     </section>
 
+    <section id="create-pull">
+      <h2>Create a pull request from saved files</h2>
+      <p>Start on the branch that should receive the changes, such as <code>main</code>. Its latest commit must match GitHub. Sign in with GitHub CLI using an account with permission to push. Update Apple’s Command Line Tools if prompted.</p>
+      <ol>
+        <li>Save each new or modified Markdown file with <kbd>⌘S</kbd>. Choose <strong>Review → Create Pull Request…</strong>. This saves only the active editor.</li>
+        <li>Click a path to compare it with the base. A new file has an empty previous side. Check each file you want to commit, or use the arrow keys and <kbd>Space</kbd>. Check the count and paths. Each checked file includes all its saved edits.</li>
+        <li>Choose <strong>Continue</strong>. Check the account and base, name the new branch and edit the commit summary and PR title. Add a description if needed. Use <strong>Preview</strong> to check it or <strong>Back</strong> to change the file selection.</li>
+        <li>Choose <strong>Create Pull Request</strong>. Markdown Viewer switches to the new local branch, makes one commit, pushes it and opens the PR for review. Choose <strong>Open on GitHub</strong> to see it.</li>
+      </ol>
+      <p>Unchecked edits and unrelated staged changes stay on your Mac. Hidden files, staged files and ignored new files stay out of the list. Use a Git client if your project requires signing, hooks or file conversions.</p>
+      <p>If publication stops, keep the sheet open. <strong>Retry Push</strong> reuses the local commit. <strong>Retry PR Creation</strong> first checks whether GitHub already opened the PR.</p>
+    </section>
+
     <section id="propose-file">
       <h2>Propose a new file on GitHub</h2>
-      <p>Use this when you’ve written a new Markdown file in a GitHub checkout. The file must contain text, be untracked and unstaged, and be visible to Git. Sign in with GitHub CLI and fetch the default branch. For a tracked file, commit and push your branch in your Git client, then choose <strong>Review → Create Pull Request…</strong>.</p>
+      <p>Use this when you’ve written a new Markdown file in a GitHub checkout. The file must contain text, be untracked and unstaged, and be visible to Git. Sign in with GitHub CLI and fetch the default branch. For tracked files, <a href="#create-pull">create a branch from saved changes</a>.</p>
       <ol>
         <li>In <strong>Files</strong>, Control-click the destination folder and choose <strong>New Document</strong>. Write your page and use <strong>Preview</strong> (<kbd>⇧⌘P</kbd>) to check it.</li>
         <li>Press <kbd>⌘S</kbd> to save in the project. Return to <strong>Read</strong> and choose <strong>File → Propose File on GitHub…</strong>. You can also Control-click the saved file in Files.</li>
@@ -420,7 +437,7 @@ ATLAS_DEBUG=true
         <li>Choose <strong>Create Pull Request</strong> to create a branch, add the saved file and open a pull request. If creation cannot be confirmed, check GitHub before trying again.</li>
         <li>To use your browser instead, choose <strong>Copy Markdown and Open GitHub</strong>. Paste it, commit to a new branch and open a pull request. Your local file stays untracked.</li>
       </ol>
-      <p>For a pushed branch, choose <strong>Review → Create Pull Request…</strong>. Check the title, base and head, write a description and switch between <strong>Markdown</strong> and <strong>Preview</strong>. Choose <strong>Create Pull Request</strong> when ready, or continue on GitHub.</p>
+      <p>For a pushed branch, choose <strong>Review → Create PR from Pushed Branch…</strong>. Check the title, base and head, write a description and switch between <strong>Markdown</strong> and <strong>Preview</strong>. Choose <strong>Create Pull Request</strong> when ready, or continue on GitHub.</p>
     </section>
 
     <section id="assistant">

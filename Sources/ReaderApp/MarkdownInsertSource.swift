@@ -1,72 +1,5 @@
 import Foundation
-
-struct MarkdownInsertLink {
-    var label: String
-    var address: String
-    var image: Bool
-
-    static func selected(_ text: String, image: Bool) -> Self? {
-        let prefix = image ? "![" : "["
-        guard text.hasPrefix(prefix), text.hasSuffix(")") else { return nil }
-        var body = text.dropFirst(prefix.count).dropLast()
-        var label = ""
-        while let character = body.popFirst() {
-            if character == "]" {
-                guard body.first == "(", !body.contains("](") else { return nil }
-                let address = String(body.dropFirst())
-                guard destination(address, image: image) != nil else { return nil }
-                return Self(label: label, address: address, image: image)
-            }
-            if character == "\\", let next = body.first, #"\[]"#.contains(next) {
-                label.append(body.removeFirst())
-            } else {
-                guard character != "[", !character.isNewline else { return nil }
-                label.append(character)
-            }
-        }
-        return nil
-    }
-
-    static func destination(_ raw: String, image: Bool) -> URL? {
-        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, text.rangeOfCharacter(from: .controlCharacters) == nil,
-            !text.hasPrefix("~"), !text.hasPrefix("/"),
-            let normalized = URL(string: text)?.absoluteString,
-            let url = URL(
-                string: normalized.replacingOccurrences(of: "(", with: "%28")
-                    .replacingOccurrences(of: ")", with: "%29"))
-        else { return nil }
-        switch url.scheme?.lowercased() {
-        case nil:
-            guard url.host == nil, !url.path.hasPrefix("/") else { return nil }
-            if image && (url.path.isEmpty || url.pathComponents.contains("..")) { return nil }
-            return url
-        case "https",
-            "http" where !image:
-            guard url.host?.isEmpty == false, url.user == nil, url.password == nil else { return nil }
-            return url
-        case "mailto" where !image && !url.path.isEmpty: return url
-        default: return nil
-        }
-    }
-
-    static func relativePath(of file: URL, from document: URL) -> String? {
-        let root = document.deletingLastPathComponent().standardizedFileURL.pathComponents
-        let target = file.standardizedFileURL.pathComponents
-        guard target.starts(with: root), target.count > root.count else { return nil }
-        let allowed = CharacterSet.urlPathAllowed.subtracting(CharacterSet(charactersIn: "%:()"))
-        return target.dropFirst(root.count).joined(separator: "/").addingPercentEncoding(withAllowedCharacters: allowed)
-    }
-
-    var markdown: String? {
-        guard let url = Self.destination(address, image: image) else { return nil }
-        let title = !image && label.isEmpty ? address : label
-        let escaped = title.split(whereSeparator: \.isNewline).joined(separator: " ")
-            .replacingOccurrences(of: "\\", with: "\\\\")
-            .replacingOccurrences(of: "[", with: "\\[").replacingOccurrences(of: "]", with: "\\]")
-        return (image ? "!" : "") + "[\(escaped)](\(url.absoluteString))"
-    }
-}
+import ReaderRendering
 
 enum MarkdownInsertDiagram {
     static func selected(_ text: String) -> String? {
@@ -97,25 +30,14 @@ struct MarkdownInsertTable {
     var alignment: [Int]
 
     static func selected(_ text: String) -> Self? {
-        let lines = text.split(whereSeparator: \.isNewline)
+        let lines = text.trimmingCharacters(in: .newlines).split(
+            omittingEmptySubsequences: false, whereSeparator: \.isNewline)
         guard (2...(maxRows + 2)).contains(lines.count), lines[0].contains("|") else { return nil }
         var rows = lines.map { line -> [String] in
-            var body = line.trimmingCharacters(in: .whitespaces)[...]
-            if body.first == "|" { body.removeFirst() }
-            var cells: [String] = []
-            var cell = ""
-            while let character = body.popFirst() {
-                if character == "|" {
-                    cells.append(cell.trimmingCharacters(in: .whitespaces))
-                    cell = ""
-                } else if character == "\\", body.first == "|" {
-                    cell.append(body.removeFirst())
-                } else {
-                    cell.append(character)
-                }
+            let source = String(line) as NSString
+            return MarkdownTableSource.cells(in: source, row: NSRange(0..<source.length)).map {
+                source.substring(with: $0).replacingOccurrences(of: "\\|", with: "|")
             }
-            if !cell.isEmpty { cells.append(cell.trimmingCharacters(in: .whitespaces)) }
-            return cells
         }
         let markers = rows.remove(at: 1)
         guard (1...maxColumns).contains(markers.count), rows.allSatisfy({ $0.count == markers.count }),

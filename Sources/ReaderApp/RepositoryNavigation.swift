@@ -63,7 +63,12 @@ final class RepositoryNavigation: NSObject {
     var isEnabled = true {
         didSet {
             guard isEnabled != oldValue else { return }
-            if !isEnabled { cancelLoading() }
+            if isEnabled {
+                load(branches)
+                load(pulls)
+            } else {
+                cancelLoading()
+            }
             refreshRows()
         }
     }
@@ -95,6 +100,14 @@ final class RepositoryNavigation: NSObject {
         let count = outline.row(forItem: files)
         guard count > 0 else { return }
         outline.reloadData(forRowIndexes: IndexSet(integersIn: 0..<count), columnIndexes: IndexSet(integer: 0))
+    }
+
+    func refreshAfterCreation() {
+        guard isPresent else { return }
+        for section in [branches, pulls] {
+            reset(section)
+            load(section)
+        }
     }
 
     func cancelLoading() {

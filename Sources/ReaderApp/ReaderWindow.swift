@@ -1134,7 +1134,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
 
     func populateReviewMenu(_ menu: NSMenu) {
         if writer != nil {
-            if isInRepository { addPullUpdate(to: menu) }
+            if isInRepository { addPullActions(to: menu) }
             return
         }
         if isWelcome {
@@ -1185,7 +1185,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
                 withTitle: PullRequestWorkspace.Action.comments.title,
                 action: #selector(pullComments), keyEquivalent: ""
             ).target = self
-            if documentURL != nil { addPullUpdate(to: menu) }
+            addPullActions(to: menu)
             menu.addItem(
                 withTitle: PullRequestWorkspace.Action.create.title,
                 action: #selector(createPull), keyEquivalent: ""
@@ -1456,9 +1456,20 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
     }
 
     @objc private func pullComments() { openPullRequest(.comments) }
-    private func addPullUpdate(to menu: NSMenu) {
-        menu.addItem(withTitle: pullUpdateString("menu"), action: #selector(updatePullRequest), keyEquivalent: "")
-            .target = self
+    private func addPullActions(to menu: NSMenu) {
+        if documentURL != nil {
+            menu.addItem(withTitle: pullUpdateString("menu"), action: #selector(updatePullRequest), keyEquivalent: "")
+                .target = self
+        }
+        menu.addItem(
+            withTitle: pullRequestString("createFromFiles"), action: #selector(createPullFromFiles), keyEquivalent: ""
+        )
+        .target = self
+    }
+
+    private var canCreatePullFromFiles: Bool {
+        if writer != nil { return canUpdatePullRequest }
+        return canReviewRepository
     }
 
     private var canUpdatePullRequest: Bool {
@@ -1467,36 +1478,79 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         return canReviewRepository && availableOriginalURL != nil
     }
 
-    @objc func updatePullRequest() {
-        guard canUpdatePullRequest, let file = documentURL, let root = repositoryRoot, let window else { return }
+    @objc func updatePullRequest() { reviewPullChanges(creating: false) }
+    @objc func createPullFromFiles() { reviewPullChanges(creating: true) }
+
+    private func reviewPullChanges(creating: Bool) {
+        guard creating ? canCreatePullFromFiles : canUpdatePullRequest,
+            let root = repositoryRoot, let window
+        else { return }
+        let file = documentURL
         let editor = writer
         let preferred = editor?.reviewPull ?? activePull
         let source = editor?.reviewOrigin ?? self
         let reviewSaved: (Bool) -> Void = { [weak self, weak editor, weak source] saved in
             guard saved, let self, self.writer === editor, self.documentURL == file,
-                self.repositoryRoot == root, self.canUpdatePullRequest, editor?.hasChanges != true
+                self.repositoryRoot == root, creating ? self.canCreatePullFromFiles : self.canUpdatePullRequest,
+                editor?.hasChanges != true
             else { return }
             let expected = editor?.draft.savedBytes
             let client = GitHubReviewClient(root: root)
-            var published: PullUpdatePreview?
             var preparedWriters: [String: ObjectIdentifier] = [:]
+            let validate: (PullUpdatePreview?) throws -> Void = { [weak self, weak editor] preview in
+                guard let self, self.documentURL == file, self.repositoryRoot == root, self.writer === editor,
+                    editor?.hasChanges != true, editor?.draft.savedBytes == expected
+                else { throw PullUpdateError.updateChanged }
+                if let preview, let sessions = self.writingSessions,
+                    !sessions.validatePullUpdate(preview, sheetHost: window, writers: preparedWriters)
+                {
+                    throw PullUpdateError.unsavedDraft
+                }
+            }
+            let prepare: PullUpdateSheet.Prepare = { [weak self] in
+                let preview: PullUpdatePreview
+                if creating {
+                    preview = try await client.prepareCreation(file: file, saved: expected)
+                } else {
+                    guard let file else { throw PullUpdateError.checkoutRequired }
+                    preview = try await client.prepareUpdate(file: file, preferred: preferred, saved: expected)
+                }
+                try validate(nil)
+                let filtered = try self?.writingSessions?.filterPullUpdate(preview, sheetHost: window) ?? preview
+                preparedWriters = self?.writingSessions?.pullUpdateWriters(filtered) ?? [:]
+                return filtered
+            }
+            if creating {
+                PullUpdateSheet.presentCreation(
+                    on: window, prepare: prepare,
+                    publish: { preview, message, details, retry in
+                        try validate(preview)
+                        return try await client.publishCreation(
+                            preview, message: message, details: details, retry: retry)
+                    },
+                    completion: { [weak self] _ in
+                        DispatchQueue.main.async {
+                            guard let self, self.repositoryRoot == root else { return }
+                            self.reviewSidebar.repositoryNavigation.refreshAfterCreation()
+                            if self.comparison.isActive, self.comparison.baseline == .workingTree, let file,
+                                self.documentURL == file, self.canLeaveDocument()
+                            {
+                                self.reloadComparison(file)
+                            }
+                            if let sessions = self.writingSessions {
+                                sessions.refreshPullStatuses(in: root, submitting: self)
+                            } else {
+                                self.refreshFileStatuses()
+                            }
+                        }
+                    })
+                return
+            }
+            var published: PullUpdatePreview?
             PullUpdateSheet.present(
-                on: window,
-                prepare: { [weak self] in
-                    let preview = try await client.prepareUpdate(file: file, preferred: preferred, saved: expected)
-                    guard let self, self.documentURL == file, self.repositoryRoot == root,
-                        self.writer === editor, editor?.hasChanges != true, editor?.draft.savedBytes == expected
-                    else { throw PullUpdateError.updateChanged }
-                    let filtered = try self.writingSessions?.filterPullUpdate(preview, sheetHost: window) ?? preview
-                    preparedWriters = self.writingSessions?.pullUpdateWriters(filtered) ?? [:]
-                    return filtered
-                },
-                publish: { [weak self, weak editor] preview, message, retry in
-                    guard let self, self.documentURL == file, self.repositoryRoot == root, self.writer === editor,
-                        editor?.hasChanges != true, editor?.draft.savedBytes == expected,
-                        self.writingSessions?.validatePullUpdate(preview, sheetHost: window, writers: preparedWriters)
-                            != false
-                    else { throw PullUpdateError.updateChanged }
+                on: window, prepare: prepare,
+                publish: { preview, message, retry in
+                    try validate(preview)
                     let result = try await client.publishUpdate(preview, message: message, retry: retry)
                     if case .pushed = result { published = preview }
                     return result
@@ -1756,6 +1810,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         case #selector(reviewPullRequest): return canReviewRepository || canChoosePullRepository
         case #selector(updatePullRequest):
             return canUpdatePullRequest
+        case #selector(createPullFromFiles): return canCreatePullFromFiles
         case #selector(createPull), #selector(pullComments):
             return canReviewRepository
         case #selector(showNotes): return documentURL != nil && review?.isComposing != true

@@ -1,5 +1,5 @@
 "open" = "Open Pull Request…";
-"create" = "Create Pull Request…";
+"create" = "Create PR from Pushed Branch…";
 "comments" = "Pull Request Comments…";
 "createButton" = "Continue on GitHub";
 "loading" = "Checking this repository…";
@@ -82,3 +82,13 @@
 "unsavedDraft" = "A draft has unsaved or conflicting changes. Save it and open the review again.";
 "selectFiles" = "Select at least one file to commit.";
 "updateTooLarge" = "The saved changes are too large to review together. Use your Git client for this update.";
+"createFromFiles" = "Create Pull Request…";
+"addMessage" = "Add %@";
+"newFilesMessage" = "Update documentation";
+"branchExists" = "That branch already exists. Choose a new branch name.";
+"invalidBranch" = "Choose a valid new branch name different from the base branch.";
+"baseNotPushed" = "The current branch must match its latest commit on GitHub. Sync the branch and try again.";
+"creationChanged" = "The branch, repository, account or reviewed files changed. Check the latest state before continuing.";
+"noProposedFiles" = "No eligible changes. Save a new or modified Markdown file in this checkout first.";
+"invalidDetails" = "Enter a title of up to 256 characters and a description of up to 64 KiB.";
+"branchSupport" = "Creating a branch needs Git with symbolic reference transactions. Update Apple’s Command Line Tools and try again.";

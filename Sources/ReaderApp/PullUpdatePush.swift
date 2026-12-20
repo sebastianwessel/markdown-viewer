@@ -1,5 +1,10 @@
 import Foundation
 
+extension PullUpdatePreview {
+    // Git advertises the null object ID for a ref that does not exist yet.
+    var expectedRemoteTip: String { number == nil ? String(repeating: "0", count: head.utf8.count) : head }
+}
+
 extension PullUpdateGit {
     static func push(_ preview: PullUpdatePreview, commit: String) throws {
         #if APP_STORE
@@ -33,7 +38,7 @@ extension PullUpdateGit {
             defer { try? manager.removeItem(at: scratch) }
             _ = try runner.run(["init", "--bare", "--quiet", "--template="], in: scratch)
             // A normal fast-forward push can also recreate a deleted branch or advance a
-            // rewound one. Compare Git's advertised old ID with the approved parent.
+            // rewound one. Require absence for creation and the approved parent for updates.
             let gate = """
                 #!/bin/sh
                 IFS=' ' read -r local_ref local_sha remote_ref remote_sha || exit 1
@@ -59,7 +64,7 @@ extension PullUpdateGit {
                 "GIT_ALTERNATE_OBJECT_DIRECTORIES": objects, "GIT_NO_REPLACE_OBJECTS": "1",
                 "GIT_NO_LAZY_FETCH": "1", "GH_PROMPT_DISABLED": "1", "GH_NO_UPDATE_NOTIFIER": "1",
                 "MDVIEWER_COMMIT": commit, "MDVIEWER_REF": "refs/heads/" + preview.branch,
-                "MDVIEWER_PARENT": preview.head,
+                "MDVIEWER_PARENT": preview.expectedRemoteTip,
             ]
             process.arguments = [
                 "--no-pager", "-c", "core.hooksPath=" + scratch.path, "-c", "http.followRedirects=false",

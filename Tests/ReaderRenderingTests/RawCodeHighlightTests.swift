@@ -33,9 +33,14 @@ final class RawCodeHighlightTests: XCTestCase {
         XCTAssertNotEqual(try ink("# !", in: raw.text), .labelColor)
     }
 
-    func testBashAndEnvRetainColorsCopyTextAndOffsetsAcrossReviewModes() throws {
+    func testHighlightedFencesRetainColorsCopyTextAndOffsetsAcrossReviewModes() throws {
         _ = NSApplication.shared
         let snippets = [
+            (
+                "language-TSX:Example.tsx", "tsx",
+                "const card = (name: string) => <span data-label=\"winter 🦊\">{name}</span>;\r\n",
+                ["const", "card", "name:", "string", "<span", "data-label", "\"winter"]
+            ),
             (
                 "{.Bash linenos}", "bash", "export VERSION=\"winter 🦊\"\r\ngit status --short\r\n# note\r\n",
                 ["export", "VERSION", "\"winter", "git", "--short", "# note"]

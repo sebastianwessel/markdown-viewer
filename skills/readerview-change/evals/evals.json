@@ -67,6 +67,11 @@
       "expected_output": "Inspect the localized toolbar at actual window sizes. Test a drag before and after choosing a mode and compare with Find, keyboard and note navigation. Check that the editor uses the right passage, keeps unsaved text and leaves the chosen sidebar available after saving."
     },
     {
+      "id": "edit-mode-rendering",
+      "prompt": "The preview lines up my table and colors the TSX example. When I edit the same document the columns drift and the example looks plain. Can you verify a fix?",
+      "expected_output": "Mount the same Markdown in Live, Source and Read. Check visible token colors and cell positions before and after resize. Edit a cell, undo, and verify source bytes including escaped pipes. Report any modes that could not be exercised."
+    },
+    {
       "id": "assistant-desktop",
       "prompt": "The reader detects Codex but the integration test reports a sign-in failure. Test a real conversation on a sample file and fix the issue.",
       "expected_output": "Compare the restricted process failure with the desktop reader using only a synthetic document. Verify the destination, context and a follow-up answer. Cover recovery with local fixtures, exclude secrets from reports and keep ordinary CI offline."

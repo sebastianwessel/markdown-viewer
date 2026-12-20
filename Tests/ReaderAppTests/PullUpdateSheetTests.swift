@@ -171,7 +171,8 @@
                 XCTAssertTrue(control.sendAction(control.action, to: control.target))
             }
             let panes = try visible(ReaderView.self, in: panel).sorted { $0.frame.minX < $1.frame.minX }
-            XCTAssertEqual(panes.map { $0.textView.string }, [draft.files[0].original, draft.files[0].current])
+            XCTAssertEqual(
+                panes.map { $0.textView.string }, [try XCTUnwrap(draft.files[0].original), draft.files[0].current])
             let escape = try XCTUnwrap(
                 NSEvent.keyEvent(
                     with: .keyDown, location: .zero, modifierFlags: [],
@@ -313,6 +314,152 @@
             try await wait { push.isHidden }
             XCTAssertFalse(table.isEnabled)
             XCTAssertEqual(attempts, [nil, sha])
+            try button(gitHubReviewString("Done"), in: panel).performClick(nil)
+            try await wait { completion == self.sha }
+        }
+
+        private func creation() -> PullUpdatePreview {
+            let item = preview()
+            return PullUpdatePreview(
+                root: item.root,
+                files: [
+                    item.files[0],
+                    PullUpdateFile(path: "docs/Deploy.md", original: nil, current: "# Deploy\n\nCheck the **queue**."),
+                    PullUpdateFile(path: "notes/Private.md", original: nil, current: "Keep locally."),
+                ], selection: [0], repository: item.repository, number: nil, branch: "docs/deploy",
+                head: item.base.sha, login: item.login, email: item.email, pendingCommit: nil, pendingMessage: nil,
+                base: item.base)
+        }
+
+        private func edit(_ field: NSTextField, _ value: String) {
+            field.stringValue = value
+            field.delegate?.controlTextDidChange?(
+                Notification(name: NSControl.textDidChangeNotification, object: field))
+        }
+
+        func testCreateReviewsAddedFilesAndRetriesOnlyTheMissingStep() async throws {
+            let parent = try window()
+            defer { parent.close() }
+            let draft = creation()
+            let details = PullCreationDetails(
+                branch: "docs/queues", title: "Verify rollout", body: "Check the **queue**.")
+            let url = try XCTUnwrap(URL(string: "https://github.com/editor/docs/pull/42"))
+            var attempts: [String?] = []
+            var completion: String?
+            PullUpdateSheet.presentCreation(
+                on: parent, prepare: { draft },
+                publish: { [sha] snapshot, message, submitted, retry in
+                    XCTAssertEqual(snapshot.selectedFiles.map(\.path), ["docs/Rollback.md", "docs/Deploy.md"])
+                    XCTAssertEqual(message, "Document deployment")
+                    XCTAssertEqual(submitted, details)
+                    attempts.append(retry)
+                    switch attempts.count {
+                    case 1: return .committed(sha)
+                    case 2: return .branchPushed(sha)
+                    default: return .created(sha, url)
+                    }
+                }, completion: { completion = $0 })
+            let panel = try XCTUnwrap(parent.attachedSheet)
+            try await wait { try self.visible(ReaderView.self, in: panel).count == 2 }
+            panel.setContentSize(panel.contentMinSize)
+            let table = try XCTUnwrap(
+                visible(NSTableView.self, in: panel).first { $0.accessibilityLabel() == pullUpdateString("files") })
+            table.selectRowIndexes([1], byExtendingSelection: false)
+            let fields = try visible(NSTextField.self, in: panel)
+            for value in [pullUpdateString("new"), pullUpdateString("modified"), draft.base.ref, draft.email] {
+                XCTAssertTrue(fields.contains { $0.stringValue.contains(value) }, value)
+            }
+            let panes = try visible(ReaderView.self, in: panel).sorted { $0.frame.minX < $1.frame.minX }
+            XCTAssertEqual(panes.first?.textView.string, "")
+            XCTAssertTrue(panes.last?.textView.string.contains("Check the queue") == true)
+            let check = try XCTUnwrap(
+                visible(NSButton.self, in: panel).first { $0.accessibilityLabel() == draft.files[1].path })
+            check.performClick(nil)
+            let summary = try XCTUnwrap(fields.first { $0.accessibilityLabel() == pullUpdateString("summary") })
+            edit(summary, "Document deployment")
+            let next = try button(pullUpdateString("continue"), in: panel)
+            next.performClick(nil)
+            XCTAssertTrue(attempts.isEmpty)
+            XCTAssertEqual(table.numberOfRows, 2)
+            let form = try visible(NSTextField.self, in: panel)
+            let branch = try XCTUnwrap(form.first { $0.accessibilityLabel() == pullUpdateString("branch") })
+            let title = try XCTUnwrap(form.first { $0.accessibilityLabel() == pullRequestString("prTitle") })
+            let body = try XCTUnwrap(visible(ReviewDraftTextView.self, in: panel).first)
+            XCTAssertEqual(branch.stringValue, draft.branch)
+            XCTAssertEqual(title.stringValue, "Document deployment")
+            XCTAssertEqual(next.title, pullRequestString("publishPull"))
+            XCTAssertGreaterThan(body.enclosingScrollView?.bounds.height ?? 0, 100)
+            XCTAssertTrue(form.contains { $0.stringValue == pullUpdateString("createHelp") })
+            XCTAssertTrue(next.isEnabled)
+            for name in ["main", "docs//invalid"] {
+                edit(branch, name)
+                XCTAssertFalse(next.isEnabled)
+            }
+            edit(branch, details.branch)
+            edit(title, " ")
+            XCTAssertFalse(next.isEnabled)
+            edit(title, details.title)
+            body.string = details.body
+            body.didChangeText()
+            let mode = try XCTUnwrap(
+                visible(NSSegmentedControl.self, in: panel).first {
+                    $0.accessibilityLabel() == pullRequestString("prDescription")
+                })
+            mode.selectedSegment = 1
+            XCTAssertTrue(mode.sendAction(mode.action, to: mode.target))
+            XCTAssertTrue(try visible(NSTextView.self, in: panel).contains { $0.string.contains("Check the queue") })
+            try button(pullUpdateString("back"), in: panel).performClick(nil)
+            XCTAssertEqual(table.numberOfRows, 3)
+            XCTAssertEqual(table.selectedRow, 1)
+            next.performClick(nil)
+            XCTAssertTrue(attempts.isEmpty)
+            next.performClick(nil)
+            try await wait { next.title == pullUpdateString("retry") }
+            XCTAssertFalse(branch.isEditable || title.isEditable || summary.isEditable || body.isEditable)
+            XCTAssertNil(completion)
+            next.performClick(nil)
+            try await wait { next.title == pullUpdateString("retryCreation") }
+            XCTAssertTrue(
+                form.contains { $0.stringValue.contains(details.branch) && $0.stringValue.contains(sha.prefix(12)) })
+            next.performClick(nil)
+            try await wait { next.isHidden }
+            XCTAssertEqual(attempts, [nil, sha, sha])
+            XCTAssertEqual(try button(pullUpdateString("openGitHub"), in: panel).toolTip, url.absoluteString)
+            try button(gitHubReviewString("Done"), in: panel).performClick(nil)
+            try await wait { completion == self.sha }
+        }
+
+        func testBranchCollisionCanBeCorrectedAndPartialCloseReportsLocalCommit() async throws {
+            let parent = try window()
+            defer { parent.close() }
+            let draft = creation()
+            var completion: String?
+            PullUpdateSheet.presentCreation(
+                on: parent, prepare: { draft },
+                publish: { [sha] _, _, details, retry in
+                    XCTAssertNil(retry)
+                    if details.branch == draft.branch { throw PullUpdateError.branchExists }
+                    XCTAssertEqual(details.branch, "docs/recovery")
+                    return .uncertain(sha)
+                }, completion: { completion = $0 })
+            let panel = try XCTUnwrap(parent.attachedSheet)
+            try await wait { try self.visible(ReaderView.self, in: panel).count == 2 }
+            let next = try button(pullUpdateString("continue"), in: panel)
+            next.performClick(nil)
+            let branch = try XCTUnwrap(
+                visible(NSTextField.self, in: panel).first { $0.accessibilityLabel() == pullUpdateString("branch") })
+            next.performClick(nil)
+            try await wait { branch.isEditable }
+            XCTAssertNil(completion)
+            try button(pullUpdateString("back"), in: panel).performClick(nil)
+            try button(pullUpdateString("all"), in: panel).performClick(nil)
+            next.performClick(nil)
+            let title = try XCTUnwrap(
+                visible(NSTextField.self, in: panel).first { $0.accessibilityLabel() == pullRequestString("prTitle") })
+            XCTAssertEqual(title.stringValue, pullRequestString("newFilesMessage"))
+            edit(branch, "docs/recovery")
+            next.performClick(nil)
+            try await wait { next.title == pullUpdateString("retry") }
             try button(gitHubReviewString("Done"), in: panel).performClick(nil)
             try await wait { completion == self.sha }
         }

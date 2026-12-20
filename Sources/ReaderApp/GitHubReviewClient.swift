@@ -71,6 +71,7 @@ actor GitHubReviewClient {
         case api(String, Data? = nil)
     }
 
+    var creationAttempt: PullCreationAttempt?
     nonisolated let root: URL
     private let run: (Command) throws -> Data
 

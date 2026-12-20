@@ -154,3 +154,85 @@ extension MarkdownInsertTests {
         XCTAssertNotNil(cells[3].currentEditor())
     }
 }
+
+extension MarkdownInsertTests {
+    func testEditPartOfALinkPreservesTargetAndTitle() throws {
+        let link = #"[A \[guide\] 🐈](docs/start(v2).md#intro 'Read this')"#
+        let source = "🦊 | \(link) | [next](b.md) |"
+        for text in ["guide", "🐈", "docs/start(v2).md", "Read this", link] {
+            let input = MarkdownWritingInput(source: source, selection: (source as NSString).range(of: text))
+            XCTAssertEqual(input.enclosingObject(.link), (source as NSString).range(of: link))
+        }
+        let sheet = InsertSheet(.link, url: nil, selection: link)
+        XCTAssertEqual(sheet.address.stringValue, "docs/start(v2).md#intro")
+        XCTAssertEqual(sheet.linkTitle.stringValue, "Read this")
+        XCTAssertGreaterThan(sheet.linkTitle.bounds.width, 200)
+        sheet.label.stringValue = "Guide | Setup"
+        sheet.confirm.performClick(nil)
+        XCTAssertEqual(sheet.output, #"[Guide \| Setup](docs/start(v2).md#intro 'Read this')"#)
+        let selection = (source as NSString).range(of: "guide\\] 🐈](docs/start(v2).md#intro 'Read this') | [next")
+        XCTAssertNotEqual(selection.location, NSNotFound)
+        XCTAssertNil(MarkdownWritingInput(source: source, selection: selection).enclosingObject(.link))
+    }
+
+    func testBalancedPathsAndImageTitleRoundTrip() throws {
+        var link = try XCTUnwrap(MarkdownInsertLink.selected(#"[A \*literal\*](a.md)"#, image: false))
+        link.label += "!"
+        XCTAssertEqual(link.markdown, #"[A \*literal\*!](a.md)"#)
+        let source = #"![Map](<assets/Route (3).png> "A \"walk\"")"#
+        var image = try XCTUnwrap(MarkdownInsertLink.selected(source, image: true))
+        XCTAssertEqual(image.address, "assets/Route (3).png")
+        XCTAssertEqual(image.title, #"A "walk""#)
+        XCTAssertEqual(image.markdown, source)
+        image.title = "Evening"
+        XCTAssertEqual(image.markdown, #"![Map](<assets/Route (3).png> "Evening")"#)
+        image.title = ""
+        image.address = "other.png"
+        XCTAssertEqual(image.markdown, "![Map](other.png)")
+        for invalid in ["[a](b(c)", "[a](b 'title)", "[a](javascript:alert(1))", "[a](<x)", "[a](b) tail"] {
+            XCTAssertNil(MarkdownInsertLink.selected(invalid, image: false), invalid)
+        }
+    }
+}
+
+extension MarkdownInsertTests {
+    func testMalformedLinksDoNotRescanTheLineForEachOpening() {
+        let line = String(repeating: "[x](", count: 10_000)
+        let caret = NSRange(location: line.utf16.count - 1, length: 0)
+        XCTAssertNil(MarkdownWritingInput(source: line, selection: caret).enclosingObject(.link))
+    }
+
+    func testEditAnInlineLinkFromItsLabelAndUndoInBothModes() async throws {
+        _ = NSApplication.shared
+        let source = #"🦊 [Read me](doc(1).md 'Welcome') and [Next](other.md)"#
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".md")
+        try Data(source.utf8).write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let owner = try ReaderWindow(url: file)
+        defer { owner.close() }
+        let sessions = WritingSessions()
+        let writer = sessions.show(try MarkdownDraft(contentsOf: file), owner: owner)
+        let host = try XCTUnwrap(writer.host)
+        let view = writer.editor
+        func fields(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(fields) }
+        for mode in 0...1 {
+            if mode == 1 { writer.toggleSource(nil) }
+            host.makeFirstResponder(view)
+            view.setSelectedRange((source as NSString).range(of: "Read"))
+            view.breakUndoCoalescing()
+            writer.insert(.link)
+            let panel = try XCTUnwrap(host.attachedSheet)
+            let items = fields(try XCTUnwrap(panel.contentView))
+            let label = try XCTUnwrap(items.compactMap { $0 as? NSTextField }.first { $0.stringValue == "Read me" })
+            label.stringValue = "Guide"
+            let button = try XCTUnwrap(items.compactMap { $0 as? NSButton }.first { $0.title == insertString("Apply") })
+            button.performClick(nil)
+            for _ in 0..<100 where host.attachedSheet != nil || view.string == source {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            XCTAssertEqual(view.string, source.replacingOccurrences(of: "Read me", with: "Guide"))
+            view.undoManager?.undo()
+            XCTAssertEqual(view.string, source)
+        }
+    }
+}

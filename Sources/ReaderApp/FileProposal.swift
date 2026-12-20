@@ -72,15 +72,17 @@ struct FileProposal: Sendable {
     }
 }
 
-extension GitHubReviewClient {
+extension PullUpdateGit {
     // Keep GitInspection's isolated environment. Ask Git only for this one
     // preference in the user's own files, without following config includes.
-    private func userIgnoreFile(home: URL, xdg: URL?) throws -> [String] {
+    static func userIgnoreFile(in root: URL, home: URL, xdg: URL?) throws -> [String] {
         let directory = (xdg ?? home.appendingPathComponent(".config")).appendingPathComponent("git")
         var ignore = directory.appendingPathComponent("ignore")
         for config in [home.appendingPathComponent(".gitconfig"), directory.appendingPathComponent("config")] {
             guard FileManager.default.fileExists(atPath: config.path),
-                let path = try? git(["config", "--file", config.path, "--no-includes", "--get", "core.excludesFile"])
+                let data = try? GitInspection().run(
+                    ["config", "--file", config.path, "--no-includes", "--get", "core.excludesFile"], in: root),
+                let path = String(data: data.dropLast(), encoding: .utf8)
             else { continue }
             if path.hasPrefix("~/") {
                 ignore = home.appendingPathComponent(String(path.dropFirst(2)))
@@ -98,6 +100,25 @@ extension GitHubReviewClient {
         return ["--exclude-from=" + ignore.path]
     }
 
+    static func untrackedMarkdown(in root: URL) throws -> [String] {
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        let xdg = ProcessInfo.processInfo.environment["XDG_CONFIG_HOME"].flatMap {
+            $0.hasPrefix("/") ? URL(fileURLWithPath: $0) : nil
+        }
+        let ignores = try userIgnoreFile(in: root, home: home, xdg: xdg)
+        let listing = try GitInspection().run(["ls-files", "-z", "--others", "--exclude-standard"] + ignores, in: root)
+        return try listing.split(separator: 0).compactMap { raw in
+            try Task.checkCancellation()
+            guard let path = String(data: raw, encoding: .utf8),
+                ReaderView.isMarkdownFile(root.appendingPathComponent(path)),
+                path.rangeOfCharacter(from: .controlCharacters) == nil, visiblePath(path, in: root)
+            else { return nil }
+            return path
+        }
+    }
+}
+
+extension GitHubReviewClient {
     func fileProposal(
         _ file: WorkspaceFile, home: URL = FileManager.default.homeDirectoryForCurrentUser,
         xdg: URL? = ProcessInfo.processInfo.environment["XDG_CONFIG_HOME"].flatMap {
@@ -134,7 +155,7 @@ extension GitHubReviewClient {
             throw Failure.unavailable
         }
         let branch = String(reference.dropFirst(prefix.count))
-        let ignored = try userIgnoreFile(home: home, xdg: xdg)
+        let ignored = try PullUpdateGit.userIgnoreFile(in: root, home: home, xdg: xdg)
         let listing =
             ["--literal-pathspecs", "ls-files", "-z", "--others", "--exclude-standard"] + ignored + ["--", path]
         guard (try? git(listing)) == path + "\0" else { throw Failure.existing }

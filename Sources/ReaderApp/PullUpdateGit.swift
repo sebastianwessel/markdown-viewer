@@ -1,7 +1,7 @@
 import Foundation
 import ReaderRendering
 
-/// Local plumbing for the reviewed set of tracked Markdown files. No checkout, reset or git add.
+/// Local plumbing for reviewed Markdown files. No checkout, reset or git add.
 struct PullUpdateGit {
     struct Incomplete: Error { let commit: String }
     let root: URL
@@ -33,10 +33,38 @@ struct PullUpdateGit {
 
     func branch() throws -> String {
         let prefix = "refs/heads/"
-        guard let ref = try? output(["symbolic-ref", "-q", "HEAD"]), ref.hasPrefix(prefix),
+        guard let ref = try? output(["symbolic-ref", "-q", "--no-recurse", "HEAD"]), ref.hasPrefix(prefix),
+            try output(["symbolic-ref", "-q", "HEAD"]).utf8.elementsEqual(ref.utf8),
             (try? output(["check-ref-format", ref])) != nil
         else { throw PullUpdateError.checkoutRequired }
         return String(ref.dropFirst(prefix.count))
+    }
+
+    /// Older Apple Git releases lack symbolic-ref transactions. Probe the parser
+    /// with an aborted transaction before the user spends time reviewing files.
+    func checkBranchSupport() throws {
+        let input = Data("start\nsymref-verify HEAD\nabort\n".utf8)
+        guard (try? output(["update-ref", "--no-deref", "--stdin"], input: input)) != nil else {
+            throw PullUpdateError.branchSupport
+        }
+    }
+
+    func ensureBranchAvailable(_ name: String) throws {
+        guard PullCreationDetails.validBranch(name),
+            (try? output(["check-ref-format", "--branch", name])) == name
+        else { throw PullUpdateError.invalidBranch }
+        let prefixes = ["refs/heads/", "refs/remotes/origin/"]
+        let refs = try output(["for-each-ref", "--format=%(refname)"] + prefixes).lowercased().split(separator: "\n")
+        for prefix in prefixes {
+            let ref = prefix + name
+            let key = ref.lowercased()
+            // Git can omit dangling symbolic refs from for-each-ref. Never repurpose one.
+            guard
+                !refs.contains(where: {
+                    $0 == key || $0.hasPrefix(key + "/") || key.hasPrefix(String($0) + "/")
+                }), try git.run(["symbolic-ref", "--no-recurse", "-q", ref], in: root, acceptOne: true).isEmpty
+            else { throw PullUpdateError.branchExists }
+        }
     }
 
     private struct Entry {
@@ -143,17 +171,27 @@ struct PullUpdateGit {
     }
 
     /// Build a review from saved files. A pending commit must be reviewed in its entirety.
-    func reviewFiles(at head: String, pending: String?, active: String, saved: Data?) throws -> [PullUpdateFile] {
+    /// Creation supplies the visible untracked paths, even when that list is empty.
+    func reviewFiles(
+        at head: String, pending: String?, active: String, saved: Data?, newPaths: [String]? = nil
+    ) throws -> [PullUpdateFile] {
         guard try output(["rev-parse", "--show-toplevel"]).utf8.elementsEqual(ReaderFileData.physicalPath(root).utf8)
         else { throw PullUpdateError.checkoutRequired }
         if let saved, try Data(savedFile(active).utf8) != saved { throw PullUpdateError.updateChanged }
         var paths = try changedPaths(from: head, to: pending)
         // Git may normalize line endings or skip checks for the active file.
-        if pending == nil, !paths.contains(where: { $0.utf8.elementsEqual(active.utf8) }) {
-            paths.append(active)
+        let additions = try availableAdditions(pending == nil ? newPaths ?? [] : [], at: head, checkIndex: true)
+        if pending == nil {
+            var seen = Set(paths.map { Data($0.utf8) })
+            if !active.isEmpty, seen.insert(Data(active.utf8)).inserted { paths.append(active) }
+            for path in newPaths ?? []
+            where additions.contains(Data(path.utf8)) && seen.insert(Data(path.utf8)).inserted {
+                paths.append(path)
+            }
         }
         let candidates = paths.filter {
             CheckpointFile.valid($0) && ReaderView.isMarkdownFile(root.appendingPathComponent($0))
+                && (newPaths == nil || Self.visiblePath($0, in: root))
         }
         guard pending == nil || candidates.count == paths.count else { throw PullUpdateError.checkoutRequired }
         let originals = try entries(candidates, at: head)
@@ -166,17 +204,28 @@ struct PullUpdateGit {
             try Task.checkCancellation()
             let isActive = path.utf8.elementsEqual(active.utf8)
             do {
-                guard let originalEntry = originals[Data(path.utf8)] else { throw PullUpdateError.checkoutRequired }
+                let key = Data(path.utf8)
+                guard originals[key] != nil || additions.contains(key) else {
+                    if pending != nil { throw PullUpdateError.checkoutRequired }
+                    continue
+                }
                 let current = try savedFile(path)
                 if isActive, let saved, Data(current.utf8) != saved { throw PullUpdateError.updateChanged }
-                try index.validate(path: path, current: current, expected: expected[Data(path.utf8)])
-                let data = try git.run(["cat-file", "blob", originalEntry.blob], in: root)
-                guard !data.contains(0), let original = String(data: data, encoding: .utf8) else {
-                    throw PullUpdateError.checkoutRequired
+                try index.validate(
+                    path: path, current: current, expected: expected[key], adding: additions.contains(key))
+                var original: String?
+                if let entry = originals[key] {
+                    let data = try git.run(["cat-file", "blob", entry.blob], in: root)
+                    guard !data.contains(0), let text = String(data: data, encoding: .utf8) else {
+                        throw PullUpdateError.checkoutRequired
+                    }
+                    guard !current.utf8.elementsEqual(text.utf8) else { throw PullUpdateError.changeRequired }
+                    original = text
+                } else if current.isEmpty {
+                    continue
                 }
-                guard !current.utf8.elementsEqual(original.utf8) else { throw PullUpdateError.changeRequired }
                 let file = PullUpdateFile(path: path, original: original, current: current)
-                remaining -= current.utf8.count + original.utf8.count
+                remaining -= current.utf8.count + (original?.utf8.count ?? 0)
                 guard remaining >= 0 else { throw PullUpdateError.updateTooLarge }
                 files.append(file)
             } catch let error as PullUpdateError {
@@ -192,8 +241,10 @@ struct PullUpdateGit {
 
     func validateCheckout(_ preview: PullUpdatePreview, commit: String?) throws {
         let sha = commit ?? preview.head
+        let startingBranch = preview.number == nil && commit == nil ? preview.base.ref : preview.branch
         guard GitInspection.isCommitID(sha), GitInspection.isCommitID(preview.head),
-            try branch().utf8.elementsEqual(preview.branch.utf8),
+            preview.number != nil || preview.head == preview.base.sha,
+            try branch().utf8.elementsEqual(startingBranch.utf8),
             try output(["rev-parse", "--verify", "HEAD^{commit}"]) == sha,
             try output(["rev-parse", "--show-toplevel"]).utf8.elementsEqual(ReaderFileData.physicalPath(root).utf8)
         else { throw PullUpdateError.updateChanged }
@@ -205,10 +256,11 @@ struct PullUpdateGit {
         var conversions = Set<Data>()
         var normalizesLines = Set<Data>()
 
-        func validate(path: String, current: String, expected: Entry?) throws {
+        func validate(path: String, current: String, expected: Entry?, adding: Bool) throws {
             let key = Data(path.utf8)
             guard !conversions.contains(key), !normalizesLines.contains(key) || !current.utf8.contains(13)
             else { throw PullUpdateError.unsafeCheckout }
+            if adding, expected == nil { return }
             guard let expected, records.contains(Data("H \(expected.mode) \(expected.blob) 0\t\(path)".utf8))
             else { throw PullUpdateError.stagedFile }
         }
@@ -250,15 +302,28 @@ struct PullUpdateGit {
             throw PullUpdateError.selectFiles
         }
         try validateCheckout(preview, commit: commit)
+        if preview.number == nil, commit == nil { try ensureBranchAvailable(preview.branch) }
+        let additions = selected.filter { $0.original == nil }.map(\.path)
+        if commit == nil, !additions.isEmpty {
+            let visible = Set(try Self.untrackedMarkdown(in: root).map { Data($0.utf8) })
+            let available = try availableAdditions(additions, at: preview.head, checkIndex: true)
+            guard available.count == additions.count, available.isSubset(of: visible) else {
+                throw PullUpdateError.updateChanged
+            }
+        }
         let paths = selected.map(\.path)
         let expected = try entries(paths, at: commit ?? preview.head)
         let index = try inspectIndex(paths)
         for file in selected {
-            try index.validate(path: file.path, current: file.current, expected: expected[Data(file.path.utf8)])
+            try index.validate(
+                path: file.path, current: file.current, expected: expected[Data(file.path.utf8)],
+                adding: file.original == nil && commit == nil)
         }
         // Check the bytes together after the slower Git calls, including under the real index lock.
         for file in selected {
-            guard try savedFile(file.path).utf8.elementsEqual(file.current.utf8) else {
+            guard preview.number != nil || Self.visiblePath(file.path, in: root),
+                try savedFile(file.path).utf8.elementsEqual(file.current.utf8)
+            else {
                 throw PullUpdateError.updateChanged
             }
         }
@@ -279,12 +344,20 @@ struct PullUpdateGit {
         else { throw PullUpdateError.checkoutRequired }
         let before = try entries(changed, at: preview.head)
         let after = try entries(changed, at: commit)
+        let additions = try availableAdditions(
+            selected.filter { $0.original == nil }.map(\.path), at: preview.head, checkIndex: false)
         for file in selected {
             let key = Data(file.path.utf8)
-            guard let old = before[key], let new = after[key], old.mode == new.mode,
-                git.matchesBlob(Data(file.original.utf8), id: old.blob),
+            guard let new = after[key],
                 git.matchesBlob(Data(file.current.utf8), id: new.blob)
             else { throw PullUpdateError.checkoutRequired }
+            if let original = file.original {
+                guard let old = before[key], old.mode == new.mode, git.matchesBlob(Data(original.utf8), id: old.blob)
+                else { throw PullUpdateError.checkoutRequired }
+            } else {
+                guard additions.contains(key), before[key] == nil, !file.current.isEmpty, new.mode == "100644"
+                else { throw PullUpdateError.checkoutRequired }
+            }
         }
     }
 
@@ -303,7 +376,9 @@ struct PullUpdateGit {
         let original = try entries(preview.selectedFiles.map(\.path), at: preview.head)
         var entries = Data()
         for file in preview.selectedFiles {
-            guard let mode = original[Data(file.path.utf8)]?.mode else { throw PullUpdateError.checkoutRequired }
+            let old = original[Data(file.path.utf8)]
+            guard (old == nil) == (file.original == nil) else { throw PullUpdateError.checkoutRequired }
+            let mode = old?.mode ?? "100644"
             let blob = try output(["hash-object", "-w", "--no-filters", "--stdin"], input: Data(file.current.utf8))
             guard GitInspection.isCommitID(blob) else { throw PullUpdateError.commitFailed }
             entries.append(contentsOf: "\(mode) \(blob)\t\(file.path)\0".utf8)
@@ -336,9 +411,26 @@ struct PullUpdateGit {
         try Data(contentsOf: index).write(to: lock)
         _ = try output(stage, input: entries, index: lock)
         let ref = "refs/heads/" + preview.branch
-        guard try branch().utf8.elementsEqual(preview.branch.utf8) else { throw PullUpdateError.updateChanged }
+        let creating = preview.number == nil
+        let source = creating ? preview.base.ref : preview.branch
+        guard try branch().utf8.elementsEqual(source.utf8),
+            try output(["show-ref", "--hash", "--verify", "--", "refs/heads/" + source]) == preview.head
+        else { throw PullUpdateError.updateChanged }
         do {
-            _ = try output(["update-ref", "--no-deref", "-m", "commit: " + message, ref, commit, preview.head])
+            let update = ["update-ref", "--no-deref", "-m", "commit: " + message]
+            if creating {
+                // Git rejects a separate verify of HEAD's referent in this transaction as
+                // a duplicate HEAD update. Check that tip above under the index lock, then
+                // compare HEAD's symbolic target while creating the branch and switching.
+                let transaction = """
+                    create \(ref) \(commit)
+                    symref-update HEAD \(ref) ref refs/heads/\(source)
+
+                    """
+                _ = try output(update + ["--stdin"], input: Data(transaction.utf8))
+            } else {
+                _ = try output(update + [ref, commit, preview.head])
+            }
         } catch {
             if (try? output(["rev-parse", "--verify", ref])) == commit { throw Incomplete(commit: commit) }
             throw PullUpdateError.commitFailed
@@ -349,7 +441,9 @@ struct PullUpdateGit {
     }
 
     func recordPush(_ preview: PullUpdatePreview, commit: String) {
-        // Only advance a tracking ref that still points to the reviewed revision.
-        _ = try? output(["update-ref", "--no-deref", "refs/remotes/origin/" + preview.branch, commit, preview.head])
+        // A new branch may only create a tracking ref. Never replace a concurrent fetch.
+        _ = try? output([
+            "update-ref", "--no-deref", "refs/remotes/origin/" + preview.branch, commit, preview.expectedRemoteTip,
+        ])
     }
 }

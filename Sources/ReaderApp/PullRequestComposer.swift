@@ -4,6 +4,7 @@ import ReaderRendering
 @MainActor
 final class PullRequestComposer: NSStackView, NSTextFieldDelegate, NSTextViewDelegate {
     private let titleField = NSTextField()
+    private var customTitle = false
     private let input = ReviewDraftTextView()
     private let preview = NSTextView()
     private let mode = NSSegmentedControl(
@@ -15,7 +16,7 @@ final class PullRequestComposer: NSStackView, NSTextFieldDelegate, NSTextViewDel
     var body: String { input.string }
     var valid: Bool { !title.isEmpty && title.count <= 256 && body.utf8.count <= 65_536 }
 
-    override init(frame: NSRect) {
+    init(frame: NSRect = .zero, branch: NSTextField? = nil) {
         super.init(frame: frame)
         orientation = .vertical
         alignment = .leading
@@ -31,18 +32,37 @@ final class PullRequestComposer: NSStackView, NSTextFieldDelegate, NSTextViewDel
         mode.setAccessibilityLabel(input.placeholder)
         preview.isEditable = false
         preview.setAccessibilityLabel(gitHubReviewString("formatted"))
-        addArrangedSubview(titleField)
-        addArrangedSubview(mode)
+        let heading: NSView
+        if let branch {
+            let label = NSTextField(labelWithString: pullUpdateString("branch"))
+            let branchRow = NSStackView(views: [label, branch])
+            addArrangedSubview(branchRow)
+            branchRow.widthAnchor.constraint(equalTo: widthAnchor).isActive = true
+            let titleLabel = NSTextField(labelWithString: pullRequestString("prTitle"))
+            titleField.usesSingleLineMode = true
+            heading = NSStackView(views: [titleLabel, titleField])
+            addArrangedSubview(heading)
+            label.widthAnchor.constraint(equalTo: titleLabel.widthAnchor).isActive = true
+            let optional = NSTextField(labelWithString: pullUpdateString("optionalBody"))
+            optional.textColor = .secondaryLabelColor
+            optional.font = .systemFont(ofSize: 12)
+            addArrangedSubview(NSStackView(views: [mode, optional]))
+        } else {
+            heading = titleField
+            addArrangedSubview(titleField)
+            addArrangedSubview(mode)
+        }
         addArrangedSubview(editor)
         addArrangedSubview(output)
-        for view in [titleField, editor, output] as [NSView] {
+        titleField.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        for view in [heading, editor, output] as [NSView] {
             view.widthAnchor.constraint(equalTo: widthAnchor).isActive = true
             view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         }
         editor.heightAnchor.constraint(greaterThanOrEqualToConstant: 110).isActive = true
         output.heightAnchor.constraint(greaterThanOrEqualToConstant: 110).isActive = true
         output.isHidden = true
-        isHidden = true
+        isHidden = branch == nil
     }
 
     required init?(coder: NSCoder) { nil }
@@ -53,12 +73,19 @@ final class PullRequestComposer: NSStackView, NSTextFieldDelegate, NSTextViewDel
         titleField.selectText(nil)
     }
 
-    func freeze() {
-        titleField.isEditable = false
-        input.isEditable = false
+    func suggestTitle(_ suggestion: String) {
+        if !customTitle { titleField.stringValue = suggestion }
     }
 
-    func controlTextDidChange(_ notification: Notification) { onValidation?(valid) }
+    func freeze(_ frozen: Bool = true) {
+        titleField.isEditable = !frozen
+        input.isEditable = !frozen
+    }
+
+    func controlTextDidChange(_ notification: Notification) {
+        customTitle = true
+        onValidation?(valid)
+    }
     func textDidChange(_ notification: Notification) { onValidation?(valid) }
 
     @objc private func showDescriptionMode() {

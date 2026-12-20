@@ -179,6 +179,7 @@ final class WritingWindow: NSObject, NSTextViewDelegate {
     private func updateMargins() {
         let inset = textSize.columnInsets(for: scroll.contentSize.width)
         if editor.textContainerInset != inset { editor.textContainerInset = inset }
+        style.resizeTables(in: editor)
     }
 
     @objc private func splitResized() {

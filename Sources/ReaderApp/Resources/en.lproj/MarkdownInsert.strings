@@ -47,3 +47,4 @@
 "Column %ld alignment" = "Column %ld alignment";
 "Header %ld" = "Header %ld";
 "Row %ld, column %ld" = "Row %ld, column %ld";
+"Title (optional)" = "Title (optional)";

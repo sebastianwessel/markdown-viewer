@@ -127,3 +127,19 @@ final class MarkdownLiveTests: XCTestCase {
         }
     }
 }
+
+extension MarkdownLiveTests {
+    func testLinkTargetIsVisibleOnHoverWithoutStealingTextSelection() throws {
+        let source = #"[Guide](doc(v2).md "Setup")"#
+        let view = editor(source)
+        let style = MarkdownWritingStyle()
+        let text = try XCTUnwrap(view.textStorage)
+        for live in [true, false] {
+            style.apply(to: view, selection: NSRange(location: 2, length: 0), live: live, textSize: .standard)
+            let attributes = text.attributes(at: 2, effectiveRange: nil)
+            XCTAssertEqual(attributes[.toolTip] as? String, "doc(v2).md")
+            XCTAssertNil(attributes[.link])
+            XCTAssertEqual(view.string, source)
+        }
+    }
+}

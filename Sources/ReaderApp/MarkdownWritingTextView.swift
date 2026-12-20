@@ -52,9 +52,21 @@ final class MarkdownWritingTextView: NSTextView {
         scrollRangeToVisible(selectedRange())
     }
 
+    override func drawBackground(in rect: NSRect) {
+        super.drawBackground(in: rect)
+        MarkdownWritingTable.draw(in: self, dirty: rect)
+    }
+
     override func insertTab(_ sender: Any?) {
-        guard let (opening, range) = completion else { return super.insertTab(sender) }
-        accept(opening, at: range)
+        if let (opening, range) = completion {
+            accept(opening, at: range)
+        } else if !MarkdownWritingTable.move(in: self, backwards: false) {
+            super.insertTab(sender)
+        }
+    }
+
+    override func insertBacktab(_ sender: Any?) {
+        if !MarkdownWritingTable.move(in: self, backwards: true) { super.insertBacktab(sender) }
     }
 
     private func accept(_ opening: String, at range: NSRange) {

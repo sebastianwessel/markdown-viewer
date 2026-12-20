@@ -3,7 +3,7 @@ import ReaderRendering
 
 struct PullUpdateFile: Sendable {
     let path: String
-    let original: String
+    let original: String?
     let current: String
 }
 
@@ -12,8 +12,8 @@ struct PullUpdatePreview: Sendable {
     private(set) var files: [PullUpdateFile]
     var selection: IndexSet
     let repository: String
-    let number: Int
-    let branch: String
+    let number: Int?
+    var branch: String
     let head: String
     let login: String
     let email: String
@@ -29,9 +29,11 @@ struct PullUpdatePreview: Sendable {
     var message: String {
         if let pendingMessage { return pendingMessage }
         if selection.count == 1, let file = selectedFiles.first {
-            return String(format: pullRequestString("updateMessage"), (file.path as NSString).lastPathComponent)
+            return String(
+                format: pullRequestString(file.original == nil ? "addMessage" : "updateMessage"),
+                (file.path as NSString).lastPathComponent)
         }
-        return pullRequestString("updateMultiple")
+        return pullRequestString(number == nil ? "newFilesMessage" : "updateMultiple")
     }
 
     func filteringFiles(_ include: (PullUpdateFile) -> Bool) throws -> Self {
@@ -55,6 +57,8 @@ struct PullUpdatePreview: Sendable {
 }
 
 enum PullUpdateResult: Equatable, Sendable {
+    case created(String, URL)
+    case branchPushed(String)
     case pushed(String)
     case committed(String)
     case uncertain(String)
@@ -63,7 +67,8 @@ enum PullUpdateResult: Equatable, Sendable {
 
 enum PullUpdateError: String, LocalizedError {
     case checkoutRequired, changeRequired, stagedFile, unsafeCheckout, commitFailed, updateChanged, ambiguousPull,
-        invalidSummary, unsavedDraft, selectFiles, updateTooLarge
+        invalidSummary, unsavedDraft, selectFiles, updateTooLarge, branchSupport, branchExists, invalidBranch,
+        baseNotPushed, creationChanged, noProposedFiles, invalidDetails
     var errorDescription: String? { pullRequestString(rawValue) }
 }
 
@@ -76,13 +81,13 @@ extension GitHubReviewClient.Pull {
 }
 
 extension GitHubReviewClient {
-    private struct CommitAuthor: Decodable {
+    struct CommitAuthor: Decodable {
         let login: String
         let id: Int
         var email: String { "\(id)+\(login)@users.noreply.github.com" }
     }
 
-    private func commitAuthor() throws -> CommitAuthor {
+    func commitAuthor() throws -> CommitAuthor {
         let account: CommitAuthor = try read("user")
         guard account.id > 0, account.login.range(of: #"\A[a-zA-Z0-9_-]+\z"#, options: .regularExpression) != nil
         else { throw GitHubReviewError.signIn }
@@ -151,7 +156,10 @@ extension GitHubReviewClient {
         let summary = message.trimmingCharacters(in: .whitespacesAndNewlines)
         guard PullUpdatePreview.isValidSummary(summary) else { throw PullUpdateError.invalidSummary }
         guard root == preview.root, try origin() == preview.repository else { throw PullUpdateError.updateChanged }
-        let target = try PullRequestTarget(input: String(preview.number), repository: preview.repository)
+        guard let number = preview.number, !preview.selectedFiles.contains(where: { $0.original == nil }) else {
+            throw PullUpdateError.updateChanged
+        }
+        let target = try PullRequestTarget(input: String(number), repository: preview.repository)
         func remoteHead() throws -> String {
             let author = try commitAuthor()
             let pull = try pullRequest(target)

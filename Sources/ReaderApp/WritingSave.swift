@@ -210,16 +210,19 @@ final class WritingSessions {
                 writer.reviewPull = pull.withHead(head)
             }
         }
+        refreshPullStatuses(in: preview.root, submitting: submitting)
+    }
+
+    func refreshPullStatuses(in root: URL, submitting: ReaderWindow?) {
         var targets: [ReaderWindow] = []
         var seen = Set<ObjectIdentifier>()
         for reader in windows.values.compactMap(\.readerOwner) + [submitting].compactMap({ $0 }) {
             if seen.insert(ObjectIdentifier(reader)).inserted { targets.append(reader) }
         }
         let tickets = targets.compactMap { reader in
-            reader.beginSharedPullStatusRefresh(in: preview.root).map { (reader, $0) }
+            reader.beginSharedPullStatusRefresh(in: root).map { (reader, $0) }
         }
         if !tickets.isEmpty {
-            let root = preview.root
             Task {
                 let files = try? await GitInspection().changes(in: root)
                 for (reader, revision) in tickets {

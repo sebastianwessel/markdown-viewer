@@ -5,7 +5,7 @@
 "unsaved" = "Sichere deine Änderungen, bevor du diese Datei auf GitHub vorschlägst.";
 "invalid" = "Wähle eine sichtbare, nicht leere Markdown-Datei in diesem Repository mit UTF-8-Kodierung.";
 "unavailable" = "Prüfe den Branch und rufe die neuesten Änderungen in deinem Git-Client ab. Versuche es dann erneut.";
-"existing" = "Wähle eine neue, noch nicht erfasste Datei, die Git nicht ignoriert. Für eine bereits eingecheckte Datei pushe den Branch und wähle „Überprüfen → Pull Request erstellen …“.";
+"existing" = "Wähle eine neue, noch nicht erfasste Datei, die Git nicht ignoriert. Für neue und geänderte Dateien wähle „Überprüfen → Pull Request erstellen …“.";
 "changed" = "Die Datei oder das Ziel hat sich geändert. Prüfe die aktuelle Version und versuche es erneut.";
 "clipboard" = "Markdown konnte nicht kopiert werden. Prüfe die Zwischenablage und versuche es erneut.";
 "browser" = "Markdown wurde kopiert. GitHub konnte nicht geöffnet werden. Prüfe den Standardbrowser und versuche es erneut.";

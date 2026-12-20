@@ -88,7 +88,7 @@ for (const [name, {html}] of pages) {
   assert.doesNotMatch(html, /\b(?:source preview|pre-?release|v\d+\.\d+|(?:Markdown Viewer|version|in|the|build) \d+\.\d+|\d+\.\d+ (?:features|preview))\b|\/releases\/(?:tag|download)\//i,
     name + ' should describe the current app without pinning a release');
 }
-for (const id of ['install', 'homebrew', 'atlas', 'github-review', 'pull-requests', 'update-pull', 'propose-file', 'assistant', 'write']) {
+for (const id of ['install', 'homebrew', 'atlas', 'github-review', 'pull-requests', 'update-pull', 'create-pull', 'propose-file', 'assistant', 'write']) {
   assert(landing.includes('href="./guide.html#' + id + '"'), 'Missing landing page guide link for ' + id);
 }
 for (const asset of ['MarkdownViewer-macOS-arm64.zip', 'SHA256SUMS.txt']) {

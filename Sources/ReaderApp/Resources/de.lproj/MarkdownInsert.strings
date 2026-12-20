@@ -47,3 +47,4 @@
 "Column %ld alignment" = "Ausrichtung von Spalte %ld";
 "Header %ld" = "Überschrift %ld";
 "Row %ld, column %ld" = "Zeile %ld, Spalte %ld";
+"Title (optional)" = "Titel (optional)";

@@ -291,7 +291,39 @@ extension MarkdownWritingInput {
     /// Recover only structures that the sheet knows how to edit. Otherwise
     /// leave the caret alone so Insert can't unexpectedly replace prose.
     func enclosingObject(_ kind: MarkdownInsertController.Kind) -> NSRange? {
-        guard selection.length == 0, selection.location <= ns.length else { return nil }
+        guard selection.upperBound <= ns.length else { return nil }
+        if kind == .image || kind == .link {
+            guard !insideFence, let row = Range(lines, in: source) else { return nil }
+            guard let target = Range(trimmed(selection), in: source) else { return nil }
+            let image = kind == .image
+            var remaining = source[row]
+            // Bound rescans of malformed destinations such as a long series of "[x](".
+            var budget = remaining.utf8.count * 2
+            while let bracket = remaining.firstIndex(of: "[") {
+                remaining = remaining[remaining.index(after: bracket)...]
+                let prefix = source[row.lowerBound..<bracket]
+                let hasImage = prefix.last == "!" && !Self.escaped(prefix.dropLast())
+                guard image == hasImage, !Self.escaped(prefix) else { continue }
+                let start = image ? source.index(before: bracket) : bracket
+                guard start <= target.lowerBound else { break }
+                var tail = source[start..<row.upperBound]
+                let link = MarkdownInsertLink.consume(&tail, image: image)
+                budget -= source[start..<tail.startIndex].utf8.count
+                guard budget >= 0 else { return nil }
+                guard link != nil else { continue }
+                if target.lowerBound < tail.startIndex, target.upperBound <= tail.startIndex {
+                    return Self.insideCode(prefix) ? nil : NSRange(start..<tail.startIndex, in: source)
+                }
+                remaining = tail
+            }
+            return nil
+        }
+        // A cell selected with Tab can reopen the grid. A selection crossing
+        // lines may span different tables and must keep its exact boundaries.
+        guard
+            selection.length == 0
+                || (kind == .table && ns.rangeOfCharacter(from: .newlines, range: selection).location == NSNotFound)
+        else { return nil }
         let line = lines
         if kind == .mermaid {
             let opening = ns.range(
@@ -329,15 +361,6 @@ extension MarkdownWritingInput {
             if ns.character(at: extent.upperBound - 1) == 10 { extent.length -= 1 }
             guard MarkdownInsertTable.selected(ns.substring(with: extent)) != nil else { return nil }
             return extent
-        }
-        let pattern = #"(?<!\\)!?\[(?:\\.|[^\[\]\\])*\]\([^()\s]+\)"#
-        guard let regex = try? NSRegularExpression(pattern: pattern) else { return nil }
-        for match in regex.matches(in: source, range: line) where NSLocationInRange(selection.location, match.range) {
-            let token = ns.substring(with: match.range)
-            guard MarkdownInsertLink.selected(token, image: kind == .image) != nil else { return nil }
-            let before = ns.substring(with: NSRange(line.location..<match.range.location))
-            guard !Self.insideCode(before) else { return nil }
-            return match.range
         }
         return nil
     }

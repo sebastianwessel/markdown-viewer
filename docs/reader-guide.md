@@ -97,8 +97,8 @@ Type `/` at the start of a line or after a space to browse commands. Type a few 
 
 Use the **Insert** button (+) in the toolbar for any of these items.
 
-- **Link** (⌘K) adds a destination to selected words. Try a web address, `#heading` or `guide.md`.
-- **Table** lets you fill in headers and cells and align each column. Press **Tab** to move between cells. You can also start by selecting tab-separated text.
+- **Link** (⌘K) adds a destination to selected words. Try a web address, `#heading` or `guide.md`. Hover over a link to check its destination. Select part of its label and press **⌘K** to edit the text, address or optional title. You can also edit an image title with **Image**.
+- **Table** lets you fill in headers and cells and align each column. In **Live**, use **Tab** and **Shift-Tab** to select the next or previous cell. Type to replace its contents. **Source** shows the pipes and column alignment markers. You can also start by selecting tab-separated text.
 - **Image** adds a reference and alternative text. Save the document first to choose a local image in the same folder or a subfolder.
 - **Mermaid Diagram** offers flowchart, sequence and state templates. Enter the diagram code without backticks and check the preview. You can still insert the source if the diagram can’t render.
 
@@ -122,7 +122,13 @@ Choose **Markdown Viewer → Settings…** (⌘,) to set **Appearance** and **Te
 
 The reading column stays centered in wide windows. In a narrow window, a table can switch to labeled rows so a long cell can wrap beneath its own header. Quotes and alerts have a leading rule. Headings, paragraphs, lists and code use different spacing to keep related material together.
 
-Task lists show checked and unchecked boxes. In Edit, use **⌘Return** on a task in Live or Source. If the command is unavailable, edit the `[x]` or `[ ]` marker directly. Give a fenced code block a language such as `swift` to see syntax colors. Choose **Copy** in the block header to copy the entire example, including indentation and line endings. A checkmark confirms the copy. You can also Control-click the code or place the selection inside it and press **⇧⌘C**. Use **⌘C** for a selected excerpt. Supported languages include Swift, JavaScript, TypeScript, Python, Bash and other shells, dotenv, JSON, YAML, SQL, C, C++, Java, Go, Rust, HTML/XML, CSS, unified diffs, TOML, INI and Dockerfiles. Unrecognized languages use plain monospace.
+Task lists show checked and unchecked boxes. In Edit, use **⌘Return** on a task in Live or Source. If the command is unavailable, edit the `[x]` or `[ ]` marker directly. Give a fenced code block a language such as `swift` to see syntax colors. Choose **Copy** in the block header to copy the entire example, including indentation and line endings. A checkmark confirms the copy. You can also Control-click the code or place the selection inside it and press **⇧⌘C**. Use **⌘C** for a selected excerpt.
+
+### Code colors
+
+In **Live**, **Source** and **Read**, put the language immediately after the opening backticks. Use `ts` or `typescript` for TypeScript and `tsx` for TypeScript with JSX. Syntax colors are based on common patterns in each language.
+
+The reader recognizes Swift, JavaScript and JSX, TypeScript and TSX, Python, Bash and other shells, PowerShell, dotenv, JSON and JSONL, JSON5 and JSONC, YAML, SQL, C, C++, C#, Objective-C, Kotlin, Scala, Dart, PHP, Ruby, Lua and Luau, R, GraphQL, Terraform and HCL, Java, Rust, Go, HTML, XML, SVG, unified diffs, CSS, SCSS, TOML, INI and Dockerfiles. Unrecognized languages use plain monospace.
 
 ### Highlight Bash commands and environment settings
 
@@ -352,7 +358,18 @@ Opening a PR comparison loads inline comments automatically. Click the comment c
 3. Close the editing tab with **⌘W**. If the comparison still shows the previous commit, reopen the PR. In Comments choose **Reply…**, check the account, write your response, check **Preview** and choose **Send Reply**. Use **Open Thread ↗** to check an unconfirmed reply.
 4. When the issue is addressed, choose **Resolve on GitHub** on the first comment. **Reopen on GitHub** makes the discussion active again. These actions depend on your permissions. If the controls are unavailable, open the thread in your browser. Resolving a local note affects only this Mac.
 
-To propose changes already on your own branch, commit and push in your Git client. Choose **Review → Create Pull Request…**. Check the account, source and target. Edit the title, write the description, check **Preview** and choose **Create Pull Request**. If the app can’t verify the pushed commits, fetch the default branch and try again or choose **Continue on GitHub**.
+### Create a pull request from saved files
+
+Start on the branch that should receive the PR, for example `main`. Its latest commit must match GitHub. Sign in with GitHub CLI and use an account with permission to push. If prompted, update Apple’s Command Line Tools.
+
+1. Save your new pages and edits with **⌘S**. Choose **Review → Create Pull Request…**. This saves the active editor only. Save other tabs first.
+2. Select a path to compare its saved text with the base. New files have an empty previous side. Check each file to include it, or use the arrow keys and **Space**. Check the paths and count. Each checked file includes all its saved changes.
+3. Choose **Continue**. Check the account and base branch, name the new branch, and edit the commit summary and PR title. Add an optional description and check **Preview**. Choose **Back** to change the selection.
+4. Choose **Create Pull Request**. The app creates and switches to the new local branch, makes one commit, pushes it and opens the PR for review. Choose **Open on GitHub** to see it. Unchecked changes and unrelated staged work stay on your Mac.
+
+Only eligible saved Markdown files appear. Hidden files, staged changes and ignored new files stay out. Use a Git client for projects that require signing, hooks or special file conversions. After a failure, keep the sheet open. **Retry Push** reuses the commit. **Retry PR Creation** checks for an existing PR before sending again.
+
+If the branch is already pushed, choose **Review → Create PR from Pushed Branch…**. Check the account, source and target. Edit the title, write the description, check **Preview** and choose **Create Pull Request**. If the app can’t verify the pushed commits, fetch the default branch and try again or choose **Continue on GitHub**.
 
 ### Update an open pull request
 
@@ -373,7 +390,7 @@ Use your Git client for forks, other unpushed commits, staged files, renames, de
 
 ### Propose a new file on GitHub
 
-Use this when you’ve written a new Markdown file in a GitHub checkout and want the team to review just that file. The file must contain text, be untracked and unstaged, and be visible to Git. For a file already in the repository, use the [branch workflow](#create-a-pull-request-and-respond-to-feedback).
+Use this when you’ve written a new Markdown file in a GitHub checkout and want the team to review just that file. The file must contain text, be untracked and unstaged, and be visible to Git. For a file already in the repository, use the [branch workflow](#create-a-pull-request-from-saved-files).
 
 1. In **Files**, Control-click the destination folder and choose **New Document**. Write your page and use **Preview** (⇧⌘P) to check it.
 2. Press **⌘S** to save in the project. Return to **Read**, then choose **File → Propose File on GitHub…**. You can also Control-click the saved file in **Files**.
