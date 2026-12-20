@@ -96,6 +96,7 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         super.init(nibName: nil, bundle: nil)
+        repositoryNavigation.defaults = defaults
         NotificationCenter.default.addObserver(
             self, selector: #selector(recentsCleared),
             name: WorkspaceFiles.recentsCleared, object: defaults)
@@ -460,20 +461,25 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
         if !updateFiles() { revealSelection() }
     }
 
+    private static func isRecentKey(_ key: String) -> Bool {
+        key.hasPrefix(WorkspaceFiles.recentPrefix) || key.hasPrefix(RepositoryNavigation.recentPrefix)
+    }
+
     static func hasRecents(defaults: UserDefaults = .standard) -> Bool {
-        defaults.dictionaryRepresentation().keys.contains { $0.hasPrefix(WorkspaceFiles.recentPrefix) }
+        defaults.dictionaryRepresentation().keys.contains { isRecentKey($0) }
     }
 
     /// File → Open Recent → Clear Menu also clears per-folder lists in all open
     /// readers, including lists cached to keep keyboard traversal stable.
     static func clearRecents(defaults: UserDefaults = .standard) {
-        for key in defaults.dictionaryRepresentation().keys where key.hasPrefix(WorkspaceFiles.recentPrefix) {
+        for key in defaults.dictionaryRepresentation().keys where isRecentKey(key) {
             defaults.removeObject(forKey: key)
         }
         NotificationCenter.default.post(name: WorkspaceFiles.recentsCleared, object: defaults)
     }
 
     @objc private func recentsCleared() {
+        repositoryNavigation.clearRecentPull()
         recentOrder = nil
         if isViewLoaded, scope == .recent { updateFiles(forceReload: true) }
     }

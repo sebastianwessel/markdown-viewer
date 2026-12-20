@@ -105,6 +105,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
     var onNewMarkdown: ((URL?) -> Void)?
     var onEditMarkdown: ((URL, NSRange?, String?) -> Void)?
     private var pendingSaveRefresh: URL?
+    private var pendingBranchRefresh: URL?
     var onOpenDocument: (() -> Void)?
     var onOpenFile: ((URL, ReaderOpenDestination) -> Void)? {
         didSet { reviewSidebar.onOpenSeparately = onOpenFile }
@@ -547,7 +548,36 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         }
     }
 
+    func branchChanged(in root: URL) {
+        guard root == repositoryRoot else { return }
+        reviewSidebar.repositoryNavigation.refreshAfterCreation()
+        reviewSidebar.refreshFiles()
+        // The count still describes the pinned revisions. Recheck the branch
+        // before offering editing actions in the next comments sheet.
+        pullCommentsUsed = true
+        window?.toolbar?.validateVisibleItems()
+        pendingBranchRefresh = root
+        refreshSavedDocument()
+    }
+
     private func refreshSavedDocument() {
+        if let root = pendingBranchRefresh, writer == nil, review?.isComposing != true,
+            window?.attachedSheet == nil, !reviewFlow.isWaiting
+        {
+            pendingBranchRefresh = nil
+            if root == repositoryRoot {
+                if comparison.isActive {
+                    if comparison.baseline == .workingTree, let documentURL { reloadComparison(documentURL) }
+                } else {
+                    if let documentURL, !FileManager.default.fileExists(atPath: documentURL.path) {
+                        fileMoved(from: documentURL, to: nil)
+                    } else {
+                        if documentURL != nil { _ = refreshReadingCopy(reloadResources: true) }
+                        refreshFileStatuses()
+                    }
+                }
+            }
+        }
         guard writer == nil, let url = pendingSaveRefresh, review?.isComposing != true,
             window?.attachedSheet == nil, !reviewFlow.isWaiting
         else { return }
@@ -824,6 +854,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
             pullNumber: activePull?.number)
         if toolbarPullNumber != activePull?.number {
             toolbarPullNumber = activePull?.number
+            if let pull = activePull { reviewSidebar.repositoryNavigation.remember(pull) }
             window?.toolbar?.validateVisibleItems()
         }
         sidebar.updateSummary(comparison.summaryInput)
@@ -1322,7 +1353,9 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         }
         assistant.onClose = { [weak self] in self?.endChat() }
         let size = window.contentLayoutRect.size
-        if size.width >= (contents.isCollapsed ? 790 : 960), size.height >= 480 {
+        if size.width >= (contents.isCollapsed ? 790 : 960), size.height >= 480,
+            availableInspectorWidth >= Self.minimumChatWidth
+        {
             inspectorWasCollapsed = outline.isCollapsed
             outline.isCollapsed = false
             assistant.dock(in: sidebar)
@@ -1351,22 +1384,33 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         chatDrafts.removeAll { $0.url.path == url.path }
     }
 
+    private static let minimumChatWidth: CGFloat = 400
+
+    private var availableInspectorWidth: CGFloat {
+        let files = contents.isCollapsed ? 0 : reviewSidebar.view.frame.width
+        return split.splitView.bounds.width - files - split.splitViewItems[1].minimumThickness
+    }
+
     private func resizeInspector(forChat visible: Bool) {
         let panes = split.splitView
         let current = sidebar.view.frame.width
+        let available = availableInspectorWidth
         let target: CGFloat
         if visible {
             // Reopening an existing chat must not overwrite the Outline width.
             guard navigationWidth == nil else { return }
             navigationWidth = current > 0 ? current : panes.bounds.width * 0.20
             outline.automaticMaximumThickness = 580
-            outline.minimumThickness = 400
+            outline.minimumThickness = Self.minimumChatWidth
             outline.preferredThicknessFraction = 0.37
             target = chatWidth ?? max(410, min(480, panes.bounds.width * 0.37))
         } else {
             guard let navigationWidth else { return }
             self.navigationWidth = nil
-            if current >= 400 { chatWidth = current }
+            // A narrow window can cap Chat without the user moving its divider.
+            if current >= outline.minimumThickness {
+                chatWidth = current >= available - 1 ? max(chatWidth ?? 0, current) : current
+            }
             outline.minimumThickness = 180
             outline.automaticMaximumThickness = 340
             outline.preferredThicknessFraction = 0.20
@@ -1376,7 +1420,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         guard !outline.isCollapsed else { return }
         // AppKit accounts for the divider. Subtracting its thickness again
         // grows the inspector by one point on every tab switch.
-        let position = panes.bounds.maxX - max(outline.minimumThickness, target)
+        let position = panes.bounds.maxX - max(outline.minimumThickness, min(available, target))
         panes.setPosition(position, ofDividerAt: 1)
     }
 
@@ -1496,6 +1540,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
             else { return }
             let expected = editor?.draft.savedBytes
             let client = GitHubReviewClient(root: root)
+            let sessions = self.writingSessions ?? WritingSessions()
             var preparedWriters: [String: ObjectIdentifier] = [:]
             let validate: (PullUpdatePreview?) throws -> Void = { [weak self, weak editor] preview in
                 guard let self, self.documentURL == file, self.repositoryRoot == root, self.writer === editor,
@@ -1525,8 +1570,9 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
                     on: window, prepare: prepare,
                     publish: { preview, message, details, retry in
                         try validate(preview)
-                        return try await client.publishCreation(
-                            preview, message: message, details: details, retry: retry)
+                        return try await sessions.withGitOperation(in: root) {
+                            try await client.publishCreation(preview, message: message, details: details, retry: retry)
+                        }
                     },
                     completion: { [weak self] _ in
                         DispatchQueue.main.async {
@@ -1551,7 +1597,9 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
                 on: window, prepare: prepare,
                 publish: { preview, message, retry in
                     try validate(preview)
-                    let result = try await client.publishUpdate(preview, message: message, retry: retry)
+                    let result = try await sessions.withGitOperation(in: root) {
+                        try await client.publishUpdate(preview, message: message, retry: retry)
+                    }
                     if case .pushed = result { published = preview }
                     return result
                 },
@@ -1619,7 +1667,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         }
         PullRequestWorkspace.present(
             action, on: window, root: root, preferredPull: activePull, selectedPull: selected,
-            initialComments: cachedComments,
+            initialComments: cachedComments, writers: writingSessions,
             commentsUpdated: { [weak self] target, list in
                 guard let self, self.repositoryRoot == root, self.pullCommentsRoot == root,
                     let pull = self.activePull, self.pullCommentsIdentity?.matches(pull) == true,
@@ -2072,6 +2120,11 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         refreshReadingCopy()
     }
 
+    func windowDidEndSheet(_ notification: Notification) {
+        guard pendingBranchRefresh != nil || pendingSaveRefresh != nil else { return }
+        DispatchQueue.main.async { [weak self] in self?.refreshSavedDocument() }
+    }
+
     func windowDidBecomeKey(_ notification: Notification) {
         refreshSavedDocument()
         guard writer == nil, review?.isComposing != true else { return }
@@ -2090,7 +2143,7 @@ extension ReaderWindow {
     private func configureCommentModes(_ controller: ReviewController) {
         controller.onStateChange = { [weak self] in
             self?.updateGuidance()
-            if self?.pendingSaveRefresh != nil {
+            if self?.pendingSaveRefresh != nil || self?.pendingBranchRefresh != nil {
                 DispatchQueue.main.async { self?.refreshSavedDocument() }
             }
         }

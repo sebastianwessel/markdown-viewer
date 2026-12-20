@@ -53,17 +53,14 @@ final class MarkdownDocument {
             }
             disclosures.append(disclosure)
         }
-        let body = frontMatter?.body ?? source
+        let body = frontMatter?.maskingHeader(in: source) ?? source
         var footnotes = FootnoteSection(body, original: sourceLines)
         var math = MarkdownMath()
         let parsed = try math.parse(footnotes.body, original: sourceLines)
         var table: TableLayout?
         var seenQuotes = Set<Int>()
         var alerts: [Int: GitHubAlert] = [:]
-        var sourceCursor = source.startIndex
-        if let lastHeaderLine = frontMatter?.lines.last, let header = Range(lastHeaderLine, in: source) {
-            sourceCursor = header.upperBound
-        }
+        var sourceCursor = String.Index(utf16Offset: frontMatter?.headerRange.upperBound ?? 0, in: source)
         var identifiers = ReaderHeading.Identifiers()
         var markerWidths: [Int: CGFloat] = [:]
         var previousWasList = false

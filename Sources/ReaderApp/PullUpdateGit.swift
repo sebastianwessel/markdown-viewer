@@ -1,6 +1,35 @@
 import Foundation
 import ReaderRendering
 
+/// Inspect only the requested user policy. Never apply this configuration
+/// to the Git processes that read files, switch branches or publish.
+struct GitUserSettings {
+    static var xdgHome: URL? {
+        ProcessInfo.processInfo.environment["XDG_CONFIG_HOME"].flatMap {
+            $0.hasPrefix("/") ? URL(fileURLWithPath: $0) : nil
+        }
+    }
+
+    let home: URL
+    let directory: URL
+
+    init(home: URL = FileManager.default.homeDirectoryForCurrentUser, xdg: URL? = Self.xdgHome) {
+        self.home = home
+        directory = (xdg ?? home.appendingPathComponent(".config")).appendingPathComponent("git")
+    }
+
+    // The home file takes precedence over XDG for a single-valued preference.
+    var files: [URL] {
+        [home.appendingPathComponent(".gitconfig"), directory.appendingPathComponent("config")]
+            .filter { FileManager.default.fileExists(atPath: $0.path) }
+    }
+
+    func query(_ arguments: [String], file: URL, in root: URL) throws -> Data {
+        try GitInspection(outputLimit: 256 * 1024).run(
+            arguments, in: root, acceptOne: true, userConfig: (file, home))
+    }
+}
+
 /// Local plumbing for reviewed Markdown files. No checkout, reset or git add.
 struct PullUpdateGit {
     struct Incomplete: Error { let commit: String }
@@ -91,7 +120,7 @@ struct PullUpdateGit {
         return result
     }
 
-    private func metadata() throws -> URL {
+    func metadata(additionalHooks: [String] = [], user: GitUserSettings = .init()) throws -> URL {
         let directory = URL(fileURLWithPath: try output(["rev-parse", "--absolute-git-dir"]), isDirectory: true)
         let common = URL(
             fileURLWithPath: try output(["rev-parse", "--path-format=absolute", "--git-common-dir"]), isDirectory: true)
@@ -112,9 +141,10 @@ struct PullUpdateGit {
         let states = [
             "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-apply", "rebase-merge", "sequencer", "BISECT_LOG",
         ]
-        let hooks = [
-            "pre-commit", "prepare-commit-msg", "commit-msg", "post-commit", "pre-push", "reference-transaction",
-        ]
+        let hooks =
+            [
+                "pre-commit", "prepare-commit-msg", "commit-msg", "post-commit", "pre-push", "reference-transaction",
+            ] + additionalHooks
         guard !states.contains(where: { manager.fileExists(atPath: directory.appendingPathComponent($0).path) }),
             !hooks.contains(where: {
                 manager.isExecutableFile(atPath: common.appendingPathComponent("hooks/" + $0).path)
@@ -122,24 +152,28 @@ struct PullUpdateGit {
             try git.run(["ls-files", "-u", "-z"], in: root).isEmpty
         else { throw PullUpdateError.unsafeCheckout }
         // Never silently bypass a configured commit policy or invoke repository-provided executables.
-        let home = manager.homeDirectoryForCurrentUser
-        let configs = [
-            common.appendingPathComponent("config"), directory.appendingPathComponent("config.worktree"),
-            home.appendingPathComponent(".gitconfig"), home.appendingPathComponent(".config/git/config"),
-        ]
-        for config in configs where manager.fileExists(atPath: config.path) {
-            let settings = try git.run(
-                [
-                    "config", "--file", config.path, "--includes", "--get-regexp",
-                    #"^(core\.hookspath|commit\.gpgsign|push\.gpgsign|core\.splitindex|core\.sparsecheckout|core\.autocrlf)$"#,
-                ],
-                in: root, acceptOne: true)
+        let policy =
+            #"core\.hookspath|commit\.gpgsign|push\.gpgsign|core\.splitindex|core\.sparsecheckout|core\.autocrlf"#
+        func check(_ settings: Data) throws {
             for setting in String(decoding: settings, as: UTF8.self).split(separator: "\n") {
-                guard !setting.lowercased().hasPrefix("core.hookspath"),
+                guard !setting.hasPrefix("include"), !setting.hasPrefix("core.hookspath"),
                     let value = setting.split(separator: " ", maxSplits: 1).last,
                     ["false", "no", "off", "0"].contains(value.lowercased())
                 else { throw PullUpdateError.unsafeCheckout }
             }
+        }
+        let configs = [common.appendingPathComponent("config"), directory.appendingPathComponent("config.worktree")]
+        for config in configs where manager.fileExists(atPath: config.path) {
+            // A repository cannot nominate additional files as trusted policy.
+            try check(
+                git.run(
+                    [
+                        "config", "--file", config.path, "--no-includes", "--get-regexp",
+                        #"^(\#(policy)|include(if\..*)?\.path)$"#,
+                    ], in: root, acceptOne: true))
+        }
+        for config in user.files {
+            try check(user.query(["--get-regexp", "^(\(policy))$"], file: config, in: root))
         }
         return directory
     }

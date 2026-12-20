@@ -70,8 +70,7 @@ extension GitHubReviewClient {
             for: url, baseline: .pair(source: source, target: base),
             context: GitComparisonOptions(root: root, source: nil, branches: []))
         try Task.checkCancellation()
-        let checkout = try checkout()
-        guard checkout.repository == list.target.repository, checkout.head == pull.head.sha,
+        guard try origin() == list.target.repository, isOnBranch(of: pull),
             let (raw, range) = snapshot.verifiedCommentLine(
                 path: anchor.path, line: anchor.line, startLine: anchor.startLine, previous: false, head: pull.head.sha),
             let file = try? WorkspaceFile(url, in: root), let draft = try? MarkdownDraft(contentsOf: url)

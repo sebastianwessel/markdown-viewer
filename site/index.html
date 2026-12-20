@@ -52,10 +52,10 @@
     <p class="lead">Preview files in Finder, see formatting as you write and review changes side by side.</p>
     <div class="actions">
       <a class="pill primary" href="https://github.com/sebastianwessel/markdown-viewer/releases/latest/download/MarkdownViewer-macOS-arm64.zip"><svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d="M17.1.9c.2 1.4-.5 3-1.3 4-1 1.1-2.3 1.9-3.8 1.8-.2-1.4.5-2.8 1.3-3.8C14.3 1.8 15.9 1 17.1.9ZM21 17.2c-.4 1.1-.9 2-1.5 2.9-1 1.5-2 2.9-3.6 2.9-1.4 0-1.9-.9-3.7-.9s-2.4.9-3.8.9c-1.5 0-2.6-1.4-3.6-2.9C2 16.1 1.7 11 4.1 8.5c1.2-1.3 2.6-1.9 4.1-1.9s2.7.9 3.8.9 2.6-1 4.4-1c1.6 0 3.2.7 4.3 2.2-3.8 2.2-3.5 7 .3 8.5Z"/></svg>Download for Mac</a>
-      <a id="watch" class="pill glass" href="./assets/rollout-review.mp4" aria-label="Watch the film, Markdown Viewer in action, 1 minute 24 seconds"><svg aria-hidden="true" viewBox="0 0 20 20" fill="currentColor"><path d="M5 3.7a1 1 0 0 1 1.5-.9l10.2 6.3a1 1 0 0 1 0 1.8L6.5 17.2a1 1 0 0 1-1.5-.9Z"/></svg>Watch the film <span>1:24</span></a>
+      <a id="watch" class="pill glass" href="./assets/rollout-review.mp4" aria-label="Watch the film, Markdown Viewer in action, 2 minutes"><svg aria-hidden="true" viewBox="0 0 20 20" fill="currentColor"><path d="M5 3.7a1 1 0 0 1 1.5-.9l10.2 6.3a1 1 0 0 1 0 1.8L6.5 17.2a1 1 0 0 1-1.5-.9Z"/></svg>Watch the film <span>2:00</span></a>
     </div>
     <p class="availability">Free and open source · Apple silicon · macOS 14 or later <a href="./guide.html#homebrew">Install with Homebrew</a></p>
-    <p class="availability">The film follows a fictional project, Atlas, through a document review and a new pull request.</p>
+    <p class="availability">The film follows a fictional project, Atlas, through review, checkout, editing and publication.</p>
     <button type="button" data-zoom disabled class="window hero-shot">
       <img src="./assets/diagram.webp" width="2240" height="1494" fetchpriority="high" alt="Markdown Viewer shows a Mermaid flowchart between the Files and Outline sidebars">
     </button>
@@ -92,7 +92,7 @@
     <div class="intro wrap" data-reveal>
       <p class="eyebrow">Git comparison</p>
       <h2 id="compare-title">Spot <span>what changed.</span></h2>
-      <p class="lead">Review local edits, branches or GitHub pull requests side by side. Both pages scroll together, and Summary flags changes as small as a single digit.</p>
+      <p class="lead">Review local edits, branches or <a href="./guide.html#pull-requests">GitHub pull requests</a> side by side. Both pages scroll together, and Summary flags changes as small as a single digit.</p>
     </div>
     <div class="controls" hidden>
       <div class="segments" role="group" aria-label="Comparison preview">
@@ -116,7 +116,7 @@
         <p class="eyebrow">GitHub feedback</p>
         <h2 id="handoff-title">Comment <br>in context.</h2>
         <p>Ask a question or suggest replacement text the author can apply. Preview each comment on its lines, then submit the review or save it for later.</p>
-        <p>Working on your own PR? <a href="./guide.html#pull-requests">Jump from a comment to the passage</a>, address feedback across files and <a href="./guide.html#update-pull">push the edits you choose</a> in one commit.</p>
+        <p>Working on your own PR? <a href="./guide.html#checkout">Check out the branch from a comment</a>, address feedback across files and <a href="./guide.html#update-pull">push the edits you choose</a> in one commit.</p>
         <a class="more" href="./guide.html#github-review">Submit a GitHub review <span aria-hidden="true">→</span></a>
       </div>
       <button type="button" data-zoom disabled class="window sheet" data-reveal>
@@ -130,7 +130,7 @@
       <div class="intro" data-reveal>
         <p class="eyebrow">Live editing</p>
         <h2 id="write-title">See it <span>as you type.</span></h2>
-        <p class="lead">Type <code>**</code> and start writing in <strong>bold</strong>. Markdown Viewer adds the closing marks. Press <kbd>Tab</kbd> to keep typing in plain text.</p>
+        <p class="lead">Type <code>**</code> and start writing in <strong>bold</strong>. Markdown Viewer adds the closing marks. Press <kbd>Tab</kbd> to keep typing. Move between table cells, edit links with <kbd>⌘K</kbd> and see syntax colors in TypeScript examples.</p>
       </div>
       <div class="controls" hidden>
         <div class="segments" role="group" aria-label="Editor preview">
@@ -162,6 +162,9 @@
         <a class="more" href="./guide.html#propose-file">Propose one new file <span aria-hidden="true">→</span></a>
       </div>
     </div>
+    <button type="button" data-zoom disabled class="window" data-reveal>
+      <img src="./assets/pull-details.webp" width="2064" height="1220" loading="lazy" decoding="async" alt="A new docs/rollback branch with two checked files, the commit summary and a preview of the pull request description">
+    </button>
   </section>
 
   <section class="chapter cta" aria-labelledby="install-title">
@@ -190,7 +193,7 @@
 <dialog id="tour" aria-labelledby="tour-title">
   <div class="film-bar">
     <strong id="tour-title">Markdown Viewer in action</strong>
-    <span>1:24</span>
+    <span>2:00</span>
     <a href="./guide.html#tour-transcript">Transcript</a>
     <button type="button" aria-label="Close tour" autofocus>×</button>
   </div>

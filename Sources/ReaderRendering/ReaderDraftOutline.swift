@@ -7,7 +7,8 @@ public struct ReaderDraftOutline: Sendable {
 
     public init(source: String) {
         let lines = MarkdownSourceLines(source)
-        let body = FootnoteSection(DocumentFrontMatter(source)?.body ?? source, original: lines).body
+        let markdown = DocumentFrontMatter(source)?.maskingHeader(in: source) ?? source
+        let body = FootnoteSection(markdown, original: lines).body
         guard !Task.isCancelled,
             let parsed = try? AttributedString(markdown: body, options: .init(appliesSourcePositionAttributes: true))
         else { return }

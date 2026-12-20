@@ -679,6 +679,17 @@ private final class FileOutlineView: NSOutlineView {
     var menuForRow: ((Int) -> NSMenu?)?
     var fileCommand: ((SidebarFileCommand) -> Bool)?
 
+    // AppKit's automatic source-list layout can pin a disclosure to the top
+    // of a tall button. Use the full row height to center the native control.
+    override func frameOfOutlineCell(atRow row: Int) -> NSRect {
+        var frame = super.frameOfOutlineCell(atRow: row)
+        guard !frame.isEmpty, row >= 0, row < numberOfRows else { return frame }
+        let bounds = rect(ofRow: row)
+        frame.origin.y = bounds.minY
+        frame.size.height = bounds.height
+        return frame
+    }
+
     override func menu(for event: NSEvent) -> NSMenu? {
         let targetRow = event.type == .keyDown ? selectedRow : row(at: convert(event.locationInWindow, from: nil))
         guard targetRow >= 0 else { return nil }

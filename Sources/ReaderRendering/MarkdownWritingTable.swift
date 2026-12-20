@@ -65,7 +65,8 @@ package final class MarkdownWritingTable: NSObject {
             selection.upperBound <= span.upperBound
         else { return false }
         let offset = selection.location - span.location
-        let positions = table.cells.enumerated().flatMap { $0.offset == 1 ? [] : $0.element }
+        // Skip the delimiter row without copying every cell on each keystroke.
+        let positions = table.cells.indices.lazy.filter { $0 != 1 }.map { table.cells[$0] }.joined()
         guard let first = positions.first, let last = positions.last else { return false }
         let target =
             backwards

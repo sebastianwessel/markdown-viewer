@@ -140,8 +140,8 @@ final class ReaderSettings: NSObject {
                 setup.controlSize = .small
                 setup.setAccessibilityLabel(provider.title + " · " + setup.title)
                 setup.toolTip = provider.setupGuide.absoluteString
-                picker.setAccessibilityHelp(permission.menuTitle)
-                row(provider.title, picker, leading: [name, NSView(), setup])
+                picker.setAccessibilityHelp(assistantString("All documents"))
+                row(permission.menuTitle, picker, leading: [name, NSView(), setup])
             }
             detail(NSTextField(wrappingLabelWithString: localized("sharingHelp", table: "Settings")))
             center.addObserver(

@@ -22,9 +22,16 @@ final class MermaidGeometryTests: XCTestCase {
         ] {
             let source = try mermaidFixture(name)
             let diagram = try XCTUnwrap(MermaidParser.parse(source))
-            let spacing = FlowchartLayoutSelection(for: diagram).spacing
+            let layout = FlowchartLayoutSelection(for: diagram, source: source)
+            let spacing = layout.spacing
+            let drawing = try XCTUnwrap(MermaidParser.parse(layout.drawingSource))
             let measure = MermaidRender.MermaidRenderer.textMeasurer
-            let scene = DiagramScene.lower(diagram, measure: measure, spacing: spacing)
+            let scene = DiagramScene.lower(drawing, measure: measure, spacing: spacing)
+            if name == "routing" {
+                XCTAssertEqual(layout.drawingSource, source)
+                XCTAssertEqual(spacing, .regular)
+                XCTAssertLessThanOrEqual(FlowchartLayoutSelection.crossingCount(in: scene), 14)
+            }
             XCTAssertEqual(scene.nodes.count, nodes, name)
             XCTAssertEqual(scene.edges.count, edges, name)
             XCTAssertEqual(scene.labels.count, labels, name)
@@ -56,9 +63,12 @@ final class MermaidGeometryTests: XCTestCase {
             let geometry = try encoder.encode(scene)
             for _ in 0..<2 {
                 let fresh = try XCTUnwrap(MermaidParser.parse(source))
-                let chosen = FlowchartLayoutSelection(for: fresh).spacing
+                let repeated = FlowchartLayoutSelection(for: fresh, source: source)
+                XCTAssertEqual(repeated.drawingSource, layout.drawingSource)
+                let chosen = repeated.spacing
                 XCTAssertEqual(chosen, spacing)
-                let repeatScene = DiagramScene.lower(fresh, measure: measure, spacing: chosen)
+                let repeatScene = DiagramScene.lower(
+                    try XCTUnwrap(MermaidParser.parse(repeated.drawingSource)), measure: measure, spacing: chosen)
                 XCTAssertEqual(try encoder.encode(repeatScene), geometry)
             }
 

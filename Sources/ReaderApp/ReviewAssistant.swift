@@ -395,6 +395,7 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         panel.refresh.isEnabled = !busy && discovery == nil
         panel.providers.isEnabled = !busy && discovery == nil && !models.isEmpty
         panel.question.isEditable = !busy
+        panel.source.toolTip = panel.source.titleOfSelectedItem
         panel.source.isEnabled = !busy && conversation.scopes.count > 1
         panel.progress.indicate(
             discovery != nil

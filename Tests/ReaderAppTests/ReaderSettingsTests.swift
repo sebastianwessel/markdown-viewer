@@ -147,7 +147,8 @@ final class ReaderSettingsTests: XCTestCase {
             for provider in AssistantProvider.allCases {
                 let grant = AssistantPermission(provider: provider, defaults: defaults)
                 let picker = try XCTUnwrap(
-                    buttons.first { $0.accessibilityLabel() == provider.title } as? NSPopUpButton)
+                    buttons.first { $0.accessibilityLabel() == grant.menuTitle } as? NSPopUpButton)
+                XCTAssertEqual(picker.accessibilityHelp(), assistantString("All documents"))
                 XCTAssertEqual(picker.titleOfSelectedItem, AssistantPermission.Mode.ask.title)
                 grant.mode = .always
                 XCTAssertEqual(picker.titleOfSelectedItem, AssistantPermission.Mode.always.title)

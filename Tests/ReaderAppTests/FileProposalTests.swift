@@ -192,5 +192,28 @@
                 to: home.appendingPathComponent(".gitconfig"))
             try await expectRejected(file)
         }
+
+        func testUserIncludesHideNewFilesAndBrokenPolicyStopsDiscovery() async throws {
+            let home = root.appendingPathComponent(".home")
+            try FileManager.default.createDirectory(at: home, withIntermediateDirectories: false)
+            let user = GitUserSettings(home: home, xdg: nil)
+            let secret = try saved("docs/Private.md")
+            _ = try saved("docs/Public.md")
+            let policy = home.appendingPathComponent("project-policy")
+            let include = "[includeIf \"onbranch:local/topic\"]\npath = ~/project-policy\n"
+            try Data(include.utf8).write(to: home.appendingPathComponent(".gitconfig"))
+            try Data("[core]\nexcludesFile = ~/private-ignore\n".utf8).write(to: policy)
+            try Data("Private.md\n".utf8).write(to: home.appendingPathComponent("private-ignore"))
+            let files = try PullUpdateGit.untrackedFiles(in: root, user: user)
+            let paths = String(decoding: files, as: UTF8.self).split(separator: "\0")
+            XCTAssertTrue(paths.contains("docs/Public.md"))
+            XCTAssertFalse(paths.contains("docs/Private.md"))
+            do {
+                _ = try await GitHubReviewClient(root: root).fileProposal(secret, home: home, xdg: nil)
+                XCTFail("Offered an ignored file")
+            } catch FileProposal.Failure.existing {}
+            try Data("[invalid".utf8).write(to: policy)
+            XCTAssertThrowsError(try PullUpdateGit.untrackedFiles(in: root, user: user))
+        }
     }
 #endif

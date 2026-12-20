@@ -113,7 +113,7 @@ final class PullRequestWorkspaceTests: XCTestCase {
                     return try JSONSerialization.data(withJSONObject: Array(comments.dropFirst(100)))
                 case "repos/editor/docs/pulls/42", "repos/editor/docs/pulls?state=open&per_page=100&page=1":
                     let body = """
-                        {"state":"\(state)","title":"Review","number":42,"head":{"ref":"topic","sha":"\(remoteCommit)"},
+                        {"state":"\(state)","title":"Review","number":42,"head":{"ref":"topic","sha":"\(remoteCommit)","repo":{"full_name":"\(repository)"}},
                         "base":{"ref":"main","sha":"\(baseID)","repo":{"full_name":"\(repository)"}}}
                         """
                     if forcePush { remoteCommit = otherID }

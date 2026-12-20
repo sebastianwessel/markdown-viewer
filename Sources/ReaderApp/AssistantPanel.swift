@@ -34,6 +34,9 @@ final class AssistantPanel: NSPanel {
         let header = NSStackView()
         source.setAccessibilityLabel(assistantString("Context"))
         source.controlSize = .small
+        // A long context title must not displace the provider or the inspector divider.
+        source.cell?.lineBreakMode = .byTruncatingTail
+        source.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         let footer = NSStackView()
         providers.setAccessibilityLabel(assistantString("Assistant"))
         providers.controlSize = .small
@@ -122,6 +125,8 @@ final class AssistantPanel: NSPanel {
         button.image = NSImage(systemSymbolName: name, accessibilityDescription: title)
         button.imagePosition = .imageOnly
         button.bezelStyle = .accessoryBarAction
+        button.controlSize = .small
+        button.widthAnchor.constraint(equalToConstant: 28).isActive = true
         button.toolTip = title
         button.setAccessibilityLabel(title)
     }

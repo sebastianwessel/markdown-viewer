@@ -171,6 +171,8 @@ Click the icon between the folder name and the star to choose what to browse.
 
 In a Git checkout, **Branches**, **Pull Requests** and **Files** share one scrolling list. Expand or collapse each group using its disclosure arrow. Expand **Branches** to compare your checkout with another local or fetched remote branch. The current branch is already one side of the comparison. If a branch is missing, fetch it in your Git client, then collapse and reopen **Branches**. Expand **Pull Requests** to ask GitHub for open requests, then click a title. The lists load on demand. A checkmark identifies the active comparison and the selection marks your open file. Your checkout stays on its current branch.
 
+If there are more than 12 alternatives, type part of a name in **Filter branches**. Use **↑** or **↓** and **Return** to compare. Press **Escape** in the field to clear the filter. To return to your last open review, expand **Pull Requests** and choose **Resume #…**. The app checks the revisions again. **File → Open Recent → Clear Menu** removes the remembered numbers.
+
 Use **Outline** on the right to jump to a heading, or open **Notes** there to read comments and highlights for the selected file. Move between files without closing Notes. Drag either divider to resize. This window remembers a separate width for Chat. Use the toolbar or the View menu to show or hide each pane independently.
 
 Recents and Favorites are saved in the app’s settings on this Mac, separately for each folder you open as a project. No extra files are added to the project. If you open a subfolder as its own project, it has its own lists.
@@ -343,17 +345,21 @@ Choose an open PR, paste its GitHub.com URL or enter `42`, `#42`, `pull/42` or `
 
 **Compare** automatically sets both sides to the PR’s exact source and target commits. You keep your checkout and any uncommitted changes. To see newer commits after a push, open the PR again. Changing either selector starts a separate comparison. **Read**, **Open in Editor** and **Share** use your local file, which can differ from the PR.
 
-If commits are missing, fetch the target and the PR in your Git client. For PR 42, run `git fetch origin` and `git fetch origin pull/42/head` in the repository, then try Compare again. If the origin is missing, correct it in your Git client and choose **Try Again**.
+**Check Out Branch…** lets you work on an open PR from the same repository. Check the GitHub account, project, branch names and commit before confirming. The app downloads missing revisions if needed, then creates the local branch, reuses it or advances it without a merge. Switching changes the project files on your Mac. Other PR comparisons keep their pinned revisions.
+
+Save drafts and close the project’s editor tabs first. Commit or set aside local changes, including untracked files. Use your Git client for forks, diverged branches, other worktrees or unfinished Git operations. If the switch stops partway through, check the current branch before editing.
+
+To compare without switching when commits are missing, fetch the target and the PR in your Git client. For PR 42, run `git fetch origin` and `git fetch origin pull/42/head` in the repository, then try Compare again. If the origin is missing, correct it in your Git client and choose **Try Again**.
 
 For a branch with multiple changed Markdown files, open **Summary → Branch overview** (or **PR #… overview**). Choose **Summarize** to run Apple Intelligence on up to five files at a time. Click a file path to compare its exact wording. **Stop** keeps completed results in this window. A different comparison clears them. The overview uses committed Markdown only, never your unsaved edits, private notes or an external assistant. For very large changes, unavailable files or files beyond the first 100, open the individual comparison. Without Apple Intelligence you can still review local highlights and ask your chosen assistant about one file.
 
 **Prepare Review** in a branch comparison gathers open requests verified against the changed Markdown files and revisions. Private notes, resolved items and unrelated drafts stay out. Older notes on Previous that lack a branch identity are still accessible in a folder review. Leave comparison before preparing that review. Always check the account and destination in the GitHub preview.
 
-### Create a pull request and respond to feedback
+### Respond to pull request feedback
 
 Opening a PR comparison loads inline comments automatically. Click the comment count or choose **Review → Pull Request Comments…**. To read another PR’s comments, enter its number and choose **Load Comments**. Search by author, filename or text. Check the suggested wording under **Suggested change**. Choose **Show Full Comment** for the complete message or **Show in Diff** for a matching line or range. Older comments stay readable even when the passage has moved. Select **Only open discussions** to hide resolved threads when GitHub supplies their status.
 
-1. To change the document, check out the PR’s source branch at its latest commit and choose **Refresh**. For a matching **Current** comment, choose **Edit Locally**. The app selects the passage in a separate tab or a clean editor already open for that file. Unsaved drafts stay untouched.
+1. On a matching **Current** comment, choose **Check Out & Edit…**. Confirm the branch switch. If you’re already on the right branch and commit, choose **Edit Locally**. The app selects the passage in a separate tab or a clean editor already open for that file. Unsaved drafts stay untouched.
 2. Click the comment above the draft to read it. If it contains a single supported replacement, **Apply Suggestion** changes the selected lines in your local draft. Press **⌘Z** to undo. Choose **Save & Review…** to [review and push the edit](#update-an-open-pull-request).
 3. Close the editing tab with **⌘W**. If the comparison still shows the previous commit, reopen the PR. In Comments choose **Reply…**, check the account, write your response, check **Preview** and choose **Send Reply**. Use **Open Thread ↗** to check an unconfirmed reply.
 4. When the issue is addressed, choose **Resolve on GitHub** on the first comment. **Reopen on GitHub** makes the discussion active again. These actions depend on your permissions. If the controls are unavailable, open the thread in your browser. Resolving a local note affects only this Mac.
@@ -466,14 +472,15 @@ If Finder shows source text, search System Settings for **Extensions** and check
 
 Imagine you’re about to release a product. A teammate has edited the plan for what to do if the release goes wrong. You want to check exactly what changed, ask the author about it and put the agreed steps somewhere the team can find them.
 
-[Watch Markdown Viewer in action (1:24)](../site/assets/rollout-review.mp4) · [Read the transcript](https://sebastianwessel.github.io/markdown-viewer/guide.html#tour-transcript)
+[Watch Markdown Viewer in action (2:00)](../site/assets/rollout-review.mp4) · [Read the transcript](https://sebastianwessel.github.io/markdown-viewer/guide.html#tour-transcript)
 
 The film uses a fictional project called Atlas, simulated GitHub activity and an example assistant response. You can try the reading steps with [the sample plan](../Examples/Atlas.md). To try the GitHub steps, use your own checkout and an open pull request.
 
 1. **Read the plan.** Select the file in Finder and press **Space** for Quick Look. Open it in Markdown Viewer and choose **Rollback** in Outline. In the sample, the team switches back if errors exceed 2% for five minutes.
 2. **Find the edit.** In Read, press **⇧⌘P** to [open a pull request](#review-a-specific-pull-request). Choose **Changes → Compare**. In **Summary**, click **Show** to check the old and new wording side by side. In the film, the proposed limit is 5%.
 3. **Ask the author.** Select the changed words, choose **Comment**, then **Question**. Ask which rule the team should follow. Press **⌘Return** to save locally. [Preview and submit your review](#submit-a-github-review) when ready.
-4. **Document the decision.** The example team keeps the original limit. Create a new document in the project’s `docs` folder, write the recovery steps and save it as `Rollback.md`. [Propose the file on GitHub](#propose-a-new-file-on-github) for the team to review.
+4. **Answer the question.** As the author, choose **Check Out & Edit…** and restore the 2% limit in the rollout plan and checklist. Save both. [Review and push the two files](#update-an-open-pull-request).
+5. **Document the decision.** Start from the updated base branch. Create a new document in the project’s `docs` folder, write the recovery steps and save it as `Rollback.md`. Add a link from the plan and [create a pull request with both files](#create-a-pull-request-from-saved-files).
 
 ## Check for updates
 

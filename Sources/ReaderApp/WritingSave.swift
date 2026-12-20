@@ -135,7 +135,49 @@ final class WritingSessions {
         MarkdownDraft.key(url)
     }
 
-    func isReserved(_ url: URL) -> Bool { loading.contains(key(url)) }
+    private var gitOperations = Set<String>()
+    var branchChanged: ((URL) -> Void)?
+
+    func isReserved(_ url: URL) -> Bool {
+        let path = key(url)
+        return loading.contains(path) || gitOperations.contains(where: { path.hasPrefix($0) })
+    }
+
+    private func validateGitOperation(in root: URL) throws {
+        let prefix = key(root) + "/"
+        guard !gitOperations.contains(where: { prefix.hasPrefix($0) || $0.hasPrefix(prefix) }),
+            !loading.contains(where: { $0.hasPrefix(prefix) })
+        else { throw PullCheckoutError.checkoutBusy }
+    }
+
+    func validateBranchSwitch(in root: URL) throws {
+        try validateGitOperation(in: root)
+        let prefix = key(root) + "/"
+        guard
+            !windows.values.contains(where: { writer in
+                [writer.draft.fileURL, writer.pendingDestination].compactMap { $0 }.contains {
+                    key($0).hasPrefix(prefix)
+                }
+            })
+        else { throw PullRequestWorkspaceError.checkoutWriter }
+    }
+
+    // Keep Quit, other Git operations and file mutations out of the transaction,
+    // including publication from a read-only tab with no active writer.
+    func withGitOperation<Result>(in root: URL, perform: () async throws -> Result) async throws -> Result {
+        try validateGitOperation(in: root)
+        let prefix = key(root) + "/"
+        gitOperations.insert(prefix)
+        defer { gitOperations.remove(prefix) }
+        return try await perform()
+    }
+
+    func switchBranch(in root: URL, perform: () async throws -> Void) async throws {
+        try validateBranchSwitch(in: root)
+        // Also refresh after an interrupted switch. Git may have changed files.
+        defer { branchChanged?(root) }
+        try await withGitOperation(in: root, perform: perform)
+    }
 
     func existing(for url: URL) -> WritingWindow? {
         let path = key(url)
@@ -235,7 +277,7 @@ final class WritingSessions {
     // A rename must not race an editor load or a pending Save As in another tab.
     func reserveFiles(_ urls: [URL], perform: () async throws -> Void) async throws {
         let paths = Set(urls.map(key))
-        guard loading.isDisjoint(with: paths), urls.allSatisfy({ existing(for: $0) == nil }) else {
+        guard urls.allSatisfy({ !isReserved($0) && existing(for: $0) == nil }) else {
             throw WorkspaceFile.Failure.busy
         }
         loading.formUnion(paths)
@@ -249,7 +291,7 @@ final class WritingSessions {
             return
         }
         let path = key(url)
-        guard loading.insert(path).inserted else { return }
+        guard !isReserved(url), loading.insert(path).inserted else { return }
         Task { [weak owner] in
             defer { loading.remove(path) }
             let result = await Task.detached(priority: .userInitiated) {
@@ -301,6 +343,7 @@ final class WritingSessions {
     }
 
     func prepareToQuit() -> NSApplication.TerminateReply {
+        guard gitOperations.isEmpty else { return .terminateCancel }
         if let busy = windows.values.first(where: { !$0.canPerformCommands }) {
             busy.activate()
             return .terminateCancel

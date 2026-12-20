@@ -31,7 +31,7 @@ struct PullRequestComment: Decodable, Identifiable {
         return URL(string: url.absoluteString + "#discussion_r\(id)")
     }
 
-    struct Anchor {
+    struct Anchor: Equatable {
         let path: String
         let line: Int
         let previous: Bool
@@ -39,7 +39,13 @@ struct PullRequestComment: Decodable, Identifiable {
     }
 
     func anchor(in list: PullRequestComments) -> Anchor? {
-        guard list.canCompare, commit == list.pull.head.sha,
+        guard list.canCompare else { return nil }
+        return location(on: list.pull)
+    }
+
+    /// Before fetching, the location can offer checkout but never open the editor.
+    func location(on pull: GitHubReviewClient.Pull) -> Anchor? {
+        guard commit == pull.head.sha,
             let line, line > 0, startLine == nil || (startLine! > 0 && startLine! <= line && startSide == side),
             side == "LEFT" || side == "RIGHT", kind == nil || kind == "line",
             !path.contains("\\"), path.rangeOfCharacter(from: .controlCharacters) == nil,
@@ -78,13 +84,15 @@ struct PullRequestComments {
         items.filter { ($0.inReplyTo ?? $0.id) == id }
     }
 
+    var canCheckOut: Bool { !isCheckedOut && pull.supportsCheckout(in: target.repository) }
+
     func help(canEdit: Bool) -> String {
         guard !items.isEmpty else { return pullRequestString("empty") }
-        guard canCompare else { return pullRequestString("browserOnly") }
+        guard canCompare else { return pullRequestString(canEdit && canCheckOut ? "checkoutHelp" : "browserOnly") }
         guard canEdit, items.contains(where: { $0.anchor(in: self)?.previous == false }) else {
             return pullRequestString("replyHelp")
         }
-        return pullRequestString(isCheckedOut ? "editHelp" : "checkoutHelp")
+        return pullRequestString(isCheckedOut ? "editHelp" : canCheckOut ? "checkoutHelp" : "replyHelp")
     }
 
     func matching(_ filter: String, openOnly: Bool = false) -> [PullRequestComment] {
@@ -104,7 +112,7 @@ extension GitHubReviewClient {
         let pull = try pullRequest(target)
         let comments: [PullRequestComment] = try pages(endpoint + "/comments")
         let canCompare = pull.state == "open" && (try? requireRevisions(pull)) != nil
-        let isCheckedOut = canCompare && (try? git(["rev-parse", "--verify", "HEAD^{commit}"])) == pull.head.sha
+        let isCheckedOut = canCompare && isOnBranch(of: pull)
         let login = try? signedInLogin()
         var seen = Set<Int>()
         let unique = comments.filter { $0.id > 0 && seen.insert($0.id).inserted }
@@ -190,6 +198,8 @@ struct PullRequestCommentList: View {
     let reply: (PullRequestComment, String) -> Void
     let changeResolution: (PullRequestComment) -> Void
     @State private var openOnly = false
+    var enabled = true
+    var canCheckOut = false
     var canReply = true
     var filter: String
 
@@ -242,8 +252,12 @@ struct PullRequestCommentList: View {
                         HStack(spacing: 14) {
                             if canReveal, let anchor = item.anchor(in: comments) {
                                 Button(pullRequestString("reveal")) { reveal(anchor) }
-                                if let edit, comments.isCheckedOut, !anchor.previous {
+                            }
+                            if canReveal, let edit, item.location(on: comments.pull)?.previous == false {
+                                if comments.isCheckedOut {
                                     Button(pullRequestString("editLocal")) { edit(item) }
+                                } else if canCheckOut && comments.canCheckOut {
+                                    Button(pullRequestString("switchAndEdit")) { edit(item) }
                                 }
                             }
                             Spacer(minLength: 0)
@@ -260,6 +274,7 @@ struct PullRequestCommentList: View {
                 }.listStyle(.inset).id(generation)
             }
         }
+        .disabled(!enabled)
     }
 }
 

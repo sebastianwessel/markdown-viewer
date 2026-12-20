@@ -1,4 +1,5 @@
 import Foundation
+import ReaderRendering
 
 /// Only the reader assigns numbers and offsets. A provider can suggest a quote
 /// but cannot choose a document, revision, URL or navigation target.
@@ -93,11 +94,7 @@ struct AssistantEvidence: Equatable, Sendable {
         guard excerpt.utf8.count <= 1024 else { return nil }
         let quote = excerpt.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !quote.isEmpty, quote.rangeOfCharacter(from: .alphanumerics) != nil else { return nil }
-        let first = source.range(of: quote, options: .literal)
-        // Comparing both directions catches overlapping duplicates as well.
-        guard first.location != NSNotFound, source.range(of: quote, options: [.literal, .backwards]) == first,
-            Range(first, in: context) != nil
-        else { return nil }
-        return first
+        guard let range = source.uniqueRange(of: quote), Range(range, in: context) != nil else { return nil }
+        return range
     }
 }

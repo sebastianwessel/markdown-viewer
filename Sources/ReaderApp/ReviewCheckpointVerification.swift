@@ -102,20 +102,10 @@ struct CheckpointFile: Codable, Sendable {
         let original = source as NSString
         let span = original.lineRange(for: range)
         let context = original.substring(with: span)
-        guard original.unique(context) == span, let location = (text as NSString).unique(context),
+        guard original.uniqueRange(of: context) == span, let location = (text as NSString).uniqueRange(of: context),
             (text as NSString).lineRange(for: location) == location
         else { return nil }
         return NSRange(location: location.location + range.location - span.location, length: range.length)
-    }
-}
-
-extension NSString {
-    fileprivate func unique(_ passage: String) -> NSRange? {
-        let first = range(of: passage, options: .literal)
-        guard first.location != NSNotFound, first == range(of: passage, options: [.backwards, .literal]) else {
-            return nil
-        }
-        return first
     }
 }
 
@@ -171,14 +161,14 @@ final class CheckpointComparison {
         let before = old.substring(with: span)
         if edits.isEmpty { return row(.unchanged, before, before) }
         let new = current as NSString
-        guard old.unique(before) == span else { return row(.uncertain, before) }
+        guard old.uniqueRange(of: before) == span else { return row(.uncertain, before) }
         let hits = edits.indices.filter { index in
             let change = edits[index].before
             if change.length == 0 { return span.location < change.location && change.location < span.upperBound }
             return NSIntersectionRange(change, span).length > 0
         }
         guard let first = hits.first, let last = hits.last else {
-            guard new.unique(before) != nil else { return row(.uncertain, before) }
+            guard new.uniqueRange(of: before) != nil else { return row(.uncertain, before) }
             return row(.unchanged, before, before)
         }
         // An intact line that moved or was duplicated is not a deletion.

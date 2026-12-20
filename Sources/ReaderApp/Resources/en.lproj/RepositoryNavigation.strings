@@ -11,3 +11,7 @@
 "fetchHint" = "Fetch branches in your Git client and reopen this section.";
 "retry" = "Failed · Try Again";
 "active" = "Active comparison";
+"filter" = "Filter branches";
+"filterHelp" = "Type part of a branch name. Use the arrow keys to browse and Return to compare.";
+"noMatches" = "No matching branches";
+"resume" = "Resume #%ld  %@";

@@ -3,6 +3,25 @@ import XCTest
 @testable import ReaderRendering
 
 final class FrontMatterYAMLTests: XCTestCase {
+    func testOnlyStandaloneMarkersMaskHeadersAndPreserveByteAndLineOffsets() throws {
+        let indent = String(repeating: " ", count: 8192)
+        XCTAssertNil(DocumentFrontMatter(indent + "---\na: 1\n---"))
+        XCTAssertNil(DocumentFrontMatter("---" + indent + "text\na: 1\n---"))
+        XCTAssertNil(DocumentFrontMatter("---\na: 1\n... trailing text"))
+        let payload = "title: \(indent)🦊\r\n"
+        let prefix = "\u{feff}---\t \r\n" + payload + "... \t\r\n"
+        let body = "# Grüße 🦊\r\n"
+        let source = prefix + body
+        let header = try XCTUnwrap(DocumentFrontMatter(source))
+        XCTAssertEqual(header.headerRange, NSRange(0..<prefix.utf16.count))
+        XCTAssertEqual(header.rawYAML, payload)
+        XCTAssertEqual(header.rows?.first?.value, "🦊")
+        let masked = header.maskingHeader(in: source)
+        XCTAssertEqual(masked.prefix(while: { $0 == " " }).count, 8)
+        XCTAssertEqual(masked.filter(\.isNewline), source.filter(\.isNewline))
+        XCTAssertEqual(Array(masked.utf8.dropFirst(prefix.utf8.count)), Array(body.utf8))
+    }
+
     func testOrderedNestedFlowCollectionsAndUTF16TokenExtents() throws {
         let source = #"""
         ---
@@ -19,6 +38,9 @@ final class FrontMatterYAMLTests: XCTestCase {
         """#.replacingOccurrences(of: "\n", with: "\r\n")
         let withBOM = "\u{feff}" + source
         let header = try XCTUnwrap(DocumentFrontMatter(withBOM))
+        let body = header.maskingHeader(in: withBOM)
+        XCTAssertEqual(body.utf8.count, withBOM.utf8.count)
+        XCTAssertTrue(body.hasSuffix("# Body 🦊"))
         let rows = try XCTUnwrap(header.rows)
         XCTAssertEqual(rows.map(\.depth), [0,0,1,1,2,2,2,0,1,2,2,3,3,1,2,2,0])
         XCTAssertEqual(rows.compactMap(\.key), ["title", "release: status", "owner", "flags", "hosts", "name", "roles", "name", "roles", "extras"])
@@ -28,8 +50,6 @@ final class FrontMatterYAMLTests: XCTestCase {
         XCTAssertEqual(raw.substring(with: try XCTUnwrap(rows[2].valueRange)), "'Zoë'")
         XCTAssertEqual(raw.substring(with: try XCTUnwrap(rows[14].valueRange)), #""test\u0020host""#)
         XCTAssertEqual(raw.substring(with: try XCTUnwrap(rows[1].valueRange)), "{owner: 'Zoë', flags: [true, null, 90071992547409931234]}")
-        XCTAssertEqual(header.body.utf8.count, withBOM.utf8.count)
-        XCTAssertTrue(header.body.hasSuffix("# Body 🦊"))
     }
 
     func testCoreTypesAndComments() throws {
@@ -69,7 +89,7 @@ final class FrontMatterYAMLTests: XCTestCase {
             let header = try XCTUnwrap(DocumentFrontMatter(source), yaml)
             XCTAssertNil(header.rows, yaml)
             XCTAssertEqual(header.lines.map { (source as NSString).substring(with: $0) }.joined(separator: "\n"), yaml)
-            XCTAssertTrue(header.body.hasSuffix("# Body"))
+            XCTAssertTrue(header.maskingHeader(in: source).hasSuffix("# Body"))
         }
         XCTAssertNil(DocumentFrontMatter("---\nSome ordinary text.\n---\n"))
         XCTAssertNil(DocumentFrontMatter("---\n# Heading\n---\n"))

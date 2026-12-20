@@ -43,8 +43,8 @@ struct MermaidRenderer {
         }
         var warnings = diagnostics.map { MermaidRenderingError(line: $0.line, message: diagramString("styling")) }
         try Self.checkStatements(source, diagram: diagram, warnings: &warnings)
-        let layout = FlowchartLayoutSelection(for: diagram)
-        self.source = source
+        let layout = FlowchartLayoutSelection(for: diagram, source: source)
+        self.source = layout.drawingSource
         spacing = layout.spacing
         self.warnings = warnings + layout.findings.map { MermaidRenderingError(message: $0.detail) }
         let title = metadata.accessibilityTitle ?? metadata.title ?? diagram.titleText

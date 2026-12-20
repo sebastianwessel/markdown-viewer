@@ -1,4 +1,5 @@
 import AppKit
+import CryptoKit
 
 private func navigationString(_ key: String) -> String {
     localized(key, table: "RepositoryNavigation")
@@ -10,7 +11,7 @@ private func navigationString(_ key: String) -> String {
 final class RepositoryNavigation: NSObject {
     final class Item: NSObject {
         enum Kind {
-            case branches, pulls, files, group, manual, retry, status
+            case branches, pulls, files, group, manual, retry, status, filter
             case branch(GitComparisonBranch)
             case pull(GitHubReviewClient.Pull)
         }
@@ -59,6 +60,44 @@ final class RepositoryNavigation: NSObject {
     private var root: URL?
     private var baseline = GitComparisonBaseline.workingTree
     private var pullNumber: Int?
+    private var availableBranches: [GitComparisonBranch] = []
+    private var branchQuery = ""
+
+    static let recentPrefix = "ReaderRecentPull."
+    var defaults = UserDefaults.standard
+    private var recent: (number: Int, repository: String)?
+
+    // Keep only a number per GitHub repository. A moved origin cannot use
+    // the previous repository's hint, even if its local folder is unchanged.
+    private func recentKey(for repository: String) -> String {
+        Self.recentPrefix + Data(SHA256.hash(data: Data(repository.lowercased().utf8))).base64EncodedString()
+    }
+
+    func remember(_ pull: GitHubReviewClient.Pull) {
+        guard isPresent, pull.state == "open", pull.number > 0, let repository = pull.base.repo?.name else { return }
+        defaults.set(pull.number, forKey: recentKey(for: repository))
+        recent = (pull.number, repository)
+        refreshRows(onlyPulls: true)
+    }
+
+    func clearRecentPull() {
+        recent = nil
+        refreshRows(onlyPulls: true)
+    }
+
+    private func pullRows(_ list: [GitHubReviewClient.Pull]) -> [Item] {
+        var ordered = list
+        if let repository = list.first?.base.repo?.name {
+            let number = defaults.integer(forKey: recentKey(for: repository))
+            if let index = list.firstIndex(where: {
+                $0.number == number && $0.state == "open" && $0.belongs(to: repository)
+            }) {
+                recent = (number, repository)
+                ordered.insert(ordered.remove(at: index), at: 0)
+            }
+        }
+        return ordered.map { Item(.pull($0), "#\($0.number)  \($0.title)") }
+    }
 
     var isEnabled = true {
         didSet {
@@ -95,11 +134,12 @@ final class RepositoryNavigation: NSObject {
         }
     }
 
-    private func refreshRows() {
-        guard isPresent else { return }
-        let count = outline.row(forItem: files)
-        guard count > 0 else { return }
-        outline.reloadData(forRowIndexes: IndexSet(integersIn: 0..<count), columnIndexes: IndexSet(integer: 0))
+    private func refreshRows(onlyPulls: Bool = false) {
+        guard isPresent, !onlyPulls || outline.isItemExpanded(pulls) else { return }
+        let start = onlyPulls ? outline.row(forItem: pulls) + 1 : 0
+        let end = outline.row(forItem: files)
+        guard end > start else { return }
+        outline.reloadData(forRowIndexes: IndexSet(integersIn: start..<end), columnIndexes: IndexSet(integer: 0))
     }
 
     func refreshAfterCreation() {
@@ -119,6 +159,12 @@ final class RepositoryNavigation: NSObject {
     }
 
     private func reset(_ section: Item) {
+        if section === branches {
+            branchQuery = ""
+            availableBranches = []
+        } else {
+            recent = nil
+        }
         section.task?.cancel()
         section.task = nil
         section.needsLoad = true
@@ -128,12 +174,12 @@ final class RepositoryNavigation: NSObject {
 
     // reloadItem(..., reloadChildren: true) can synthesize another expansion.
     // Update only the changing rows, keeping the open section and manual entry alive.
-    private func replaceChildren(of section: Item, with rows: [Item]) {
+    private func replaceChildren(of section: Item, with rows: [Item], keepingFilter: Bool = false) {
         guard outline.isItemExpanded(section) else {
             section.children = section === pulls ? [Item(.manual, navigationString("manual"))] + rows : rows
             return
         }
-        let start = section === pulls ? 1 : 0
+        let start = section === pulls || keepingFilter ? 1 : 0
         let oldRows = IndexSet(integersIn: start..<section.children.count)
         outline.beginUpdates()
         section.children.removeSubrange(start...)
@@ -142,6 +188,7 @@ final class RepositoryNavigation: NSObject {
         outline.insertItems(
             at: IndexSet(integersIn: start..<section.children.count), inParent: section, withAnimation: [])
         outline.endUpdates()
+        for row in rows where !row.children.isEmpty { outline.expandItem(row) }
     }
 
     private func load(_ section: Item) {
@@ -156,19 +203,14 @@ final class RepositoryNavigation: NSObject {
             do {
                 if showPulls {
                     let result = try await readPulls(root)
-                    children = result.map { Item(.pull($0), "#\($0.number)  \($0.title)") }
+                    guard !Task.isCancelled, let self else { return }
+                    children = pullRows(result)
                 } else {
                     let options = try await readBranches(root)
-                    for remote in [false, true] {
-                        let group = options.branches.filter { $0.isRemote == remote }.map { Item(.branch($0), $0.name) }
-                        guard !group.isEmpty else { continue }
-                        let title = localized(remote ? "branchPicker.remoteBranch" : "branchPicker.localBranch")
-                        if group.count == options.branches.count {
-                            children = group
-                        } else {
-                            children.append(Item(.group, title, children: group))
-                        }
-                    }
+                    guard !Task.isCancelled, let self else { return }
+                    availableBranches = options.branches
+                    if availableBranches.count > 12 { children.append(Item(.filter, navigationString("filter"))) }
+                    children += branchRows()
                 }
                 if children.isEmpty {
                     let hint = Item(.status, navigationString(showPulls ? "emptyPulls" : "emptyBranches"))
@@ -188,7 +230,6 @@ final class RepositoryNavigation: NSObject {
             }
             section.task = nil
             replaceChildren(of: section, with: children)
-            for child in children where !child.children.isEmpty { outline.expandItem(child) }
         }
     }
 
@@ -226,7 +267,7 @@ final class RepositoryNavigation: NSObject {
             guard let section = outline.parent(forItem: item) as? Item else { return }
             reset(section)
             load(section)
-        case .status: break
+        case .status, .filter: break
         }
     }
 
@@ -245,7 +286,27 @@ final class RepositoryNavigation: NSObject {
             message.setAccessibilityHelp(message.toolTip)
             return message
         }
-        let entry = NSButton(title: item.title, target: self, action: #selector(press(_:)))
+        if case .filter = item.kind {
+            let field = NSSearchField()
+            field.placeholderString = item.title
+            field.setAccessibilityLabel(item.title)
+            field.toolTip = navigationString("filterHelp")
+            field.setAccessibilityHelp(field.toolTip)
+            field.controlSize = .small
+            field.isEnabled = isEnabled
+            field.stringValue = branchQuery
+            field.delegate = self
+            return field
+        }
+        let entry: NSButton
+        if case .branch = item.kind {
+            let button = BranchButton(title: item.title, target: self, action: #selector(press(_:)))
+            button.navigation = self
+            button.focusRingType = .exterior
+            entry = button
+        } else {
+            entry = NSButton(title: item.title, target: self, action: #selector(press(_:)))
+        }
         entry.isBordered = false
         entry.isEnabled = isEnabled || item === files
         entry.alignment = .left
@@ -271,8 +332,12 @@ final class RepositoryNavigation: NSObject {
             let refs = "\(pull.head.ref) → \(pull.base.ref)"
             let style = NSMutableParagraphStyle()
             style.lineBreakMode = .byTruncatingMiddle
+            var title = item.title
+            if let recent, recent.number == pull.number, pull.belongs(to: recent.repository), !isCurrent(item) {
+                title = String(format: navigationString("resume"), pull.number, pull.title)
+            }
             let text = NSMutableAttributedString(
-                string: item.title,
+                string: title,
                 attributes: [.font: NSFont.systemFont(ofSize: 13), .foregroundColor: NSColor.labelColor])
             text.append(
                 NSAttributedString(
@@ -282,8 +347,8 @@ final class RepositoryNavigation: NSObject {
             entry.cell?.usesSingleLineMode = false
             entry.attributedTitle = text
             entry.toolTip = text.string
-            entry.setAccessibilityLabel(item.title + ", " + refs)
-        case .status: break
+            entry.setAccessibilityLabel(title + ", " + refs)
+        case .status, .filter: break
         }
         if isCurrent(item) {
             entry.image = NSImage(systemSymbolName: "checkmark", accessibilityDescription: nil)
@@ -295,5 +360,110 @@ final class RepositoryNavigation: NSObject {
         }
         entry.setAccessibilityHelp(entry.toolTip)
         return entry
+    }
+}
+
+extension RepositoryNavigation: NSSearchFieldDelegate {
+    private func branchRows() -> [Item] {
+        let query = branchQuery.trimmingCharacters(in: .whitespaces)
+        let matches =
+            query.isEmpty ? availableBranches : availableBranches.filter { $0.name.localizedStandardContains(query) }
+        if matches.isEmpty && !query.isEmpty { return [Item(.status, navigationString("noMatches"))] }
+        var rows: [Item] = []
+        for remote in [false, true] {
+            let group = matches.filter { $0.isRemote == remote }.map { Item(.branch($0), $0.name) }
+            guard !group.isEmpty else { continue }
+            if group.count == availableBranches.count {
+                rows = group
+            } else {
+                let title = localized(remote ? "branchPicker.remoteBranch" : "branchPicker.localBranch")
+                rows.append(Item(.group, title, children: group))
+            }
+        }
+        return rows
+    }
+
+    func controlTextDidChange(_ notification: Notification) {
+        guard let field = notification.object as? NSSearchField, outline.row(for: field) >= 0,
+            outline.isItemExpanded(branches),
+            isEnabled, field.stringValue != branchQuery
+        else { return }
+        branchQuery = field.stringValue
+        replaceChildren(of: branches, with: branchRows(), keepingFilter: true)
+    }
+
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy command: Selector) -> Bool {
+        guard isEnabled, outline.row(for: control) >= 0, !textView.hasMarkedText() else { return false }
+        switch command {
+        case #selector(NSResponder.insertNewline(_:)):
+            let rows = branches.children.dropFirst()
+            if rows.count == 1, let row = rows.first, row.children.count == 1, let branch = row.children.first {
+                choose(branch)
+            } else {
+                focusBranch(from: control, step: 1)
+            }
+        case #selector(NSResponder.moveDown(_:)):
+            focusBranch(from: control, step: 1)
+        default: return false
+        }
+        return true
+    }
+
+    // Keyboard focus moves through action buttons, keeping the open file
+    // as the outline's sole selection. Never compare on arrow-key traversal.
+    fileprivate func focusBranch(from view: NSView, step: Int) {
+        var row = outline.row(for: view)
+        guard row >= 0, isEnabled else { return }
+        if step == 0 {
+            guard let first = branches.children.first, case .filter = first.kind else { return }
+            row = outline.row(forItem: first)
+        } else {
+            row += step
+        }
+        while row >= 0, row < outline.numberOfRows, let item = outline.item(atRow: row) as? Item {
+            switch item.kind {
+            case .filter, .branch:
+                outline.scrollRowToVisible(row)
+                let target = outline.view(atColumn: 0, row: row, makeIfNecessary: true)
+                outline.window?.makeFirstResponder(target)
+                return
+            case .group where step != 0: row += step
+            default: return
+            }
+        }
+    }
+}
+
+private final class BranchButton: NSButton {
+    weak var navigation: RepositoryNavigation?
+    override var acceptsFirstResponder: Bool { isEnabled }
+    override var focusRingMaskBounds: NSRect { bounds }
+    override func drawFocusRingMask() {
+        NSBezierPath(roundedRect: bounds, xRadius: 5, yRadius: 5).fill()
+    }
+
+    override func becomeFirstResponder() -> Bool {
+        guard super.becomeFirstResponder() else { return false }
+        contentTintColor = .controlAccentColor
+        return true
+    }
+
+    override func resignFirstResponder() -> Bool {
+        guard super.resignFirstResponder() else { return false }
+        contentTintColor = nil
+        return true
+    }
+
+    override func keyDown(with event: NSEvent) {
+        guard event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty else {
+            return super.keyDown(with: event)
+        }
+        switch event.keyCode {
+        case 36, 76: if !event.isARepeat { performClick(nil) }
+        case 125: navigation?.focusBranch(from: self, step: 1)
+        case 126: navigation?.focusBranch(from: self, step: -1)
+        case 53: navigation?.focusBranch(from: self, step: 0)
+        default: super.keyDown(with: event)
+        }
     }
 }

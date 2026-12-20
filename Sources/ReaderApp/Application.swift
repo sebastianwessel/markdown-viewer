@@ -59,6 +59,10 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func applicationWillFinishLaunching(_ notification: Notification) {
         preferences.applyAppearance()
         writing.textSize = preferences.textSize
+        writing.branchChanged = { [weak self] root in
+            guard let self else { return }
+            for reader in readers.values { reader.branchChanged(in: root) }
+        }
         writing.onSave = { [weak self] url in
             NSDocumentController.shared.noteNewRecentDocumentURL(url)
             guard let self else { return }

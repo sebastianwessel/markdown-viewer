@@ -95,10 +95,7 @@ extension GitHubReviewClient {
     }
 
     private func isSource(_ pull: Pull, repository: String, branch: String) -> Bool {
-        pull.state == "open" && pull.belongs(to: repository)
-            && pull.head.repo?.name.lowercased() == repository.lowercased()
-            && pull.head.ref.utf8.elementsEqual(branch.utf8) && pull.base.ref != branch
-            && GitInspection.isCommitID(pull.head.sha)
+        pull.supportsCheckout(in: repository) && pull.head.ref.utf8.elementsEqual(branch.utf8)
     }
 
     func prepareUpdate(file: URL, preferred: Pull? = nil, saved: Data? = nil) throws -> PullUpdatePreview {

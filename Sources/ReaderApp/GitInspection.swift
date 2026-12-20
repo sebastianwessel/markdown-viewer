@@ -541,7 +541,7 @@ struct GitInspection: Sendable {
 
     func run(
         _ arguments: [String], in directory: URL, acceptOne: Bool = false,
-        input: Data? = nil, index: URL? = nil
+        input: Data? = nil, index: URL? = nil, userConfig: (file: URL, home: URL)? = nil
     ) throws -> Data {
         #if APP_STORE
             throw GitInspectionError.unavailable
@@ -550,11 +550,11 @@ struct GitInspection: Sendable {
             let process = Process()
             process.executableURL = executable
             process.currentDirectoryURL = directory
-            process.arguments =
+            var options =
                 [
                     "--no-pager", "--no-optional-locks", "-c", "core.fsmonitor=false",
                     "-c", "core.hooksPath=/dev/null",
-                ] + arguments
+                ]
             process.environment = [
                 "PATH": "/usr/bin:/bin", "GIT_TERMINAL_PROMPT": "0", "GIT_NO_LAZY_FETCH": "1",
                 // Inspect only the actual objects behind the pinned revisions.
@@ -562,6 +562,15 @@ struct GitInspection: Sendable {
                 "GIT_NO_REPLACE_OBJECTS": "1", "GIT_ALLOW_PROTOCOL": "",
                 "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1",
             ]
+            // Only a user-config lookup needs HOME to expand ~/ includes.
+            if let userConfig {
+                guard arguments.contains("--get") || arguments.contains("--get-regexp") else {
+                    throw GitInspectionError.unsupported
+                }
+                options += ["config", "--file", userConfig.file.path, "--includes"]
+                process.environment?["HOME"] = userConfig.home.path
+            }
+            process.arguments = options + arguments
             if let index { process.environment?["GIT_INDEX_FILE"] = index.path }
             let output = try runBounded(process, input: input)
             guard process.terminationStatus == 0 || (acceptOne && process.terminationStatus == 1) else {

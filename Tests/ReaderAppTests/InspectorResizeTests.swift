@@ -23,6 +23,8 @@ final class InspectorResizeTests: XCTestCase {
         window.contentView?.layoutSubtreeIfNeeded()
         let files = controller.splitViewItems[0].viewController.view
         let review = try XCTUnwrap(controller.splitViewItems[0].viewController as? ReviewSidebar)
+        panes.setPosition(240, ofDividerAt: 0)
+        window.contentView?.layoutSubtreeIfNeeded()
         let filesWidth = files.frame.width
 
         func checkWidth(_ width: CGFloat, line: UInt = #line) {
@@ -70,8 +72,36 @@ final class InspectorResizeTests: XCTestCase {
             sidebar.showOutline()
             checkWidth(315)
         }
+        // A wide Chat preference must fit around Files in a narrower window.
+        window.setContentSize(NSSize(width: 1000, height: 650))
+        window.contentView?.layoutSubtreeIfNeeded()
+        sidebar.showChat()
+        checkWidth(1000 - filesWidth - controller.splitViewItems[1].minimumThickness)
+        sidebar.showNotes()
+        checkWidth(315)
+        window.setContentSize(NSSize(width: 1200, height: 700))
+        window.contentView?.layoutSubtreeIfNeeded()
+        sidebar.showChat()
+        checkWidth(510)
+        sidebar.showNotes()
+        checkWidth(315)
         resize(to: 285)
         reader.activeAssistant?.close()
         checkWidth(285)
+
+        // If even the minimum Chat width would squeeze Files, keep the panes in place.
+        window.setContentSize(NSSize(width: 960, height: 650))
+        panes.setPosition(340, ofDividerAt: 0)
+        window.contentView?.layoutSubtreeIfNeeded()
+        let before = panes.arrangedSubviews.map(\.frame.width)
+        XCTAssertTrue(reader.performShortcut(.ask("Which step?")))
+        let chat = try XCTUnwrap(reader.activeAssistant)
+        defer { chat.close() }
+        window.contentView?.layoutSubtreeIfNeeded()
+        XCTAssertFalse(chat.isDocked)
+        XCTAssertTrue(chat.panel.parent === window)
+        XCTAssertEqual(chat.panel.question.string, "Which step?")
+        XCTAssertTrue(sidebar.showsNotes)
+        XCTAssertEqual(panes.arrangedSubviews.map(\.frame.width), before)
     }
 }

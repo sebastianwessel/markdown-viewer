@@ -1,6 +1,6 @@
 # macOS interaction review
 
-December 20, 2026 · Direct build and offline App Store rehearsal
+December 21, 2026 · Direct build and offline App Store rehearsal
 
 This review compares the app’s main journeys with the [design guide](design.md) and [acceptance scenarios](acceptance.yaml). [Verification](verification.md) records completed checks.
 
@@ -8,6 +8,10 @@ This review compares the app’s main journeys with the [design guide](design.md
 
 | User friction | Change | Evidence |
 | --- | --- | --- |
+| Long branch lists and returning to a review took repeated navigation. | Filter more than 12 alternatives inline. Move the last open PR to the top only after loading the GitHub list. Clear it with recent files. | 301 branches, mouse and keyboard, English and German |
+| Responding to a current comment required a separate client. | Check Out & Edit keeps the selected line through confirmation and verifies the discussion again. Compare stays read-only. | Mounted checkout, real local Git and simulated GitHub |
+| A background branch change could strand a stale reader. | Retry after AppKit detaches the sheet. Refresh working copies, preserve pinned revisions and prevent Quit during Git writes. | PullRequestFilesTests |
+| Opening Chat could shrink Files permanently. | Limit the docked width to available space. Float a new Chat when even the minimum won’t fit. Give each sharing control a provider-specific accessibility label. | InspectorResizeTests, ReaderSettingsTests, English and German mounted controls |
 | Starting a document broke the connection with Files. | New Document sits beside the star and in a folder’s context menu. It focuses Edit immediately. The breadcrumb and Save dialog use the destination folder. A blank tab is reused and a populated project gets a second tab. | German desktop, `ReviewSidebarTests`, `DraftOutlineTests` |
 | The reader had a navigable outline, but Edit hid it. | The same inspector follows the unsaved buffer in Live and Source. A jump uses a caret with no selected text. Parse work runs serially per draft off the UI thread, with a longer delay in large drafts. An immediate click requests current offsets. | German desktop, `ReaderDraftOutlineTests`, `DraftOutlineTests` |
 | Highlight had little visible effect outside Notes and looked like a review action. | **Highlight Privately** is a personal bookmark for a passage. Notes opens on the saved entry. Use Comment to turn it into a private note or an explicit review request. The original file stays unchanged. | German desktop through Prepare Review, `AnnotationStateTests`, `CommentModeTests` |
@@ -29,6 +33,8 @@ This review compares the app’s main journeys with the [design guide](design.md
 ## Decisions and limits
 
 Keep Finder Favorites in the system dialog. The project star is a separate, local shortcut. A private highlight is a saved place in a document. Only converting it to feedback brings it into review preparation. Keep the document at the center when switching modes. Keep independent navigation and unsaved work in separate native tabs or windows.
+
+Use [AppKit’s native toolbar and sidebar materials](https://developer.apple.com/videos/play/wwdc2025/310/) and semantic colors for appearance changes. Follow [Apple’s alert guidance](https://developer.apple.com/design/human-interface-guidelines/alerts) by keeping progress and recoverable errors in the sheet and reserving checkout confirmation for a change to the working files.
 
 Follow [Apple’s context menu guidance](https://developer.apple.com/design/human-interface-guidelines/context-menus) for local actions, grouping and destructive commands. File operations apply to real Markdown files. Folder creation and deletion of entire folders stay with Finder. Changing the filename does not rewrite links or stage a Git change. A filesystem rename and a review record are separate transactions. An interruption between the two can leave the record at its original path. Recover the old path before continuing a review in that case.
 

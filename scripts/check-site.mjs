@@ -88,7 +88,7 @@ for (const [name, {html}] of pages) {
   assert.doesNotMatch(html, /\b(?:source preview|pre-?release|v\d+\.\d+|(?:Markdown Viewer|version|in|the|build) \d+\.\d+|\d+\.\d+ (?:features|preview))\b|\/releases\/(?:tag|download)\//i,
     name + ' should describe the current app without pinning a release');
 }
-for (const id of ['install', 'homebrew', 'atlas', 'github-review', 'pull-requests', 'update-pull', 'create-pull', 'propose-file', 'assistant', 'write']) {
+for (const id of ['install', 'homebrew', 'atlas', 'github-review', 'pull-requests', 'checkout', 'update-pull', 'create-pull', 'propose-file', 'assistant', 'write']) {
   assert(landing.includes('href="./guide.html#' + id + '"'), 'Missing landing page guide link for ' + id);
 }
 for (const asset of ['MarkdownViewer-macOS-arm64.zip', 'SHA256SUMS.txt']) {
@@ -116,6 +116,15 @@ const media = readFileSync(join('site', film));
 assert.equal(media.toString('ascii', 4, 8), 'ftyp', 'Expected an MP4 file');
 assert(media.indexOf('moov') > 0 && media.indexOf('moov') < media.indexOf('mdat'),
   'Put playback metadata before the video so it can start promptly');
+// Read the MP4 movie header so changing both labels cannot mask a stale film.
+const header = media.indexOf('mvhd');
+assert(header > 0 && header < media.indexOf('mdat'), 'Missing movie header');
+const wide = media[header + 4] === 1;
+const timescale = media.readUInt32BE(header + (wide ? 24 : 16));
+const ticks = wide ? Number(media.readBigUInt64BE(header + 28)) : media.readUInt32BE(header + 20);
+const seconds = ticks / timescale;
+const [minutes, remainder] = duration.split(':').map(Number);
+assert.equal(Math.round(seconds), 60 * minutes + remainder, 'Update the running time to match the video');
 const captions = movie.match(/<track kind="captions"[^>]+src="\.\/(assets\/[^"]+\.vtt)"/)?.[1];
 assert(captions && readFileSync(join('site', captions), 'utf8').startsWith('WEBVTT\n'),
   'Provide English captions for the film');
@@ -125,8 +134,17 @@ assert(walkthrough?.includes('src="./' + film + '"') && walkthrough.includes('sr
   'Use the same film and caption track in the guide');
 const narration = guide.match(/<details id="tour-transcript">([\s\S]*?)<\/details>/)?.[1];
 const words = text => text.replace(/\s+/g, ' ').trim();
-const spoken = readFileSync(join('site', captions), 'utf8').trim().split(/\n\n+/).slice(1)
-  .map(cue => cue.slice(cue.indexOf('\n') + 1)).join(' ');
+const cues = readFileSync(join('site', captions), 'utf8').trim().split(/\n\n+/).slice(1);
+const time = value => value.split(':').reduce((total, part) => total * 60 + Number(part), 0);
+let lastEnd = 0;
+const spoken = cues.map(cue => {
+  const [timing, ...lines] = cue.split('\n');
+  const [start, end] = timing.split(' --> ').map(value => time(value.split(' ')[0]));
+  assert(lines.length && start >= lastEnd && end > start && end <= seconds, 'Invalid caption at ' + timing);
+  lastEnd = end;
+  return lines.join(' ');
+}).join(' ');
+assert(seconds - lastEnd < 2, 'Caption track ends before the closing narration');
 assert.equal(words([...narration.matchAll(/<br>(.*?)<\/p>/g)].map(match => match[1]).join(' ')),
   words(spoken), 'Keep the spoken transcript and film captions in sync');
 const css = readFileSync('site/product.css', 'utf8');

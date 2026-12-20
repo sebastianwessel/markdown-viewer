@@ -40,6 +40,28 @@
         }
         override func tearDownWithError() throws { try FileManager.default.removeItem(at: root) }
 
+        func testSigningAndHookPoliciesInCustomXDGAndRepositoryIncludesBlockPublishing() throws {
+            let home = root.appendingPathComponent(".home")
+            let user = GitUserSettings(home: home, xdg: home.appendingPathComponent("custom"))
+            try FileManager.default.createDirectory(at: user.directory, withIntermediateDirectories: true)
+            let local = PullUpdateGit(root: root)
+            let policy = user.directory.appendingPathComponent("policy")
+            let config = user.directory.appendingPathComponent("config")
+            try Data("[include]\npath = policy\n".utf8).write(to: config)
+            for setting in ["[commit]\ngpgSign = true", "[push]\ngpgSign = if-asked", "[core]\nhooksPath = hooks"] {
+                try Data(setting.utf8).write(to: policy)
+                XCTAssertThrowsError(try local.metadata(user: user)) {
+                    XCTAssertEqual($0 as? PullUpdateError, .unsafeCheckout)
+                }
+            }
+            try Data("[commit]\ngpgSign = false\n".utf8).write(to: policy)
+            _ = try local.metadata(user: user)
+            try git("config", "include.path", policy.path)
+            XCTAssertThrowsError(try local.metadata(user: user)) {
+                XCTAssertEqual($0 as? PullUpdateError, .unsafeCheckout)
+            }
+        }
+
         private final class Remote: @unchecked Sendable {
             var head: String
             var login = "alice"

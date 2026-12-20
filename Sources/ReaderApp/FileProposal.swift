@@ -73,19 +73,16 @@ struct FileProposal: Sendable {
 }
 
 extension PullUpdateGit {
-    // Keep GitInspection's isolated environment. Ask Git only for this one
-    // preference in the user's own files, without following config includes.
-    static func userIgnoreFile(in root: URL, home: URL, xdg: URL?) throws -> [String] {
-        let directory = (xdg ?? home.appendingPathComponent(".config")).appendingPathComponent("git")
-        var ignore = directory.appendingPathComponent("ignore")
-        for config in [home.appendingPathComponent(".gitconfig"), directory.appendingPathComponent("config")] {
-            guard FileManager.default.fileExists(atPath: config.path),
-                let data = try? GitInspection().run(
-                    ["config", "--file", config.path, "--no-includes", "--get", "core.excludesFile"], in: root),
-                let path = String(data: data.dropLast(), encoding: .utf8)
-            else { continue }
+    static func userIgnoreFile(in root: URL, user: GitUserSettings) throws -> [String] {
+        var ignore = user.directory.appendingPathComponent("ignore")
+        for config in user.files {
+            let data = try user.query(["-z", "--get", "core.excludesFile"], file: config, in: root)
+            if data.isEmpty { continue }
+            guard data.last == 0, let path = String(data: data.dropLast(), encoding: .utf8) else {
+                throw FileProposal.Failure.unavailable
+            }
             if path.hasPrefix("~/") {
-                ignore = home.appendingPathComponent(String(path.dropFirst(2)))
+                ignore = user.home.appendingPathComponent(String(path.dropFirst(2)))
             } else if path.hasPrefix("/") {
                 ignore = URL(fileURLWithPath: path)
             } else {
@@ -100,13 +97,17 @@ extension PullUpdateGit {
         return ["--exclude-from=" + ignore.path]
     }
 
+    static func untrackedFiles(
+        in root: URL, summarizeDirectories: Bool = false, user: GitUserSettings = .init()
+    ) throws -> Data {
+        let ignores = try userIgnoreFile(in: root, user: user)
+        let options = summarizeDirectories ? ["--directory", "--no-empty-directory"] : []
+        return try GitInspection().run(
+            ["ls-files", "-z", "--others", "--exclude-standard"] + ignores + options, in: root)
+    }
+
     static func untrackedMarkdown(in root: URL) throws -> [String] {
-        let home = FileManager.default.homeDirectoryForCurrentUser
-        let xdg = ProcessInfo.processInfo.environment["XDG_CONFIG_HOME"].flatMap {
-            $0.hasPrefix("/") ? URL(fileURLWithPath: $0) : nil
-        }
-        let ignores = try userIgnoreFile(in: root, home: home, xdg: xdg)
-        let listing = try GitInspection().run(["ls-files", "-z", "--others", "--exclude-standard"] + ignores, in: root)
+        let listing = try untrackedFiles(in: root)
         return try listing.split(separator: 0).compactMap { raw in
             try Task.checkCancellation()
             guard let path = String(data: raw, encoding: .utf8),
@@ -121,9 +122,7 @@ extension PullUpdateGit {
 extension GitHubReviewClient {
     func fileProposal(
         _ file: WorkspaceFile, home: URL = FileManager.default.homeDirectoryForCurrentUser,
-        xdg: URL? = ProcessInfo.processInfo.environment["XDG_CONFIG_HOME"].flatMap {
-            $0.hasPrefix("/") ? URL(fileURLWithPath: $0) : nil
-        }
+        xdg: URL? = GitUserSettings.xdgHome
     ) throws -> FileProposal {
         typealias Failure = FileProposal.Failure
         guard file.url.pathComponents.starts(with: root.pathComponents), file.version == WorkspaceFile.Version(file.url)
@@ -155,7 +154,7 @@ extension GitHubReviewClient {
             throw Failure.unavailable
         }
         let branch = String(reference.dropFirst(prefix.count))
-        let ignored = try PullUpdateGit.userIgnoreFile(in: root, home: home, xdg: xdg)
+        let ignored = try PullUpdateGit.userIgnoreFile(in: root, user: .init(home: home, xdg: xdg))
         let listing =
             ["--literal-pathspecs", "ls-files", "-z", "--others", "--exclude-standard"] + ignored + ["--", path]
         guard (try? git(listing)) == path + "\0" else { throw Failure.existing }

@@ -43,11 +43,11 @@ public struct PassageAnchor: Codable, Equatable, Sendable {
         quote = body.substring(with: selection)
         before = body.substring(with: NSRange(location: left, length: start - left))
         after = body.substring(with: NSRange(location: end, length: right - end))
-        if Self.uniqueRange(of: quote, in: body) != nil {
+        if body.uniqueRange(of: quote) != nil {
             originalMatch = .unique
         } else {
             let context = Self.context(before, quote, after)
-            originalMatch = Self.uniqueRange(of: context.text, in: body) == nil ? .ambiguous : .contextual
+            originalMatch = body.uniqueRange(of: context.text) == nil ? .ambiguous : .contextual
         }
         self.sourceRange = sourceRange
         self.displayRange = selection
@@ -80,11 +80,11 @@ public struct PassageAnchor: Codable, Equatable, Sendable {
         // A single surviving occurrence is insufficient if the original
         // passage was repeated. Require distinctive context on both revisions.
         guard let originalMatch, originalMatch != .ambiguous else { return nil }
-        if originalMatch == .unique, let range = Self.uniqueRange(of: quote, in: body) {
+        if originalMatch == .unique, let range = body.uniqueRange(of: quote) {
             return range
         }
         let context = Self.context(before, quote, after)
-        guard context.text != quote, let match = Self.uniqueRange(of: context.text, in: body) else { return nil }
+        guard context.text != quote, let match = body.uniqueRange(of: context.text) else { return nil }
         return NSRange(location: match.location + context.offset, length: quote.utf16.count)
     }
 
@@ -94,10 +94,14 @@ public struct PassageAnchor: Codable, Equatable, Sendable {
         let right = after.lastIndex(where: { !$0.isWhitespace }).map { String(after[...$0]) } ?? ""
         return (left + quote + right, left.utf16.count)
     }
+}
 
-    private static func uniqueRange(of phrase: String, in body: NSString) -> NSRange? {
-        let first = body.range(of: phrase, options: .literal)
-        guard first.location != NSNotFound, first == body.range(of: phrase, options: [.literal, .backwards])
+extension NSString {
+    /// Notes, review checkpoints and citations must all reject overlapping
+    /// duplicates. Comparing the first and last literal matches catches them.
+    package func uniqueRange(of phrase: String) -> NSRange? {
+        let first = range(of: phrase, options: .literal)
+        guard first.location != NSNotFound, first == range(of: phrase, options: [.literal, .backwards])
         else { return nil }
         return first
     }

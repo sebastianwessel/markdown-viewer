@@ -159,6 +159,7 @@ brew upgrade --cask sebastianwessel/markdown-viewer/markdown-viewer</code></pre>
       <p>Use the toolbar to switch between <strong>Read</strong>, <a href="#write">Edit</a> and <strong>Compare</strong>. For repeated feedback, choose a <a href="#notes">commenting mode</a> in <strong>Review → Auto-open Comments</strong>. Use the speech bubble for a comment or the sparkles for <a href="#assistant">AI chat</a>. <strong>More (…)</strong> groups external editors, sharing, appearance and document properties. You can also find these commands in <strong>File</strong> and <strong>View</strong>.</p>
       <p>Keep <strong>Files</strong> open on the left and <strong>Notes</strong> on the right to see each document’s comments as you browse. Switch to <strong>Outline</strong> to jump to a heading. Drag either divider to resize or use the toolbar to hide each pane independently.</p>
       <p>In a Git checkout, expand <strong>Branches</strong> above the tree to compare your current branch with another local or fetched branch. If a branch is missing, fetch it in your Git client and reopen the section. Expand <strong>Pull Requests</strong> to load open requests from GitHub. Click a title to review the listed revisions without switching branches. Collapse and reopen the section to refresh it after a push. Browsing files alone doesn’t request the PR list.</p>
+      <p>With more than 12 branches, type part of a name in <strong>Filter branches</strong>. Use ↑ or ↓ and press <kbd>Return</kbd> to compare. For your last open review, look for <strong>Resume #…</strong> under Pull Requests. This checks the current revisions again.</p>
       <h3>Find a phrase again</h3>
       <p>Select a phrase and press <kbd>⌘E</kbd>, then <kbd>⌘G</kbd> to step through matches. The search field shows your position when there’s room. To search just a draft, Preview, Chat reply, review preview or GitHub review, click inside it and press <kbd>⌘F</kbd>. In a draft, use <kbd>⌥⌘F</kbd> to replace text.</p>
       <h3 id="files">Manage local files</h3>
@@ -237,9 +238,18 @@ ATLAS_DEBUG=true
         <li><strong>Mermaid Diagram</strong> offers flowchart, sequence and state templates. Enter the diagram code without backticks and check the preview. You can still insert the source if the diagram can’t render.</li>
       </ul>
       <p>To revise an item, click inside it and choose the same <strong>Insert</strong> command again. For example, click a table cell and choose <strong>Table</strong> to reopen the grid. Check the fields and click <strong>Apply</strong>. If the editor can’t identify an item, switch to <strong>Source</strong> and select it with its Markdown markers. For a diagram, include both lines of backticks.</p>
+      <figure>
+        <button type="button" data-zoom disabled><img src="./assets/link.webp" width="1052" height="596" loading="lazy" decoding="async" alt="Link editor with the label rollback plan, a relative file path and an optional title"></button>
+        <figcaption>Click a link’s text and press <kbd>⌘K</kbd> to change its label, destination or title.</figcaption>
+      </figure>
       <h3>Code colors</h3>
       <p>Add a language name after the opening backticks. Try <code>ts</code> or <code>typescript</code> for TypeScript and <code>tsx</code> for TypeScript with JSX. Live, Source and Read use the same language names. Unknown languages stay in plain monospace.</p>
       <details><summary>Which languages get syntax colors?</summary><p>Swift, JavaScript and JSX, TypeScript and TSX, Python, Bash and other shells, PowerShell, dotenv, JSON and JSONL, JSON5 and JSONC, YAML, SQL, C, C++, C#, Objective-C, Kotlin, Scala, Dart, PHP, Ruby, Lua and Luau, R, GraphQL, Terraform and HCL, Java, Rust, Go, HTML, XML, SVG, unified diffs, CSS, SCSS, TOML, INI and Dockerfiles.</p></details>
+      <figure>
+        <button type="button" data-zoom disabled><img src="./assets/live-table.webp" width="2240" height="1512" loading="lazy" decoding="async" alt="Live editor with aligned rollback rules, a link and a highlighted TSX example"></button>
+        <figcaption>Press <kbd>Tab</kbd> or <kbd>⇧Tab</kbd> to move between cells. Switch to Source to see every delimiter.</figcaption>
+        <details class="variant"><summary>Dark appearance</summary><img src="./assets/live-table-dark.webp" width="2240" height="1512" loading="lazy" decoding="async" alt="Live editor with aligned rollback rules, a link and a highlighted TSX example in dark appearance"></details>
+      </figure>
       <h3>Save your work</h3>
       <p>Press <kbd>⌘S</kbd> to save. If the Save dialog already shows <code>.md</code>, type just the name in the selected part. Choosing <strong>Read</strong> on an untitled draft also opens the Save dialog. Cancel to keep writing, or choose <strong>Preview</strong> to check it before saving. <strong>Save As</strong> (<kbd>⇧⌘S</kbd>) lets you continue editing a separate copy. If another app changed the original, save under a different name to keep both versions.</p>
       <p>For a saved file, choose <strong>Read</strong> or <strong>Compare</strong> to leave Edit. If you have unsaved changes, save, discard or cancel to keep editing. Compare uses saved content.</p>
@@ -382,15 +392,22 @@ ATLAS_DEBUG=true
 
     <section id="pull-requests">
       <h2>Review a pull request and reply</h2>
-      <p>Open your local GitHub checkout. Sign in with <a href="https://cli.github.com/">GitHub CLI</a> using <code>gh auth login</code> and fetch the latest changes in your Git client.</p>
+      <p>Open your local GitHub checkout. Sign in with <a href="https://cli.github.com/">GitHub CLI</a> using <code>gh auth login</code>.</p>
       <ol>
         <li>Expand <strong>Pull Requests</strong> in Files and choose a title. Or press <kbd>⇧⌘P</kbd> in Read or Compare and paste a GitHub URL or enter a number like <code>42</code>. If prompted, choose your local repository.</li>
-        <li>Select <strong>Changes</strong> and click <strong>Compare</strong>. The comparison follows the exact PR revisions without switching your local branch. Open the PR again after a push. If a commit is missing, fetch the target branch and PR. For example, run <code>git fetch origin</code> and <code>git fetch origin pull/42/head</code> for PR 42.</li>
+        <li>Select <strong>Changes</strong> and click <strong>Compare</strong>. The comparison follows the exact PR revisions without switching your local branch. Open the PR again after a push. If commits are missing, <a href="#checkout">check out the PR branch</a> to work on it. To keep your current branch, fetch the target and the PR in your Git client. For example, run <code>git fetch origin</code> and <code>git fetch origin pull/42/head</code> for PR 42.</li>
         <li>Inline comments load when you compare the pull request. Open the comment count in the toolbar or choose <strong>Review → Pull Request Comments…</strong>. Search by author, file or comment. Choose <strong>Show Full Comment</strong> to read or copy the complete message, even if the line has changed. <strong>Show in Diff</strong> locates a matching Markdown line or range. Choose <strong>Reply…</strong>, check the account, preview your response and choose <strong>Send Reply</strong>. Select <strong>Only open discussions</strong> to hide resolved threads.</li>
-        <li>To edit a matching <strong>Current</strong> line, check out the PR’s source branch at its latest commit and reload the comments. Choose <strong>Edit Locally</strong>. The app selects the passage in a separate tab or returns to a clean editor already open for that file. For an eligible suggestion, <strong>Apply Suggestion</strong> changes the local draft. Review the result or undo with <kbd>⌘Z</kbd>. Click the comment above the draft to read it in full.</li>
+        <li>On a matching <strong>Current</strong> line, choose <a href="#checkout">Check Out &amp; Edit…</a> or, if already on that branch, <strong>Edit Locally</strong>. The app selects the passage in a separate tab or returns to a clean editor already open for that file. For an eligible suggestion, <strong>Apply Suggestion</strong> changes the local draft. Review the result or undo with <kbd>⌘Z</kbd>. Click the comment above the draft to read it in full.</li>
         <li>Choose <a href="#update-pull">Save &amp; Review…</a> to review and push the edit. Afterward, press <kbd>⌘W</kbd> to close the editing tab. If the comparison still shows the old commit, reopen the PR. Use <strong>Reply…</strong> in Comments to explain the change. Choose <strong>Resolve on GitHub</strong> or <strong>Reopen on GitHub</strong> on the first comment if you have permission. If the controls are unavailable, open the thread in your browser.</li>
       </ol>
       <p>To <a href="#github-review">send feedback</a>, choose <strong>Review → Prepare Review…</strong>. In a branch comparison, this includes only open requests matched to the changed files and revisions. Leave comparison to prepare a folder review.</p>
+      <h3 id="checkout">Check out a PR branch</h3>
+      <p>Choose <strong>Check Out Branch…</strong> beside the PR or <strong>Check Out &amp; Edit…</strong> on a current comment. Check the account, project, branch names and commit. Confirm to download missing revisions and switch the files on your Mac. Cancel keeps your current branch.</p>
+      <p>Use a clean project with no active editors. Save your drafts, close the editing tabs and commit or set aside local changes first. The app can create the local branch, reuse it or advance it without a merge. Use your Git client for forks, diverged branches or an unfinished Git operation.</p>
+      <figure>
+        <button type="button" data-zoom disabled><img src="./assets/threads.webp" width="1020" height="1020" loading="lazy" decoding="async" alt="Two current GitHub comments on different files with Show in Diff and Check Out &amp; Edit actions"></button>
+        <figcaption>Show in Diff keeps your branch. Check Out &amp; Edit opens the passage after you confirm the switch.</figcaption>
+      </figure>
       <h3 id="update-pull">Update an open pull request</h3>
       <p>Start on the PR’s source branch at its latest pushed commit. You need a tracked Markdown file, a branch in the same repository as <code>origin</code> and permission to push.</p>
       <ol>
@@ -401,6 +418,10 @@ ATLAS_DEBUG=true
         <li>Verify the repository, PR number, branch, GitHub account and no-reply address. Edit the summary and choose <strong>Commit and Push</strong> (<kbd>⌘Return</kbd>) to send all saved edits in the checked files as one commit. <strong>Cancel</strong> keeps the edits on your Mac.</li>
         <li>After GitHub confirms the update, choose <strong>Done</strong>. Unchecked changes stay local for later. Return to Comments to reply or resolve discussions separately.</li>
       </ol>
+      <figure>
+        <button type="button" data-zoom disabled><img src="./assets/update.webp" width="2064" height="1220" loading="lazy" decoding="async" alt="Two checked Markdown files and a comparison of the rollback threshold before Commit and Push"></button>
+        <figcaption>The highlighted file supplies the preview. Only checked files go into the commit.</figcaption>
+      </figure>
       <p>Save other drafts first. Only modified, tracked Markdown files are eligible. Staged files and unsaved drafts stay out of the commit. If a checked file changes, open the review again.</p>
       <p>If delivery fails or is unclear, <strong>Retry Push</strong> checks GitHub first and reuses the local commit with its file selection locked. You can reopen <strong>Update Pull Request…</strong> before editing again. If the branch changed, fetch and review the new version.</p>
       <p>Use your Git client for forks, other unpushed commits, staged files, renames, deletions, merges, or projects that require signing, hooks or special file conversions.</p>
@@ -423,6 +444,10 @@ ATLAS_DEBUG=true
         <li>Choose <strong>Continue</strong>. Check the account and base, name the new branch and edit the commit summary and PR title. Add a description if needed. Use <strong>Preview</strong> to check it or <strong>Back</strong> to change the file selection.</li>
         <li>Choose <strong>Create Pull Request</strong>. Markdown Viewer switches to the new local branch, makes one commit, pushes it and opens the PR for review. Choose <strong>Open on GitHub</strong> to see it.</li>
       </ol>
+      <figure>
+        <button type="button" data-zoom disabled><img src="./assets/publish.webp" width="2064" height="1220" loading="lazy" decoding="async" alt="A modified plan and a new rollback guide selected for one commit, with Ideas unchecked"></button>
+        <figcaption>A new file shows all its content on the right. Leave unrelated edits unchecked.</figcaption>
+      </figure>
       <p>Unchecked edits and unrelated staged changes stay on your Mac. Hidden files, staged files and ignored new files stay out of the list. Use a Git client if your project requires signing, hooks or file conversions.</p>
       <p>If publication stops, keep the sheet open. <strong>Retry Push</strong> reuses the local commit. <strong>Retry PR Creation</strong> first checks whether GitHub already opened the PR.</p>
     </section>
@@ -541,7 +566,8 @@ ATLAS_DEBUG=true
         <li><strong>Read the plan.</strong> In Finder, select the file and press <kbd>Space</kbd> for Quick Look. Open it in Markdown Viewer and choose <strong>Rollback</strong> in Outline. The sample team switches back if errors exceed 2% for five minutes.</li>
         <li><strong>Find the edit.</strong> In Read, press <kbd>⇧⌘P</kbd> to <a href="#pull-requests">open a pull request</a>. Choose <strong>Changes → Compare</strong>. In <strong>Summary</strong>, choose <strong>Show</strong> to compare the old and new wording. In the film the proposed limit is 5%.</li>
         <li><strong>Ask the author.</strong> Select the changed words, choose <strong>Comment</strong>, then <strong>Question</strong>. Ask which rule the team should follow. Press <kbd>⌘Return</kbd> to save locally. <a href="#github-review">Prepare and submit a review</a>, or save a pending review for later.</li>
-        <li><strong>Document the decision.</strong> The team keeps the original limit. Create a new document in the project’s <code>docs</code> folder, write the recovery steps and save it as <code>Rollback.md</code>. <a href="#propose-file">Propose the file on GitHub</a> for the team to review.</li>
+        <li><strong>Answer the question.</strong> As the author, choose <a href="#checkout">Check Out &amp; Edit…</a>. Restore 2% in the plan and the on-call checklist. Save both, then <a href="#update-pull">review and push the two files</a>.</li>
+        <li><strong>Document the decision.</strong> Start from the updated base branch. The team keeps the original limit. Create a new document in the project’s <code>docs</code> folder, write the recovery steps and save it as <code>Rollback.md</code>. Link to it from the plan and <a href="#create-pull">create a pull request with both files</a>.</li>
       </ol>
       <details>
         <summary>Copy the example rollback guide</summary>
@@ -564,7 +590,7 @@ When the error rate exceeds **2% for five minutes**, route traffic back to **us-
         </div>
       </details>
       <details id="tour-transcript">
-        <summary>Film transcript · Markdown Viewer in action (1:24)</summary>
+        <summary>Film transcript · Markdown Viewer in action (2:00)</summary>
         <p><strong>0:00 · <a href="#share">Preview in Finder</a></strong><br>Imagine you’re launching a product tomorrow. A teammate just changed the plan. In Finder, press Space to preview the file.</p>
         <p><strong>0:06 · <a href="#assistant">Ask about a passage</a></strong><br>Open the file in Markdown Viewer. Ask about any passage. For example, when do we roll back?</p>
         <p><strong>0:14 · <a href="#assistant">Get an answer on your Mac</a></strong><br>Choose On This Mac, and Apple Intelligence answers right beside the plan. Five percent for five minutes. Was that always the rule?</p>
@@ -572,10 +598,12 @@ When the error rate exceeds **2% for five minutes**, route traffic back to **us-
         <p><strong>0:29 · <a href="#review">Find the exact change</a></strong><br>Open Summary to spot changes, even a single digit buried in a paragraph. Click Show to jump straight to that sentence. In our example, the limit went from two percent to five.</p>
         <p><strong>0:41 · <a href="#compare-notes">Ask the author</a></strong><br>Select the new limit and leave a question for the author. Was that change intentional?</p>
         <p><strong>0:47 · <a href="#github-review">Send the review</a></strong><br>Preview your comment, check the destination, then submit your review. You can also save a pending review for later.</p>
-        <p><strong>0:56 · <a href="#write">Document the decision</a></strong><br>Our team keeps the original limit. Let’s document that decision. In your project, create a new Markdown file.</p>
-        <p><strong>1:03 · <a href="#write">Write with live formatting</a></strong><br>Type two asterisks for bold. Press Tab to keep writing. See the formatting as you type. Add the steps and save.</p>
-        <p><strong>1:11 · <a href="#propose-file">Propose a new document</a></strong><br>Choose Propose File on GitHub. Check the file and destination, then create a pull request.</p>
-        <p><strong>1:18 · <a href="#propose-file">Create a pull request</a></strong><br>Your team can review the new document on GitHub. Markdown Viewer for Mac.</p>
+        <p><strong>0:56 · <a href="#checkout">Check out the PR branch</a></strong><br>Now imagine you’re the author. Open the comments and choose Check Out and Edit. Confirm the branch. Markdown Viewer takes you to the exact line.</p>
+        <p><strong>1:06 · <a href="#update-pull">Update both files</a></strong><br>Keep the original two percent limit, and update the on-call checklist too. Choose Save and Review. Compare both files and check just the changes you want. Commit and push once to update the pull request.</p>
+        <p><strong>1:20 · <a href="#write">Document the decision</a></strong><br>Our team keeps the original limit. Let’s document that decision. In your project, create a new Markdown file.</p>
+        <p><strong>1:27 · <a href="#write">Write with live formatting</a></strong><br>Type two asterisks for bold. Press Tab to keep writing. See the formatting as you type. Add the steps and save.</p>
+        <p><strong>1:35 · <a href="#write">Edit a table and code</a></strong><br>Move between table cells with Tab. TypeScript examples keep their colors as you edit.</p>
+        <p><strong>1:41 · <a href="#create-pull">Create a pull request</a></strong><br>Choose Create Pull Request from the Review menu. Check the new guide and the link you added to the rollout plan. Name the branch, add a title and preview your description. Create the pull request. Your team can review both files together. Markdown Viewer for Mac.</p>
       </details>
     </section>
 

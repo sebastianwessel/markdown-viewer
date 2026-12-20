@@ -238,14 +238,12 @@ public final class MarkdownWritingStyle: NSObject {
                 with: String(repeating: "x", count: placeholder.length))
         }
         let metadata = range.location == 0 ? DocumentFrontMatter(source) : nil
-        if let metadata, let last = metadata.lines.last {
-            let end = text.mutableString.lineRange(for: last).upperBound
-            let header = NSRange(0..<text.mutableString.lineRange(for: NSRange(location: end, length: 0)).upperBound)
-            text.addAttributes([Self.verbatim: true, .font: mono], range: header)
+        if let metadata {
+            text.addAttributes([Self.verbatim: true, .font: mono], range: metadata.headerRange)
         }
         guard
             let parsed = try? AttributedString(
-                markdown: metadata?.body ?? source,
+                markdown: metadata?.maskingHeader(in: source) ?? source,
                 options: .init(appliesSourcePositionAttributes: true))
         else { return }
         var lines = MarkdownSourceLines(source)

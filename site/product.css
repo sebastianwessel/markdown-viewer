@@ -163,7 +163,7 @@ h1, h2, h3 { font-weight: 680; text-wrap: balance; line-height: 1.1; letter-spac
   margin-top: 1em;
   text-wrap: pretty;
 }
-.story .more, .propose .more { display: inline-block; margin-top: 18px }
+.story .more { display: inline-block; margin-top: 18px }
 .story p a { color: var(--blue); text-decoration: underline; text-underline-offset: .15em }
 .writing { background: linear-gradient(#f6f7fc 22%, #d2e3ff 74%, #e8ebfc) }
 .writing h2 span, .writing code { color: #4b49bd }
@@ -209,6 +209,9 @@ figcaption { display: flex; align-items: center; justify-content: center; gap: 3
 .reverse { grid-template-columns: minmax(0, 1.48fr) minmax(0, .85fr); gap: 6%; max-width: none }
 .reverse .story { grid-column: 2; grid-row: 1 }
 #assistant h2 span { color: #6d47c4; white-space: nowrap }
+.propose .actions { flex-wrap: wrap }
+.propose .more { white-space: nowrap }
+.propose .window { margin-top: clamp(24px, 5vw, 56px) }
 .propose h2 span { color: var(--blue) }
 .propose .lead { text-wrap: pretty; max-width: 30em }
 .cta { background: linear-gradient(#d3eaffda,#fbfdffe8), url(./assets/alpine.webp) center 30% / cover }
@@ -270,6 +273,11 @@ video { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; backgro
   background: #0b1528db;
   box-shadow: 0 0 0 1px #fff5, 0 3px 8px #0816351c;
   transition: opacity var(--fade), transform var(--fade);
+}
+.propose [data-zoom]:enabled::after, .sheet[data-zoom]:enabled::after,
+.guide-content [data-zoom]:enabled:has(img:is([src$="update.webp"], [src$="publish.webp"], [src$="threads.webp"], [src$="link.webp"]))::after {
+  bottom: auto;
+  top: 12px;
 }
 @media (hover:hover) {
   [data-zoom]:enabled:not(:hover,:focus-visible)::after { opacity: 0; transform: scale(.85) }

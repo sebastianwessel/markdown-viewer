@@ -27,6 +27,8 @@ final class DraftOutlineTests: XCTestCase {
         defer { reader.close() }
         let sessions = WritingSessions()
         let window = try XCTUnwrap(reader.window)
+        // A restored narrow frame legitimately keeps Outline closed in Edit.
+        window.setContentSize(NSSize(width: 1100, height: 700))
         let split = try XCTUnwrap(window.contentViewController as? NSSplitViewController)
         let files = try XCTUnwrap(split.splitViewItems.first?.viewController as? ReviewSidebar)
         let inspector = try XCTUnwrap(split.splitViewItems.last)

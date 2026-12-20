@@ -553,6 +553,39 @@ final class ReviewAssistantTests: XCTestCase {
             XCTAssertEqual(panel.source.titleOfSelectedItem, assistantString("Git diff"))
         }
 
+        func testCompactInspectorKeepsTheWholeHeaderAccessibleWithLongDiffContexts() async throws {
+            _ = NSApplication.shared
+            let patch = String(repeating: "\n@@ -1 +1 @@\n-Before\n+After", count: 400)
+            let chat = try XCTUnwrap(ReviewAssistant(document: document, markdown: nil, diff: patch, selection: nil))
+            chat.services.defaults = try XCTUnwrap(UserDefaults(suiteName: UUID().uuidString))
+            chat.services.availability = { .available }
+            chat.services.discover = { [claude] in [claude] }
+            let sidebar = ContentsSidebar()
+            let host = NSWindow(contentViewController: sidebar)
+            host.setContentSize(NSSize(width: 400, height: 480))
+            defer {
+                chat.close()
+                host.close()
+            }
+            chat.dock(in: sidebar)
+            let panel = chat.panel
+            try await wait { panel.refresh.isEnabled }
+            panel.providers.selectItem(withTitle: claude.provider.title)
+            try press(panel.providers)
+            panel.source.selectItem(withTitle: assistantString("Diff excerpts"))
+            try press(panel.source)
+            sidebar.view.layoutSubtreeIfNeeded()
+            XCTAssertEqual(sidebar.view.frame.width, 400, accuracy: 1)
+            XCTAssertEqual(panel.source.toolTip, assistantString("Diff excerpts"))
+            XCTAssertEqual(panel.providers.titleOfSelectedItem, claude.provider.title)
+            for button in [panel.providers, panel.sharing, panel.refresh, panel.source, panel.preview, panel.reset] {
+                XCTAssertFalse(button.isHiddenOrHasHiddenAncestor)
+                XCTAssertGreaterThanOrEqual(button.frame.width, 22)
+                XCTAssertTrue(sidebar.view.bounds.contains(button.convert(button.bounds, to: sidebar.view)))
+                XCTAssertFalse(try XCTUnwrap(button.accessibilityLabel()).isEmpty)
+            }
+        }
+
         func testStarterQuestionsSelectionPreviewAndExplicitComparisonSides() async throws {
             let chat = try await makeChat([claude, codex])
             let panel = chat.panel

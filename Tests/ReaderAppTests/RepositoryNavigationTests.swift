@@ -188,3 +188,161 @@ final class RepositoryNavigationTests: XCTestCase {
         XCTAssertEqual(outline.numberOfRows, 4)
     }
 }
+
+extension RepositoryNavigationTests {
+    @MainActor
+    func testResumeOnlyUsesFreshOpenPullInTheVerifiedRepositoryAndRespectsClearMenu() async throws {
+        _ = NSApplication.shared
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let sidebar = ReviewSidebar(defaults: defaults)
+        let navigation = sidebar.repositoryNavigation
+        _ = sidebar.view
+        let outline = sidebar.fileList
+        navigation.readPulls = { _ in
+            XCTFail("Restoration must stay offline")
+            return []
+        }
+        navigation.update(root: root, baseline: .workingTree, pullNumber: nil)
+        navigation.remember(pull)
+        await Task.yield()
+        let stored = try XCTUnwrap(defaults.persistentDomain(forName: suite))
+        XCTAssertEqual(stored.count, 1)
+        XCTAssertEqual(stored.values.first as? Int, pull.number)
+        XCTAssertFalse(stored.description.contains("org/docs"))
+        XCTAssertFalse(stored.description.contains(root.path))
+        XCTAssertTrue(ReviewSidebar.hasRecents(defaults: defaults))
+
+        func fresh(_ number: Int, _ repo: String = "org/docs") -> GitHubReviewClient.Pull {
+            .init(
+                number: number, title: "Current title", state: "open",
+                head: .init(ref: "latest", sha: "xyz", repo: nil),
+                base: .init(ref: "main", sha: "123", repo: .init(name: repo)))
+        }
+        let section = try XCTUnwrap(outline.item(atRow: 1))
+        let resume = String(format: localized("resume", table: "RepositoryNavigation"), 42, "Current title")
+        let updated = fresh(42)
+        var opened: GitHubReviewClient.Pull?
+        navigation.onOpenPull = { opened = $0 }
+        navigation.update(root: nil, baseline: .workingTree, pullNumber: nil)
+        navigation.update(root: root, baseline: .workingTree, pullNumber: nil)
+        func show(_ list: [GitHubReviewClient.Pull]) async throws -> NSButton {
+            navigation.readPulls = { _ in list }
+            outline.collapseItem(section)
+            outline.expandItem(section)
+            for _ in 0..<100 {
+                if let row = outline.item(atRow: 3) as? RepositoryNavigation.Item, case .pull = row.kind {
+                    return try button(3, in: outline)
+                }
+                try await Task.sleep(for: .milliseconds(5))
+            }
+            throw GitHubReviewError.noPull
+        }
+        let other = try await show([fresh(42, "other/project")])
+        XCTAssertFalse(other.title.hasPrefix(resume))
+        let closed = try await show([fresh(3)])
+        XCTAssertTrue(closed.title.hasPrefix("#3"))
+        let entry = try await show([fresh(3), updated])
+        XCTAssertTrue(entry.title.hasPrefix(resume), entry.title)
+        XCTAssertNil(opened)
+        entry.performClick(nil)
+        XCTAssertEqual(opened, updated)
+        navigation.update(root: root, baseline: .workingTree, pullNumber: 42)
+        XCTAssertTrue(try button(3, in: outline).title.hasPrefix("#42  Current title"))
+        navigation.update(root: root, baseline: .workingTree, pullNumber: nil)
+        ReviewSidebar.clearRecents(defaults: defaults)
+        XCTAssertFalse(ReviewSidebar.hasRecents(defaults: defaults))
+        XCTAssertTrue(try button(3, in: outline).title.hasPrefix("#42  Current title"))
+        let cleared = try await show([fresh(3), updated])
+        XCTAssertTrue(cleared.title.hasPrefix("#3"))
+    }
+
+    #if !APP_STORE
+        @MainActor
+        func testBranchFilterInBusyCheckoutKeepsFocusFileAndExactRef() async throws {
+            _ = NSApplication.shared
+            let root = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
+                .appendingPathComponent(UUID().uuidString, isDirectory: true)
+            try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+            defer { try? FileManager.default.removeItem(at: root) }
+            let file = root.appendingPathComponent("README.md")
+            let git = GitInspection()
+            _ = try git.run(["init", "-q", "-b", "main"], in: root)
+            func commit(_ title: String) throws {
+                try Data("# \(title)\n".utf8).write(to: file)
+                _ = try git.run(["add", "README.md"], in: root)
+                _ = try git.run(
+                    ["-c", "user.name=Tests", "-c", "user.email=tests@example.invalid", "commit", "-qm", title],
+                    in: root)
+            }
+            try commit("Before")
+            let refs = (0..<300).map { String(format: "create refs/remotes/origin/release-%03d HEAD\n", $0) }.joined()
+            _ = try git.run(
+                ["update-ref", "--stdin"], in: root,
+                input: Data((refs + "create refs/heads/origin/release-175 HEAD\n").utf8))
+            try commit("After")
+            let controller = try ReaderWindow(url: file)
+            defer { controller.close() }
+            let window = try XCTUnwrap(controller.window)
+            window.makeKeyAndOrderFront(nil)
+            let split = try XCTUnwrap(window.contentViewController as? NSSplitViewController)
+            let sidebar = try XCTUnwrap(split.splitViewItems.first?.viewController as? ReviewSidebar)
+            let outline = sidebar.fileList
+            let section = try XCTUnwrap(outline.item(atRow: 0))
+            outline.expandItem(section)
+            for _ in 0..<200 where outline.numberOfRows < 300 { try await Task.sleep(for: .milliseconds(10)) }
+            XCTAssertEqual(outline.numberOfRows, 308)
+            let field = try XCTUnwrap(outline.view(atColumn: 0, row: 1, makeIfNecessary: true) as? NSSearchField)
+            let content = try XCTUnwrap(window.contentView)
+            let point = content.convert(NSPoint(x: field.bounds.midX, y: field.bounds.midY), from: field)
+            let hit = try XCTUnwrap(content.hitTest(point))
+            XCTAssertTrue(hit === field || hit.isDescendant(of: field))
+            XCTAssertTrue(window.makeFirstResponder(field))
+            let editor = try XCTUnwrap(field.currentEditor() as? NSTextView)
+            func type(_ text: String) {
+                editor.insertText(text, replacementRange: NSRange(0..<editor.string.utf16.count))
+                outline.layoutSubtreeIfNeeded()
+                XCTAssertTrue(field.currentEditor() === editor)
+            }
+            type("no matches")
+            XCTAssertEqual(outline.numberOfRows, 6)
+            type("RELEASE-175")
+            XCTAssertEqual(outline.numberOfRows, 9)
+            XCTAssertEqual(try button(3, in: outline).title, "origin/release-175")
+            XCTAssertEqual(try button(5, in: outline).title, "origin/release-175")
+            XCTAssertEqual(outline.selectedRow, 8)
+            editor.doCommand(by: #selector(NSResponder.moveDown(_:)))
+            let first = try button(3, in: outline)
+            XCTAssertTrue(window.firstResponder === first)
+            XCTAssertEqual(first.contentTintColor, .controlAccentColor)
+            func key(_ code: UInt16, on view: NSView) throws {
+                let event = try XCTUnwrap(
+                    NSEvent.keyEvent(
+                        with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                        windowNumber: window.windowNumber, context: nil, characters: "",
+                        charactersIgnoringModifiers: "",
+                        isARepeat: false, keyCode: code))
+                view.keyDown(with: event)
+            }
+            try key(125, on: first)
+            let second = try button(5, in: outline)
+            XCTAssertTrue(window.firstResponder === second)
+            try key(53, on: second)
+            XCTAssertTrue(field.currentEditor() === editor)
+            editor.doCommand(by: #selector(NSResponder.cancelOperation(_:)))
+            XCTAssertEqual(outline.numberOfRows, 308)
+            type("release-077")
+            XCTAssertEqual(outline.numberOfRows, 7)
+            editor.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+            let session = try XCTUnwrap(
+                split.splitViewItems.compactMap { $0.viewController as? DocumentReviewSession }.first)
+            for _ in 0..<200 where !session.isReady { try await Task.sleep(for: .milliseconds(10)) }
+            XCTAssertEqual(session.baseline, .branch("refs/remotes/origin/release-077"))
+            XCTAssertTrue(session.isReady)
+            XCTAssertEqual(controller.documentURL, file)
+            XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), "# After\n")
+            XCTAssertEqual(try git.run(["branch", "--show-current"], in: root), Data("main\n".utf8))
+        }
+    #endif
+}

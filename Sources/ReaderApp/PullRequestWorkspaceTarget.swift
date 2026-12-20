@@ -46,7 +46,7 @@ struct PullRequestTarget: Equatable {
 }
 
 enum PullRequestWorkspaceError: String, Error, Equatable {
-    case invalid, wrongRepository, detached, closed, browser, localMismatch
+    case invalid, wrongRepository, detached, closed, browser, localMismatch, checkoutWriter
 }
 
 struct PullRequestCreation: Equatable {

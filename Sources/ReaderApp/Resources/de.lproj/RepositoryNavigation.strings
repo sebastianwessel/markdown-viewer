@@ -11,3 +11,7 @@
 "fetchHint" = "Branches im Git-Programm abrufen und erneut öffnen.";
 "retry" = "Fehler · Erneut versuchen";
 "active" = "Aktiver Vergleich";
+"filter" = "Branches filtern";
+"filterHelp" = "Teil eines Branch-Namens eingeben. Mit den Pfeiltasten auswählen und mit der Eingabetaste vergleichen.";
+"noMatches" = "Keine passenden Branches";
+"resume" = "#%ld fortsetzen  %@";
