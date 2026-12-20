@@ -477,20 +477,28 @@ final class PullRequestWorkspaceTests: XCTestCase {
         let reply = try XCTUnwrap(list.items.last)
         XCTAssertEqual(list.thread(for: reply), list.thread(for: root))
         do {
-            try await client.changeResolution(of: reply, in: list); XCTFail("Reply is not the root")
+            try await client.changeResolution(of: reply, in: list)
+            XCTFail("Reply is not the root")
         } catch GitHubReviewError.stale {}
         checkout.mayChange = false
         do {
-            try await client.changeResolution(of: root, in: list); XCTFail("Permission changed")
+            try await client.changeResolution(of: root, in: list)
+            XCTFail("Permission changed")
         } catch GitHubReviewError.stale {}
         checkout.mayChange = true
         checkout.login = "other"
-        do { try await client.changeResolution(of: root, in: list); XCTFail("Account changed") } catch GitHubReviewError
+        do {
+            try await client.changeResolution(of: root, in: list)
+            XCTFail("Account changed")
+        } catch GitHubReviewError
             .stale
         {}
         checkout.login = "alice"
         checkout.comments.append(comment.merging(["id": 21, "in_reply_to_id": 19]) { _, new in new })
-        do { try await client.changeResolution(of: root, in: list); XCTFail("Unseen reply") } catch GitHubReviewError
+        do {
+            try await client.changeResolution(of: root, in: list)
+            XCTFail("Unseen reply")
+        } catch GitHubReviewError
             .stale
         {}
         checkout.comments.removeLast()
@@ -498,7 +506,8 @@ final class PullRequestWorkspaceTests: XCTestCase {
         try await client.changeResolution(of: root, in: list)
         XCTAssertTrue(try XCTUnwrap(checkout.mutations.first).contains("result: resolveReviewThread("))
         do {
-            try await client.changeResolution(of: root, in: list); XCTFail("Already resolved")
+            try await client.changeResolution(of: root, in: list)
+            XCTFail("Already resolved")
         } catch GitHubReviewError.stale {}
         let resolved = try await client.feedback(target())
         XCTAssertEqual(resolved.openCount, 0)
@@ -521,7 +530,8 @@ final class PullRequestWorkspaceTests: XCTestCase {
         checkout.ambiguous = true
         let list = try await client.feedback(target())
         do {
-            try await client.changeResolution(of: XCTUnwrap(list.items.first), in: list); XCTFail("Uncertain")
+            try await client.changeResolution(of: XCTUnwrap(list.items.first), in: list)
+            XCTFail("Uncertain")
         } catch GitHubReviewError.uncertain {}
         XCTAssertEqual(checkout.mutations.count, 1)
     }
