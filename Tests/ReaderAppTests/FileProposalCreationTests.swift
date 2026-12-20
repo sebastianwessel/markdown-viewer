@@ -45,6 +45,7 @@
             XCTAssertEqual(requests.count, 5)
             XCTAssertEqual(requests[0].1["content"] as? String, Data(proposal.markdown.utf8).base64EncodedString())
             let entries = try XCTUnwrap(requests[1].1["tree"] as? [[String: String]])
+            XCTAssertEqual(requests[1].1["base_tree"] as? String, tree)
             XCTAssertEqual(entries.count, 1)
             XCTAssertEqual(entries[0]["path"], proposal.path)
             XCTAssertEqual(entries[0]["sha"], blob)

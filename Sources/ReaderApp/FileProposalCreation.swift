@@ -27,7 +27,11 @@ extension GitHubReviewClient {
                 let type = "blob"
                 let sha: String
             }
-            let base_tree: String
+            enum CodingKeys: String, CodingKey {
+                case baseTree = "base_tree"
+                case tree
+            }
+            let baseTree: String
             let tree: [Entry]
         }
         struct Commit: Encodable {
@@ -66,7 +70,7 @@ extension GitHubReviewClient {
                 Blob(content: Data(proposal.markdown.utf8).base64EncodedString()), prefix + "/git/blobs")
             guard valid(blob.sha) else { throw FileProposal.Failure.unavailable }
             let tree: ProposalObject = try send(
-                Tree(base_tree: commit.tree.sha, tree: [.init(path: proposal.path, sha: blob.sha)]),
+                Tree(baseTree: commit.tree.sha, tree: [.init(path: proposal.path, sha: blob.sha)]),
                 prefix + "/git/trees")
             guard valid(tree.sha) else { throw FileProposal.Failure.unavailable }
             let created: ProposalObject = try send(

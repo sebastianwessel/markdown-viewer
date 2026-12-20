@@ -120,7 +120,11 @@ extension GitHubReviewClient {
             if [GitHubReviewError.rejected, .missingCLI].contains(error as? GitHubReviewError) { throw error }
             throw GitHubReviewError.uncertain
         }
-        struct Reply: Decodable { let id: Int; let body: String; let user: Account }
+        struct Reply: Decodable {
+            let id: Int
+            let body: String
+            let user: Account
+        }
         guard let reply = try? JSONDecoder().decode(Reply.self, from: output), reply.id > 0,
             reply.body == body, reply.user.login == login
         else { throw GitHubReviewError.uncertain }

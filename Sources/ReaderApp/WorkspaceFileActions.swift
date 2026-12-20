@@ -173,14 +173,14 @@ final class WorkspaceFileActions {
         let label = NSTextField(labelWithString: message)
         label.lineBreakMode = .byTruncatingMiddle
         label.widthAnchor.constraint(lessThanOrEqualToConstant: 300).isActive = true
-            let row = NSStackView(views: [spinner, label])
-            row.edgeInsets = NSEdgeInsets(top: 16, left: 20, bottom: 16, right: 20)
-            let sheet = NSPanel(contentRect: .zero, styleMask: .titled, backing: .buffered, defer: false)
-            sheet.contentView = row
-            sheet.setContentSize(row.fittingSize)
-            sheet.animationBehavior = .none
-            window.beginSheet(sheet)
-            return sheet
+        let row = NSStackView(views: [spinner, label])
+        row.edgeInsets = NSEdgeInsets(top: 16, left: 20, bottom: 16, right: 20)
+        let sheet = NSPanel(contentRect: .zero, styleMask: .titled, backing: .buffered, defer: false)
+        sheet.contentView = row
+        sheet.setContentSize(row.fittingSize)
+        sheet.animationBehavior = .none
+        window.beginSheet(sheet)
+        return sheet
     }
 
     func apply(_ file: WorkspaceFile, renameTo name: String?) async throws {
