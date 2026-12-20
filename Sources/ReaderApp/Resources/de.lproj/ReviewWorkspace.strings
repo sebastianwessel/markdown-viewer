@@ -60,7 +60,7 @@
 "Copied to the clipboard." = "In die Zwischenablage kopiert.";
 "Markdown saved." = "Markdown gesichert.";
 "Feedback returned." = "Feedback gesendet.";
-"GitHub draft created." = "GitHub-Entwurf erstellt. Gesendete Anfragen sind abgewählt. Deine Notizen bleiben offen.";
+"GitHub review sent." = "Review an GitHub gesendet. Gesendete Anfragen sind abgewählt. Deine Notizen bleiben offen.";
 "Saving local snapshot…" = "Lokale Kopie wird gesichert…";
 "Choose Check Changes to compare with this snapshot." = "Wähle „Seit Übergabe prüfen“ zum Vergleich mit dieser Kopie.";
 "Since handoff" = "Seit der Übergabe";

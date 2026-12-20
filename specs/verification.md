@@ -1,5 +1,17 @@
 # Verification
 
+## GitHub review, author feedback and pull request creation, December 20, 2026
+
+**MD-REVIEW-PR.** Mounted the review sheet with controlled GitHub responses. Checked that a pinned PR opens the GitHub preview with ⌘Return, the sheet defaults to Submit Review, and the optional pending action remains available. Checked a single comment review request, verified Previous and Current lines, a partial selection containing emoji and CRLF, a combining mark at a patch boundary, an embedded code fence, opt-in summary inclusion, private and stale comments, changed revisions, and ambiguous delivery. The pending and submitted responses were simulated.
+
+**MD-REVIEW-PULL.** Checked searchable comment loading, refresh callbacks, multiline navigation, checked-out revision and file matching, undoable local suggestion edits, and replies addressed to the root discussion. Simulated account changes, edited comments and an interrupted reply. The pushed-branch composer test mounted the title, edited the description, switched to a formatted preview and checked the outgoing request. Real read-only GitHub CLI calls returned PR #5’s repository, branches and commit IDs. No public review, reply, branch for a proposed file or test PR was created.
+
+**MD-WRITE.** A disposable Git fixture checked the saved file, base commit and exclusions. Inspected both the rendered page with remote images disabled and the source. Controlled GitHub responses exercised the blob, tree, commit, new branch and PR sequence, including an uncertain branch creation with no automatic retry. Tested the clipboard and browser fallback separately.
+
+**MD-DISTRIBUTION.** The 84-second film shows the actual review and new-file sheets with fictional data. Checked the scenes at 49 and 75 seconds and listened to the opening, review and new-file narration in the encoded film. All H.264 and AAC streams decoded successfully. Local Chromium checks covered 320, 768 and 1440 pixels, menu navigation, screenshot loading, Escape, playback and seeking. The landing page, guide, English captions, transcript and privacy text describe direct delivery and the fallback.
+
+**Remaining acceptance evidence.** Exercise the full reviewer and author journeys with two consenting GitHub accounts, including permissions, a fork, pending review submission, applying a suggestion on GitHub, resolving a discussion and a partially created branch. Check automatic comment loading in the packaged toolbar, the reply popover and error recovery with VoiceOver and keyboard navigation. The direct package uses Git and GitHub CLI. The store package does not enable these integrations.
+
 **MD-WRITE (Unicode delimiter regression).** The focused Swift test passed for unwrapping selected bold, italic, strike and code markers around emoji and combining characters, including a combining mark adjacent to a delimiter. AppKit expands the selection to the preceding space when a leading combining mark joins that space; the document text remains intact. The full Swift suite passed, including 423 application tests. The workflow check and direct app build passed. A packaged desktop editing check remains outstanding.
 
 **MD-DISTRIBUTION.** Served the revised landing page locally in the in-app browser, verified the fictional Atlas disclosure and opened the film dialog; the video began playing and the close control returned to the page. Audio and responsive layouts were not rechecked in this pass.

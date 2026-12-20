@@ -8,8 +8,10 @@ struct PullRequestComment: Decodable, Identifiable {
         case id, path, body, line, side, user
         case commit = "commit_id"
         case startLine = "start_line"
+        case startSide = "start_side"
         case originalLine = "original_line"
         case kind = "subject_type"
+        case inReplyTo = "in_reply_to_id"
     }
     let id: Int
     let path: String
@@ -20,7 +22,9 @@ struct PullRequestComment: Decodable, Identifiable {
     let side: String?
     let commit: String?
     let startLine: Int?
+    let startSide: String?
     let kind: String?
+    let inReplyTo: Int?
 
     func destination(for target: PullRequestTarget) -> URL? {
         guard id > 0, let url = target.conversation else { return nil }
@@ -31,18 +35,19 @@ struct PullRequestComment: Decodable, Identifiable {
         let path: String
         let line: Int
         let previous: Bool
+        var startLine: Int? = nil
     }
 
     func anchor(in list: PullRequestComments) -> Anchor? {
         guard list.canCompare, commit == list.pull.head.sha,
-            let line, line > 0, startLine == nil || startLine == line,
+            let line, line > 0, startLine == nil || (startLine! > 0 && startLine! <= line && startSide == side),
             side == "LEFT" || side == "RIGHT", kind == nil || kind == "line",
             !path.contains("\\"), path.rangeOfCharacter(from: .controlCharacters) == nil,
             path.split(separator: "/", omittingEmptySubsequences: false).allSatisfy({
                 !$0.isEmpty && $0 != "." && $0 != ".." && $0.lowercased() != ".git"
             }), ReaderView.markdownExtensions.contains((path as NSString).pathExtension.lowercased())
         else { return nil }
-        return Anchor(path: path, line: line, previous: side == "LEFT")
+        return Anchor(path: path, line: line, previous: side == "LEFT", startLine: startLine)
     }
 }
 
@@ -52,6 +57,7 @@ struct PullRequestComments {
     let canCompare: Bool
     let isCheckedOut: Bool
     let items: [PullRequestComment]
+    let login: String?
 
     func help(canEdit: Bool) -> String {
         guard !items.isEmpty else { return pullRequestString("empty") }
@@ -79,10 +85,45 @@ extension GitHubReviewClient {
         let comments: [PullRequestComment] = try pages(endpoint + "/comments")
         let canCompare = pull.state == "open" && (try? requireRevisions(pull)) != nil
         let isCheckedOut = canCompare && (try? git(["rev-parse", "--verify", "HEAD^{commit}"])) == pull.head.sha
+        let login = try? signedInLogin()
         var seen = Set<Int>()
         return PullRequestComments(
             target: target, pull: pull, canCompare: canCompare, isCheckedOut: isCheckedOut,
-            items: comments.filter { $0.id > 0 && seen.insert($0.id).inserted })
+            items: comments.filter { $0.id > 0 && seen.insert($0.id).inserted },
+            login: login)
+    }
+
+    func postReply(_ body: String, to item: PullRequestComment, in list: PullRequestComments) throws {
+        guard !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+            body.utf8.count <= 65_536, item.id > 0
+        else { throw GitHubReviewError.rejected }
+        struct Account: Decodable { let login: String }
+        let current = try inlineComments(list.target)
+        guard current.pull.state == "open", current.pull.matches(list.pull),
+            let currentItem = current.items.first(where: {
+                $0.id == item.id && $0.path.utf8.elementsEqual(item.path.utf8)
+                    && $0.body.utf8.elementsEqual(item.body.utf8) && $0.inReplyTo == item.inReplyTo
+            })
+        else { throw GitHubReviewError.stale }
+        guard let login = current.login, login == list.login, try signedInLogin() == login
+        else { throw GitHubReviewError.stale }
+        let threadID = currentItem.inReplyTo ?? currentItem.id
+        guard threadID > 0, current.items.contains(where: { $0.id == threadID && $0.inReplyTo == nil })
+        else { throw GitHubReviewError.stale }
+        let input = try JSONSerialization.data(withJSONObject: ["body": body])
+        try Task.checkCancellation()
+        let output: Data
+        do {
+            output = try post(
+                input, to: "repos/\(list.target.repository)/pulls/\(list.target.number)/comments/\(threadID)/replies")
+        } catch {
+            if [GitHubReviewError.rejected, .missingCLI].contains(error as? GitHubReviewError) { throw error }
+            throw GitHubReviewError.uncertain
+        }
+        struct Reply: Decodable { let id: Int; let body: String; let user: Account }
+        guard let reply = try? JSONDecoder().decode(Reply.self, from: output), reply.id > 0,
+            reply.body == body, reply.user.login == login
+        else { throw GitHubReviewError.uncertain }
     }
 }
 
@@ -95,20 +136,26 @@ struct FullCommentButton<Label: View>: View {
         Button(action: { expanded.toggle() }, label: label)
             .help(pullRequestString("showComment"))
             .popover(isPresented: $expanded) {
-                ScrollView {
-                    Text(verbatim: comment.body).lineLimit(nil).textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }.frame(width: 350, height: 160).padding()
+                PassiveCommentText(bodyText: comment.body).frame(width: 350, height: 160).padding()
             }
     }
 }
 
+@MainActor
+final class PullRequestReplyDrafts: ObservableObject {
+    @Published var text: [Int: String] = [:]
+}
+
 struct PullRequestCommentList: View {
+    let generation: UUID
+    let drafts: PullRequestReplyDrafts
     let comments: PullRequestComments
     let canReveal: Bool
     let open: (URL) -> Void
     let reveal: (PullRequestComment.Anchor) -> Void
     let edit: ((PullRequestComment) -> Void)?
+    let reply: (PullRequestComment, String) -> Void
+    var canReply = true
     var filter: String
 
     var body: some View {
@@ -126,7 +173,9 @@ struct PullRequestCommentList: View {
                             if let line = item.line, item.commit == comments.pull.head.sha,
                                 item.side == "LEFT" || item.side == "RIGHT"
                             {
-                                Text("\(gitHubReviewString(item.side == "LEFT" ? "Previous" : "Current")) · \(line)")
+                                let display =
+                                    item.startLine.map { $0 < line ? "\($0)–\(line)" : "\(line)" } ?? "\(line)"
+                                Text("\(gitHubReviewString(item.side == "LEFT" ? "Previous" : "Current")) · \(display)")
                             } else if let line = item.originalLine ?? item.line {
                                 Text("\(pullRequestString("original")) · \(line)")
                             }
@@ -146,13 +195,89 @@ struct PullRequestCommentList: View {
                                 }
                             }
                             Spacer(minLength: 0)
+                            ReplyButton(
+                                comment: item, login: comments.login ?? "", enabled: canReply, drafts: drafts,
+                                send: reply
+                            )
+                            .disabled(comments.login == nil)
                             if let url = item.destination(for: comments.target) {
                                 Button(pullRequestString("replyOnline")) { open(url) }
                             }
                         }.buttonStyle(.borderless).lineLimit(1)
                     }.padding(.vertical, 6)
-                }.listStyle(.inset)
+                }.listStyle(.inset).id(generation)
             }
         }
+    }
+}
+
+private struct ReplyButton: View {
+    let comment: PullRequestComment
+    let login: String
+    let enabled: Bool
+    @ObservedObject var drafts: PullRequestReplyDrafts
+    let send: (PullRequestComment, String) -> Void
+    @State private var showing = false
+    @State private var preview = false
+    private var bodyText: Binding<String> {
+        Binding(get: { drafts.text[comment.id] ?? "" }, set: { drafts.text[comment.id] = $0 })
+    }
+    var body: some View {
+        Button(pullRequestString("reply")) {
+            preview = false
+            showing = true
+        }
+        .popover(isPresented: $showing) {
+            VStack(alignment: .leading) {
+                Text(pullRequestString("replyPrompt"))
+                Text(String(format: pullRequestString("replyAs"), login)).foregroundStyle(.secondary)
+                Picker(pullRequestString("replyPrompt"), selection: $preview) {
+                    Text("Markdown").tag(false)
+                    Text(gitHubReviewString("formatted")).tag(true)
+                }.pickerStyle(.segmented).labelsHidden().fixedSize()
+                Group {
+                    if preview {
+                        PassiveCommentText(bodyText: bodyText.wrappedValue)
+                    } else {
+                        TextEditor(text: bodyText)
+                            .accessibilityLabel(pullRequestString("replyPrompt"))
+                            .disabled(!enabled)
+                    }
+                }.frame(width: 350, height: 140)
+                HStack {
+                    Spacer()
+                    Button(pullRequestString("cancelReply")) { showing = false }
+                    Button(pullRequestString("sendReply")) {
+                        let text = bodyText.wrappedValue
+                        showing = false
+                        send(comment, text)
+                    }.disabled(
+                        !enabled || bodyText.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                            || bodyText.wrappedValue.utf8.count > 65_536)
+                }
+            }.padding()
+        }
+    }
+}
+
+private struct PassiveCommentText: NSViewRepresentable {
+    let bodyText: String
+    func makeNSView(context: Context) -> NSScrollView {
+        let view = NSTextView()
+        view.isEditable = false
+        view.isSelectable = true
+        view.drawsBackground = false
+        view.importsGraphics = false
+        view.isAutomaticLinkDetectionEnabled = false
+        let scroll = view.makeDraftScrollView()
+        scroll.drawsBackground = false
+        scroll.borderType = .noBorder
+        return scroll
+    }
+    func updateNSView(_ scroll: NSScrollView, context: Context) {
+        guard let view = scroll.documentView as? NSTextView else { return }
+        let raw = NSAttributedString(
+            string: bodyText, attributes: [.font: NSFont.systemFont(ofSize: 14), .foregroundColor: NSColor.textColor])
+        view.textStorage?.setAttributedString(AssistantMarkdown.render(raw))
     }
 }

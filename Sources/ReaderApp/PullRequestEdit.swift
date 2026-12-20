@@ -12,6 +12,42 @@ struct PullRequestEdit {
     let thread: URL
 }
 
+enum PullRequestSuggestion {
+    static func replacement(in body: String) -> String? {
+        let lines = MarkdownDraft.normalized(body).components(separatedBy: "\n")
+        // A replacement may itself contain a fenced Markdown example. Only
+        // accept a single unambiguous, unindented outer suggestion.
+        func isFence(_ line: String) -> Bool {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            return trimmed.hasPrefix("```") || trimmed.hasPrefix("~~~")
+        }
+        guard let start = lines.firstIndex(where: isFence) else { return nil }
+        let fence = String(lines[start].prefix { $0 == "`" })
+        guard fence.count >= 3, lines[start] == fence + "suggestion",
+            let end = lines.indices.dropFirst(start + 1).first(where: {
+                lines[$0].trimmingCharacters(in: .whitespaces).hasPrefix(fence)
+            }), lines[end] == fence,
+            !lines.dropFirst(end + 1).contains(where: isFence)
+        else { return nil }
+        return lines[(start + 1)..<end].joined(separator: "\n")
+    }
+
+    static func editRange(_ range: NSRange, in text: String, replacement: String) -> NSRange? {
+        let source = text as NSString
+        guard range.location >= 0, range.upperBound <= source.length,
+            Range(range, in: text) != nil
+        else { return nil }
+        guard replacement.isEmpty else { return range }
+        if range.upperBound < source.length, source.character(at: range.upperBound) == 10 {
+            return NSRange(location: range.location, length: range.length + 1)
+        }
+        if range.location > 0, source.character(at: range.location - 1) == 10 {
+            return NSRange(location: range.location - 1, length: range.length + 1)
+        }
+        return range
+    }
+}
+
 extension GitHubReviewClient {
     func localEdit(for item: PullRequestComment, in list: PullRequestComments, against base: GitComparisonBranch)
         async throws -> PullRequestEdit
@@ -30,7 +66,7 @@ extension GitHubReviewClient {
         let checkout = try checkout()
         guard checkout.repository == list.target.repository, checkout.head == pull.head.sha,
             let (raw, range) = snapshot.verifiedCommentLine(
-                path: anchor.path, line: anchor.line, previous: false, head: pull.head.sha),
+                path: anchor.path, line: anchor.line, startLine: anchor.startLine, previous: false, head: pull.head.sha),
             let file = try? WorkspaceFile(url, in: root), let draft = try? MarkdownDraft(contentsOf: url)
         else { throw PullRequestWorkspaceError.localMismatch }
         let start = range.location == 0 && raw.hasPrefix("\u{feff}") ? 1 : range.location
@@ -73,7 +109,20 @@ extension WritingSessions {
         }
         let bar = NSTitlebarAccessoryViewController()
         let content = NSHostingView(
-            rootView: PullRequestCommentBar(comment: edit.comment, thread: edit.thread) { [weak writer] in
+            rootView: PullRequestCommentBar(
+                comment: edit.comment, thread: edit.thread,
+                apply: { [weak writer] in
+                    guard let writer, let replacement = PullRequestSuggestion.replacement(in: edit.comment.body),
+                        writer.canPerformCommands, writer.draft.fileURL == edit.url,
+                        !writer.hasChanges, writer.editor.string.utf8.elementsEqual(edit.draft.text.utf8),
+                        edit.file.version == WorkspaceFile.Version(edit.url),
+                        (try? Data(contentsOf: edit.url)) == Data(edit.source.utf8),
+                        let range = PullRequestSuggestion.editRange(
+                            edit.selection, in: writer.editor.string, replacement: replacement)
+                    else { return false }
+                    return writer.editor.insertLiteral(replacement, replacing: range)
+                }
+            ) { [weak writer] in
                 writer?.reviewComment = nil
                 writer?.host?.makeFirstResponder(writer?.editor)
             })
@@ -90,7 +139,10 @@ extension WritingSessions {
 private struct PullRequestCommentBar: View {
     let comment: PullRequestComment
     let thread: URL
+    let apply: () -> Bool
     let dismiss: () -> Void
+    @State private var applied = false
+    @State private var failed = false
     var body: some View {
         HStack(spacing: 12) {
             FullCommentButton(comment: comment) {
@@ -102,6 +154,13 @@ private struct PullRequestCommentBar: View {
             }
             .buttonStyle(.plain)
             Spacer(minLength: 0)
+            if PullRequestSuggestion.replacement(in: comment.body) != nil {
+                Button(pullRequestString(applied ? "suggestionApplied" : "applySuggestion")) {
+                    applied = apply()
+                    failed = !applied
+                }.disabled(applied)
+                if failed { Text(pullRequestString("suggestionStale")).foregroundStyle(.secondary) }
+            }
             Link(pullRequestString("replyOnline"), destination: thread).fixedSize()
             Button(action: dismiss) { Image(systemName: "xmark") }
                 .buttonStyle(.borderless)

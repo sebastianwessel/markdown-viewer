@@ -70,6 +70,7 @@ extension GitHubReviewTests {
         var multiplePulls = false
         var localBase = reviewBaseID
         var confirm = true
+        var responseState = "PENDING"
         var rejected = false
         var posts = [Data]()
 
@@ -115,7 +116,7 @@ extension GitHubReviewTests {
                     XCTAssertNotNil(checkpoint)
                     posts.append(input)
                     if rejected { throw GitHubReviewError.rejected }
-                    return Data((confirm ? review : "{}").utf8)
+                    return Data((confirm ? review.replacingOccurrences(of: "PENDING", with: responseState) : "{}").utf8)
                 }
                 switch path.components(separatedBy: "?").first {
                 case "user": return Data(#"{"login":"alice"}"#.utf8)
@@ -179,6 +180,78 @@ extension GitHubReviewTests {
         for value in ["Secret", "Private context", "Out of date", "event", current.url.path, current.id.uuidString] {
             XCTAssertFalse(String(decoding: sent, as: UTF8.self).contains(value))
         }
+    }
+
+    func testSubmitPublishesOneCommentReviewWithOnlyVerifiedSuggestions() async throws {
+        let fixture = Fixture()
+        try FileManager.default.createDirectory(at: fixture.root, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        let client = GitHubReviewClient(root: fixture.root, run: fixture.run)
+        let session = try await client.discover()
+        let pull = try XCTUnwrap(session.pulls.first)
+        let current = try fixture.draft(comment: "Use **these** words")
+        let old = try fixture.draft(comment: "Removed", previous: true, commit: "ancestor")
+        let stale = try fixture.draft(comment: "Unrelated", commit: "other")
+        let store = ReviewStore(document: current.url)
+        try store.update { $0 = [current.note, old.note, stale.note] }
+        defer { _ = try? store.update { $0.removeAll() } }
+        var preview = try await client.preview([current, old, stale], pull: pull, session: session)
+        XCTAssertEqual(preview.originalLines(at: 0), "new\nmore")
+        XCTAssertFalse(preview.suggest("new\nmore", at: 0))
+        XCTAssertFalse(preview.suggest("wrong side", at: 1))
+        XCTAssertFalse(preview.suggest("stale", at: 2))
+        XCTAssertTrue(preview.suggest("1. `new`\r\n2. more", at: 0))
+        let submission = try XCTUnwrap(preview.payload(includeSummary: false, submit: true))
+        XCTAssertFalse(try XCTUnwrap(submission.body).isEmpty)
+        fixture.responseState = "COMMENTED"
+        try await client.create(
+            submission, pull: pull, session: session, drafts: preview.selectedDrafts(includeSummary: false))
+        XCTAssertEqual(fixture.posts.count, 1)
+        let input = try XCTUnwrap(fixture.posts.first)
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: input) as? [String: Any])
+        XCTAssertEqual(json["event"] as? String, "COMMENT")
+        XCTAssertEqual(json["body"] as? String, submission.body)
+        let comments = try XCTUnwrap(json["comments"] as? [[String: Any]])
+        XCTAssertEqual(comments.count, 2)
+        XCTAssertEqual(comments.first?["line"] as? Int, 3)
+        XCTAssertEqual(comments.first?["start_line"] as? Int, 2)
+        XCTAssertEqual(comments.first?["start_side"] as? String, "RIGHT")
+        XCTAssertTrue(
+            try XCTUnwrap(comments.first?["body"] as? String).hasSuffix("```suggestion\n1. `new`\n2. more\n```"))
+        XCTAssertFalse(String(decoding: input, as: UTF8.self).contains("Unrelated"))
+        XCTAssertTrue(preview.suggest(nil, at: 0))
+        XCTAssertFalse(try XCTUnwrap(preview.payload(includeSummary: false)).text.contains("```suggestion"))
+    }
+
+    func testCombiningMarkAfterPatchMarkerKeepsItsLine() {
+        let line = "\u{301}text"
+        XCTAssertEqual(
+            GitHubReviewPreview.lines(
+                for: NSRange(location: 0, length: 1), in: line,
+                patch: "@@ -0,0 +1 @@\n+\(line)", previous: false), 1...1)
+    }
+
+    func testPartialSelectionUsesCompleteSourceLineAndProtectsFencedMarkdown() throws {
+        let fixture = Fixture()
+        let source = "intro\r\nKeep 🦊 **here**.\r\nother"
+        let range = (source as NSString).range(of: "here")
+        let digest = PassageAnchor.fingerprint(source)
+        let anchor = try XCTUnwrap(PassageAnchor(text: source, selection: range, sourceRange: range, digest: digest))
+        let info = ReviewSource(digest: digest, range: range, side: "current", commit: reviewHeadID, path: "guide.md")
+        let note = ReviewNote(anchor: anchor, comment: "Use a code block", intent: .change, source: info)
+        let draft = ReviewDraft(url: fixture.root.appendingPathComponent("guide.md"), note: note, source: source)
+        let file = GitHubReviewPreview.File(
+            filename: "guide.md", previousFilename: nil, patch: "@@ -1,2 +1,3 @@\n intro\n+Keep 🦊 **here**.\n other")
+        var preview = GitHubReviewPreview(
+            root: fixture.root, drafts: [draft], files: [file], head: reviewHeadID, mergeBase: nil
+        ) { _, _ in Data(source.utf8) }
+        XCTAssertEqual(preview.originalLines(at: 0), "Keep 🦊 **here**.")
+        XCTAssertTrue(preview.suggest("```swift\nlet n = 1\n```", at: 0))
+        let comment = try XCTUnwrap(preview.payload(includeSummary: false, submit: true)?.comments.first)
+        XCTAssertEqual(PullRequestSuggestion.replacement(in: comment.body), "```swift\nlet n = 1\n```")
+        XCTAssertNil(comment.startLine)
+        XCTAssertEqual(comment.line, 2)
+        XCTAssertTrue(comment.body.hasSuffix("````suggestion\n```swift\nlet n = 1\n```\n````"))
     }
 
     func testPreviousFeedbackNeedsTheExactHeadAndOneUnambiguousPatch() throws {
@@ -380,6 +453,51 @@ extension GitHubReviewTests {
     }
 
     @MainActor
+    func testSubmitButtonPublishesThePreviewOnceAndPendingRemainsOptional() async throws {
+        _ = NSApplication.shared
+        let fixture = Fixture()
+        try FileManager.default.createDirectory(at: fixture.root, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        let draft = try fixture.draft(comment: "Check **this**")
+        let store = ReviewStore(document: draft.url)
+        try store.update { $0 = [draft.note] }
+        defer { _ = try? store.update { $0.removeAll() } }
+        let sheet = GitHubReviewSheet(client: GitHubReviewClient(root: fixture.root, run: fixture.run), drafts: [draft])
+        let parent = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 720, height: 640),
+            styleMask: [.titled], backing: .buffered, defer: false)
+        parent.isReleasedWhenClosed = false
+        defer { parent.close() }
+        sheet.begin(on: parent) {}
+        defer { if let attached = parent.attachedSheet { parent.endSheet(attached) } }
+        func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+        let root = try XCTUnwrap(sheet.panel.contentView)
+        let views = descendants(root)
+        let buttons = views.compactMap { $0 as? NSButton }
+        let pending = try XCTUnwrap(buttons.first { $0.title == gitHubReviewString("pendingOption") })
+        for _ in 0..<150 where !pending.isEnabled { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertEqual(pending.state, .off)
+        let submit = try XCTUnwrap(buttons.first { $0.title == gitHubReviewString("submit") })
+        let text = try XCTUnwrap(views.compactMap { $0 as? NSTextView }.first { !$0.isEditable })
+        XCTAssertTrue(text.string.contains("Check this"))
+        XCTAssertTrue(text.string.contains(gitHubReviewString("defaultSummary")))
+        pending.performClick(nil)
+        XCTAssertEqual(submit.title, gitHubReviewString("Create Pending Review"))
+        XCTAssertFalse(text.string.contains(gitHubReviewString("defaultSummary")))
+        pending.performClick(nil)
+        XCTAssertTrue(fixture.posts.isEmpty)
+        fixture.responseState = "COMMENTED"
+        submit.performClick(nil)
+        XCTAssertFalse(submit.isEnabled)
+        for _ in 0..<150 where !submit.isHidden { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertTrue(submit.isHidden)
+        XCTAssertEqual(fixture.posts.count, 1)
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(fixture.posts.first)) as? [String: Any])
+        XCTAssertEqual(json["event"] as? String, "COMMENT")
+        XCTAssertEqual(json["body"] as? String, gitHubReviewString("defaultSummary"))
+    }
+
+    @MainActor
     func testMultipleMatchingPRsRequireExplicitSelectionBeforeLoadingFeedback() async throws {
         try XCTSkipIf(CGSessionCopyCurrentDictionary() == nil, "Requires a logged-in macOS desktop.")
         _ = NSApplication.shared
@@ -407,7 +525,7 @@ extension GitHubReviewTests {
         XCTAssertEqual(picker.titleOfSelectedItem, gitHubReviewString("choosePull"))
         XCTAssertEqual(picker.itemArray.dropFirst().map(\.tag), [42, 51])
         let buttons = descendants(content).compactMap { $0 as? NSButton }
-        let submit = try XCTUnwrap(buttons.first { $0.title == gitHubReviewString("Create Pending Review") })
+        let submit = try XCTUnwrap(buttons.first { $0.title == gitHubReviewString("submit") })
         XCTAssertFalse(submit.isEnabled)
         XCTAssertTrue(fixture.posts.isEmpty)
     }
@@ -438,7 +556,7 @@ extension GitHubReviewTests {
             try await Task.sleep(nanoseconds: 20_000_000)
         }
         let controls = descendants(content).compactMap { $0 as? NSButton }
-        let submit = try XCTUnwrap(controls.first { $0.title == gitHubReviewString("Create Pending Review") })
+        let submit = try XCTUnwrap(controls.first { $0.title == gitHubReviewString("submit") })
         XCTAssertFalse(submit.isEnabled)
         XCTAssertEqual(submit.keyEquivalentModifierMask, [.command])
         let include = try XCTUnwrap(controls.first { $0.title.contains("(1)") })

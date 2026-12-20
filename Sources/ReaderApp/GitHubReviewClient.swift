@@ -25,6 +25,11 @@ actor GitHubReviewClient {
                 let name: String
             }
             let repo: Repository?
+
+            func matches(_ other: Branch) -> Bool {
+                sha == other.sha && ref.utf8.elementsEqual(other.ref.utf8)
+                    && repo?.name.lowercased() == other.repo?.name.lowercased()
+            }
         }
         let number: Int
         let title: String
@@ -37,7 +42,7 @@ actor GitHubReviewClient {
         }
 
         func matches(_ other: Pull) -> Bool {
-            number == other.number && head == other.head && base == other.base
+            number == other.number && head.matches(other.head) && base.matches(other.base)
         }
     }
 
@@ -50,6 +55,12 @@ actor GitHubReviewClient {
     }
 
     private struct User: Decodable { let login: String }
+    func signedInLogin() throws -> String {
+        let user: User = try read("user")
+        guard !user.login.isEmpty else { throw GitHubReviewError.signIn }
+        return user.login
+    }
+
     private struct Review: Decodable {
         let state: String
         let user: User?
@@ -109,6 +120,11 @@ actor GitHubReviewClient {
         try JSONDecoder().decode(T.self, from: run(.api(path)))
     }
 
+    func post(_ input: Data, to path: String) throws -> Data {
+        try Task.checkCancellation()
+        return try run(.api(path, input))
+    }
+
     func pages<T: Decodable>(_ path: String) throws -> [T] {
         var items = [T]()
         let separator = path.contains("?") ? "&" : "?"
@@ -137,8 +153,10 @@ actor GitHubReviewClient {
         if let preferred, !preferred.belongs(to: repository) {
             throw GitHubReviewError.stale
         }
-        let user: User
-        do { user = try read("user") } catch GitHubReviewError.missingCLI { throw GitHubReviewError.missingCLI } catch {
+        let login: String
+        do { login = try signedInLogin() } catch GitHubReviewError.missingCLI {
+            throw GitHubReviewError.missingCLI
+        } catch {
             throw GitHubReviewError.signIn
         }
         if let preferred {
@@ -147,13 +165,13 @@ actor GitHubReviewClient {
             let current = try pullRequest(target)
             guard current.state == "open", current.matches(preferred) else { throw GitHubReviewError.stale }
             try requireRevisions(current)
-            return Session(repository: repository, login: user.login, pulls: [current], isPinned: true)
+            return Session(repository: repository, login: login, pulls: [current], isPinned: true)
         }
         let checkout = try checkout()
         guard checkout.repository == repository else { throw GitHubReviewError.stale }
         let matches = try openPulls(in: repository).filter { $0.head.sha == checkout.head }
         guard !matches.isEmpty else { throw GitHubReviewError.noPull }
-        return Session(repository: repository, login: user.login, pulls: matches, isPinned: false)
+        return Session(repository: repository, login: login, pulls: matches, isPinned: false)
     }
 
     func openPulls(in repository: String) throws -> [Pull] {
@@ -289,7 +307,7 @@ actor GitHubReviewClient {
         let endpoint = "repos/\(session.repository)/pulls/\(pull.number)/reviews"
         let output: Data
         do {
-            output = try run(.api(endpoint, input))
+            output = try post(input, to: endpoint)
         } catch {
             if error is CancellationError
                 || [GitHubReviewError.rejected, .missingCLI].contains(error as? GitHubReviewError)
@@ -300,7 +318,7 @@ actor GitHubReviewClient {
             throw GitHubReviewError.uncertain
         }
         guard let review = try? JSONDecoder().decode(Review.self, from: output),
-            review.state == "PENDING", review.user?.login == session.login
+            review.state == (payload.event == nil ? "PENDING" : "COMMENTED"), review.user?.login == session.login
         else { throw GitHubReviewError.uncertain }
     }
 

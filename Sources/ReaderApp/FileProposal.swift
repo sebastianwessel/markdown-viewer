@@ -3,11 +3,10 @@ import ReaderRendering
 
 private func proposalString(_ key: String) -> String { localized(key, table: "FileProposal") }
 
-/// A saved Markdown snapshot for GitHub's new-file form. The URL carries
-/// only the destination. The author pastes the text and creates the branch.
+/// A saved file and the exact base checked for path collisions. The fallback URL carries only its destination.
 struct FileProposal: Sendable {
     enum Failure: String, LocalizedError {
-        case unsaved, invalid, unavailable, existing, changed, clipboard, browser
+        case unsaved, invalid, unavailable, existing, changed, clipboard, browser, writeFailed
         var errorDescription: String? { proposalString(rawValue) }
     }
 
@@ -18,24 +17,40 @@ struct FileProposal: Sendable {
     let markdown: String
     let url: URL
 
+    let baseCommit: String
+
     @MainActor
-    func confirmation() -> NSAlert {
+    func creationConfirmation(file: URL, branch: String, login: String?) throws -> NSAlert {
         let alert = NSAlert()
-        alert.messageText = proposalString("title")
-        alert.informativeText = "\(repository) • \(branch)\n\(path)\n\n" + proposalString("detail")
-        let scroll = NSTextView.scrollableTextView()
-        scroll.frame.size = NSSize(width: 440, height: 190)
-        scroll.borderType = .bezelBorder
-        let text = scroll.documentView as! NSTextView
+        alert.messageText = proposalString("createTitle")
+        let account = login.map { "@" + $0 } ?? proposalString("accountUnavailable")
+        alert.informativeText = [
+            "\(repository) • \(branch) → \(self.branch)", account, "Add \(path)",
+            proposalString(login == nil ? "detail" : "createDetail"),
+        ].joined(separator: "\n")
+        let preview = ReaderView()
+        preview.frame.size = NSSize(width: 440, height: 160)
+        preview.allowsRemoteImages = false
+        preview.setAccessibilityLabel(proposalString("preview"))
+        try preview.showDocument(markdown, at: file)
+        let source = NSTextView.scrollableTextView()
+        source.frame.size = NSSize(width: 440, height: 120)
+        let text = source.documentView as! NSTextView
         text.isEditable = false
         text.isRichText = false
-        text.isAutomaticLinkDetectionEnabled = false
         text.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
-        text.textContainerInset = NSSize(width: 6, height: 8)
-        text.setAccessibilityLabel(proposalString("preview"))
         text.string = markdown
-        text.scrollToBeginningOfDocument(nil)
-        alert.accessoryView = scroll
+        text.setAccessibilityLabel(proposalString("preview"))
+        let stack = NSStackView(views: [preview, source])
+        stack.orientation = .vertical
+        stack.spacing = 8
+        stack.frame.size = NSSize(width: 440, height: 288)
+        preview.widthAnchor.constraint(equalToConstant: 440).isActive = true
+        preview.heightAnchor.constraint(equalToConstant: 160).isActive = true
+        source.widthAnchor.constraint(equalToConstant: 440).isActive = true
+        source.heightAnchor.constraint(equalToConstant: 120).isActive = true
+        alert.accessoryView = stack
+        if login != nil { alert.addButton(withTitle: proposalString("createAction")) }
         alert.addButton(withTitle: proposalString("continue"))
         alert.addButton(withTitle: writingString("cancel")).keyEquivalent = "\u{1b}"
         return alert
@@ -125,7 +140,9 @@ extension GitHubReviewClient {
         guard (try? git(listing)) == path + "\0" else { throw Failure.existing }
         // A directory in the working tree may be a file, link or submodule
         // on the target branch. Inspect all parent paths in the same query.
-        for revision in [checkout.head, reference] {
+        let base = try git(["rev-parse", "--verify", reference + "^{commit}"])
+        guard GitInspection.isCommitID(base) else { throw Failure.unavailable }
+        for revision in [checkout.head, base] {
             guard let matches = try? git(["--literal-pathspecs", "ls-tree", "-z", revision, "--"] + paths) else {
                 throw Failure.unavailable
             }
@@ -138,9 +155,9 @@ extension GitHubReviewClient {
             }
         }
         let safe = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
-        guard let base = branch.addingPercentEncoding(withAllowedCharacters: safe),
+        guard let encodedBranch = branch.addingPercentEncoding(withAllowedCharacters: safe),
             let name = path.addingPercentEncoding(withAllowedCharacters: safe),
-            let url = URL(string: "https://github.com/\(checkout.repository)/new/\(base)?filename=\(name)")
+            let url = URL(string: "https://github.com/\(checkout.repository)/new/\(encodedBranch)?filename=\(name)")
         else { throw Failure.invalid }
         guard
             let data = try? ReaderFileData.read(
@@ -149,6 +166,7 @@ extension GitHubReviewClient {
             !markdown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         else { throw Failure.invalid }
         guard file.version == WorkspaceFile.Version(file.url) else { throw Failure.changed }
-        return FileProposal(repository: checkout.repository, branch: branch, path: path, markdown: markdown, url: url)
+        return FileProposal(
+            repository: checkout.repository, branch: branch, path: path, markdown: markdown, url: url, baseCommit: base)
     }
 }

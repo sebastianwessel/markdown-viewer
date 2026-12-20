@@ -30,7 +30,6 @@
 "stale" = "Pull Request, Konto, lokaler Stand oder Feedback haben sich geändert. Schließe das Fenster und prüfe den neuen Stand.";
 "pending" = "Du hast hier bereits einen Review-Entwurf. Schließe ihn auf GitHub ab, bevor du einen neuen erstellst.";
 "cannotRead" = "Der Pull Request konnte nicht geladen werden. Prüfe deine Verbindung und die Zugriffsrechte für das Repository.";
-"uncertain" = "GitHub hat den Entwurf nicht bestätigt. Der lokale Stand bleibt gesichert. Prüfe GitHub, bevor du es erneut versuchst.";
 "checkpoint" = "Der lokale Stand der ausgewählten Dateien konnte nicht gesichert werden. Dein Feedback wurde nicht gesendet.";
 "rejected" = "Der Entwurf konnte nicht erstellt werden. Prüfe deine Zugriffsrechte und den Pull Request auf GitHub.";
 "choosePull" = "Pull Request auswählen…";
@@ -38,3 +37,17 @@
 "tooLarge" = "Das Review ist zu groß. Öffne es auf GitHub oder gib die Nummer eines einzelnen Pull Requests ein.";
 "missingRevisions" = "Lade den Pull Request und den Zielbranch in deinem Git-Programm und versuche es erneut.";
 "fetchRevisions" = "Lokal fehlen Commits. Führe diese Befehle im Repository aus und versuche es erneut.\ngit fetch origin\ngit fetch origin pull/%ld/head";
+"submit" = "Review abschicken";
+"submitHelp" = "Sende die Kommentare jetzt an den Autor. Das Review genehmigt den Pull Request nicht und fordert keine Änderungen an.";
+"submitted" = "Review abgeschickt. Deine Kommentare sind auf GitHub sichtbar.";
+"pendingOption" = "Stattdessen als Review-Entwurf speichern";
+"defaultSummary" = "Ich habe die Änderungen unten kommentiert.";
+"introduction" = "Zusammenfassung hinzufügen…";
+"formatted" = "Vorschau";
+"suggest" = "Änderungen vorschlagen…";
+"suggestHelp" = "Bearbeite die vollständigen Zeilen. Der Vorschlag lässt sich auf GitHub übernehmen. Beim Schließen des Reviews gehen ungesendete Vorschläge verloren.";
+"replacement" = "Markdown-Ersatztext";
+"addSuggestion" = "Vorschlag hinzufügen";
+"updateSuggestion" = "Vorschlag aktualisieren";
+"removeSuggestion" = "Vorschlag entfernen";
+"uncertain" = "GitHub hat das Review nicht bestätigt. Prüfe den Pull Request vor einem neuen Versuch. Der lokale Stand bleibt gesichert.";

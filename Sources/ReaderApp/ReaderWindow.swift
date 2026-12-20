@@ -68,6 +68,14 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
     private var agentReturn: (intent: ReviewIntent?, inspector: InspectorState)?
     private var reviewingFiles = false
     private var pullContext: (root: URL, baseline: GitComparisonBaseline, pull: GitHubReviewClient.Pull)?
+    private var pullCommentsRequest: Task<Void, Never>?
+    private var pullCommentsCache: PullRequestComments?
+    private var pullCommentsRoot: URL?
+    private var pullCommentsIdentity: GitHubReviewClient.Pull?
+    private var pullCommentsUsed = false
+    private var pullCommentsLoading = false
+    private var pullCommentsFailed = false
+    private var toolbarPullNumber: Int?
     private var activePull: GitHubReviewClient.Pull? {
         guard let context = pullContext, context.root == repositoryRoot, comparison.isActive,
             comparison.baseline == context.baseline,
@@ -796,6 +804,10 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         reviewSidebar.repositoryNavigation.update(
             root: repositoryRoot, baseline: comparison.isActive ? comparison.baseline : .workingTree,
             pullNumber: activePull?.number)
+        if toolbarPullNumber != activePull?.number {
+            toolbarPullNumber = activePull?.number
+            window?.toolbar?.validateVisibleItems()
+        }
         sidebar.updateSummary(comparison.summaryInput)
         if pullContext?.root != repositoryRoot { pullContext = nil }
         guard writer == nil else { return }
@@ -1437,11 +1449,37 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
             guard let self, self.documentURL == documentURL, repositoryRoot == root else { return }
             beginPullReview(in: root, target: branch, pull: pull, anchor: anchor)
         }
+        let cachedComments: PullRequestComments?
+        if action == .comments, !pullCommentsUsed, pullCommentsRoot == root,
+            let list = pullCommentsCache, let pull = activePull, list.pull.matches(pull)
+        {
+            cachedComments = list
+            pullCommentsUsed = true
+        } else {
+            cachedComments = nil
+        }
         PullRequestWorkspace.present(
             action, on: window, root: root, preferredPull: activePull, selectedPull: selected,
+            initialComments: cachedComments,
+            commentsUpdated: { [weak self] target, list in
+                guard let self, self.repositoryRoot == root, self.pullCommentsRoot == root,
+                    let pull = self.activePull, self.pullCommentsIdentity?.matches(pull) == true,
+                    target.number == pull.number, pull.belongs(to: target.repository)
+                else { return }
+                self.pullCommentsRequest?.cancel()
+                self.pullCommentsLoading = false
+                if let list, list.pull.matches(pull) {
+                    self.pullCommentsCache = list
+                    self.pullCommentsFailed = false
+                } else {
+                    self.pullCommentsCache = nil
+                    self.pullCommentsFailed = true
+                }
+                self.window?.toolbar?.validateVisibleItems()
+            },
             editComment: onEditPullComment,
-            showComment: { branch, pull, path, line, previous in
-                begin(branch, pull, .init(path: path, line: line, previous: previous))
+            showComment: { branch, pull, anchor in
+                begin(branch, pull, anchor)
             }, compare: { branch, pull in begin(branch, pull, nil) })
     }
 
@@ -1452,6 +1490,27 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         anchor: PullRequestComment.Anchor? = nil
     ) {
         guard repositoryRoot == root, target.pinnedCommit == pull.base.sha else { return }
+        pullCommentsRequest?.cancel()
+        pullCommentsCache = nil
+        pullCommentsRoot = root
+        pullCommentsIdentity = pull
+        pullCommentsUsed = false
+        pullCommentsFailed = false
+        pullCommentsLoading = true
+        pullCommentsRequest = Task { [weak self] in
+            let client = GitHubReviewClient(root: root)
+            let list: PullRequestComments?
+            do {
+                let origin = try await client.origin()
+                guard pull.belongs(to: origin) else { throw GitHubReviewError.stale }
+                let target = try PullRequestTarget(input: "#\(pull.number)", repository: origin)
+                list = try await client.inlineComments(target)
+            } catch { list = nil }
+            guard !Task.isCancelled, let self else { return }
+            pullCommentsLoading = false
+            if let list, list.pull.matches(pull) { pullCommentsCache = list } else { pullCommentsFailed = true }
+            window?.toolbar?.validateVisibleItems()
+        }
         let source = GitComparisonBranch(
             ref: "refs/pull/\(pull.number)/head", name: pull.head.ref, isRemote: true, pinnedCommit: pull.head.sha)
         startComparison(in: root, baseline: .pair(source: source, target: target), pull: pull, anchor: anchor)
@@ -1532,7 +1591,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
                 }
             }
             if comparison.revealPullComment(
-                path: anchor.path, line: anchor.line,
+                path: anchor.path, line: anchor.line, startLine: anchor.startLine,
                 previous: anchor.previous, head: pull.head.sha)
             {
                 return
@@ -1668,7 +1727,32 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
 
     func validateToolbarItem(_ item: NSToolbarItem) -> Bool {
         if item.itemIdentifier == Self.assistantID { return canAsk }
-        if item.itemIdentifier == Self.pullID { return canReviewRepository || canChoosePullRepository }
+        if item.itemIdentifier == Self.pullID {
+            if let pull = activePull {
+                let label: String
+                let samePull = pullCommentsRoot == repositoryRoot && pullCommentsIdentity?.matches(pull) == true
+                if samePull && pullCommentsLoading {
+                    label = pullRequestString("loadingComments")
+                } else if samePull && pullCommentsFailed {
+                    label = pullRequestString("commentsUnavailable")
+                } else if samePull, let list = pullCommentsCache, list.pull.matches(pull) {
+                    label = String(format: pullRequestString("commentCount"), list.items.count)
+                } else {
+                    label = PullRequestWorkspace.Action.comments.title
+                }
+                item.label = label
+                item.toolTip = label
+                item.image = NSImage(systemSymbolName: "text.bubble", accessibilityDescription: label)
+                item.action = #selector(pullComments)
+            } else {
+                let label = PullRequestWorkspace.Action.open.title
+                item.label = label
+                item.toolTip = label + " (⇧⌘P)"
+                item.image = NSImage(systemSymbolName: "arrow.triangle.pull", accessibilityDescription: label)
+                item.action = #selector(reviewPullRequest)
+            }
+            return canReviewRepository || canChoosePullRepository
+        }
         if item.itemIdentifier == Self.compareID {
             return window?.attachedSheet == nil && (documentURL != nil || writer != nil)
         }

@@ -2,10 +2,18 @@ import AppKit
 import ReaderRendering
 
 extension GitSnapshot {
-    func verifiedCommentLine(path: String, line: Int, previous: Bool, head: String) -> (String, NSRange)? {
+    func verifiedCommentLine(path: String, line: Int, startLine: Int? = nil, previous: Bool, head: String) -> (
+        String, NSRange
+    )? {
+        let first = startLine ?? line
         guard currentCommit == head, change.path.utf8.elementsEqual(path.utf8),
-            let (source, range) = sourceLine(line, previous: previous), range.length > 0,
-            GitHubReviewPreview.lines(for: range, in: source, patch: diff, previous: previous) == line...line
+            first > 0, first <= line,
+            let (source, start) = sourceLine(first, previous: previous),
+            let (_, end) = sourceLine(line, previous: previous),
+            end.upperBound > start.location
+        else { return nil }
+        let range = NSRange(start.location..<end.upperBound)
+        guard GitHubReviewPreview.lines(for: range, in: source, patch: diff, previous: previous) == first...line
         else { return nil }
         return (source, range)
     }
@@ -130,9 +138,10 @@ final class DocumentReviewSession: NSViewController {
 
     /// GitHub numbers LF-delimited lines. Verify that the exact source line
     /// occurs in the local patch on the indicated side before navigating.
-    func revealPullComment(path: String, line: Int, previous: Bool, head: String) -> Bool {
+    func revealPullComment(path: String, line: Int, startLine: Int? = nil, previous: Bool, head: String) -> Bool {
         guard let input = summaryInput,
-            let (_, range) = input.snapshot.verifiedCommentLine(path: path, line: line, previous: previous, head: head)
+            let (_, range) = input.snapshot.verifiedCommentLine(
+                path: path, line: line, startLine: startLine, previous: previous, head: head)
         else { return false }
         return revealSource(input.id, range: range, earlier: previous, comment: false)
     }

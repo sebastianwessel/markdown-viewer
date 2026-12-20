@@ -26,7 +26,7 @@ final class ReviewWorkspaceTests: XCTestCase {
 
     func testWorkspaceUsesFullDeliveryMessageFromReviewTable() {
         // This key is only the first sentence in both languages.
-        XCTAssertNotEqual(workspaceString("GitHub draft created."), "GitHub draft created.")
+        XCTAssertNotEqual(workspaceString("GitHub review sent."), "GitHub review sent.")
     }
 
     func testPrepareReviewExcludesPrivateResolvedAndEmptyRequests() throws {
@@ -179,7 +179,7 @@ final class ReviewWorkspaceTests: XCTestCase {
         let first = try request(in: folder, file: "a.md", comment: "Fix this paragraph")
         let second = try request(in: folder, file: "b.md", comment: "Clarify this warning")
         let third = try request(in: folder, file: "c.md", comment: "Withdrawn comment")
-        let workspace = ReviewWorkspace(root: folder, drafts: [first, second, third])
+        let workspace = ReviewWorkspace(root: folder, drafts: [first, second, third], prefersGitHub: true)
         let panel = try XCTUnwrap(workspace.window)
         defer { panel.close() }
         let view = try XCTUnwrap(panel.contentView)
@@ -192,6 +192,11 @@ final class ReviewWorkspaceTests: XCTestCase {
         let preview = try XCTUnwrap(descendants(NSTextView.self, in: view).first)
         let action = try XCTUnwrap(
             descendants(NSButton.self, in: view).first { $0.title == workspaceString("GitHub PR…") })
+        XCTAssertEqual(action.keyEquivalent, "\r")
+        XCTAssertEqual(action.keyEquivalentModifierMask, [.command])
+        let copy = try XCTUnwrap(
+            descendants(NSButton.self, in: view).first { $0.title == workspaceString("Copy Markdown") })
+        XCTAssertTrue(copy.keyEquivalent.isEmpty)
         try ReviewStore(document: third.url).update { $0[0].intent = .note }
         try press(action)
         XCTAssertTrue(previews.isEmpty)

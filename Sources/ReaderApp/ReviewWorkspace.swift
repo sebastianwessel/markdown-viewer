@@ -23,6 +23,7 @@ private final class ReviewBackground: NSView {
 
 @MainActor
 final class ReviewWorkspace: NSWindowController, NSMenuItemValidation {
+    private let prefersGitHub: Bool
     var onGitHub: ((NSWindow, [ReviewDraft], @escaping ([ReviewDraft]) -> Void) -> Void)?
     var onReturnFeedback: ((String) throws -> Void)? {
         didSet { mode.setEnabled(onReturnFeedback == nil, forSegment: 1) }
@@ -85,8 +86,9 @@ final class ReviewWorkspace: NSWindowController, NSMenuItemValidation {
 
     init(
         root: URL, drafts: [ReviewDraft], checking: Bool = false, store: ReviewCheckpointStore? = nil,
-        branch: ReviewBranchScope? = nil
+        branch: ReviewBranchScope? = nil, prefersGitHub: Bool = false
     ) {
+        self.prefersGitHub = prefersGitHub
         self.branch = branch
         let requests = drafts.filter { branch?.accepts($0.note, at: $0.url) != false }
         selection = ReviewSelection(root: root, drafts: requests)
@@ -233,9 +235,7 @@ final class ReviewWorkspace: NSWindowController, NSMenuItemValidation {
             field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         }
         done.keyEquivalent = "\u{1b}"
-        copy.keyEquivalent = "\r"
-        copy.keyEquivalentModifierMask = [.command]
-        copy.toolTip = workspaceString("Copy Markdown") + " (⌘↩)"
+
         export.keyEquivalent = "s"
         export.keyEquivalentModifierMask = [.command]
         next.keyEquivalent = "]"
@@ -248,7 +248,9 @@ final class ReviewWorkspace: NSWindowController, NSMenuItemValidation {
         github.toolTip = workspaceString("Preview selected requests on GitHub without Markdown focus instructions.")
         for control in [dates, refresh, trash, responses] { control.isHidden = true }
         let header = NSStackView(views: [mode, NSView(), profiles, dates, refresh, responses, trash])
-        let footer = NSStackView(views: [done, progress, NSView(), github, follow, next, export, copy, send])
+        let footerButtons: [NSView] =
+            prefersGitHub ? [follow, next, export, copy, github, send] : [github, follow, next, export, copy, send]
+        let footer = NSStackView(views: [done, progress, NSView()] + footerButtons)
         let top = NSBox()
         let bottom = NSBox()
         let divider = NSBox()
@@ -389,6 +391,12 @@ final class ReviewWorkspace: NSWindowController, NSMenuItemValidation {
         follow.isHidden = !checking || !ready
         follow.title = workspaceString(following ? "Back" : "Follow-up")
         copy.title = workspaceString(following ? "Copy Follow-up" : "Copy Markdown")
+        let useGitHub = prefersGitHub && !github.isHidden
+        github.keyEquivalent = useGitHub ? "\r" : ""
+        github.keyEquivalentModifierMask = [.command]
+        copy.keyEquivalent = useGitHub ? "" : "\r"
+        copy.keyEquivalentModifierMask = [.command]
+        copy.toolTip = useGitHub ? nil : copy.title + " (⌘↩)"
         for button in [copy, export, send, github] { button.isEnabled = ready }
     }
 
@@ -497,7 +505,7 @@ final class ReviewWorkspace: NSWindowController, NSMenuItemValidation {
                 selection.excludeDelivered(delivered)
                 selection.removeStaleRequests()
                 prepare()
-                message(workspaceString("GitHub draft created."))
+                message(workspaceString("GitHub review sent."))
             }
         } catch {
             selection.removeStaleRequests()

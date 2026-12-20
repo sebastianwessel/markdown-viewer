@@ -1,6 +1,7 @@
 #if !APP_STORE
     import AppKit
     import XCTest
+    import ReaderRendering
 
     @testable import ReaderApp
 
@@ -66,6 +67,8 @@
             let proposal = try await client.fileProposal(file, home: root, xdg: nil)
             XCTAssertEqual(proposal.repository, "editor/docs")
             XCTAssertEqual(proposal.branch, "main")
+            let base = String(decoding: try git("rev-parse", "origin/main"), as: UTF8.self)
+            XCTAssertEqual(proposal.baseCommit, base.trimmingCharacters(in: .newlines))
             XCTAssertEqual(proposal.path, "docs/Übersicht #2 & +.md")
             let parts = try XCTUnwrap(URLComponents(url: proposal.url, resolvingAgainstBaseURL: false))
             XCTAssertEqual(parts.scheme, "https")
@@ -74,11 +77,21 @@
             XCTAssertEqual(parts.queryItems, [URLQueryItem(name: "filename", value: proposal.path)])
             XCTAssertFalse(proposal.url.absoluteString.contains("+"))
             XCTAssertNil(parts.fragment)
-            let alert = proposal.confirmation()
-            let preview = try XCTUnwrap((alert.accessoryView as? NSScrollView)?.documentView as? NSTextView)
-            XCTAssertFalse(preview.isEditable)
-            XCTAssertEqual(preview.string, content)
-            XCTAssertEqual(alert.buttons.last?.keyEquivalent, "\u{1b}")
+            let creation = try proposal.creationConfirmation(
+                file: file.url, branch: "markdown-viewer/test", login: "editor")
+            XCTAssertTrue(creation.informativeText.contains("markdown-viewer/test → main"))
+            XCTAssertTrue(creation.informativeText.contains("editor"))
+            let stack = try XCTUnwrap(creation.accessoryView as? NSStackView)
+            let source = try XCTUnwrap((stack.arrangedSubviews.last as? NSScrollView)?.documentView as? NSTextView)
+            XCTAssertEqual(source.string, content)
+            let rendered = try XCTUnwrap(stack.arrangedSubviews.first as? ReaderView)
+            XCTAssertFalse(rendered.allowsRemoteImages)
+            XCTAssertFalse(source.isEditable)
+            XCTAssertEqual(creation.buttons.last?.keyEquivalent, "\u{1b}")
+            let fallback = try proposal.creationConfirmation(file: file.url, branch: "markdown-viewer/test", login: nil)
+            XCTAssertEqual(fallback.buttons.count, 2)
+            XCTAssertEqual(fallback.buttons.first?.title, localized("continue", table: "FileProposal"))
+            XCTAssertEqual(fallback.buttons.last?.keyEquivalent, "\u{1b}")
             var copied: String?
             var opened: URL?
             try proposal.continueOnGitHub(

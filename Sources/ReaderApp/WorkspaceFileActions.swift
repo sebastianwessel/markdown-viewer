@@ -10,6 +10,7 @@ final class WorkspaceFileActions {
     private let writing: WritingSessions
     private let readers: () -> [ReaderWindow]
     private(set) var isMoving = false
+    private var isProposing = false
 
     init(writing: WritingSessions, readers: @escaping () -> [ReaderWindow]) {
         self.writing = writing
@@ -60,6 +61,9 @@ final class WorkspaceFileActions {
     }
 
     private func propose(_ file: WorkspaceFile, from window: NSWindow) async throws {
+        guard !isProposing else { throw WorkspaceFile.Failure.busy }
+        isProposing = true
+        defer { isProposing = false }
         let client = GitHubReviewClient(root: ReaderWindow.inferredRoot(for: file.url))
         func checkEditor() throws {
             if let writer = writing.existing(for: file.url), writer.isSaving || writer.hasChanges {
@@ -70,13 +74,61 @@ final class WorkspaceFileActions {
         try checkEditor()
         let proposal = try await client.fileProposal(file)
         try checkEditor()
-        guard window.isVisible, window.attachedSheet == nil,
-            await proposal.confirmation().beginSheetModal(for: window) == .alertFirstButtonReturn
-        else { return }
+        guard window.isVisible, window.attachedSheet == nil else { return }
+        let login = try? await client.signedInLogin()
+        try checkEditor()
+        guard window.isVisible, window.attachedSheet == nil else { return }
+        let branch = "markdown-viewer/docs-" + UUID().uuidString.lowercased().prefix(12)
+        let result = await (try proposal.creationConfirmation(file: file.url, branch: branch, login: login))
+            .beginSheetModal(for: window)
+        let manual = login == nil ? result == .alertFirstButtonReturn : result == .alertSecondButtonReturn
+        guard manual || result == .alertFirstButtonReturn else { return }
         let current = try await client.fileProposal(file)
         try checkEditor()
         guard window.isVisible, window.attachedSheet == nil else { return }
-        try proposal.continueOnGitHub(current: current)
+        guard proposal.url == current.url, proposal.baseCommit == current.baseCommit,
+            proposal.markdown.utf8.elementsEqual(current.markdown.utf8)
+        else {
+            throw FileProposal.Failure.changed
+        }
+        if manual {
+            try proposal.continueOnGitHub(current: current)
+            return
+        }
+        guard let login else { throw GitHubReviewError.signIn }
+        do {
+            let url: URL
+            do {
+                let progress = progressSheet(in: window, message: pullRequestString("publishing"))
+                defer { window.endSheet(progress) }
+                url = try await client.createFileProposal(proposal, branch: branch, login: login)
+            }
+            if !NSWorkspace.shared.open(url), window.isVisible {
+                let alert = NSAlert()
+                alert.messageText = localized("created", table: "FileProposal")
+                alert.informativeText = url.absoluteString
+                alert.addButton(withTitle: writingString("cancel"))
+                await alert.beginSheetModal(for: window)
+            }
+        } catch let error as GitHubReviewClient.ProposalCreationFailure {
+            guard let branch = error.branch else {
+                if let failure = error.underlying as? FileProposal.Failure { throw failure }
+                throw FileProposal.Failure.writeFailed
+            }
+            let alert = NSAlert()
+            alert.messageText = localized("creationFailed", table: "FileProposal")
+            alert.informativeText =
+                localized("creationUncertain", table: "FileProposal")
+                + "\n\n\(proposal.repository) • \(branch)"
+            alert.addButton(withTitle: localized("openRepository", table: "FileProposal"))
+            alert.addButton(withTitle: writingString("cancel"))
+            if window.isVisible, await alert.beginSheetModal(for: window) == .alertFirstButtonReturn,
+                let url = URL(string: "https://github.com/\(proposal.repository)/branches")
+            {
+                _ = NSWorkspace.shared.open(url)
+            }
+        }
+
     }
 
     private func askForName(in window: NSWindow, proposed: String, file: URL, issue: String?) async -> String? {
@@ -111,11 +163,16 @@ final class WorkspaceFileActions {
             guard reader.documentURL?.path == file.path, let window = reader.window,
                 window.isVisible || window.tabGroup != nil
             else { return nil }
-            let spinner = NSProgressIndicator.smallSpinner()
-            spinner.indicate(file.lastPathComponent)
-            let label = NSTextField(labelWithString: file.lastPathComponent)
-            label.lineBreakMode = .byTruncatingMiddle
-            label.widthAnchor.constraint(lessThanOrEqualToConstant: 300).isActive = true
+            return progressSheet(in: window, message: file.lastPathComponent)
+        }
+    }
+
+    private func progressSheet(in window: NSWindow, message: String) -> NSPanel {
+        let spinner = NSProgressIndicator.smallSpinner()
+        spinner.indicate(message)
+        let label = NSTextField(labelWithString: message)
+        label.lineBreakMode = .byTruncatingMiddle
+        label.widthAnchor.constraint(lessThanOrEqualToConstant: 300).isActive = true
             let row = NSStackView(views: [spinner, label])
             row.edgeInsets = NSEdgeInsets(top: 16, left: 20, bottom: 16, right: 20)
             let sheet = NSPanel(contentRect: .zero, styleMask: .titled, backing: .buffered, defer: false)
@@ -124,7 +181,6 @@ final class WorkspaceFileActions {
             sheet.animationBehavior = .none
             window.beginSheet(sheet)
             return sheet
-        }
     }
 
     func apply(_ file: WorkspaceFile, renameTo name: String?) async throws {

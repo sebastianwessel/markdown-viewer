@@ -30,7 +30,6 @@
 "stale" = "The pull request, account, checkout or feedback changed. Close this sheet and review the current version.";
 "pending" = "You already have a pending review here. Open GitHub to finish it before creating another.";
 "cannotRead" = "Couldn’t load the pull request. Check your network connection and repository access, then try again.";
-"uncertain" = "GitHub didn’t confirm a pending review. The local snapshot was kept. Check GitHub before trying again.";
 "checkpoint" = "Couldn’t save a local snapshot of the selected files. Your feedback hasn’t been sent.";
 "rejected" = "The review couldn’t be created. Check your access and the pull request on GitHub.";
 "choosePull" = "Choose a pull request…";
@@ -38,3 +37,17 @@
 "tooLarge" = "This review is too large to load here. Open it on GitHub or enter a specific pull request number.";
 "missingRevisions" = "Fetch the pull request and its target branch in your Git client, then try again.";
 "fetchRevisions" = "Some commits are missing locally. Run these commands in the repository, then try again.\ngit fetch origin\ngit fetch origin pull/%ld/head";
+"submit" = "Submit Review";
+"submitHelp" = "Send these comments to the author now. This won’t approve the pull request or request changes.";
+"submitted" = "Review submitted. Your comments are visible on GitHub.";
+"pendingOption" = "Save as a pending review instead";
+"defaultSummary" = "I left comments on the changes below.";
+"introduction" = "Add a review summary…";
+"formatted" = "Preview";
+"suggest" = "Suggest Changes…";
+"suggestHelp" = "Edit the complete lines below. The author can apply your replacement on GitHub. Closing this review discards unsent suggestions.";
+"replacement" = "Replacement Markdown";
+"addSuggestion" = "Add Suggestion";
+"updateSuggestion" = "Update Suggestion";
+"removeSuggestion" = "Remove Suggestion";
+"uncertain" = "GitHub didn’t confirm the review. Check the pull request before trying again. The local snapshot was kept.";

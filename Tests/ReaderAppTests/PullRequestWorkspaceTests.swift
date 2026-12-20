@@ -22,6 +22,9 @@ final class PullRequestWorkspaceTests: XCTestCase {
         var forcePush = false
         var requests: [String] = []
         var comments: [[String: Any]] = []
+        var sentReplies: [(String, String)] = []
+        var login = "alice"
+        var postError: GitHubReviewError?
 
         func client() -> GitHubReviewClient {
             GitHubReviewClient(root: URL(fileURLWithPath: "/"), run: run)
@@ -53,10 +56,18 @@ final class PullRequestWorkspaceTests: XCTestCase {
                 default: XCTFail("Unexpected Git command \(args)")
                 }
             case .api(let path, let input):
-                XCTAssertNil(input)
                 requests.append(path)
-                switch path {
-                case "user": return Data(#"{"login":"alice"}"#.utf8)
+                if let input {
+                    let json = try XCTUnwrap(JSONSerialization.jsonObject(with: input) as? [String: String])
+                    let body = try XCTUnwrap(json["body"])
+                    sentReplies.append((path, body))
+                    if let postError { throw postError }
+                    return try JSONSerialization.data(withJSONObject: [
+                        "id": 80, "body": body, "user": ["login": "alice"],
+                    ])
+                }
+                switch path.lowercased() {
+                case "user": return try JSONSerialization.data(withJSONObject: ["login": login])
                 case "repos/editor/docs/pulls/42/comments?per_page=100&page=1":
                     return try JSONSerialization.data(withJSONObject: Array(comments.prefix(100)))
                 case "repos/editor/docs/pulls/42/comments?per_page=100&page=2":
@@ -190,6 +201,8 @@ final class PullRequestWorkspaceTests: XCTestCase {
         let client = checkout.client()
         let pull = try await client.openPulls(in: "editor/docs").first
         let sheet = PullRequestWorkspace(action: .comments, client: client, preferredPull: pull)
+        var counts: [Int] = []
+        sheet.commentsUpdated = { _, list in if let list { counts.append(list.items.count) } }
         let parent = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 650, height: 480),
             styleMask: [.titled], backing: .buffered, defer: false)
@@ -210,14 +223,14 @@ final class PullRequestWorkspaceTests: XCTestCase {
         let find = NSMenuItem(title: "", action: #selector(ReaderWindow.findInDocument(_:)), keyEquivalent: "f")
         find.tag = NSTextFinder.Action.showFindInterface.rawValue
         XCTAssertFalse(sheet.validateMenuItem(find))
-        for _ in 0..<150 where !primary.isEnabled { try await Task.sleep(for: .milliseconds(20)) }
-        XCTAssertEqual(primary.keyEquivalent, "\r")
+        for _ in 0..<150 where !sheet.validateMenuItem(find) { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertTrue(sheet.validateMenuItem(find))
+        XCTAssertEqual(counts, [1])
         func load() async throws {
             XCTAssertTrue(primary.sendAction(primary.action, to: primary.target))
             for _ in 0..<150 where !primary.isEnabled { try await Task.sleep(for: .milliseconds(20)) }
             XCTAssertTrue(sheet.validateMenuItem(find))
         }
-        try await load()
         content.layoutSubtreeIfNeeded()
         let filter = try XCTUnwrap(descendants(content).compactMap { $0 as? NSSearchField }.first)
         let host = try XCTUnwrap(
@@ -231,7 +244,9 @@ final class PullRequestWorkspaceTests: XCTestCase {
         filter.stringValue = "RAVI"
         XCTAssertTrue(filter.sendAction(filter.action, to: filter.target))
         XCTAssertEqual(host.rootView?.filter, "RAVI")
+        checkout.comments.append(comment.merging(["id": 20]) { _, new in new })
         try await load()
+        XCTAssertEqual(counts, [1, 2])
         XCTAssertEqual(host.rootView?.filter, "RAVI")
         XCTAssertEqual(filter.stringValue, "RAVI")
         let rows = try XCTUnwrap(host.rootView)
@@ -405,6 +420,57 @@ final class PullRequestWorkspaceTests: XCTestCase {
         ]
     }
 
+    func testReplyUsesRootThreadAndRejectsChangedFeedback() async throws {
+        let checkout = Checkout()
+        checkout.comments = [
+            comment, comment.merging(["id": 20, "body": "Follow-up", "in_reply_to_id": 19]) { _, new in new },
+        ]
+        let client = checkout.client()
+        let list = try await client.inlineComments(target())
+        let child = try XCTUnwrap(list.items.first(where: { $0.id == 20 }))
+        try await client.postReply("Thanks, fixed.", to: child, in: list)
+        XCTAssertEqual(checkout.sentReplies.count, 1)
+        XCTAssertEqual(checkout.sentReplies.first?.0, "repos/editor/docs/pulls/42/comments/19/replies")
+        XCTAssertEqual(checkout.sentReplies.first?.1, "Thanks, fixed.")
+        checkout.comments.removeLast()
+        do {
+            try await client.postReply("Again", to: child, in: list)
+            XCTFail("Removed feedback must not receive a reply")
+        } catch { XCTAssertEqual(error as? GitHubReviewError, .stale) }
+        XCTAssertEqual(checkout.sentReplies.count, 1)
+    }
+
+    func testCommentsAcceptOriginAndAPIOwnerCaseDifferences() async throws {
+        let checkout = Checkout()
+        checkout.origin = "https://github.com/Editor/Docs.git"
+        checkout.comments = [comment]
+        let mixedCase = try PullRequestTarget(input: "#42", repository: "Editor/Docs")
+        let list = try await checkout.client().inlineComments(mixedCase)
+        XCTAssertEqual(list.items.count, 1)
+        XCTAssertTrue(list.pull.belongs(to: "Editor/Docs"))
+    }
+
+    func testReplyRejectsAccountChangeAndDoesNotRetryAmbiguousPost() async throws {
+        let checkout = Checkout()
+        checkout.comments = [comment]
+        let client = checkout.client()
+        let list = try await client.inlineComments(target())
+        let item = try XCTUnwrap(list.items.first)
+        checkout.login = "other"
+        do {
+            try await client.postReply("Thanks", to: item, in: list)
+            XCTFail("Account changed")
+        } catch { XCTAssertEqual(error as? GitHubReviewError, .stale) }
+        XCTAssertTrue(checkout.sentReplies.isEmpty)
+        checkout.login = "alice"
+        checkout.postError = .cannotRead
+        do {
+            try await client.postReply("Thanks", to: item, in: list)
+            XCTFail("Ambiguous send")
+        } catch { XCTAssertEqual(error as? GitHubReviewError, .uncertain) }
+        XCTAssertEqual(checkout.sentReplies.count, 1)
+    }
+
     func testReadOnlyCommentsPaginateFilterAndBuildCanonicalDeepLinks() async throws {
         let checkout = Checkout()
         checkout.comments = Array(repeating: comment, count: 100)
@@ -417,7 +483,7 @@ final class PullRequestWorkspaceTests: XCTestCase {
         XCTAssertEqual(comments.help(canEdit: true), pullRequestString("editHelp"))
         XCTAssertEqual(comments.help(canEdit: false), pullRequestString("replyHelp"))
         XCTAssertEqual(comments.items.count, 2)
-        XCTAssertEqual(checkout.requests.count, 3)
+        XCTAssertEqual(checkout.requests.count, 4)
         XCTAssertEqual(comments.matching("RAVI").map(\.id), [19])
         XCTAssertEqual(comments.matching("paragraph").map(\.id), [19])
         XCTAssertEqual(comments.matching("old.md").map(\.id), [20])

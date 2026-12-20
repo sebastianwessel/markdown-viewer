@@ -82,7 +82,8 @@ final class PullRequestFilesTests: XCTestCase {
                         [
                         {"id":19,"path":"Plan.md","body":"Clarify","line":2,"side":"RIGHT","commit_id":"\(head)"},
                         {"id":20,"path":"Plan.md","body":"Old","line":2,"side":"LEFT","commit_id":"\(head)"},
-                        {"id":21,"path":"Plan.md","body":"Missing","line":9,"side":"RIGHT","commit_id":"\(head)"}
+                        {"id":21,"path":"Plan.md","body":"Missing","line":9,"side":"RIGHT","commit_id":"\(head)"},
+                        {"id":22,"path":"Plan.md","body":"Suggestion","line":2,"start_line":1,"start_side":"RIGHT","side":"RIGHT","commit_id":"\(head)"}
                         ]
                         """.utf8)
                 }
@@ -107,7 +108,7 @@ final class PullRequestFilesTests: XCTestCase {
                 XCTFail("Unverified feedback opened a local edit")
             } catch PullRequestWorkspaceError.localMismatch {}
         }
-        for item in list.items.dropFirst() { try await reject(item) }
+        for item in list.items where item.id == 20 || item.id == 21 { try await reject(item) }
         let url = root.appendingPathComponent("Plan.md")
         let modified = plan + "Local addition"
         try Data(modified.utf8).write(to: url)
@@ -116,6 +117,44 @@ final class PullRequestFilesTests: XCTestCase {
         try Data(plan.utf8).write(to: url)
         try git("commit", "-qm", "Move HEAD")
         try await reject(list.items[0])
+    }
+
+    func testMultilineFeedbackEditsVerifiedRange() async throws {
+        let (client, list, branch) = try await localFeedback()
+        let item = try XCTUnwrap(list.items.first(where: { $0.id == 22 }))
+        let edit = try await client.localEdit(for: item, in: list, against: branch)
+        XCTAssertEqual((edit.draft.text as NSString).substring(with: edit.selection), "# Plan 🐈\nUpdate **this**.")
+    }
+
+    @MainActor
+    func testSuggestionParsingAndUndoableReplacement() throws {
+        _ = NSApplication.shared
+        XCTAssertEqual(
+            PullRequestSuggestion.replacement(in: "Please change:\n```suggestion\nNew 🐈\nSecond\n```"), "New 🐈\nSecond")
+        XCTAssertEqual(PullRequestSuggestion.replacement(in: "```suggestion\n```"), "")
+        let example = "```swift\nlet i = 1\n```"
+        XCTAssertEqual(PullRequestSuggestion.replacement(in: "````suggestion\n\(example)\n````"), example)
+        for body in [
+            "```suggestion:-1+1\nvalue\n```", "~~~suggestion\nvalue\n~~~",
+            "```suggestion\nx\n```\n```suggestion\ny\n```", "```swift\n```suggestion\nx\n```\n```",
+        ] {
+            XCTAssertNil(PullRequestSuggestion.replacement(in: body))
+        }
+        let view = MarkdownWritingTextView(frame: NSRect(x: 0, y: 0, width: 400, height: 200))
+        view.isRichText = false
+        view.allowsUndo = true
+        view.string = "One\nOld\nThree"
+        let window = NSWindow(contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = view
+        window.makeFirstResponder(view)
+        let selected = (view.string as NSString).range(of: "Old")
+        let range = try XCTUnwrap(PullRequestSuggestion.editRange(selected, in: view.string, replacement: ""))
+        XCTAssertTrue(view.insertLiteral("", replacing: range))
+        XCTAssertEqual(view.string, "One\nThree")
+        let undo = try XCTUnwrap(view.undoManager)
+        XCTAssertTrue(undo.canUndo)
+        undo.undo()
+        XCTAssertEqual(view.string, "One\nOld\nThree")
     }
 
     @MainActor

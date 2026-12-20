@@ -152,7 +152,9 @@ final class ReaderReviewFlow {
 
     func makeWorkspace(root: URL, drafts: [ReviewDraft], checking: Bool) -> ReviewWorkspace {
         let branch = request == nil ? branchScope?() : nil
-        let workspace = ReviewWorkspace(root: root, drafts: drafts, checking: checking, branch: branch)
+        let pull = branch?.isReady == true ? preferredPull?() : nil
+        let workspace = ReviewWorkspace(
+            root: root, drafts: drafts, checking: checking, branch: branch, prefersGitHub: pull != nil)
         workspace.activeDocumentURL = document
         if let request {
             workspace.onReturnFeedback = { [weak self, weak request] text in
@@ -164,7 +166,6 @@ final class ReaderReviewFlow {
         if ReaderDistribution.current.supportsExternalTools,
             FileManager.default.fileExists(atPath: root.appendingPathComponent(".git").path)
         {
-            let pull = branch?.isReady == true ? preferredPull?() : nil
             workspace.onGitHub = { parent, selection, completion in
                 GitHubReviewSheet.present(
                     on: parent, root: root, drafts: selection, preferredPull: pull, completion: completion)
