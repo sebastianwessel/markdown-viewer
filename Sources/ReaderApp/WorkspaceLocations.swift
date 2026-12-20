@@ -1,0 +1,112 @@
+import AppKit
+
+/// Navigation shortcuts are inert until a user picks a location. Never enumerate
+/// Home or probe a protected folder to populate the launch window.
+@MainActor
+final class WorkspaceLocations: NSObject {
+    let menu = NSPopUpButton(frame: .zero, pullsDown: true)
+    let places = NSStackView()
+    var openDocument: (() -> Void)?
+    var openFolder: (() -> Void)?
+    var browse: ((URL) -> Void)?
+    private var location: URL?
+    private var shortcuts: [URL] = []
+
+    override init() {
+        super.init()
+        menu.identifier = .init("workspaceLocation")
+        menu.isBordered = false
+        menu.alignment = .left
+        menu.font = .systemFont(ofSize: 13, weight: .semibold)
+        menu.cell?.lineBreakMode = .byTruncatingMiddle
+        menu.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        menu.setContentHuggingPriority(.fittingSizeCompression, for: .horizontal)
+        places.orientation = .vertical
+        places.alignment = .leading
+        places.spacing = 4
+        addShortcut(localized("Open Folder…"), symbol: "folder.badge.plus", action: #selector(chooseFolder))
+        if ReaderDistribution.current.supportsExternalTools {
+            let heading = NSTextField(labelWithString: sidebarString("Locations"))
+            heading.font = .systemFont(ofSize: 12, weight: .semibold)
+            heading.textColor = .secondaryLabelColor
+            if let last = places.arrangedSubviews.last { places.setCustomSpacing(16, after: last) }
+            places.addArrangedSubview(heading)
+            let manager = FileManager.default
+            addPlace(manager.homeDirectoryForCurrentUser, title: sidebarString("Home"), symbol: "house")
+            for (directory, name, symbol) in [
+                (FileManager.SearchPathDirectory.desktopDirectory, "Desktop", "desktopcomputer"),
+                (.documentDirectory, "Documents", "doc"),
+                (.downloadsDirectory, "Downloads", "arrow.down.circle"),
+            ] {
+                if let url = manager.urls(for: directory, in: .userDomainMask).first {
+                    addPlace(url, title: sidebarString(name), symbol: symbol)
+                }
+            }
+        }
+        menu.isHidden = true
+    }
+
+    private func addPlace(_ url: URL, title: String, symbol: String) {
+        let button = addShortcut(title, symbol: symbol, action: #selector(selectShortcut(_:)))
+        button.tag = shortcuts.count
+        button.toolTip = url.path
+        shortcuts.append(url)
+    }
+
+    @discardableResult
+    private func addShortcut(_ title: String, symbol: String, action: Selector) -> NSButton {
+        let button = NSButton(title: title, target: self, action: action)
+        button.bezelStyle = .recessed
+        button.showsBorderOnlyWhileMouseInside = true
+        button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+        button.imagePosition = .imageLeading
+        button.alignment = .left
+        button.cell?.lineBreakMode = .byTruncatingTail
+        button.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        places.addArrangedSubview(button)
+        button.widthAnchor.constraint(equalTo: places.widthAnchor).isActive = true
+        button.heightAnchor.constraint(equalToConstant: 28).isActive = true
+        return button
+    }
+
+    func display(_ folder: URL) {
+        guard location != folder else { return }
+        location = folder
+        places.isHidden = true
+        menu.isHidden = false
+        menu.removeAllItems()
+        menu.addItem(withTitle: folder.lastPathComponent)
+        menu.item(at: 0)?.image = NSImage(systemSymbolName: "folder", accessibilityDescription: nil)
+        menu.toolTip = folder.path
+        menu.setAccessibilityLabel(sidebarString("Browse folders"))
+        menu.setAccessibilityValue(folder.path)
+        guard let list = menu.menu else { return }
+        list.addItem(withTitle: localized("welcome.open"), action: #selector(chooseDocument), keyEquivalent: "")
+            .target = self
+        list.addItem(withTitle: localized("Open Folder…"), action: #selector(chooseFolder), keyEquivalent: "").target =
+            self
+        var parent = folder.deletingLastPathComponent()
+        if parent.path != "/" { list.addItem(.separator()) }
+        while parent.path != "/" && parent.path != "" {
+            let item = list.addItem(
+                withTitle: parent.lastPathComponent, action: #selector(selectParent(_:)), keyEquivalent: "")
+            item.image = NSImage(systemSymbolName: "folder", accessibilityDescription: nil)
+            item.toolTip = parent.path
+            item.representedObject = parent
+            item.target = self
+            let next = parent.deletingLastPathComponent()
+            if next == parent { break }
+            parent = next
+        }
+    }
+
+    @objc private func chooseDocument() { openDocument?() }
+    @objc private func chooseFolder() { openFolder?() }
+    @objc private func selectShortcut(_ button: NSButton) {
+        if shortcuts.indices.contains(button.tag) { browse?(shortcuts[button.tag]) }
+    }
+
+    @objc private func selectParent(_ item: NSMenuItem) {
+        if let folder = item.representedObject as? URL { browse?(folder) }
+    }
+}

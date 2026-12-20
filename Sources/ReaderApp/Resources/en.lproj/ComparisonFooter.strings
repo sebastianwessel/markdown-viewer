@@ -1,4 +1,3 @@
-"comparisonContext" = "Comparison";
-"workingCopy" = "Working copy: %@";
-"currentVersion" = "Current: %@";
+"workingCopy" = "Working Copy";
+"lastCommit" = "Last Commit";
 "unavailable" = "Unavailable";

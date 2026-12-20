@@ -5,23 +5,6 @@ import XCTest
 
 @MainActor
 final class DocumentToolbarTests: XCTestCase {
-    func testCompactModeKeepsSelectionAndRestoresLabel() throws {
-        _ = NSApplication.shared
-        let modes = CommentModePicker()
-        let item = modes.makeItem(.init("mode"))
-        let picker = try XCTUnwrap(item.view as? NSPopUpButton)
-        modes.refresh(mode: .question, enabled: true, compact: true)
-        let compactWidth = picker.intrinsicContentSize.width
-        XCTAssertEqual(picker.item(at: 0)?.title, "")
-        XCTAssertNotNil(picker.item(at: 0)?.image)
-        XCTAssertTrue(picker.toolTip?.contains(ReviewIntent.question.reviewTitle) == true)
-        XCTAssertEqual(
-            item.menuFormRepresentation?.submenu?.item(withTitle: ReviewIntent.question.modeTitle)?.state, .on)
-        modes.refresh(mode: .question, enabled: true, compact: false)
-        XCTAssertEqual(picker.item(at: 0)?.title, ReviewIntent.question.reviewTitle)
-        XCTAssertGreaterThan(picker.intrinsicContentSize.width, compactWidth)
-    }
-
     func testAppearanceMenuTracksAllWindowsAndDefault() throws {
         _ = NSApplication.shared
         let preferences = ReadingPreferences()
@@ -100,8 +83,17 @@ final class DocumentToolbarTests: XCTestCase {
         defer { reader.close() }
         let toolbar = try XCTUnwrap(reader.window?.toolbar)
         let ids = toolbar.items.map { $0.itemIdentifier.rawValue }
-        XCTAssertEqual(Array(ids.prefix(3)), ["filesSidebar", "history", "commentMode"])
-        XCTAssertTrue(toolbar.items[2].isNavigational)
+        #if APP_STORE
+            XCTAssertEqual(Array(ids.prefix(2)), ["filesSidebar", "history"])
+            XCTAssertTrue(Set(ids).isDisjoint(with: ["compareDocument", "openPullRequest"]))
+        #else
+            XCTAssertEqual(Array(ids.prefix(4)), ["filesSidebar", "history", "compareDocument", "openPullRequest"])
+            let modes = try XCTUnwrap(toolbar.items[2] as? NSToolbarItemGroup)
+            XCTAssertTrue(modes.isNavigational)
+            XCTAssertEqual(modes.subitems.count, 2)
+            XCTAssertEqual(modes.selectedIndex, 0)
+            XCTAssertFalse(reader.validateToolbarItem(toolbar.items[3]))
+        #endif
         XCTAssertTrue(ids.contains("askAssistant"))
         XCTAssertTrue(Set(ids).isDisjoint(with: ["shareDocument", "editDocument", "readingAppearance", "properties"]))
         let more = try XCTUnwrap(toolbar.items.first { $0.itemIdentifier.rawValue == "more" } as? NSMenuToolbarItem)

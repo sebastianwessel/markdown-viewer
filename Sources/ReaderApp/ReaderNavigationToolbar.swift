@@ -56,22 +56,14 @@ final class ReaderNavigationToolbar: NSObject {
 
     func makePathHeader() -> NSView {
         let header = NSView()
-        let separator = NSBox()
-        separator.boxType = .separator
-        for view in [pathControl, separator] {
-            view.translatesAutoresizingMaskIntoConstraints = false
-            header.addSubview(view)
-        }
+        pathControl.translatesAutoresizingMaskIntoConstraints = false
+        header.addSubview(pathControl)
         NSLayoutConstraint.activate([
             pathControl.leadingAnchor.constraint(equalTo: header.leadingAnchor, constant: 12),
             pathControl.trailingAnchor.constraint(equalTo: header.trailingAnchor, constant: -12),
             pathControl.topAnchor.constraint(equalTo: header.topAnchor, constant: 4),
             pathControl.bottomAnchor.constraint(equalTo: header.bottomAnchor, constant: -4),
             pathControl.heightAnchor.constraint(equalToConstant: 28),
-            separator.leadingAnchor.constraint(equalTo: header.leadingAnchor),
-            separator.trailingAnchor.constraint(equalTo: header.trailingAnchor),
-            separator.bottomAnchor.constraint(equalTo: header.bottomAnchor),
-            separator.heightAnchor.constraint(equalToConstant: 1),
         ])
         return header
     }

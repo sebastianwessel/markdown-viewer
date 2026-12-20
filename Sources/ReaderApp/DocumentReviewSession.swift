@@ -101,7 +101,7 @@ final class DocumentReviewSession: NSViewController {
     private var snapshotID = UUID()
 
     var branchReviewScope: ReviewBranchScope? {
-        guard isActive, !isCheckpoint, case .branch = baseline else { return nil }
+        guard isActive, !isCheckpoint, baseline != .workingTree else { return nil }
         return ReviewBranchScope(snapshot: isReady ? snapshot : nil)
     }
 
@@ -804,17 +804,14 @@ final class DocumentReviewSession: NSViewController {
             if changeCount == 0, snapshot.change.status == .renamed, let oldPath = snapshot.change.oldPath {
                 changesView.setStatus(localized("comparison.renamed") + " · " + oldPath + " → " + snapshot.change.path)
             } else if changeCount == 0 {
-                let message: String
                 if snapshot.old == nil && snapshot.new == nil {
-                    message = "comparison.fileNotInBranch"
+                    changesView.setStatus(localized("comparison.fileNotInBranch"))
                 } else if !snapshot.diff.isEmpty || (isCheckpoint && snapshot.old != snapshot.new) {
-                    message = "comparison.sourceOnly"
-                } else if baseline == .workingTree {
-                    message = "comparison.clean"
+                    changesView.setStatus(localized("comparison.sourceOnly"))
                 } else {
-                    message = "comparison.branchClean"
+                    let message = baseline == .workingTree ? "comparison.clean" : "comparison.branchClean"
+                    changesView.setStatus(reviewControlsString("reviewControls.unchanged"), detail: localized(message))
                 }
-                changesView.setStatus(localized(message))
             }
             if focusInText {
                 // Preserve the text focus used by Find when the earlier pane
@@ -876,7 +873,12 @@ final class DocumentReviewSession: NSViewController {
 
     private var currentVersionTitle: String {
         if isCheckpoint { return sidebarString("Now") }
-        let branch = options?.source ?? localized("branchPicker.detached")
+        let branch: String
+        if case .pair(let source, _) = baseline {
+            branch = source.name
+        } else {
+            branch = options?.source ?? localized("branchPicker.detached")
+        }
         return String(
             format: localized(baseline == .workingTree ? "branchPicker.workingCopy" : "branchPicker.source"), branch)
             + (snapshot?.currentCommit.map { " · " + String($0.prefix(8)) } ?? "")
@@ -887,6 +889,7 @@ final class DocumentReviewSession: NSViewController {
         let name: String
         switch baseline {
         case .workingTree: name = localized("comparison.baseline")
+        case .pair(_, let target): name = target.name
         case .branch(let ref):
             name = options?.branches.first(where: { $0.ref == ref })?.name ?? ref
         }
@@ -999,6 +1002,13 @@ private final class ReviewHeader: NSView {
     private var layoutMode: Layout?
     private var modeConstraints: [NSLayoutConstraint] = []
 
+    override var isOpaque: Bool { true }
+
+    override func draw(_ dirtyRect: NSRect) {
+        NSColor.windowBackgroundColor.setFill()
+        dirtyRect.intersection(bounds).fill()
+    }
+
     init(path: NSView?, controls: NSView) {
         self.path = path
         self.controls = controls
@@ -1012,6 +1022,16 @@ private final class ReviewHeader: NSView {
             path.topAnchor.constraint(equalTo: topAnchor).isActive = true
         }
         controls.trailingAnchor.constraint(equalTo: trailingAnchor).isActive = true
+        let separator = NSBox()
+        separator.boxType = .separator
+        separator.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(separator)
+        NSLayoutConstraint.activate([
+            separator.leadingAnchor.constraint(equalTo: leadingAnchor),
+            separator.trailingAnchor.constraint(equalTo: trailingAnchor),
+            separator.bottomAnchor.constraint(equalTo: bottomAnchor),
+            separator.heightAnchor.constraint(equalToConstant: 1),
+        ])
         showControls(false)
     }
 
@@ -1033,21 +1053,18 @@ private final class ReviewHeader: NSView {
         NSLayoutConstraint.deactivate(modeConstraints)
         let pathBottom = path?.bottomAnchor ?? topAnchor
         if case .shared(let width) = mode, let path {
-            // Either the path or a wrapped status message may be taller.
-            let fitPath = bottomAnchor.constraint(equalTo: pathBottom)
-            fitPath.priority = .defaultLow
             modeConstraints = [
                 path.trailingAnchor.constraint(equalTo: controls.leadingAnchor),
                 controls.widthAnchor.constraint(equalToConstant: width),
                 controls.topAnchor.constraint(equalTo: topAnchor),
                 bottomAnchor.constraint(equalTo: controls.bottomAnchor),
-                bottomAnchor.constraint(greaterThanOrEqualTo: pathBottom),
-                fitPath,
+                bottomAnchor.constraint(equalTo: pathBottom),
             ]
         } else {
             modeConstraints = [
                 controls.leadingAnchor.constraint(equalTo: leadingAnchor),
                 controls.topAnchor.constraint(equalTo: pathBottom),
+                controls.heightAnchor.constraint(equalToConstant: 32),
                 bottomAnchor.constraint(equalTo: mode == .reading ? pathBottom : controls.bottomAnchor),
             ]
             if let path { modeConstraints.append(path.trailingAnchor.constraint(equalTo: trailingAnchor)) }

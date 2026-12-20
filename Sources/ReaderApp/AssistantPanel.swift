@@ -106,7 +106,7 @@ final class AssistantPanel: NSPanel {
         question.setAccessibilityLabel(assistantString("Ask a question"))
         editor.documentView = question
         editor.heightAnchor.constraint(equalToConstant: 72).isActive = true
-        for key in ["Summarize", "Review", "Explain"] {
+        for key in ["Summarize", "Find Issues", "Explain"] {
             let item = NSButton(title: assistantString(key), target: nil, action: nil)
             item.controlSize = .small
             item.tag = suggestions.arrangedSubviews.count

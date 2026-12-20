@@ -34,7 +34,7 @@ struct PullRequestComment: Decodable, Identifiable {
     }
 
     func anchor(in list: PullRequestComments) -> Anchor? {
-        guard list.matchesCheckout, list.pull.state == "open", commit == list.pull.head.sha,
+        guard list.canCompare, commit == list.pull.head.sha,
             let line, line > 0, startLine == nil || startLine == line,
             side == "LEFT" || side == "RIGHT", kind == nil || kind == "line",
             !path.contains("\\"), path.rangeOfCharacter(from: .controlCharacters) == nil,
@@ -49,7 +49,7 @@ struct PullRequestComment: Decodable, Identifiable {
 struct PullRequestComments {
     let target: PullRequestTarget
     let pull: GitHubReviewClient.Pull
-    let matchesCheckout: Bool
+    let canCompare: Bool
     let items: [PullRequestComment]
 
     func matching(_ filter: String) -> [PullRequestComment] {
@@ -63,14 +63,14 @@ struct PullRequestComments {
 
 extension GitHubReviewClient {
     func inlineComments(_ target: PullRequestTarget) throws -> PullRequestComments {
-        let checkout = try checkout()
-        guard checkout.repository == target.repository else { throw GitHubReviewError.stale }
-        let endpoint = "repos/\(checkout.repository)/pulls/\(target.number)"
+        guard try origin() == target.repository else { throw GitHubReviewError.stale }
+        let endpoint = "repos/\(target.repository)/pulls/\(target.number)"
         let pull = try pullRequest(target)
         let comments: [PullRequestComment] = try pages(endpoint + "/comments")
+        let canCompare = pull.state == "open" && (try? requireRevisions(pull)) != nil
         var seen = Set<Int>()
         return PullRequestComments(
-            target: target, pull: pull, matchesCheckout: pull.head.sha == checkout.head,
+            target: target, pull: pull, canCompare: canCompare,
             items: comments.filter { $0.id > 0 && seen.insert($0.id).inserted })
     }
 }

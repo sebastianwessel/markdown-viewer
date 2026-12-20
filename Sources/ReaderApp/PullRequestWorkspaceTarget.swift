@@ -6,8 +6,13 @@ struct PullRequestTarget: Equatable {
     let number: Int
 
     init(input: String, repository: String) throws {
-        let value = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        var value = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard value.utf8.count <= 8_192 else { throw PullRequestWorkspaceError.invalid }
+        // Resolve copied GitHub paths only against the checkout's verified repository.
+        if value.hasPrefix("pull/") || value.hasPrefix("/pull/") {
+            if value.hasPrefix("/") { value.removeFirst() }
+            value = "https://github.com/\(repository)/\(value)"
+        }
         let digits: String
         if let url = URLComponents(string: value), url.scheme != nil {
             guard url.scheme?.lowercased() == "https", url.host?.lowercased() == "github.com",
@@ -42,7 +47,6 @@ struct PullRequestTarget: Equatable {
 
 enum PullRequestWorkspaceError: String, Error, Equatable {
     case invalid, wrongRepository, detached, closed, browser
-    case differentHead
 }
 
 struct PullRequestCreation: Equatable {
@@ -72,17 +76,5 @@ extension GitHubReviewClient {
             let url = URL(string: "https://github.com/\(checkout.repository)/compare/\(path)?quick_pull=1")
         else { throw PullRequestWorkspaceError.invalid }
         return PullRequestCreation(repository: checkout.repository, branch: branch, url: url)
-    }
-
-    func comparePullRequest(_ target: PullRequestTarget) throws -> (GitComparisonBranch, Pull) {
-        let checkout = try checkout()
-        guard checkout.repository == target.repository else { throw GitHubReviewError.stale }
-        let pull = try pullRequest(target)
-        guard pull.state == "open" else { throw PullRequestWorkspaceError.closed }
-        guard pull.head.sha == checkout.head else { throw PullRequestWorkspaceError.differentHead }
-        struct Account: Decodable { let login: String }
-        let account: Account = try read("user")
-        let session = Session(repository: checkout.repository, login: account.login, pulls: [pull])
-        return (try comparison(pull, session: session), pull)
     }
 }

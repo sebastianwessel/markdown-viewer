@@ -1,0 +1,4 @@
+"chooseRepository" = "Choose Repository";
+"repositoryHint" = "Choose the local folder for your GitHub repository.";
+"notRepository" = "Choose a Git repository or a folder inside one.";
+"authorizeFolder" = "Choose “%@” to browse its Markdown files, or select another folder.";

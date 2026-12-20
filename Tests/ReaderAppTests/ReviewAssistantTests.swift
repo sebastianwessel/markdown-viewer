@@ -60,6 +60,28 @@ final class ReviewAssistantTests: XCTestCase {
         return chat
     }
 
+    func testLocalWelcomeDistinguishesSiriAndOnlySuggestsAvailableDestinations() async throws {
+        let chat = try await localChat()
+        defer { chat.close() }
+        let panel = chat.panel
+        let hint = assistantString("local.providerHint")
+        XCTAssertTrue(hint.contains("Apple Intelligence"))
+        XCTAssertTrue(hint.contains("ChatGPT"))
+        XCTAssertEqual(panel.providers.toolTip, hint)
+        XCTAssertTrue(panel.detail.stringValue.hasPrefix(hint))
+        #if !APP_STORE
+            XCTAssertTrue(panel.detail.stringValue.contains("Codex"))
+            XCTAssertFalse(panel.detail.stringValue.contains("Claude"))
+            let sharing = AssistantPermission(provider: .codex, defaults: chat.services.defaults)
+            sharing.mode = .never
+            XCTAssertEqual(panel.detail.stringValue, hint)
+            sharing.mode = .ask
+            XCTAssertTrue(panel.detail.stringValue.contains("Codex"))
+        #else
+            XCTAssertEqual(panel.detail.stringValue, hint)
+        #endif
+    }
+
     func testLocalDefaultUsesPreviewAndOpensVerifiedCitationWithoutPermission() async throws {
         let chat = try await localChat()
         defer { chat.close() }
@@ -70,6 +92,7 @@ final class ReviewAssistantTests: XCTestCase {
         panel.preview.state = .on
         try press(panel.preview)
         let preview = panel.transcript.textView.string
+        XCTAssertTrue(preview.hasPrefix(AppleAssistant.instructions))
         XCTAssertTrue(preview.hasSuffix("Deploy Friday."))
         XCTAssertFalse(preview.contains("Private document"))
         var cited = false
@@ -80,7 +103,8 @@ final class ReviewAssistantTests: XCTestCase {
             return true
         }
         chat.services.localAnswer = { text in
-            XCTAssertEqual(text, preview)
+            XCTAssertEqual(AppleAssistant.preview(text), preview)
+            XCTAssertFalse(text.contains(AppleAssistant.instructions))
             return "Friday [[cite:Deploy Friday.]]"
         }
         try press(panel.submit)
@@ -479,6 +503,7 @@ final class ReviewAssistantTests: XCTestCase {
             XCTAssertEqual(panel.source.titleOfSelectedItem, assistantString("Selection"))
             let starters = panel.suggestions.arrangedSubviews.compactMap { $0 as? NSButton }
             XCTAssertEqual(starters.count, 3)
+            XCTAssertEqual(starters[1].title, assistantString("Find Issues"))
             try press(starters[0])
             let starter = panel.question.string
             XCTAssertFalse(starter.isEmpty)

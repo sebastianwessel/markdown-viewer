@@ -32,6 +32,17 @@ final class RepoFilesSidebar: NSViewController, NSOutlineViewDataSource, NSOutli
     ]
 
     private let outline = FileOutlineView()
+    private var filesCollapsed = false
+    private var lastRevealedPath: String?
+    private(set) lazy var repositoryNavigation: RepositoryNavigation = RepositoryNavigation(outline: outline) {
+        [weak self] in
+        guard let self, isViewLoaded else { return }
+        let selected = outline.item(atRow: outline.selectedRow) as? Item
+        filesCollapsed = false
+        empty.isHidden = repositoryNavigation.isPresent || !(root?.children.isEmpty ?? true)
+        reloadTree()
+        if let selected { select(selected, reveal: false) }
+    }
     private let empty = NSTextField(wrappingLabelWithString: "")
     private let changeStatus = NSTextField(wrappingLabelWithString: "")
     private var scrollBelowStatus: NSLayoutConstraint!
@@ -54,6 +65,7 @@ final class RepoFilesSidebar: NSViewController, NSOutlineViewDataSource, NSOutli
     private var shortcutTask: Task<Void, Never>?
     private var favorites = Set<String>()
     var onOpenFile: ((URL) -> Void)?
+    var onFilesExpanded: (() -> Void)?
     var onSelectFolder: ((URL) -> Void)?
     var fileMenu: ((URL) -> NSMenu?)?
 
@@ -67,6 +79,8 @@ final class RepoFilesSidebar: NSViewController, NSOutlineViewDataSource, NSOutli
         outline.outlineTableColumn = column
         outline.columnAutoresizingStyle = .lastColumnOnlyAutoresizingStyle
         outline.style = .sourceList
+        outline.floatsGroupRows = false
+        outline.autoresizesOutlineColumn = false
         outline.indentationPerLevel = 12
         outline.headerView = nil
         outline.backgroundColor = .clear
@@ -74,7 +88,7 @@ final class RepoFilesSidebar: NSViewController, NSOutlineViewDataSource, NSOutli
         outline.delegate = self
         outline.dataSource = self
         outline.target = self
-        outline.action = #selector(openSelection)
+        outline.action = #selector(clickedRow)
         outline.activateSelection = { [weak self] in self?.openSelection() }
         outline.confirmSelection = { [weak self] in self?.confirmSelection() }
         outline.menuForRow = { [weak self] row in
@@ -108,6 +122,37 @@ final class RepoFilesSidebar: NSViewController, NSOutlineViewDataSource, NSOutli
         scrollBelowStatus = scroll.topAnchor.constraint(equalTo: changeStatus.bottomAnchor, constant: 6)
         scrollAtTop.isActive = true
         view = sidebar
+        if repositoryNavigation.isPresent {
+            empty.isHidden = true
+            reloadTree()
+        }
+    }
+
+    override func viewDidDisappear() {
+        super.viewDidDisappear()
+        repositoryNavigation.cancelLoading()
+    }
+
+    private func reloadTree() {
+        let wasRestoring = restoringExpansion
+        restoringExpansion = true
+        repositoryNavigation.files.title = shortcuts?.title ?? sidebarString(changedOnly ? "Changed files" : "Files")
+        outline.reloadData()
+        if repositoryNavigation.isPresent, !filesCollapsed {
+            outline.expandItem(repositoryNavigation.files)
+        }
+        restoringExpansion = wasRestoring
+    }
+
+    private func setEmpty(_ title: String, hidden: Bool = false) {
+        empty.stringValue = title
+        empty.isHidden = repositoryNavigation.isPresent || hidden
+        let status = repositoryNavigation.fileStatus
+        guard status.title != title else { return }
+        status.title = title
+        if repositoryNavigation.isPresent, outline.row(forItem: status) >= 0 {
+            outline.reloadItem(status)
+        }
     }
 
     @discardableResult
@@ -129,8 +174,14 @@ final class RepoFilesSidebar: NSViewController, NSOutlineViewDataSource, NSOutli
             replacingShortcuts || rootChanged || self.changes != changes
                 || self.changedOnly != changedOnly || (forceReload && !changedOnly)
         else {
-            if changedOnly { empty.stringValue = status ?? sidebarString("No changed files.") }
+            if changedOnly {
+                setEmpty(status ?? sidebarString("No changed files."), hidden: !(root?.children.isEmpty ?? true))
+            }
             return false
+        }
+        if rootChanged || replacingShortcuts || self.changedOnly != changedOnly {
+            filesCollapsed = false
+            lastRevealedPath = nil
         }
         if rootChanged && self.changedOnly == changedOnly {
             expandedFolders.removeAll()
@@ -145,7 +196,7 @@ final class RepoFilesSidebar: NSViewController, NSOutlineViewDataSource, NSOutli
             indexChanges(in: indexed)
             reconcile(root, with: indexed)
             restoringExpansion = true
-            outline.reloadData()
+            reloadTree()
             restoreExpandedFolders(in: root)
             restoringExpansion = false
             updateOrdinaryEmptyState(root)
@@ -158,14 +209,12 @@ final class RepoFilesSidebar: NSViewController, NSOutlineViewDataSource, NSOutli
         outline.setAccessibilityLabel(changedOnly ? sidebarString("Changed files") : localized("repository.files"))
         outline.deselectAll(nil)
         restoringExpansion = true
-        outline.reloadData()
+        reloadTree()
         if changedOnly {
-            empty.stringValue = status ?? sidebarString("No changed files.")
-            empty.isHidden = !item.children.isEmpty
+            setEmpty(status ?? sidebarString("No changed files."), hidden: !item.children.isEmpty)
             expandChangedFolders(in: item)
         } else {
-            empty.stringValue = localized("repository.loading")
-            empty.isHidden = false
+            setEmpty(localized("repository.loading"))
             Task { [weak self] in
                 guard let self, self.root === item else { return }
                 await loadChildren(of: item)
@@ -195,6 +244,7 @@ final class RepoFilesSidebar: NSViewController, NSOutlineViewDataSource, NSOutli
         guard forceReload || root?.url != directory || shortcuts != listing else { return }
         revealTask?.cancel()
         shortcutTask?.cancel()
+        if shortcuts?.title != title || root?.url != directory { filesCollapsed = false }
         shortcuts = listing
         shortcutSelection = nil
         let item = Item(url: directory, isDirectory: true)
@@ -204,9 +254,8 @@ final class RepoFilesSidebar: NSViewController, NSOutlineViewDataSource, NSOutli
         scrollAtTop.isActive = true
         outline.setAccessibilityLabel(title)
         outline.deselectAll(nil)
-        outline.reloadData()
-        empty.isHidden = false
-        empty.stringValue = urls.isEmpty ? emptyText : localized("repository.loading")
+        reloadTree()
+        setEmpty(urls.isEmpty ? emptyText : localized("repository.loading"))
         guard !urls.isEmpty else { return }
         shortcutTask = Task { [weak self] in
             let available = await Task.detached(priority: .userInitiated) {
@@ -226,10 +275,9 @@ final class RepoFilesSidebar: NSViewController, NSOutlineViewDataSource, NSOutli
                 child.status = [changes[url.path], path].compactMap { $0 }.joined(separator: " · ")
                 return child
             }
-            self.empty.stringValue = emptyText
-            self.empty.isHidden = !item.children.isEmpty
-            self.outline.reloadData()
-            if let url = self.shortcutSelection { self.reveal(url) }
+            self.setEmpty(emptyText, hidden: !item.children.isEmpty)
+            self.reloadTree()
+            if let url = self.shortcutSelection { self.reveal(url, preservingCollapse: true) }
         }
     }
 
@@ -264,12 +312,10 @@ final class RepoFilesSidebar: NSViewController, NSOutlineViewDataSource, NSOutli
 
     private func updateOrdinaryEmptyState(_ root: Item) {
         if root.needsDirectoryListing {
-            empty.stringValue = localized("repository.loading")
-            empty.isHidden = false
+            setEmpty(localized("repository.loading"))
         } else {
             let failure = ReaderDistribution.current == .appStore ? "repository.requestAccess" : "repository.unreadable"
-            empty.stringValue = localized(root.listingFailed ? failure : "repository.empty")
-            empty.isHidden = !root.children.isEmpty
+            setEmpty(localized(root.listingFailed ? failure : "repository.empty"), hidden: !root.children.isEmpty)
         }
     }
 
@@ -314,6 +360,13 @@ final class RepoFilesSidebar: NSViewController, NSOutlineViewDataSource, NSOutli
     func reveal(_ url: URL, expandFolder: Bool = false, preservingCollapse: Bool = false) {
         revealTask?.cancel()
         guard let root else { return }
+        if repositoryNavigation.isPresent, filesCollapsed {
+            guard !preservingCollapse else { return }
+            filesCollapsed = false
+            restoringExpansion = true
+            outline.expandItem(repositoryNavigation.files)
+            restoringExpansion = false
+        }
         let normalized = url.standardizedFileURL
         if shortcuts != nil {
             shortcutSelection = normalized
@@ -364,11 +417,32 @@ final class RepoFilesSidebar: NSViewController, NSOutlineViewDataSource, NSOutli
         reveal(path.dropFirst(), in: next, expandFolder: expandFolder)
     }
 
-    private func select(_ item: Item) {
+    func revealSelectedRow() {
+        let row = outline.selectedRow
+        guard row >= 0, let item = outline.item(atRow: row) as? Item else { return }
+        outline.scrollRowToVisible(row)
+        // The PR list and footer can arrive in either order. AppKit finishes
+        // measuring expanded folders after the first scroll. Recheck the
+        // actual row bounds once, ignoring a replaced list or a newer selection.
+        DispatchQueue.main.async { [weak self, weak item] in
+            guard let self, let item, let root = self.view.superview else { return }
+            root.layoutSubtreeIfNeeded()
+            let row = outline.selectedRow
+            guard row >= 0, outline.item(atRow: row) as? Item === item else { return }
+            let rect = outline.rect(ofRow: row)
+            if !outline.visibleRect.contains(rect) {
+                outline.scrollToVisible(rect.insetBy(dx: 0, dy: -4))
+            }
+        }
+    }
+
+    private func select(_ item: Item, reveal: Bool = true) {
         let row = item === root ? -1 : outline.row(forItem: item)
+        guard row != outline.selectedRow else { return }
         if row >= 0 {
             outline.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
-            outline.scrollRowToVisible(row)
+            if reveal, lastRevealedPath != item.url.path { revealSelectedRow() }
+            lastRevealedPath = item.url.path
         } else {
             outline.deselectAll(nil)
         }
@@ -403,7 +477,7 @@ final class RepoFilesSidebar: NSViewController, NSOutlineViewDataSource, NSOutli
         item.children = children.values.sorted(by: Self.precedes)
         item.loading = nil
         if item === root {
-            outline.reloadData()
+            reloadTree()
             updateOrdinaryEmptyState(item)
         } else {
             outline.reloadItem(item, reloadChildren: true)
@@ -440,20 +514,39 @@ final class RepoFilesSidebar: NSViewController, NSOutlineViewDataSource, NSOutli
         return parent.children
     }
 
+    private func navigationRows(for item: Any?) -> [RepositoryNavigation.Item]? {
+        guard repositoryNavigation.isPresent else { return nil }
+        if item == nil { return repositoryNavigation.sections }
+        guard let row = item as? RepositoryNavigation.Item else { return nil }
+        guard row === repositoryNavigation.files else { return row.children }
+        return children(of: nil).isEmpty ? [repositoryNavigation.fileStatus] : nil
+    }
+
     func outlineView(_ outlineView: NSOutlineView, numberOfChildrenOfItem item: Any?) -> Int {
-        children(of: item).count
+        navigationRows(for: item)?.count ?? children(of: item).count
     }
 
     func outlineView(_ outlineView: NSOutlineView, child index: Int, ofItem item: Any?) -> Any {
-        children(of: item)[index]
+        if let rows = navigationRows(for: item) { return rows[index] }
+        return children(of: item)[index]
     }
 
+    func outlineView(_ outlineView: NSOutlineView, shouldSelectItem item: Any) -> Bool {
+        item is Item
+    }
+
+    // Use regular disclosure rows. AppKit hides the disclosure control on
+    // source-list group rows, leaving a collapsed section looking like a label.
     func outlineView(_ outlineView: NSOutlineView, isItemExpandable item: Any) -> Bool {
+        if let row = item as? RepositoryNavigation.Item { return row.isSection || !row.children.isEmpty }
         guard let item = item as? Item, item.isDirectory else { return false }
         return item.needsDirectoryListing || !item.children.isEmpty
     }
 
     func outlineView(_ outlineView: NSOutlineView, shouldExpandItem item: Any) -> Bool {
+        if let row = item as? RepositoryNavigation.Item {
+            return row === repositoryNavigation.files || repositoryNavigation.isEnabled
+        }
         guard let item = item as? Item else { return false }
         if item.needsDirectoryListing {
             Task { [weak self, root] in
@@ -465,22 +558,47 @@ final class RepoFilesSidebar: NSViewController, NSOutlineViewDataSource, NSOutli
     }
 
     func outlineViewItemDidExpand(_ notification: Notification) {
-        guard !restoringExpansion, let item = notification.userInfo?["NSObject"] as? Item else { return }
+        guard !restoringExpansion else { return }
+        if let row = notification.userInfo?["NSObject"] as? RepositoryNavigation.Item {
+            if row === repositoryNavigation.files {
+                filesCollapsed = false
+                onFilesExpanded?()
+            } else {
+                repositoryNavigation.disclosureChanged(row, expanded: true)
+            }
+            return
+        }
+        guard let item = notification.userInfo?["NSObject"] as? Item else { return }
         if changedOnly { collapsedChangedFolders.remove(item.url.path) }
         else { expandedFolders.insert(item.url.path) }
     }
 
     func outlineViewItemDidCollapse(_ notification: Notification) {
-        guard !restoringExpansion, let item = notification.userInfo?["NSObject"] as? Item else { return }
+        guard !restoringExpansion else { return }
+        if let row = notification.userInfo?["NSObject"] as? RepositoryNavigation.Item {
+            if row === repositoryNavigation.files {
+                filesCollapsed = true
+            } else {
+                repositoryNavigation.disclosureChanged(row, expanded: false)
+            }
+            return
+        }
+        guard let item = notification.userInfo?["NSObject"] as? Item else { return }
         if changedOnly { collapsedChangedFolders.insert(item.url.path) }
         else { expandedFolders.remove(item.url.path) }
     }
 
     func outlineView(_ outlineView: NSOutlineView, heightOfRowByItem item: Any) -> CGFloat {
-        (item as? Item)?.status == nil ? 28 : 42
+        if let row = item as? RepositoryNavigation.Item {
+            if row.isSection { return 32 }
+            if case .pull = row.kind { return 42 }
+            return 25
+        }
+        return (item as? Item)?.status == nil ? 28 : 42
     }
 
     func outlineView(_ outlineView: NSOutlineView, viewFor tableColumn: NSTableColumn?, item: Any) -> NSView? {
+        if let row = item as? RepositoryNavigation.Item { return repositoryNavigation.rowView(row) }
         guard let item = item as? Item else { return nil }
         let id = NSUserInterfaceItemIdentifier("repositoryFileRow")
         let cell: FileCell
@@ -515,6 +633,13 @@ final class RepoFilesSidebar: NSViewController, NSOutlineViewDataSource, NSOutli
         -> String?
     {
         (item as? Item)?.url.lastPathComponent
+    }
+
+    @objc private func clickedRow() {
+        // Git buttons and disclosure triangles own their clicks. A second
+        // outline action must not reopen the file still selected underneath.
+        guard outline.clickedRow < 0 || outline.item(atRow: outline.clickedRow) is Item else { return }
+        openSelection()
     }
 
     private func confirmSelection() {

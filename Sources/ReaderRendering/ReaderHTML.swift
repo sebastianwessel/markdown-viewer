@@ -54,6 +54,9 @@ final class ReaderHTML {
             result[.font] = NSFontManager.shared.convert((result[.font] as? NSFont) ?? font, toHaveTrait: .italicFontMask)
         }
         if formats.contains("s") || formats.contains("del") { result[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
+        if formats.contains("u") || formats.contains("ins") {
+            result[.underlineStyle] = NSUnderlineStyle.single.rawValue
+        }
         if let position = formats.last(where: { $0 == "sub" || $0 == "sup" }) {
             result[.font] = NSFontManager.shared.convert((result[.font] as? NSFont) ?? font, toSize: font.pointSize * 0.75)
             result[.baselineOffset] = font.pointSize * (position == "sup" ? 0.32 : -0.2)
@@ -169,7 +172,7 @@ final class ReaderHTML {
                     if media == "(prefers-color-scheme:dark)" { pictureSources?[true] = url }
                     if media == "(prefers-color-scheme:light)" { pictureSources?[false] = url }
                 }
-            case "sub", "sup", "kbd", "code", "strong", "b", "em", "i", "s", "del":
+            case "sub", "sup", "kbd", "code", "strong", "b", "em", "i", "s", "del", "u", "ins":
                 if !closing { formats.append(name) }
                 else if let i = formats.lastIndex(of: name) { formats.remove(at: i) }
             case "a":

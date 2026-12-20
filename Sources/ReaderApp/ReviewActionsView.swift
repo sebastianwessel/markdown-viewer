@@ -44,8 +44,6 @@ final class ReviewActionsView: NSView {
         history.action = #selector(check)
         history.bezelStyle = .rounded
         history.imagePosition = .imageOnly
-        history.toolTip = reviewString("Check Changes…")
-        history.setAccessibilityLabel(reviewString("Check Changes…"))
         more.isBordered = false
         more.addItem(withTitle: "")
         more.item(at: 0)?.image = NSImage(systemSymbolName: "ellipsis.circle", accessibilityDescription: nil)
@@ -101,11 +99,11 @@ final class ReviewActionsView: NSView {
             agentFile != nil
             ? sidebarString("Preview feedback…")
             : reviewString(checking ? "Check Changes…" : "Prepare Review…")
-        prepare.toolTip = prepare.title
+        prepare.toolTip = agentFile == nil ? reviewString(checking ? "historyHelp" : "prepareHelp") : prepare.title
         history.isHidden = agentFile != nil
         more.isHidden = agentFile == nil
         let alternate = reviewString(checking ? "Prepare Review…" : "Check Changes…")
-        history.toolTip = alternate
+        history.toolTip = reviewString(checking ? "prepareHelp" : "historyHelp")
         history.setAccessibilityLabel(alternate)
         history.image = NSImage(
             systemSymbolName: checking ? "square.and.pencil" : "clock.arrow.circlepath",

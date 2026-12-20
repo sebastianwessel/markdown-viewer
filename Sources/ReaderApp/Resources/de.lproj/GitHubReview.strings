@@ -15,7 +15,7 @@
 "Finding pull requests for this commit…" = "Pull Requests für diesen Commit werden gesucht…";
 "Checking the pull request diff…" = "Änderungen im Pull Request werden geprüft…";
 "Checking the current revision…" = "Aktueller Stand wird geprüft…";
-"compareHelp" = "Vergleiche den ausgecheckten Commit mit dem Zielbranch. Markiere auf einer der beiden Seiten Text, um Feedback zu geben. Deine Dateien bleiben unverändert.";
+"compareHelp" = "Vergleiche die Änderungen des Pull Requests mit dem Zielbranch. Dein Branch und lokale Änderungen bleiben unberührt.";
 "previewHelp" = "Prüfe die Kommentare unten. Beim Erstellen des Entwurfs werden sie an GitHub gesendet. Dort entscheidest du, wann du das Review abschickst.";
 "includeSummary" = "Kommentare ohne passende Zeile zusammenfassen (%ld)";
 "noFeedback" = "Wähle mindestens eine offene Anfrage für diesen Pull Request aus.";
@@ -23,9 +23,10 @@
 "created" = "Dein Entwurf ist auf GitHub gespeichert. Öffne GitHub, um ihn zu prüfen und abzuschicken.";
 "missingCLI" = "Installiere GitHub CLI (gh) über Homebrew oder MacPorts. Führe dann „gh auth login“ im Terminal aus und versuche es erneut.";
 "signIn" = "Dein GitHub-Konto ist nicht erreichbar. Prüfe deine Verbindung und führe „gh auth status“ im Terminal aus.";
-"noOrigin" = "Öffne ein Git-Repository mit einem Commit und einem SSH- oder HTTPS-Remote namens „origin“ auf github.com.";
-"noPull" = "Kein offener Pull Request passt zu diesem Commit. Checke den neuesten Commit des Pull Requests aus und versuche es erneut.";
-"missingBase" = "Der Zielbranch fehlt oder ist veraltet. Aktualisiere die Branches in deinem Git-Programm und versuche es erneut.";
+"noOrigin" = "„origin“ fehlt oder ist nicht lesbar. Verbinde diesen Ordner in deinem Git-Programm mit GitHub oder öffne eine Datei im richtigen Repository.";
+"unsupportedOrigin" = "Die Adresse von „origin“ wird nicht unterstützt. Verwende in deinem Git-Programm die SSH- oder HTTPS-Adresse von github.com.";
+"noCommit" = "Der aktuelle Commit ist nicht lesbar. Wähle einen lokalen Branch mit einem Commit und versuche es erneut.";
+"noPull" = "Kein offener Pull Request passt zu diesem Commit. Öffne zuerst den Pull Request für den gewünschten Branch.";
 "stale" = "Pull Request, Konto, lokaler Stand oder Feedback haben sich geändert. Schließe das Fenster und prüfe den neuen Stand.";
 "pending" = "Du hast hier bereits einen Review-Entwurf. Schließe ihn auf GitHub ab, bevor du einen neuen erstellst.";
 "cannotRead" = "Der Pull Request konnte nicht geladen werden. Prüfe deine Verbindung und die Zugriffsrechte für das Repository.";
@@ -35,3 +36,5 @@
 "choosePull" = "Pull Request auswählen…";
 "multiplePulls" = "Mehrere Pull Requests enthalten diesen Commit. Wähle aus, welchen du prüfen möchtest.";
 "tooLarge" = "Das Review ist zu groß. Öffne es auf GitHub oder gib die Nummer eines einzelnen Pull Requests ein.";
+"missingRevisions" = "Lade den Pull Request und den Zielbranch in deinem Git-Programm und versuche es erneut.";
+"fetchRevisions" = "Lokal fehlen Commits. Führe diese Befehle im Repository aus und versuche es erneut.\ngit fetch origin\ngit fetch origin pull/%ld/head";

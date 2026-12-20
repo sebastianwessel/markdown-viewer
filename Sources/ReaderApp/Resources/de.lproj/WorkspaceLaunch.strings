@@ -1,0 +1,4 @@
+"chooseRepository" = "Repository auswählen";
+"repositoryHint" = "Wähle den lokalen Ordner deines GitHub-Repositorys.";
+"notRepository" = "Wähle ein Git-Repository oder einen Unterordner davon.";
+"authorizeFolder" = "Wähle „%@“, um die Markdown-Dateien darin anzuzeigen, oder wähle einen anderen Ordner.";

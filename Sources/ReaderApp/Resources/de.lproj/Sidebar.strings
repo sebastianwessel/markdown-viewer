@@ -29,10 +29,15 @@
 "Files changed since handoff" = "Dateien seit der Übergabe geändert";
 "Preview feedback…" = "Feedback prüfen…";
 "Resolved" = "Erledigt";
-"Review a Pull Request…" = "Pull Request prüfen…";
 "Select text and press ⇧⌘M to add a note or request a change." = "Wähle Text aus und drücke ⇧⌘M für eine Notiz oder einen Änderungswunsch.";
 "Finish without requests?" = "Ohne Anmerkungen abschließen?";
 "Return a short acknowledgment. No notes or document content will be sent." = "Nur eine kurze Bestätigung senden. Notizen und Dokumentinhalte bleiben auf diesem Mac.";
 "Finish Review" = "Review abschließen";
 "A request changed. Reopen the review to check what will be shared." = "Eine Anfrage wurde geändert. Öffne das Review erneut und prüfe, was du teilen möchtest.";
 "Inspector view" = "Ansicht im Informationsbereich";
+"Files" = "Dateien";
+"Browse folders" = "Ordner durchsuchen";
+"Locations" = "Orte";
+"Home" = "Benutzerordner";
+"Desktop" = "Schreibtisch";
+"Downloads" = "Downloads";

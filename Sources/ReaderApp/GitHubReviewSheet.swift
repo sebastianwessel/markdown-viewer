@@ -42,6 +42,7 @@ final class GitHubReviewSheet: NSObject {
         let root = NSView()
         panel.contentView = root
         status.preferredMaxLayoutWidth = 460
+        status.isSelectable = true
         account.lineBreakMode = .byTruncatingMiddle
         branch.lineBreakMode = .byTruncatingMiddle
         account.font = .systemFont(ofSize: 13, weight: .semibold)
@@ -212,7 +213,7 @@ final class GitHubReviewSheet: NSObject {
     private func failure(_ error: Error) {
         guard !Task.isCancelled else { return }
         let reason = error as? GitHubReviewError ?? .cannotRead
-        status.stringValue = reason.message
+        status.stringValue = reason.message(for: selected?.number ?? preferredPull?.number)
         action.isEnabled = false
         cancel.isEnabled = true
         picker.isEnabled = (session?.pulls.count ?? 0) > 1 && reason != .uncertain

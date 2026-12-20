@@ -44,105 +44,27 @@ extension ReviewIntent {
     }
 }
 
-/// One picker per window. The short label in the toolbar describes the
-/// current state, while the menu choices describe what selecting text will do.
-@MainActor
-final class CommentModePicker: NSObject, NSMenuDelegate {
-    private final class ModeButton: NSPopUpButton {
-        override var intrinsicContentSize: NSSize {
-            var size = super.intrinsicContentSize
-            if item(at: 0)?.title.isEmpty == true {
-                size.width = 52
-                return size
-            }
-            // AppKit reserves space for the leading symbol, chevron and toolbar bezel.
-            // Ignore the longer, verb-based titles of the pull-down menu items.
-            size.width =
-                ceil(
-                    (item(at: 0)?.title as NSString? ?? "").size(withAttributes: [
-                        .font: font ?? NSFont.systemFont(ofSize: 13)
-                    ]).width) + 72
-            return size
-        }
-    }
-    private let picker = ModeButton(frame: .zero, pullsDown: true)
-    private var mode: ReviewIntent?
-    private var compact = false
-    private weak var toolbarItem: NSToolbarItem?
-    var onChoose: ((ReviewIntent?) -> Void)?
-    var addActions: ((NSMenu) -> Void)?
-
-    func makeItem(_ identifier: NSToolbarItem.Identifier) -> NSToolbarItem {
-        let item = NSToolbarItem(itemIdentifier: identifier)
-        item.autovalidates = false
-        item.isNavigational = true
-        item.label = guidanceString("Commenting Mode")
-        item.paletteLabel = item.label
-        picker.setAccessibilityLabel(item.label)
-        picker.bezelStyle = .toolbar
-        picker.font = NSFont.systemFont(ofSize: 13, weight: .medium)
-        picker.removeAllItems()
-        picker.addItem(withTitle: "")
-        picker.menu?.delegate = self
-        item.view = picker
-        item.visibilityPriority = .high
-        toolbarItem = item
-        refresh(mode: mode, enabled: picker.isEnabled, compact: compact)
-        return item
-    }
-
-    func refresh(mode: ReviewIntent?, enabled: Bool, compact: Bool = false) {
-        let changed = self.mode != mode || picker.isEnabled != enabled || self.compact != compact
-        self.compact = compact
-        self.mode = mode
-        picker.isEnabled = enabled
-        guard let toolbarItem, changed || picker.item(at: 0)?.image == nil else { return }
-        toolbarItem.isEnabled = enabled
-        let label = mode?.reviewTitle ?? guidanceString("Reading")
-        let tip = mode?.coaching ?? guidanceString("Choose how to comment as you read.")
-        toolbarItem.toolTip = compact ? "\(label) — \(tip)" : tip
-        picker.toolTip = toolbarItem.toolTip
-        picker.item(at: 0)?.title = compact ? "" : label
-        picker.item(at: 0)?.image = NSImage(systemSymbolName: mode?.modeSymbol ?? "book", accessibilityDescription: nil)
-        picker.setAccessibilityValue(label)
-        picker.invalidateIntrinsicContentSize()
-        picker.setFrameSize(picker.intrinsicContentSize)
-        let overflow = NSMenuItem(title: toolbarItem.label, action: nil, keyEquivalent: "")
-        overflow.submenu = makeMenu()
-        toolbarItem.menuFormRepresentation = overflow
-    }
-
-    func menuNeedsUpdate(_ menu: NSMenu) {
-        guard menu === picker.menu else { return }
-        while menu.numberOfItems > 1 { menu.removeItem(at: menu.numberOfItems - 1) }
-        fill(menu)
-        addActions?(menu)
-    }
-
-    func makeMenu() -> NSMenu {
+extension ReaderWindow {
+    func makeCommentMenu() -> NSMenu {
         let menu = NSMenu(title: guidanceString("Commenting Mode"))
-        fill(menu)
-        return menu
-    }
-
-    private func fill(_ menu: NSMenu) {
         let choices: [ReviewIntent?] = [nil] + ReviewIntent.allCases
         for (index, intent) in choices.enumerated() {
             if index == 1 { menu.addItem(.separator()) }
-            let title = intent?.modeTitle ?? guidanceString("Reading")
+            let title = intent?.modeTitle ?? guidanceString("Off")
             let item = menu.addItem(withTitle: title, action: #selector(choose(_:)), keyEquivalent: "")
             item.tag = index
             item.target = self
-            item.state = intent == mode ? .on : .off
-            item.image = NSImage(systemSymbolName: intent?.modeSymbol ?? "book", accessibilityDescription: nil)
+            item.state = intent == activeCommentIntent ? .on : .off
+            item.image = NSImage(systemSymbolName: intent?.modeSymbol ?? "cursorarrow", accessibilityDescription: nil)
             item.toolTip = intent?.coaching
         }
+        return menu
     }
 
     @objc private func choose(_ sender: NSMenuItem) {
         let intents: [ReviewIntent?] = [nil] + ReviewIntent.allCases
         guard intents.indices.contains(sender.tag) else { return }
-        onChoose?(intents[sender.tag])
+        chooseCommentMode(intents[sender.tag])
     }
 }
 

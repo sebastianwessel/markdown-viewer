@@ -362,14 +362,6 @@ final class MarkdownDocument {
         }
         headings.removeAll { destinations[$0.id] == nil }
         text.setAttributedString(rawText())
-        // Use the parsed outline so a hash in a code fence remains literal.
-        // Keep the source grid and UTF-16 offsets intact for diff landmarks.
-        let headingInk = NSColor.readerColor(light: 0x174C98, dark: 0x96C5FF)
-        let headingFont = NSFont.monospacedSystemFont(ofSize: 13, weight: .semibold)
-        for heading in headings {
-            guard let line = destinations[heading.id] else { continue }
-            text.addAttributes([.font: headingFont, .foregroundColor: headingInk], range: line)
-        }
         positions = [(NSRange(location: 0, length: literal.length), .literal(NSRange(location: 0, length: literal.length)))]
         downloads = []
         themedMedia = []
@@ -383,20 +375,29 @@ final class MarkdownDocument {
         let style = NSMutableParagraphStyle()
         style.lineSpacing = 3
         style.lineBreakMode = .byWordWrapping
+        let regular = NSFont.monospacedSystemFont(ofSize: 13, weight: .regular)
         let raw = NSMutableAttributedString(
             string: source,
             attributes: [
-                .font: NSFont.monospacedSystemFont(ofSize: 13, weight: .regular),
-                .foregroundColor: NSColor.labelColor, .paragraphStyle: style,
+                .font: regular, .foregroundColor: NSColor.labelColor, .paragraphStyle: style,
             ])
-        // CodeHighlighter already processed the complete block, including
-        // multiline tokens. Transfer its colors without the rendered panel
-        // layout, leaving fences, prefixes and CRLF intact.
-        if !codeBlocks.isEmpty {
-            for (rendered, origin) in positions {
-                guard case .literal(let line) = origin, line.length == rendered.length, line.length > 0,
-                    text.attribute(ReaderTextStyle.codeBlock, at: rendered.location, effectiveRange: nil) != nil
-                else { continue }
+        // Use the parsed outline so a hash in a code fence remains literal.
+        let headingInk = NSColor.readerColor(light: 0x174C98, dark: 0x96C5FF)
+        let headingFont = NSFont.monospacedSystemFont(ofSize: 13, weight: .semibold)
+        for heading in headings {
+            guard let line = destinations[heading.id] else { continue }
+            raw.addAttributes([.font: headingFont, .foregroundColor: headingInk], range: line)
+        }
+        // Project the existing parse back onto source. Only copy visual traits:
+        // delimiters, links, selection offsets and the monospaced grid stay literal.
+        let bold = NSFont.monospacedSystemFont(ofSize: 13, weight: .bold)
+        let italic = NSFontManager.shared.convert(regular, toHaveTrait: .italicFontMask)
+        let boldItalic = NSFontManager.shared.convert(bold, toHaveTrait: .italicFontMask)
+        for (rendered, origin) in positions where rendered.length > 0 {
+            let attributes = text.attributes(at: rendered.location, effectiveRange: nil)
+            if attributes[ReaderTextStyle.codeBlock] != nil {
+                // Keep whole-block lexer context and do not style Markdown examples.
+                guard case .literal(let line) = origin, line.length == rendered.length else { continue }
                 raw.addAttribute(ReaderChangeMark.rawCode, value: true, range: line)
                 text.enumerateAttribute(.foregroundColor, in: rendered) { value, token, _ in
                     guard let color = value as? NSColor, color != .labelColor else { return }
@@ -404,7 +405,26 @@ final class MarkdownDocument {
                     raw.addAttribute(
                         .foregroundColor, value: color, range: NSRange(location: start, length: token.length))
                 }
+                continue
             }
+            var visual: [NSAttributedString.Key: Any] = [:]
+            if let font = attributes[.font] as? NSFont {
+                let traits = NSFontManager.shared.traits(of: font)
+                let strong = traits.contains(.boldFontMask)
+                if traits.contains(.italicFontMask) {
+                    visual[.font] = strong ? boldItalic : italic
+                } else if strong {
+                    visual[.font] = bold
+                }
+            }
+            visual[.strikethroughStyle] = attributes[.strikethroughStyle]
+            visual[.underlineStyle] = attributes[.underlineStyle]
+            if attributes[.link] != nil { visual[.foregroundColor] = NSColor.linkColor }
+            if attributes[.backgroundColor] as? NSColor == ReaderTextStyle.codeBackground {
+                visual[.backgroundColor] = ReaderTextStyle.codeBackground
+            }
+            guard !visual.isEmpty, let range = span(for: (rendered, origin))?.source else { continue }
+            raw.addAttributes(visual, range: range)
         }
         return raw
     }

@@ -56,9 +56,7 @@ final class DocumentChangesView: NSViewController, NSTableViewDataSource, NSTabl
     private let previous = NSButton()
     private let next = NSButton()
     private let status = NSTextField(labelWithString: "")
-    private let message = NSTextField(wrappingLabelWithString: "")
-    private var compactBottom: NSLayoutConstraint?
-    private var messageBottom: NSLayoutConstraint?
+    private lazy var actions = NSStackView(views: [previous, next, disclosure])
     private let disclosure = NSButton()
     private let table = ChangeListTableView()
     private let scroll = NSScrollView()
@@ -67,7 +65,7 @@ final class DocumentChangesView: NSViewController, NSTableViewDataSource, NSTabl
     private var currentChange: Int?
 
     override func loadView() {
-        let root = ChangesAccessorySurface()
+        let root = NSView()
         root.clipsToBounds = true
         Self.configureRendering(rendering, target: self, action: #selector(renderModeChanged))
         Self.configureChoice(
@@ -81,20 +79,12 @@ final class DocumentChangesView: NSViewController, NSTableViewDataSource, NSTabl
         configureAction(disclosure, symbol: "list.bullet", label: "changes.list", action: #selector(toggleList))
         [previous, next, disclosure].forEach { $0.isEnabled = false }
 
-        status.font = .monospacedDigitSystemFont(ofSize: 11, weight: .medium)
         status.textColor = .secondaryLabelColor
         status.lineBreakMode = .byTruncatingTail
+        status.maximumNumberOfLines = 1
         status.setContentCompressionResistancePriority(.init(240), for: .horizontal)
         status.setContentHuggingPriority(.required, for: .horizontal)
 
-        message.font = .systemFont(ofSize: 12)
-        message.textColor = .secondaryLabelColor
-        message.maximumNumberOfLines = 3
-        message.isHidden = true
-        message.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        message.setContentCompressionResistancePriority(.required, for: .vertical)
-
-        let actions = NSStackView(views: [previous, next, disclosure])
         actions.orientation = .horizontal
         actions.alignment = .centerY
         actions.spacing = 2
@@ -107,31 +97,18 @@ final class DocumentChangesView: NSViewController, NSTableViewDataSource, NSTabl
         bar.alignment = .centerY
         bar.spacing = 6
         // Mode switches remain reachable even when labels or the available width change.
-        for control in [rendering, display, actions] {
+        for control in [rendering, display, status, actions] {
             bar.setVisibilityPriority(.mustHold, for: control)
         }
 
         configureChangeList()
-        let separator = NSBox()
-        separator.boxType = .separator
-        for child in [bar, message, separator] as [NSView] {
-            child.translatesAutoresizingMaskIntoConstraints = false
-            root.addSubview(child)
-        }
+        bar.translatesAutoresizingMaskIntoConstraints = false
+        root.addSubview(bar)
         NSLayoutConstraint.activate([
-            bar.topAnchor.constraint(equalTo: root.topAnchor, constant: 4),
+            bar.centerYAnchor.constraint(equalTo: root.centerYAnchor),
             bar.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 8),
             bar.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -8),
-            message.topAnchor.constraint(equalTo: bar.bottomAnchor, constant: 4),
-            message.leadingAnchor.constraint(equalTo: bar.leadingAnchor),
-            message.trailingAnchor.constraint(equalTo: bar.trailingAnchor),
-            separator.leadingAnchor.constraint(equalTo: root.leadingAnchor),
-            separator.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-            separator.bottomAnchor.constraint(equalTo: root.bottomAnchor)
         ])
-        compactBottom = separator.topAnchor.constraint(equalTo: bar.bottomAnchor, constant: 4)
-        messageBottom = separator.topAnchor.constraint(equalTo: message.bottomAnchor, constant: 4)
-        compactBottom?.isActive = true
         view = root
     }
 
@@ -217,12 +194,15 @@ final class DocumentChangesView: NSViewController, NSTableViewDataSource, NSTabl
         display.selectedSegment = displayMode.rawValue
         rendering.isEnabled = true
         display.isEnabled = true
-        setStatus(nil)
+        display.isHidden = false
+        actions.isHidden = changes.isEmpty
         if let position = currentChange {
-            status.stringValue = String(format: localized("changes.position"), position + 1, changes.count)
-            let description = String(format: localized("comparison.position"), position + 1, changes.count)
-            status.setAccessibilityLabel(description)
-            status.toolTip = description
+            setStatus(
+                String(format: localized("changes.position"), position + 1, changes.count),
+                detail: String(format: localized("comparison.position"), position + 1, changes.count))
+            status.font = .monospacedDigitSystemFont(ofSize: 11, weight: .medium)
+        } else {
+            setStatus(nil)
         }
         previous.isEnabled = (currentChange ?? 0) > 0
         next.isEnabled = (currentChange ?? 0) + 1 < changes.count
@@ -242,6 +222,9 @@ final class DocumentChangesView: NSViewController, NSTableViewDataSource, NSTabl
         _ = view
         rendering.isEnabled = false
         display.isEnabled = false
+        rendering.isHidden = true
+        display.isHidden = true
+        actions.isHidden = true
         previous.isEnabled = false
         next.isEnabled = false
         disclosure.isEnabled = false
@@ -249,22 +232,15 @@ final class DocumentChangesView: NSViewController, NSTableViewDataSource, NSTabl
         currentChange = nil
         changes.removeAll()
         table.reloadData()
-        // The small counter cannot fit a localized loading sentence.
         setStatus(localized("comparison.loading"))
     }
 
-    func setStatus(_ text: String?) {
+    func setStatus(_ text: String?, detail: String? = nil) {
         _ = view
-        status.stringValue = ""
-        status.setAccessibilityLabel(nil)
-        status.toolTip = nil
-        message.stringValue = text ?? ""
-        message.toolTip = text
-        if message.isHidden != (text == nil) {
-            (text == nil ? messageBottom : compactBottom)?.isActive = false
-            (text == nil ? compactBottom : messageBottom)?.isActive = true
-            message.isHidden = text == nil
-        }
+        status.font = .systemFont(ofSize: 12)
+        status.stringValue = text ?? ""
+        status.setAccessibilityLabel(detail ?? text)
+        status.toolTip = detail ?? text
     }
 
     func numberOfRows(in tableView: NSTableView) -> Int { changes.count }
@@ -325,15 +301,6 @@ final class DocumentChangesView: NSViewController, NSTableViewDataSource, NSTabl
         list.show(relativeTo: disclosure.bounds, of: disclosure, preferredEdge: .maxY)
         if let position = currentChange { table.scrollRowToVisible(position) }
         list.contentViewController?.view.window?.makeFirstResponder(table)
-    }
-}
-
-private final class ChangesAccessorySurface: NSView {
-    override var isOpaque: Bool { true }
-
-    override func draw(_ dirtyRect: NSRect) {
-        NSColor.windowBackgroundColor.setFill()
-        dirtyRect.intersection(bounds).fill()
     }
 }
 

@@ -1,10 +1,16 @@
 import Foundation
 
 enum GitHubReviewError: String, Error {
-    case missingCLI, signIn, noOrigin, noPull, missingBase, stale, pending, cannotRead, tooLarge, uncertain, checkpoint,
-        rejected
+    case missingCLI, signIn, noOrigin, unsupportedOrigin, noCommit, noPull, missingRevisions, stale, pending,
+        cannotRead,
+        tooLarge, uncertain, checkpoint, rejected
 
     var message: String { gitHubReviewString(rawValue) }
+
+    func message(for number: Int?) -> String {
+        guard self == .missingRevisions, let number, number > 0 else { return message }
+        return String(format: gitHubReviewString("fetchRevisions"), number)
+    }
 }
 
 /// Run read-only Git commands and authenticated GitHub API calls off the UI actor.
@@ -39,6 +45,8 @@ actor GitHubReviewClient {
         let repository: String
         let login: String
         let pulls: [Pull]
+        // Only a PR explicitly opened in the reader may differ from the current checkout.
+        let isPinned: Bool
     }
 
     private struct User: Decodable { let login: String }
@@ -52,7 +60,7 @@ actor GitHubReviewClient {
         case api(String, Data? = nil)
     }
 
-    private let root: URL
+    nonisolated let root: URL
     private let run: (Command) throws -> Data
 
     init(root: URL, run: ((Command) throws -> Data)? = nil) {
@@ -61,8 +69,13 @@ actor GitHubReviewClient {
     }
 
     static func repository(_ remote: String) -> String? {
-        let prefixes = ["git@github.com:", "ssh://git@github.com/", "https://github.com/"]
-        guard let prefix = prefixes.first(where: { remote.hasPrefix($0) }) else { return nil }
+        let prefixes = [
+            "git@github.com:", "ssh://git@github.com/", "ssh://git@github.com:22/",
+            "ssh://git@ssh.github.com:443/", "https://github.com/", "https://github.com:443/",
+        ]
+        guard remote.utf8.count <= 8192, remote.utf8.allSatisfy({ $0 < 128 }) else { return nil }
+        let normalized = remote.lowercased()
+        guard let prefix = prefixes.first(where: { normalized.hasPrefix($0) }) else { return nil }
         var name = String(remote.dropFirst(prefix.count))
         if name.hasSuffix("/") { name.removeLast() }
         if name.hasSuffix(".git") { name.removeLast(4) }
@@ -72,11 +85,19 @@ actor GitHubReviewClient {
         return name
     }
 
-    func checkout() throws -> (repository: String, head: String) {
+    func origin() throws -> String {
         guard let remote = try? git(["config", "--local", "--no-includes", "--get", "remote.origin.url"]),
-            let repository = Self.repository(remote),
-            let head = try? git(["rev-parse", "--verify", "HEAD^{commit}"])
+            !remote.isEmpty
         else { throw GitHubReviewError.noOrigin }
+        guard let repository = Self.repository(remote) else { throw GitHubReviewError.unsupportedOrigin }
+        return repository
+    }
+
+    func checkout() throws -> (repository: String, head: String) {
+        let repository = try origin()
+        guard let head = try? git(["rev-parse", "--verify", "HEAD^{commit}"]), !head.isEmpty else {
+            throw GitHubReviewError.noCommit
+        }
         return (repository, head)
     }
 
@@ -112,8 +133,8 @@ actor GitHubReviewClient {
     }
 
     func discover(preferred: Pull? = nil) throws -> Session {
-        let checkout = try checkout()
-        if let preferred, !preferred.belongs(to: checkout.repository) || preferred.head.sha != checkout.head {
+        let repository = try origin()
+        if let preferred, !preferred.belongs(to: repository) {
             throw GitHubReviewError.stale
         }
         let user: User
@@ -122,23 +143,31 @@ actor GitHubReviewClient {
         }
         if let preferred {
             // A known destination needs one lookup, even for repositories with thousands of open PRs.
-            let target = try PullRequestTarget(input: String(preferred.number), repository: checkout.repository)
+            let target = try PullRequestTarget(input: String(preferred.number), repository: repository)
             let current = try pullRequest(target)
             guard current.state == "open", current.matches(preferred) else { throw GitHubReviewError.stale }
-            return Session(repository: checkout.repository, login: user.login, pulls: [current])
+            try requireRevisions(current)
+            return Session(repository: repository, login: user.login, pulls: [current], isPinned: true)
         }
-        let pulls: [Pull] = try pages("repos/\(checkout.repository)/pulls?state=open")
-        var seen = Set<Int>()
-        let matches = pulls.filter {
-            $0.state == "open" && $0.head.sha == checkout.head && $0.belongs(to: checkout.repository)
-                && seen.insert($0.number).inserted
-        }
+        let checkout = try checkout()
+        guard checkout.repository == repository else { throw GitHubReviewError.stale }
+        let matches = try openPulls(in: repository).filter { $0.head.sha == checkout.head }
         guard !matches.isEmpty else { throw GitHubReviewError.noPull }
-        return Session(repository: checkout.repository, login: user.login, pulls: matches)
+        return Session(repository: repository, login: user.login, pulls: matches, isPinned: false)
+    }
+
+    func openPulls(in repository: String) throws -> [Pull] {
+        let pulls: [Pull] = try pages("repos/\(repository)/pulls?state=open")
+        var seen = Set<Int>()
+        return pulls.filter {
+            $0.state == "open" && $0.belongs(to: repository) && seen.insert($0.number).inserted
+        }
     }
 
     private func verify(_ pull: Pull, session: Session, checkPending: Bool) throws {
-        guard pull.belongs(to: session.repository) else { throw GitHubReviewError.stale }
+        guard pull.belongs(to: session.repository), session.pulls.contains(where: { $0.matches(pull) }) else {
+            throw GitHubReviewError.stale
+        }
         let endpoint = "repos/\(session.repository)/pulls/\(pull.number)"
         if checkPending {
             let reviews: [Review] = try pages(endpoint + "/reviews")
@@ -147,33 +176,84 @@ actor GitHubReviewClient {
             }
         }
         let user: User = try read("user")
-        let latest: Pull = try read(endpoint)
-        let current = try checkout()
-        guard current.repository == session.repository, current.head == pull.head.sha,
-            user.login == session.login, latest.state == "open", latest.matches(pull)
+        guard user.login == session.login else { throw GitHubReviewError.stale }
+        try verifyRevision(pull, repository: session.repository)
+        if !session.isPinned, try git(["rev-parse", "--verify", "HEAD^{commit}"]) != pull.head.sha {
+            throw GitHubReviewError.stale
+        }
+    }
+
+    private func verifyRevision(_ pull: Pull, repository: String) throws {
+        let latest: Pull = try read("repos/\(repository)/pulls/\(pull.number)")
+        guard try origin() == repository, latest.state == "open", latest.matches(pull)
         else { throw GitHubReviewError.stale }
+        try requireRevisions(pull)
     }
 
     func comparison(_ pull: Pull, session: Session) throws -> GitComparisonBranch {
         try verify(pull, session: session, checkPending: false)
-        let base = pull.base.ref
-        for branch in [
-            GitComparisonBranch(ref: "refs/remotes/origin/" + base, name: "origin/" + base, isRemote: true),
-            GitComparisonBranch(ref: "refs/heads/" + base, name: base, isRemote: false),
-        ] {
-            guard (try? git(["check-ref-format", branch.ref])) != nil,
-                (try? git(["rev-parse", "--verify", "--end-of-options", branch.ref])) == pull.base.sha,
-                (try? git(["symbolic-ref", "-q", "HEAD"])) != branch.ref
-            else { continue }
-            return branch
+        return try localBase(for: pull)
+    }
+
+    func comparePullRequest(_ target: PullRequestTarget, listed: Pull? = nil) throws -> (GitComparisonBranch, Pull) {
+        guard try origin() == target.repository else { throw GitHubReviewError.stale }
+        // A sidebar selection opens the precise pair the reader saw in GitHub's list.
+        // Feedback and publishing independently revalidate the live PR before sending.
+        if let listed {
+            guard listed.belongs(to: target.repository), listed.number == target.number else {
+                throw GitHubReviewError.stale
+            }
+            guard listed.state == "open" else { throw PullRequestWorkspaceError.closed }
+            try requireRevisions(listed)
+            return (try localBase(for: listed), listed)
         }
-        throw GitHubReviewError.missingBase
+        let pull = try pullRequest(target)
+        guard pull.state == "open" else { throw PullRequestWorkspaceError.closed }
+        try verifyRevision(pull, repository: target.repository)
+        return (try localBase(for: pull), pull)
+    }
+
+    func requireRevisions(_ pull: Pull) throws {
+        let ids = [pull.base.sha, pull.head.sha]
+        guard ids.allSatisfy(GitInspection.isCommitID), pull.base.sha.utf8.count == pull.head.sha.utf8.count
+        else { throw GitHubReviewError.stale }
+        for id in ids {
+            let args = ["rev-parse", "--verify", "--quiet", "--end-of-options", "\(id)^{commit}"]
+            guard (try? git(args)) == id else { throw GitHubReviewError.missingRevisions }
+        }
+    }
+
+    private func localBase(for pull: Pull) throws -> GitComparisonBranch {
+        let ref = "refs/remotes/origin/" + pull.base.ref
+        guard (try? git(["check-ref-format", ref])) != nil else { throw GitHubReviewError.stale }
+        return GitComparisonBranch(
+            ref: ref, name: "origin/" + pull.base.ref, isRemote: true, pinnedCommit: pull.base.sha)
+    }
+
+    private func verifiedMergeBase(for pull: Pull, session: Session, drafts: [ReviewDraft]) throws -> String? {
+        let base = try? git(["merge-base", "--", pull.base.sha, pull.head.sha])
+        guard session.isPinned else { return base }
+        // Never let an unmatched note from a different branch slip into the opt-in summary.
+        guard let base,
+            drafts.allSatisfy({ draft in
+                guard let source = draft.note.source else { return false }
+                switch source.side {
+                case "current":
+                    return source.commit == pull.head.sha
+                        && (source.comparisonHead == nil || source.comparisonHead == pull.head.sha)
+                case "previous":
+                    return source.commit == base && source.comparisonHead == pull.head.sha
+                default: return false
+                }
+            })
+        else { throw GitHubReviewError.stale }
+        return base
     }
 
     func preview(_ drafts: [ReviewDraft], pull: Pull, session: Session) throws -> GitHubReviewPreview {
         let files: [GitHubReviewPreview.File] = try pages("repos/\(session.repository)/pulls/\(pull.number)/files")
         try verify(pull, session: session, checkPending: true)
-        let base = try? git(["merge-base", "--", pull.base.sha, pull.head.sha])
+        let base = try verifiedMergeBase(for: pull, session: session, drafts: drafts)
         return GitHubReviewPreview(
             root: root, drafts: drafts, files: files, head: pull.head.sha,
             mergeBase: base
@@ -184,6 +264,7 @@ actor GitHubReviewClient {
 
     func create(_ payload: GitHubReviewPreview.Payload, pull: Pull, session: Session, drafts: [ReviewDraft]) throws {
         guard payload.commitID == pull.head.sha else { throw GitHubReviewError.stale }
+        if session.isPinned { _ = try verifiedMergeBase(for: pull, session: session, drafts: drafts) }
         let input = try JSONEncoder().encode(payload)
         do { try ReviewDraft.validate(drafts) } catch { throw GitHubReviewError.stale }
         try Task.checkCancellation()

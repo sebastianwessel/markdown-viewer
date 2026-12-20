@@ -28,12 +28,15 @@ final class PullRequestWorkspace: NSObject, NSTextFieldDelegate {
     private let status = NSTextField(wrappingLabelWithString: "")
     private let primary = NSButton(title: "", target: nil, action: nil)
     private let browser = NSButton(title: gitHubReviewString("Open on GitHub"), target: nil, action: nil)
+    private let entry = NSStackView()
+    private let preferredPull: GitHubReviewClient.Pull?
     private var repository: String?
     private var creation: PullRequestCreation?
     private var pulls = [GitHubReviewClient.Pull]()
     private var discovery: Task<Void, Never>?
     private var request: Task<Void, Never>?
     private var result: (GitComparisonBranch, GitHubReviewClient.Pull)?
+    private var selectedPull: GitHubReviewClient.Pull?
     private var edited = false
     private let comments = NSView()
     private var canReveal = false
@@ -41,37 +44,50 @@ final class PullRequestWorkspace: NSObject, NSTextFieldDelegate {
 
     static func present(
         _ action: Action, on window: NSWindow, root: URL, preferredPull: GitHubReviewClient.Pull? = nil,
+        selectedPull: GitHubReviewClient.Pull? = nil,
         showComment: ((GitComparisonBranch, GitHubReviewClient.Pull, String, Int, Bool) -> Void)? = nil,
         compare: @escaping (GitComparisonBranch, GitHubReviewClient.Pull) -> Void
     ) {
         guard window.attachedSheet == nil else { return }
-        let sheet = PullRequestWorkspace(action: action, client: GitHubReviewClient(root: root))
+        let sheet = PullRequestWorkspace(
+            action: action, client: GitHubReviewClient(root: root), preferredPull: preferredPull)
+        sheet.selectedPull = selectedPull
         sheet.canReveal = showComment != nil
-        window.beginSheet(sheet.panel) { _ in
-            sheet.cancelTasks()
-            guard let (branch, pull) = sheet.result else { return }
-            if let anchor = sheet.anchor {
+        sheet.begin(on: window) { branch, pull, anchor in
+            if let anchor {
                 showComment?(branch, pull, anchor.path, anchor.line, anchor.previous)
             } else {
                 compare(branch, pull)
             }
         }
-        sheet.load(root: root, preferredPull: preferredPull)
     }
 
-    private init(action: Action, client: GitHubReviewClient) {
+    func begin(
+        on window: NSWindow,
+        completion: @escaping (GitComparisonBranch, GitHubReviewClient.Pull, PullRequestComment.Anchor?) -> Void
+    ) {
+        window.beginSheet(panel) { [self] _ in
+            cancelTasks()
+            guard let (branch, pull) = result else { return }
+            completion(branch, pull, anchor)
+        }
+        load()
+    }
+
+    init(action: Action, client: GitHubReviewClient, preferredPull: GitHubReviewClient.Pull? = nil) {
         self.action = action
         self.client = client
+        self.preferredPull = preferredPull
         super.init()
         panel.isReleasedWhenClosed = false
         panel.title = action.title
         heading.font = .systemFont(ofSize: 13, weight: .semibold)
-        heading.stringValue = workspaceString("loading")
         detail.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
         detail.textColor = .secondaryLabelColor
         heading.lineBreakMode = .byTruncatingMiddle
         detail.lineBreakMode = .byTruncatingTail
         status.preferredMaxLayoutWidth = 470
+        status.isSelectable = true
         input.placeholderString = workspaceString("input")
         input.setAccessibilityLabel(workspaceString("input"))
         input.delegate = self
@@ -79,13 +95,12 @@ final class PullRequestWorkspace: NSObject, NSTextFieldDelegate {
         mode.setAccessibilityLabel(gitHubReviewString("Pull request"))
         mode.target = self
         mode.action = #selector(changeMode)
-        mode.isEnabled = false
+        mode.isHidden = true
         picker.addItem(withTitle: workspaceString("matches"))
-        picker.isEnabled = false
+        picker.isHidden = true
         // Long titles belong in the pull-down menu, never in the number field's space.
         picker.widthAnchor.constraint(lessThanOrEqualToConstant: 170).isActive = true
         picker.setAccessibilityLabel(workspaceString("matches"))
-        primary.title = action == .open ? gitHubReviewString("Compare") : workspaceString(action.rawValue + "Button")
         primary.target = self
         primary.action = #selector(confirm)
         primary.keyEquivalent = "\r"
@@ -96,7 +111,9 @@ final class PullRequestWorkspace: NSObject, NSTextFieldDelegate {
         let cancel = NSButton(title: reviewString("Cancel"), target: self, action: #selector(close))
         cancel.keyEquivalent = "\u{1b}"
         let buttons = NSStackView(views: [browser, NSView(), cancel, primary])
-        let entry = NSStackView(views: [input, picker])
+        entry.orientation = .horizontal
+        entry.addArrangedSubview(input)
+        entry.addArrangedSubview(picker)
         input.setContentHuggingPriority(.defaultLow, for: .horizontal)
         input.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         let stack = NSStackView()
@@ -130,8 +147,18 @@ final class PullRequestWorkspace: NSObject, NSTextFieldDelegate {
         ])
     }
 
-    private func load(root: URL, preferredPull: GitHubReviewClient.Pull?) {
-        if action != .create { panel.makeFirstResponder(input) }
+    private func load() {
+        heading.stringValue = workspaceString("loading")
+        status.stringValue = ""
+        detail.stringValue = ""
+        detail.lineBreakMode = .byTruncatingTail
+        detail.toolTip = nil
+        primary.isEnabled = false
+        primary.title = action == .open ? gitHubReviewString("Compare") : workspaceString(action.rawValue + "Button")
+        if action != .create {
+            entry.isHidden = false
+            panel.makeFirstResponder(input)
+        }
         discovery = Task {
             do {
                 if action == .create {
@@ -146,28 +173,41 @@ final class PullRequestWorkspace: NSObject, NSTextFieldDelegate {
                     primary.isEnabled = true
                     return
                 }
-                let checkout = try await client.checkout()
+                let origin = try await client.origin()
                 try Task.checkCancellation()
-                repository = checkout.repository
-                heading.stringValue = checkout.repository
-                heading.toolTip = checkout.repository
-                mode.isEnabled = true
+                repository = origin
+                heading.stringValue = origin
+                heading.toolTip = origin
+                mode.isHidden = false
+                if let selectedPull, !edited, action == .open {
+                    self.selectedPull = nil
+                    input.stringValue = "#\(selectedPull.number)"
+                    updateSelection()
+                    let target = try PullRequestTarget(input: input.stringValue, repository: origin)
+                    lookup(target, listed: selectedPull)
+                    return
+                }
                 if let preferredPull, !edited {
-                    picker.isHidden = true
-                    guard preferredPull.belongs(to: checkout.repository) else { throw GitHubReviewError.stale }
+                    guard preferredPull.belongs(to: origin) else {
+                        updateSelection()
+                        showError(GitHubReviewError.stale)
+                        return
+                    }
                     input.stringValue = "#\(preferredPull.number)"
                     updateSelection()
                     showIdentity(preferredPull)
-                    // Revalidate this PR on the chosen action instead of listing every PR.
-                    return
+                    if action == .comments { return }
+                } else {
+                    updateSelection()
+                    guard input.stringValue.isEmpty else { return }
+                    detail.stringValue = workspaceString("finding")
                 }
-                updateSelection()
-                picker.toolTip = gitHubReviewString("Finding pull requests for this commit…")
-                if input.stringValue.isEmpty { detail.stringValue = picker.toolTip ?? "" }
-                // A manual lookup needn't wait for pagination across every open PR.
-                let matches = try await GitHubReviewClient(root: root).discover()
-                guard !Task.isCancelled, matches.repository == repository else { return }
-                pulls = matches.pulls
+                // HEAD is a convenience for suggestions, never a comparison endpoint.
+                let head = try? await client.git(["rev-parse", "--verify", "HEAD^{commit}"])
+                let available = try await client.openPulls(in: origin)
+                try Task.checkCancellation()
+                let matches = available.filter { $0.head.sha == head }
+                pulls = matches + available.filter { $0.head.sha != head }
                 for pull in pulls {
                     picker.addItem(withTitle: "#\(pull.number)  \(pull.title.prefix(72))")
                     picker.lastItem?.target = self
@@ -175,23 +215,30 @@ final class PullRequestWorkspace: NSObject, NSTextFieldDelegate {
                     picker.lastItem?.tag = pull.number
                 }
                 picker.toolTip = workspaceString("matches")
-                picker.isEnabled = true
-                if !edited && input.stringValue.isEmpty, pulls.count == 1, let first = pulls.first {
+                if !edited && input.stringValue.isEmpty, matches.count == 1, let first = matches.first {
                     input.stringValue = "#\(first.number)"
+                    input.selectText(nil)
                 }
                 updateSelection()
+                if input.stringValue.isEmpty, matches.count > 1 {
+                    status.stringValue = gitHubReviewString("multiplePulls")
+                }
             } catch {
                 guard !Task.isCancelled else { return }
                 if repository == nil {
+                    entry.isHidden = true
                     heading.stringValue = action.title
+                    detail.stringValue = client.root.path
+                    detail.lineBreakMode = .byTruncatingMiddle
+                    detail.toolTip = client.root.path
+                    primary.title = workspaceString("retry")
+                    primary.isEnabled = true
                     showError(error)
                 } else {
                     let reason = error as? GitHubReviewError ?? .cannotRead
-                    picker.toolTip = reason.message
-                    picker.isHidden = true
                     if input.stringValue.isEmpty {
                         detail.stringValue = workspaceString("manual")
-                        if reason != .noPull { showError(reason) }
+                        showError(reason)
                     }
                 }
             }
@@ -222,19 +269,18 @@ final class PullRequestWorkspace: NSObject, NSTextFieldDelegate {
             panel.setContentSize(NSSize(width: 510, height: 224))
         }
         let text = input.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        picker.isHidden = pulls.isEmpty
         primary.title = action == .open ? gitHubReviewString("Compare") : workspaceString("commentsButton")
         primary.isEnabled = false
         browser.isHidden = true
         status.stringValue = action == .open ? gitHubReviewString("compareHelp") : workspaceString("commentsHelp")
         detail.stringValue = workspaceString("manual")
         detail.toolTip = nil
-        guard !text.isEmpty else {
-            if pulls.count > 1 { status.stringValue = gitHubReviewString("multiplePulls") }
-            return
-        }
+        guard !text.isEmpty else { return }
         do {
             let target = try PullRequestTarget(input: text, repository: repository)
             if let pull = pulls.first(where: { $0.number == target.number }) {
+                picker.isHidden = pulls.count == 1
                 showIdentity(pull)
             } else {
                 detail.stringValue = "\(repository)#\(target.number)"
@@ -257,8 +303,8 @@ final class PullRequestWorkspace: NSObject, NSTextFieldDelegate {
         primary.isEnabled = true
         primary.title = workspaceString("refresh")
         for child in comments.subviews { child.removeFromSuperview() }
-        let canCompare = list.matchesCheckout && list.pull.state == "open"
-        status.stringValue = workspaceString(list.items.isEmpty ? "empty" : (canCompare ? "replyHelp" : "browserOnly"))
+        status.stringValue = workspaceString(
+            list.items.isEmpty ? "empty" : (list.canCompare ? "replyHelp" : "browserOnly"))
         guard !list.items.isEmpty else {
             panel.setContentSize(NSSize(width: 510, height: 224))
             return
@@ -288,6 +334,10 @@ final class PullRequestWorkspace: NSObject, NSTextFieldDelegate {
 
     @objc private func confirm() {
         guard primary.isEnabled else { return }
+        if repository == nil && creation == nil {
+            load()
+            return
+        }
         if action == .create {
             openGitHub()
             return
@@ -301,7 +351,7 @@ final class PullRequestWorkspace: NSObject, NSTextFieldDelegate {
 
     private func lookup(
         _ target: PullRequestTarget, reveal: PullRequestComment.Anchor? = nil,
-        expected: GitHubReviewClient.Pull? = nil
+        expected: GitHubReviewClient.Pull? = nil, listed: GitHubReviewClient.Pull? = nil
     ) {
         cancelTasks()
         primary.isEnabled = false
@@ -319,7 +369,7 @@ final class PullRequestWorkspace: NSObject, NSTextFieldDelegate {
                     showComments(list)
                     return
                 }
-                let match = try await client.comparePullRequest(target)
+                let match = try await client.comparePullRequest(target, listed: listed)
                 try Task.checkCancellation()
                 if let expected, !match.1.matches(expected) {
                     throw GitHubReviewError.stale
@@ -333,7 +383,7 @@ final class PullRequestWorkspace: NSObject, NSTextFieldDelegate {
                 input.isEnabled = true
                 picker.isEnabled = !pulls.isEmpty
                 primary.isEnabled = true
-                showError(error)
+                showError(error, number: target.number)
             }
         }
     }
@@ -353,11 +403,11 @@ final class PullRequestWorkspace: NSObject, NSTextFieldDelegate {
         } catch { showError(error) }
     }
 
-    private func showError(_ error: Error) {
+    private func showError(_ error: Error, number: Int? = nil) {
         if let error = error as? PullRequestWorkspaceError {
             status.stringValue = workspaceString(error.rawValue)
         } else {
-            status.stringValue = (error as? GitHubReviewError ?? .cannotRead).message
+            status.stringValue = (error as? GitHubReviewError ?? .cannotRead).message(for: number)
         }
     }
 

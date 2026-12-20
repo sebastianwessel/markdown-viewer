@@ -1,0 +1,187 @@
+import AppKit
+import XCTest
+
+@testable import ReaderApp
+
+final class RepositoryNavigationTests: XCTestCase {
+    private let root = URL(fileURLWithPath: "/sample")
+    private let local = GitComparisonBranch(ref: "refs/heads/origin/main", name: "origin/main", isRemote: false)
+    private let remote = GitComparisonBranch(ref: "refs/remotes/origin/main", name: "origin/main", isRemote: true)
+    private let pull = GitHubReviewClient.Pull(
+        number: 42, title: "Shorten deployment timeout", state: "open",
+        head: .init(ref: "timeouts", sha: "abc", repo: nil),
+        base: .init(ref: "main", sha: "def", repo: .init(name: "org/docs")))
+
+    @MainActor
+    private func mount() throws -> (RepoFilesSidebar, NSOutlineView) {
+        _ = NSApplication.shared
+        let files = RepoFilesSidebar()
+        let navigation = files.repositoryNavigation
+        XCTAssertFalse(files.isViewLoaded)
+        navigation.readBranches = { _ in
+            XCTFail("Unrequested branch lookup")
+            throw GitInspectionError.unavailable
+        }
+        navigation.readPulls = { _ in
+            XCTFail("Unrequested GitHub lookup")
+            return []
+        }
+        let file = root.appendingPathComponent("Guide.md")
+        files.setRoot(root, changes: [file.path: "M"], changedOnly: true)
+        files.view.frame = NSRect(x: 0, y: 0, width: 205, height: 360)
+        files.view.layoutSubtreeIfNeeded()
+        let scrolls = files.view.subviews.compactMap { $0 as? NSScrollView }
+        XCTAssertEqual(scrolls.count, 1)
+        let outline = try XCTUnwrap(scrolls.first?.documentView as? NSOutlineView)
+        XCTAssertFalse(outline.floatsGroupRows)
+        XCTAssertEqual(outline.numberOfRows, 1)
+        navigation.update(root: root, baseline: .workingTree, pullNumber: nil)
+        XCTAssertEqual(outline.numberOfRows, 4)
+        XCTAssertTrue(outline.isItemExpanded(navigation.files))
+        files.reveal(file)
+        XCTAssertEqual(outline.selectedRow, 3)
+        return (files, outline)
+    }
+
+    @MainActor
+    private func button(_ row: Int, in outline: NSOutlineView) throws -> NSButton {
+        try XCTUnwrap(outline.view(atColumn: 0, row: row, makeIfNecessary: true) as? NSButton)
+    }
+
+    @MainActor
+    private func waitForRows(_ count: Int, in outline: NSOutlineView) async throws {
+        for _ in 0..<100 where outline.numberOfRows != count { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertEqual(outline.numberOfRows, count)
+    }
+
+    @MainActor
+    func testBranchesLoadOnExpansionAndIdenticalNamesKeepFileSelection() async throws {
+        let (files, outline) = try mount()
+        defer { withExtendedLifetime(files) {} }
+        let navigation = files.repositoryNavigation
+        let choices = [remote, local]
+        navigation.readBranches = { root in GitComparisonOptions(root: root, source: "work", branches: choices) }
+        var compared: [GitComparisonBranch] = []
+        navigation.onCompare = { compared.append($0) }
+        let section = try XCTUnwrap(outline.item(atRow: 0))
+        outline.expandItem(section)
+        try await waitForRows(8, in: outline)
+        XCTAssertEqual((0..<8).map { outline.level(forRow: $0) }, [0, 1, 2, 1, 2, 0, 0, 1])
+        navigation.update(root: root, baseline: .branch(remote.ref), pullNumber: nil)
+        let inactive = try button(2, in: outline)
+        let active = try button(4, in: outline)
+        XCTAssertNotNil(active.image)
+        XCTAssertFalse(inactive.image === active.image)
+        active.performClick(nil)
+        XCTAssertEqual(compared, [remote])
+        XCTAssertEqual(outline.selectedRow, 7)
+        navigation.update(root: root, baseline: .pair(source: local, target: remote), pullNumber: 42)
+        XCTAssertFalse(try button(4, in: outline).image === active.image)
+        active.performClick(nil)
+        XCTAssertEqual(compared, [remote], "A replaced button must never select the new row at its old index")
+        try button(2, in: outline).performClick(nil)
+        XCTAssertEqual(compared, [remote, local])
+        outline.collapseItem(section)
+        XCTAssertEqual(outline.numberOfRows, 4)
+        XCTAssertEqual(outline.selectedRow, 3)
+    }
+
+    @MainActor
+    func testManualEntryWorksDuringLoadingAndPullSelectionPinsRevisions() async throws {
+        let (files, outline) = try mount()
+        defer { withExtendedLifetime(files) {} }
+        let navigation = files.repositoryNavigation
+        var results: [GitHubReviewClient.Pull?] = []
+        navigation.onOpenPull = { results.append($0) }
+        let fixture = pull
+        navigation.readPulls = { _ in [fixture, fixture] }
+        try button(1, in: outline).performClick(nil)
+        try button(2, in: outline).performClick(nil)
+        XCTAssertEqual(results, [nil])
+        try await waitForRows(7, in: outline)
+        let entry = try button(3, in: outline)
+        XCTAssertTrue(entry.attributedTitle.string.contains("#42"))
+        XCTAssertTrue(entry.attributedTitle.string.contains("timeouts → main"))
+        entry.performClick(nil)
+        XCTAssertEqual(results, [nil, pull])
+        navigation.isEnabled = false
+        XCTAssertFalse(try button(3, in: outline).isEnabled)
+        XCTAssertTrue(outline.isEnabled)
+        navigation.isEnabled = true
+        navigation.update(root: nil, baseline: .workingTree, pullNumber: nil)
+        entry.performClick(nil)
+        XCTAssertEqual(results, [nil, pull], "An old PR cannot be opened after leaving its repository")
+        XCTAssertEqual(outline.numberOfRows, 1)
+        XCTAssertEqual(outline.selectedRow, 0)
+    }
+
+    @MainActor
+    func testRetryAfterFailureIsExplicitAndLongListsShareTheFileScroller() async throws {
+        let (files, outline) = try mount()
+        defer { withExtendedLifetime(files) {} }
+        let navigation = files.repositoryNavigation
+        var attempts = 0
+        let fixture = pull
+        navigation.readPulls = { _ in
+            attempts += 1
+            if attempts == 1 { throw GitHubReviewError.signIn }
+            return Array(repeating: fixture, count: 30)
+        }
+        let section = try XCTUnwrap(outline.item(atRow: 1))
+        outline.expandItem(section)
+        for _ in 0..<100 where attempts == 0 { try await Task.sleep(for: .milliseconds(5)) }
+        let retry = try button(3, in: outline)
+        XCTAssertEqual(retry.toolTip, GitHubReviewError.signIn.message)
+        XCTAssertEqual(attempts, 1)
+        retry.performClick(nil)
+        try await waitForRows(35, in: outline)
+        retry.performClick(nil)
+        await Task.yield()
+        XCTAssertEqual(attempts, 2)
+        XCTAssertEqual(outline.selectedRow, 34)
+        outline.collapseItem(section)
+        XCTAssertEqual(outline.numberOfRows, 4)
+        outline.expandItem(section)
+        try await waitForRows(35, in: outline)
+        XCTAssertEqual(attempts, 3)
+    }
+
+    @MainActor
+    func testSwitchingRepositoriesCancelsAndDiscardsOldPullRequestRows() async throws {
+        let (files, outline) = try mount()
+        defer { withExtendedLifetime(files) {} }
+        let navigation = files.repositoryNavigation
+        var started = false
+        var cancelled = false
+        let fixture = pull
+        navigation.readPulls = { _ in
+            started = true
+            do { try await Task.sleep(for: .seconds(5)) } catch { cancelled = true }
+            return [fixture]
+        }
+        outline.expandItem(try XCTUnwrap(outline.item(atRow: 1)))
+        for _ in 0..<100 where !started { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertTrue(started)
+        navigation.update(root: URL(fileURLWithPath: "/other"), baseline: .workingTree, pullNumber: nil)
+        for _ in 0..<100 where !cancelled { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertTrue(cancelled)
+        XCTAssertEqual(outline.numberOfRows, 4)
+    }
+
+    @MainActor
+    func testEmptyFileScopesKeepRepositorySectionsAndRespectCollapse() throws {
+        let (files, outline) = try mount()
+        let navigation = files.repositoryNavigation
+        files.setRoot(root, changes: [:], changedOnly: true)
+        XCTAssertEqual(outline.numberOfRows, 4)
+        XCTAssertEqual(try button(2, in: outline).title, sidebarString("Changed files"))
+        let message = try XCTUnwrap(outline.view(atColumn: 0, row: 3, makeIfNecessary: true) as? NSTextField)
+        XCTAssertEqual(message.stringValue, sidebarString("No changed files."))
+        outline.collapseItem(navigation.files)
+        files.setRoot(root, changes: [root.appendingPathComponent("Guide.md").path: "M"], changedOnly: true)
+        XCTAssertEqual(outline.numberOfRows, 3)
+        files.showShortcuts([], in: root, changes: [:], title: "Favorites", emptyText: "None", forceReload: false)
+        XCTAssertEqual(try button(2, in: outline).title, "Favorites")
+        XCTAssertEqual(outline.numberOfRows, 4)
+    }
+}

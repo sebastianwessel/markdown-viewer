@@ -1,5 +1,7 @@
 # Contributing to Markdown Viewer
 
+Check the [development worklist](specs/worklist.md) for active changes and open questions. Report [a bug or feature idea](https://github.com/sebastianwessel/markdown-viewer/issues/new/choose) so the discussion stays with the request.
+
 Start with a small public example that shows the problem. For substantial changes, open a feature request to discuss the workflow. For a security concern, use the [security policy](SECURITY.md).
 
 ## Local setup

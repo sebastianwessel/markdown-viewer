@@ -33,12 +33,14 @@ struct GitSnapshot: Sendable {
 enum GitComparisonBaseline: Equatable, Sendable {
     case workingTree
     case branch(String)
+    case pair(source: GitComparisonBranch, target: GitComparisonBranch)
 }
 
 struct GitComparisonBranch: Equatable, Sendable {
     let ref: String
     let name: String
     let isRemote: Bool
+    var pinnedCommit: String? = nil
 }
 
 struct GitComparisonOptions: Equatable, Sendable {
@@ -80,7 +82,7 @@ struct GitInspection: Sendable {
         let sourceRef: String?
     }
 
-    private func checkout(in directory: URL, expectedRoot: URL? = nil) throws -> Checkout {
+    private func repositoryRoot(in directory: URL, expectedRoot: URL? = nil) throws -> URL {
         var root = (expectedRoot ?? directory).standardizedFileURL.resolvingSymlinksInPath()
         while !FileManager.default.fileExists(atPath: root.appendingPathComponent(".git").path) {
             guard expectedRoot == nil, root.path != "/" else { throw GitInspectionError.notRepository }
@@ -88,6 +90,11 @@ struct GitInspection: Sendable {
         }
         let inside = try run(["rev-parse", "--is-inside-work-tree"], in: root)
         guard inside == Data("true\n".utf8) else { throw GitInspectionError.unsupported }
+        return root
+    }
+
+    private func checkout(in directory: URL, expectedRoot: URL? = nil) throws -> Checkout {
+        let root = try repositoryRoot(in: directory, expectedRoot: expectedRoot)
         // Capture the source ref and commit together so the menu and the snapshot
         // describe the same checkout, even when HEAD switches during inspection.
         for _ in 0..<3 {
@@ -106,11 +113,74 @@ struct GitInspection: Sendable {
         return symbolic.isEmpty ? nil : String(decoding: symbolic.dropLast(), as: UTF8.self)
     }
 
-    func changes(in directory: URL) async throws -> [GitChange] {
+    func changes(in directory: URL, against ref: String? = nil) async throws -> [GitChange] {
         let repo = try checkout(in: directory)
-        let result = try changes(in: repo)
+        let result: [GitChange]
+        if let ref {
+            guard let head = repo.commit else { throw GitInspectionError.branchUnavailable }
+            let target = try branchTip(ref, in: repo.root)
+            let base = try mergeBase(target, head, in: repo.root)
+            result = try changes(in: repo, base: base, head: head)
+        } else {
+            result = try changes(in: repo)
+        }
         try verifyCheckout(repo)
         return result
+    }
+
+    /// A folder can open a PR before a document has been chosen. Use the same
+    /// committed range as the reader, even if the target has advanced since branching.
+    func pullRequestFiles(in directory: URL, base: String, head: String) async throws -> [GitChange] {
+        guard Self.isCommitID(base), Self.isCommitID(head), base.utf8.count == head.utf8.count else {
+            throw GitInspectionError.unsupported
+        }
+        let root = try repositoryRoot(in: directory, expectedRoot: directory)
+        let repo = Checkout(root: root, commit: nil, sourceRef: nil)
+        let target = try pinnedCommit(base, in: root)
+        let source = try pinnedCommit(head, in: root)
+        let ancestor = try mergeBase(target, source, in: root)
+        return try changes(in: repo, base: ancestor, head: source)
+    }
+
+    static func isCommitID(_ value: String) -> Bool {
+        [40, 64].contains(value.utf8.count) && value.allSatisfy { $0.isASCII && $0.isHexDigit }
+    }
+
+    /// Full IDs must name the actual commit, never a tag, a prefix or a branch alias.
+    private func pinnedCommit(_ id: String, in root: URL) throws -> String {
+        guard Self.isCommitID(id) else { throw GitInspectionError.unsupported }
+        let result = try run(
+            ["rev-parse", "--verify", "--quiet", "--end-of-options", "\(id)^{commit}"],
+            in: root, acceptOne: true)
+        let commit = String(decoding: result.dropLast(), as: UTF8.self)
+        guard commit == id.lowercased() else { throw GitInspectionError.branchUnavailable }
+        return commit
+    }
+
+    private func branchTip(_ ref: String, in root: URL) throws -> String {
+        guard !ref.contains("\0"), ref.hasPrefix("refs/heads/") || ref.hasPrefix("refs/remotes/") else {
+            throw GitInspectionError.branchUnavailable
+        }
+        // Exact lookup prevents revision operators and Git's fallback to similarly named refs.
+        do {
+            let result = try run(["show-ref", "--hash", "--verify", "--", ref], in: root)
+            let id = String(decoding: result.dropLast(), as: UTF8.self)
+            guard Self.isCommitID(id) else { throw GitInspectionError.branchUnavailable }
+            return id
+        } catch GitInspectionError.failed {
+            throw GitInspectionError.branchUnavailable
+        }
+    }
+
+    private func resolve(_ branch: GitComparisonBranch, in root: URL) throws -> String {
+        if let commit = branch.pinnedCommit { return try pinnedCommit(commit, in: root) }
+        return try branchTip(branch.ref, in: root)
+    }
+
+    private func mergeBase(_ target: String, _ head: String, in root: URL) throws -> String {
+        let ancestor = try run(["merge-base", target, head], in: root, acceptOne: true)
+        guard !ancestor.isEmpty else { throw GitInspectionError.noCommonAncestor }
+        return String(decoding: ancestor.dropLast(), as: UTF8.self)
     }
 
     func comparisonOptions(for file: URL, root: URL? = nil) async throws -> GitComparisonOptions {
@@ -280,6 +350,9 @@ struct GitInspection: Sendable {
         if let context {
             repo = Checkout(root: context.root, commit: context.sourceCommit,
                             sourceRef: context.source.map { "refs/heads/" + $0 })
+        } else if case .pair = baseline {
+            let root = try repositoryRoot(in: containingDirectory(for: file))
+            repo = Checkout(root: root, commit: nil, sourceRef: nil)
         } else {
             repo = try checkout(in: containingDirectory(for: file))
         }
@@ -301,19 +374,15 @@ struct GitInspection: Sendable {
             head = nil
             targetCommit = nil
         case .branch(let ref):
-            guard ref.hasPrefix("refs/heads/") || ref.hasPrefix("refs/remotes/"), let commit = repo.commit else {
-                throw GitInspectionError.branchUnavailable
-            }
-            // A baseline is a literal branch ref, never a revision expression.
-            do { _ = try run(["check-ref-format", ref], in: repo.root) }
-            catch GitInspectionError.failed { throw GitInspectionError.branchUnavailable }
-            let target = try run(["rev-parse", "--verify", "--quiet", "--end-of-options", "\(ref)^{commit}"],
-                                 in: repo.root, acceptOne: true)
-            guard !target.isEmpty else { throw GitInspectionError.branchUnavailable }
-            let tip = String(decoding: target.dropLast(), as: UTF8.self)
-            let ancestor = try run(["merge-base", tip, commit], in: repo.root, acceptOne: true)
-            guard !ancestor.isEmpty else { throw GitInspectionError.noCommonAncestor }
-            base = String(decoding: ancestor.dropLast(), as: UTF8.self)
+            guard let commit = repo.commit else { throw GitInspectionError.branchUnavailable }
+            let tip = try branchTip(ref, in: repo.root)
+            base = try mergeBase(tip, commit, in: repo.root)
+            head = commit
+            targetCommit = tip
+        case .pair(let source, let target):
+            let commit = try resolve(source, in: repo.root)
+            let tip = try resolve(target, in: repo.root)
+            base = try mergeBase(tip, commit, in: repo.root)
             head = commit
             targetCommit = tip
         }
@@ -368,6 +437,13 @@ struct GitInspection: Sendable {
         }) else { throw GitInspectionError.unsupported }
         let diff = try patch(change, old: old, new: new)
         if head == nil { try verifyCheckout(repo) }
+        if case .pair(let source, let target) = baseline {
+            for (branch, id) in [(source, head), (target, targetCommit)] where branch.pinnedCommit == nil {
+                guard try branchTip(branch.ref, in: repo.root) == id else {
+                    throw GitInspectionError.branchUnavailable
+                }
+            }
+        }
         return GitSnapshot(
             change: change, changes: files, baseCommit: base, currentCommit: head,
             old: old, new: new, diff: diff, targetCommit: targetCommit)
@@ -394,7 +470,7 @@ struct GitInspection: Sendable {
     }
 
     func reviewText(path: String, commit: String, root: URL) throws -> String? {
-        guard [40, 64].contains(commit.utf8.count), commit.allSatisfy(\.isHexDigit),
+        guard Self.isCommitID(commit),
             !path.isEmpty, !path.hasPrefix("/"), !path.contains("\0"),
             !path.split(separator: "/").contains("..")
         else { return nil }
@@ -572,7 +648,7 @@ extension GitInspection {
     /// Read exactly one already-listed Markdown pair. Never consult HEAD, index,
     /// working files, or a filename supplied by the language model.
     func branchPatch(_ change: GitChange, base: String, head: String) async throws -> String {
-        guard [base, head].allSatisfy({ [40, 64].contains($0.utf8.count) && $0.allSatisfy(\.isHexDigit) }),
+        guard Self.isCommitID(base), Self.isCommitID(head),
             [change.path, change.oldPath].compactMap({ $0 }).allSatisfy({
                 !$0.isEmpty && !$0.hasPrefix("/") && !$0.contains("\0") && !$0.contains(where: \.isNewline)
                     && !$0.split(separator: "/").contains("..")

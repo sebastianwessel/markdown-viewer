@@ -62,7 +62,7 @@
     <section id="local">
       <h2>On your Mac</h2>
       <p>Markdown Viewer renders text, code and diagrams locally. There are no advertising trackers, analytics SDKs or automatic bug reports from the app. Sebastian Wessel, the developer, does not operate a server that receives your documents.</p>
-      <p>The app stores preferences, favorite paths and local notes, which can include quoted text and source locations. Preparing a handoff can save full copies of the files involved, review instructions, responses and decisions in Application Support. macOS manages recent files, backups and any system diagnostics you enable.</p>
+      <p>The app stores preferences, the last local workspace path, favorite paths and local notes, which can include quoted text and source locations. Preparing a handoff can save full copies of the files involved, review instructions, responses and decisions in Application Support. macOS manages recent files, backups and any system diagnostics you enable.</p>
     </section>
     <section id="network">
       <h2>Network requests</h2>
@@ -73,7 +73,7 @@
     <section id="sharing">
       <h2>What you share</h2>
       <p>Opening a document in an editor, sharing, exporting, copying or returning feedback to a waiting agent gives the chosen destination access to the file or material you select. A waiting agent may forward your feedback to its model provider. Other apps may read the clipboard. Review the preview before handing off sensitive content.</p>
-      <p>GitHub review actions use your signed-in GitHub CLI account to look up repository, branch, pull request and comment details. Creating a pending review sends the previewed feedback to GitHub. <strong>Help → Report a Problem…</strong> shows the app, system and error details first. Choosing <strong>Open GitHub</strong> sends them in a draft URL. Submitting creates a public issue.</p>
+      <p>Expanding <strong>Pull Requests</strong> asks GitHub for open requests. GitHub review actions use your signed-in GitHub CLI account to look up repository, branch, pull request and comment details. Creating a pending review sends the previewed feedback to GitHub. <strong>Help → Report a Problem…</strong> shows the app, system and error details first. Choosing <strong>Open GitHub</strong> sends them in a draft URL. Submitting creates a public issue.</p>
       <h3 id="assistant">AI chat in version 1.0</h3>
       <p>Opening <a href="./guide.html#assistant">Ask Assistant</a> and drafting a question happen locally. Check the destination and <strong>Preview prompt</strong> before sending. The reader remembers the provider you choose. This preference alone never grants permission to share.</p>
       <p><strong>On This Mac</strong> uses Apple’s on-device model when available on macOS 26 or later. The question and supporting text stay on your Mac. The reader never retries with another provider. The App Store test build supports local chat and copying prompts to the clipboard. It never launches external providers.</p>
@@ -91,7 +91,7 @@
     </section>
     <section id="remove">
       <h2>Remove your data</h2>
-      <p>Notes and saved reviews remain until removed. Delete individual comments in Notes. In <strong>Review → Check Changes…</strong>, choose <strong>Delete Review…</strong> to remove a saved review and its snapshots. In version 1.0, clear both the menu and sidebar history in <strong>File → Open Recent</strong> and remove favorites individually. In version 0.3.0 this command clears only the system menu.</p>
+      <p>Notes and saved reviews remain until removed. Delete individual comments in Notes. In <strong>Review → Check Changes…</strong>, choose <strong>Delete Review…</strong> to remove a saved review and its snapshots. In version 1.0, choose <strong>File → Open Recent → Clear Menu</strong> to remove the saved startup folder and both recent file lists. Remove favorites individually. In version 0.3.0 this command clears only the system menu.</p>
       <p>To erase all local notes and snapshots in the GitHub version, quit the app. In Finder choose <strong>Go → Go to Folder…</strong> and enter <code>~/Library/Application Support/dev.sebastianwessel.MarkdownViewer/Reviews</code>. Move that folder to the Trash only if you no longer need any of those records. Your Markdown files remain in place.</p>
       <p>Exported files, backups and sent copies are separate. Remove them at the destination or contact the receiving provider about retention or deletion. Local deletion cannot recall a sent request.</p>
     </section>

@@ -10,7 +10,7 @@ The GitHub download requires an Apple silicon Mac running macOS 14 or later. Che
 
 1. [Download the Apple silicon ZIP](https://github.com/sebastianwessel/markdown-viewer/releases/latest/download/MarkdownViewer-macOS-arm64.zip).
 2. Optionally verify the download using the steps below. Double-click the ZIP in Finder and drag **Markdown Viewer.app** into Applications.
-3. Open **Markdown Viewer** from Applications and choose a Markdown file.
+3. Open **Markdown Viewer** from Applications. Start with a file or folder, or choose **Open Pull Request…** in version 1.0.
 
 The archive is ad-hoc signed and lacks Apple notarization. If macOS blocks it, [build from source](../README.md#build-from-source) or ask your administrator for a signed, notarized build.
 
@@ -29,7 +29,13 @@ Open the app from Applications. Choose **Markdown Viewer → About Markdown View
 
 ## Open a file
 
-On launch, choose one or more Markdown files in the file picker. With the app open, use **File → Open…** (⌘O) to open another document. **File → Open Recent** lists recently opened files. **File → Show in Finder** selects the active document in its folder. Opening a document that already has a window brings that window forward. You can also Control-click a file in Finder and choose **Open With → Markdown Viewer**.
+Version 1.0 opens a reader window. Click **Open File or Folder…** in the center or press **⌘O**. On a fresh start, you can also choose **Open Folder…** in the sidebar. The direct build includes shortcuts to **Home**, **Desktop**, **Documents** and **Downloads** under **Locations**. Choose a location to browse it.
+
+To [review a pull request](#review-a-specific-pull-request) without opening a document first, click **Open Pull Request…** (⇧⌘P) and choose your local repository if prompted.
+
+Next time, the reader shows the last available local folder. Click the folder name at the top of the sidebar to open another file or folder, or choose a parent folder to browse up a level. **File → Open Recent** lists documents from across your projects.
+
+In Finder, Control-click a document and choose **Open With → Markdown Viewer**. Opening the same document again brings its window forward. **File → Show in Finder** selects the active document in its folder.
 
 To make it your default reader, select a Markdown file in Finder, press **⌘I**, expand **Open with**, select **Markdown Viewer**, and click **Change All…**. Finder applies the choice to the file type shown in Get Info.
 
@@ -71,13 +77,18 @@ Select a disclosure summary to expand or collapse its contents. README markup ca
 
 Open a repository or docs folder with **File → Open Folder…** (⇧⌘O). The reader opens a README or index at the top level when one exists. If you open a Markdown file inside a Git checkout, the nearest repository is the starting folder. For a standalone file, the starting folder is the one containing it.
 
-Use **Files** on the left to expand folders and open a Markdown document. The tree shows Markdown files and loads subfolders as you expand them. **Notes** shows comments and highlights on the left. The **Outline** pane on the right lists headings for the displayed document or comparison version. Click a heading to jump there. Drag the pane dividers to resize and use the sidebar and outline toolbar buttons or the View menu to show or hide each pane. Click a folder in the path above the document to return to **All files** and reveal that folder.
+Click the icon between the folder name and the star to choose what to browse.
 
-Use the shortcuts at the top of **Files** to choose what to browse. In a short window, choose the same options from the menu above the file list.
+- **All files** shows the folder tree. Expand folders under **Files** and click a Markdown file to read it. Click a folder in the path above the page to reveal it in the tree.
+- **Changed files** in a Git checkout shows only the Markdown files affected by the current comparison, including deleted files. Choose **All files** to see the full tree again.
+- **Recents** lists the last 20 documents you opened in this project. The order stays steady as you browse. Leave Recents and return to see the newest first.
+- **Favorites** lists starred documents alphabetically. Click the star to add or remove the open document. Control-click another file to add or remove it from Favorites.
 
-- **All files** shows the Markdown files in their folders. In a Git project, **Changed files** narrows the tree to the documents affected by the selected comparison.
-- **Recents** lists up to 20 documents opened in this folder or repository, most recent first. The order stays steady while you move through this list. Leave Recents and come back to refresh the order. Use **File → Open Recent** to look across projects.
-- **Favorites** lists your starred documents alphabetically. Click the star at the top of Files to add or remove the open document. To star another file, Control-click its name and choose **Add to Favorites**. Use **Remove from Favorites** to undo it.
+In a Git checkout, **Branches**, **Pull Requests** and **Files** share one scrolling list. Expand or collapse each group using its disclosure arrow. Expand **Branches** to compare your checkout with another local or fetched remote branch. The current branch is already one side of the comparison. If a branch is missing, fetch it in your Git client, then collapse and reopen **Branches**. Expand **Pull Requests** to ask GitHub for open requests, then click a title. The lists load on demand. A checkmark identifies the active comparison and the selection marks your open file. Your checkout stays on its current branch.
+
+Use **Outline** on the right to jump to a heading, or open **Notes** there to read comments and highlights for the selected file. Move between files without closing Notes. Drag either divider to resize. This window remembers a separate width for Chat. Use the toolbar or the View menu to show or hide each pane independently.
+
+The separate App Store test build can browse files and folders you authorize. Open the folder to grant access to related pages. Use the direct build for Git comparisons and GitHub actions.
 
 Recents and Favorites are saved in the app’s settings on this Mac, separately for each folder you open as a project. No extra files are added to the project. If you open a subfolder as its own project, it has its own lists.
 
@@ -87,7 +98,7 @@ Relative links to Markdown files and their headings open in the current window. 
 
 In version 1.0, select a word and press **⌘E** to use it for Find, then **⌘G** to move to the next occurrence. The field shows your place among the matches when space permits. A count of **999+** means you can continue searching or narrow the query.
 
-In version 1.0, the outline follows you as you scroll. Type the first letters of a filename or heading in the focused list to select it. Press **Return** on a folder to expand or collapse it. **File → Open Recent → Clear Menu** clears both the system list and sidebar recents across open windows. Favorites and notes remain. Version 0.3.0 clears only the system list.
+In version 1.0, the outline follows you as you scroll. Type the first letters of a filename or heading in the focused list to select it. Press **Return** on a folder to expand or collapse it. **File → Open Recent → Clear Menu** clears the system list, sidebar recents across open windows and the remembered startup folder. Favorites and notes remain. Version 0.3.0 clears only the system list.
 
 Click **Find in Document** in the toolbar or press **⌘F** and type a phrase. In a side-by-side comparison, click inside the version you want to search first. By default, search uses **Current**, or **Previous** for a removed file.
 
@@ -111,13 +122,13 @@ Documents can also include remote HTTPS images. The reader and Quick Look fetch 
 
 ## Highlight and comment
 
-In **Reading**, drag across a passage and choose **Comment** or **Highlight** beside the selection. With text selected, you can also click the **Add Comment** speech bubble in the toolbar or press **⇧⌘M**. Your sidebar stays where you left it. For the whole file, choose **Review → Add Document Comment…**.
+In **Read**, drag across a passage and choose **Comment** or **Highlight** beside the selection. With text selected, you can also click the **Add Comment** speech bubble in the toolbar or press **⇧⌘M**. Your sidebar stays where you left it. For the whole file, choose **Review → Add Document Comment…**.
 
 Start typing beside the passage. **Return** adds a line. Click **Save** or press **⌘Return** to save on your Mac. The default **Private Note** and plain highlights stay out of reviews. Choose **Question**, **Change** or **Preserve** to include a request in a [review preview](#prepare-a-review). Saving sends nothing.
 
 ### Make several comments
 
-Open **Reading** beside the navigation arrows or choose **Review → Commenting Mode**. In a narrow window, the picker shows just the current mode’s icon. Look for the book in Reading mode. Pick what you want to do in this window.
+To open a comment box each time you select a passage, choose **Review → Auto-open Comments** and pick one of these actions. This shortcut works in both Read and Compare.
 
 | Mode | Type selected for you | Example |
 | --- | --- | --- |
@@ -126,7 +137,7 @@ Open **Reading** beside the navigation arrows or choose **Review → Commenting 
 | Request Changes | Change | Add the minimum macOS version here. |
 | Mark What to Keep | Preserve | Keep this example for readers using the older installer. |
 
-**Notes** opens for you. Drag across text and the comment box opens immediately. If the selection controls are already visible when you choose a mode, you can start typing for that passage right away. You can change the type for just that comment. Switch to **Files** to browse other pages while you continue reviewing. Choose **Done** or **Reading** to stop opening the comment box automatically.
+**Notes** opens on the right. Drag across text and the comment box opens immediately. If the selection controls are already visible when you choose a mode, you can start typing for that passage right away. You can change the type for just that comment. Choose the next document on the left to continue reviewing. Choose **Done** or **Auto-open Comments → Off** to stop opening the comment box automatically.
 
 In a Git comparison, select text in either **Previous** or **Current**, in raw or rendered Markdown. The comment belongs to that revision. In a mixed inline comparison, switch to side by side to comment on crossed-out text. In version 1.0, if the whole file was removed, either layout lets you comment on **Previous**.
 
@@ -135,7 +146,7 @@ In a Git comparison, select text in either **Previous** or **Current**, in raw o
 - Click a margin bubble to edit its comment beside the passage. If several comments share a line, choose one from the bubble. In **Notes**, double-click an item or select it and press **Return**. This also lets you add a comment to a highlight.
 - Choose **Resolve** to hide the marker and keep the comment in **Notes**. Choose **Reopen** there to bring it back.
 - To remove a comment or highlight, click the trash button beside its entry in Notes or in the editor. You can also select the item in **Notes** and press **Delete**. Confirm the deletion.
-- If an external edit moves a passage, reopen the file. If you see **Passage unavailable**, switch to **Reading**, select the note in **Notes**, select the intended text and choose **Review → Attach to Selection**.
+- If an external edit moves a passage, reopen the file. If you see **Passage unavailable**, switch to **Read**, select the note in **Notes**, select the intended text and choose **Review → Attach to Selection**.
 
 Notes are saved by file path in Application Support on this Mac. Saving leaves the Markdown and project folder unchanged. If you have an older `Guide.md.review.json` beside `Guide.md`, open the document and choose **Review → Import Companion Notes**. This copies the highlights and comments into private storage. The original companion file remains in the folder, so check it before sharing or committing the folder.
 
@@ -167,32 +178,44 @@ Choose **More → Open in Editor** or **File → Open in Editor**, then pick an 
 
 ## Review Git changes
 
-To leave feedback across several files, choose **Review Changed Files** from the toolbar’s **Reading** menu. **Changed files** stays visible while you select passages and request changes.
+**Prepare Review** (Feedback vorbereiten) gathers open feedback to share. **Check Changes** (Seit Übergabe prüfen) checks files against a saved handoff. For Git changes, use **Compare** (Vergleichen).
 
-- **Comment on a passage** by selecting text in **Previous** or **Current**. Use **Comment** or ⇧⌘M in Reading. In a commenting mode, dragging opens the editor immediately. Choose the type and save with ⌘Return.
+Choose **Compare** in the toolbar or press **⇧⌘D** to compare the current file. Choose **Read** to return to the document. To start at the first changed file with the summary visible, choose **Review → Review Changed Files**. Selecting text still lets you copy it or add a comment.
+
+- **Comment on a passage** by selecting text in **Previous** or **Current**. Use **Comment** or ⇧⌘M in either view. In a commenting mode, dragging opens the editor immediately. Choose the type and save with ⌘Return.
 - **Comment on an entire change** by hovering over its colored band and clicking the speech bubble with a plus. With the keyboard, navigate to the change and choose **Review → Comment on Change…** (⌥⇧⌘M). Additions and replacements point to Current. Deletions point to Previous. For feedback about the old wording of a replacement, select it on the left.
-- **Revisit feedback** from a margin bubble or **Notes**. The revision label tells you which version the comment refers to. Following a note can reveal Previous or switch one pane to raw Markdown to show a link address. If the underlying revision has changed, verify the passage before reattaching it. Use the shortcut back to **Changed files** in Notes to continue.
+- **Revisit feedback** from a margin bubble or **Notes**. The revision label tells you which version the comment refers to. Following a note can reveal Previous or switch one pane to raw Markdown to show a link address. If the underlying revision has changed, verify the passage before reattaching it. Choose the next file in **Changed files** on the left.
 
 In inline view, select current text only. Switch to **Side by Side** for deleted text or a selection that mixes versions. If the comment button is missing, try selecting a smaller passage or switching to raw Markdown. Saving a comment leaves both files untouched. You choose what to include in a review before sharing it.
 
-Files in a Git checkout show their change state directly in the tree. Click **Show Changes** (+/− icon, ⇧⌘D) in the toolbar to compare the current document. Selecting a changed file opens its comparison from any of the file lists. Selecting an unchanged document in **All files**, **Recents** or **Favorites** returns you to reading. Showing Changes preserves your sidebar visibility and Files/Notes choice. **Since the last commit** shows staged and unstaged edits together. When other branches are available, choose the pull request’s target, such as `origin/main`, in the footer at the bottom of the Files sidebar (or View → Comparison baseline when the sidebar is hidden). The reader compares the checked-out commit with its last common commit on the target branch. The version labels identify the two versions in view. The menu uses local branches and remote-tracking branches you have already fetched.
+Files in a Git checkout show their change state directly in the tree. By default, choosing a marked file opens its comparison. After you explicitly choose **Read**, ordinary file lists keep readable documents in Read. Choose **Changed files** in the menu beside the star and select a file to compare it. Selecting an unchanged document in **All files**, **Recents** or **Favorites** returns you to reading. Compare keeps hidden sidebars and Notes in place. If the left sidebar is visible, Compare selects **Changed files**.
+
+The two selectors below Files answer different questions.
+
+- **Previous** is the target, such as `origin/main`. The left page starts at the last commit shared by both branches.
+- **Current** is the source you want to review, such as `origin/feature/rollout`. The right page shows the committed version on that branch.
+- **Working Copy** returns to the staged and unstaged changes on your own branch, compared with **Last Commit**.
+
+Choose either branch first. The other side starts with your checked-out branch. Both selectors list local and fetched remote branches. If you choose the opposite side’s branch, the sides swap. If Files is hidden, use **View → Comparison baseline**. For newer branches, fetch in your Git client, then choose **View → Refresh Changes**.
 
 Choose a layout beside the document path or from **View**.
 
 - **Side-by-side comparison** starts with both pages formatted. **Previous** is on the left and **Current** is on the right. Each heading has its own **Rendered Markdown** (document icon) and **Raw Markdown** (code icon) switch. For example, switch only **Current** to raw to inspect a changed link’s address while reading the earlier page. A missing version has no active switch.
 - **Inline comparison** combines both versions on one page. Additions are underlined and removals are struck through. It follows the rendering of **Current**, or **Previous** for a removed file. Switching back to side by side restores each page’s setting.
 
+**Raw Markdown** keeps the literal source, including every delimiter. Bold, italic, strikethrough, underlined text (`<u>` and `<ins>`), link labels and inline code retain visual cues. Copying a passage includes its Markdown. Code examples stay literal.
+
 To use the same rendering on both sides, choose **View → Rendered Markdown** or **View → Raw Markdown**. Changing rendering in the inline view also sets both sides. The window remembers your layout and rendering choices as you move between documents or hide and reopen Changes.
 
 Curved connections between the two pages show exactly which passages correspond. Green bands widen toward newly added content; red bands taper toward where text was removed; blue bands connect replacements, with red on the earlier edge and green on the current edge. A short endpoint marks a missing or offscreen counterpart. Changed words within comparable replacements have stronger highlighting. Code panels of the same language highlight changed lines while preserving the original syntax colors and unmodified lines. Hover a band for its description and click it to jump to the change, or use the change list and arrow buttons. Red and green margin marks also identify removed and added content. The sides scroll together using matching change locations; large changes and differently wrapped content may not align exactly line for line. An absent version is labeled. Relative image files load from the working copy. Back and Forward remember the review baseline and reading context of the destination.
 
-In a rendered comparison, select **Document properties changed** in the change list to inspect both versions of the YAML front matter. When one page shows raw Markdown, look for YAML changes in the source. **Changed files** at the top of **Files** filters the folder hierarchy to added, changed, renamed, and deleted Markdown files for the selected comparison. Selecting a file opens its comparison and keeps the selected target. Use **View → Refresh Changes** after saving local edits, committing, or fetching an updated target branch. While loading, the comparison reports progress instead of showing the preceding file’s revisions, and the tree updates to the selected target. Click **Hide Changes** or press **⇧⌘D** again to return to reading. The original reading position is restored. Files unavailable in the working copy can still be reviewed using Git, but Open in Editor and Share are unavailable for them.
+In a rendered comparison, select **Document properties changed** in the change list to inspect both versions of the YAML front matter. When one page shows raw Markdown, look for YAML changes in the source. The **Changed files** list includes added, changed, renamed and deleted Markdown documents for this comparison. Selecting a file opens its comparison and keeps both selected branches. Use **View → Refresh Changes** after saving local edits, committing, or fetching an updated target branch. While loading, the comparison reports progress instead of showing the preceding file’s revisions, and the tree updates to the selected target. Click **Read** or press **⇧⌘D** again to return to reading. The original reading position is restored. Files unavailable in the working copy can still be reviewed using Git, but Open in Editor and Share are unavailable for them.
 
 ### Create a pending GitHub review
 
-For a GitHub.com project with an SSH or HTTPS `origin`, install GitHub CLI and sign in with `gh auth login`. In your Git client, fetch the base branch and check out the pull request’s latest commit.
+For a GitHub.com project with an SSH or HTTPS `origin`, install GitHub CLI and sign in with `gh auth login`. Fetch the latest changes in your Git client. You can stay on your own branch.
 
-1. Open a Markdown file in the checkout. Choose **Review → Review a Pull Request…**, select the pull request and click **Compare**. The app shows **Changed files** and starts **Request Changes**. Select a passage on either side to type your feedback.
+1. Open the checkout folder or a Markdown file inside it. Select **Pull Requests** on the left and choose an open PR. If you already have the number or URL, press **⇧⌘P**, enter it and press **Return**. Select a passage on either side and choose **Comment**.
 2. Choose **Review → Prepare Review…**, select the requests and click **GitHub PR…**. Check the account, repository, pull request and exact preview. Comments without a matching line are omitted unless you include them in the summary. Markdown focus instructions stay out of the GitHub review.
 3. **Create Pending Review** sends the previewed feedback to GitHub. Version 1.0 unchecks delivered requests and leaves local notes open. Choose **Open on GitHub** to check and submit the review there. If GitHub didn’t confirm creation, check for a pending review before trying again.
 
@@ -215,7 +238,13 @@ If your copy is still on version 0.3.0, [check for updates](#check-for-updates) 
 
 ### Review a specific pull request
 
-Open a document in the local repository. Choose **Review → Review a Pull Request…** or use the comparison menu below the file tree. Paste a GitHub.com PR link, enter `#42` or `owner/repo#42`, or pick a match for this commit. Switch between **Changes** and **Comments** without retyping the number. If the head or target differs, fetch the target and check out the latest PR commit in your Git client first.
+Press **⇧⌘P** in the reader, even before you choose a file. If prompted, select your local checkout or a folder inside it, then click **Choose Repository**. If you already have the repository open, you can also expand **Pull Requests** in the left sidebar and select a title or **Number or URL…**.
+
+Choose an open PR, paste its GitHub.com URL or enter `42`, `#42`, `pull/42` or `owner/repo#42`. The app suggests a PR when exactly one matches the current commit. Switch between **Changes** and **Comments** without retyping the number.
+
+**Compare** automatically sets both sides to the PR’s exact source and target commits. You keep your checkout and any uncommitted changes. To see newer commits after a push, open the PR again. Changing either selector starts a separate comparison. **Read**, **Open in Editor** and **Share** use your local file, which can differ from the PR.
+
+If commits are missing, fetch the target and the PR in your Git client. For PR 42, run `git fetch origin` and `git fetch origin pull/42/head` in the repository, then try Compare again. If the origin is missing, correct it in your Git client and choose **Try Again**.
 
 For a branch with multiple changed Markdown files, open **Summary → Branch overview** (or **PR #… overview**). Choose **Summarize** to run Apple Intelligence on up to five files at a time. Click a file path to compare its exact wording. **Stop** keeps completed results in this window. A different comparison clears them. The overview uses committed Markdown only, never your unsaved edits, private notes or an external assistant. For very large changes, unavailable files or files beyond the first 100, open the individual comparison. Without Apple Intelligence you can still review local highlights and ask your chosen assistant about one file.
 
@@ -229,11 +258,11 @@ Choose **Review → Pull Request Comments…** and **Load Comments**. Search by 
 
 ### Ask an assistant
 
-Use **Summary** to check changes offline. For a question about a specific change or passage, click **Ask Assistant** (the sparkles button) in the toolbar or choose **Review → Ask Assistant…**. In the right sidebar, **Chat** sits beside **Outline** and, during a comparison, **Summary**. In a compact window, Chat opens in a separate panel.
+Use **Summary** to check changes offline. For a question about a specific change or passage, click **Ask Assistant** (the sparkles button) in the toolbar or choose **Review → Ask Assistant…**. In the right sidebar, **Chat** sits beside **Outline**, **Notes** and, during a comparison, **Summary**. In a compact window, Chat opens in a separate panel.
 
-1. **Check the destination.** On a supported Mac running macOS 26 or later, Chat starts with **On This Mac** if Apple’s on-device model is available. You can ask questions offline once the model is ready. If you’ve already chosen a provider, Chat remembers it. Check the name before sending.
+1. **Check the destination.** On a supported Mac running macOS 26 or later, Chat starts with **On This Mac** if Apple’s on-device model is available. You can ask questions offline once the model is ready. If you’ve already chosen a provider, Chat remembers it. Check the name before sending. Signing into ChatGPT in Siri settings leaves **On This Mac** on Apple’s local model. Use it for focused questions. For a complex review, choose an installed **Codex** or **Claude Code** in Chat and check the preview before sharing.
 2. **Check the context.** Chat starts with your selection. Without one, it uses the current file’s Git diff if available or the document itself. In a comparison, use **Context** to ask about **Previous** or **Current** separately. For a different passage, select it in the reader and open **Ask Assistant** again. Switching documents ends the chat.
-3. **Ask a question.** Try **Summarize**, **Review** or **Explain**. With [the Atlas rollout plan](../Examples/Atlas.md) open and **Document** selected, ask “What would trigger a rollback? Answer in one sentence and call this check Amber.” Click the eye button (**Preview prompt**) to check the question, context and recent conversation. Press **Return** to send or **Shift-Return** for a new line. Confirm sharing when prompted.
+3. **Ask a question.** Try **Summarize**, **Find Issues** or **Explain**. With [the Atlas rollout plan](../Examples/Atlas.md) open and **Document** selected, ask “What would trigger a rollback? Answer in one sentence and call this check Amber.” Click the eye button (**Preview prompt**) to check the question, context and recent conversation. Press **Return** to send or **Shift-Return** for a new line. Confirm sharing when prompted.
 4. **Follow up.** Ask “What did we call that check, and which two tasks are still open? Give a short heading and two bullets.” In our example, Codex recalls **Amber** from the first question. Under **Verification**, the plan confirms the team still needs to run a search from the new region and compare the first ten results.
 
 ![The Atlas rollout plan with an answer from Codex, numbered citations and two highlighted tasks](../site/assets/assistant.webp)

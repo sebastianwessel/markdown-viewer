@@ -108,7 +108,9 @@ open build</code></pre>
         </div>
         <p>In the Finder window that opens, drag <strong>Markdown Viewer.app</strong> into Applications. Try <code>Examples/Field-Notes.md</code> in the project folder for a sample document with a diagram and an image.</p>
       </details>
-      <p>Open Markdown Viewer and pick a Markdown file. To explore a whole folder, choose <strong>File → Open Folder…</strong> (<kbd>⇧⌘O</kbd>). Return to this page with <strong>Help → Markdown Viewer User Guide</strong>.</p>
+      <p>In version 1.0, Markdown Viewer opens a reader window. Click <strong>Open File or Folder…</strong> in the center or press <kbd>⌘O</kbd>. On a fresh start, the sidebar also offers <strong>Open Folder…</strong>. In the direct build, use <strong>Locations</strong> to browse Home, Desktop, Documents or Downloads.</p>
+      <p>To <a href="#github-review">review a pull request</a>, click <strong>Open Pull Request…</strong> (<kbd>⇧⌘P</kbd>) and choose the local repository if prompted. You can start without opening a document.</p>
+      <p>On your next visit, the sidebar shows the last available local folder. Click the folder name at the top to open a file, switch folders or go up to a parent folder. You can also use <strong>File → Open Folder…</strong> (<kbd>⇧⌘O</kbd>). Return to this page with <strong>Help → Markdown Viewer User Guide</strong>.</p>
       <h3>Make Markdown Viewer your default</h3>
       <p>In Finder, select a Markdown file and press <kbd>⌘I</kbd>. Expand <strong>Open with</strong>, choose <strong>Markdown Viewer</strong>, then click <strong>Change All…</strong> to use it for that file type.</p>
     </section>
@@ -142,13 +144,15 @@ brew upgrade --cask sebastianwessel/markdown-viewer/markdown-viewer</code></pre>
         <figcaption>Choose a file on the left and jump to a heading on the right.</figcaption>
       </figure>
       <ul>
-        <li><strong>Return to a document.</strong> In Files, choose <strong>Recents</strong> for pages you’ve opened in this folder. Click the star to keep the current page in <strong>Favorites</strong>. Click it again to remove it. Choose <strong>All files</strong> for the full tree. In short windows these shortcuts share a menu.</li>
+        <li><strong>Return to a document.</strong> Click the icon between the folder name and the star. Choose <strong>Recents</strong> for pages you’ve opened in this folder. Click the star to keep the current page in <strong>Favorites</strong>. Click it again to remove it. Choose <strong>All files</strong> for the full tree.</li>
         <li><strong>Move between pages.</strong> Follow links to other Markdown files in the same window. Use <strong>Go → Back</strong> or <strong>Forward</strong> to revisit a reading position.</li>
         <li><strong>Find your place.</strong> Click a folder in the path above the page to reveal it in Files. Click a heading in <strong>Outline</strong> to jump there.</li>
         <li><strong>Search the current page.</strong> Click <strong>Find in Document</strong> in the toolbar or press <kbd>⌘F</kbd> and enter a phrase. In a split comparison, click the page you want to search first. Move to the next match with <kbd>⌘G</kbd> or the previous one with <kbd>⇧⌘G</kbd>.</li>
       </ul>
-      <p>In version 1.0, choose a <a href="#notes">commenting mode</a> beside the navigation arrows. In a narrow window, look for the book icon instead of <strong>Reading</strong>. Use the speech bubble for a comment or the sparkles for <a href="#assistant">AI chat</a>. <strong>More (…)</strong> groups editor, sharing, appearance and document properties. You can also find these commands in <strong>File</strong> and <strong>View</strong>.</p>
-      <p>Drag a divider to give a pane more room. Use the buttons at either end of the toolbar to hide or show the sidebar and outline independently.</p>
+      <p>Choose <strong>Read</strong> or <strong>Compare</strong> beside the navigation arrows. For repeated feedback, choose a <a href="#notes">commenting mode</a> in <strong>Review → Auto-open Comments</strong>. Use the speech bubble for a comment or the sparkles for <a href="#assistant">AI chat</a>. <strong>More (…)</strong> groups editor, sharing, appearance and document properties. You can also find these commands in <strong>File</strong> and <strong>View</strong>.</p>
+      <p>Keep <strong>Files</strong> open on the left and <strong>Notes</strong> on the right to see each document’s comments as you browse. Switch to <strong>Outline</strong> to jump to a heading. Drag either divider to resize or use the toolbar to hide each pane independently.</p>
+      <p>In a Git checkout, expand <strong>Branches</strong> above the tree to compare your current branch with another local or fetched branch. If a branch is missing, fetch it in your Git client and reopen the section. Expand <strong>Pull Requests</strong> to load open requests from GitHub. Click a title to review the listed revisions without switching branches. Collapse and reopen the section to refresh it after a push. Browsing files alone doesn’t request the PR list.</p>
+      <p>The separate App Store test build reads only files and folders you authorize. Open a folder to follow links to nearby pages. Use the direct build for Git comparisons and GitHub actions.</p>
     </section>
 
     <section id="reading">
@@ -189,16 +193,16 @@ ATLAS_DEBUG=true
 
     <section id="review">
       <h2>Review Git changes</h2>
-      <p>Open a local Git repository and select a changed Markdown file in <strong>Files</strong>. To compare the document you’re reading, click <strong>Show Changes</strong> or press <kbd>⇧⌘D</kbd>.</p>
+      <p>Open a local Git repository and select a changed Markdown file in <strong>Files</strong>. Choose <strong>Read</strong> to browse files without automatically reopening comparisons. To compare the document you’re reading, click <strong>Compare</strong> or press <kbd>⇧⌘D</kbd>.</p>
       <h3>Check your local edits</h3>
-      <p>Choose <strong>Since the last commit</strong> at the bottom of Files. The comparison includes staged and unstaged edits together. Select <strong>Changed files</strong> above the tree to focus on added, edited, renamed and removed documents.</p>
+      <p>At the bottom of Files, set <strong>Current</strong> to <strong>Working Copy</strong>. The comparison includes staged and unstaged edits together. In the menu beside the star, choose <strong>Changed files</strong> to see only affected documents, including deleted ones. Choose <strong>All files</strong> to see the full tree again.</p>
       <h3>Compare branches locally</h3>
       <ol>
-        <li>In your Git client, fetch the latest changes and check out the branch you want to review.</li>
-        <li>Open <strong>Show Changes</strong>. At the bottom of Files, choose the branch the changes will merge into, such as <strong>Compare with origin/main</strong>. With the sidebar hidden, use <strong>View → Comparison baseline</strong>.</li>
-        <li>Select <strong>Changed files</strong> and move through the documents. The target stays selected as you switch files.</li>
+        <li>Fetch the latest changes in your Git client. You can stay on your own branch.</li>
+        <li>Choose <strong>Compare</strong>. At the bottom of Files, set <strong>Previous</strong> to the target, such as <code>origin/main</code>. Set <strong>Current</strong> to the branch you want to review. Both menus include local and fetched remote branches. With the sidebar hidden, use <strong>View → Comparison baseline</strong>.</li>
+        <li>Choose <strong>Changed files</strong> beside the star and move through the documents. Both branches stay selected as you switch files.</li>
       </ol>
-      <p><strong>Previous</strong> shows the last commit the branches shared. <strong>Current</strong> shows the latest commit on your checked-out branch. To include uncommitted edits, switch back to <strong>Since the last commit</strong>.</p>
+      <p><strong>Previous</strong> shows the last commit the branches shared. <strong>Current</strong> shows the latest commit on your selected source branch. Choose <strong>Working Copy</strong> to see your own uncommitted edits.</p>
       <p>For a GitHub pull request, you can also <a href="#github-review">compare the branches and prepare a pending review</a>.</p>
       <figure>
         <button type="button" data-zoom disabled><img src="./assets/review.webp" alt="A side-by-side comparison with connected changes between the two versions" loading="lazy" decoding="async"></button>
@@ -207,6 +211,7 @@ ATLAS_DEBUG=true
       <h3>Follow the changes</h3>
       <p>Green bands widen toward additions. Red bands narrow where text was removed. Blue bands join passages that were rewritten. Hover over a band for a description, use the arrows to step through changes, or open the <strong>Change list</strong> to choose one.</p>
       <h3>Compare the source with the finished page</h3>
+      <p>Raw Markdown shows emphasis, strikethrough, underlines and inline code while keeping the original punctuation. Copy a passage and its Markdown comes with it.</p>
       <p>In <strong>Side-by-side comparison</strong>, switch <strong>Previous</strong> to <strong>Raw Markdown</strong> and leave <strong>Current</strong> rendered. You can inspect a link’s destination or table syntax on one side while reading the result on the other. The <strong>View</strong> menu changes both sides together.</p>
       <figure>
         <button type="button" data-zoom disabled><img src="./assets/mixed-dark.webp" alt="Previous Markdown source on the left and the rendered current revision on the right, in dark appearance" loading="lazy" decoding="async"></button>
@@ -232,7 +237,7 @@ ATLAS_DEBUG=true
       <h2>Comments and notes</h2>
       <h3>Leave a quick note</h3>
       <ol>
-        <li>In <strong>Reading</strong>, drag across a passage and choose <strong>Comment</strong> beside it. With text selected, you can also click the <strong>Add Comment</strong> speech bubble in the toolbar or press <kbd>⇧⌘M</kbd>. To mark the passage without writing, choose <strong>Highlight</strong>.</li>
+        <li>In <strong>Read</strong>, drag across a passage and choose <strong>Comment</strong> beside it. With text selected, you can also click the <strong>Add Comment</strong> speech bubble in the toolbar or press <kbd>⇧⌘M</kbd>. To mark the passage without writing, choose <strong>Highlight</strong>.</li>
         <li>Start typing beside the passage. Keep <strong>Private Note</strong> for yourself or choose <strong>Question</strong>, <strong>Change</strong> or <strong>Preserve</strong> to add a request to your <a href="#feedback">review preview</a>.</li>
         <li>Press <kbd>Return</kbd> for a new line. Choose <strong>Save</strong> or press <kbd>⌘Return</kbd> to save on your Mac. Your sidebar stays in place. Nothing is sent.</li>
       </ol>
@@ -244,10 +249,10 @@ ATLAS_DEBUG=true
       </figure>
       <p>For a comment about the whole file, choose <strong>Review → Add Document Comment…</strong>.</p>
       <h3>Make several comments</h3>
-      <p>Open <strong>Reading</strong> beside the navigation arrows or choose <strong>Review → Commenting Mode</strong>. Select <strong>Take Private Notes</strong>, <strong>Ask Questions</strong>, <strong>Request Changes</strong> or <strong>Mark What to Keep</strong>.</p>
-      <p><strong>Notes</strong> opens for you. Drag across a passage to start typing immediately. You can also choose a mode while the selection controls are visible to comment on that passage. You can change the type for just that comment. Switch to <strong>Files</strong> to browse other pages while reviewing. Choose <strong>Done</strong> or <strong>Reading</strong> to stop opening the comment box automatically.</p>
+      <p>To start a comment with each selection, choose <strong>Review → Auto-open Comments</strong>. Select <strong>Take Private Notes</strong>, <strong>Ask Questions</strong>, <strong>Request Changes</strong> or <strong>Mark What to Keep</strong>.</p>
+      <p><strong>Notes</strong> opens on the right. Drag across a passage to start typing immediately. You can also choose a mode while the selection controls are visible to comment on that passage. You can change the type for just that comment. Choose the next document on the left to continue reviewing. Choose <strong>Done</strong> or <strong>Auto-open Comments → Off</strong> to stop opening the comment box automatically.</p>
       <h3 id="compare-notes">Comment on either version</h3>
-      <p>Open <a href="#review">Show Changes</a> to review the current file. To work through a repository, choose <strong>Review Changed Files</strong>. The changed file tree stays visible and selecting a passage starts a change request.</p>
+      <p>Choose <a href="#review">Compare</a> to review the current file. To work through a repository, choose <strong>Review Changed Files</strong>. Select a passage and choose <strong>Comment</strong> on either side.</p>
       <p><strong>To comment on a whole edit,</strong> hover over the colored band between the pages and click <strong>+</strong>. Additions and rewrites attach to <strong>Current</strong>. Deletions attach to <strong>Previous</strong>.</p>
       <p><strong>To quote a specific passage,</strong> select it directly.</p>
       <ol>
@@ -288,8 +293,8 @@ ATLAS_DEBUG=true
       <p>When you see <strong>Agent waiting</strong> in Notes, select a passage to start a <strong>Change</strong> request. Choose <strong>Preview feedback…</strong> to check the selected requests for that file. Only <strong>Return Feedback</strong> sends them to the agent, which may forward them to its model provider. Use <strong>… → Cancel request</strong> to stop. See the <a href="https://github.com/sebastianwessel/markdown-viewer/blob/main/docs/agent-review.md">Terminal and MCP setup guide</a>.</p>
       <h3 id="github-review">Create a pending GitHub review</h3>
       <ol>
-        <li>Use a checkout with a GitHub.com <code>origin</code>. Install GitHub CLI and sign in with <code>gh auth login</code>. Fetch the base branch and check out the pull request’s latest commit in your Git client.</li>
-        <li>Open a Markdown file, choose <strong>Review → Review a Pull Request…</strong>, select the pull request and click <strong>Compare</strong>. The app shows <strong>Changed files</strong> and starts <strong>Request Changes</strong>. Select text on either side to type feedback.</li>
+        <li>Use a checkout with a GitHub.com <code>origin</code>. Install GitHub CLI and sign in with <code>gh auth login</code>. Fetch the latest changes. You can leave your branch and local edits in place.</li>
+        <li>Click <strong>Open Pull Request…</strong> or press <kbd>⇧⌘P</kbd>. If prompted, choose your local checkout or a folder inside it. Confirm the suggested PR or enter its number, then press Return. Select text on either side and choose <strong>Comment</strong>.</li>
         <li>In <strong>Prepare Review</strong>, select requests and choose <strong>GitHub PR…</strong>. Check the account, pull request and preview. Comments without a matching line are omitted unless you include them in the summary. Focus instructions apply only to Markdown.</li>
         <li><strong>Create Pending Review</strong> sends the previewed feedback to GitHub. Choose <strong>Open on GitHub</strong> to check and submit it there. If creation wasn’t confirmed, check GitHub before retrying. In version 1.0, delivered requests are unchecked and the local notes stay open.</li>
       </ol>
@@ -325,7 +330,7 @@ ATLAS_DEBUG=true
         <p>The counter moves from zero to one of three highlights checked. Checkmarks are private. They don’t approve a pull request.</p>
       </details>
       <h3>Review a pull request or prepare your own</h3>
-      <p>In <strong>Review → Review a Pull Request…</strong>, paste a GitHub URL, enter <code>#42</code> or <code>owner/repo#42</code>, or choose a match for the current commit. You can also start from the comparison menu below the file tree. Switch between <strong>Changes</strong> and <strong>Comments</strong> in the same window. Check out the latest PR commit and fetch the target branch in your Git client first. When comparing branches, <strong>Prepare Review</strong> includes only open requests that match changed files in those revisions. Leave comparison to prepare a folder review.</p>
+      <p>Expand <strong>Pull Requests</strong> in the left sidebar and choose a title. With <strong>Number or URL…</strong> or <strong>Review → Open Pull Request…</strong>, paste a GitHub URL, enter <code>pull/42</code>, <code>#42</code> or <code>owner/repo#42</code>, or select an open pull request. A single match for your current commit is filled in for you. Switch between <strong>Changes</strong> and <strong>Comments</strong> in the same window. Both sides follow the exact PR revisions. Open the PR again to pick up a new push. If a commit is missing, fetch the target and PR in your Git client. For PR 42, run <code>git fetch origin</code> and <code>git fetch origin pull/42/head</code>, then try again. When comparing branches, <strong>Prepare Review</strong> includes only open requests that match changed files in those revisions. Leave comparison to prepare a folder review.</p>
       <p>As an author, use <strong>More → Open in Editor</strong>, then <strong>View → Refresh Changes</strong>. Commit and push in your Git client. Choose <strong>Review → Create Pull Request…</strong> to continue on GitHub, check the branches and submit.</p>
       <p>Choose <strong>Review → Pull Request Comments…</strong>, enter a number and click <strong>Load Comments</strong>. Filter inline comments by author, file or text. Use <strong>Show in Diff</strong> for a matching Markdown line. <strong>Open Thread</strong> takes you to GitHub to reply or resolve the discussion. Local checkmarks and notes do not change the pull request.</p>
       <h3>Find a phrase again</h3>
@@ -344,7 +349,8 @@ ATLAS_DEBUG=true
       <h2>AI chat with Ask Assistant</h2>
       <p><a href="#preview">Version 1.0</a> lets you ask questions beside the document and jump from the answer to the source. Chat is optional. Reading, commenting and the offline change summary work without an AI account.</p>
       <h3>Ask a question on your Mac</h3>
-      <p>Click the sparkles button (<strong>Ask Assistant</strong>) or choose <strong>Review → Ask Assistant…</strong>. Look for <strong>Chat</strong> beside <strong>Outline</strong> in the right sidebar. Compact windows open Chat in a separate panel.</p>
+      <p>Click the sparkles button (<strong>Ask Assistant</strong>) or choose <strong>Review → Ask Assistant…</strong>. Look for <strong>Chat</strong> beside <strong>Outline</strong> and <strong>Notes</strong> in the right sidebar. Drag the divider to resize Chat independently of Outline, Notes and Summary. Compact windows open Chat in a separate panel.</p>
+      <p><strong>Which assistant should I use?</strong> On This Mac uses Apple’s local model even if you connect Siri to ChatGPT. Try a short, focused question. For more complex reviews, select an installed Codex or Claude Code in Chat, then preview what you’re sharing.</p>
       <p>Check the destination before sending. On a supported Mac running macOS 26 or later, <strong>On This Mac</strong> is the first choice when Apple’s on-device model is ready. It works offline and needs no separate account. Chat remembers a provider you’ve already chosen.</p>
       <details>
         <summary>On This Mac isn’t available</summary>
@@ -434,7 +440,7 @@ ATLAS_DEBUG=true
         <dt>Open a folder</dt><dd><kbd>⇧⌘O</kbd></dd>
         <dt>Go back or forward</dt><dd><kbd>⌘[</kbd> / <kbd>⌘]</kbd></dd>
         <dt>Toggle the sidebar</dt><dd><kbd>⌘\</kbd></dd>
-        <dt>Toggle the outline</dt><dd><kbd>⌥⌘\</kbd></dd>
+        <dt>Toggle the inspector</dt><dd><kbd>⌥⌘\</kbd></dd>
         <dt>Find text</dt><dd><kbd>⌘F</kbd></dd>
         <dt>Use Selection for Find (1.0)</dt><dd><kbd>⌘E</kbd></dd>
         <dt>Next or previous match</dt><dd><kbd>⌘G</kbd> / <kbd>⇧⌘G</kbd></dd>
@@ -450,10 +456,10 @@ ATLAS_DEBUG=true
 
     <section id="privacy">
       <h2>Privacy and files</h2>
-      <p>In version 1.0, choose <strong>File → Open Recent → Clear Menu</strong> to clear both the sidebar and system menu. Version 0.3.0 clears only the system menu. See the <a href="./privacy.html">privacy policy</a> for network requests, sharing and how to remove local review data.</p>
+      <p>In version 1.0, choose <strong>File → Open Recent → Clear Menu</strong> to clear the sidebar and system recents and forget the startup folder. Version 0.3.0 clears only the system menu. See the <a href="./privacy.html">privacy policy</a> for network requests, sharing and how to remove local review data.</p>
       <p>Mermaid diagrams render locally. Git comparisons use the history on your Mac. Relative images in earlier versions come from your current working folder, so an image may differ from the one originally committed.</p>
       <p>The app and Quick Look automatically request remote HTTPS images referenced by a document. The image host can see the request and your IP address. Remote images must use HTTPS and stay within 10 MiB. In version 1.0, avoid embedded credentials, IP addresses and local hostnames. These checks also apply to redirects. The reader accepts Markdown files up to 32 MiB and local images up to 64 MiB.</p>
-      <p>Recents and Favorites are saved in the app’s preferences on your Mac, separately for each folder.</p>
+      <p>The app stores the last local folder path in preferences on your Mac. Recents and Favorites are saved separately for each folder.</p>
       <p><a href="#updates">Update checks</a> contact GitHub for public release information. GitHub can see your IP address. The app compares versions on your Mac. <a href="#report">Problem reports</a> stay on your Mac until you choose to open GitHub.</p>
       <p>Notes and review history live in Application Support on your Mac. Snapshots include the full available text of reviewed working files. In <strong>Check Changes</strong>, choose <strong>Delete Review…</strong> to remove a review’s snapshots, replies and decisions. Your documents, notes and shared copies remain. Check for older <code>*.review.json</code> files before committing or sharing a folder.</p>
       <p>GitHub pull request commands contact GitHub using your GitHub CLI account. A waiting agent can pass returned feedback to its model provider. Check the preview before sending.</p>
@@ -472,7 +478,7 @@ ATLAS_DEBUG=true
       </details>
       <details>
         <summary>A note says “Passage unavailable”</summary>
-        <p>After editing the source, reopen the document. If Markdown Viewer can’t locate the passage, switch to <strong>Reading</strong>, select the note in <strong>Notes</strong>, select the intended text, then choose <strong>Review → Attach to Selection</strong>.</p>
+        <p>After editing the source, reopen the document. If Markdown Viewer can’t locate the passage, switch to <strong>Read</strong>, select the note in <strong>Notes</strong>, select the intended text, then choose <strong>Review → Attach to Selection</strong>.</p>
       </details>
       <details>
         <summary>Finder shows source text or a missing image</summary>

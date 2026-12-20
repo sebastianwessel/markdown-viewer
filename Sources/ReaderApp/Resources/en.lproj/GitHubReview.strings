@@ -15,7 +15,7 @@
 "Finding pull requests for this commit…" = "Finding pull requests for this commit…";
 "Checking the pull request diff…" = "Checking the pull request diff…";
 "Checking the current revision…" = "Checking the current revision…";
-"compareHelp" = "Compare the checked-out commit with the base branch. Select text on either side to add feedback. Your files stay unchanged.";
+"compareHelp" = "Compare the pull request’s changes against its target. Your branch and local edits stay untouched.";
 "previewHelp" = "Check the comments below. Creating a pending review sends them to GitHub. You decide when to submit the review there.";
 "includeSummary" = "Include comments without a matching line in the summary (%ld)";
 "noFeedback" = "Select at least one open request to share with this pull request.";
@@ -23,9 +23,10 @@
 "created" = "Your review is pending. Open GitHub to check and submit it.";
 "missingCLI" = "Install GitHub CLI (gh) with Homebrew or MacPorts, then run “gh auth login” in Terminal and try again.";
 "signIn" = "Couldn’t reach your GitHub account. Check your connection and run “gh auth status” in Terminal.";
-"noOrigin" = "Open a Git checkout with a commit and an SSH or HTTPS origin on github.com.";
-"noPull" = "No open pull request matches this commit. Check out the latest commit of the pull request, then try again.";
-"missingBase" = "The base branch is missing or out of date. Fetch the latest branches in your Git client and try again.";
+"noOrigin" = "The origin remote is missing or unreadable. Connect this folder to GitHub in your Git client or open a file from the correct checkout.";
+"unsupportedOrigin" = "This origin address isn’t supported. Use the SSH or HTTPS clone address from github.com in your Git client.";
+"noCommit" = "The current commit is unreadable. Select a local branch with a commit and try again.";
+"noPull" = "No open pull request matches this commit. Open a pull request first to review a different branch.";
 "stale" = "The pull request, account, checkout or feedback changed. Close this sheet and review the current version.";
 "pending" = "You already have a pending review here. Open GitHub to finish it before creating another.";
 "cannotRead" = "Couldn’t load the pull request. Check your network connection and repository access, then try again.";
@@ -35,3 +36,5 @@
 "choosePull" = "Choose a pull request…";
 "multiplePulls" = "Several pull requests share this commit. Choose the one you want to review.";
 "tooLarge" = "This review is too large to load here. Open it on GitHub or enter a specific pull request number.";
+"missingRevisions" = "Fetch the pull request and its target branch in your Git client, then try again.";
+"fetchRevisions" = "Some commits are missing locally. Run these commands in the repository, then try again.\ngit fetch origin\ngit fetch origin pull/%ld/head";

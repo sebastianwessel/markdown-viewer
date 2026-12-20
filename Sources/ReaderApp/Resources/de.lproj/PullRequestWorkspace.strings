@@ -4,14 +4,14 @@
 "createButton" = "Weiter auf GitHub";
 "loading" = "Repository wird geprüft…";
 "input" = "Nummer des Pull Requests oder GitHub-URL";
-"matches" = "Dieser Commit";
-"manual" = "Gib eine Nummer wie #42 ein oder füge den Link zum Pull Request ein.";
+"retry" = "Erneut versuchen";
+"matches" = "Offene PRs";
+"manual" = "Gib #42, pull/42 oder den GitHub-Link zum Pull Request ein.";
 "createHelp" = "Pushe diesen Branch zuerst auf GitHub. Dort kannst du den Zielbranch wählen, die Änderungen prüfen und den Pull Request erstellen. Deine lokalen Dateien bleiben unverändert.";
 "invalid" = "Gib die Nummer eines Pull Requests wie #42 ein oder füge einen Link zum Pull Request auf github.com ein.";
 "wrongRepository" = "Der Link gehört zu einem anderen Repository. Öffne dieses Repository oder gib einen Pull Request für das oben gezeigte Repository ein.";
 "detached" = "Wechsle in deinem Git-Programm zu dem Branch, den du teilen möchtest. Versuche es dann erneut.";
 "closed" = "Dieser Pull Request ist geschlossen. Öffne ihn auf GitHub, um Änderungen und Kommentare zu sehen.";
-"differentHead" = "Du hast einen anderen Commit ausgecheckt. Öffne den Pull Request auf GitHub und checke seinen neuesten Commit in deinem Git-Programm aus. Versuche es dann erneut.";
 "browser" = "GitHub konnte nicht geöffnet werden. Prüfe deinen Standardbrowser und versuche es erneut.";
 "commentsButton" = "Kommentare laden";
 "commentsHelp" = "Lies Zeilenkommentare hier oder öffne die ganze Diskussion auf GitHub. Deine lokalen Notizen bleiben privat.";
@@ -27,3 +27,4 @@
 "changesTab" = "Änderungen";
 "commentsTab" = "Kommentare";
 "browserOnly" = "Hier kannst du die Kommentare lesen. Öffne die Diskussion auf GitHub, um die ursprünglichen Änderungen zu sehen.";
+"finding" = "Offene Pull Requests werden gesucht…";

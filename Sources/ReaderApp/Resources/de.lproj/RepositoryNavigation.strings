@@ -1,0 +1,13 @@
+"branches" = "Branches";
+"pulls" = "Pull Requests";
+"branchesHelp" = "Mit lokalem oder abgerufenem Branch vergleichen";
+"pullsHelp" = "Offene Pull Requests auf GitHub anzeigen";
+"branchFailure" = "Das Repository ist nicht lesbar. Prüfe den Ordner und versuche es erneut.";
+"manual" = "Nummer oder URL…";
+"loadingBranches" = "Branches laden…";
+"loadingPulls" = "PRs laden…";
+"emptyPulls" = "Keine offenen PRs";
+"emptyBranches" = "Keine weiteren Branches";
+"fetchHint" = "Branches im Git-Programm abrufen und erneut öffnen.";
+"retry" = "Fehler · Erneut versuchen";
+"active" = "Aktiver Vergleich";

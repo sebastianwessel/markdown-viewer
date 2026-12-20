@@ -29,10 +29,15 @@
 "Files changed since handoff" = "Files changed since handoff";
 "Preview feedback…" = "Preview feedback…";
 "Resolved" = "Resolved";
-"Review a Pull Request…" = "Review a Pull Request…";
 "Select text and press ⇧⌘M to add a note or request a change." = "Select text and press ⇧⌘M to add a note or request a change.";
 "Finish without requests?" = "Finish without requests?";
 "Return a short acknowledgment. No notes or document content will be sent." = "Return a short acknowledgment. No notes or document content will be sent.";
 "Finish Review" = "Finish Review";
 "A request changed. Reopen the review to check what will be shared." = "A request changed. Reopen the review to check what will be shared.";
 "Inspector view" = "Inspector view";
+"Files" = "Files";
+"Browse folders" = "Browse folders";
+"Locations" = "Locations";
+"Home" = "Home";
+"Desktop" = "Desktop";
+"Downloads" = "Downloads";

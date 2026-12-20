@@ -157,6 +157,56 @@ final class DocumentReviewSessionTests: XCTestCase {
         XCTAssertEqual(session.reviewContexts.last?.capture()?.source, source)
     }
 
+    func testCleanComparisonKeepsOneFullWidthHeaderAndRestoresNavigation() async throws {
+        _ = NSApplication.shared
+        let root = try makeRepository()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let url = root.appendingPathComponent("First.md")
+        try Data("# Previous First\n\nOriginal text".utf8).write(to: url)
+        let navigator = ReaderNavigationToolbar()
+        navigator.update(documentURL: url, rootURL: root, canGoBack: false, canGoForward: false)
+        let path = navigator.makePathHeader()
+        let session = DocumentReviewSession(reader: ReaderView(), headerView: path)
+        let window = NSWindow(contentViewController: session)
+        defer { window.close() }
+        window.setContentSize(NSSize(width: 940, height: 490))
+        let header = try XCTUnwrap(path.superview)
+        session.toggle(for: url, root: root)
+        try await waitForLoad(session)
+        XCTAssertTrue(session.isReady)
+        for width in [CGFloat(624), 310, 940] {
+            window.setContentSize(NSSize(width: width, height: 490))
+            session.view.layoutSubtreeIfNeeded()
+            let visible = descendants(header).filter { !$0.isHiddenOrHasHiddenAncestor }
+            let message = try XCTUnwrap(
+                visible.compactMap { $0 as? NSTextField }.first {
+                    $0.stringValue == reviewControlsString("reviewControls.unchanged")
+                })
+            XCTAssertEqual(message.toolTip, localized("comparison.clean"))
+            XCTAssertEqual(message.accessibilityLabel(), message.toolTip)
+            XCTAssertGreaterThanOrEqual(message.frame.width + 2, message.intrinsicContentSize.width)
+            XCTAssertFalse(visible.contains { $0.toolTip == localized("changes.list") })
+            let separators = visible.compactMap { $0 as? NSBox }.filter { $0.boxType == .separator }
+            XCTAssertEqual(separators.count, 1)
+            XCTAssertEqual(try XCTUnwrap(separators.first).frame.width, width, accuracy: 1)
+            let status = header.convert(message.bounds, from: message)
+            if width >= 624 {
+                XCTAssertEqual(header.frame.height, path.frame.height, accuracy: 1)
+                XCTAssertEqual(status.midY, path.frame.midY, accuracy: 2)
+            } else {
+                XCTAssertLessThan(status.maxY, path.frame.minY)
+            }
+        }
+        session.refresh(for: root.appendingPathComponent("Second.md"), root: root)
+        try await waitForLoad(session)
+        session.view.layoutSubtreeIfNeeded()
+        XCTAssertEqual(header.frame.height, path.frame.height, accuracy: 1)
+        XCTAssertTrue(
+            descendants(header).contains {
+                $0.toolTip == localized("changes.list") && !$0.isHiddenOrHasHiddenAncestor
+            })
+    }
+
     func testMountedRevisionTextHeadersAndControlsSurviveFileAndModeSwitches() async throws {
         _ = NSApplication.shared
         let root = try makeRepository()

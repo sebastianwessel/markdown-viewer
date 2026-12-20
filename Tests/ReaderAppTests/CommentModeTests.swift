@@ -27,17 +27,11 @@ final class CommentModeTests: XCTestCase {
         return try XCTUnwrap(controller.reader.selectionActions?())
     }
 
-    func testToolbarOpensNotesAndReadingRestoresFiles() throws {
+    func testOptionalAutomaticCommentsOpenNotesAndStoppingRestoresFiles() throws {
         let (window, sidebar, _) = try fixture()
         defer { window.close() }
-        let toolbar = try XCTUnwrap(window.window?.toolbar)
-        let button = try XCTUnwrap(
-            toolbar.items.first { $0.itemIdentifier.rawValue == "commentMode" }?.view as? NSPopUpButton)
-        XCTAssertTrue(button.isEnabled)
-        XCTAssertEqual(button.item(at: 0)?.title, guidanceString("Reading"))
         XCTAssertFalse(try select(window).autoCompose)
-        let list = try XCTUnwrap(button.menu)
-        list.delegate?.menuNeedsUpdate?(list)
+        let list = window.makeCommentMenu()
         let ask = try XCTUnwrap(list.item(withTitle: ReviewIntent.question.modeTitle))
         XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(ask.action), to: ask.target, from: ask))
         XCTAssertTrue(sidebar.isShowingNotes)
@@ -47,7 +41,7 @@ final class CommentModeTests: XCTestCase {
         window.populateReviewMenu(review)
         let modes = try XCTUnwrap(review.item(withTitle: guidanceString("Commenting Mode"))?.submenu)
         XCTAssertEqual(modes.item(withTitle: ReviewIntent.question.modeTitle)?.state, .on)
-        let stop = try XCTUnwrap(modes.item(withTitle: guidanceString("Reading")))
+        let stop = try XCTUnwrap(modes.item(withTitle: guidanceString("Off")))
         XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(stop.action), to: stop.target, from: stop))
         XCTAssertNil(window.activeCommentIntent)
         XCTAssertFalse(sidebar.isShowingNotes)
@@ -61,8 +55,11 @@ final class CommentModeTests: XCTestCase {
         defer { other.close() }
         sidebar.showNotes()
         window.chooseCommentMode(.preserve)
-        sidebar.showFiles()
-        sidebar.onTabChange?(false)
+        let split = try XCTUnwrap(window.window?.contentViewController as? NSSplitViewController)
+        let inspector = try XCTUnwrap(split.splitViewItems.last?.viewController as? ContentsSidebar)
+        let tabs = try XCTUnwrap(inspector.view.subviews.compactMap { $0 as? NSSegmentedControl }.first)
+        tabs.selectedSegment = 0
+        XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(tabs.action), to: tabs.target, from: tabs))
         let next = url.deletingLastPathComponent().appendingPathComponent("Second.md")
         try Data("Read this again".utf8).write(to: next)
         window.navigate(to: next)

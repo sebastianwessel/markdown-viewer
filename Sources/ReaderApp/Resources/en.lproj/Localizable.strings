@@ -18,8 +18,8 @@
 "Toggle Full Screen" = "Toggle Full Screen";
 "Show Sidebar" = "Show Sidebar";
 "Hide Sidebar" = "Hide Sidebar";
-"Show Outline" = "Show Outline";
-"Hide Outline" = "Hide Outline";
+"Show Inspector" = "Show Inspector";
+"Hide Inspector" = "Hide Inspector";
 "View" = "View";
 "Window" = "Window";
 "Zoom" = "Zoom";
@@ -149,3 +149,7 @@
 "toolbar.findMany" = "More than 999 matches. Type more to narrow the search.";
 "Services" = "Services";
 "openRecent.authorize" = "Select “%@” to reopen this file.";
+"welcome.start" = "Open a file or folder to read, or choose a local repository to review a pull request.";
+"welcome.read" = "Open a Markdown file or a folder of documents.";
+"welcome.repository" = "Choose a file in the sidebar, compare branches or open a pull request.";
+"welcome.open" = "Open File or Folder…";

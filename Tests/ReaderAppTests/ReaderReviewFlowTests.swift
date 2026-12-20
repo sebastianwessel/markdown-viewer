@@ -290,7 +290,9 @@ final class ReaderReviewFlowTests: XCTestCase {
         controller.refreshChanges(nil)
         sidebar.revealNote(request.id)
         XCTAssertTrue(controller.validateMenuItem(action))
-        XCTAssertNotNil(menu.item(withTitle: sidebarString("Review a Pull Request…")))
+        let open = try XCTUnwrap(menu.item(withTitle: PullRequestWorkspace.Action.open.title))
+        XCTAssertEqual(open.keyEquivalent, "p")
+        XCTAssertEqual(open.keyEquivalentModifierMask, [.shift, .command])
         controller.populateReviewMenu(menu)
         XCTAssertEqual(menu.items.filter { $0.action == action.action }.count, 1)
     }

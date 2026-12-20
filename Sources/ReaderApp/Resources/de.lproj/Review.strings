@@ -29,8 +29,8 @@
 "Add Document Comment…" = "Dokument kommentieren…";
 "Resolve" = "Erledigen";
 "Reopen" = "Wieder öffnen";
-"Prepare Review…" = "Review vorbereiten…";
-"Check Changes…" = "Änderungen prüfen…";
+"Prepare Review…" = "Feedback vorbereiten…";
+"Check Changes…" = "Seit Übergabe prüfen…";
 "Import Companion Notes" = "Notizen aus Begleitdatei importieren";
 "Select a passage in one revision. Use Side by Side for removed text." = "Wähle eine Textstelle in einer Version aus. Nutze für gelöschten Text die Ansicht „Nebeneinander“.";
 "This note changed elsewhere. Reopen it to see the latest version." = "Diese Notiz wurde anderswo geändert. Öffne sie erneut, um die aktuelle Version zu sehen.";
@@ -41,3 +41,5 @@
 "Open requests" = "Offene Anfragen";
 "Finding open requests…" = "Offene Anfragen werden gesucht…";
 "No other open requests in this folder." = "Keine weiteren offenen Anfragen in diesem Ordner.";
+"prepareHelp" = "Offene Kommentare auswählen und als Feedback weitergeben.";
+"historyHelp" = "Dateien mit einer gespeicherten Übergabe vergleichen und erledigte Anfragen erkennen.";

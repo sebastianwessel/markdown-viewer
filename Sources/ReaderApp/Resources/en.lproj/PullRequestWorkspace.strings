@@ -4,14 +4,14 @@
 "createButton" = "Continue on GitHub";
 "loading" = "Checking this repository…";
 "input" = "Pull request number or GitHub URL";
-"matches" = "This Commit";
-"manual" = "Enter a number like #42 or paste the pull request link.";
+"retry" = "Try Again";
+"matches" = "Open PRs";
+"manual" = "Enter #42, pull/42 or a GitHub pull request link.";
 "createHelp" = "Push this branch to GitHub first. Continue to choose the base branch, review your changes and create the pull request on GitHub. Your local files stay unchanged.";
 "invalid" = "Enter a pull request number like #42 or paste a github.com pull request link.";
 "wrongRepository" = "This link belongs to a different repository. Open that repository or enter a pull request for the one shown above.";
 "detached" = "Switch to the branch you want to share in your Git client, then try again.";
 "closed" = "This pull request is closed. Open it on GitHub to see the changes and comments.";
-"differentHead" = "Your checkout is on a different commit. Open the pull request on GitHub and check out its latest commit with your Git client. Then try again here.";
 "browser" = "Couldn’t open GitHub. Check your default browser and try again.";
 "commentsButton" = "Load Comments";
 "commentsHelp" = "Read inline comments here or open the full conversation on GitHub. Your local notes stay private.";
@@ -27,3 +27,4 @@
 "changesTab" = "Changes";
 "commentsTab" = "Comments";
 "browserOnly" = "You can read these comments here. To see the original changes, open a thread on GitHub.";
+"finding" = "Finding open pull requests…";

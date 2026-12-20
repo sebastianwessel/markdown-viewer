@@ -18,8 +18,10 @@ The GitHub archive is ad-hoc signed and lacks Apple notarization. If macOS block
 
 ## Designed for reading and review
 
-- **Browse documentation naturally.** Open a file or folder, star frequently used pages, and revisit them in Favorites or Recents. Follow relative links, jump through the outline and search the active page with ⌘F.
-- **See changes in context.** Compare a working copy with its last commit, or compare the checked-out branch with a local or fetched remote-tracking branch. Follow the bands between related edits side by side or switch to an inline view.
+Start without picking a file. The app reopens your last accessible workspace. Browse files, branches and pull requests on the left. Keep **Notes** open on the right as you move between documents. Switch between **Read** and **Compare** with ⇧⌘D. Press ⇧⌘P to compare a GitHub pull request without switching branches. You can paste its link or type `pull/42`.
+
+- **Browse documentation naturally.** Start with a folder, a Markdown file or a pull request. Use the folder menu to move up a directory and the file filter to revisit Favorites or Recents. Follow relative links, jump through the outline and search the active page with ⌘F.
+- **See changes in context.** Compare a working copy with its last commit, or choose any two local or fetched remote branches. Follow the bands between related edits side by side or switch to an inline view.
 - **Choose how to read.** Switch either side of a comparison between raw Markdown and the rendered page. Choose Auto, Light or Dark under **More (…) → Appearance** and adjust the text size in **View**.
 - **Read developer documentation.** Bash, dotenv and other code blocks have syntax colors and copy controls. Task lists, tables, GitHub alerts, footnotes and YAML front matter are supported.
 - **Inspect visuals.** Zoom and pan images and supported Mermaid diagrams inline, in a separate window or full screen. Diagrams render locally.
@@ -28,7 +30,7 @@ The GitHub archive is ad-hoc signed and lacks Apple notarization. If macOS block
 - **Check the result.** Compare working files with local snapshots from a review, resolve requests and flag unexpected edits for follow-up. This also works outside Git.
 - **Use macOS features.** Open documents in your preferred editor, share the original, print or save a PDF, and preview Markdown in Finder using Quick Look.
 
-Unsupported Mermaid diagrams display their source. Some styling and interactive directives are limited. You can annotate a read-only comparison without changing either revision. Branch comparison uses the common ancestor and the checked-out commit. Fetch updated branches in your Git client first. See the [user guide](docs/reader-guide.md) for details and shortcuts.
+Unsupported Mermaid diagrams display their source. Some styling and interactive directives are limited. You can annotate a read-only comparison without changing either revision. Branch comparison uses the common ancestor and the selected source commit. Fetch updated branches in your Git client first. See the [user guide](docs/reader-guide.md) for details and shortcuts.
 
 ## What’s in version 1.0
 
@@ -48,7 +50,7 @@ Chat starts with **On This Mac** when available and remembers any provider you c
 
 ## Try a review
 
-Choose **Reading → Request Changes** beside the navigation arrows. Drag across a sentence, type the change you want and press **⌘Return**. Choose **Review → Prepare Review…** to preview your feedback and **Copy Markdown** to copy it. After editing the file, use **Review → Check Changes…** to [compare the result](docs/reader-guide.md#check-changes-after-a-review). Notes and full review snapshots stay in Application Support on your Mac.
+Choose **Review → Auto-open Comments → Request Changes**. Drag across a sentence, type the change you want and press **⌘Return**. Choose **Review → Prepare Review…** to preview your feedback and **Copy Markdown** to copy it. After editing the file, use **Review → Check Changes…** to [compare the result](docs/reader-guide.md#check-changes-after-a-review). Notes and full review snapshots stay in Application Support on your Mac.
 
 ## Updates and support
 

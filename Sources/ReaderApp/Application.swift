@@ -18,6 +18,9 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
     #if !APP_STORE
     private let updates = UpdateController()
     #endif
+    private let workspace = ReaderLaunchWorkspace()
+    private weak var startupWindow: ReaderWindow?
+    private var receivedOpenRequest = false
     private var openPanel: NSOpenPanel?
     private let recentMenu = NSMenu()
     private let editorMenu = NSMenu()
@@ -63,8 +66,14 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
             Self.routeShortcut(action, in: NSApp.keyWindow ?? NSApp.mainWindow)
         }
         NSApp.activate()
+        // Finder can deliver its URLs during launch. Never create an additional
+        // reader behind an explicitly requested document or review.
+        DispatchQueue.main.async { [weak self] in
+            guard let self, !receivedOpenRequest, readers.isEmpty else { return }
+            showStartupWindow()
+        }
         #if !APP_STORE
-        updates.start()
+            updates.start()
         #endif
     }
 
@@ -80,16 +89,40 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationOpenUntitledFile(_ sender: NSApplication) -> Bool {
-        showOpenPanel(nil)
+        receivedOpenRequest = true
+        showStartupWindow()
         return true
     }
 
+    private func showStartupWindow() {
+        if let reader = readers.values.first {
+            reader.window?.deminiaturize(nil)
+            reader.showWindow(nil)
+            return
+        }
+        do {
+            let root = workspace.restore(recentDocuments: NSDocumentController.shared.recentDocumentURLs)
+            let reader: ReaderWindow
+            if let root, let restored = try? ReaderWindow(root: root, textSize: preferences.textSize) {
+                reader = restored
+            } else {
+                reader = try ReaderWindow(textSize: preferences.textSize)
+            }
+            startupWindow = reader
+            register(reader)
+            reader.showWindow(nil)
+        } catch {
+            ProblemReporter.shared.present(error, during: .opening)
+        }
+    }
+
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        if !flag { showOpenPanel(nil) }
+        if !flag { showStartupWindow() }
         return true
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
+        receivedOpenRequest = true
         openPanel?.cancel(nil)
         for url in urls {
             if ReviewBridge.handles(url) {
@@ -110,73 +143,183 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc func showOpenPanel(_ sender: Any?) {
-        if let openPanel { openPanel.makeKeyAndOrderFront(nil); return }
+        if let openPanel {
+            openPanel.makeKeyAndOrderFront(nil)
+            return
+        }
+        let origin = sender as? ReaderWindow ?? NSApp.keyWindow?.windowController as? ReaderWindow
         let panel = NSOpenPanel()
-        panel.allowedContentTypes = ReaderView.markdownExtensions.compactMap { UTType(filenameExtension: $0) }
+        panel.allowedContentTypes =
+            ReaderView.markdownExtensions.compactMap { UTType(filenameExtension: $0) } + [.folder]
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = true
         panel.allowsMultipleSelection = true
         openPanel = panel
-        panel.begin { [weak self] result in
+        panel.begin { [weak self, weak origin] result in
             self?.openPanel = nil
-            if result == .OK { panel.urls.forEach { self?.open($0) } }
+            guard result == .OK else { return }
+            for url in panel.urls {
+                if url.hasDirectoryPath {
+                    self?.openFolder(url, replacing: origin)
+                } else {
+                    self?.open(url, replacing: origin)
+                }
+            }
         }
     }
 
     @objc private func showFolderPanel(_ sender: Any?) {
-        if let openPanel { openPanel.makeKeyAndOrderFront(nil); return }
+        let origin = sender as? ReaderWindow ?? NSApp.keyWindow?.windowController as? ReaderWindow
+        chooseFolder(.open, from: origin)
+    }
+
+    private enum FolderAction {
+        case open
+        case browse(URL)
+        #if !APP_STORE
+            case pullRequest
+        #endif
+    }
+
+    /// Locations are inert until selected. A sandbox grant may have expired
+    /// since the shortcut was displayed, so let AppKit authorize that folder.
+    private func browseFolder(_ input: URL, from origin: ReaderWindow) {
+        guard input.isFileURL, input.baseURL == nil, input.host?.isEmpty != false else { return }
+        let folder = input.standardizedFileURL.resolvingSymlinksInPath()
+        guard (try? folder.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true,
+            FileManager.default.isReadableFile(atPath: folder.path),
+            FileManager.default.isExecutableFile(atPath: folder.path)
+        else {
+            chooseFolder(.browse(input), from: origin)
+            return
+        }
+        openFolder(folder, openLandingDocument: false, replacing: origin)
+    }
+
+    private func chooseFolder(_ action: FolderAction, from origin: ReaderWindow?) {
+        if let openPanel {
+            openPanel.makeKeyAndOrderFront(nil)
+            return
+        }
         let panel = NSOpenPanel()
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
         panel.prompt = localized("Open Folder")
-        panel.directoryURL = (NSApp.keyWindow?.windowController as? ReaderWindow)?.root
+        if let folder = origin?.root { panel.directoryURL = folder }
+        switch action {
+        case .open:
+            break
+        case .browse(let folder):
+            panel.directoryURL = folder
+            panel.message = String(format: workspaceLaunchString("authorizeFolder"), folder.lastPathComponent)
+        #if !APP_STORE
+            case .pullRequest:
+                panel.prompt = workspaceLaunchString("chooseRepository")
+                panel.message = workspaceLaunchString("repositoryHint")
+                panel.delegate = self
+        #endif
+        }
         openPanel = panel
-        panel.begin { [weak self] result in
+        panel.begin { [weak self, weak origin] result in
             self?.openPanel = nil
-            if result == .OK, let url = panel.url { self?.openFolder(url) }
+            guard result == .OK, let url = panel.url else { return }
+            switch action {
+            case .open:
+                self?.openFolder(url, replacing: origin)
+            case .browse:
+                self?.openFolder(url, openLandingDocument: false, replacing: origin)
+            #if !APP_STORE
+                case .pullRequest:
+                    guard let root = ReaderLaunchWorkspace.repositoryRoot(for: url) else { return }
+                    self?.openFolder(root, openLandingDocument: false, replacing: origin)?.reviewPullRequest()
+            #endif
+            }
         }
     }
 
-    private func openFolder(_ input: URL) {
-        let root = input.standardizedFileURL.resolvingSymlinksInPath()
-        if let reader = readers.values.first(where: { $0.root == root }) {
-            reader.folderAccessChanged()
-            reader.showWindow(nil)
-            return
-        }
-        let document = ReaderView.landingDocument(in: root)
-        showReader(root: root, document: document)
+    // A folder shortcut means "browse here", even if a document from
+    // that folder already has its own reading or comparison window.
+    static func readerForFolder(
+        _ root: URL, among readers: some Sequence<ReaderWindow>, openLandingDocument: Bool
+    ) -> ReaderWindow? {
+        let matches = readers.filter { $0.root?.path == root.path }
+        return matches.first(where: { $0.canReplaceEmptyWindow })
+            ?? (openLandingDocument ? matches.first(where: { $0.documentURL != nil }) : nil)
     }
 
     @discardableResult
-    private func open(_ input: URL) -> ReaderWindow? {
+    private func openFolder(
+        _ input: URL, openLandingDocument: Bool = true, replacing origin: ReaderWindow? = nil
+    ) -> ReaderWindow? {
+        let root = input.standardizedFileURL.resolvingSymlinksInPath()
+        if let reader = Self.readerForFolder(root, among: readers.values, openLandingDocument: openLandingDocument) {
+            reader.folderAccessChanged()
+            if openLandingDocument, reader.documentURL == nil, let document = ReaderView.landingDocument(in: root) {
+                reader.navigate(to: document)
+            }
+            return present(reader, replacing: origin)
+        }
+        let document = openLandingDocument ? ReaderView.landingDocument(in: root) : nil
+        return showReader(root: root, document: document, replacing: origin)
+    }
+
+    @discardableResult
+    private func open(_ input: URL, replacing origin: ReaderWindow? = nil) -> ReaderWindow? {
         let url = input.standardizedFileURL.resolvingSymlinksInPath()
         if let reader = readers.values.first(where: { $0.documentURL == url }) {
-            reader.showWindow(nil)
-            return reader
+            return present(reader, replacing: origin)
         }
-        return showReader(root: ReaderWindow.inferredRoot(for: url), document: url)
+        return showReader(root: ReaderWindow.inferredRoot(for: url), document: url, replacing: origin)
     }
 
-    @discardableResult
-    private func showReader(root: URL, document: URL?) -> ReaderWindow? {
+    private func showReader(root: URL, document: URL?, replacing origin: ReaderWindow?) -> ReaderWindow? {
         do {
             let reader = try ReaderWindow(root: root, document: document, textSize: preferences.textSize)
-            let id = ObjectIdentifier(reader)
-            reader.documentChanged = { [weak self, weak reader] url in
-                if reader?.availableOriginalURL != nil { NSDocumentController.shared.noteNewRecentDocumentURL(url) }
-                if NSApp.keyWindow?.windowController === reader { self?.updateDocumentMenus(for: reader) }
-            }
-            reader.didClose = { [weak self, weak reader] in
-                self?.readers.removeValue(forKey: id)
-                if NSApp.keyWindow?.windowController === reader { self?.updateDocumentMenus(for: nil) }
-            }
-            readers[id] = reader
-            reader.showWindow(nil)
-            if let document = reader.availableOriginalURL { NSDocumentController.shared.noteNewRecentDocumentURL(document) }
-            return reader
+            register(reader)
+            return present(reader, replacing: origin)
         } catch {
             ProblemReporter.shared.present(error, during: .opening)
             return nil
         }
+    }
+
+    private func present(_ reader: ReaderWindow, replacing origin: ReaderWindow?) -> ReaderWindow {
+        if let root = reader.root { workspace.remember(root) }
+        reader.showWindow(nil)
+        // Close only the empty window that initiated this successful open.
+        // Another document may have arrived while the panel was on screen.
+        if let previous = origin ?? startupWindow, previous !== reader, previous.canReplaceEmptyWindow,
+            readers[ObjectIdentifier(previous)] === previous
+        {
+            previous.close()
+        }
+        startupWindow = nil
+        return reader
+    }
+
+    private func register(_ reader: ReaderWindow) {
+        let id = ObjectIdentifier(reader)
+        reader.onOpenDocument = { [weak self, weak reader] in self?.showOpenPanel(reader) }
+        reader.onOpenFolder = { [weak self, weak reader] in self?.showFolderPanel(reader) }
+        reader.onBrowseFolder = { [weak self, weak reader] url in
+            guard let reader else { return }
+            self?.browseFolder(url, from: reader)
+        }
+        #if !APP_STORE
+            reader.onChoosePullRepository = { [weak self, weak reader] in
+                self?.chooseFolder(.pullRequest, from: reader)
+            }
+        #endif
+        reader.documentChanged = { [weak self, weak reader] url in
+            if reader?.availableOriginalURL != nil { NSDocumentController.shared.noteNewRecentDocumentURL(url) }
+            if NSApp.keyWindow?.windowController === reader { self?.updateDocumentMenus(for: reader) }
+        }
+        reader.didClose = { [weak self, weak reader] in
+            self?.readers.removeValue(forKey: id)
+            if NSApp.keyWindow?.windowController === reader { self?.updateDocumentMenus(for: nil) }
+        }
+        readers[id] = reader
+        if let document = reader.availableOriginalURL { NSDocumentController.shared.noteNewRecentDocumentURL(document) }
     }
 
     @objc private func windowBecameKey(_ notification: Notification) {
@@ -207,9 +350,9 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
         shareItem.isEnabled = picker != nil
         editorItem.isEnabled = originalAvailable && reader?.editor != nil
         baselineItem.isEnabled = reader?.comparisonBaselineMenu() != nil
-        reviewItem.isEnabled = reader != nil
-        if let reader { reader.populateReviewMenu(reviewMenu) }
-        else { reviewMenu.removeAllItems() }
+        reviewMenu.removeAllItems()
+        reader?.populateReviewMenu(reviewMenu)
+        reviewItem.isEnabled = reviewMenu.numberOfItems > 0
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
@@ -231,7 +374,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let clear = menu.addItem(
                 withTitle: localized("Clear Menu"), action: #selector(clearRecents), keyEquivalent: "")
             clear.target = self
-            clear.isEnabled = !urls.isEmpty || ReviewSidebar.hasRecents()
+            clear.isEnabled = !urls.isEmpty || ReviewSidebar.hasRecents() || workspace.hasSavedRoot
         } else if menu === baselineMenu {
             menu.removeAllItems()
             if let source = reader?.comparisonBaselineMenu() {
@@ -246,7 +389,9 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
         } else if menu === editorMenu {
             if reader?.availableOriginalURL != nil, let editor = reader?.editor {
                 editor.menuNeedsUpdate(menu)
-            } else { editorMenu.removeAllItems() }
+            } else {
+                editorMenu.removeAllItems()
+            }
         } else {
             updateDocumentMenus(for: reader)
         }
@@ -255,6 +400,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func clearRecents() {
         NSDocumentController.shared.clearRecentDocuments(nil)
         ReviewSidebar.clearRecents()
+        workspace.clear()
     }
 
     @objc private func openRecent(_ item: NSMenuItem) {
@@ -263,11 +409,12 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
             // A recent path can outlive a sandbox grant. Let the user authorize
             // this document again without requesting blanket folder access.
             showOpenPanel(nil)
+            openPanel?.canChooseDirectories = false
             openPanel?.directoryURL = url.deletingLastPathComponent()
             openPanel?.message = String(format: localized("openRecent.authorize"), url.lastPathComponent)
             return
         }
-        open(url)
+        open(url, replacing: NSApp.keyWindow?.windowController as? ReaderWindow)
     }
 
     private func makeMenu() -> NSMenu {
@@ -368,7 +515,10 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
         #endif
         view.addItem(withTitle: localized("Document properties"), action: #selector(ReaderWindow.showDocumentProperties(_:)), keyEquivalent: "")
         view.addItem(withTitle: localized("Hide Sidebar"), action: #selector(ReaderWindow.toggleSidebar(_:)), keyEquivalent: "\\")
-        view.addItem(withTitle: localized("Hide Outline"), action: #selector(ReaderWindow.toggleOutline(_:)), keyEquivalent: "\\").keyEquivalentModifierMask = [.command, .option]
+        view.addItem(
+            withTitle: localized("Hide Inspector"), action: #selector(ReaderWindow.toggleOutline(_:)),
+            keyEquivalent: "\\"
+        ).keyEquivalentModifierMask = [.command, .option]
         view.addItem(withTitle: localized("Toggle Full Screen"), action: #selector(NSWindow.toggleFullScreen(_:)), keyEquivalent: "f").keyEquivalentModifierMask = [.control, .command]
         let go = section(localized("Go"))
         go.addItem(withTitle: localized("Back"), action: #selector(ReaderWindow.goBack(_:)), keyEquivalent: "[")
@@ -391,3 +541,21 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return menu
     }
 }
+
+private func workspaceLaunchString(_ key: String) -> String {
+    appStringsBundle.localizedString(forKey: key, value: nil, table: "WorkspaceLaunch")
+}
+
+#if !APP_STORE
+    private struct RepositoryRequired: LocalizedError {
+        var errorDescription: String? { workspaceLaunchString("notRepository") }
+    }
+
+    extension Application: NSOpenSavePanelDelegate {
+        func panel(_ sender: Any, validate url: URL) throws {
+            guard ReaderLaunchWorkspace.repositoryRoot(for: url) != nil else {
+                throw RepositoryRequired()
+            }
+        }
+    }
+#endif

@@ -332,8 +332,14 @@ final class GitInspectionTests: XCTestCase {
         let changes = try XCTUnwrap(sidebarViews.compactMap { $0 as? NSOutlineView }.first {
             $0.tableColumns.first?.identifier.rawValue == "repositoryFile"
         })
-        XCTAssertEqual(changes.numberOfRows, 2)
-        changes.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
+        let files = sidebar.repositoryNavigation.files
+        XCTAssertEqual(changes.numberOfChildren(ofItem: files), 2)
+        let offlineRow = try XCTUnwrap(
+            (0..<changes.numberOfRows).first { row in
+                let cell = changes.view(atColumn: 0, row: row, makeIfNecessary: true) as? NSTableCellView
+                return cell?.textField?.stringValue == offline.lastPathComponent
+            })
+        changes.selectRowIndexes(IndexSet(integer: offlineRow), byExtendingSelection: false)
         let open = try XCTUnwrap(changes.action)
         XCTAssertTrue(NSApp.sendAction(open, to: changes.target, from: changes))
         try await waitForReview {
@@ -565,7 +571,9 @@ extension GitInspectionTests {
         XCTAssertTrue(session.isReady)
         XCTAssertTrue(sidebar.isShowingChangedFiles)
         XCTAssertFalse(sidebar.isShowingNotes)
-        XCTAssertEqual(controller.activeCommentIntent, .change)
+        XCTAssertNil(controller.activeCommentIntent)
+        XCTAssertTrue(session.guidance.isHidden)
+        controller.chooseCommentMode(.change)
         XCTAssertFalse(session.guidance.isHidden)
         controller.chooseCommentMode(nil)
         XCTAssertTrue(session.guidance.isHidden)

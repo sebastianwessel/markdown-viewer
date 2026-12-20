@@ -18,8 +18,8 @@
 "Toggle Full Screen" = "Vollbild umschalten";
 "Show Sidebar" = "Seitenleiste einblenden";
 "Hide Sidebar" = "Seitenleiste ausblenden";
-"Show Outline" = "Gliederung anzeigen";
-"Hide Outline" = "Gliederung ausblenden";
+"Show Inspector" = "Informationsbereich einblenden";
+"Hide Inspector" = "Informationsbereich ausblenden";
 "View" = "Darstellung";
 "Window" = "Fenster";
 "Zoom" = "Zoomen";
@@ -149,3 +149,7 @@
 "toolbar.findMany" = "Über 999 Treffer. Gib weiteren Text ein, um die Suche einzugrenzen.";
 "Services" = "Dienste";
 "openRecent.authorize" = "Wähle „%@“ aus, um die Datei erneut zu öffnen.";
+"welcome.start" = "Öffne eine Datei oder einen Ordner zum Lesen oder wähle ein lokales Repository für einen Pull Request.";
+"welcome.read" = "Öffne eine Markdown-Datei oder einen Ordner mit Dokumenten.";
+"welcome.repository" = "Wähle links eine Datei, vergleiche Branches oder öffne einen Pull Request.";
+"welcome.open" = "Datei oder Ordner öffnen…";

@@ -190,6 +190,9 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
     private var prompt: String {
         conversation.prompt(draft, scope: scope, provider: provider, includeCitations: !copyOnly)
     }
+    private var promptPreview: String {
+        provider == .onDevice ? AppleAssistant.preview(prompt) : prompt
+    }
 
     /// Reusing the reader window keeps the other threads intact. A new
     /// selection must never inherit a session grant from the previous passage.
@@ -304,7 +307,7 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
     func textDidChange(_ notification: Notification) {
         summaryAfterDiscovery = false
         notice = nil
-        if previewing { panel.transcript.preview(prompt) }
+        if previewing { panel.transcript.preview(promptPreview) }
         updateControls()
     }
 
@@ -313,7 +316,7 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         panel.question.placeholder = assistantString(turns.isEmpty ? "Ask a question" : "Ask a follow-up")
         panel.question.setAccessibilityLabel(panel.question.placeholder)
         if previewing {
-            panel.transcript.preview(prompt)
+            panel.transcript.preview(promptPreview)
         } else {
             panel.transcript.show(turns, provider: provider?.title ?? "", pending: pending)
         }
@@ -324,7 +327,7 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         let detail: String
         if discovery != nil {
             heading = "Looking for assistants…"
-            detail = "You can start writing your question."
+            detail = assistantString("You can start writing your question.")
         } else if models.isEmpty {
             heading = "Set up an assistant"
             #if APP_STORE
@@ -337,20 +340,23 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
             #endif
         } else if provider == nil {
             heading = "Choose an assistant"
-            detail = "Your previous assistant is unavailable. Choose another above or rescan."
+            detail = assistantString("Your previous assistant is unavailable. Choose another above or rescan.")
         } else {
             switch scope {
             case .selection: heading = "Ask about this passage"
             case .document, .current, .previous: heading = "Ask about this document"
             case .diff, .diffExcerpts: heading = "Ask about these changes"
             }
-            detail =
-                provider == .onDevice
-                ? "Ask about the selected source. Your question and its contents stay on this Mac."
-                : "Write a question or choose a starting point below. Preview what will be shared using the eye button."
+            if provider == .onDevice {
+                detail = localWelcome
+            } else {
+                detail = assistantString(
+                    "Write a question or choose a starting point below. Preview what will be shared using the eye button."
+                )
+            }
         }
         panel.heading.stringValue = assistantString(heading)
-        panel.detail.stringValue = models.isEmpty && discovery == nil ? detail : assistantString(detail)
+        panel.detail.stringValue = detail
         let busy = request != nil
         panel.sharing.isHidden = provider?.externalProvider == nil
         #if !APP_STORE
@@ -414,7 +420,8 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
             return
         }
         let hint =
-            busy ? "Waiting for a reply…" : (provider == .onDevice ? "On-device · ↩ Ask" : "↩ Send · ⇧↩ New line")
+            busy
+            ? "Waiting for a reply…" : (provider == .onDevice ? "Apple Intelligence · ↩ Ask" : "↩ Send · ⇧↩ New line")
         if !busy && !conversation.hasRecentContext(scope: scope, provider: provider) {
             panel.status.stringValue =
                 notice ?? assistantString("Last exchange too long to include. Ask a standalone question.")
@@ -423,9 +430,23 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         }
     }
 
+    private var localWelcome: String {
+        #if !APP_STORE
+            let choices = models.compactMap(\.externalProvider).filter {
+                AssistantPermission(provider: $0, defaults: services.defaults).mode != .never
+            }
+            if !choices.isEmpty {
+                let names = choices.map(\.title).formatted(.list(type: .or))
+                return localHint + "\n"
+                    + assistantString("local.reviewHint").replacingOccurrences(of: "%@", with: names)
+            }
+        #endif
+        return localHint
+    }
+
     private var localHint: String {
         switch availability {
-        case .available: return assistantString("Apple Intelligence runs on this Mac.")
+        case .available: return assistantString("local.providerHint")
         case .unsupported:
             return assistantString("On-device chat requires macOS 26 or later and a Mac with Apple Intelligence.")
         case .disabled: return assistantString("Turn on Apple Intelligence in System Settings, then click Rescan.")
@@ -545,6 +566,9 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
                 let changed = notification.userInfo?["provider"] as? AssistantProvider
             else { return }
             for key in Array(consent.keys) { consent[key]?.remove(changed) }
+            if provider == .onDevice, discovery == nil {
+                panel.detail.stringValue = localWelcome
+            }
             guard changed == provider?.externalProvider else { return }
             // A sheet opened under the old policy must never authorize the new one.
             if let alert = activeAlert {

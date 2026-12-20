@@ -106,7 +106,8 @@ final class ThreePaneReaderTests: XCTestCase {
         let split = try XCTUnwrap(window.contentViewController as? NSSplitViewController)
         let session = try XCTUnwrap(split.splitViewItems[1].viewController as? DocumentReviewSession)
         let sidebar = split.splitViewItems[0].viewController.view
-        let table = try XCTUnwrap(descendants(sidebar).compactMap { $0 as? NSOutlineView }.first)
+        let table = try XCTUnwrap(
+            descendants(sidebar).compactMap { $0 as? NSOutlineView }.first { $0.delegate is RepoFilesSidebar })
         let scope = try XCTUnwrap(descendants(sidebar).compactMap { $0 as? NSPopUpButton }.first)
         func markedRow() -> Int? {
             (0..<table.numberOfRows).first { row in

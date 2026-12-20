@@ -1,14 +1,21 @@
-import Foundation
+import AppKit
 import XCTest
 
 @testable import ReaderApp
 
+private let headID = String(repeating: "a", count: 40)
+private let baseID = String(repeating: "b", count: 40)
+private let otherID = String(repeating: "c", count: 40)
+
 final class PullRequestWorkspaceTests: XCTestCase {
     private final class Checkout {
         var branch: String? = "refs/heads/topic"
+        var origin: String? = "git@github.com:editor/docs.git"
+        var hasCommit = true
         var remoteHead: String? = "refs/remotes/origin/main"
-        var localBase = "base"
-        var remoteCommit = "head"
+        var localHead = headID
+        var localBase = baseID
+        var remoteCommit = headID
         var state = "open"
         var repository = "editor/docs"
         var forcePush = false
@@ -23,8 +30,19 @@ final class PullRequestWorkspaceTests: XCTestCase {
             switch command {
             case .git(let args):
                 switch args.first {
-                case "config": return Data("git@github.com:editor/docs.git\n".utf8)
-                case "rev-parse": return Data((args.last == "HEAD^{commit}" ? "head" : localBase).utf8)
+                case "config":
+                    XCTAssertEqual(args, ["config", "--local", "--no-includes", "--get", "remote.origin.url"])
+                    guard let origin else { throw GitInspectionError.failed }
+                    return Data(origin.utf8)
+                case "rev-parse":
+                    if args.last == "HEAD^{commit}" {
+                        guard hasCommit else { throw GitInspectionError.failed }
+                        return Data(localHead.utf8)
+                    }
+                    XCTAssertEqual(Array(args.dropLast()), ["rev-parse", "--verify", "--quiet", "--end-of-options"])
+                    if args.last == "\(baseID)^{commit}" { return Data(localBase.utf8) }
+                    if args.last == "\(headID)^{commit}" { return Data(headID.utf8) }
+                    throw GitInspectionError.failed
                 case "check-ref-format": return Data()
                 case "symbolic-ref":
                     guard let ref = args.last == "HEAD" ? branch : remoteHead else {
@@ -42,13 +60,13 @@ final class PullRequestWorkspaceTests: XCTestCase {
                     return try JSONSerialization.data(withJSONObject: Array(comments.prefix(100)))
                 case "repos/editor/docs/pulls/42/comments?per_page=100&page=2":
                     return try JSONSerialization.data(withJSONObject: Array(comments.dropFirst(100)))
-                case "repos/editor/docs/pulls/42":
+                case "repos/editor/docs/pulls/42", "repos/editor/docs/pulls?state=open&per_page=100&page=1":
                     let body = """
                         {"state":"\(state)","title":"Review","number":42,"head":{"ref":"topic","sha":"\(remoteCommit)"},
-                        "base":{"ref":"main","sha":"base","repo":{"full_name":"\(repository)"}}}
+                        "base":{"ref":"main","sha":"\(baseID)","repo":{"full_name":"\(repository)"}}}
                         """
-                    if forcePush { remoteCommit = "other" }
-                    return Data(body.utf8)
+                    if forcePush { remoteCommit = otherID }
+                    return Data((path.hasSuffix("/42") ? body : "[\(body)]").utf8)
                 default: XCTFail("Unexpected GitHub endpoint \(path)")
                 }
             }
@@ -63,6 +81,7 @@ final class PullRequestWorkspaceTests: XCTestCase {
     func testInputIsCanonicalizedToThisRepositoryConversation() throws {
         for input in [
             " 42\n", "#42", "Editor/docs#42", "https://github.com/editor/docs/pull/42/files/",
+            "pull/42", "/pull/42", "/pull/42/files", "pull/42/commits?foo=bar#discussion_r123",
             "https://github.com/editor/docs/pull/42/",
             "https://github.com/Editor/Docs/pull/42/files?ignore=1#discussion_r123",
             "https://github.com/editor/docs/pull/42#issuecomment-330",
@@ -76,6 +95,7 @@ final class PullRequestWorkspaceTests: XCTestCase {
     func testExternalAndMalformedInputsDoNotBecomeGitHubDestinations() {
         for input in [
             "#", "editor/docs##42", "editor/docs#42#42", "owner/other#42", "0", "-1", "+1", "#1/2",
+            "pull/", "pull/0", "//pull/42", "pull//42", "pull/42/../1", "pull/42%2Ffiles", "other/docs/pull/42",
             "99999999999999999999999999", "https://github.com/editor/docs/pull",
             "http://github.com/editor/docs/pull/42", "https://github.com:8080/editor/docs/pull/42",
             "https://github.com.evil/editor/docs/pull/42", "https://secret@github.com/editor/docs/pull/42",
@@ -87,6 +107,67 @@ final class PullRequestWorkspaceTests: XCTestCase {
         XCTAssertThrowsError(try target("https://github.com/editor/other/pull/42")) { error in
             XCTAssertEqual(error as? PullRequestWorkspaceError, .wrongRepository)
         }
+    }
+
+    func testMissingUnsupportedAndUncommittedCheckoutsGiveSpecificRecoveryWithoutNetwork() async throws {
+        let checkout = Checkout()
+        let client = checkout.client()
+        func check(_ expected: GitHubReviewError) async {
+            do {
+                _ = try await client.checkout()
+                XCTFail("Unusable checkout")
+            } catch { XCTAssertEqual(error as? GitHubReviewError, expected) }
+        }
+        checkout.origin = nil
+        await check(.noOrigin)
+        checkout.origin = "ssh://git@elsewhere.com/owner/project.git"
+        await check(.unsupportedOrigin)
+        checkout.origin = "ssh://git@ssh.github.com:443/editor/docs.git"
+        checkout.hasCommit = false
+        await check(.noCommit)
+        checkout.hasCommit = true
+        let recovered = try await client.checkout()
+        XCTAssertEqual(recovered.repository, "editor/docs")
+        XCTAssertTrue(checkout.requests.isEmpty)
+    }
+
+    @MainActor
+    func testRetryRechecksCheckoutAndOffersTheOnlyMatchingPullWithoutNestedMenus() async throws {
+        try XCTSkipIf(CGSessionCopyCurrentDictionary() == nil, "Requires a logged-in macOS desktop.")
+        _ = NSApplication.shared
+        let checkout = Checkout()
+        checkout.origin = nil
+        let sheet = PullRequestWorkspace(action: .open, client: checkout.client())
+        let parent = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 650, height: 480),
+            styleMask: [.titled], backing: .buffered, defer: false)
+        parent.isReleasedWhenClosed = false
+        parent.makeKeyAndOrderFront(nil)
+        defer { parent.close() }
+        var compared: Int?
+        sheet.begin(on: parent) { branch, pull, _ in
+            XCTAssertEqual(branch.ref, "refs/remotes/origin/main")
+            compared = pull.number
+        }
+        let panel = try XCTUnwrap(parent.attachedSheet)
+        defer { if parent.attachedSheet === panel { parent.endSheet(panel) } }
+        let content = try XCTUnwrap(panel.contentView)
+        func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+        let primary = try XCTUnwrap(
+            descendants(content).compactMap { $0 as? NSButton }.first { $0.keyEquivalent == "\r" })
+        for _ in 0..<150 where !primary.isEnabled { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertEqual(primary.title, workspaceString("retry"))
+        XCTAssertTrue(checkout.requests.isEmpty)
+        checkout.origin = "git@github.com:editor/docs.git"
+        primary.performClick(nil)
+        for _ in 0..<150 where !primary.isEnabled { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertEqual(primary.title, gitHubReviewString("Compare"))
+        let field = try XCTUnwrap(descendants(content).compactMap { $0 as? NSTextField }.first { $0.isEditable })
+        XCTAssertEqual(field.stringValue, "#42")
+        XCTAssertEqual(checkout.requests, ["repos/editor/docs/pulls?state=open&per_page=100&page=1"])
+        primary.performClick(nil)
+        for _ in 0..<150 where compared == nil { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertEqual(compared, 42)
     }
 
     func testRepositoryIdentitySurvivesRedirectsAndOriginChanges() async throws {
@@ -108,7 +189,7 @@ final class PullRequestWorkspaceTests: XCTestCase {
         let session = try await client.discover(preferred: pull)
         XCTAssertEqual(session.pulls, [pull])
         XCTAssertEqual(checkout.requests, ["user", "repos/editor/docs/pulls/42"])
-        checkout.remoteCommit = "newer"
+        checkout.remoteCommit = otherID
         do {
             _ = try await client.discover(preferred: pull)
             XCTFail("An updated pull must not be used for a previously selected review")
@@ -129,12 +210,30 @@ final class PullRequestWorkspaceTests: XCTestCase {
         let (branch, pull) = try await checkout.client().comparePullRequest(target())
         XCTAssertEqual(branch.ref, "refs/remotes/origin/main")
         XCTAssertEqual(pull.number, 42)
-        XCTAssertEqual(pull.head.sha, "head")
-        XCTAssertEqual(pull.base.sha, "base")
-        XCTAssertEqual(checkout.requests.filter { $0 == "repos/editor/docs/pulls/42" }.count, 2)
+        XCTAssertEqual(pull.head.sha, headID)
+        XCTAssertEqual(pull.base.sha, baseID)
+        XCTAssertEqual(branch.pinnedCommit, baseID)
+        XCTAssertEqual(checkout.requests, ["repos/editor/docs/pulls/42", "repos/editor/docs/pulls/42"])
     }
 
-    func testDifferentHeadClosedAndStalePullRequestsNeverStartComparison() async throws {
+    func testCompareAndRevealUsePRCommitsWhenOnTargetOrAnotherBranchOrWithoutHEAD() async throws {
+        let checkout = Checkout()
+        let client = checkout.client()
+        checkout.comments = [comment]
+        for localHead in [baseID, otherID, ""] {
+            checkout.hasCommit = !localHead.isEmpty
+            checkout.localHead = localHead
+            let (branch, pull) = try await client.comparePullRequest(target("pull/42"))
+            XCTAssertEqual(branch.pinnedCommit, baseID)
+            XCTAssertEqual(pull.head.sha, headID)
+            let comments = try await client.inlineComments(target())
+            XCTAssertEqual(comments.items.first?.anchor(in: comments)?.line, 7)
+            let session = try await client.discover(preferred: pull)
+            XCTAssertTrue(session.isPinned)
+        }
+    }
+
+    func testMissingMalformedClosedAndStalePullRequestsNeverStartComparison() async throws {
         let checkout = Checkout()
         let client = checkout.client()
         checkout.state = "closed"
@@ -143,24 +242,51 @@ final class PullRequestWorkspaceTests: XCTestCase {
             XCTFail("Expected a closed pull request")
         } catch { XCTAssertEqual(error as? PullRequestWorkspaceError, .closed) }
         checkout.state = "open"
-        checkout.remoteCommit = "other"
+        checkout.remoteCommit = otherID
         do {
             _ = try await client.comparePullRequest(target())
-            XCTFail("Expected a different checkout")
-        } catch { XCTAssertEqual(error as? PullRequestWorkspaceError, .differentHead) }
-        checkout.remoteCommit = "head"
+            XCTFail("Expected the missing PR head to prompt a fetch")
+        } catch { XCTAssertEqual(error as? GitHubReviewError, .missingRevisions) }
+        XCTAssertTrue(GitHubReviewError.missingRevisions.message(for: 42).contains("git fetch origin pull/42/head"))
+        checkout.remoteCommit = "HEAD"
+        do {
+            _ = try await client.comparePullRequest(target())
+            XCTFail("A branch name must not be accepted as a revision")
+        } catch { XCTAssertEqual(error as? GitHubReviewError, .stale) }
+        checkout.remoteCommit = headID
         checkout.forcePush = true
         do {
             _ = try await client.comparePullRequest(target())
             XCTFail("Expected a stale pull request")
         } catch { XCTAssertEqual(error as? GitHubReviewError, .stale) }
-        checkout.remoteCommit = "head"
+        checkout.remoteCommit = headID
         checkout.forcePush = false
         checkout.localBase = "outdated"
         do {
             _ = try await client.comparePullRequest(target())
             XCTFail("Expected a fetch prompt")
-        } catch { XCTAssertEqual(error as? GitHubReviewError, .missingBase) }
+        } catch { XCTAssertEqual(error as? GitHubReviewError, .missingRevisions) }
+    }
+
+    func testSidebarOpensExactlyTheListedRevisionsAndRejectsChangedOriginOrMissingCommit() async throws {
+        let checkout = Checkout()
+        let client = checkout.client()
+        let listed = try await client.openPulls(in: "editor/docs")
+        let pull = try XCTUnwrap(listed.first)
+        let (branch, selected) = try await client.comparePullRequest(target(), listed: pull)
+        XCTAssertEqual(selected.head.sha, headID)
+        XCTAssertEqual(branch.pinnedCommit, baseID)
+        checkout.localBase = "missing"
+        do {
+            _ = try await client.comparePullRequest(target(), listed: pull)
+            XCTFail("Missing commits must be fetched first")
+        } catch { XCTAssertEqual(error as? GitHubReviewError, .missingRevisions) }
+        checkout.origin = "git@github.com:another/project.git"
+        do {
+            _ = try await client.comparePullRequest(target(), listed: pull)
+            XCTFail("Cannot open a listed pull in another repository")
+        } catch { XCTAssertEqual(error as? GitHubReviewError, .stale) }
+        XCTAssertEqual(checkout.requests, ["repos/editor/docs/pulls?state=open&per_page=100&page=1"])
     }
 
     func testOriginChangeStopsLookupBeforeContactingGitHub() async throws {
@@ -197,7 +323,7 @@ final class PullRequestWorkspaceTests: XCTestCase {
     private var comment: [String: Any] {
         [
             "id": 19, "body": "Clarify this paragraph", "user": ["login": "ravi"],
-            "path": "docs/Guide.md", "commit_id": "head", "line": 7, "side": "RIGHT",
+            "path": "docs/Guide.md", "commit_id": headID, "line": 7, "side": "RIGHT",
             "html_url": "https://untrusted.invalid/",
         ]
     }
@@ -206,7 +332,7 @@ final class PullRequestWorkspaceTests: XCTestCase {
         let checkout = Checkout()
         checkout.comments = Array(repeating: comment, count: 100)
         checkout.comments.append([
-            "id": 20, "body": "Removed?", "path": "old.md", "commit_id": "head",
+            "id": 20, "body": "Removed?", "path": "old.md", "commit_id": headID,
             "line": 8, "side": "LEFT",
         ])
         let comments = try await checkout.client().inlineComments(target())
@@ -249,9 +375,9 @@ final class PullRequestWorkspaceTests: XCTestCase {
             XCTAssertNotNil(item.destination(for: comments.target))
         }
         checkout.comments = [comment]
-        checkout.remoteCommit = "other"
+        checkout.remoteCommit = otherID
         let other = try await checkout.client().inlineComments(target())
-        XCTAssertFalse(other.matchesCheckout)
+        XCTAssertFalse(other.canCompare)
         XCTAssertEqual(other.items.count, 1)
         XCTAssertNil(other.items.first?.anchor(in: other))
     }

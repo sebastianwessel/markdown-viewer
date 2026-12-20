@@ -15,7 +15,10 @@ final class NotesInteractionTests: XCTestCase {
     private func start() -> (ReviewSidebar, NSWindow) {
         _ = NSApplication.shared
         let sidebar = ReviewSidebar()
-        let window = NSWindow(contentViewController: sidebar)
+        _ = sidebar.view
+        let inspector = NSViewController()
+        inspector.view = sidebar.notesView
+        let window = NSWindow(contentViewController: inspector)
         window.setContentSize(NSSize(width: 260, height: 525))
         sidebar.revealFile(URL(fileURLWithPath: "/sample-docs/Backup guide.md"))
         sidebar.enableEditing(true)
@@ -31,13 +34,13 @@ final class NotesInteractionTests: XCTestCase {
     }
 
     private func list(_ sidebar: ReviewSidebar) throws -> NSTableView {
-        sidebar.view.layoutSubtreeIfNeeded()
-        return try XCTUnwrap(controls(NSTableView.self, sidebar.view).first { !$0.isHiddenOrHasHiddenAncestor })
+        sidebar.notesView.layoutSubtreeIfNeeded()
+        return try XCTUnwrap(controls(NSTableView.self, sidebar.notesView).first { !$0.isHiddenOrHasHiddenAncestor })
     }
 
     private func button(_ title: String, _ sidebar: ReviewSidebar) throws -> NSButton {
         try XCTUnwrap(
-            controls(NSButton.self, sidebar.view).first {
+            controls(NSButton.self, sidebar.notesView).first {
                 !$0.isHiddenOrHasHiddenAncestor && ($0.title == title || $0.toolTip == title)
             })
     }
@@ -90,7 +93,7 @@ final class NotesInteractionTests: XCTestCase {
         reader.textView.setSelectedRange(selection)
         let table = try list(sidebar)
         func trash(at row: Int, for note: ReviewNote) throws -> NSButton {
-            sidebar.view.layoutSubtreeIfNeeded()
+            sidebar.notesView.layoutSubtreeIfNeeded()
             let cell = try XCTUnwrap(table.view(atColumn: 0, row: row, makeIfNecessary: true) as? NSTableCellView)
             let button = try XCTUnwrap(controls(NSButton.self, cell).first)
             XCTAssertEqual(button.identifier?.rawValue, note.id.uuidString)
@@ -183,46 +186,49 @@ final class NotesInteractionTests: XCTestCase {
         XCTAssertNil(sidebar.selectedNote)
     }
 
-    func testEmptyGuidanceDocumentActionAndProgrammaticTabChanges() throws {
+    func testEmptyGuidanceDocumentActionAndInspectorVisibility() throws {
         let (sidebar, window) = start()
         defer { window.close() }
-        var changes = [Bool]()
+        var requests = 0
         var documents = 0
-        sidebar.onTabChange = { changes.append($0) }
+        sidebar.onShowNotes = { [weak sidebar] in
+            requests += 1
+            sidebar?.setNotesVisible(true)
+        }
         sidebar.addDocumentComment = { documents += 1 }
         let root = URL(fileURLWithPath: "/sample-docs")
         sidebar.setChangedFiles([], root: root)
         sidebar.showChangedFiles()
         sidebar.showNotes()
         sidebar.guidedIntent = .question
-        sidebar.view.layoutSubtreeIfNeeded()
+        sidebar.notesView.layoutSubtreeIfNeeded()
         let guide = try XCTUnwrap(
-            controls(NSTextField.self, sidebar.view).first {
+            controls(NSTextField.self, sidebar.notesView).first {
                 $0.stringValue == ReviewIntent.question.example
             })
         XCTAssertFalse(guide.isHiddenOrHasHiddenAncestor)
         XCTAssertTrue(
-            controls(NSTextField.self, sidebar.view).contains { $0.stringValue == ReviewIntent.question.modeTitle })
+            controls(NSTextField.self, sidebar.notesView).contains { $0.stringValue == ReviewIntent.question.modeTitle }
+        )
         try press(button(reviewString("Add Document Comment…"), sidebar))
         let request = try note("Use the approved 30-day retention policy.")
         sidebar.display([request], ranges: [:], reveal: request.id)
         XCTAssertTrue(guide.isHiddenOrHasHiddenAncestor)
         try press(button(reviewString("Add Document Comment…"), sidebar))
         XCTAssertEqual(documents, 2)
-        sidebar.showFiles()
+        sidebar.setNotesVisible(false)
         XCTAssertNil(sidebar.selectedNote)
         XCTAssertTrue(sidebar.isShowingChangedFiles)
         sidebar.selectSilently(request.id)
         XCTAssertFalse(sidebar.isShowingNotes)
-        XCTAssertTrue(changes.isEmpty)
-        let tabs = try XCTUnwrap(sidebar.view.subviews.compactMap { $0 as? NSSegmentedControl }.first)
-        tabs.selectedSegment = 1
-        try press(tabs)
+        let previousRequests = requests
+        sidebar.showNotes()
+        XCTAssertEqual(requests, previousRequests + 1)
         XCTAssertTrue(sidebar.isShowingNotes)
         XCTAssertEqual(sidebar.selectedNote?.id, request.id)
-        tabs.selectedSegment = 0
-        try press(tabs)
-        XCTAssertEqual(changes, [true, false])
+        sidebar.setNotesVisible(false)
+        XCTAssertNil(sidebar.selectedNote)
+        XCTAssertEqual(requests, previousRequests + 1)
     }
 
     func testHighlightAndMissingPassageControlsFitAtMinimumWidth() throws {
@@ -240,7 +246,8 @@ final class NotesInteractionTests: XCTestCase {
         let table = try list(sidebar)
         let attach = try button(reviewString("Attach to Selection"), sidebar)
         XCTAssertFalse(attach.isEnabled)
-        let details = try XCTUnwrap(controls(NSTextView.self, sidebar.view).first { !$0.isHiddenOrHasHiddenAncestor })
+        let details = try XCTUnwrap(
+            controls(NSTextView.self, sidebar.notesView).first { !$0.isHiddenOrHasHiddenAncestor })
         let help = notesUIString("Select the replacement text, then click the link button.")
         XCTAssertTrue(details.string.contains(help))
         sidebar.enableAttaching(true)
@@ -251,12 +258,12 @@ final class NotesInteractionTests: XCTestCase {
         let resolve = try button(reviewString("Resolve"), sidebar)
         for width in [205, 340, 260] {
             window.setContentSize(NSSize(width: width, height: 420))
-            sidebar.view.layoutSubtreeIfNeeded()
-            let frames = [edit, attach, resolve, trash].map { sidebar.view.convert($0.bounds, from: $0) }
+            sidebar.notesView.layoutSubtreeIfNeeded()
+            let frames = [edit, attach, resolve, trash].map { sidebar.notesView.convert($0.bounds, from: $0) }
             for frame in frames {
                 XCTAssertGreaterThan(frame.width, 20)
                 XCTAssertGreaterThanOrEqual(frame.minX, 0)
-                XCTAssertLessThanOrEqual(frame.maxX, sidebar.view.bounds.width)
+                XCTAssertLessThanOrEqual(frame.maxX, sidebar.notesView.bounds.width)
                 XCTAssertGreaterThan(frame.minY, sidebar.actions.frame.maxY)
             }
             XCTAssertGreaterThan(table.visibleRect.height, 40)

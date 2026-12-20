@@ -33,12 +33,20 @@ nonisolated enum AppleAssistant {
         }
     }
 
+    // Only the bundled policy belongs in the model's instruction channel.
+    // Questions, conversations and all text from a repository stay in the prompt.
+    static var instructions: String { assistantString("local.instructions") }
+
+    static func preview(_ prompt: String) -> String {
+        instructions + "\n\n" + prompt
+    }
+
     static func answer(_ prompt: String) async throws -> String {
         guard #available(macOS 26, *) else { throw Failure.unavailable }
         return try await request(prompt, availability: availability()) { text in
             // The preview already includes this context's conversation history.
             // A fresh session prevents unpreviewed history from leaking between requests.
-            let session = LanguageModelSession(model: SystemLanguageModel.default)
+            let session = LanguageModelSession(model: SystemLanguageModel.default, instructions: instructions)
             return try await session.respond(to: text).content
         }
     }

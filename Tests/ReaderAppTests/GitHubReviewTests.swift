@@ -5,6 +5,9 @@ import XCTest
 
 @testable import ReaderApp
 
+private let reviewHeadID = String(repeating: "a", count: 40)
+private let reviewBaseID = String(repeating: "b", count: 40)
+
 final class GitHubReviewTests: XCTestCase {
     let patch = """
         @@ -1,3 +1,4 @@
@@ -21,12 +24,16 @@ final class GitHubReviewTests: XCTestCase {
     func testGitHubRemoteIsLimitedToLiteralRepositoryNames() {
         for remote in [
             "https://github.com/editor/docs.git", "git@github.com:editor/docs", "ssh://git@github.com/editor/docs.git",
+            "https://GitHub.com:443/editor/docs.git/", "ssh://git@github.com:22/editor/docs.git",
+            "ssh://git@ssh.github.com:443/editor/docs.git", "git@GitHub.com:editor/docs",
         ] {
             XCTAssertEqual(GitHubReviewClient.repository(remote), "editor/docs")
         }
         for remote in [
             "https://github.com.evil/editor/docs", "git@github.com:editor/..", "https://github.com/editor/repo?x",
             "file:///editor/docs", "https://github.com/editor/docs/another", "https://secret@github.com/editor/docs",
+            "ssh://git@github.com:443/editor/docs.git", "ssh://git@ssh.github.com.evil:443/editor/docs.git",
+            "https://github.com:8443/editor/docs", "https://github.com:443/editor/docs#foo",
         ] {
             XCTAssertNil(GitHubReviewClient.repository(remote))
         }
@@ -57,10 +64,11 @@ extension GitHubReviewTests {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let current = "Title 🦊\nnew\nmore\nafter\nPrivate context"
         let previous = "Title 🦊\nold\nafter\nPrivate context"
-        var remoteHead = "head"
+        var remoteHead = reviewHeadID
+        var localHead = reviewHeadID
         var pending = false
         var multiplePulls = false
-        var localBase = "base"
+        var localBase = reviewBaseID
         var confirm = true
         var rejected = false
         var posts = [Data]()
@@ -74,7 +82,7 @@ extension GitHubReviewTests {
             let anchor = try XCTUnwrap(PassageAnchor(text: text, selection: range, sourceRange: range, digest: digest))
             let source = ReviewSource(
                 digest: digest, range: range, side: old ? "previous" : "current",
-                commit: commit, path: old ? "old.md" : "guide.md", comparisonHead: old ? "head" : nil)
+                commit: commit, path: old ? "old.md" : "guide.md", comparisonHead: old ? reviewHeadID : nil)
             let note = ReviewNote(anchor: anchor, comment: comment, intent: intent, source: source)
             return ReviewDraft(url: root.appendingPathComponent("guide.md"), note: note, source: text)
         }
@@ -84,7 +92,11 @@ extension GitHubReviewTests {
             case .git(let args):
                 switch args.first {
                 case "config": return Data("git@github.com:editor/docs.git\n".utf8)
-                case "rev-parse": return Data((args.last == "HEAD^{commit}" ? "head" : localBase).utf8)
+                case "rev-parse":
+                    if args.last == "HEAD^{commit}" { return Data(localHead.utf8) }
+                    if args.last == "\(reviewHeadID)^{commit}" { return Data(reviewHeadID.utf8) }
+                    if args.last == "\(reviewBaseID)^{commit}" { return Data(localBase.utf8) }
+                    throw GitInspectionError.failed
                 case "check-ref-format": return Data()
                 case "symbolic-ref": return Data("refs/heads/topic".utf8)
                 case "merge-base": return Data("ancestor".utf8)
@@ -94,7 +106,7 @@ extension GitHubReviewTests {
             case .api(let path, let input):
                 let pull = """
                     {"state":"open","title":"Review","number":42,"head":{"ref":"topic","sha":"\(remoteHead)"},
-                     "base":{"ref":"main","sha":"base","repo":{"full_name":"editor/docs"}}}
+                     "base":{"ref":"main","sha":"\(reviewBaseID)","repo":{"full_name":"editor/docs"}}}
                     """
                 let review = #"{"state":"PENDING","user":{"login":"alice"}}"#
                 if let input {
@@ -163,7 +175,7 @@ extension GitHubReviewTests {
         let sent = try XCTUnwrap(fixture.posts.first)
         let json = try XCTUnwrap(JSONSerialization.jsonObject(with: sent) as? [String: Any])
         XCTAssertEqual(Set(json.keys), ["commit_id", "comments"])
-        XCTAssertEqual(json["commit_id"] as? String, "head")
+        XCTAssertEqual(json["commit_id"] as? String, reviewHeadID)
         for value in ["Secret", "Private context", "Out of date", "event", current.url.path, current.id.uuidString] {
             XCTAssertFalse(String(decoding: sent, as: UTF8.self).contains(value))
         }
@@ -173,7 +185,7 @@ extension GitHubReviewTests {
         let fixture = Fixture()
         let draft = try fixture.draft(comment: "Old request", previous: true, commit: "ancestor")
         let file = GitHubReviewPreview.File(filename: "guide.md", previousFilename: "old.md", patch: patch)
-        for (head, files) in [("unrelated", [file]), ("head", [file, file])] {
+        for (head, files) in [("unrelated", [file]), (reviewHeadID, [file, file])] {
             let preview = GitHubReviewPreview(
                 root: fixture.root, drafts: [draft], files: files, head: head, mergeBase: "ancestor"
             ) { _, _ in Data(fixture.previous.utf8) }
@@ -240,7 +252,7 @@ extension GitHubReviewTests {
         fixture.remoteHead = "changed"
         await expect(.stale)
         XCTAssertNil(try ReviewCheckpointStore(root: fixture.root).latest())
-        fixture.remoteHead = "head"
+        fixture.remoteHead = reviewHeadID
         XCTAssertTrue(fixture.posts.isEmpty)
         fixture.rejected = true
         await expect(.rejected)
@@ -254,6 +266,46 @@ extension GitHubReviewTests {
 }
 
 extension GitHubReviewTests {
+    func testPinnedFeedbackIgnoresLocalBranchButRejectsUnrelatedNotesAndUpdatedPR() async throws {
+        let fixture = Fixture()
+        try FileManager.default.createDirectory(at: fixture.root, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        let client = GitHubReviewClient(root: fixture.root, run: fixture.run)
+        let automatic = try await client.discover()
+        let pull = try XCTUnwrap(automatic.pulls.first)
+        fixture.localHead = reviewBaseID
+        let draft = try fixture.draft(comment: "Specific request", commit: reviewHeadID)
+        let store = ReviewStore(document: draft.url)
+        try store.update { $0 = [draft.note] }
+        defer { _ = try? store.update { $0.removeAll() } }
+        do {
+            _ = try await client.preview([draft], pull: pull, session: automatic)
+            XCTFail("An ordinary review must still follow the checked-out commit")
+        } catch { XCTAssertEqual(error as? GitHubReviewError, .stale) }
+        do {
+            _ = try await client.discover()
+            XCTFail("Automatic discovery must not infer the destination from an unrelated commit")
+        } catch { XCTAssertEqual(error as? GitHubReviewError, .noPull) }
+        let pinned = try await client.discover(preferred: pull)
+        let unrelated = try fixture.draft(comment: "Wrong branch", commit: reviewBaseID)
+        do {
+            _ = try await client.preview([unrelated], pull: pull, session: pinned)
+            XCTFail("The PR summary must not include unrelated branch feedback")
+        } catch { XCTAssertEqual(error as? GitHubReviewError, .stale) }
+        let preview = try await client.preview([draft], pull: pull, session: pinned)
+        let payload = try XCTUnwrap(preview.payload(includeSummary: false))
+        XCTAssertEqual(payload.commitID, reviewHeadID)
+        fixture.remoteHead = String(repeating: "e", count: 40)
+        do {
+            try await client.create(payload, pull: pull, session: pinned, drafts: [draft])
+            XCTFail("A force-pushed PR must be reviewed again")
+        } catch { XCTAssertEqual(error as? GitHubReviewError, .stale) }
+        XCTAssertTrue(fixture.posts.isEmpty)
+        fixture.remoteHead = reviewHeadID
+        try await client.create(payload, pull: pull, session: pinned, drafts: [draft])
+        XCTAssertEqual(fixture.posts.count, 1)
+    }
+
     func testMissingLocalBaseAndUnverifiedSourceFailClosed() async throws {
         let fixture = Fixture()
         let client = GitHubReviewClient(root: fixture.root, run: fixture.run)
@@ -263,7 +315,8 @@ extension GitHubReviewTests {
         do {
             _ = try await client.comparison(pull, session: session)
             XCTFail("An out-of-date branch cannot be used for this pull request")
-        } catch { XCTAssertEqual(error as? GitHubReviewError, .missingBase) }
+        } catch { XCTAssertEqual(error as? GitHubReviewError, .missingRevisions) }
+        fixture.localBase = reviewBaseID
         let draft = try fixture.draft(comment: "Check me")
         for text in [nil, fixture.current + " extra content"] {
             let mismatch = ReviewDraft(url: draft.url, note: draft.note, source: text)
