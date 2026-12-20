@@ -13,7 +13,7 @@ enum GitHubReviewError: String, Error {
     }
 }
 
-/// Run read-only Git commands and authenticated GitHub API calls off the UI actor.
+/// Run Git and authenticated GitHub operations off the UI actor.
 actor GitHubReviewClient {
     struct Pull: Decodable, Equatable {
         struct Branch: Decodable, Equatable {
@@ -322,6 +322,16 @@ actor GitHubReviewClient {
         else { throw GitHubReviewError.uncertain }
     }
 
+    #if !APP_STORE
+        static func githubCLI() throws -> URL {
+            let locations = ["/opt/homebrew/bin/gh", "/usr/local/bin/gh", "/opt/local/bin/gh"]
+            guard let gh = locations.first(where: FileManager.default.isExecutableFile(atPath:)) else {
+                throw GitHubReviewError.missingCLI
+            }
+            return URL(fileURLWithPath: gh)
+        }
+    #endif
+
     private static func execute(_ command: Command, root: URL) throws -> Data {
         #if APP_STORE
             throw GitHubReviewError.missingCLI
@@ -332,17 +342,13 @@ actor GitHubReviewClient {
                 return try GitInspection().run(args, in: root)
             case .api(let path, let body):
                 // Don't let the repository choose an executable, host, pager or credentials.
-                let locations = ["/opt/homebrew/bin/gh", "/usr/local/bin/gh", "/opt/local/bin/gh"]
-                guard let gh = locations.first(where: FileManager.default.isExecutableFile(atPath:)) else {
-                    throw GitHubReviewError.missingCLI
-                }
                 let process = Process()
                 process.environment = [
                     "PATH": "/usr/bin:/bin", "HOME": NSHomeDirectory(),
                     "GH_PROMPT_DISABLED": "1", "GH_NO_UPDATE_NOTIFIER": "1",
                 ]
                 process.currentDirectoryURL = URL(fileURLWithPath: "/")
-                process.executableURL = URL(fileURLWithPath: gh)
+                process.executableURL = try githubCLI()
                 process.arguments =
                     ["api", "--hostname", "github.com", path]
                     + (body == nil ? ["--method", "GET"] : ["--method", "POST", "--input", "-", "--include"])

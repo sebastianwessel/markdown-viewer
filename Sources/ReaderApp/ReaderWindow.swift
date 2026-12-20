@@ -1115,7 +1115,10 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
     }
 
     func populateReviewMenu(_ menu: NSMenu) {
-        guard writer == nil else { return }
+        if writer != nil {
+            if isInRepository { addPullUpdate(to: menu) }
+            return
+        }
         if isWelcome {
             addGitActions(to: menu)
             return
@@ -1164,6 +1167,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
                 withTitle: PullRequestWorkspace.Action.comments.title,
                 action: #selector(pullComments), keyEquivalent: ""
             ).target = self
+            if documentURL != nil { addPullUpdate(to: menu) }
             menu.addItem(
                 withTitle: PullRequestWorkspace.Action.create.title,
                 action: #selector(createPull), keyEquivalent: ""
@@ -1434,6 +1438,71 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
     }
 
     @objc private func pullComments() { openPullRequest(.comments) }
+    private func addPullUpdate(to menu: NSMenu) {
+        menu.addItem(withTitle: pullUpdateString("menu"), action: #selector(updatePullRequest), keyEquivalent: "")
+            .target = self
+    }
+
+    private var canUpdatePullRequest: Bool {
+        guard isInRepository, !reviewFlow.isWaiting, window?.attachedSheet == nil else { return false }
+        if let writer { return writer.canPerformCommands && writer.draft.fileURL == documentURL }
+        return canReviewRepository && availableOriginalURL != nil
+    }
+
+    @objc func updatePullRequest() {
+        guard canUpdatePullRequest, let file = documentURL, let root = repositoryRoot, let window else { return }
+        let editor = writer
+        let preferred = editor?.reviewPull ?? activePull
+        let source = editor?.reviewOrigin ?? self
+        let reviewSaved: (Bool) -> Void = { [weak self, weak editor, weak source] saved in
+            guard saved, let self, self.writer === editor, self.documentURL == file,
+                self.repositoryRoot == root, self.canUpdatePullRequest, editor?.hasChanges != true
+            else { return }
+            let expected = editor?.draft.savedBytes
+            let client = GitHubReviewClient(root: root)
+            PullUpdateSheet.present(
+                on: window,
+                prepare: { try await client.prepareUpdate(file: file, preferred: preferred, saved: expected) },
+                publish: { [weak self, weak editor] preview, message, retry in
+                    guard let self, self.documentURL == file, self.repositoryRoot == root, self.writer === editor,
+                        editor?.hasChanges != true, editor?.draft.savedBytes == expected
+                    else { throw PullUpdateError.updateChanged }
+                    return try await client.publishUpdate(preview, message: message, retry: retry)
+                },
+                completion: { [weak self, weak editor, weak source] sha in
+                    editor?.reviewComment = nil
+                    DispatchQueue.main.async {
+                        guard let self else { return }
+                        self.refreshFileStatuses()
+                        guard let preferred, let source else { return }
+                        source.refreshUpdatedPull(preferred, in: root, head: sha)
+                    }
+                })
+        }
+        if let editor, editor.hasChanges {
+            editor.save(asCopy: false, completion: reviewSaved)
+        } else {
+            reviewSaved(true)
+        }
+    }
+
+    private func refreshUpdatedPull(_ previous: GitHubReviewClient.Pull, in root: URL, head: String) {
+        guard activePull?.matches(previous) == true, repositoryRoot == root,
+            let repository = previous.base.repo?.name
+        else { return }
+        Task { [weak self] in
+            let client = GitHubReviewClient(root: root)
+            guard let origin = try? await client.origin(), origin.lowercased() == repository.lowercased(),
+                let target = try? PullRequestTarget(input: String(previous.number), repository: origin),
+                let (base, latest) = try? await client.comparePullRequest(target),
+                latest.head.sha == head, latest.base.matches(previous.base),
+                let self, activePull?.matches(previous) == true, self.repositoryRoot == root,
+                canReviewRepository, canLeaveDocument()
+            else { return }
+            beginPullReview(in: root, target: base, pull: latest)
+        }
+    }
+
     @objc private func createPull() { openPullRequest(.create) }
 
     private var canReviewRepository: Bool {
@@ -1649,6 +1718,8 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         case #selector(askAssistant): return canAsk
         case #selector(reviewChangedFiles): return documentURL != nil && canReviewRepository
         case #selector(reviewPullRequest): return canReviewRepository || canChoosePullRepository
+        case #selector(updatePullRequest):
+            return canUpdatePullRequest
         case #selector(createPull), #selector(pullComments):
             return canReviewRepository
         case #selector(showNotes): return documentURL != nil && review?.isComposing != true

@@ -347,12 +347,25 @@ For a branch with multiple changed Markdown files, open **Summary → Branch ove
 
 Opening a PR comparison loads inline comments automatically. Click the comment count or choose **Review → Pull Request Comments…**. To read another PR’s comments, enter its number and choose **Load Comments**. Search by author, filename or text. Check the suggested wording under **Suggested change**. Choose **Show Full Comment** for the complete message or **Show in Diff** for a matching line or range. Older comments stay readable even when the passage has moved. Select **Only open discussions** to hide resolved threads when GitHub supplies their status.
 
-1. To change the document, check out the PR’s latest commit in your Git client and choose **Refresh**. For a matching **Current** comment, choose **Edit Locally**. The app selects the passage in a separate tab or a clean editor already open for that file. Unsaved drafts stay untouched.
-2. Click the comment above the draft to read it. If it contains a single supported replacement, **Apply Suggestion** changes the selected lines in your local draft. Review the result, press **⌘Z** to undo or **⌘S** to save. Commit and push in your Git client to update the PR.
-3. Close the editing tab with **⌘W**. Reopen the PR after a push. In Comments choose **Reply…**, check the account, write your response, check **Preview** and choose **Send Reply**. Use **Open Thread ↗** to check an unconfirmed reply.
+1. To change the document, check out the PR’s source branch at its latest commit and choose **Refresh**. For a matching **Current** comment, choose **Edit Locally**. The app selects the passage in a separate tab or a clean editor already open for that file. Unsaved drafts stay untouched.
+2. Click the comment above the draft to read it. If it contains a single supported replacement, **Apply Suggestion** changes the selected lines in your local draft. Press **⌘Z** to undo. Choose **Save & Review…** to [review and push the edit](#update-an-open-pull-request).
+3. Close the editing tab with **⌘W**. If the comparison still shows the previous commit, reopen the PR. In Comments choose **Reply…**, check the account, write your response, check **Preview** and choose **Send Reply**. Use **Open Thread ↗** to check an unconfirmed reply.
 4. When the issue is addressed, choose **Resolve on GitHub** on the first comment. **Reopen on GitHub** makes the discussion active again. These actions depend on your permissions. If the controls are unavailable, open the thread in your browser. Resolving a local note affects only this Mac.
 
 To propose changes already on your own branch, commit and push in your Git client. Choose **Review → Create Pull Request…**. Check the account, source and target. Edit the title, write the description, check **Preview** and choose **Create Pull Request**. If the app can’t verify the pushed commits, fetch the default branch and try again or choose **Continue on GitHub**.
+
+### Update an open pull request
+
+Use the GitHub build with GitHub CLI signed in. Check out the source branch of an open PR in the same repository as `origin`. Start at the latest pushed commit. You need permission to push to that branch.
+
+1. Choose **Save & Review…** above a draft opened from a comment. You can also choose **Review → Update Pull Request…** in Read, Edit or Compare. This saves any changes in the active editor. If several PRs use the branch, open the one you want first.
+2. Compare the saved file with the PR version. Switch either side to raw Markdown to check the source. Check the repository, PR number, branch, path and GitHub account. The commit uses the displayed GitHub no-reply address.
+3. Edit the commit summary. **Cancel** leaves the saved file on your Mac. **Commit and Push** (⌘Return) commits **all saved edits in this one tracked file** and pushes that commit to the displayed branch. Other files and their staged changes stay untouched.
+4. Choose **Done** after GitHub confirms the update. Return to Comments to reply or resolve the discussion separately.
+
+If the push fails or GitHub doesn’t confirm it, keep the local commit. **Retry Push** checks the branch first and reuses that commit. You can also reopen **Update Pull Request…** before making further changes. If someone updated the branch, fetch the changes and review again.
+
+Use your Git client for forks, other unpushed commits, staged changes in the selected file, merges, or projects that require hooks, signing or special file conversions.
 
 ### Propose a new file on GitHub
 

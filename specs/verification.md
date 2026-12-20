@@ -1,5 +1,17 @@
 # Verification
 
+## Updating an existing pull request, December 20, 2026
+
+**MD-REVIEW-PULL.** Mounted the writer opened from a comment and checked its Review menu, original comparison and selected file. Mounted the update sheet with controlled responses in English and German. Checked rendered and raw comparison, selection and editing of the summary, rejection of empty and overlong summaries, Escape, ordinary Return, ⌘Return, disabled controls during delivery, push-only retry and partial failures. Inspected the compact retry layout at 520 × 420.
+
+**Git operations.** A disposable local Git remote received the exact single-file commit using the app’s push process with a local test transport. Verified the parent, branch, author and committer, retained CRLF and emoji, literal path with spaces and brackets, tracking ref and unrelated staged and unstaged edits. Checked refusal to recreate a missing branch. Simulated GitHub responses covered a fork, changed head or account, rejected push, lost acknowledgement and accepted retry without another commit. Checked same-commit branch switching, a detached checkout, a closed PR, changed saved bytes, a staged target, a redirected Git directory, an executable hook, merge state, index lock and signing policy. Independent review identified the need to verify author and committer overrides, advertised branch state and the tracking ref on retry. The tests exercise those corrections.
+
+**Live read-only check.** With PR #5 at 5a02a54, opened Review → Update Pull Request from a mounted README window using the installed GitHub CLI. Verified the repository branch, PR number, file and no-reply address in the enabled preview and cancelled. In Chromium, followed the landing page link to the new guide section and checked the guide at 1280 and 390 pixels wide with no horizontal overflow. Verified the privacy page link.
+
+**Local verification.** All 621 tests passed. Workflow, site and localization checks passed. Built the direct archive, verified its code signature and ZIP integrity, and launched the packaged app with Field Notes.
+
+**Remaining manual evidence.** Exercise the complete comment-to-push journey on a writable test PR, confirm the originating comparison and comments refresh, test a real permission denial and verify VoiceOver announcements. The live preview sent no commit or review. Local Git fixtures and simulated API responses cover delivery.
+
 ## GitHub review, author feedback and pull request creation, December 20, 2026
 
 **MD-REVIEW-PR.** Mounted the review sheet with controlled GitHub responses. Checked that a pinned PR opens the GitHub preview with ⌘Return, the sheet defaults to Submit Review, and the optional pending action remains available. Checked a single comment review request, verified Previous and Current lines, a partial selection containing emoji and CRLF, a combining mark at a patch boundary, an embedded code fence, opt-in summary inclusion, private and stale comments, changed revisions, and ambiguous delivery. The pending and submitted responses were simulated.

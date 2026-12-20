@@ -219,7 +219,8 @@ final class DocumentReviewSession: NSViewController {
         for surface in [reader, comparison, previous] { surface.clearAssistantHighlights() }
     }
 
-    private var isCheckpoint = false
+    private var checkpointLabels: (previous: String, current: String)?
+    private var isCheckpoint: Bool { checkpointLabels != nil }
     private var changeList: [ReaderChange] = []
     private var earlierChanges: [ReaderChange] = []
     private var previousMode: DocumentChangesView.RenderMode = .rendered
@@ -352,10 +353,18 @@ final class DocumentReviewSession: NSViewController {
 
     /// This instance belongs to a read-only comparison sheet, independent of
     /// the reader's history, working copy and selected Git baseline.
-    func showCheckpoint(root: URL, path: String, original: String?, current: String?, excerpt: String) {
+    func showCheckpoint(
+        root: URL, path: String, original: String?, current: String?, excerpt: String,
+        labels: (previous: String, current: String)? = nil, rendering: DocumentChangesView.RenderMode = .raw
+    ) {
         _ = view
         isActive = true
-        isCheckpoint = true
+        checkpointLabels = labels ?? (sidebarString("At handoff"), sidebarString("Now"))
+        let renderingLabel = reviewControlsString("reviewControls.rendering")
+        leftRendering.setAccessibilityLabel(previousVersionTitle + " · " + renderingLabel)
+        rightRendering.setAccessibilityLabel(currentVersionTitle + " · " + renderingLabel)
+        previous.allowsRemoteImages = reader.allowsRemoteImages
+        comparison.allowsRemoteImages = reader.allowsRemoteImages
         let change = GitChange(
             root: root, path: path, oldPath: nil,
             status: current == nil ? .deleted : original == nil ? .added : .modified)
@@ -363,8 +372,8 @@ final class DocumentReviewSession: NSViewController {
             change: change, changes: [change], baseCommit: nil, currentCommit: nil,
             old: original.map { Data($0.utf8) }, new: current.map { Data($0.utf8) },
             diff: "")
-        previousMode = .raw
-        currentMode = .raw
+        previousMode = rendering
+        currentMode = rendering
         header.showControls(true, split: true)
         renderComparison(preserveViewport: false)
         if !excerpt.isEmpty {
@@ -775,10 +784,10 @@ final class DocumentReviewSession: NSViewController {
                     current, at: url, against: before,
                     otherURL: baselineURL, isCurrent: true, raw: rightRaw, otherRaw: leftRaw)
                 leftLabel.stringValue =
-                    (isCheckpoint ? sidebarString("At handoff") : localized("changes.before"))
+                    (checkpointLabels?.previous ?? localized("changes.before"))
                     + (snapshot.old == nil ? " · " + localized("comparison.fileAbsent") : "")
                 rightLabel.stringValue =
-                    (isCheckpoint ? sidebarString("Now") : localized("changes.current"))
+                    (checkpointLabels?.current ?? localized("changes.current"))
                     + (snapshot.new == nil ? " · " + localized("comparison.fileAbsent") : "")
                 previous.setAccessibilityLabel(leftLabel.stringValue)
                 comparison.setAccessibilityLabel(rightLabel.stringValue)
@@ -883,7 +892,7 @@ final class DocumentReviewSession: NSViewController {
     }
 
     private var currentVersionTitle: String {
-        if isCheckpoint { return sidebarString("Now") }
+        if let checkpointLabels { return checkpointLabels.current }
         let branch: String
         if case .pair(let source, _) = baseline {
             branch = source.name
@@ -896,7 +905,7 @@ final class DocumentReviewSession: NSViewController {
     }
 
     private var previousVersionTitle: String {
-        if isCheckpoint { return sidebarString("At handoff") }
+        if let checkpointLabels { return checkpointLabels.previous }
         let name: String
         switch baseline {
         case .workingTree: name = localized("comparison.baseline")

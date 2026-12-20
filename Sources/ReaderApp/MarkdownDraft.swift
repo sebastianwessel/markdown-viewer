@@ -14,7 +14,7 @@ struct MarkdownDraft: Sendable {
 
     private(set) var fileURL: URL?
     private(set) var text = ""
-    private var savedBytes: Data?
+    private(set) var savedBytes: Data?
     private var lineEnding = "\n"
     private var hasBOM = false
     private static let bom: [UInt8] = [0xef, 0xbb, 0xbf]

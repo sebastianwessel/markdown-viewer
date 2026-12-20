@@ -28,7 +28,6 @@
 "browserOnly" = "Hier kannst du die Kommentare lesen. Öffne die Diskussion auf GitHub, um die ursprünglichen Änderungen zu sehen.";
 "finding" = "Offene Pull Requests werden gesucht…";
 "editLocal" = "Lokal bearbeiten";
-"replyOnline" = "Auf GitHub antworten ↗";
 "localMismatch" = "Die lokale Datei oder der Branch passt nicht zum Kommentar. Zeige den Vergleich oder aktualisiere die Kommentare.";
 "draftBusy" = "Diese Datei wird bereits bearbeitet. Entwurf und Auswahl bleiben unverändert.";
 "showComment" = "Ganzen Kommentar anzeigen";
@@ -70,3 +69,12 @@
 "threadUncertain" = "Prüfe die Diskussion auf GitHub vor einem erneuten Versuch.";
 "threadRejected" = "GitHub hat die Änderung abgelehnt. Prüfe deinen Zugriff und aktualisiere die Kommentare.";
 "deleteLines" = "Ausgewählte Zeilen entfernen";
+"checkoutRequired" = "Wechsle zum aktuellen Stand des Quellbranches dieses offenen PRs. Aktualisierungen erfordern eine versionierte Markdown-Datei und einen Branch im selben Repository.";
+"changeRequired" = "Keine gespeicherten Änderungen in dieser Datei. Bearbeite zuerst das Dokument.";
+"stagedFile" = "Für diese Datei gibt es vorgemerkte Änderungen oder besondere Indexoptionen. Kläre sie zuerst in Git.";
+"unsafeCheckout" = "Prüfe Git-Sperren, laufende Zusammenführungen, Hooks, Signaturen oder Dateikonvertierungen. Wenn das Projekt diese erfordert, schließe die Aktualisierung im Git-Client ab.";
+"commitFailed" = "Der lokale Commit konnte nicht bestätigt werden. Prüfe Branch und Datei vor einem erneuten Versuch in Git.";
+"updateChanged" = "Konto, Branch, PR oder Datei wurde geändert. Prüfe den aktuellen Stand und öffne die Vorschau erneut.";
+"ambiguousPull" = "Öffne zuerst einen Pull Request für diesen Branch. Bei mehreren PRs wähle den gewünschten unter Pull Requests und aktualisiere die Datei dort.";
+"invalidSummary" = "Gib eine Zeile mit bis zu 256 Zeichen für den Commit ein.";
+"updateMessage" = "%@ aktualisieren";

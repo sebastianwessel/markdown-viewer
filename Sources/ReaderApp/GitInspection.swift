@@ -536,7 +536,10 @@ struct GitInspection: Sendable {
         return headers + output[output.index(after: hunk.lowerBound)...]
     }
 
-    func run(_ arguments: [String], in directory: URL, acceptOne: Bool = false) throws -> Data {
+    func run(
+        _ arguments: [String], in directory: URL, acceptOne: Bool = false,
+        input: Data? = nil, index: URL? = nil
+    ) throws -> Data {
         #if APP_STORE
             throw GitInspectionError.unavailable
         #else
@@ -556,7 +559,8 @@ struct GitInspection: Sendable {
                 "GIT_NO_REPLACE_OBJECTS": "1", "GIT_ALLOW_PROTOCOL": "",
                 "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1",
             ]
-            let output = try runBounded(process)
+            if let index { process.environment?["GIT_INDEX_FILE"] = index.path }
+            let output = try runBounded(process, input: input)
             guard process.terminationStatus == 0 || (acceptOne && process.terminationStatus == 1) else {
                 throw GitInspectionError.failed
             }

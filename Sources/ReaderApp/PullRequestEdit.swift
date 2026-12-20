@@ -4,6 +4,7 @@ import SwiftUI
 /// A comment can point at a pinned revision even when it has no safe local edit.
 struct PullRequestEdit {
     let file: WorkspaceFile
+    let pull: GitHubReviewClient.Pull
     var url: URL { file.url }
     let source: String
     let selection: NSRange
@@ -79,7 +80,7 @@ extension GitHubReviewClient {
         guard start < range.upperBound, let selection = draft.selection(NSRange(start..<range.upperBound), in: raw)
         else { throw PullRequestWorkspaceError.localMismatch }
         return PullRequestEdit(
-            file: file, source: raw, selection: selection, draft: draft, comment: item, thread: thread)
+            file: file, pull: pull, source: raw, selection: selection, draft: draft, comment: item, thread: thread)
     }
 }
 
@@ -117,6 +118,7 @@ extension WritingSessions {
         let content = NSHostingView(
             rootView: PullRequestCommentBar(
                 comment: edit.comment, thread: edit.thread,
+                review: { [weak writer] in writer?.readerOwner?.updatePullRequest() },
                 apply: { [weak writer] in
                     guard let writer, let replacement = PullRequestSuggestion.replacement(in: edit.comment.body),
                         writer.canPerformCommands, writer.draft.fileURL == edit.url,
@@ -136,6 +138,8 @@ extension WritingSessions {
         content.frame = NSRect(x: 0, y: 0, width: writer.host?.frame.width ?? host.frame.width, height: 32)
         bar.view = content
         writer.reviewComment = bar
+        writer.reviewOrigin = origin
+        writer.reviewPull = edit.pull
         writer.host?.makeFirstResponder(writer.editor)
         writer.editor.setSelectedRange(edit.selection)
         writer.editor.scrollRangeToVisible(edit.selection)
@@ -145,6 +149,7 @@ extension WritingSessions {
 private struct PullRequestCommentBar: View {
     let comment: PullRequestComment
     let thread: URL
+    let review: () -> Void
     let apply: () -> Bool
     let dismiss: () -> Void
     @State private var applied = false
@@ -167,7 +172,9 @@ private struct PullRequestCommentBar: View {
                 }.disabled(applied)
                 if failed { Text(pullRequestString("suggestionStale")).foregroundStyle(.secondary) }
             }
-            Link(pullRequestString("replyOnline"), destination: thread).fixedSize()
+            Button(pullUpdateString("review"), action: review).fixedSize()
+            Link(destination: thread) { Image(systemName: "arrow.up.right.square") }
+                .accessibilityLabel(pullRequestString("thread")).help(pullRequestString("thread"))
             Button(action: dismiss) { Image(systemName: "xmark") }
                 .buttonStyle(.borderless)
                 .accessibilityLabel(pullRequestString("hideComment"))

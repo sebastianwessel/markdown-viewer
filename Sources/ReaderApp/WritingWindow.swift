@@ -30,12 +30,19 @@ final class WritingWindow: NSObject, NSTextViewDelegate {
     private(set) var live = true
     var showsPreview: Bool { !previewItem.isCollapsed }
     private(set) var draft: MarkdownDraft
+    weak var reviewOrigin: ReaderWindow?
+    var reviewPull: GitHubReviewClient.Pull?
     var reviewComment: NSTitlebarAccessoryViewController? {
         didSet {
             if let oldValue, let index = host?.titlebarAccessoryViewControllers.firstIndex(of: oldValue) {
                 host?.removeTitlebarAccessoryViewController(at: index)
             }
-            if let reviewComment { host?.addTitlebarAccessoryViewController(reviewComment) }
+            if let reviewComment {
+                host?.addTitlebarAccessoryViewController(reviewComment)
+            } else {
+                reviewOrigin = nil
+                reviewPull = nil
+            }
         }
     }
     let directory: URL?

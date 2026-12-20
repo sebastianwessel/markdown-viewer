@@ -1,0 +1,278 @@
+#if !APP_STORE
+    import AppKit
+    import XCTest
+    @testable import ReaderApp
+
+    final class PullUpdateTests: XCTestCase {
+        private let root = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        private var file: URL { root.appendingPathComponent("Guide [1].md") }
+        private var head = ""
+        private let before = "# Rollback\r\n\r\nWait.\r\n"
+        private let after = "# Rollback 🦊\r\n\r\nAct **now**.\r\n"
+        private let summary = "Clarify the rollback rule"
+
+        @discardableResult
+        private func git(_ args: String...) throws -> String {
+            let data = try GitInspection().run(
+                ["-c", "user.name=Tests", "-c", "user.email=tests@example.invalid"] + args, in: root)
+            return String(decoding: data, as: UTF8.self).trimmingCharacters(in: .newlines)
+        }
+
+        override func setUpWithError() throws {
+            try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+            try git("init", "-q", "-b", "docs/topic")
+            try git("remote", "add", "origin", "git@github.com:editor/docs.git")
+            try Data(before.utf8).write(to: file)
+            try Data("other".utf8).write(to: root.appendingPathComponent("Other.md"))
+            try git("add", ".")
+            try git("commit", "-qm", "Start")
+            head = try git("rev-parse", "HEAD")
+            try git("update-ref", "refs/remotes/origin/docs/topic", head)
+            try Data(after.utf8).write(to: file)
+        }
+        override func tearDownWithError() throws { try FileManager.default.removeItem(at: root) }
+
+        private final class Remote: @unchecked Sendable {
+            var head: String
+            var login = "alice"
+            var source = "editor/docs"
+            var state = "open"
+            var offline = false
+            var attempts = 0
+
+            init(_ head: String) { self.head = head }
+
+            func client(_ root: URL) -> GitHubReviewClient {
+                GitHubReviewClient(root: root) { [self] command in
+                    switch command {
+                    case .git(let args): return try GitInspection().run(args, in: root)
+                    case .api(let path, let input):
+                        XCTAssertNil(input)
+                        if offline { throw GitHubReviewError.cannotRead }
+                        if path == "user" { return Data("{\"login\":\"\(login)\",\"id\":42}".utf8) }
+                        if path == "repos/editor/docs/git/ref/heads/docs/topic" {
+                            return Data("{\"object\":{\"sha\":\"\(head)\"}}".utf8)
+                        }
+                        let data = """
+                            {"number":5,"title":"Rollback","state":"\(state)",
+                            "head":{"ref":"docs/topic","sha":"\(head)","repo":{"full_name":"\(source)"}},
+                            "base":{"ref":"main","sha":"\(String(repeating:"c",count:40))","repo":{"full_name":"editor/docs"}}}
+                            """
+                        return Data((path.contains("state=open") ? "[\(data)]" : data).utf8)
+                    }
+                }
+            }
+        }
+
+        func testRealCommitAndPushOnlyApprovedFile() async throws {
+            let other = root.appendingPathComponent("Other.md")
+            try Data("staged".utf8).write(to: other)
+            try git("add", "Other.md")
+            try Data("unstaged".utf8).write(to: other)
+            try git("config", "author.email", "override@example.invalid")
+            try git("config", "committer.name", "Override")
+            try git("config", "remote.origin.pushurl", "https://untrusted.invalid/elsewhere")
+            try git("config", "url.https://untrusted.invalid/.insteadOf", "https://github.com/")
+            let destination = root.appendingPathComponent("test.git")
+            try git("init", "--bare", "--quiet", destination.path)
+            let remote = Remote(head)
+            let client = remote.client(root)
+            let preview = try await client.prepareUpdate(file: file)
+            XCTAssertEqual(preview.original, before)
+            XCTAssertEqual(preview.current, after)
+            XCTAssertEqual(preview.email, "42+alice@users.noreply.github.com")
+            XCTAssertEqual(try git("rev-parse", "HEAD"), head)
+            let push: @Sendable (PullUpdatePreview, String) throws -> Void = { draft, sha in
+                try PullUpdateGit.send(draft, commit: sha, cli: URL(fileURLWithPath: "/opt/homebrew/bin/gh")) {
+                    process in
+                    var args = try XCTUnwrap(process.arguments)
+                    XCTAssertEqual(args.last, sha + ":refs/heads/docs/topic")
+                    XCTAssertFalse(args.contains { $0.contains("force") })
+                    XCTAssertEqual(args[args.count - 2], "https://github.com/editor/docs.git")
+                    XCTAssertEqual(process.environment?["GIT_ALLOW_PROTOCOL"], "https")
+                    XCTAssertNotEqual(process.currentDirectoryURL, draft.root)
+                    // Use the real isolated push process, with a local-only test transport.
+                    process.environment?["GIT_ALLOW_PROTOCOL"] = "file"
+                    args[args.count - 2] = destination.path
+                    process.arguments = args
+                    _ = try GitInspection().runBounded(process)
+                }
+                remote.head = sha
+            }
+            // The branch disappears after the API check. Never recreate it, even on an empty remote.
+            let blocked = try await client.publishUpdate(preview, message: summary, retry: nil, push: push)
+            let sha = try git("rev-parse", "HEAD")
+            XCTAssertNotEqual(sha, head)
+            XCTAssertEqual(blocked, .committed(sha))
+            XCTAssertTrue(try git("--git-dir=" + destination.path, "for-each-ref").isEmpty)
+            let seed = Process()
+            seed.executableURL = URL(fileURLWithPath: "/usr/bin/git")
+            seed.currentDirectoryURL = root
+            seed.environment = [
+                "PATH": "/usr/bin:/bin", "GIT_ALLOW_PROTOCOL": "file", "GIT_CONFIG_GLOBAL": "/dev/null",
+                "GIT_CONFIG_NOSYSTEM": "1",
+            ]
+            seed.arguments = [
+                "-c", "core.hooksPath=/dev/null", "push", "--", destination.path, head + ":refs/heads/docs/topic",
+            ]
+            _ = try GitInspection().runBounded(seed)
+            XCTAssertEqual(seed.terminationStatus, 0)
+            let result = try await client.publishUpdate(preview, message: summary, retry: sha, push: push)
+            XCTAssertEqual(result, .pushed(sha))
+            XCTAssertEqual(try git("rev-parse", "HEAD^"), head)
+            XCTAssertEqual(try git("--git-dir=" + destination.path, "rev-parse", "docs/topic"), sha)
+            XCTAssertEqual(try git("rev-parse", "refs/remotes/origin/docs/topic"), sha)
+            XCTAssertEqual(try git("show", "-s", "--format=%s", sha), summary)
+            XCTAssertEqual(try git("show", "HEAD:Other.md"), "other")
+            XCTAssertEqual(try git("show", ":Other.md"), "staged")
+            XCTAssertEqual(try Data(contentsOf: other), Data("unstaged".utf8))
+            XCTAssertEqual(
+                try GitInspection().run(["show", "HEAD:" + file.lastPathComponent], in: root), Data(after.utf8))
+            XCTAssertEqual(try git("diff", "--cached", "--name-only"), "Other.md")
+            XCTAssertEqual(try git("diff", "--name-only"), "Other.md")
+        }
+
+        func testPushRetrySurvivesReopeningAndLostAcknowledgement() async throws {
+            let remote = Remote(head)
+            let client = remote.client(root)
+            let preview = try await client.prepareUpdate(file: file)
+            let rejected = try await client.publishUpdate(preview, message: summary, retry: nil) { _, _ in
+                remote.attempts += 1
+                throw GitHubReviewError.rejected
+            }
+            let committed = try git("rev-parse", "HEAD")
+            XCTAssertEqual(rejected, .committed(committed))
+            XCTAssertNotEqual(committed, head)
+            let reopened = try await client.prepareUpdate(file: file)
+            XCTAssertEqual(reopened.pendingCommit, committed)
+            XCTAssertEqual(reopened.message, summary)
+            let uncertain = try await client.publishUpdate(reopened, message: summary, retry: committed) { _, id in
+                remote.attempts += 1
+                remote.head = id
+                remote.offline = true
+                throw GitHubReviewError.uncertain
+            }
+            XCTAssertEqual(uncertain, .uncertain(committed))
+            let offline = try await client.publishUpdate(reopened, message: summary, retry: committed) { _, _ in
+                XCTFail("Pushed without checking GitHub")
+            }
+            XCTAssertEqual(offline, .uncertain(committed))
+            remote.offline = false
+            let result = try await client.publishUpdate(reopened, message: summary, retry: committed) { _, _ in
+                XCTFail("Repeated an accepted push")
+            }
+            XCTAssertEqual(result, .pushed(committed))
+            XCTAssertEqual(try git("rev-parse", "refs/remotes/origin/docs/topic"), committed)
+            XCTAssertEqual(remote.attempts, 2)
+            XCTAssertEqual(try git("rev-parse", "HEAD"), committed)
+            XCTAssertEqual(try git("rev-parse", "HEAD^"), head)
+        }
+
+        func testRefusesStaleBranchAccountFileAndStagedTarget() async throws {
+            let remote = Remote(head)
+            let client = remote.client(root)
+            let preview = try await client.prepareUpdate(file: file)
+            func rejected() async throws {
+                do {
+                    _ = try await client.publishUpdate(preview, message: summary, retry: nil) { _, _ in
+                        XCTFail("Unexpected push")
+                    }
+                    XCTFail("Unexpected commit")
+                } catch {}
+                XCTAssertEqual(try git("rev-parse", "HEAD"), head)
+            }
+            remote.login = "bob"
+            try await rejected()
+            remote.login = "alice"
+            remote.source = "fork/docs"
+            try await rejected()
+            remote.source = "editor/docs"
+            remote.head = String(repeating: "d", count: 40)
+            try await rejected()
+            remote.head = head
+            try git("switch", "-qc", "other")
+            try await rejected()
+            try git("switch", "-q", "docs/topic")
+            try Data("Different".utf8).write(to: file)
+            try await rejected()
+            try git("--literal-pathspecs", "add", "--", file.lastPathComponent)
+            try Data(after.utf8).write(to: file)
+            try await rejected()
+            XCTAssertEqual(try git("show", ":" + file.lastPathComponent), "Different")
+        }
+
+        func testRefusesInProgressGitPolicyAndExistingIndexLock() async throws {
+            let remote = Remote(head)
+            let client = remote.client(root)
+            let preview = try await client.prepareUpdate(file: file)
+            for marker in ["MERGE_HEAD", "index.lock"] {
+                let path = root.appendingPathComponent(".git/" + marker)
+                try Data(head.utf8).write(to: path)
+                do {
+                    _ = try await client.publishUpdate(preview, message: summary, retry: nil) { _, _ in
+                        XCTFail("Unsafe checkout")
+                    }
+                    XCTFail("Unexpected commit")
+                } catch {}
+                XCTAssertEqual(try Data(contentsOf: path), Data(head.utf8))
+                try FileManager.default.removeItem(at: path)
+                XCTAssertEqual(try git("rev-parse", "HEAD"), head)
+            }
+            try git("config", "commit.gpgSign", "true")
+            do {
+                _ = try await client.prepareUpdate(file: file)
+                XCTFail("Signing policy")
+            } catch PullUpdateError.unsafeCheckout {}
+        }
+
+        func testPinnedCommentRequiresExactSavedFileAndSource() async throws {
+            let remote = Remote(head)
+            let client = remote.client(root)
+            let pulls = try await client.openPulls(in: "editor/docs")
+            let pull = try XCTUnwrap(pulls.first)
+            let draft = try await client.prepareUpdate(file: file, preferred: pull, saved: Data(after.utf8))
+            XCTAssertEqual(draft.number, pull.number)
+            do {
+                _ = try await client.prepareUpdate(file: file, preferred: pull, saved: Data(before.utf8))
+                XCTFail("Reviewed a different saved version")
+            } catch PullUpdateError.updateChanged {}
+            remote.state = "closed"
+            do {
+                _ = try await client.prepareUpdate(file: file, preferred: pull)
+                XCTFail("Prepared a closed pull request")
+            } catch PullUpdateError.checkoutRequired {}
+            remote.state = "open"
+            try git("switch", "--detach", "-q")
+            do {
+                _ = try await client.prepareUpdate(file: file, preferred: pull)
+                XCTFail("Prepared a detached checkout")
+            } catch PullUpdateError.checkoutRequired {}
+            XCTAssertEqual(try git("rev-parse", "HEAD"), head)
+        }
+
+        func testRefusesHooksAndRedirectedGitDirectory() async throws {
+            let client = Remote(head).client(root)
+            let marker = root.appendingPathComponent(".git")
+            let hook = marker.appendingPathComponent("hooks/pre-commit")
+            try FileManager.default.createDirectory(
+                at: hook.deletingLastPathComponent(), withIntermediateDirectories: true)
+            XCTAssertTrue(
+                FileManager.default.createFile(
+                    atPath: hook.path, contents: Data("#!/bin/sh\nexit 1\n".utf8),
+                    attributes: [.posixPermissions: 0o700]))
+            do {
+                _ = try await client.prepareUpdate(file: file)
+                XCTFail("Bypassed a commit hook")
+            } catch PullUpdateError.unsafeCheckout {}
+            try FileManager.default.removeItem(at: hook)
+            let redirected = root.appendingPathComponent("redirected")
+            try FileManager.default.moveItem(at: marker, to: redirected)
+            try Data(("gitdir: " + redirected.path + "\n").utf8).write(to: marker)
+            do {
+                _ = try await client.prepareUpdate(file: file)
+                XCTFail("Followed a redirected .git file")
+            } catch PullUpdateError.unsafeCheckout {}
+        }
+    }
+#endif
