@@ -1,3 +1,4 @@
+"local.title" = "Lokale Prüfung";
 "unit.title" = "Einheit für Timeout fehlt";
 "unit.detail" = "Im geprüften Text fehlt die Einheit. Bei 30 Sekunden wartet das System 1.000-mal so lange wie bei 30 Millisekunden.";
 "unit.question" = "Ist der Timeout in Sekunden oder Millisekunden angegeben?";

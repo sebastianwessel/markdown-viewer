@@ -181,6 +181,22 @@ final class ReviewAssistantTests: XCTestCase {
         return chat
     }
 
+    func testUnitQuestionUsesOnlyTheSelectedPassageWithoutGeneration() async throws {
+        let chat = try await localChat()
+        defer { chat.close() }
+        let instruction = "Set the request timeout to 30."
+        XCTAssertTrue(chat.replaceSelection(instruction))
+        chat.preferSelection()
+        type("Is the request timeout in seconds or milliseconds?", in: chat)
+        try press(chat.panel.submit)
+        try await wait { chat.panel.refresh.isEnabled }
+        let text = chat.panel.transcript.textView.string
+        XCTAssertTrue(text.contains(localized("local.title", table: "AssistantClarity")))
+        XCTAssertTrue(text.contains(localized("unit.question", table: "AssistantClarity")))
+        XCTAssertTrue(text.contains(instruction))
+        XCTAssertFalse(text.contains("Private document"))
+    }
+
     func testDraftEditingUsesNativeUndoAndDropsUndoHistoryOnNewChat() async throws {
         let chat = try await localChat()
         defer { chat.close() }

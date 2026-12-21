@@ -174,6 +174,8 @@ Ask whether the intended reader could act or decide without guessing. Inspect th
 
 For “Set the request timeout to 30.” without supporting evidence, quote the instruction, explain the 1,000-fold difference and draft “Is the timeout in seconds or milliseconds?” Never infer a unit from the value. Show both sources for a grounded suggestion or a contradiction and require confirmation before changing the draft. Revalidate exact text after every sheet and asynchronous editor load. Keep Undo local and leave saving, reviewing, committing and publishing under user control.
 
+Label deterministic replies to focused on-device unit questions. Keep invented numeric durations out of the analysis transcript and subsequent prompts when the same cited instruction has no verified unit. Treat a conflict without two distinct verified sources as a question. Never turn it into a one-sided replacement.
+
 Do not traverse links for context. Separate selected saved files (up to 12 and 512 KiB), open private comments, loaded PR feedback, draft, selection and checkpoint. Keep the provider, scope, prompt and sharing choice available. Require approval for sensitive external contexts even with Always Allow. A selection question cannot start analysis or expand into another scope. Do not mix local comparison findings from unshared revisions into subsequent prompts.
 
 Keep unsent text for up to eight documents per tab in memory. Restore a question only for the same document version, including a deliberate in-app save. Discard stale evidence, approvals and conversation history. Clearly indicate that the context is fresh and require Send again. Closing the tab forgets the drafts.

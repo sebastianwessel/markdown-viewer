@@ -336,8 +336,12 @@ struct AssistantFindings: Sendable {
                     body = String(body[..<divider.lowerBound]).trimmingCharacters(in: .whitespaces)
                 }
             }
+            let verifiedKind: Kind =
+                kind == .conflict && citations.count < 2 ? .question : kind ?? .interpretation
             result.items.append(
-                Item(kind: kind ?? .interpretation, text: body, evidence: citations, replacement: replacement))
+                Item(
+                    kind: verifiedKind, text: body, evidence: citations,
+                    replacement: kind == .conflict ? nil : replacement))
             return true
         }
         return result

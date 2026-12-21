@@ -17,7 +17,8 @@ See [verification](verification.md) for results from all eight checks. Keep rele
 - [x] Exercise all three tab preferences, detachment, dirty Quit and a pinned review beside a local save.
 - [x] Exercise marked text, coordinated replacement, conflict recovery and large-file fallback.
 - [ ] Repeat [interaction checks](native-review.md) on a second Mac with hardware IME, iCloud conflict, physical divider drags, Full Keyboard Access, VoiceOver and Increase Contrast. Include spoken file statuses.
-- [ ] Verify first Documents permission, sandboxed Save As and local images with a fresh grant, and Finder Space with the signed Store extension on a clean installation.
+- [x] Open a folder with a fresh sandbox grant, verify the local SVG and Mermaid diagram, save a byte-identical copy with Save As and recheck both images.
+- [ ] Verify first Documents permission and Finder Space with the signed Store extension on a clean installation.
 
 ## Recent changes
 

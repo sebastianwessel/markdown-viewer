@@ -1164,9 +1164,21 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         notice = nil
         if model == .onDevice {
             let answer = analyzing ? services.localAnalysis : services.localAnswer
+            let checkUnit =
+                !analyzing && [.document, .draft, .current, .previous, .project, .selection].contains(scope)
+            let source = selectedSource
+            let files = scope == .project ? project : nil
             request = Task { [weak self] in
                 guard !Task.isCancelled, let self else { return }
-                await run(question, model: model) { try await answer(text) }
+                await run(question, model: model) {
+                    if checkUnit,
+                        let reply = await AssistantClarity.unitReply(to: question, source: source, project: files)
+                    {
+                        return reply
+                    }
+                    try Task.checkCancellation()
+                    return try await answer(text)
+                }
             }
             render()
             return
@@ -1233,7 +1245,15 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         render()
         do {
             try Task.checkCancellation()
-            let answer = try await generate()
+            let reply = try await generate()
+            try Task.checkCancellation()
+            let answer =
+                if analyzing {
+                    await AssistantClarity.checkedAnalysis(
+                        reply, source: selectedSource, project: scope == .project ? project : nil)
+                } else {
+                    reply
+                }
             guard !Task.isCancelled else { return }
             guard isCurrent else {
                 invalidate()
