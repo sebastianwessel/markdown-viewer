@@ -1,3 +1,4 @@
+import CryptoKit
 import AppKit
 import XCTest
 
@@ -24,6 +25,126 @@ final class ReviewAssistantTests: XCTestCase {
         chat.panel.question.string = text
         chat.textDidChange(Notification(name: NSText.didChangeNotification, object: chat.panel.question))
     }
+
+    func testAnalysisRequiresAnExplicitRequestAndKeepsASeparateReview() async throws {
+        let chat = try await localChat()
+        defer { chat.close() }
+        var prompts = [String]()
+        chat.services.localAnswer = { text in
+            prompts.append(text)
+            return "[decision] Ship [[cite:Deploy Friday.]]"
+        }
+        let panel = chat.panel
+        type("Which day?", in: chat)
+        try press(panel.submit)
+        try await wait { panel.refresh.isEnabled }
+        XCTAssertFalse(chat.analysis.isAnalysis)
+        XCTAssertEqual(prompts.count, 1)
+        XCTAssertFalse(prompts[0].contains("Private document"))
+        try press(try XCTUnwrap(panel.suggestions.arrangedSubviews.first as? NSButton))
+        XCTAssertEqual(prompts.count, 1)
+        let preview = panel.transcript.textView.string
+        XCTAssertTrue(preview.contains(assistantString("local.analysis")))
+        XCTAssertFalse(preview.contains("Which day?"))
+        try press(panel.submit)
+        try await wait { panel.refresh.isEnabled }
+        XCTAssertEqual(prompts.count, 2)
+        XCTAssertEqual(AppleAssistant.preview(prompts[1]), preview)
+        XCTAssertTrue(chat.analysis.isAnalysis)
+        XCTAssertEqual(chat.analysis.total, 1)
+        XCTAssertEqual(chat.analysis.findings.items.first?.evidence.first?.quote, "Deploy Friday.")
+        chat.analysis.mark(0, .reviewed, revision: chat.analysis.revision)
+        type("Any more?", in: chat)
+        try press(panel.submit)
+        try await wait { panel.refresh.isEnabled }
+        XCTAssertTrue(
+            prompts.last?.contains(String(format: assistantString("Remaining findings: %ld of %ld."), 0, 1)) == true)
+        XCTAssertTrue(chat.analysis.isAnalysis)
+        XCTAssertEqual(chat.analysis.remaining, 0)
+    }
+
+    func testCheckpointPreservesWholeUnicodeLinesAndProjectRejectsChangedFiles() throws {
+        let before = "Heading\r\n\n- [ ] Café 🟢\r\nTail"
+        let after = before.replacingOccurrences(of: "[ ]", with: "[x]")
+        let diff = try XCTUnwrap(AssistantCheckpoint.changes(from: before, to: after))
+        XCTAssertTrue(diff.contains("- [x] Café 🟢"))
+        XCTAssertFalse(diff.contains("Heading"))
+        XCTAssertNil(AssistantCheckpoint.changes(from: before, to: before))
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let url = dir.appendingPathComponent("Run.md")
+        try Data(before.utf8).write(to: url)
+        let project = try XCTUnwrap(AssistantProject([url]))
+        XCTAssertFalse(project.source.contains(dir.path))
+        let found = try XCTUnwrap(AssistantEvidence.parse("[[cite:Café 🟢]]", in: project.source).evidence.first)
+        XCTAssertEqual(project.resolve(found)?.1, (before as NSString).range(of: "Café 🟢"))
+        try Data(after.utf8).write(to: url)
+        XCTAssertFalse(project.current)
+        XCTAssertNil(project.resolve(found))
+        XCTAssertNil(AssistantProject([url, url]))
+        try Data(repeating: 32, count: 512 * 1024 + 1).write(to: url)
+        XCTAssertNil(AssistantProject([url]))
+    }
+
+    func testReviewMemorySeparatesProvidersAndDoesNotReuseCallbacks() throws {
+        let memory = AssistantMemory()
+        let key = AssistantMemory.Key(
+            document: document, revision: "A", scope: .document, provider: .onDevice,
+            digest: SHA256.hash(data: Data("A".utf8)))
+        let first = memory.overview(key) { AssistantOverview() }
+        first.load(source: "# One\n# Two")
+        first.mark(0, .dismissed, revision: first.revision)
+        first.go(to: 1)
+        first.onAction = { _ in XCTFail("Another tab received the action") }
+        let next = memory.overview(key) {
+            XCTFail("No restoration")
+            return AssistantOverview()
+        }
+        XCTAssertFalse(first === next)
+        XCTAssertEqual(next.selection, 1)
+        XCTAssertNil(next.onAction)
+        XCTAssertEqual(next.remaining, 1)
+        let other = AssistantMemory.Key(
+            document: document, revision: "A", scope: .document, provider: .external(.codex), digest: key.digest)
+        XCTAssertEqual(memory.overview(other) { AssistantOverview() }.total, 0)
+    }
+
+    #if !APP_STORE
+        func testSensitiveSourcesRequireConfirmationEvenWithAlwaysAndRecheckRevision() async throws {
+            let chat = try await makeChat([codex], selection: nil)
+            let permission = AssistantPermission(provider: .codex, defaults: chat.services.defaults)
+            permission.mode = .always
+            var latest = "Private comment"
+            var calls = 0
+            var approvals = 0
+            chat.currentSource = { scope in scope == .notes ? latest : nil }
+            chat.useContext(latest, for: .notes)
+            chat.services.confirm = { alert, _ in
+                approvals += 1
+                XCTAssertNil(alert.accessoryView)
+                if approvals == 2 { latest = "New revision" }
+                return .alertFirstButtonReturn
+            }
+            chat.services.answer = { prompt, _ in
+                calls += 1
+                XCTAssertTrue(prompt.contains("Private comment"))
+                XCTAssertFalse(prompt.contains("New document"))
+                return "One response"
+            }
+            type("Read", in: chat)
+            try press(chat.panel.submit)
+            try await wait { chat.panel.refresh.isEnabled }
+            XCTAssertEqual(approvals, 1)
+            XCTAssertEqual(calls, 1)
+            try press(try XCTUnwrap(chat.panel.suggestions.arrangedSubviews.first as? NSButton))
+            try press(chat.panel.submit)
+            try await wait { chat.panel.refresh.isEnabled }
+            XCTAssertEqual(approvals, 2)
+            XCTAssertEqual(calls, 1)
+            XCTAssertFalse(chat.analysis.isAnalysis)
+        }
+    #endif
 
     func testBlankContextDoesNotOpen() {
         _ = NSApplication.shared
@@ -886,6 +1007,10 @@ final class ReviewAssistantTests: XCTestCase {
                 return true
             }
             type("Question", in: chat)
+            chat.panel.modes.selectedSegment = 0
+            try press(chat.panel.modes)
+            chat.panel.modes.selectedSegment = 1
+            try press(chat.panel.modes)
             try press(chat.panel.submit)
             XCTAssertTrue(try XCTUnwrap(copied).hasSuffix("Guide"))
             XCTAssertEqual(chat.panel.transcript.textView.string, copied)

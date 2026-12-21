@@ -46,7 +46,6 @@ final class ShortcutRoutingTests: XCTestCase {
         XCTAssertFalse(sidebar.showsChat)
         XCTAssertEqual(inspector.minimumThickness, 180)
         XCTAssertNil(chat.panel.question.window)
-        XCTAssertFalse(sidebar.showsSummary)
         view.setSelectedRange(NSRange(location: 0, length: 0))
         XCTAssertFalse(Application.routeShortcut(.summarize, in: host))
         XCTAssertTrue(sidebar.showsChat)
@@ -146,7 +145,9 @@ final class ShortcutRoutingTests: XCTestCase {
         XCTAssertTrue(reader.performShortcut(.ask("Which day?")))
         let writer = sessions.show(try MarkdownDraft(contentsOf: file), owner: reader)
         writer.editor.insertText("Monday", replacementRange: (writer.editor.string as NSString).range(of: "Friday"))
-        XCTAssertFalse(reader.performShortcut(.ask("")))
+        XCTAssertTrue(reader.performShortcut(.ask("")))
+        XCTAssertEqual(reader.activeAssistant?.panel.question.string, "")
+        XCTAssertEqual(reader.activeAssistant?.panel.source.titleOfSelectedItem, assistantString("Draft"))
         let saved = await withCheckedContinuation { result in
             writer.write(to: file) { result.resume(returning: $0) }
         }

@@ -1,6 +1,5 @@
 import AppKit
 import ReaderRendering
-import SwiftUI
 
 /// Layout from the outside in. The width of a localized button in Notes
 /// must never control the position of the inspector divider.
@@ -30,12 +29,11 @@ final class ContentsSidebar: NSViewController, NSTableViewDataSource, NSTableVie
     private var headingRows: [String: Int] = [:]
 
     let summary = ReviewSummaryModel()
-    private let outlineTitle = NSTextField(labelWithString: sidebarString("Outline"))
     private let scroll = NSScrollView()
     private let tabs = NSSegmentedControl()
     private var usesCompactTabs = false
-    private lazy var highlights = SummaryHost(rootView: ReviewSummaryPane(model: summary))
-    private enum Tab { case outline, notes, summary, chat }
+    private var pendingHighlights = false
+    private enum Tab { case outline, notes, assistant }
     private var choices: [Tab] = [.outline]
     private var navigation = Tab.outline
     private let notesHost = NotesHost()
@@ -51,6 +49,8 @@ final class ContentsSidebar: NSViewController, NSTableViewDataSource, NSTableVie
     private var tabsTrailing: NSLayoutConstraint?
     var onChatVisibility: ((Bool) -> Void)?
     var onEndChat: (() -> Void)?
+    var onOpenAssistant: (() -> Void)?
+    var onOpenHighlights: (() -> Void)?
 
     func attachNotes(_ content: NSView) {
         guard content !== notesView else { return }
@@ -119,12 +119,10 @@ final class ContentsSidebar: NSViewController, NSTableViewDataSource, NSTableVie
 
     @objc private func endChat() { onEndChat?() }
 
-    var showsSummary: Bool { !showsChat && summary.input != nil && navigation == .summary }
-
     func updateSummary(_ input: SummaryInput?) {
         _ = view
         summary.update(input)
-        refreshTab()
+        if pendingHighlights, input != nil { showSummary() }
     }
 
     func showOutline() { showNavigation(.outline) }
@@ -134,9 +132,17 @@ final class ContentsSidebar: NSViewController, NSTableViewDataSource, NSTableVie
         showNavigation(.notes)
     }
 
-    func showSummary() { showNavigation(.summary) }
+    /// Guided review can start while Git is still preparing the first file.
+    /// A later manual choice of Outline or Notes cancels this navigation.
+    func showSummary() {
+        pendingHighlights = summary.input == nil
+        guard !pendingHighlights else { return }
+        summary.load()
+        (onOpenHighlights ?? onOpenAssistant)?()
+    }
 
     private func showNavigation(_ tab: Tab) {
+        pendingHighlights = false
         let wasChat = showsChat
         showsChat = false
         navigation = tab
@@ -148,7 +154,15 @@ final class ContentsSidebar: NSViewController, NSTableViewDataSource, NSTableVie
     @objc private func changeTab() {
         guard choices.indices.contains(tabs.selectedSegment) else { return }
         let tab = choices[tabs.selectedSegment]
-        if tab == .chat { showChat() } else { showNavigation(tab) }
+        pendingHighlights = false
+        if tab == .assistant {
+            // Revalidate the selection even when returning to an existing session.
+            if let onOpenAssistant { onOpenAssistant() } else { showChat() }
+            // In compact windows Assistant floats beside the current inspector.
+            if !showsChat { refreshTab() }
+        } else {
+            showNavigation(tab)
+        }
         onNavigationChange?()
     }
 
@@ -157,15 +171,16 @@ final class ContentsSidebar: NSViewController, NSTableViewDataSource, NSTableVie
         if usesCompactTabs != shouldCompactTabs { updateTabLabels() }
     }
 
-    // Keep room for localized tab titles, the open count and Chat's close button.
+    // Keep room for localized tab titles, the open count and the Assistant close button.
     private var shouldCompactTabs: Bool {
         let available = view.bounds.width - (showsChat ? 48 : 16)
-        return available < 74 * CGFloat(choices.count) + (notesView == nil ? 0 : 20)
+        return available < 84 * CGFloat(choices.count) + 10 + (notesView == nil ? 0 : 20)
     }
 
     private func updateTabLabels() {
         usesCompactTabs = shouldCompactTabs
         if tabs.segmentCount != choices.count { tabs.segmentCount = choices.count }
+        if !choices.contains(.notes) { tabs.setAccessibilityHelp(nil) }
         for (index, choice) in choices.enumerated() {
             let title: String
             let symbol: String
@@ -182,11 +197,8 @@ final class ContentsSidebar: NSViewController, NSTableViewDataSource, NSTableVie
                 let count = String(format: workspaceNoteString("Open notes in this file: %ld"), openNotes)
                 help = changedSinceHandoff ? count + "\n" + sidebarString("Files changed since handoff") : count
                 tabs.setAccessibilityHelp(help)
-            case .summary:
-                title = summaryString("summary")
-                symbol = "checklist"
-            case .chat:
-                title = assistantString("Chat")
+            case .assistant:
+                title = assistantString("Assistant")
                 symbol = "sparkles"
             }
             let description = help ?? title
@@ -204,18 +216,13 @@ final class ContentsSidebar: NSViewController, NSTableViewDataSource, NSTableVie
 
     private func refreshTab() {
         choices = [.outline]
-        if !isEditingDocument {
-            if notesView != nil { choices.append(.notes) }
-            if summary.input != nil { choices.append(.summary) }
-            if chatView != nil { choices.append(.chat) }
-        }
-        let selected = showsChat ? Tab.chat : (choices.contains(navigation) ? navigation : .outline)
+        if !isEditingDocument, notesView != nil { choices.append(.notes) }
+        choices.append(.assistant)
+        let selected = showsChat ? Tab.assistant : (choices.contains(navigation) ? navigation : .outline)
         let wasShowingNotes = showsNotes
         showsNotes = selected == .notes
         notesHost.isHidden = !showsNotes
         notesView?.isHidden = !showsNotes
-        outlineTitle.isHidden = choices.count > 1
-        tabs.isHidden = choices.count == 1
         updateTabLabels()
         tabs.selectedSegment = choices.firstIndex(of: selected) ?? 0
         tabsTrailing?.constant = showsChat ? -40 : -8
@@ -224,24 +231,7 @@ final class ContentsSidebar: NSViewController, NSTableViewDataSource, NSTableVie
         scroll.isHidden = selected != .outline
         empty.isHidden = scroll.isHidden || !headings.isEmpty
         if !scroll.isHidden { scheduleFollow() }
-        if showsSummary {
-            if highlights.superview == nil {
-                highlights.translatesAutoresizingMaskIntoConstraints = false
-                highlights.sizingOptions = []
-                view.addSubview(highlights)
-                NSLayoutConstraint.activate([
-                    highlights.topAnchor.constraint(equalTo: scroll.topAnchor),
-                    highlights.bottomAnchor.constraint(equalTo: scroll.bottomAnchor),
-                    highlights.leadingAnchor.constraint(equalTo: scroll.leadingAnchor),
-                    highlights.trailingAnchor.constraint(equalTo: scroll.trailingAnchor),
-                ])
-            }
-            highlights.isHidden = false
-            summary.load()
-        } else if view.subviews.contains(where: { $0 is SummaryHost }) {
-            highlights.isHidden = true
-            if summary.overview.running { summary.overview.stop() }
-        }
+        if !showsChat, summary.overview.running { summary.overview.stop() }
         if wasShowingNotes != showsNotes { onNotesVisibility?(showsNotes) }
     }
 
@@ -257,8 +247,6 @@ final class ContentsSidebar: NSViewController, NSTableViewDataSource, NSTableVie
         tabs.controlSize = .small
         tabs.target = self
         tabs.action = #selector(changeTab)
-        tabs.isHidden = true
-        outlineTitle.font = .systemFont(ofSize: 13, weight: .semibold)
         let separator = NSBox()
         separator.boxType = .separator
         scroll.hasVerticalScroller = true
@@ -277,7 +265,7 @@ final class ContentsSidebar: NSViewController, NSTableViewDataSource, NSTableVie
         table.activateSelection = { [weak self] in self?.jumpToSelection() }
         scroll.documentView = table
         empty.textColor = .secondaryLabelColor
-        let label = assistantString("Close Chat")
+        let label = sidebarString("Close Assistant")
         closeChat.image = NSImage(systemSymbolName: "xmark", accessibilityDescription: label)
         closeChat.toolTip = label
         closeChat.setAccessibilityLabel(label)
@@ -285,7 +273,7 @@ final class ContentsSidebar: NSViewController, NSTableViewDataSource, NSTableVie
         closeChat.isHidden = true
         closeChat.target = self
         closeChat.action = #selector(endChat)
-        for child in [outlineTitle, separator, scroll, empty, tabs, closeChat] as [NSView] {
+        for child in [separator, scroll, empty, tabs, closeChat] as [NSView] {
             child.translatesAutoresizingMaskIntoConstraints = false
             sidebar.addSubview(child)
         }
@@ -294,13 +282,10 @@ final class ContentsSidebar: NSViewController, NSTableViewDataSource, NSTableVie
         NSLayoutConstraint.activate([
             tabs.leadingAnchor.constraint(equalTo: sidebar.leadingAnchor, constant: 8),
             closeChat.trailingAnchor.constraint(equalTo: sidebar.trailingAnchor, constant: -7),
-            closeChat.centerYAnchor.constraint(equalTo: outlineTitle.centerYAnchor),
+            closeChat.centerYAnchor.constraint(equalTo: tabs.centerYAnchor),
             closeChat.widthAnchor.constraint(equalToConstant: 24),
             closeChat.heightAnchor.constraint(equalToConstant: 24),
-            tabs.centerYAnchor.constraint(equalTo: outlineTitle.centerYAnchor),
-            outlineTitle.leadingAnchor.constraint(equalTo: sidebar.leadingAnchor, constant: 12),
-            outlineTitle.trailingAnchor.constraint(lessThanOrEqualTo: sidebar.trailingAnchor, constant: -12),
-            outlineTitle.centerYAnchor.constraint(equalTo: sidebar.safeAreaLayoutGuide.topAnchor, constant: 18),
+            tabs.centerYAnchor.constraint(equalTo: sidebar.safeAreaLayoutGuide.topAnchor, constant: 18),
             separator.topAnchor.constraint(equalTo: sidebar.safeAreaLayoutGuide.topAnchor, constant: 35),
             separator.leadingAnchor.constraint(equalTo: sidebar.leadingAnchor),
             separator.trailingAnchor.constraint(equalTo: sidebar.trailingAnchor),
@@ -313,6 +298,7 @@ final class ContentsSidebar: NSViewController, NSTableViewDataSource, NSTableVie
             empty.topAnchor.constraint(equalTo: scroll.topAnchor, constant: 6)
         ])
         view = sidebar
+        refreshTab()
     }
 
     func update(_ values: [ReaderHeading], selected: String? = nil, status: String? = nil) {

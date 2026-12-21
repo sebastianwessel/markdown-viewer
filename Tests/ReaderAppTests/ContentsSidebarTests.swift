@@ -29,7 +29,7 @@ final class ContentsSidebarTests: XCTestCase {
         let action = try XCTUnwrap(tabs.action)
         XCTAssertTrue(notes.isHidden)
         XCTAssertTrue(notes.window === window)
-        XCTAssertEqual(tabs.segmentCount, 2)
+        XCTAssertEqual(tabs.segmentCount, 3)
         XCTAssertEqual(tabs.selectedSegment, 0)
         tabs.selectedSegment = 1
         XCTAssertTrue(NSApp.sendAction(action, to: tabs.target, from: tabs))
@@ -46,10 +46,10 @@ final class ContentsSidebarTests: XCTestCase {
         sidebar.updateSummary(SummaryInput(id: UUID(), snapshot: snapshot))
         sidebar.update([])
         XCTAssertEqual(tabs.selectedSegment, 1)
-        XCTAssertEqual(tabs.toolTip(forSegment: 2), summaryString("summary"))
+        XCTAssertEqual(tabs.toolTip(forSegment: 2), assistantString("Assistant"))
         sidebar.attachChat(NSTextField(string: "Keep me"))
         XCTAssertTrue(notes.isHidden)
-        XCTAssertEqual(tabs.selectedSegment, 3)
+        XCTAssertEqual(tabs.selectedSegment, 2)
         sidebar.showNotes()
         sidebar.showNotes()
         sidebar.view.setFrameSize(NSSize(width: 180, height: 600))
@@ -57,10 +57,10 @@ final class ContentsSidebarTests: XCTestCase {
         XCTAssertEqual(tabs.selectedSegment, 1)
         XCTAssertTrue(sidebar.view.bounds.contains(tabs.frame))
         XCTAssertEqual(tabs.label(forSegment: 1), "99+")
-        for index in 0..<4 {
+        for index in 0..<3 {
             XCTAssertEqual(tabs.image(forSegment: index)?.accessibilityDescription, tabs.toolTip(forSegment: index))
         }
-        tabs.selectedSegment = 3
+        tabs.selectedSegment = 2
         XCTAssertTrue(NSApp.sendAction(action, to: tabs.target, from: tabs))
         sidebar.updateSummary(nil)
         XCTAssertEqual(tabs.selectedSegment, 2)
@@ -72,6 +72,46 @@ final class ContentsSidebarTests: XCTestCase {
         XCTAssertTrue(notes.isHidden)
         XCTAssertEqual(changes, [true, false, true, false, true, false])
         XCTAssertEqual(manual, 2)
+    }
+
+    func testAssistantIsAvailableBeforeChatInReadAndEditAndDeferredHighlightsRespectNavigation() throws {
+        _ = NSApplication.shared
+        let sidebar = ContentsSidebar()
+        sidebar.attachNotes(NSView())
+        sidebar.view.setFrameSize(NSSize(width: 440, height: 600))
+        sidebar.view.layoutSubtreeIfNeeded()
+        let tabs = try XCTUnwrap(sidebar.view.subviews.compactMap { $0 as? NSSegmentedControl }.first)
+        var requests = 0
+        sidebar.onOpenAssistant = { requests += 1 }
+        XCTAssertEqual(tabs.segmentCount, 3)
+        XCTAssertEqual(tabs.label(forSegment: 2), assistantString("Assistant"))
+        XCTAssertEqual(requests, 0)
+        tabs.selectedSegment = 2
+        XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(tabs.action), to: tabs.target, from: tabs))
+        XCTAssertEqual(requests, 1)
+        XCTAssertEqual(tabs.selectedSegment, 0, "A floating panel must leave the visible outline selected")
+        sidebar.isEditingDocument = true
+        XCTAssertEqual(tabs.segmentCount, 2)
+        XCTAssertEqual(tabs.label(forSegment: 1), assistantString("Assistant"))
+        tabs.selectedSegment = 1
+        XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(tabs.action), to: tabs.target, from: tabs))
+        XCTAssertEqual(requests, 2)
+        sidebar.isEditingDocument = false
+        let change = GitChange(root: URL(fileURLWithPath: "/sample"), path: "Plan.md", oldPath: nil, status: .modified)
+        let snapshot = GitSnapshot(
+            change: change, changes: [change], baseCommit: "base", currentCommit: nil,
+            old: Data("Old".utf8), new: Data("New".utf8), diff: "")
+        sidebar.showSummary()
+        sidebar.showNotes()
+        sidebar.updateSummary(SummaryInput(id: UUID(), snapshot: snapshot))
+        XCTAssertEqual(requests, 2)
+        XCTAssertTrue(sidebar.showsNotes)
+        sidebar.updateSummary(nil)
+        sidebar.showSummary()
+        XCTAssertEqual(requests, 2)
+        sidebar.updateSummary(SummaryInput(id: UUID(), snapshot: snapshot))
+        XCTAssertEqual(requests, 3)
+        XCTAssertEqual(tabs.segmentCount, 3)
     }
 
     func testInspectorRetainsChatDraftWithoutKeepingWideLayoutOrCloseButton() throws {
@@ -96,14 +136,14 @@ final class ContentsSidebarTests: XCTestCase {
         sidebar.attachChat(draft)
         XCTAssertFalse(close.isHidden)
         XCTAssertEqual(tabs.accessibilityLabel(), sidebarString("Inspector view"))
-        XCTAssertEqual(tabs.label(forSegment: 1), assistantString("Chat"))
+        XCTAssertEqual(tabs.label(forSegment: 1), assistantString("Assistant"))
         let change = GitChange(root: URL(fileURLWithPath: "/sample"), path: "Plan.md", oldPath: nil, status: .modified)
         let snapshot = GitSnapshot(
             change: change, changes: [change], baseCommit: "base", currentCommit: nil,
             old: Data("Old".utf8), new: Data("New".utf8), diff: "")
         sidebar.updateSummary(SummaryInput(id: UUID(), snapshot: snapshot))
-        XCTAssertEqual(tabs.selectedSegment, 2)
-        XCTAssertEqual(tabs.toolTip(forSegment: 1), summaryString("summary"))
+        XCTAssertEqual(tabs.selectedSegment, 1)
+        XCTAssertEqual(tabs.toolTip(forSegment: 1), assistantString("Assistant"))
         sidebar.showOutline()
         XCTAssertTrue(close.isHidden)
         XCTAssertNil(draft.window)
@@ -117,9 +157,9 @@ final class ContentsSidebarTests: XCTestCase {
         }
         sidebar.view.setFrameSize(NSSize(width: 440, height: 600))
         sidebar.view.layoutSubtreeIfNeeded()
-        XCTAssertEqual(tabs.label(forSegment: 1), summaryString("summary"))
+        XCTAssertEqual(tabs.label(forSegment: 1), assistantString("Assistant"))
         XCTAssertNil(tabs.image(forSegment: 1))
-        tabs.selectedSegment = 2
+        tabs.selectedSegment = 1
         XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(tabs.action), to: tabs.target, from: tabs))
         XCTAssertEqual(draft.stringValue, "Do the new steps cover rollback?")
         XCTAssertTrue(draft.window === window)

@@ -277,12 +277,22 @@ final class PullRequestFilesTests: XCTestCase {
             tab?.markdownSaved(at: $0)
             origin?.markdownSaved(at: $0)
         }
+        let reviewWindow = try XCTUnwrap(origin.window)
+        reviewWindow.makeKeyAndOrderFront(nil)
+        XCTAssertNil(reviewWindow.attachedSheet)
         try await sessions.reserveFiles([edit.url]) {
             sessions.address(edit, from: origin) {
                 XCTFail("Opened a file during rename")
                 return nil
             }
         }
+        // A visible review presents the busy alert. Dismiss it before retrying the edit.
+        XCTAssertNil(tab.writer)
+        reviewWindow.endSheet(try XCTUnwrap(reviewWindow.attachedSheet))
+        for _ in 0..<100 where reviewWindow.attachedSheet != nil {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertNil(reviewWindow.attachedSheet)
         sessions.address(edit, from: origin) { tab }
         let writer = try XCTUnwrap(tab.writer)
         let host = try XCTUnwrap(tab.window)

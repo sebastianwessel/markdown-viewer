@@ -8,7 +8,7 @@ func reviewBriefString(_ key: String) -> String {
 /// A short reading order for this comparison. The renderer owns the actual diff.
 /// Each excerpt points into the untouched Markdown, even for repeated passages.
 struct ReviewBrief: Sendable, Equatable {
-    enum Priority: Int, Sendable {
+    enum Priority: Int, Sendable, CaseIterable {
         case high, normal, low
 
         var title: String {
@@ -47,8 +47,9 @@ struct ReviewBrief: Sendable, Equatable {
         var updated = Sections(current, path: path)
         let old = before as NSString
         let new = current as NSString
-        var entries = [Item]()
-        var sectionOrder = [String: Int]()
+        // Stable priority buckets preserve source order and keep the full
+        // reading list linear even when a file has hundreds of short edits.
+        var entries = [[Item]](repeating: [], count: Priority.allCases.count)
         for edit in edits {
             if Task.isCancelled { break }
             let left = Passage(old, edit.before)
@@ -66,24 +67,14 @@ struct ReviewBrief: Sendable, Equatable {
             let a = left?.excerpt(focus: change.before, common: common)
             let b = right?.excerpt(focus: change.current, common: common)
             if let b, left != nil { section = updated.section(at: b.range.location) }
-            if sectionOrder[section.name] == nil { sectionOrder[section.name] = sectionOrder.count }
-            // Only six cards are displayed. Keep a stable top six instead of
-            // retaining and sorting every excerpt from a long generated file.
-            let position =
-                entries.firstIndex { item in
-                    if item.priority != change.priority { return item.priority.rawValue > change.priority.rawValue }
-                    return sectionOrder[item.section, default: 0] > sectionOrder[section.name, default: 0]
-                } ?? entries.count
-            guard position < 6 else { continue }
-            entries.insert(
+            entries[change.priority.rawValue].append(
                 Item(
                     section: section.name, priority: change.priority,
                     title: reviewBriefString(change.title), rationale: reviewBriefString(change.reason),
                     before: a?.text, current: b?.text, beforeRange: a?.range, currentRange: b?.range,
-                    transition: change.transition), at: position)
-            if entries.count > 6 { entries.removeLast() }
+                    transition: change.transition))
         }
-        items = entries
+        items = entries.flatMap { $0 }
     }
 
     private struct Change {
@@ -112,8 +103,11 @@ struct ReviewBrief: Sendable, Equatable {
             old.startIndex == left.text.startIndex, new.startIndex == right.text.startIndex
         {
             if let a = left.assignment, let b = right.assignment, a.key == b.key, a.value != b.value {
+                let concise = [a.value, b.value].allSatisfy { !$0.isEmpty && $0.count <= 40 }
                 return Change(
-                    priority: .high, title: "Value changed", reason: "Verify the value and its unit or default setting."
+                    priority: .high, title: "Value changed",
+                    reason: "Verify the value and its unit or default setting.",
+                    transition: concise ? "\(a.value) → \(b.value)" : nil
                 )
             }
             if left.plain == right.plain {

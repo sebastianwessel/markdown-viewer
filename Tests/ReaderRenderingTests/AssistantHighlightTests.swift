@@ -7,6 +7,27 @@ import XCTest
 final class AssistantHighlightTests: XCTestCase {
     private let url = FileManager.default.temporaryDirectory.appendingPathComponent("assistant.md")
 
+    func testDiagramCitationSelectsOnlyTheMatchingGraphicAndSourceStaysLiteral() throws {
+        _ = NSApplication.shared
+        let reader = ReaderView()
+        let source = "# Review\n\n```mermaid\nflowchart LR\nA --> B\n```\n\n```mermaid\nflowchart LR\nC --> D\n```\n"
+        let quoted = (source as NSString).range(of: "C --> D")
+        try reader.showDocument(source, at: url)
+        XCTAssertNil(reader.displayRange(forSourceRange: quoted))
+        XCTAssertTrue(reader.showAssistantHighlights([quoted], scroll: false))
+        XCTAssertEqual(
+            reader.focusedAssistantHighlight,
+            (reader.textView.string as NSString).range(of: "\u{fffc}", options: .backwards))
+        try reader.showDocument(source, at: url, comparedWith: "Removed\n\n" + source)
+        XCTAssertTrue(reader.showAssistantHighlights([quoted], scroll: false))
+        XCTAssertEqual(
+            reader.focusedAssistantHighlight,
+            (reader.textView.string as NSString).range(of: "\u{fffc}", options: .backwards))
+        try reader.showRawMarkdown(source, at: url)
+        XCTAssertTrue(reader.showAssistantHighlights([quoted], scroll: false))
+        XCTAssertEqual(reader.focusedAssistantHighlight, quoted)
+    }
+
     func testClipsOnlyTheVerifiedSourceAndPreservesOrdinaryAnchors() throws {
         _ = NSApplication.shared
         let reader = ReaderView()

@@ -283,7 +283,10 @@ final class WritingSessions {
         try await perform()
     }
 
-    func edit(_ url: URL, selection: NSRange?, source: String?, owner: ReaderWindow) {
+    func edit(
+        _ url: URL, selection: NSRange?, source: String?, owner: ReaderWindow,
+        afterOpening: ((WritingWindow) -> Void)? = nil
+    ) {
         if let writer = existing(for: url) {
             writer.activate()
             return
@@ -298,7 +301,8 @@ final class WritingSessions {
             guard let owner, owner.canBeginEditing(url) else { return }
             switch result {
             case .success(let draft):
-                show(draft, selection: draft.selection(selection, in: source), owner: owner)
+                let editor = show(draft, selection: draft.selection(selection, in: source), owner: owner)
+                if owner.writer === editor { afterOpening?(editor) }
             case .failure(let error):
                 ProblemReporter.shared.present(error, during: .opening, in: owner.window)
             }

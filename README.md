@@ -25,11 +25,11 @@ The GitHub archive is ad-hoc signed and lacks Apple notarization. If macOS block
 - **[Compare revisions](docs/reader-guide.md#review-git-changes).** Review local changes, two branches or a pull request. Use side-by-side or inline comparison, switch either pane to raw Markdown and follow a change back to its source. Filter long branch lists by name or resume your last open PR.
 - **[Work with GitHub](docs/reader-guide.md#review-a-specific-pull-request).** With GitHub CLI signed in, [submit a review](docs/reader-guide.md#submit-a-github-review) with line suggestions, check out a PR branch from a comment, [review multiple edits and push selected files together](docs/reader-guide.md#update-an-open-pull-request), reply to feedback or [create a branch and PR from new and modified files](docs/reader-guide.md#create-a-pull-request-from-saved-files).
 - **[Keep notes](docs/reader-guide.md#highlight-and-comment).** Save a private highlight, ask a question or request a change. Copy selected feedback as Markdown, export it or return it to a [local agent](docs/agent-review.md). [Check the result](docs/reader-guide.md#check-changes-after-a-review) against a saved snapshot, even outside Git.
-- **[Ask about a passage](docs/reader-guide.md#ask-an-assistant).** Follow numbered citations back to the page. On supported Macs running macOS 26 or later, **On This Mac** uses Apple’s local model. Claude Code and Codex use your own accounts and may charge for usage. Review sharing choices in **Settings** (⌘,).
+- **[Ask about a passage](docs/reader-guide.md#ask-an-assistant).** See offline tasks, analyze a document, review a draft or check selected files for contradictions. Follow numbered citations back to the page. On supported Macs running macOS 26 or later, **On This Mac** uses Apple’s local model. Claude Code and Codex use your own accounts and may charge for usage. Review sharing choices in **Settings** (⌘,).
 
-![Codex answering a question beside a document, with numbered citations and matching highlights](site/assets/assistant.webp)
+![On This Mac analyzing Atlas with matching source highlights](site/assets/assistant.webp)
 
-**[Watch Markdown Viewer in action](site/assets/rollout-review.mp4) (2:00).** Imagine you’re about to release a product and a teammate has changed the instructions. The [optional walkthrough](docs/reader-guide.md#example-walkthrough-for-a-release-plan) shows how to spot the edit, address comments across files and publish a follow-up guide.
+**[Watch Markdown Viewer in action](site/assets/rollout-review.mp4) (2:18).** Follow [Atlas](Examples/Atlas/README.md), a fictional library search project, from offline highlights through a pull request. The [optional walkthrough](docs/reader-guide.md#example-walkthrough-for-a-release-plan) shows how to spot the edit, address comments across files and publish a follow-up guide.
 
 ## Updates and support
 

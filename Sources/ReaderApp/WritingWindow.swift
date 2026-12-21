@@ -46,6 +46,7 @@ final class WritingWindow: NSObject, NSTextViewDelegate {
         }
     }
     let directory: URL?
+    var assistantCheckpoint: String?
     var onSave: ((URL) -> Void)?
     var onClose: (() -> Void)?
     var maySave: ((URL) -> Bool)?
@@ -200,6 +201,7 @@ final class WritingWindow: NSObject, NSTextViewDelegate {
             editor.textStorage?.length != savedLength
             || !editor.string.utf8.elementsEqual(draft.text.utf8)
         applyStyle()
+        readerOwner?.activeAssistant?.sourceChanged()
         draftOutline.textChanged(large: largeDocument)
         schedulePreview()
     }

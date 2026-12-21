@@ -42,6 +42,20 @@ struct AssistantConversation: Sendable {
         case diff = "Git diff"
         case diffExcerpts = "Diff excerpts"
 
+        case draft = "Draft"
+        case project = "Selected files"
+        case notes = "Private notes"
+        case feedback = "PR feedback"
+        case checkpoint = "Since checkpoint"
+        case excerpt = "Document excerpt"
+
+        var sensitive: Bool {
+            switch self {
+            case .draft, .project, .notes, .feedback, .checkpoint: true
+            default: false
+            }
+        }
+
         var summaryQuestion: String {
             switch self {
             case .diff: assistantString("change.summary.full")
@@ -79,7 +93,7 @@ struct AssistantConversation: Sendable {
         let provider: AssistantModel
     }
 
-    private var contexts: [Scope: String]
+    private(set) var contexts: [Scope: String]
     private var transcripts: [Channel: [Turn]] = [:]
     private static let transcriptBytes = 4 * 1024 * 1024
     private static let transcriptTurns = 60
@@ -98,7 +112,10 @@ struct AssistantConversation: Sendable {
     }
 
     var scopes: [Scope] {
-        [.selection, .diff, .diffExcerpts, .current, .previous, .document].filter { contexts[$0] != nil }
+        [
+            .selection, .diff, .diffExcerpts, .current, .previous, .document, .draft, .excerpt, .project, .feedback,
+            .notes, .checkpoint,
+        ].filter { contexts[$0] != nil }
     }
 
     /// Keep a separate, plainly labelled thread when a file may exceed the
@@ -126,6 +143,11 @@ struct AssistantConversation: Sendable {
 
     private static func hasContent(_ text: String) -> Bool {
         text.unicodeScalars.contains { !$0.properties.isWhitespace }
+    }
+
+    mutating func setContext(_ value: String?, for scope: Scope) {
+        contexts[scope] = value.flatMap { Self.hasContent($0) ? $0 : nil }
+        transcripts = transcripts.filter { $0.key.scope != scope }
     }
 
     mutating func replaceSelection(_ text: String?) {
@@ -169,14 +191,17 @@ struct AssistantConversation: Sendable {
         return !history(for: [last]).isEmpty
     }
 
-    func prompt(_ question: String, scope: Scope, provider: AssistantModel?, includeCitations: Bool = true) -> String {
+    func prompt(
+        _ question: String, scope: Scope, provider: AssistantModel?, includeCitations: Bool = true,
+        instructions: String? = nil, state: String? = nil
+    ) -> String {
         guard let context = contexts[scope] else { return "" }
         let query = question.trimmingCharacters(in: .whitespacesAndNewlines)
         let isPatch = scope == .diff || scope == .diffExcerpts
         let freshSummary = isPatch && query == scope.summaryQuestion
         // A fresh review uses only the pinned patch. On device, put any prior
         // exchanges before the active question to distinguish a follow-up.
-        let earlier = freshSummary ? [] : history(for: turns(scope: scope, provider: provider))
+        let earlier = freshSummary || instructions != nil ? [] : history(for: turns(scope: scope, provider: provider))
         var parts = provider == .onDevice ? earlier : []
         parts.append(assistantString("Answer the following question."))
         if !query.isEmpty { parts.append(query) }
@@ -195,7 +220,9 @@ struct AssistantConversation: Sendable {
             parts.append(assistantString("change.summary.evidence"))
             if scope == .diffExcerpts { parts.append(assistantString("change.summary.limits")) }
         }
-        if freshSummary {
+        if let instructions { parts.append(instructions) }
+        if let state { parts.append(state) }
+        if freshSummary && instructions == nil {
             parts.append(assistantString("change.summary.format"))
         } else if provider != .onDevice {
             parts += earlier

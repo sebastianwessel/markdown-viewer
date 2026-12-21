@@ -60,7 +60,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
     private var review: ReviewController?
     private let reviewFlow = ReaderReviewFlow()
     private var prefersReading = false
-    private enum InspectorTab { case outline, notes, summary, chat }
+    private enum InspectorTab { case outline, notes, chat }
     private struct InspectorState {
         let collapsed: Bool
         let tab: InspectorTab
@@ -106,6 +106,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
     var onEditMarkdown: ((URL, NSRange?, String?) -> Void)?
     private var pendingSaveRefresh: URL?
     private var pendingBranchRefresh: URL?
+    var onOpenSourceTab: ((URL) -> ReaderWindow?)?
     var onOpenDocument: (() -> Void)?
     var onOpenFile: ((URL, ReaderOpenDestination) -> Void)? {
         didSet { reviewSidebar.onOpenSeparately = onOpenFile }
@@ -196,7 +197,11 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
             resizeInspector(forChat: visible)
             activeAssistant?.setChatVisible(visible)
         }
-        sidebar.summary.onAsk = { [weak self] id in self?.summarizeChanges(id) }
+        sidebar.onOpenHighlights = { [weak self] in
+            self?.askAssistant()
+            self?.activeAssistant?.showLocal()
+        }
+        sidebar.onOpenAssistant = { [weak self] in self?.askAssistant() }
         sidebar.summary.onOpenChange = { [weak self] id, url in
             guard let self, comparison.summaryInput?.id == id, changedFiles[url.path]?.url == url,
                 canReviewRepository
@@ -433,6 +438,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
     }
 
     func didBeginEditing(_ editor: WritingWindow) {
+        retireChat()
         writer = editor
         pendingSidebarSelection = nil
         pendingFileReview = nil
@@ -501,6 +507,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
             }
             let selection = writer.editor.selectedRange()
             let mapSelection = !writer.hasChanges && writer.draft.fileURL == documentURL
+            self.retireChat()
             self.writer = nil
             writer.detach()
             previewDidClose()
@@ -540,7 +547,12 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
 
     func markdownSaved(at url: URL) {
         if documentURL?.path == url.path {
-            // An in-app atomic save can change the file number while Chat is hidden by Edit.
+            // Only our own atomic save may carry a pending question across a file-number change.
+            if let index = chatDrafts.firstIndex(where: { $0.url == url }), chatDrafts[index].version == readingVersion,
+                let saved = FileVersion(url)
+            {
+                chatDrafts[index].version = saved
+            }
             if chat != nil { chat?.version = FileVersion(url) }
             pendingSaveRefresh = url
             refreshSavedDocument()
@@ -1168,6 +1180,9 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
 
     func populateReviewMenu(_ menu: NSMenu) {
         if writer != nil {
+            menu.addItem(
+                withTitle: assistantString("Ask Assistant…"), action: #selector(askAssistant), keyEquivalent: ""
+            ).target = self
             if isInRepository { addPullActions(to: menu) }
             return
         }
@@ -1268,7 +1283,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
     }
 
     private var canAsk: Bool {
-        writer == nil && canAskAboutSnapshot && !reviewFlow.isWaiting && review?.isComposing != true
+        (writer?.canPerformCommands ?? canAskAboutSnapshot) && !reviewFlow.isWaiting && review?.isComposing != true
             && window?.attachedSheet == nil
     }
 
@@ -1315,11 +1330,207 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         }
     }
 
+    private func assistantSource(_ scope: ReviewAssistant.Scope) -> String? {
+        switch scope {
+        case .document:
+            guard writer == nil, !comparison.isActive, let url = documentURL,
+                let version = FileVersion(url), readingVersion == version
+            else { return nil }
+            return readingSource
+        case .draft:
+            guard let writer, !writer.editor.hasMarkedText() else { return nil }
+            return writer.editor.string
+        case .selection:
+            guard let target = writer?.editor ?? findTarget, target.selectedRange() == chatSelectionRange,
+                let span = Range(chatSelectionRange, in: target.string)
+            else { return nil }
+            return String(target.string[span])
+        case .notes:
+            guard let review, writer == nil else { return nil }
+            let notes = review.notes.filter { !$0.resolved && !$0.comment.isEmpty }
+            guard !notes.isEmpty else { return nil }
+            return notes.map { $0.anchor.quote + "\n" + $0.comment }.joined(separator: "\n\n")
+        case .feedback:
+            guard let cache = pullCommentsCache, let pull = activePull, cache.pull.matches(pull),
+                repositoryRoot == pullCommentsRoot, !cache.items.isEmpty
+            else { return nil }
+            return cache.items.map { "\($0.path) · \($0.line.map(String.init) ?? "–")\n\($0.body)" }.joined(
+                separator: "\n\n")
+        default: return nil
+        }
+    }
+
+    private func assistantAction(_ scope: ReviewAssistant.Scope, action: AssistantOverview.Action, source: String) {
+        guard let window, window.attachedSheet == nil, let assistant = activeAssistant else { return }
+        switch action {
+        case .compare(let items):
+            guard items.count >= 2 else { return }
+            let alert = NSAlert()
+            alert.messageText = assistantString("Compare passages")
+            let passages = items.prefix(2).compactMap { item -> String? in
+                guard let range = Range(item.sourceRange, in: source), source[range].utf8.elementsEqual(item.quote.utf8)
+                else { return nil }
+                let location: String
+                if scope == .project {
+                    guard let resolved = assistant.project?.resolve(item) else { return nil }
+                    location = resolved.0.lastPathComponent
+                } else {
+                    location = assistantString(scope.rawValue)
+                }
+                return location + "\n" + item.quote
+            }
+            guard passages.count == 2 else { return }
+            alert.accessoryView = Self.passageView(passages.joined(separator: "\n\n"))
+            alert.beginSheetModal(for: window)
+        case .comment(let item, let body):
+            if scope == .project, let (url, _) = assistant.project?.resolve(item) {
+                let alert = NSAlert()
+                alert.messageText = assistantString("Ask author") + " · " + url.lastPathComponent
+                alert.informativeText = item.quote
+                let field = Self.passageView(body)
+                (field.documentView as? NSTextView)?.isEditable = true
+                alert.accessoryView = field
+                alert.addButton(withTitle: assistantString("Copy Question"))
+                alert.addButton(withTitle: assistantString("Cancel"))
+                alert.beginSheetModal(for: window) { response in
+                    guard response == .alertFirstButtonReturn, let text = field.documentView as? NSTextView else {
+                        return
+                    }
+                    NSPasteboard.general.prepareForNewContents(with: .currentHostOnly)
+                    NSPasteboard.general.setString(text.string, forType: .string)
+                }
+                return
+            }
+            guard writer == nil, showEvidence(scope, items: [item], selected: 0, scroll: true) else { return }
+            var previous = scope == .previous
+            var range = item.sourceRange
+            if scope == .diff || scope == .diffExcerpts {
+                guard let id = chat?.revision, let mapped = comparison.assistantDiffPassage(range, revision: id) else {
+                    return
+                }
+                previous = mapped.previous
+                range = mapped.range
+            }
+            guard
+                let surface = scope == .document
+                    ? reader : comparison.reviewContexts.first(where: { ($0.side == "previous") == previous })?.reader,
+                let display = surface.assistantDisplayRange(forSourceRange: range)
+            else { return }
+            surface.textView.setSelectedRange(display)
+            review?.draftComment(in: surface, body: body)
+        case .replace(let item, let replacement):
+            if scope == .project {
+                guard let project = assistant.project, let (url, range) = project.resolve(item),
+                    let file = project.files.first(where: { $0.url == url }),
+                    let text = String(data: file.bytes, encoding: .utf8),
+                    let target = self.documentURL == url && self.writer == nil && !self.comparison.isActive
+                        ? self : onOpenSourceTab?(url)
+                else { return }
+                let location = AssistantEvidence(
+                    number: item.number, quote: item.quote, sourceRange: range, markerRange: item.markerRange)
+                target.offerEdit(
+                    .document, item: location, replacement: replacement, source: text, assistant: assistant
+                ) { [weak self, weak assistant] in
+                    self?.activeAssistant === assistant && project.current
+                }
+            } else {
+                offerEdit(scope, item: item, replacement: replacement, source: source, assistant: assistant) {
+                    [weak self, weak assistant] in
+                    self?.activeAssistant === assistant
+                }
+            }
+        default: break
+        }
+    }
+
+    private func offerEdit(
+        _ scope: ReviewAssistant.Scope, item: AssistantEvidence, replacement: String, source: String,
+        assistant: ReviewAssistant, stillCurrent: @escaping () -> Bool
+    ) {
+        guard let window, window.attachedSheet == nil, scope == .draft || scope == .document,
+            let span = Range(item.sourceRange, in: source),
+            source[span].utf8.elementsEqual(item.quote.utf8), !item.quote.isEmpty,
+            !replacement.contains("\0"), replacement.utf8.count <= 8192
+        else { return }
+        let alert = NSAlert()
+        alert.messageText = assistantString("Apply to the draft?")
+        alert.informativeText =
+            (documentURL?.lastPathComponent ?? writingString("untitled")) + "\n"
+            + assistantString("Review the replacement. You can undo it before saving.")
+        alert.accessoryView = Self.passageView("− " + item.quote + "\n\n+ " + replacement)
+        alert.addButton(withTitle: assistantString("Apply Edit"))
+        alert.addButton(withTitle: assistantString("Cancel"))
+        alert.beginSheetModal(for: window) { [weak self, weak assistant] response in
+            guard response == .alertFirstButtonReturn, let self, let assistant, stillCurrent() else { return }
+            // AppKit runs the sheet completion before detaching its window.
+            Task { @MainActor [weak self, weak assistant] in
+                guard let self, let assistant, stillCurrent() else { return }
+                guard self.assistantSource(scope)?.utf8.elementsEqual(source.utf8) == true else {
+                    assistant.sourceChanged()
+                    return
+                }
+                let apply: (WritingWindow) -> Void = { [weak self] writer in
+                    guard let self, self.writer === writer, writer.canPerformCommands else { return }
+                    let match =
+                        scope == .draft ? item.sourceRange : writer.draft.selection(item.sourceRange, in: source)
+                    let before = writer.editor.string
+                    guard let match, let span = Range(match, in: before),
+                        before[span].utf8.elementsEqual(MarkdownDraft.normalized(item.quote).utf8),
+                        scope == .draft
+                            || (writer.draft.savedBytes == Data(source.utf8)
+                                && before.utf8.elementsEqual(writer.draft.text.utf8))
+                    else {
+                        NSSound.beep()
+                        return
+                    }
+                    self.window?.makeFirstResponder(writer.editor)
+                    writer.editor.breakUndoCoalescing()
+                    guard writer.editor.insertLiteral(replacement, replacing: match) else { return }
+                    writer.editor.breakUndoCoalescing()
+                    let applied = NSRange(
+                        location: match.location, length: MarkdownDraft.normalized(replacement).utf16.count)
+                    if let active = self.activeAssistant {
+                        active.appliedEdit(before: before, after: writer.editor.string, range: applied)
+                    } else {
+                        writer.assistantCheckpoint = before
+                    }
+                }
+                if scope == .document {
+                    guard let url = self.documentURL, self.canBeginEditing(url), let sessions = self.writingSessions,
+                        sessions.existing(for: url) == nil,
+                        (try? ReaderFileData.read(url, maximumBytes: source.utf8.count)) == Data(source.utf8)
+                    else {
+                        NSSound.beep()
+                        return
+                    }
+                    sessions.edit(url, selection: item.sourceRange, source: source, owner: self, afterOpening: apply)
+                } else if let writer = self.writer {
+                    apply(writer)
+                }
+            }
+        }
+    }
+
+    private static func passageView(_ value: String) -> NSScrollView {
+        let view = NSTextView.scrollableTextView()
+        view.frame.size = NSSize(width: 360, height: 150)
+        if let text = view.documentView as? NSTextView {
+            text.isEditable = false
+            text.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
+            text.string = value
+        }
+        return view
+    }
+
+    private let draftIdentity = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent(UUID().uuidString)
+        .appendingPathComponent("Untitled.md")
+
     @objc private func askAssistant() {
-        guard canAsk, let window, let documentURL else { return }
+        guard canAsk, let window else { return }
+        let documentURL = self.documentURL ?? draftIdentity
         let input = comparison.summaryInput
         let snapshot = input?.snapshot
-        let target = findTarget
+        let target = writer?.editor ?? findTarget
         let surface = target?.enclosingScrollView as? ReaderView
         let range = target?.selectedRange() ?? NSRange()
         let selected = target.flatMap { view -> String? in
@@ -1329,10 +1540,15 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         }
         if let chat, chat.revision == input?.id {
             let moved = selected != nil && (chatSelectionReader !== surface || range != chatSelectionRange)
-            if moved || !Self.sameSource(chat.selection, selected), chat.assistant.replaceSelection(selected) {
+            if moved || !Self.sameSource(chat.selection, selected) {
+                let prior = (chatSelectionReader, chatSelectionRange)
                 chatSelectionReader = surface
                 chatSelectionRange = range
-                self.chat?.selection = selected
+                if chat.assistant.replaceSelection(selected) {
+                    self.chat?.selection = selected
+                } else {
+                    (chatSelectionReader, chatSelectionRange) = prior
+                }
             } else if selected != nil {
                 chat.assistant.preferSelection()
             }
@@ -1341,10 +1557,10 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         }
         guard
             let assistant = ReviewAssistant(
-                document: documentURL, markdown: comparison.isActive ? nil : readingSource,
+                document: documentURL, markdown: comparison.isActive || writer != nil ? nil : readingSource,
                 diff: snapshot?.diff, selection: selected,
                 current: snapshot?.new.flatMap { String(data: $0, encoding: .utf8) },
-                previous: snapshot?.old.flatMap { String(data: $0, encoding: .utf8) })
+                previous: snapshot?.old.flatMap { String(data: $0, encoding: .utf8) }, draft: writer?.editor.string)
         else { return }
         retireChat()
         chat = (assistant, input?.id, selected, readingVersion)
@@ -1354,6 +1570,29 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         assistant.onEvidence = { [weak self] scope, items, selected, scroll in
             self?.showEvidence(scope, items: items, selected: selected, scroll: scroll) ?? false
         }
+        assistant.onRefreshSelection = { [weak self] in
+            guard let self, (self.writer?.editor ?? self.findTarget)?.selectedRange().length ?? 0 > 0 else { return }
+            self.askAssistant()
+        }
+        assistant.onRefreshDocument = { [weak self] in
+            guard let self, self.writer == nil, self.refreshReadingCopy() else { return }
+            self.askAssistant()
+        }
+        assistant.currentSource = { [weak self] in self?.assistantSource($0) }
+        assistant.onAction = { [weak self] scope, action, source in
+            self?.assistantAction(scope, action: action, source: source)
+        }
+        if isInRepository {
+            if writer == nil { assistant.onFeedback = { [weak self] in self?.pullComments() } }
+            let updating = activePull != nil || writer?.reviewPull != nil
+            assistant.publishTitle = updating ? "Review PR Changes…" : "Create Pull Request…"
+            assistant.onPublish = { [weak self] in self?.reviewPullChanges(creating: !updating) }
+        }
+        let revision = [snapshot?.baseCommit, snapshot?.currentCommit].compactMap { $0 }.joined(separator: "/")
+        assistant.configure(
+            summary: input == nil ? nil : sidebar.summary, revision: revision, pull: activePull != nil,
+            writer: writer != nil)
+        if let before = writer?.assistantCheckpoint { assistant.restoreCheckpoint(before) }
         assistant.onClose = { [weak self] in self?.endChat() }
         let size = window.contentLayoutRect.size
         if size.width >= (contents.isCollapsed ? 790 : 960), size.height >= 480,
@@ -1365,7 +1604,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         } else {
             assistant.present(in: window)
         }
-        if let index = chatDrafts.firstIndex(where: { $0.url == documentURL }) {
+        if writer == nil, let index = chatDrafts.firstIndex(where: { $0.url == documentURL }) {
             let saved = chatDrafts.remove(at: index)
             if saved.version == readingVersion { assistant.restoreQuestion(saved.question) }
         }
@@ -1375,7 +1614,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
     // session rebuilds its context, history and permissions from scratch.
     private func retireChat() {
         guard let chat else { return }
-        if let documentURL, let version = chat.version, let question = chat.assistant.unsentQuestion {
+        if writer == nil, let documentURL, let version = chat.version, let question = chat.assistant.unsentQuestion {
             forgetChatDraft(for: documentURL)
             if chatDrafts.count == 8 { chatDrafts.removeFirst() }
             chatDrafts.append((documentURL, version, question))
@@ -1448,10 +1687,50 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         else { return false }
         let ranges = items.map(\.sourceRange)
         switch scope {
-        case .document:
+        case .draft:
+            guard let writer, let range = Range(ranges[selected], in: writer.editor.string),
+                writer.editor.string[range].utf8.elementsEqual(items[selected].quote.utf8)
+            else { return false }
+            if scroll {
+                writer.editor.setSelectedRange(ranges[selected])
+                writer.editor.scrollRangeToVisible(ranges[selected])
+            }
+            return true
+        case .project, .feedback, .notes, .checkpoint:
+            guard scroll, let window, window.attachedSheet == nil else { return false }
+            let item = items[selected]
+            let target = scope == .project ? chat.assistant.project?.resolve(item) : nil
+            if scope == .project && target == nil { return false }
+            let alert = NSAlert()
+            alert.messageText = target?.0.lastPathComponent ?? assistantString(scope.rawValue)
+            alert.accessoryView = Self.passageView(item.quote)
+            alert.addButton(withTitle: "OK")
+            if target != nil { alert.addButton(withTitle: assistantString("Open in New Tab")) }
+            alert.beginSheetModal(for: window) { [weak self] response in
+                if response == .alertSecondButtonReturn, let target,
+                    self?.activeAssistant?.project?.resolve(item)?.0 == target.0
+                {
+                    if let sibling = self?.onOpenSourceTab?(target.0), let text = sibling.readingSource,
+                        let span = Range(target.1, in: text), text[span].utf8.elementsEqual(item.quote.utf8)
+                    {
+                        _ = sibling.reader.showAssistantHighlights([target.1], selected: 0, scroll: true)
+                    }
+                }
+            }
+            return true
+        case .document, .excerpt:
             guard !comparison.isActive else { return false }
             return reader.showAssistantHighlights(ranges, selected: selected, scroll: scroll)
         case .selection:
+            if let writer {
+                let range = NSRange(
+                    location: chatSelectionRange.location + ranges[selected].location, length: ranges[selected].length)
+                guard let span = Range(range, in: writer.editor.string),
+                    writer.editor.string[span].utf8.elementsEqual(items[selected].quote.utf8)
+                else { return false }
+                if scroll { writer.editor.scrollRangeToVisible(range) }
+                return true
+            }
             guard let surface = chatSelectionReader, !surface.isHiddenOrHasHiddenAncestor,
                 let selection = chat.selection, let span = Range(chatSelectionRange, in: surface.textView.string),
                 surface.textView.string[span].utf8.elementsEqual(selection.utf8)
@@ -2216,8 +2495,6 @@ extension ReaderWindow {
             tab = .chat
         } else if sidebar.showsNotes {
             tab = .notes
-        } else if sidebar.showsSummary {
-            tab = .summary
         } else {
             tab = .outline
         }
@@ -2246,7 +2523,6 @@ extension ReaderWindow {
         switch state.tab {
         case .chat where activeAssistant?.isDocked == true: sidebar.showChat()
         case .notes: sidebar.showNotes()
-        case .summary: sidebar.showSummary()
         default: sidebar.showOutline()
         }
         outline.isCollapsed = state.collapsed
@@ -2321,7 +2597,6 @@ extension ReaderWindow {
         let intent = review.guidedIntent
         let enabled = !review.isComposing && window?.attachedSheet == nil
         if sidebar.summary.available != enabled { sidebar.summary.available = enabled }
-        if sidebar.summary.canAsk == reviewFlow.isWaiting { sidebar.summary.canAsk = !reviewFlow.isWaiting }
         reviewSidebar.actions.setBranch(comparison.isActive && comparison.baseline != .workingTree)
         let showNext = outline.isCollapsed || !sidebar.showsNotes
         guard intent != nil else {

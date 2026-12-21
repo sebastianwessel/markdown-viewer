@@ -759,7 +759,10 @@ extension GitInspectionTests {
         let inspector = try XCTUnwrap(split.splitViewItems.last?.viewController as? ContentsSidebar)
         let model = inspector.summary
         try await waitForReview { session.isReady && model.brief != nil }
-        XCTAssertTrue(inspector.showsSummary)
+        let assistant = try XCTUnwrap(controller.activeAssistant)
+        XCTAssertEqual(assistant.panel.modes.selectedSegment, 0)
+        XCTAssertTrue(assistant.panel.body.subviews.contains { $0 is SummaryHost })
+        XCTAssertFalse(model.overview.running)
         let items = try XCTUnwrap(model.brief?.items)
         let id = try XCTUnwrap(model.input?.id)
         let index = try XCTUnwrap(items.firstIndex { $0.current?.contains("5 minutes") == true })
@@ -784,7 +787,8 @@ extension GitInspectionTests {
         XCTAssertEqual(model.checked, [index])
         XCTAssertTrue(current.reader.textView.string.contains("new.md"))
         controller.toggleChanges(nil)
-        XCTAssertFalse(inspector.showsSummary)
+        XCTAssertNil(inspector.summary.input)
+        XCTAssertFalse(inspector.showsChat)
         XCTAssertNil(model.brief)
         XCTAssertTrue(model.checked.isEmpty)
         XCTAssertFalse(session.revealSummary(id, item: items[index], comment: true))

@@ -110,6 +110,11 @@
       "id": "delayed-pr",
       "prompt": "A push succeeded but the app still offers to retry.",
       "expected_output": "Advance the branch before the PR head. Verify bounded reads, recovery without another push and preservation of a concurrent fetch."
+    },
+    {
+      "id": "assistant-evidence",
+      "prompt": "The answer has all the right numbers. Is it safe to offer the correction and submit feedback?",
+      "expected_output": "Score supported facts separately from verifiable references. Check the right scope and revision, the unsent question, enabled Save, async edit and Undo. Keep publishing under user control."
     }
   ]
 }

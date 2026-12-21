@@ -59,7 +59,7 @@ final class CommentSheet: NSObject, NSTextViewDelegate, NSPopoverDelegate {
     var window: NSWindow? { input.window ?? panel }
     var isPresented: Bool { didClose != nil }
 
-    init(draft: ReviewNote, save: @escaping (String, ReviewIntent) -> Bool) {
+    init(draft: ReviewNote, proposed: String? = nil, save: @escaping (String, ReviewIntent) -> Bool) {
         self.draft = draft
         self.save = save
         panel = NSPanel(
@@ -103,7 +103,7 @@ final class CommentSheet: NSObject, NSTextViewDelegate, NSPopoverDelegate {
         let scroll = input.makeDraftScrollView()
         if #available(macOS 15, *) { input.writingToolsBehavior = .complete }
         input.setAccessibilityLabel(reviewString("Comment"))
-        input.string = draft.comment
+        input.string = proposed ?? draft.comment
         input.delegate = self
 
         cancelButton.title = reviewString("Cancel")

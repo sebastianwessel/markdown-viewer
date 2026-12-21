@@ -106,13 +106,14 @@ final class ReviewBriefTests: XCTestCase {
         XCTAssertTrue(try passage(new, item.currentRange).contains("deploy.md"))
     }
 
-    func testLateImportantChangesSurviveTheReadingLimit() {
+    func testImportantChangesLeadAndEveryOtherExcerptRemainsReachable() {
         let old = (0..<11).map { "## Step \($0)\nEarlier text.\n" }.joined() + "Finish\nAnmeldung ist optional."
         let new = old.replacing("Earlier", with: "Later").replacing("optional", with: "erforderlich")
         let result = brief(old, new)
         XCTAssertEqual(result.totalCount, SnapshotEdit.markdown(before: old, current: new).count)
-        XCTAssertEqual(result.items.count, 6)
-        XCTAssertEqual(result.omittedCount, 6)
+        XCTAssertEqual(result.items.count, 12)
+        XCTAssertEqual(result.omittedCount, 0)
+        XCTAssertEqual(result.items.dropFirst().map(\.section), (0..<11).map { "Step \($0)" })
         XCTAssertEqual(result.items.first?.title, reviewBriefString("Requirement wording"))
         XCTAssertEqual(result.items.first?.current, "Anmeldung ist erforderlich.")
     }
@@ -134,6 +135,7 @@ final class ReviewBriefTests: XCTestCase {
             let new = old.replacing("us-east", with: "eu-west")
             let item = try XCTUnwrap(brief(old, new).items.first)
             XCTAssertEqual(item.title, reviewBriefString("Value changed"), assignment)
+            XCTAssertEqual(item.transition, "us-east → eu-west", assignment)
             XCTAssertEqual(item.priority, .high)
             XCTAssertEqual(try passage(new, item.currentRange), item.current)
         }

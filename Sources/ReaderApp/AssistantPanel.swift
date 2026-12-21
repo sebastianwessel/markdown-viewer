@@ -15,6 +15,19 @@ final class AssistantPanel: NSPanel {
     let reset = NSButton()
     let refresh = NSButton()
     let progress = NSProgressIndicator.smallSpinner()
+    let body = NSView()
+    let modes = NSSegmentedControl()
+    let scopeMenu = NSPopUpButton(frame: .zero, pullsDown: true)
+    let progressLabel = NSTextField(labelWithString: "")
+    private var detailView: NSView?
+
+    func display(_ view: NSView?) {
+        guard view !== detailView else { return }
+        detailView?.removeFromSuperview()
+        detailView = view
+        if let view { pin(view, in: body) }
+    }
+
     let welcome = NSStackView()
     let heading = NSTextField(labelWithString: "")
     let detail = NSTextField(wrappingLabelWithString: "")
@@ -66,14 +79,35 @@ final class AssistantPanel: NSPanel {
         question.isAutomaticTextReplacementEnabled = false
         question.placeholder = assistantString("Ask a question")
         question.setAccessibilityLabel(question.placeholder)
-        editor.heightAnchor.constraint(equalToConstant: 72).isActive = true
+        editor.heightAnchor.constraint(equalToConstant: 58).isActive = true
         for key in ["Summarize", "Find Issues", "Explain"] {
             let item = NSButton(title: assistantString(key), target: nil, action: nil)
             item.controlSize = .small
             item.tag = suggestions.arrangedSubviews.count
+            if item.tag == 0 { item.bezelColor = .controlAccentColor }
+            item.lineBreakMode = .byTruncatingTail
+            item.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
             suggestions.addArrangedSubview(item)
         }
-        let body = NSView()
+        scopeMenu.controlSize = .small
+        scopeMenu.bezelStyle = .accessoryBarAction
+        scopeMenu.setAccessibilityLabel(assistantString("Add context"))
+        scopeMenu.toolTip = assistantString("Add context")
+        scopeMenu.addItem(withTitle: "")
+        scopeMenu.item(at: 0)?.image = NSImage(systemSymbolName: "plus.circle", accessibilityDescription: nil)
+        scopeMenu.isHidden = true
+        modes.trackingMode = .selectOne
+        modes.controlSize = .small
+        modes.segmentDistribution = .fillEqually
+        modes.setAccessibilityLabel(assistantString("Assistant"))
+        modes.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        let navigation = NSStackView(views: [modes, scopeMenu])
+        navigation.spacing = 4
+        progressLabel.font = .systemFont(ofSize: 11, weight: .medium)
+        progressLabel.textColor = .secondaryLabelColor
+        progressLabel.lineBreakMode = .byTruncatingTail
+        progressLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        body.heightAnchor.constraint(greaterThanOrEqualToConstant: 80).isActive = true
         pin(transcript, in: body)
         welcome.orientation = .vertical
         welcome.alignment = .centerX
@@ -97,14 +131,15 @@ final class AssistantPanel: NSPanel {
         ])
         let divider = NSBox()
         divider.boxType = .separator
-        let stack = NSStackView(views: [header, divider, body, suggestions, editor, footer])
+        let stack = NSStackView(views: [header, divider, navigation, progressLabel, body, suggestions, editor, footer])
         stack.orientation = .vertical
         stack.alignment = .leading
-        stack.spacing = 10
+        stack.spacing = 7
         pin(stack, in: root, inset: 12)
-        for row in [header, divider, body, editor, footer] {
+        for row in [header, divider, navigation, progressLabel, body, editor, footer] {
             row.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
         }
+        suggestions.widthAnchor.constraint(lessThanOrEqualTo: stack.widthAnchor).isActive = true
         setContentSize(NSSize(width: 468, height: 600))
         initialFirstResponder = question
     }

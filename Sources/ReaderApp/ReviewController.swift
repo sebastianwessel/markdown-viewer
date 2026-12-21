@@ -387,6 +387,15 @@ final class ReviewController: NSObject, NSMenuItemValidation {
         sidebar?.selectSilently(existing?.id ?? note.id)
     }
 
+    func draftComment(in surface: ReaderView, body: String) {
+        guard let passage = selection(in: surface), let range = passage.selection, var draft = passage.capture() else {
+            return
+        }
+        draft.intent = body.isEmpty ? (guidedIntent ?? .note) : .question
+        onRevealPassage?(surface, range)
+        prompt(draft, replacing: nil, placement: (surface, range), proposed: body)
+    }
+
     @objc func addComment() {
         guard canEditNotes, let passage else { return }
         composePassage(in: passage)
@@ -505,13 +514,13 @@ final class ReviewController: NSObject, NSMenuItemValidation {
 
     private func prompt(
         _ draft: ReviewNote, replacing original: ReviewNote?,
-        placement: (reader: ReaderView, range: NSRange)? = nil
+        placement: (reader: ReaderView, range: NSRange)? = nil, proposed: String? = nil
     ) {
         guard let window, window.attachedSheet == nil, composer == nil else { return }
         for context in contexts { context.reader.dismissSelectionActions() }
         let position = placement == nil && original == nil ? nil : anchor(for: placement)
         let generation = documentGeneration
-        let sheet = CommentSheet(draft: draft) { [weak self] comment, intent in
+        let sheet = CommentSheet(draft: draft, proposed: proposed) { [weak self] comment, intent in
             guard let self, generation == documentGeneration, composer != nil else { return false }
             var updated = draft
             updated.comment = comment

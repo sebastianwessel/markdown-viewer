@@ -124,6 +124,56 @@ final class ReadingContinuityTests: XCTestCase {
         XCTAssertEqual(tree.selectedRow, 0)
     }
 
+    func testGuidedHighlightsTraverseEveryChangeAndRememberDecisionsPerRevision() async throws {
+        let model = ReviewSummaryModel()
+        let change = GitChange(root: URL(fileURLWithPath: "/tmp"), path: "Guide.md", oldPath: nil, status: .modified)
+        let old = (0..<12).map { "## Step \($0)\nWait 5 seconds.\n" }.joined()
+        func load(_ commit: String) async throws -> UUID {
+            let snapshot = GitSnapshot(
+                change: change, changes: [change], baseCommit: commit, currentCommit: nil,
+                old: Data(old.utf8), new: Data(old.replacing("5 seconds", with: "30 seconds").utf8), diff: "")
+            let id = UUID()
+            model.update(SummaryInput(id: id, snapshot: snapshot))
+            model.load()
+            try await settle { model.brief != nil }
+            return id
+        }
+        let first = try await load("first")
+        XCTAssertEqual(model.visibleCount, 3)
+        var visited = [String]()
+        model.onShow = { _, item, _ in
+            visited.append(item.section)
+            return true
+        }
+        for index in 0..<12 {
+            model.show(index, comment: false, snapshot: first)
+            XCTAssertEqual(model.position, index)
+            XCTAssertGreaterThan(model.visibleCount, index)
+        }
+        XCTAssertEqual(visited, (0..<12).map { "Step \($0)" })
+        model.show(10, comment: false, snapshot: first)
+        model.checked = [2, 10]
+        model.toggleDismissed(10, snapshot: first)
+        XCTAssertEqual(model.checked, [2])
+        XCTAssertEqual(model.dismissed, [10])
+        XCTAssertTrue(model.progressText.contains("12"))
+        _ = try await load("second")
+        model.toggleDismissed(2, snapshot: first)
+        model.expand(snapshot: first)
+        XCTAssertEqual(model.visibleCount, 3)
+        XCTAssertNil(model.position)
+        XCTAssertTrue(model.dismissed.isEmpty)
+        XCTAssertTrue(model.checked.isEmpty)
+        let restored = try await load("first")
+        XCTAssertEqual(model.position, 10)
+        XCTAssertEqual(model.visibleCount, 12)
+        XCTAssertEqual(model.dismissed, [10])
+        XCTAssertEqual(model.checked, [2])
+        model.toggleDismissed(10, snapshot: restored)
+        XCTAssertTrue(model.dismissed.isEmpty)
+        XCTAssertEqual(model.checked, [2])
+    }
+
     func testCheckedSummaryTracksExactFilesAndIgnoresStaleButtons() async throws {
         let model = ReviewSummaryModel()
         func show(_ path: String, _ minutes: Int, commit: String = "base") async throws {

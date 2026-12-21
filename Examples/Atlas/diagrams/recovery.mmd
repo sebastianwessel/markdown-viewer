@@ -1,0 +1,27 @@
+flowchart TD
+    accTitle: Atlas recovery and restart
+    accDescr: Inspect complete minutes before promotion. On five consecutive breaches return east, verify the old route, pin the west index and wait for a new decision.
+    Start[Read minute counters] --> Valid{Complete and nonempty?}
+    Valid -->|No| Pause[Pause and reset streak]
+    Pause --> Wait[Wait for next minute]
+    Valid -->|Yes| Rate{Above 2%?}
+    Rate -->|No| Clear[Reset streak]
+    Clear --> Hold{Hold complete?}
+    Hold -->|No| Wait
+    Hold -->|Yes| Witness{Branch checks pass?}
+    Witness -->|No| Wait
+    Witness -->|Yes| Promote[Request promotion]
+    Rate -->|Yes| Count[Add one to streak]
+    Count --> Fired{Five in a row?}
+    Fired -->|No| Wait
+    Wait --> Start
+    Fired -->|Yes| Freeze[Freeze promotion]
+    Freeze --> East[Return to us-east]
+    East --> Healthy{East healthy?}
+    Healthy -->|No| Restore[Restore routing revision]
+    Restore --> Healthy
+    Healthy -->|Yes| Pin[Pin west index]
+    Pin --> Report[Record incident]
+    Report --> Restart{New approval?}
+    Restart -->|Yes| Start
+    Restart -->|No| Stop[Stay on east]

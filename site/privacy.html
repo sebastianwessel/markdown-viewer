@@ -36,7 +36,7 @@
     <a class="brand" href="./"><img src="./assets/icon.png" width="40" height="40" alt="">Markdown Viewer</a>
     <div class="links">
       <a href="./#features">Features</a>
-      <a href="./#assistant">AI chat</a>
+      <a href="./#assistant">Assistant</a>
       <a href="./guide.html">User guide</a>
       <a href="https://github.com/sebastianwessel/markdown-viewer">GitHub <span aria-hidden="true">↗</span></a>
     </div>
@@ -56,7 +56,7 @@
     </nav>
   </aside>
   <article class="guide-content">
-    <p class="eyebrow">Markdown Viewer for macOS · December 20, 2026</p>
+    <p class="eyebrow">Markdown Viewer for macOS · December 21, 2026</p>
     <h1>Privacy policy</h1>
     <p class="lead">Read without an account. Your documents and notes stay on your Mac unless you choose to share them. Linked images can make network requests automatically.</p>
     <section id="local">
@@ -80,22 +80,31 @@
       <p><a href="./guide.html#update-pull">Update Pull Request…</a> checks your GitHub CLI account and the branch on GitHub. <strong>Commit and Push</strong> creates one local commit with the saved contents of every checked file, the summary, GitHub username and account-specific no-reply address. The app uses Git on your Mac and GitHub CLI authentication to push that commit over HTTPS to the displayed GitHub branch. It leaves your Git settings unchanged. A failed push can leave a local commit. <strong>Retry Push</strong> checks GitHub and reuses that commit.</p>
       <p><a href="./guide.html#create-pull">Create Pull Request…</a> checks the signed-in account and base branch. On confirmation, the app creates a local branch, switches to it and pushes one commit with the checked files, summary, GitHub username and no-reply address. It sends the branch names, PR title and description to GitHub. The commit can remain on your Mac or GitHub even if the PR fails.</p>
       <p><a href="./guide.html#propose-file">Propose File on GitHub…</a> shows the destination and saved Markdown first. Creating a pull request for a new file sends that saved file to GitHub using your GitHub CLI account. Creating a pull request for a pushed branch sends the title, description and branch names. The manual option places the text on this Mac’s clipboard and opens a URL containing the repository, branch and relative file path. The file contents stay out of the URL. Pasting gives the browser and GitHub access to the text. Other apps on this Mac may read the clipboard.</p>
-      <h3 id="assistant">AI chat</h3>
-      <p>Opening <a href="./guide.html#assistant">Ask Assistant</a> and drafting a question happen locally. Check the destination and <strong>Preview prompt</strong> before sending. Settings stores your default assistant and the last provider you used on this Mac. Choosing a default doesn’t grant permission to share.</p>
-      <p><strong>On This Mac</strong> uses Apple’s on-device model when available on macOS 26 or later. The question and supporting text stay on your Mac. The reader never retries with another provider.</p>
-      <p><strong>Summarize File Changes</strong> starts directly with On This Mac. External assistants receive a draft only after you press Send. For a large change, <strong>Diff excerpts</strong> uses selected sections and keeps its conversation separate from the full diff. The multi-file overview uses only Apple Intelligence, one committed Markdown change at a time. It keeps results in memory and never posts a review.</p>
-      <p>Each request includes your question and the selected passage, Git diff or document version. Follow-ups can include up to six recent completed exchanges with that provider about that context, up to 32 KiB of chat history. Chat doesn’t attach saved comments, highlight markers or their metadata. Text you marked can still be part of the selection, document or diff you send.</p>
-      <p>Conversations stay in memory. The app matches citations locally. Switching documents or changing the comparison ends the conversation. <strong>New Chat</strong> clears the current conversation and question while keeping saved permissions.</p>
-      <p>To <a href="./guide.html#chat-drafts">restore unfinished questions</a>, each tab can hold up to eight drafts of up to 2 MiB each in memory, together with the local path and file version. A fresh chat for the matching file can restore the question. It starts without the old replies, citations or temporary approvals. Restoration sends nothing. A retained question follows an in-app rename. Moving the file to Trash clears that question. <strong>Close Chat</strong> discards the active question. Close the tab to clear all its drafts.</p>
+      <h3 id="assistant">Assistant</h3>
+      <p>Opening <a href="./guide.html#assistant">Assistant</a>, reading local highlights, checking off a finding and drafting a question happen on your Mac without using a model. Settings stores your default assistant and the last provider you used. Choosing a default does not authorize sharing.</p>
+      <p><strong>On This Mac</strong> uses Apple’s on-device model when available on macOS 26 or later. The question and supporting text stay on your Mac. <strong>Analyze File Changes…</strong> can start this local analysis immediately. The branch and PR overview uses Apple Intelligence on one committed change at a time after you preview a batch and confirm. The app never redirects a failed request to another provider.</p>
+      <p><a href="./guide.html#clarity">Local clarity checks</a> inspect the text on your Mac. A link to a second document does not add it to a model request. You choose additional files explicitly. <strong>Ask author…</strong> prepares a local question. In a selected-files review you can copy that question to the clipboard. The separate <strong>Check clarity and consistency</strong> action prepares a model request for the selected context.</p>
+      <h4>What goes into a request</h4>
+      <p>Check the destination and <strong>Preview prompt</strong> before sending. A request can include instructions, your question and the selected context. A selection can contain text you highlighted. Choosing a passage alone does not attach saved comments. <strong>Document excerpt</strong> and <strong>Diff excerpts</strong> include only part of the source.</p>
+      <ul>
+        <li><strong>Document</strong>, <strong>Previous</strong>, <strong>Current</strong> and <strong>Git diff</strong> can include complete file contents or changes, including deleted text.</li>
+        <li><strong>Draft</strong> and selections in Edit can contain unsaved text. <strong>Since checkpoint</strong> can include old and new wording and text between edits.</li>
+        <li><strong>Selected files</strong> includes the names and saved contents of the Markdown files you choose. This can include private material in those files.</li>
+        <li><strong>Private notes</strong> includes open comments with their quoted passages. <strong>PR feedback</strong> can include comments across files with paths and line numbers. These contexts require an explicit choice in <strong>Add context</strong>.</li>
+      </ul>
+      <p>Follow-ups can include review progress and up to six recent exchanges with the same provider in that context, up to 32 KiB of history. An analysis is separate from asking a question. The app matches citations locally. A proposed edit requires confirmation before it changes a draft. Assistant does not publish changes or comments.</p>
+      <h4>What stays in memory</h4>
+      <p>Conversations, checkpoints and recent findings stay in memory. A matching document, revision, context and provider can restore findings when you return or open another tab. <strong>New Chat</strong> clears the current conversation and question while keeping saved permissions. Quit the app to clear its in-memory Assistant data.</p>
+      <p>To <a href="./guide.html#chat-drafts">restore unfinished questions</a>, each tab can hold up to eight questions of up to 2 MiB each with the local path and file version. Restoration sends nothing and does not restore temporary approvals. A retained question follows an in-app rename. Moving the file to Trash clears that question. Close the tab to clear its drafts.</p>
       <h3>Claude Code and Codex</h3>
       <p><strong>Rescan</strong> checks for supported signed tools on your Mac without launching them or checking your account credentials. <strong>Setup Guide</strong> opens the provider’s instructions in your browser.</p>
-      <p>Sending to Claude Code (Anthropic) or Codex (OpenAI) passes the preview to the selected tool using your existing sign-in. Choose <strong>Markdown Viewer → Settings… → External Assistants</strong> or use the lock menu in Chat. macOS app preferences store separate choices for each provider. Changes apply across documents and open chats and persist across restarts.</p>
-      <p>With <strong>Ask</strong> (the default), confirm the first send for each external provider and context in a chat. <strong>Always Allow</strong> skips those confirmations. You still send each question yourself. Choose <strong>Never Allow</strong> to block sending and stop pending requests for that provider, or <strong>Ask</strong> to restore confirmation.</p>
+      <p>Sending to Claude Code (Anthropic) or Codex (OpenAI) passes the preview to the selected tool using your existing sign-in. Choose <strong>Markdown Viewer → Settings… → External Assistants</strong> or use the lock menu in Assistant. macOS app preferences store separate choices for each provider. Changes apply across documents and open chats and persist across restarts.</p>
+      <p>With <strong>Ask</strong> (the default), confirm the first send for each external provider and context in a chat. <strong>Always Allow</strong> skips routine confirmations. Drafts, editor selections, checkpoint changes, selected files, private notes and PR feedback still require separate approval for an external provider. You still send each question yourself. Choose <strong>Never Allow</strong> to block sending and stop pending requests for that provider, or <strong>Ask</strong> to restore confirmation.</p>
       <p>External requests run in a separate working directory. The reader asks Claude Code to run in safe mode without tools or session storage. It asks Codex to run a temporary, read-only session with restricted tools.</p>
       <p>Your command-line tool, provider or organization may route, log or retain requests under its own policies. Charges may apply. Stopping a request or clearing the chat can’t recall data already sent.</p>
       <h3 id="apple-features">Siri, Shortcuts and Writing Tools</h3>
-      <p>The reader’s <a href="./guide.html#apple-shortcuts">Shortcuts actions</a> open the outline or prepare an unsent draft in Chat. A shortcut can supply a question. The reader returns no document text, file path or chat response to Siri or Shortcuts.</p>
-      <p>macOS handles voice requests and text you choose to use with Writing Tools separately from Chat. Processing may involve Apple’s Private Cloud Compute or an extension you enable. See Apple’s privacy information for <a href="https://www.apple.com/legal/privacy/data/en/ask-siri-dictation/">Siri and Dictation</a> and <a href="https://www.apple.com/legal/privacy/data/en/intelligence-engine/">Apple Intelligence</a>.</p>
+      <p>The reader’s <a href="./guide.html#apple-shortcuts">Shortcuts actions</a> open the outline or prepare an unsent draft in Assistant. A shortcut can supply a question. The reader returns no document text, file path or chat response to Siri or Shortcuts.</p>
+      <p>macOS handles voice requests and text you choose to use with Writing Tools separately from Assistant. Processing may involve Apple’s Private Cloud Compute or an extension you enable. See Apple’s privacy information for <a href="https://www.apple.com/legal/privacy/data/en/ask-siri-dictation/">Siri and Dictation</a> and <a href="https://www.apple.com/legal/privacy/data/en/intelligence-engine/">Apple Intelligence</a>.</p>
     </section>
     <section id="remove">
       <h2>Remove your data</h2>

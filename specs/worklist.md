@@ -23,13 +23,14 @@ See [verification](verification.md) for results from all eight checks. Keep rele
 
 | Feedback | Outcome | Checks |
 | --- | --- | --- |
+| Review a document without guessing at missing details. | Assistant unifies offline highlights, explicit analysis, source checks, review questions and undoable corrections. The fictional `Examples/Atlas` project includes reproducible checks in `Tests/AtlasEvaluation`. | MD-REVIEW-ASSISTANT, MD-WRITE |
 | Find changes in collapsed folders without a second line on each file. | Compact symbols mark changes up the tree. Type icons and filled folders distinguish Markdown and Mermaid. Open a diagram without leaving a draft. | MD-GIT-TREE-NAVIGATION |
 | Switch from a PR comment to editing. | Check Out & Edit confirms a clean same-repository switch and opens the verified passage. The PR sheet offers checkout when a switch or download is needed. | MD-REVIEW-PULL |
 | Find a branch or return to an open review. | Filter long branch lists by keyboard and resume the last open PR after expanding Pull Requests. Clear Menu removes the saved number. | MD-GIT-TREE-NAVIGATION |
-| Opening Chat can shrink Files. | Preserve Files and the inspector’s previous width. Float Chat when docking it would take too much room. | MD-INTERACTION-CONTINUITY |
+| Opening Assistant can shrink Files. | Preserve Files and the inspector’s previous width. Float Assistant when docking it would take too much room. | MD-INTERACTION-CONTINUITY |
 | Evaluate native math. | A one-font sandbox prototype drew the valid examples, preserved separate source selection and fell back on damaged resources. No app dependency added. | MD-READ |
 | Improve connector routing. | The deployment diagram now has zero crossing pairs, down from four. The [benchmark](mermaid-baseline.md) retains the remaining dense and review crossings. | MD-DIAGRAMS |
-| Show the end-to-end author workflow. | Updated screen captures and the two-minute film show checkout, edits, review, one push and a new PR. See the [native interaction review](native-review.md) and [verification record](verification.md). | MD-DISTRIBUTION |
+| Show the end-to-end author workflow. | Updated screen captures and the product film show checkout, edits, review, one push and a new PR. See the [native interaction review](native-review.md) and [verification record](verification.md). | MD-DISTRIBUTION |
 | Tables, links and code are hard to edit. | Live tables align and support Tab from the first header, even in a new blank table. ⌘K edits inline link titles and destinations. Read, Live, Source and comparison share TypeScript and TSX colors. | MD-WRITE, MD-READ, MD-GIT-MIXED-RENDERING |
 | Address comments across several documents. | Open the matching passage, apply a suggestion or write changes, review the saved diffs together and push the checked files in one commit. Working changes refresh across tabs even after a failed push. Reply, resolve and reopen GitHub discussions. | MD-REVIEW-PULL |
 | Publish new and modified files together. | Review → Create Pull Request… creates a branch from the verified current tip, commits only checked Markdown files, pushes and opens a PR. The single-file proposal and already-pushed branch remain available. | MD-WRITE, MD-REVIEW-PULL |
@@ -40,7 +41,7 @@ See [verification](verification.md) for results from all eight checks. Keep rele
 | Launch forces a file choice. | Start in the last accessible folder or show Locations. Open a file, folder or PR directly. | MD-OPEN, MD-PROJECT-README |
 | The Documents block duplicates navigation and Git crowds out files. | One scrolling outline, a folder menu and a compact filter. Keep file selection separate from comparison checkmarks. | MD-GIT-TREE-NAVIGATION, MD-FILE-SHORTCUTS |
 | Expanding Git sections can leave blank groups and repeated errors. | Load on demand, omit empty groups, provide inline status and explicit retry. | MD-GIT-TREE-NAVIGATION |
-| The left pane mixes notes with navigation. | Keep Notes, Outline, Summary and Chat on the right. | MD-WINDOW-DESIGN, MD-INTERACTION-CONTINUITY |
+| The left pane mixes notes with navigation. | Keep Notes, Outline, Summary and Assistant on the right. | MD-WINDOW-DESIGN, MD-INTERACTION-CONTINUITY |
 | A PR should compare its branches even with local edits. | Pin both PR revisions and allow changing either side independently. | MD-GIT-BRANCH-REVIEW, MD-REVIEW-PULL |
 | Raw Markdown is hard to scan. | Preserve source text while styling emphasis, strike and underline. | MD-GIT-MIXED-RENDERING |
 

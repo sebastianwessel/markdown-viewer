@@ -264,7 +264,24 @@ extension GitSnapshotConsistencyTests {
         let overview = BranchOverview()
         overview.update(snapshot)
         XCTAssertEqual(overview.nextCount, 3)
+        overview.start { _ in
+            XCTFail("No batch has been previewed")
+            return ""
+        }
+        XCTAssertFalse(overview.running)
+        overview.prepare()
+        try await waitForOverview(overview)
+        let approved = overview.preview.compactMap(\.prompt)
+        XCTAssertEqual(overview.preview.count, 3)
+        XCTAssertEqual(approved.count, 2)
+        XCTAssertTrue(overview.answers.isEmpty)
+        overview.stop()
+        XCTAssertTrue(overview.preview.isEmpty)
+        overview.prepare()
+        try await waitForOverview(overview)
+        XCTAssertEqual(approved, overview.preview.compactMap(\.prompt))
         overview.start { prompt in
+            XCTAssertTrue(approved.contains(prompt))
             XCTAssertFalse(prompt.contains("Never put this"))
             XCTAssertFalse(prompt.contains("Private code"))
             XCTAssertFalse(prompt.contains("large large"))
@@ -289,9 +306,13 @@ extension GitSnapshotConsistencyTests {
         moved.targetCommit = snapshot.currentCommit
         overview.update(moved)
         XCTAssertTrue(overview.answers.isEmpty)
+        overview.prepare()
+        try await waitForOverview(overview)
         overview.start { _ in throw AppleAssistant.Failure.unavailable }
         try await waitForOverview(overview)
         XCTAssertEqual(overview.failure, AppleAssistant.Failure.unavailable.message)
+        overview.prepare()
+        try await waitForOverview(overview)
         overview.start { _ in "stale" }
         overview.stop()
         XCTAssertFalse(overview.running)

@@ -41,6 +41,56 @@ nonisolated enum AppleAssistant {
         instructions + "\n\n" + prompt
     }
 
+    @available(macOS 26, *)
+    @Generable
+    struct Finding {
+        @Guide(description: "One of fact, task, risk, decision, conflict, question or diagram")
+        var kind: String
+        @Guide(description: "One short claim supported by the source. Preserve numbers and units.")
+        var claim: String
+        @Guide(
+            description:
+                "A unique verbatim substring copied from ONE source line, including original punctuation. No surrounding quotes or code fencing."
+        )
+        var excerpt: String
+        @Guide(description: "Only for a conflict, the verbatim excerpt that contradicts the first.")
+        var otherExcerpt: String?
+    }
+
+    @available(macOS 26, *)
+    @Generable
+    struct Overview {
+        @Guide(description: "One sentence about the purpose of the supplied text.")
+        var overview: String
+        @Guide(
+            description:
+                "Important supported findings in descending importance. Include unanswered questions only if stated.",
+            .maximumCount(6))
+        var findings: [Finding]
+
+        var markdown: String {
+            func line(_ value: String) -> String {
+                value.components(separatedBy: .newlines).joined(separator: " ").trimmingCharacters(in: .whitespaces)
+            }
+            return
+                ([line(overview)]
+                + findings.map { item in
+                    let citations = [item.excerpt, item.otherExcerpt].compactMap { $0 }.map {
+                        "[[cite:" + line($0) + "]]"
+                    }
+                    return "[" + line(item.kind) + "] " + line(item.claim) + " " + citations.joined(separator: " ")
+                }).joined(separator: "\n")
+        }
+    }
+
+    static func analyze(_ prompt: String) async throws -> String {
+        guard #available(macOS 26, *) else { throw Failure.unavailable }
+        return try await request(prompt, availability: availability()) { text in
+            let session = LanguageModelSession(model: SystemLanguageModel.default, instructions: instructions)
+            return try await session.respond(to: text, generating: Overview.self).content.markdown
+        }
+    }
+
     static func answer(_ prompt: String) async throws -> String {
         guard #available(macOS 26, *) else { throw Failure.unavailable }
         return try await request(prompt, availability: availability()) { text in

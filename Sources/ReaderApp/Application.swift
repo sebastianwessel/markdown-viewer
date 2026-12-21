@@ -379,6 +379,10 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
             guard let reader else { return }
             self?.openSibling(of: reader, document: nil, destination: .tab)
         }
+        reader.onOpenSourceTab = { [weak self, weak reader] url in
+            guard let reader, ReaderWindow.isReadableOriginal(url) else { return nil }
+            return self?.openSibling(of: reader, document: url, destination: .tab)
+        }
         reader.onOpenFile = { [weak self, weak reader] url, placement in
             guard let reader, let host = reader.window else { return }
             guard ReaderWindow.isReadableOriginal(url) else {

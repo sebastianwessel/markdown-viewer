@@ -16,6 +16,15 @@ final class BranchOverview: ObservableObject {
         let generated: Bool
     }
 
+    struct Request: Equatable {
+        let path: String
+        let prompt: String?
+        let fallback: String
+    }
+
+    /// The batch is prepared from the pinned commits. Only a separate, explicit
+    /// action can send these exact prompt strings to the on-device model.
+    @Published private(set) var preview: [Request] = []
     private(set) var revision: Revision?
     private(set) var files: [GitChange] = []
     @Published private(set) var answers: [String: Result] = [:]
@@ -54,6 +63,7 @@ final class BranchOverview: ObservableObject {
         generation = UUID()
         work?.cancel()
         work = nil
+        preview = []
         running = false
     }
 
@@ -61,15 +71,39 @@ final class BranchOverview: ObservableObject {
         min(Self.batchSize, min(Self.maximumAnswers, files.count) - answers.count)
     }
 
-    func start(
-        git: GitInspection = GitInspection(outputLimit: 1024 * 1024),
-        answer: @escaping @Sendable (String) async throws -> String = { try await AppleAssistant.answer($0) }
-    ) {
-        guard let revision, !running, nextCount > 0 else { return }
+    func prepare(git: GitInspection = GitInspection(outputLimit: 1024 * 1024)) {
+        guard let revision, !running, nextCount > 0, preview.isEmpty else { return }
         let pending = Array(files.dropFirst(answers.count).prefix(nextCount))
         let token = generation
         running = true
         failure = nil
+        work = Task { [weak self] in
+            var prepared: [Request] = []
+            for file in pending {
+                guard !Task.isCancelled, self?.generation == token else { return }
+                let patch = try? await git.branchPatch(file, base: revision.base, head: revision.head)
+                let prompt = patch.flatMap { value in
+                    value.isEmpty || value.utf8.count > 6_000 ? nil : summaryString("overviewPrompt") + "\n\n" + value
+                }
+                prepared.append(
+                    Request(
+                        path: file.path, prompt: prompt, fallback: summaryString(patch == "" ? "noText" : "inspect")))
+            }
+            guard !Task.isCancelled, self?.generation == token else { return }
+            self?.work = nil
+            self?.preview = prepared
+            self?.running = false
+        }
+    }
+
+    func start(
+        answer: @escaping @Sendable (String) async throws -> String = { try await AppleAssistant.answer($0) }
+    ) {
+        guard !running, !preview.isEmpty else { return }
+        let pending = preview
+        let token = generation
+        running = true
+        preview = []
         work = Task { [weak self] in
             defer {
                 if self?.generation == token { self?.stop() }
@@ -78,19 +112,14 @@ final class BranchOverview: ObservableObject {
                 guard !Task.isCancelled, self?.generation == token else { return }
                 let result: Result
                 do {
-                    let patch = try await git.branchPatch(file, base: revision.base, head: revision.head)
-                    try Task.checkCancellation()
-                    if patch.isEmpty {
-                        result = Result(text: summaryString("noText"), generated: false)
-                    } else if patch.utf8.count > 6_000 {
-                        result = Result(text: summaryString("inspect"), generated: false)
-                    } else {
-                        let text = try await answer(summaryString("overviewPrompt") + "\n\n" + patch)
-                            .trimmingCharacters(in: .whitespacesAndNewlines)
+                    if let prompt = file.prompt {
+                        let text = try await answer(prompt).trimmingCharacters(in: .whitespacesAndNewlines)
                         result =
                             text.isEmpty || text.count > 600
-                            ? Result(text: summaryString("inspect"), generated: false)
+                            ? Result(text: file.fallback, generated: false)
                             : Result(text: text, generated: true)
+                    } else {
+                        result = Result(text: file.fallback, generated: false)
                     }
                 } catch let error as AppleAssistant.Failure where error != .context {
                     guard self?.generation == token else { return }
@@ -110,7 +139,7 @@ struct BranchOverviewPane: View {
     @ObservedObject var overview: BranchOverview
     let open: (URL) -> Void
 
-    var body: some View {
+    private var controls: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(summaryString("localOnly")).font(.caption).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -122,15 +151,30 @@ struct BranchOverviewPane: View {
                     ProgressView().controlSize(.small).accessibilityLabel(assistantString("Waiting for a reply…"))
                     Button(summaryString("stop")) { overview.stop() }
                 }
+            } else if !overview.preview.isEmpty {
+                ForEach(overview.preview, id: \.path) { file in
+                    DisclosureGroup {
+                        Text(verbatim: file.prompt ?? file.fallback).font(.system(.caption, design: .monospaced))
+                            .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                    } label: {
+                        Text(verbatim: file.path).lineLimit(2).truncationMode(.middle).help(file.path)
+                    }
+                }
+                HStack {
+                    Button(summaryString(overview.preview.contains { $0.prompt != nil } ? "onDevice" : "skip")) {
+                        overview.start()
+                    }.buttonStyle(.borderedProminent)
+                    Button(summaryString("cancel")) { overview.stop() }
+                }.controlSize(.small)
             } else if overview.nextCount > 0 {
                 Button {
-                    overview.start()
+                    overview.prepare()
                 } label: {
                     Label(
                         overview.nextCount == 1
                             ? summaryString("oneFile")
                             : String(format: summaryString("batch"), overview.nextCount),
-                        systemImage: "sparkles"
+                        systemImage: "eye"
                     )
                     .fixedSize(horizontal: false, vertical: true)
                 }
@@ -140,9 +184,13 @@ struct BranchOverviewPane: View {
             Text(String(format: summaryString("processed"), overview.answers.count, overview.files.count))
                 .font(.caption).monospacedDigit()
         }.frame(maxWidth: .infinity, alignment: .leading).padding(10)
-        Divider()
+    }
+
+    var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
+                controls
+                Divider()
                 ForEach(overview.files, id: \.path) { file in
                     VStack(alignment: .leading, spacing: 5) {
                         Button {

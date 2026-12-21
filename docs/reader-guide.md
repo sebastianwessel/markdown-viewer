@@ -64,7 +64,7 @@ Control-click a local file in **Files**. Choose **Show in Finder** to reveal it 
 - **Rename…** (Return in Files) selects the name before the extension. Type a new name and press Return. If you omit the extension, the app keeps it. Avoid names already used by another file or saved notes. Working-copy notes and entries in Favorites and Recents follow the rename. Git revision notes and saved reviews keep their original paths.
 - **Move to Trash** (⌘Delete in Files) asks for confirmation. To restore the file, open Trash in Finder and choose **Put Back**. Notes remain on this Mac at the original path. Restoring a different document there can bring those notes back into view.
 
-To rename or trash a file, open its folder with write access. Switch that file to **Read** in all tabs, finish any waiting review and save or cancel open comments. If Chat has an unfinished question, keep a copy before closing it. If the file changed during confirmation, reopen its folder and try again.
+To rename or trash a file, open its folder with write access. Switch that file to **Read** in all tabs, finish any waiting review and save or cancel open comments. If Assistant has an unfinished question, keep a copy before closing it. If the file changed during confirmation, reopen its folder and try again.
 
 ## Write Markdown
 
@@ -110,7 +110,7 @@ Press **⌘S** to save. If the Save dialog already shows `.md`, type just the na
 
 Use **Save As** (⇧⌘S) to continue editing a separate copy. If another app changed the original, save under a different name to keep both versions. Once back in **Read**, use **Back** to return to the original.
 
-For a saved file, choose **Read** (⇧⌘E) or **Compare** (⇧⌘D in a repository) to leave the editor. If you have unsaved changes, save them, discard them or choose **Cancel** to keep editing. Closing the tab or window also protects unsaved work. **Compare** uses saved content. Return to **Read** or **Compare** to comment, ask Assistant, print or share.
+For a saved file, choose **Read** (⇧⌘E) or **Compare** (⇧⌘D in a repository) to leave the editor. If you have unsaved changes, save them, discard them or choose **Cancel** to keep editing. Closing the tab or window also protects unsaved work. **Compare** uses saved content. You can [review the draft in Assistant](#ask-an-assistant) while you edit. Return to **Read** or **Compare** to comment, print or share.
 
 Use UTF-8 Markdown files up to 32 MiB with the extension `.md`, `.markdown`, `.mdown` or `.mkd`. If a file mixes line endings, saving edits uses the first line’s ending throughout. For large documents (over 262,144 UTF-16 units), the editor switches to plain source and pauses Preview. Save and open the file in **Read** for a formatted view.
 
@@ -177,7 +177,7 @@ In a Git checkout, **Branches**, **Pull Requests** and **Files** share one scrol
 
 If there are more than 12 alternatives, type part of a name in **Filter branches**. Use **↑** or **↓** and **Return** to compare. Press **Escape** in the field to clear the filter. To return to your last open review, expand **Pull Requests** and choose **Resume #…**. The app checks the revisions again. **File → Open Recent → Clear Menu** removes the remembered numbers.
 
-Use **Outline** on the right to jump to a heading, or open **Notes** there to read comments and highlights for the selected file. Move between files without closing Notes. Drag either divider to resize. This window remembers a separate width for Chat. Use the toolbar or the View menu to show or hide each pane independently.
+Use **Outline** on the right to jump to a heading, or open **Notes** there to read comments and highlights for the selected file. Move between files without closing Notes. Drag either divider to resize. This window remembers a separate width for **Assistant**. Use the toolbar or the View menu to show or hide each pane independently.
 
 Recents and Favorites are saved in the app’s settings on this Mac, separately for each folder you open as a project. No extra files are added to the project. If you open a subfolder as its own project, it has its own lists.
 
@@ -191,7 +191,7 @@ Press **⌘F** and type a phrase, or select text and press **⌘E** to use it fo
 
 Find ignores case and accents, so `cafe` also finds `Café`. Press **Return** or **⌘G** for the next match and **Shift-Return** or **⇧⌘G** for the previous one. Search wraps. A count of **999+** means you can keep searching or narrow the query. Press **Escape** to clear the search and return to the text.
 
-Click the draft, Preview, a Chat reply, a review preview or a GitHub review before pressing **⌘F** to search just that view. In the draft, use **Edit → Find and Replace…** (⌥⌘F) to change matches.
+Click the draft, Preview, an Assistant reply, a review preview or a GitHub review before pressing **⌘F** to search just that view. In the draft, use **Edit → Find and Replace…** (⌥⌘F) to change matches.
 
 ## Inspect images and diagrams
 
@@ -283,7 +283,7 @@ Choose **Edit** to [write in Markdown Viewer](#write-markdown). To use another a
 
 **Prepare Review** (Feedback vorbereiten) gathers open feedback to share. **Check Changes** (Seit Übergabe prüfen) checks files against a saved handoff. For Git changes, use **Compare** (Vergleichen).
 
-Choose **Compare** in the toolbar or press **⇧⌘D** to compare the current file. Choose **Read** to return to the document. To start at the first changed file with the summary visible, choose **Review → Review Changed Files**. Selecting text still lets you copy it or add a comment.
+Choose **Compare** in the toolbar or press **⇧⌘D** to compare the current file. Choose **Read** to return to the document. To start at the first changed file with local highlights visible, choose **Review → Review Changed Files**. Selecting text still lets you copy it or add a comment.
 
 - **Comment on a passage** by selecting text in **Previous** or **Current**. Use **Comment** or ⇧⌘M in either view. In a commenting mode, dragging opens the editor immediately. Choose the type and save with ⌘Return.
 - **Comment on an entire change** by hovering over its colored band and clicking the speech bubble with a plus. With the keyboard, navigate to the change and choose **Review → Comment on Change…** (⌥⇧⌘M). Additions and replacements point to Current. Deletions point to Previous. For feedback about the old wording of a replacement, select it on the left.
@@ -330,16 +330,12 @@ If the comparison changed, reopen the PR and check the new version. If GitHub di
 
 ### Review the important changes first
 
-1. Open a comparison. Choose **Summary** beside **Outline**, or **Review → Show Change Summary** if the inspector is hidden. **Review Changed Files** starts here automatically.
-2. Check the original and new wording. The local summary highlights up to six excerpts in this file. It looks for changes in values, links, requirements and structure. One excerpt can represent several edits. Use the full comparison for context and to catch changes the summary missed.
+1. Open a comparison. Choose **Assistant → Highlights** beside the document, or **Review → Show Change Highlights**. **Review Changed Files** starts here automatically.
+2. Check the original and new wording. These local highlights work offline. Start with the first three, choose **Show more** or move through the list with the arrows. One excerpt can represent several edits. Use the full comparison for context.
 3. Choose **Show** to find the passage or **Comment** to open its editor. If a link address is hidden, the reader switches that pane to Markdown. A removal opens on the previous side.
-4. Check off the highlights you’ve reviewed. This window remembers up to 128 recent comparisons. Come back to an unchanged comparison to pick up where you left off. New contents or a changed revision start a fresh checklist. They never approve a pull request or close a discussion.
+4. Check off the highlights you’ve reviewed. Use **Dismiss** to set an item aside and **Reopen** to bring it back. Checkmarks are private to this window and revision. They never approve a pull request or close a discussion.
 
-**What changed for readers?** Choose **Summarize File Changes** in Summary or the Review menu. Chat uses the file’s changes even if you have text selected. It asks for short bullets grouped by topic, including old and new values with units, added or removed steps, and clarifications. For example, a timeout moving from 30 to 90 seconds changes how long a deployment waits. Follow any numbered references to verify the answer. AI can miss details.
-
-- **On This Mac** starts the summary immediately. **Diff excerpts** means only complete sections of a large comparison fit. Check the full diff for omissions.
-- With **Claude Code** or **Codex**, check the prepared question and context, then press **Send**. This applies even with Always Allow. If you already have an unsent question, the reader returns to it.
-- Switch to **Outline** or **Summary** to give the page more room. Return to **Chat** to continue. Replies support headings, nested lists, tables, quotes and code. Only verified references jump to the page. Links in generated text stay passive.
+**What changed for readers?** Choose **Analyze File Changes…** in the highlights or Review menu. This uses the file’s changes even if you have text selected. **On This Mac** can start immediately. With **Claude Code** or **Codex**, preview the prepared question and press **Send**. Follow numbered references to confirm values, units and changed steps. **Diff excerpts** means only complete sections of a large comparison are included. Check the full diff for omissions.
 
 ### Review a specific pull request
 
@@ -355,7 +351,7 @@ Save drafts and close the project’s editor tabs first. Commit or set aside loc
 
 To compare without switching when commits are missing, fetch the target and the PR in your Git client. For PR 42, run `git fetch origin` and `git fetch origin pull/42/head` in the repository, then try Compare again. If the origin is missing, correct it in your Git client and choose **Try Again**.
 
-For a branch with multiple changed Markdown files, open **Summary → Branch overview** (or **PR #… overview**). Choose **Summarize** to run Apple Intelligence on up to five files at a time. Click a file path to compare its exact wording. **Stop** keeps completed results in this window. A different comparison clears them. The overview uses committed Markdown only, never your unsaved edits, private notes or an external assistant. For very large changes, unavailable files or files beyond the first 100, open the individual comparison. Without Apple Intelligence you can still review local highlights and ask your chosen assistant about one file.
+For a branch with multiple changed Markdown files, open **Assistant → Highlights** and choose **Branch overview** or **PR #… overview**. Preview up to five files at a time, then choose **Summarize on This Mac** or skip the batch. Apple Intelligence uses committed Markdown only. Click a file path to compare its exact wording. **Stop** keeps completed results in this window. A different comparison clears them. Open very large changes, unavailable files or files beyond the first 100 individually. Local highlights and comparisons work without a model.
 
 **Prepare Review** in a branch comparison gathers open requests verified against the changed Markdown files and revisions. Private notes, resolved items and unrelated drafts stay out. Older notes on Previous that lack a branch identity are still accessible in a folder review. Leave comparison before preparing that review. Always check the account and destination in the GitHub preview.
 
@@ -411,38 +407,64 @@ If GitHub CLI is unavailable, choose **Copy Markdown and Open GitHub**. Check th
 
 ## Ask an assistant
 
-Use Assistant from **Read** or **Compare** after leaving Edit. Use **Summary** to check changes offline. For a question about a specific change or passage, click **Ask Assistant** (the sparkles button) in the toolbar or choose **Review → Ask Assistant…**. In the right sidebar, **Chat** sits beside **Outline**, **Notes** and, during a comparison, **Summary**. In a compact window, Chat opens in a separate panel.
+Open **Assistant** beside **Outline** and **Notes**, click the sparkles button or choose **Review → Ask Assistant…**. In a compact window it opens in a separate panel. Opening Assistant never starts a model.
 
-1. **Check the destination.** In **Markdown Viewer → Settings… → Assistant**, **Default Assistant** controls new chats. **Last Used** initially prefers **On This Mac** if Apple’s model is ready on a supported Mac running macOS 26 or later. Choose a specific default to start future chats there. Existing chats and drafts keep their destination. On This Mac works offline and uses Apple’s local model even if you connect Siri to ChatGPT.
-2. **Check the context.** Chat starts with your selection. Without one, it uses the current file’s Git diff if available or the document itself. In a comparison, use **Context** to ask about **Previous** or **Current** separately. For a different passage, select it in the reader and open **Ask Assistant** again. Switching documents ends the chat.
-3. **Ask a question.** Try **Summarize**, **Find Issues** or **Explain**, or type a question such as “Which steps are still open?” Click the eye button (**Preview prompt**) to check your question, the context and recent messages. Press **Return** to send or **Shift-Return** for a new line. Confirm sharing when prompted.
-4. **Follow up.** Ask “Which paragraph describes the first step?” Click a numbered citation to check the original wording before relying on the answer.
+### Start with the text
 
-![An example answer from Codex with numbered citations and two matching tasks highlighted](../site/assets/assistant.webp)
+**Highlights** shows what Markdown Viewer can find locally, including headings, tasks, diagrams and [changes](#review-the-important-changes-first). Use **Show** to inspect a passage. **Mark reviewed** records your progress in Assistant. **Complete task…** and **Reopen task…** propose a change to an actual Markdown checkbox. Check the replacement, choose **Apply Edit**, then use **⌘Z** to undo or **⌘S** to save.
 
-**Review a Git change.** Open [a comparison](#review-git-changes) and choose **Git diff** in **Context**. Ask “Which setup steps changed in this file? Quote the old and new wording for each change.” Check the answer against the comparison. To share a question with the author, [comment on the passage](#highlight-and-comment) and [prepare your review](#prepare-a-review). Chat itself doesn’t post a GitHub comment.
+### Find instructions that leave room for guessing
 
-**Check a citation.** The reader scrolls to the first matching passage and marks it in yellow. Click a numbered citation to jump to its source. During a comparison this can reveal **Previous** or switch one side to Markdown. The reader leaves missing or ambiguous quotes unmarked. Check the words yourself before relying on the answer. Switching conversations or ending the chat clears the temporary marks without editing the file.
+Open the fictional [East Quay pilot](../Examples/Atlas/product/clarity.md) in Read. In **Assistant → Highlights**, find **Timeout unit missing** and choose **Show**. “Set the request timeout to 30.” could mean 30 seconds or 30 milliseconds, a thousandfold difference. **Ask author…** prepares a local question. Check it before saving. No message goes to the author until you share it.
 
-**Ask about a marked passage.** In **Notes**, click a highlight or comment attached to a passage. Open **Ask Assistant** again and check that **Context** shows **Selection**. Use **Preview prompt** to verify the selected words. Chat doesn’t attach your saved comment or tell the provider that you marked those words. To discuss the comment itself, include the details you want to share in your question.
+A table heading or nearby definition can supply the unit. For a definition in a separate document, choose **Add context (+) → Choose Markdown Files…** and select both the draft and the [approved console settings](../Examples/Atlas/product/settings.md). Check the quoted setting and its definition together. Use **Compare…** for conflicting passages. Confirm that the environment, version and setting match before choosing a value. In a selected-files review, **Ask author…** opens a question you can edit and copy. Use **Review edit…** where available to check a proposed replacement in its original file.
+
+In a comparison, look for **Clarity** when local checks find issues in the selected version. To go beyond those checks, choose **Add context (+) → Check clarity and consistency**. Preview the request and its scope before sending. Ask whether the steps include prerequisites, limits, expected results and a way to recover when something fails. Check diagrams against the instructions. For an answer about unchanged text, include the appropriate document version instead of just a diff.
+
+### Ask a question or request an analysis
+
+1. **Check the context.** A selection takes priority. Otherwise look for **Document**, **Draft** or **Git diff**. In a comparison, choose **Previous** or **Current** to discuss one side. To ask about a note’s passage, select it in **Notes**, open **Ask Assistant** again and verify **Selection**. This includes the selected words only.
+2. **Choose the destination.** **On This Mac** uses Apple’s local model on a supported Mac running macOS 26 or later, even if you connect Siri to ChatGPT. The GitHub build also supports signed Claude Code and Codex tools. Under **Markdown Viewer → Settings… → Assistant**, **Default Assistant** controls new conversations. **Last Used** initially prefers the local model if ready.
+3. **Choose a question.** Type “Which steps are still open?” directly, or use the suggested action to prepare an overview. Depending on the context, look for **Explain Selection**, **Analyze Document**, **Review Draft**, **Analyze Changes**, **Analyze Pull Request** or **Analyze Feedback**. In a PR, check which file’s diff is selected. Use the [branch overview](#review-a-specific-pull-request) for multiple committed changes.
+4. **Read the preview.** Click the eye button (**Preview prompt**) to check your question, the source and recent messages. Press **Return** to ask or **Shift-Return** for a new line. Confirm any sharing request.
+
+![On This Mac links findings to the fictional Atlas rollout](../site/assets/assistant.webp)
+
+### Check a finding and act on it
+
+In **Findings**, distinguish **Local check** items from the model’s interpretation. Read the overview, expand the first items and use **Previous**, **Next** or **Show more** to reach the rest. Use **Conversation** for follow-ups. Click inside a reply and press **⌘F** to search it. A **Partial** label, **Document excerpt** or **Diff excerpts** means some text was left out. A result with no findings cannot rule out mistakes.
+
+**Verify the source.** Expand a source or click a numbered citation. A match locates the words. Check whether they support the claim. In a comparison, the reader can reveal the previous version or switch one pane to Markdown. Missing or ambiguous quotes stay unmarked. Links written by a model stay passive.
+
+**Review a suggestion.** Choose **Comment** on an available passage to draft a local comment. Inspect the wording before saving. For a replacement in a document or draft, choose **Review edit…**, compare both lines and decide whether to apply it. Assistant never posts a review, commits or pushes on its own.
+
+**Check your edits.** In Edit, use **Add context (+) → Set Checkpoint** before changing a passage. After editing, choose **Review Since Checkpoint** and inspect the old and new text in the preview. Ask “Did I fix it?” and name the requirement if the new context lacks it. If the source changes, choose **Refresh Context** or reopen the comparison, then run the check again. Recent findings can return for a matching file, revision, context and provider in the running app.
+
+### Check several files or review feedback
+
+Try [Atlas](../Examples/Atlas/README.md), a fictional library search project. In **Add context (+) → Choose Markdown Files…**, select `operations/rollout.md`, `architecture/indexing.md` and `releases/2.4.md`. Choose **Check Consistency**, then preview the selected files. Ask which settings in the two drafts disagree with the approved runbook. Check both citations for each conflict. The picker accepts up to 12 saved Markdown files totaling 512 KiB. It uses their saved contents.
+
+Use **Include Private Notes** for open comments with their quoted passages, or **Include PR Feedback** for loaded PR comments with paths and line numbers. These are separate contexts. Check the preview before sending. Save fixes in each file, then [review the changes together](#update-an-open-pull-request) or [create a new pull request](#create-a-pull-request-from-saved-files).
+
+### Manage providers and sharing
 
 **If On This Mac is unavailable**, check [Apple Intelligence support](https://support.apple.com/en-us/121115) for your Mac, language and region. On macOS 26, check that Apple Intelligence is enabled in System Settings. If the model is downloading, wait for it to finish and choose **Rescan**. For a question that’s too long, select a shorter passage or use **New Chat** to clear earlier exchanges. The reader never redirects a failed request to another provider.
 
-**Set up Claude Code or Codex.** In **Settings → External Assistants**, open the **Setup Guide** beside your preferred tool. Install it and sign in, then choose **Rescan**. **Verified** means the app found a supported signed tool. It doesn’t check your sign-in. Choose the provider in Chat and review the prompt before sharing. External providers may charge for usage.
+**Set up Claude Code or Codex.** In **Settings → External Assistants**, open the **Setup Guide** beside your preferred tool. Install it and sign in, then choose **Rescan**. **Verified** means the app found a supported signed tool. It doesn’t check your sign-in. Choose the provider in Assistant and review the prompt before sharing. External providers may charge for usage.
 
-**Control sharing across documents.** In **Settings → External Assistants**, set permissions separately for Claude Code and Codex, even when a tool is missing. You can also use the lock menu in Chat. Each choice applies across documents and open chats.
+**Control sharing across documents.** In **Settings → External Assistants**, set permissions separately for Claude Code and Codex, even when a tool is missing. You can also use the lock menu in Assistant. Each choice applies across documents and open chats.
 
 - **Ask** (default) prompts you the first time you send a question about a context in a chat. Choose **Send and Allow This Chat** to continue with that context.
-- **Always Allow** skips confirmation. You still send each question yourself.
+- **Always Allow** skips routine confirmations. Drafts, editor selections, selected files, notes, PR feedback and checkpoint changes still require separate approval for an external provider. You still send each question yourself.
 - **Never Allow** blocks sending to that provider and stops pending requests in open chats. It can’t recall data already sent. You can still draft and preview a question.
 
 You can also check **Always allow Codex for all documents** in the confirmation dialog and choose **Send and Always Allow**. To bring back confirmation, choose **Ask** in the lock menu.
 
-**Resume an unfinished question.** Switching files or changing the comparison ends the conversation. Return to the file in the same tab and open **Ask Assistant**. The app can restore an unsent question after navigation or **Edit → Save → Read**. Check the current context and provider before sending. The new chat starts without the old replies, citations or temporary approvals.
+**Resume an unfinished question.** Switching files or changing the comparison ends the conversation. Return to the file in the same tab and open **Ask Assistant**. The app can restore an unsent question after navigation or **Edit → Save → Read**. Check the current context and provider before sending. Restoring a question does not send it or restore temporary approvals.
 
 Each tab keeps up to eight unsent questions of up to 2 MiB each in memory. Recovery needs a matching local file version. If you rename the file in Markdown Viewer, the question follows it. Moving the file to Trash clears it. Closing the tab forgets its questions.
 
-**Start over.** Each provider and context has a separate conversation. Follow-ups can include up to six recent exchanges. **New Chat** clears the current conversation and draft and keeps saved sharing settings. **Close Chat** ends the session. **Stop** ends the wait but can’t recall a sent request.
+**Start over.** Each provider and context has a separate conversation. Follow-ups can include up to six recent exchanges. **New Chat** clears the current conversation and draft and keeps saved sharing settings. Closing Assistant ends the session. **Stop** ends the wait but can’t recall a sent request.
 
 **If Claude Code or Codex is missing**, check for a current native command-line tool signed by its developer. The reader checks common installation locations, including Homebrew, local and npm directories and some desktop apps. A shell alias or script alone won’t work. If the tool appears but requests fail, check its sign-in and version. Older tools may reject the options the reader uses to restrict tools and session storage.
 
@@ -452,13 +474,13 @@ Each tab keeps up to eight unsent questions of up to 2 MiB each in memory. Recov
 
 1. Open a Markdown file in the installed app. In **Shortcuts**, click **+** and search the action list for **Markdown Viewer**.
 2. Add **Summarize Document**, name your shortcut and close the editor. Return to the document you want to review.
-3. With your Mac unlocked, activate Siri and say your shortcut’s name. Markdown Viewer opens a summary request in Chat. Check the document and provider, then send it yourself.
+3. With your Mac unlocked, activate Siri and say your shortcut’s name. Markdown Viewer opens a summary request in Assistant. Check the document and provider, then send it yourself.
 
 To reuse a question such as “Which deadlines changed?”, make another shortcut with **Ask About Document** and enter the optional question. **Show Outline** jumps to the document’s headings without using AI. If the action can’t find a document, open one, close any dialogs and try again. See Apple’s instructions for [creating shortcuts](https://support.apple.com/guide/shortcuts-mac/apd84c576f8c/mac) and [running them with Siri](https://support.apple.com/guide/shortcuts-mac/apd07c25bb38/mac).
 
 **Polish a comment before saving.** Where [Writing Tools](https://support.apple.com/guide/mac-help/mchldcd6c260/mac) are available, select text in a comment or question, Control-click and choose **Writing Tools → Show Writing Tools**. Review the edits before saving or sending. On a read-only page, you can request a summary of selected text without changing the file.
 
-macOS handles Siri and Writing Tools separately from **On This Mac**. Chat permissions don’t cover those services. Review [what each feature shares](https://sebastianwessel.github.io/markdown-viewer/privacy.html#apple-features) before using sensitive text.
+macOS handles Siri and Writing Tools separately from **On This Mac**. Assistant permissions don’t cover those services. Review [what each feature shares](https://sebastianwessel.github.io/markdown-viewer/privacy.html#apple-features) before using sensitive text.
 
 ## Print and share
 
@@ -476,12 +498,12 @@ If Finder shows source text, search System Settings for **Extensions** and check
 
 Imagine you’re about to release a product. A teammate has edited the plan for what to do if the release goes wrong. You want to check exactly what changed, ask the author about it and put the agreed steps somewhere the team can find them.
 
-[Watch Markdown Viewer in action (2:00)](../site/assets/rollout-review.mp4) · [Read the transcript](https://sebastianwessel.github.io/markdown-viewer/guide.html#tour-transcript)
+[Watch Markdown Viewer in action (2:18)](../site/assets/rollout-review.mp4) · [Read the transcript](https://sebastianwessel.github.io/markdown-viewer/guide.html#tour-transcript)
 
 The film uses a fictional project called Atlas, simulated GitHub activity and an example assistant response. You can try the reading steps with [the sample plan](../Examples/Atlas.md). To try the GitHub steps, use your own checkout and an open pull request.
 
 1. **Read the plan.** Select the file in Finder and press **Space** for Quick Look. Open it in Markdown Viewer and choose **Rollback** in Outline. In the sample, the team switches back if errors exceed 2% for five minutes.
-2. **Find the edit.** In Read, press **⇧⌘P** to [open a pull request](#review-a-specific-pull-request). Choose **Changes → Compare**. In **Summary**, click **Show** to check the old and new wording side by side. In the film, the proposed limit is 5%.
+2. **Find the edit.** In Read, press **⇧⌘P** to [open a pull request](#review-a-specific-pull-request). Choose **Changes → Compare**. In **Assistant → Highlights**, click **Show** to check the old and new wording side by side. In the film, the proposed limit is 5%.
 3. **Ask the author.** Select the changed words, choose **Comment**, then **Question**. Ask which rule the team should follow. Press **⌘Return** to save locally. [Preview and submit your review](#submit-a-github-review) when ready.
 4. **Answer the question.** As the author, choose **Check Out & Edit…** and restore the 2% limit in the rollout plan and checklist. Save both. [Review and push the two files](#update-an-open-pull-request).
 5. **Document the decision.** Start from the updated base branch. Create a new document in the project’s `docs` folder, write the recovery steps and save it as `Rollback.md`. Add a link from the plan and [create a pull request with both files](#create-a-pull-request-from-saved-files).

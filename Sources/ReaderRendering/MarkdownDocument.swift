@@ -22,6 +22,7 @@ final class MarkdownDocument {
     private(set) var downloads: [RemoteImageLoader.Request] = []
     private(set) var codeBlocks: [Int: ReaderCodeBlock] = [:]
     private(set) var themedMedia: [(attachment: MediaAttachment, range: NSRange)] = []
+    private var diagramSources: [(source: NSRange, rendered: NSRange)] = []
     private enum SourceSpan {
         case markdown(AttributedString.MarkdownSourcePosition, skippedPrefix: Int)
         case literal(NSRange)
@@ -213,6 +214,8 @@ final class MarkdownDocument {
                             run.markdownSourcePosition.map {
                                 mapCodeLines(content, renderedAt: start, position: $0)
                             } ?? content
+                    } else if let position, let raw = sourceRange(of: position) {
+                        diagramSources.append((NSRange(raw, in: source), NSRange(location: offset, length: 1)))
                     }
                 } else if !block.code, run.link == nil, !(run.inlinePresentationIntent ?? []).contains(.code),
                     appendReferences(content, position: position, notes: &footnotes, attributes: attributes)
@@ -411,6 +414,7 @@ final class MarkdownDocument {
         positions = [(NSRange(location: 0, length: literal.length), .literal(NSRange(location: 0, length: literal.length)))]
         downloads = []
         themedMedia = []
+        diagramSources = []
         tableRanges = []
         codeBlocks = [:]
         disclosures = []
@@ -830,6 +834,13 @@ final class MarkdownDocument {
     func displayRange(forSourceRange range: NSRange, clippingToVisibleText: Bool = false) -> NSRange? {
         guard range.location >= 0, range.length > 0, range.location <= source.utf16.count - range.length else {
             return nil
+        }
+        // A rendered diagram can reveal a cited line without inventing a
+        // reversible text selection or changing ordinary annotation anchors.
+        if clippingToVisibleText,
+            let diagram = diagramSources.first(where: { NSIntersectionRange($0.source, range) == range })
+        {
+            return comparison?.displayRange(diagram.rendered) ?? diagram.rendered
         }
         if sourceIndex == nil {
             sourceIndex = positions.compactMap(span(for:)).sorted { $0.source.location < $1.source.location }
