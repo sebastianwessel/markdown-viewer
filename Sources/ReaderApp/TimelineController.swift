@@ -46,7 +46,6 @@ final class TimelineController {
     var onStale: (() -> Void)?
     var onDisplay: ((GitSnapshot, NSRange?) -> Void)?
     var canChange: (() -> Bool)?
-    var onClose: (() -> Void)?
     private var collapsed: NSLayoutConstraint!
     private var history: History?
     private var request: Task<Void, Never>?
@@ -54,11 +53,10 @@ final class TimelineController {
     private var tracking: Task<Void, Never>?
     private(set) var readingURL: URL?
     private(set) var selection: NSRange?
-    private var hiddenByReader = false
     var available: Bool { (history?.document.entries.count ?? 0) > 1 }
     var hasPassage: Bool { (history?.passage?.matches.count ?? 0) > 1 }
     var readFocus: Focus? {
-        guard !hiddenByReader, readingURL != nil, focused, let history, let selection else { return nil }
+        guard readingURL != nil, focused, let history, let selection else { return nil }
         return Focus(source: history.document.current, range: selection, question: history.question)
     }
     var previewURL: URL? {
@@ -104,19 +102,6 @@ final class TimelineController {
             container.trailingAnchor.constraint(equalTo: parent.trailingAnchor), collapsed,
         ])
         if accessory { container.topAnchor.constraint(equalTo: parent.topAnchor).isActive = true }
-        bar.onClose = { [weak self] in
-            guard let self else { return }
-            if readingURL == nil {
-                onClose?()
-                return
-            }
-            tracking?.cancel()
-            request?.cancel()
-            selectedIndex = count - 1
-            hiddenByReader = true
-            detach()
-            onPreview?(nil, nil)
-        }
         bar.onSelect = { [weak self] index in self?.select(index) }
         bar.onFocus = { [weak self] focus in
             guard let self, let indices = history?.indices(focused: focus) else { return }
@@ -131,22 +116,17 @@ final class TimelineController {
         request?.cancel()
         request = nil
         readingURL = nil
-        hiddenByReader = false
         selection = nil
         bar.reading = false
         history = nil
         focused = false
         selectedIndex = 0
-        detach()
-    }
-
-    private func detach() {
         bar.removeFromSuperview()
         collapsed?.isActive = true
     }
 
     private func show() {
-        guard let history, available, !hiddenByReader else { return }
+        guard let history, available else { return }
         let items = history.indices(focused: focused).map { index in
             let entry = history.document.entries[index]
             return TimelineBar.Item(date: entry.date, title: entry.title, author: entry.author, commit: entry.commit)
@@ -216,7 +196,6 @@ final class TimelineController {
     /// ruler only when a second, reliable version of that paragraph exists.
     func follow(_ range: NSRange?, question: Bool = false, expand: Bool = false) {
         guard let history, readingURL != nil, !readingPast else { return }
-        if expand { hiddenByReader = false }
         guard range != selection || expand else { return }
         request?.cancel()
         tracking?.cancel()
@@ -247,7 +226,6 @@ final class TimelineController {
     }
 
     func revealFile() {
-        hiddenByReader = false
         if readingPast, let history {
             select(history.document.entries.count - 1, focus: false)
         } else {

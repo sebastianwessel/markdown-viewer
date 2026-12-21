@@ -128,6 +128,14 @@ public final class MarkdownWritingStyle: NSObject {
         }
         text.endEditing()
 
+        // A structural edit can switch untouched lines between monospace and
+        // proportional fonts. Drop their cached glyph IDs along with the edit,
+        // so the old font's glyphs aren't drawn until the next window resize.
+        if let region, region.length > 0, !reset {
+            view.layoutManager?.invalidateGlyphs(
+                forCharacterRange: region, changeInLength: 0, actualCharacterRange: nil)
+        }
+
         // Avoid inheriting a collapsed marker, link color or strike on insertion.
         if bold {
             base[.font] = NSFont.systemFont(ofSize: CGFloat(size.rawValue), weight: .semibold)

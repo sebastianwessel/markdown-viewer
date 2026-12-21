@@ -209,7 +209,10 @@ final class TimelineBarTests: XCTestCase {
             bar.layoutSubtreeIfNeeded()
             let visible = controls(bar).filter { !$0.isHiddenOrHasHiddenAncestor }
             let slider = try XCTUnwrap(visible.compactMap { $0 as? NSSlider }.first)
-            XCTAssertGreaterThanOrEqual(slider.bounds.width, 80)
+            let buttons = visible.compactMap { $0 as? NSButton }.compactMap { $0.accessibilityLabel() }
+            let commands = ["older", "newer", reading ? "latest" : "last", "expand"]
+            XCTAssertEqual(Set(buttons), Set(commands.map(timelineString)))
+            XCTAssertGreaterThanOrEqual(slider.bounds.width, 100)
             XCTAssertTrue(slider.accessibilityValueDescription()?.contains("Absatz") == true)
             XCTAssertTrue(
                 visible.compactMap { $0 as? NSTextField }.contains {
@@ -254,13 +257,11 @@ final class TimelineBarTests: XCTestCase {
         XCTAssertEqual(slider.integerValue, 47)
     }
 
-    func testEmptyAndSingleRevisionRemainClosableWithoutSendingInvalidSelections() throws {
+    func testEmptyAndSingleRevisionNeverSendInvalidSelections() throws {
         _ = NSApplication.shared
         let bar = TimelineBar()
         let slider = try XCTUnwrap(controls(bar).compactMap { $0 as? NSSlider }.first)
         bar.onSelect = { _ in XCTFail("No other changes") }
-        var closed = false
-        bar.onClose = { closed = true }
         for revisions in [[], [items[0]]] {
             bar.update(items: revisions, selected: 8, scope: nil, focused: false, partial: false)
             XCTAssertFalse(slider.isEnabled)
@@ -269,7 +270,5 @@ final class TimelineBarTests: XCTestCase {
                 XCTAssertFalse(try button(key, in: bar).isEnabled)
             }
         }
-        try button("close", in: bar).performClick(nil)
-        XCTAssertTrue(closed)
     }
 }

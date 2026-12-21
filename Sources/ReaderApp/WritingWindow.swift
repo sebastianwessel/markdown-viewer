@@ -58,7 +58,7 @@ final class WritingWindow: NSObject, NSTextViewDelegate {
     var onSave: ((URL) -> Void)?
     var onClose: (() -> Void)?
     var maySave: ((URL) -> Bool)?
-    var pendingDestination: URL?
+    var pendingDestination: URL? { didSet { updateDraftControls() } }
     var isSaving: Bool { pendingDestination != nil }
     var hasChanges: Bool { host?.isDocumentEdited == true }
     var canPerformCommands: Bool { !isSaving && host?.attachedSheet == nil && !editor.hasMarkedText() }
@@ -105,6 +105,8 @@ final class WritingWindow: NSObject, NSTextViewDelegate {
             NotificationCenter.default.addObserver(
                 self, selector: #selector(textDidChange(_:)), name: event, object: edits)
         }
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(updateDraftControls), name: .NSUndoManagerDidCloseUndoGroup, object: edits)
         // NSTextView moves the caret to EOF when assigned a string.
         if let selection, selection.location != NSNotFound, NSMaxRange(selection) <= savedLength {
             editor.setSelectedRange(selection)
@@ -202,6 +204,7 @@ final class WritingWindow: NSObject, NSTextViewDelegate {
             editor.textStorage?.length != savedLength
             || !editor.string.utf8.elementsEqual(draft.text.utf8)
         applyStyle()
+        updateDraftControls()
         readerOwner?.activeAssistant?.sourceChanged()
         draftOutline.textChanged(large: largeDocument)
         schedulePreview()
@@ -224,7 +227,6 @@ final class WritingWindow: NSObject, NSTextViewDelegate {
             largeDocument = large
             live = preferredLive && !large
             style = MarkdownWritingStyle()
-            host?.subtitle = large ? writingString("largeDocument") : ""
             updateWritingToolbar()
         }
         if large {
@@ -352,17 +354,22 @@ final class WritingWindow: NSObject, NSTextViewDelegate {
         }
     }
 
+    func adoptRevertedDraft(_ saved: MarkdownDraft) {
+        draft = saved
+        savedLength = saved.text.utf16.count
+    }
+
     func didSave(_ saved: MarkdownDraft) {
         if draft.fileURL != saved.fileURL {
             reviewComment = nil
             detachNotes()
         }
-        draft = saved
-        savedLength = saved.text.utf16.count
+        adoptRevertedDraft(saved)
         editor.documentURL = saved.fileURL
         host?.representedURL = saved.fileURL
         host?.title = saved.fileURL?.lastPathComponent ?? writingString("untitled")
         host?.isDocumentEdited = !editor.string.utf8.elementsEqual(saved.text.utf8)
+        updateDraftControls()
         schedulePreview(immediate: true)
         if let url = saved.fileURL {
             onSave?(url)

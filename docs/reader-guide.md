@@ -116,9 +116,13 @@ To revise an item, click inside it and choose the same **Insert** command again.
 
 ### Save your work
 
-Press **⌘S** to save. If the Save dialog already shows `.md`, type just the name in the selected part. Choosing **Read** on an untitled draft also opens the Save dialog. Cancel to keep writing, or use **Preview** to check the draft before saving.
+While you type, **Edited** beside the filename marks unsaved work. In narrow windows a colored dot beside the filename marks the same state. Use the toolbar arrows or **Edit → Undo** (⌘Z) and **Redo** (⇧⌘Z). The folder path stays available when you switch modes.
 
-Use **Save As** (⇧⌘S) to continue editing a separate copy. If another app changed the original, save under a different name to keep both versions. Once back in **Read**, use **Back** to return to the original.
+Choose **File → Save** (⌘S) or click Save in the toolbar. If the Save dialog already shows `.md`, type just the name in the selected part. Choosing **Read** on an untitled draft also opens the Save dialog. Cancel to keep writing, or use **Preview** to check the draft before saving.
+
+Use **File → Save As…** (⇧⌘S) to continue editing a separate copy. If another app changed the original, save under a different name to keep both versions. Once back in **Read**, use **Back** to return to the original.
+
+To start over without leaving Edit, open the Save menu or **File**. Choose **Revert to Saved…** to reload the file from disk, or **Discard Changes…** to clear an untitled draft. Confirm the choice. Use **Undo** to recover the draft if needed.
 
 For a saved file, choose **Read** (⇧⌘E) or **Compare** (⇧⌘D in a repository) to leave the editor. If you have unsaved changes, save them, discard them or choose **Cancel** to keep editing. Closing the tab or window also protects unsaved work. **Compare** uses saved content. You can [review the draft in Assistant](#ask-an-assistant) while you edit. Return to **Read** or **Compare** to comment, print or share.
 
@@ -317,7 +321,7 @@ In **Read** or a local **Compare** view, look for a ruler at the bottom of the p
 
 - Scroll over the ruler, drag the blue marker or focus it and use the arrow keys. Hover over a tick to see the date, author and change description without switching versions. Expand the ruler to keep those details in view. A teal clock marks the file and its folders while you view a revision. The colored Git markers still show actual changes.
 - Select text in the latest version to follow just that paragraph. The ruler switches automatically if it can trace at least two versions. Choose **File** to see all changes again. For a question with a traceable source, choose **… → Question History** in Assistant.
-- **Return to latest version** brings back your selection. Close the timeline to hide it. Reopen it with **Review → File History**. Browsing leaves the files on disk untouched. Links and local images use files in your checkout relative to the historical path.
+- **Return to latest version** brings back your selection. Collapse the details to keep just the ruler. It appears automatically when history is available. Browsing leaves the files on disk untouched. Links and local images use files in your checkout relative to the historical path.
 - Choose **Compare** at an earlier version to see what changed then, ask Assistant or comment. Finish any pending question or comment before switching revisions. **Last change** jumps to the latest change to this file. Choose **Edit** there to work on the local copy.
 
 ![Codex explains that ATLAS_TIMEOUT increases from 20 to 30 seconds per copy attempt beside the diff](../site/assets/timeline.webp)
@@ -452,9 +456,13 @@ Open the fictional [East Quay pilot](../Examples/Atlas/product/clarity.md) and c
 
 Use **Show** to check the original passage. Without an approved definition, ask the author “Is the timeout in seconds or milliseconds?” The model may miss a gap or suggest an incorrect answer.
 
-A table heading or nearby definition can supply the unit. When a link points to a saved Markdown file in the open folder, Assistant can suggest it for review. Choose **Include settings.md** to add the [approved console settings](../Examples/Atlas/product/settings.md) to the review. If there are more suggestions, click the number beside the filename to see them. Your message stays in the box. Adding a file sends nothing.
+A table heading or nearby definition can supply the unit. Click **settings.md** above the message box to include the [approved console settings](../Examples/Atlas/product/settings.md). Links in the current document can appear here even before analysis.
 
-To find files the author didn’t link, choose **Add context (+) → Find Related Files…** from the saved document or an open question. The Mac ranks Markdown files in the open project using shared words and, for supported languages, meaning. Search stops at nested checkouts. In the GitHub download it respects Git exclusions. Check the folder name and any partial-results notice. A search can miss relevant files.
+Choose **Analyze Document** in an open project. When the analysis finishes, your Mac also looks for related Markdown files, including ones the author didn’t link. It looks for shared wording, phrases from cited passages and, for supported languages, similar meaning. For example, the East Quay pilot and the rollout plan both describe when to route traffic back.
+
+Click a filename to add it, or **Add both** to include the two files shown. When answering a question, use **Reply with both** to keep the question attached. The number beside the files opens more suggestions. Your draft stays in the box. Adding files sends nothing.
+
+To inspect more matches, choose **Add context (+) → Find Related Files…**. Search stops at nested checkouts. In the GitHub download it respects Git exclusions. Check the folder name and any partial-results notice. A search can miss relevant files.
 
 To ask for a second opinion, choose **Check with** your assistant. With no boxes checked, this uses the top matching excerpts. Check specific files first to narrow the request. The count shows how many excerpts are in scope. External checks always ask before sharing the current passage and excerpts. Your unsent answer stays in the composer. Inspect the suggestions, tick the files you want and choose **Include Files** or **Reply with Files**. Only those files join the review. Send when ready.
 
@@ -487,7 +495,7 @@ In **Overview**, select a card to see its sources and actions. “1 of 6 · 3 op
 ### Answer a question and review the edits
 
 1. Open the [East Quay pilot](../Examples/Atlas/product/clarity.md) and choose **Analyze Document**. Select the question about the request timeout and choose **Reply**. Check the [approved settings](../Examples/Atlas/product/settings.md) and answer “The approved East Quay request timeout is 30 seconds. State it explicitly in both files. Only change the two request timeout instructions.”
-2. Click **Include settings.md** beside your answer. You can also choose **Reply with settings.md** directly on the selected question to start the same reply with both files. The pilot stays included. You can also drop a saved Markdown file from the open folder into the message box or use the paperclip to choose files. Hover over the file count to verify the list. Duplicate names include their paths.
+2. Click **settings.md** beside your answer. When it’s the only suggestion, the button reads **Include settings.md**. The pilot stays included. You can also drop a saved Markdown file from the open folder into the message box or use the paperclip to choose files. Hover over the file count to verify the list. Duplicate names include their paths.
 3. Press **Return**. For **Document**, **Draft** or **Selected files**, Assistant asks for changes based on your answer. Other contexts support discussion. If no passage matches uniquely, check the text and clarify the answer.
 4. In **Overview**, compare the original and proposed text for each file. Dismiss unwanted suggestions before reviewing the remaining edits together for that file. **Apply Edit** changes an unsaved draft. **⌘Z** undoes that file’s batch.
 5. Return to the review tab and apply each file’s edits before saving either draft. Save the drafts, return to the original review and choose **Refresh Context**. Ask “Did I fix the missing request timeout unit in both files?” Check the two citations. The request timeout should now be 30 seconds in both files. The separate export timeouts still differ. [Review the saved changes together](#update-an-open-pull-request) before committing.
@@ -552,12 +560,12 @@ If Finder shows source text, search System Settings for **Extensions** and check
 
 Imagine you’re about to release a product. A teammate has edited the plan for what to do if the release goes wrong. You want to check exactly what changed, ask the author about it and put the agreed steps somewhere the team can find them.
 
-[Watch Markdown Viewer in action (2:33)](../site/assets/rollout-review.mp4) · [Read the transcript](https://sebastianwessel.github.io/markdown-viewer/guide.html#tour-transcript)
+[Watch Markdown Viewer in action (3:00)](../site/assets/rollout-review.mp4) · [Read the transcript](https://sebastianwessel.github.io/markdown-viewer/guide.html#tour-transcript)
 
 The film uses Atlas, a fictional library project, with simulated GitHub activity and recorded Codex responses. Your answers may differ. Open the [Atlas folder](../Examples/Atlas/README.md) in a local Git checkout to try the timeline. For GitHub actions, use a checkout with an open pull request.
 
 1. **Follow a change.** Select the rollout plan in Finder and press **Space**. Open it in Markdown Viewer, scroll the [timeline](#trace-a-change-through-time) and select a paragraph to follow just those lines.
-2. **Clarify an instruction.** In the [East Quay pilot](#find-instructions-that-leave-room-for-guessing), check what “30” means against the approved settings. Choose **Reply** and ask for 30 seconds in both files. Choose **Include settings.md**, [review both edits](#answer-a-question-and-review-the-edits) and save both drafts. Refresh the context and ask whether both files now specify the unit.
+2. **Clarify an instruction.** In the [East Quay pilot](#find-instructions-that-leave-room-for-guessing), check what “30” means against the approved settings. Choose **Reply** and ask for 30 seconds in both files. Click **settings.md**, [review both edits](#answer-a-question-and-review-the-edits) and save both drafts. Refresh the context and ask whether both files now specify the unit.
 3. **Review the pull request.** [Open a pull request](#review-a-specific-pull-request) and choose **Compare**. Choose **Analyze Pull Request** and check the timeout against both sources. The film demonstrates this step in a local comparison, where the action is **Analyze Changes**. Select the passage, add a question and choose **Prepare Review**. [Check the lines and account](#submit-a-github-review) before submitting or saving a pending review.
 4. **Address the feedback.** As the author, choose **Edit Locally** on a comment. Save each fix and [compare the files together](#update-an-open-pull-request). Check the ones that belong together and choose **Commit and Push**.
 5. **Publish a guide.** Write the rollback steps in Live and link to them from the plan. [Create a pull request](#create-a-pull-request-from-saved-files), select both files and name the branch. Check the title and preview the description before creating the pull request.

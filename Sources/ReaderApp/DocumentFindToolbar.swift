@@ -130,6 +130,18 @@ final class DocumentFindToolbar: NSObject, NSSearchFieldDelegate {
         item.searchField.isEnabled = item.isEnabled
     }
 
+    private var displaced: [NSToolbarItem] = []
+
+    private func restoreToolbar() {
+        let items = displaced
+        displaced = []
+        for item in items { item.isHidden = false }
+    }
+
+    func controlTextDidEndEditing(_ notification: Notification) {
+        restoreToolbar()
+    }
+
     func perform(_ action: NSTextFinder.Action) {
         guard let item = toolbarItem, let text = target(), text.window?.attachedSheet == nil else {
             return
@@ -149,8 +161,17 @@ final class DocumentFindToolbar: NSObject, NSSearchFieldDelegate {
             showResult(found: true)
             updateCount(query: query, text: text, result: selection)
         } else if action == .showFindInterface || field.stringValue.isEmpty {
+            // At minimum width AppKit may have moved Find to overflow.
+            // Temporarily make room in this window only, without removing
+            // items from other windows that share this toolbar identifier.
+            if !item.isVisible, displaced.isEmpty, let toolbar = item.toolbar {
+                displaced = toolbar.items.filter { $0 !== item && !$0.isHidden }
+                for other in displaced { other.isHidden = true }
+                text.window?.contentView?.superview?.layoutSubtreeIfNeeded()
+            }
             item.beginSearchInteraction()
             field.selectText(nil)
+            if field.currentEditor() == nil { restoreToolbar() }
         } else {
             find(field.stringValue, in: text, backwards: action == .previousMatch)
         }
@@ -186,6 +207,7 @@ final class DocumentFindToolbar: NSObject, NSSearchFieldDelegate {
             invalidateCount()
             showResult(found: true)
             toolbarItem?.endSearchInteraction()
+            restoreToolbar()
             if let text = target() { text.window?.makeFirstResponder(text) }
         default: return false
         }

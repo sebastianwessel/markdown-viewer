@@ -33,6 +33,8 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var writingItems: [NSMenuItem] = []
     private var comparisonItems: [NSMenuItem] = []
     private var writerCommands: [NSMenuItem] = []
+    private var undoItem = NSMenuItem()
+    private var redoItem = NSMenuItem()
     private let baselineMenu = NSMenu()
     private var fileMenu: NSMenu?
     private var shareItem = NSMenuItem()
@@ -287,6 +289,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
     ) -> ReaderWindow? {
         let root = input.standardizedFileURL.resolvingSymlinksInPath()
         if let reader = Self.readerForFolder(root, among: readers.values, openLandingDocument: openLandingDocument) {
+            reader.openedProjectRoot = root
             reader.folderAccessChanged()
             if openLandingDocument, reader.documentURL == nil, let document = ReaderView.landingDocument(in: root) {
                 reader.navigate(to: document)
@@ -307,7 +310,9 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
             reader.refreshIfChanged()
             return present(reader, replacing: origin)
         }
-        return showReader(root: root, document: url, replacing: origin)
+        let reader = showReader(root: root, document: url, replacing: origin)
+        reader?.openedProjectRoot = origin?.openedProjectRoot
+        return reader
     }
 
     private func showReader(root: URL?, document: URL?, replacing origin: ReaderWindow?) -> ReaderWindow? {
@@ -345,6 +350,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
         do {
             let sibling = try ReaderWindow(root: origin.treeRoot, document: document, textSize: preferences.textSize)
             guard let window = sibling.window else { return nil }
+            sibling.openedProjectRoot = origin.openedProjectRoot
             register(sibling)
             if let root = sibling.treeRoot { workspace.remember(root) }
             switch destination {
@@ -443,10 +449,16 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard let fileMenu else { return }
         let reader = reader?.window?.attachedSheet == nil ? reader : nil
         let writer = reader?.writer
+        updateHistoryMenus(for: writer)
         for item in writingItems { item.isHidden = writer == nil }
         let comparing = reader?.showsComparisonCommands == true
         for item in comparisonItems { item.isHidden = !comparing }
-        for item in writerCommands { item.target = writer }
+        for item in writerCommands {
+            item.target = writer
+            if item.action == #selector(WritingWindow.revertToSaved(_:)), let writer {
+                item.title = writer.revertTitle
+            }
+        }
         let originalAvailable = reader?.availableOriginalURL != nil && writer == nil
         let picker = originalAvailable ? reader?.sharingPicker : nil
         if picker !== activeSharingPicker {
@@ -467,10 +479,25 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
         reviewItem.isEnabled = reviewMenu.numberOfItems > 0
     }
 
+    // Keep document history available from the preview and sidebars. Search,
+    // chat and other text fields must retain their own responder-chain history.
+    private func updateHistoryMenus(for writer: WritingWindow?) {
+        let focusedText = writer?.host?.firstResponder as? NSTextView
+        let target = focusedText?.isEditable == true && focusedText !== writer?.editor ? nil : writer
+        undoItem.target = target
+        redoItem.target = target
+        undoItem.action = target == nil ? Selector(("undo:")) : #selector(WritingWindow.undoMarkdown(_:))
+        redoItem.action = target == nil ? Selector(("redo:")) : #selector(WritingWindow.redoMarkdown(_:))
+        undoItem.title = target?.editor.undoManager?.undoMenuItemTitle ?? localized("Undo")
+        redoItem.title = target?.editor.undoManager?.redoMenuItemTitle ?? localized("Redo")
+    }
+
     func menuNeedsUpdate(_ menu: NSMenu) {
         let activeReader = NSApp.keyWindow?.windowController as? ReaderWindow
         let reader = activeReader?.window?.attachedSheet == nil ? activeReader : nil
-        if menu === recentMenu {
+        if menu === undoItem.menu {
+            updateHistoryMenus(for: reader?.writer)
+        } else if menu === recentMenu {
             recentMenu.removeAllItems()
             let urls = NSDocumentController.shared.recentDocumentURLs
             WorkspaceLocations.addDestinations(urls, to: menu, target: self, action: #selector(openRecent(_:)))
@@ -580,6 +607,9 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
             keyEquivalent: "s"
         )
         saveAs.keyEquivalentModifierMask = [.command, .shift]
+        let revert = file.addItem(
+            withTitle: writingString("revertToSaved"), action: #selector(WritingWindow.revertToSaved(_:)),
+            keyEquivalent: "")
         #if !APP_STORE
             file.addItem(
                 withTitle: FileProposal.title, action: #selector(ReaderWindow.proposeDocument(_:)), keyEquivalent: "")
@@ -605,9 +635,10 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
         file.addItem(.separator())
         file.addItem(withTitle: localized("Print…"), action: #selector(ReaderWindow.printMarkdown(_:)), keyEquivalent: "p")
         let edit = section(localized("Edit"))
-        edit.addItem(withTitle: localized("Undo"), action: Selector(("undo:")), keyEquivalent: "z")
-        let redo = edit.addItem(withTitle: localized("Redo"), action: Selector(("redo:")), keyEquivalent: "z")
-        redo.keyEquivalentModifierMask = [.command, .shift]
+        edit.delegate = self
+        undoItem = edit.addItem(withTitle: localized("Undo"), action: Selector(("undo:")), keyEquivalent: "z")
+        redoItem = edit.addItem(withTitle: localized("Redo"), action: Selector(("redo:")), keyEquivalent: "z")
+        redoItem.keyEquivalentModifierMask = [.command, .shift]
         edit.addItem(.separator())
         edit.addItem(withTitle: localized("Cut"), action: #selector(NSText.cut(_:)), keyEquivalent: "x")
         edit.addItem(withTitle: localized("Copy"), action: #selector(NSText.copy(_:)), keyEquivalent: "c")
@@ -635,7 +666,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
         useSelection.tag = NSTextFinder.Action.setSearchString.rawValue
         let format = section(writingString("format"))
         WritingWindow.addCommands(to: format)
-        writingItems = [save, saveAs, replace] + menu.items.filter { $0.submenu === format }
+        writingItems = [save, saveAs, revert, replace] + menu.items.filter { $0.submenu === format }
         let view = section(localized("View"))
         view.delegate = self
         preferences.addItems(to: view)
@@ -655,7 +686,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
         writingItems += [sourceItem, previewItem, writingSeparator]
         writerCommands =
             format.items.filter { !$0.isSeparatorItem }.flatMap { $0.submenu?.items ?? [$0] } + [
-                sourceItem, previewItem, save, saveAs,
+                sourceItem, previewItem, save, saveAs, revert,
             ]
         for item in writingItems { item.isHidden = true }
         #if !APP_STORE

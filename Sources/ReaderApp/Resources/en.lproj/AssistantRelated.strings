@@ -1,6 +1,9 @@
 "include" = "Include %@";
 "hint" = "Linked from %@. Add this file to the review before sending.";
-"others" = "Other linked files";
+"others" = "More related files";
+"both" = "Add both";
+"replyBoth" = "Reply with both";
+"match" = "%@ · Related passage on this Mac\n%@";
 "replyWith" = "Reply with %@";
 "find" = "Find Related Files…";
 "title" = "Related Files";

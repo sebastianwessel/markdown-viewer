@@ -566,10 +566,13 @@ final class NavigationStateCoherenceTests: XCTestCase {
             timeline.bar.onSelect?(0)
             try await waitUntil { session.isPreviewingHistory }
             XCTAssertTrue(session.focusedReader.textView.string.contains("Before"))
-            timeline.bar.onClose?()
-            XCTAssertFalse(session.isPreviewingHistory)
-            XCTAssertNil(timeline.bar.superview)
+            timeline.bar.onSelect?(timeline.count - 1)
+            try await waitUntil { !session.isPreviewingHistory }
+            XCTAssertNotNil(timeline.bar.superview)
             controller.showFileHistory()
+            XCTAssertEqual(timeline.bar.intrinsicContentSize.height, 96)
+            timeline.bar.setExpanded(false)
+            XCTAssertEqual(timeline.bar.intrinsicContentSize.height, 32)
             XCTAssertNotNil(timeline.bar.superview)
             try Data("# Replacement".utf8).write(to: files.edited)
             timeline.bar.onSelect?(0)
@@ -675,11 +678,17 @@ final class NavigationStateCoherenceTests: XCTestCase {
             XCTAssertEqual(session.timeline.selectedIndex, 3)
             XCTAssertEqual(session.summaryInput?.snapshot.old, Data(current.utf8))
             XCTAssertEqual(session.summaryInput?.snapshot.new, try Data(contentsOf: files.clean))
-            session.timeline.bar.onClose?()
+            session.timeline.bar.setExpanded(false)
+            XCTAssertTrue(session.isActive)
+            XCTAssertEqual(session.timeline.bar.intrinsicContentSize.height, 48)
+            XCTAssertNotNil(session.timeline.bar.superview)
+            controller.toggleChanges(nil)
             XCTAssertFalse(session.isActive)
             XCTAssertTrue(split.splitViewItems[2].isCollapsed)
             XCTAssertNil(controller.activeAssistant)
-            XCTAssertNil(session.timeline.bar.superview)
+            await session.timeline.discovery?.value
+            XCTAssertNotNil(session.timeline.bar.superview)
+            XCTAssertEqual(session.timeline.bar.intrinsicContentSize.height, 32)
             controller.toggleChanges(nil)
             try await waitUntil { session.isReady }
             let question = "Who changed the timeout?"

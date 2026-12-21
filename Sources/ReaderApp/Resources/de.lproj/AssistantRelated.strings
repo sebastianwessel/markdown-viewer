@@ -1,6 +1,9 @@
 "include" = "%@ einbeziehen";
 "hint" = "In %@ verlinkt. Diese Datei vor dem Senden in die Prüfung einbeziehen.";
-"others" = "Weitere verlinkte Dateien";
+"others" = "Weitere verwandte Dateien";
+"both" = "Beide hinzufügen";
+"replyBoth" = "Mit beiden antworten";
+"match" = "%@ · Ähnliche Passage auf diesem Mac\n%@";
 "replyWith" = "Mit %@ antworten";
 "find" = "Verwandte Dateien suchen …";
 "title" = "Verwandte Dateien";

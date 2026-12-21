@@ -171,4 +171,137 @@ final class AssistantProjectSearchTests: XCTestCase {
         XCTAssertEqual(panel.question.string, "private answer")
         XCTAssertEqual(calls, 1)
     }
+
+    func testAnalysisOffersUnlinkedAndLinkedDocumentsWithoutSharingThem() async throws {
+        try await includeSuggestions(together: true)
+    }
+
+    func testAddingOneSuggestionKeepsTheOtherAndTheReply() async throws {
+        try await includeSuggestions(together: false)
+    }
+
+    private func includeSuggestions(together: Bool) async throws {
+        _ = NSApplication.shared
+        let context = try sample()
+        let root = context.root
+        let file = context.document
+        let source = context.source + "\n[Console](console.md)"
+        let console = root.appendingPathComponent("console.md")
+        let unlinked = root.appendingPathComponent("ops/budget.md")
+        try Data(source.utf8).write(to: file)
+        try Data("Private console definition".utf8).write(to: console)
+        let chat = try XCTUnwrap(ReviewAssistant(document: file, markdown: source, diff: nil, selection: nil))
+        let host = NSWindow(
+            contentRect: .init(x: 0, y: 0, width: 650, height: 520), styleMask: [.titled], backing: .buffered,
+            defer: false)
+        host.isReleasedWhenClosed = false
+        defer {
+            chat.close()
+            host.close()
+        }
+        chat.relatedRoot = { root }
+        chat.services.defaults = try XCTUnwrap(UserDefaults(suiteName: UUID().uuidString))
+        chat.services.availability = { .available }
+        #if !APP_STORE
+            chat.services.discover = { [] }
+        #endif
+        var sent = [String]()
+        chat.services.localAnswer = { prompt in
+            sent.append(prompt)
+            return "A short answer."
+        }
+        chat.services.localAnalysis = { prompt in
+            sent.append(prompt)
+            return "Pilot\n[question] Which unit? [[cite:ATLAS_TIMEOUT to 30 seconds.]]"
+        }
+        let panel = chat.panel
+        chat.present(in: host)
+        func wait(_ done: () -> Bool) async throws {
+            for _ in 0..<500 {
+                if done() { return }
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            XCTFail("No UI update")
+        }
+        try await wait { panel.ready && panel.related.options == [console] }
+        XCTAssertTrue(sent.isEmpty)
+        panel.question.string = "What is the setting?"
+        chat.textDidChange(Notification(name: NSText.didChangeNotification, object: panel.question))
+        panel.submit.performClick(nil)
+        try await wait { panel.ready && sent.count == 1 }
+        XCTAssertEqual(panel.related.options, [console])
+        let analyze = try XCTUnwrap(panel.suggestions.arrangedSubviews.first as? NSButton)
+        analyze.performClick(nil)
+        try await wait { panel.ready && panel.related.options.contains(unlinked) }
+        XCTAssertNil(chat.project)
+        XCTAssertEqual(panel.related.options, [console, unlinked])
+        XCTAssertNil(chat.searchSheet)
+        XCTAssertFalse(sent.joined().contains("Private console definition"))
+        XCTAssertFalse(sent.joined().contains("before restarting"))
+        panel.contentView?.layoutSubtreeIfNeeded()
+        let both = try XCTUnwrap(
+            panel.related.arrangedSubviews.compactMap { $0 as? NSButton }.first {
+                $0.title == relatedString("replyBoth")
+            })
+        XCTAssertFalse(both.isHidden)
+        if together {
+            both.performClick(nil)
+        } else {
+            let first = try XCTUnwrap(panel.related.arrangedSubviews.first as? NSButton)
+            first.performClick(nil)
+            try await wait { chat.project?.files.count == 2 }
+            XCTAssertEqual(panel.related.options, [unlinked])
+            XCTAssertEqual(panel.replyTitle.stringValue, "Which unit?")
+            panel.question.string = "Keep the approved value."
+            chat.textDidChange(Notification(name: NSText.didChangeNotification, object: panel.question))
+            first.performClick(nil)
+            try await wait { chat.project?.files.count == 3 }
+            XCTAssertEqual(panel.question.string, "Keep the approved value.")
+        }
+        try await wait { chat.project != nil }
+        XCTAssertEqual(chat.project?.files.map(\.url), [file, console, unlinked])
+        XCTAssertFalse(panel.replyBanner.isHidden)
+        XCTAssertEqual(panel.replyTitle.stringValue, "Which unit?")
+        XCTAssertEqual(sent.count, 2)
+    }
+
+    func testAutomaticSuggestionsSkipBroadFoldersAndUnrelatedWords() throws {
+        let context = try sample()
+        XCTAssertFalse(AssistantProjectSearch.canSuggest(in: FileManager.default.homeDirectoryForCurrentUser))
+        let result = try AssistantProjectSearch.scan(context, focus: nil, evidence: ["ATLAS_TIMEOUT"])
+        XCTAssertEqual(result.matches.filter(\.suggested).map { $0.id.lastPathComponent }, ["budget.md"])
+    }
+
+    func testOpeningLooseFileDoesNotAuthorizeAutomaticFolderSearch() throws {
+        _ = NSApplication.shared
+        let context = try sample()
+        let loose = try ReaderWindow(url: context.document)
+        defer { loose.close() }
+        XCTAssertFalse(loose.allowsProjectSuggestions)
+        let folder = try ReaderWindow(root: context.root, document: context.document)
+        defer { folder.close() }
+        XCTAssertTrue(folder.allowsProjectSuggestions)
+    }
+
+    func testAtlasCitedRecoveryRuleRanksUnlinkedRolloutAndRejectsChangedBytes() async throws {
+        let project = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("Examples/Atlas")
+        let folder = try sample().root.appendingPathComponent("Atlas")
+        try FileManager.default.copyItem(at: project, to: folder)
+        let document = folder.appendingPathComponent("product/clarity.md")
+        let source = try String(contentsOf: document, encoding: .utf8)
+        let context = AssistantRelatedContext(document: document, source: source, root: folder, included: [document])
+        let quote = "If the error rate exceeds 2%, route traffic back to us-east."
+        XCTAssertTrue(source.contains(quote))
+        let search = try AssistantProjectSearch.scan(context, focus: nil, evidence: [quote])
+        let linked = await context.suggestions()
+        let result = try XCTUnwrap(search.matches.first { $0.suggested && !linked.contains($0.id) })
+        XCTAssertEqual(result.id.lastPathComponent, "rollout.md")
+        XCTAssertTrue(result.excerpt.contains("five consecutive minutes"))
+        try Data("changed".utf8).write(to: result.id)
+        do {
+            try await AssistantProjectSearch.validate([result], checkout: search.checkout, in: context)
+            XCTFail("A changed suggestion must be reviewed again")
+        } catch {}
+    }
 }

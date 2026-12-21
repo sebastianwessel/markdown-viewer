@@ -48,6 +48,28 @@ final class MarkdownWritingStyleTests: XCTestCase {
         XCTAssertEqual(Array(view.string.utf8), Array(source.utf8))
     }
 
+    func testEditingFrontMatterDelimiterRedrawsFollowingLinesWithTheNewFont() throws {
+        let view = editor("---\ntitle: Atlas rollout\nrelease: 2.4\n---\n\n# Atlas")
+        let style = MarkdownWritingStyle()
+        let layout = try XCTUnwrap(view.layoutManager)
+        func titleGlyphs() -> [NSGlyph] {
+            let title = (view.string as NSString).range(of: "title: Atlas rollout")
+            layout.ensureLayout(forCharacterRange: title)
+            let glyphs = layout.glyphRange(forCharacterRange: title, actualCharacterRange: nil)
+            return (glyphs.location..<glyphs.upperBound).map { layout.glyph(at: $0) }
+        }
+        style.apply(to: view, selection: NSRange(), live: true, textSize: .standard)
+        XCTAssertFalse(titleGlyphs().isEmpty)
+        XCTAssertTrue((try attribute(.font, "title", in: view) as NSFont).isFixedPitch)
+        view.insertText("Revised ", replacementRange: NSRange(2..<2))
+        style.apply(to: view, selection: view.selectedRange(), live: true, textSize: .standard)
+        XCTAssertFalse((try attribute(.font, "title", in: view) as NSFont).isFixedPitch)
+        let immediately = titleGlyphs()
+        layout.invalidateGlyphs(
+            forCharacterRange: NSRange(0..<view.string.utf16.count), changeInLength: 0, actualCharacterRange: nil)
+        XCTAssertEqual(immediately, titleGlyphs())
+    }
+
     func testSetextTitleAndUnderlineReparseTogether() throws {
         for marker in ["===", "--"] {
             let view = editor("Intro\r\n\r\nTitle\r\nSubtitle\r\n\(marker)\r\n\r\nBody")

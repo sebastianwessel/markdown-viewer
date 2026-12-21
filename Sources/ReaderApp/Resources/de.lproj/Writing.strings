@@ -18,6 +18,15 @@
 "alreadyEditingDetail" = "Beende zuerst die Bearbeitung des anderen Dokuments oder wähle einen anderen Namen.";
 "save" = "Sichern";
 "saveAs" = "Sichern unter …";
+"edited" = "Bearbeitet";
+"revertToSaved" = "Gesicherte Version wiederherstellen …";
+"discardChanges" = "Änderungen verwerfen …";
+"revertAction" = "Wiederherstellen";
+"discardAction" = "Änderungen verwerfen";
+"discardQuestion" = "Änderungen an „%@“ verwerfen?";
+"revertDetail" = "Der aktuelle Inhalt der Datei ersetzt diesen Entwurf. Du kannst das rückgängig machen.";
+"discardDetail" = "Der Entwurf wird geleert und bleibt geöffnet. Du kannst das rückgängig machen.";
+"revertFailed" = "Die gesicherte Datei konnte nicht geöffnet werden. Dein Entwurf bleibt unverändert.";
 "saveFailed" = "Dein Dokument konnte nicht gesichert werden.";
 "cancel" = "Abbrechen";
 "discard" = "Nicht sichern";

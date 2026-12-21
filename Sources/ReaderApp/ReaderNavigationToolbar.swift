@@ -16,6 +16,13 @@ final class ReaderNavigationToolbar: NSObject {
         pathControl.historicalTitle = name
     }
 
+    func setEditingStatus(_ status: String, edited: Bool) {
+        pathControl.edited = edited
+        pathControl.editingStatus = status
+    }
+
+    func setPathWidth(_ width: CGFloat) { pathControl.pathWidth = width }
+
     private func updateOverflow() {
         guard let pathItem else { return }
         let menu = NSMenuItem(title: pathControl.toolTip ?? pathItem.label, action: nil, keyEquivalent: "")
@@ -42,7 +49,7 @@ final class ReaderNavigationToolbar: NSObject {
         item.paletteLabel = item.label
         item.isNavigational = true
         item.autovalidates = false
-        item.visibilityPriority = .high
+        item.visibilityPriority = .init(rawValue: 1600)
         for (index, button) in item.subitems.enumerated() {
             button.toolTip = labels[index] + (index == 0 ? " (⌘[)" : " (⌘])")
             button.autovalidates = false
@@ -55,7 +62,7 @@ final class ReaderNavigationToolbar: NSObject {
     func makePathItem(identifier: NSToolbarItem.Identifier) -> NSToolbarItem {
         let item = NSToolbarItem(itemIdentifier: identifier)
         item.label = localized("Document path")
-        item.visibilityPriority = .high
+        item.visibilityPriority = .user
         item.isNavigational = true
         item.isBordered = false
         item.autovalidates = false
@@ -151,11 +158,49 @@ final class ReaderBreadcrumb: NSView {
 
     required init?(coder: NSCoder) { nil }
 
-    var historicalTitle: String? {
-        didSet {
-            file.stringValue = historicalTitle ?? componentNames.last ?? ""
-            needsLayout = true
+    var historicalTitle: String? { didSet { updateTitle() } }
+    var edited = false
+    var editingStatus = "" { didSet { if editingStatus != oldValue { updateTitle() } } }
+
+    private func updateTitle() {
+        let name = historicalTitle ?? componentNames.last ?? ""
+        let full = editingStatus.isEmpty ? name : name + " — " + editingStatus
+        file.setAccessibilityLabel(full)
+        file.toolTip = [urls.last?.path, editingStatus.isEmpty ? nil : editingStatus]
+            .compactMap { $0 }.joined(separator: "\n")
+        if editingStatus.isEmpty {
+            file.stringValue = name
+        } else {
+            let title = NSMutableAttributedString()
+            let width = (full as NSString).size(withAttributes: [
+                .font: NSFont.systemFont(ofSize: 13, weight: .semibold)
+            ]).width
+            let short = edited && width + 17 > pathWidth
+            if short {
+                title.append(
+                    NSAttributedString(
+                        string: "● ",
+                        attributes: [
+                            .font: NSFont.systemFont(ofSize: 10), .foregroundColor: NSColor.controlAccentColor,
+                        ]))
+            }
+            title.append(
+                NSAttributedString(
+                    string: name, attributes: [.font: NSFont.systemFont(ofSize: 13, weight: .semibold)]))
+            if !short {
+                title.append(
+                    NSAttributedString(
+                        string: " — " + editingStatus,
+                        attributes: [
+                            .font: NSFont.systemFont(ofSize: 12), .foregroundColor: NSColor.secondaryLabelColor,
+                        ]))
+            }
+            let paragraph = NSMutableParagraphStyle()
+            paragraph.lineBreakMode = .byTruncatingMiddle
+            title.addAttribute(.paragraphStyle, value: paragraph, range: NSRange(0..<title.length))
+            file.attributedStringValue = title
         }
+        needsLayout = true
     }
 
     @discardableResult
@@ -190,21 +235,28 @@ final class ReaderBreadcrumb: NSView {
             addSubview(separator)
             separators.append(separator)
         }
-        file.stringValue = historicalTitle ?? componentNames.last ?? ""
-        file.toolTip = urls.last?.path
+        updateTitle()
         needsLayout = true
         return true
     }
 
+    var pathWidth: CGFloat = 188 {
+        didSet {
+            guard pathWidth != oldValue else { return }
+            updateTitle()
+            invalidateIntrinsicContentSize()
+        }
+    }
+
     override var intrinsicContentSize: NSSize {
-        NSSize(width: 188, height: inToolbar ? 40 : ReaderChrome.actionSize)
+        NSSize(width: pathWidth, height: inToolbar ? 40 : ReaderChrome.actionSize)
     }
 
     override func layout() {
         super.layout()
         let available = bounds.width
         guard available > 1 else { return }
-        let filenameWidth = (file.stringValue as NSString).size(withAttributes: [.font: file.font ?? NSFont.systemFont(ofSize: 12)]).width
+        let filenameWidth = file.attributedStringValue.size().width
         let naturalFile = max(24, ceil(filenameWidth) + 12)
         let widths = folders.map { min(280, max(ReaderChrome.actionSize, ceil($0.attributedTitle.size().width) + 18)) }
         let separatorWidth: CGFloat = 15

@@ -29,7 +29,7 @@ The GitHub archive is ad-hoc signed and lacks Apple notarization. If macOS block
 
 ![Codex reviewing the Atlas pilot with matching source highlights](site/assets/assistant.webp)
 
-**[Watch Markdown Viewer in action](site/assets/rollout-review.mp4) (2:33).** Follow [Atlas](Examples/Atlas/README.md), a fictional library search project, from browsing file history to answering a finding in chat and reviewing a pull request. The [optional walkthrough](docs/reader-guide.md#example-walkthrough-for-a-release-plan) shows how to spot the edit, address comments across files and publish a follow-up guide.
+**[Watch Markdown Viewer in action](site/assets/rollout-review.mp4) (3:00).** Follow [Atlas](Examples/Atlas/README.md), a fictional library search project, from browsing file history to answering a finding in chat and reviewing a pull request. The [optional walkthrough](docs/reader-guide.md#example-walkthrough-for-a-release-plan) shows how to spot the edit, address comments across files and publish a follow-up guide.
 
 ## Updates and support
 

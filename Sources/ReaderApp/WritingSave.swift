@@ -10,6 +10,63 @@ extension WritingWindow {
     @objc func saveMarkdown(_ sender: Any?) { save(asCopy: false) { _ in } }
     @objc func saveMarkdownAs(_ sender: Any?) { save(asCopy: true) { _ in } }
 
+    var revertTitle: String {
+        writingString(draft.fileURL == nil ? "discardChanges" : "revertToSaved")
+    }
+
+    var canRevertToSaved: Bool {
+        canPerformCommands && editor.isEditable && hasChanges && readerOwner?.writer === self
+    }
+
+    @objc func revertToSaved(_ sender: Any?) {
+        guard canRevertToSaved, let window = host else { return }
+        let original = draft
+        let text = editor.string
+        let untitled = original.fileURL == nil
+        let action = writingString(untitled ? "discardAction" : "revertAction")
+        let alert = NSAlert.reviewConfirmation(
+            String(format: writingString("discardQuestion"), window.title),
+            detail: writingString(untitled ? "discardDetail" : "revertDetail"),
+            action: action, cancel: writingString("cancel"))
+        alert.beginSheetModal(for: window) { [weak self] response in
+            guard response == .alertSecondButtonReturn else { return }
+            Task { @MainActor [weak self] in
+                let result = await Task.detached(priority: .userInitiated) {
+                    Result { try original.fileURL.map(MarkdownDraft.init(contentsOf:)) ?? MarkdownDraft() }
+                }.value
+                // A slow file read must never overwrite newer typing, a Save As
+                // or an editor that has since been replaced in the same tab.
+                guard let self, canRevertToSaved, draft.fileURL == original.fileURL,
+                    draft.savedBytes == original.savedBytes, editor.string.utf8.elementsEqual(text.utf8)
+                else { return }
+                do {
+                    let saved = try result.get()
+                    let offset = min(editor.selectedRange().location, saved.text.utf16.count)
+                    let caret = NSRange(location: offset, length: 0)
+                    adoptRevertedDraft(saved)
+                    if text.utf8.elementsEqual(saved.text.utf8) {
+                        textDidChange(Notification(name: NSText.didChangeNotification, object: editor))
+                    } else {
+                        guard editor.insertLiteral(saved.text, replacing: NSRange(0..<text.utf16.count)) else {
+                            adoptRevertedDraft(original)
+                            return
+                        }
+                        editor.undoManager?.setActionName(action)
+                    }
+                    window.makeFirstResponder(editor)
+                    editor.setSelectedRange(Range(caret, in: saved.text) == nil ? NSRange() : caret)
+                    editor.scrollRangeToVisible(editor.selectedRange())
+                    updateWritingToolbar()
+                } catch {
+                    let failure = NSAlert()
+                    failure.messageText = writingString("revertFailed")
+                    failure.informativeText = error.localizedDescription
+                    _ = await failure.beginSheetModal(for: window)
+                }
+            }
+        }
+    }
+
     func save(asCopy: Bool, completion: @escaping (Bool) -> Void) {
         guard let window = host, canPerformCommands else {
             completion(false)

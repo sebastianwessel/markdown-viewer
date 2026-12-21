@@ -24,6 +24,9 @@ See [verification](verification.md) for results from all eight checks. Keep rele
 
 | Feedback | Outcome | Checks |
 | --- | --- | --- |
+| Keep navigation stable while editing and show unsaved changes. | Retain the path and centered modes. Use the toolbar and menus for Undo, Redo, Save, Save As and a confirmed, undoable revert. Refresh glyphs after edits that change the font of following lines. | MD-WRITE, MD-WINDOW-DESIGN |
+| Suggest affected files after analyzing a document. | Rank linked and unlinked Markdown locally in the eligible project. Let the reader choose either file or both without sending a message. | MD-REVIEW-ASSISTANT |
+| Keep history navigation distinct from leaving Compare. | Remove the timeline close button. Keep the latest version and compact or expanded details accessible. | MD-GIT-COMPARISON-LAYOUT |
 | Find unlinked files, retain project roots and follow notes into Edit. | Added local ranking and opt-in excerpt suggestions, per-project navigation, independent GitHub availability, direct editing of the latest local comparison, draft note tracking and responsive history and drop targets. | [Atlas project and writing checks](verification.md#project-discovery-and-editing) |
 | Suggest linked files, simplify replies and let content scroll beneath the controls. | Added a single-step reply with linked settings, provisional text and edit previews, continuous prioritized findings and one floating composer. Removed the stray message background. Added file drag feedback and softened the timeline edge. | [Linked Atlas reply and floating controls](verification.md#linked-atlas-reply-and-floating-controls) |
 | Make Assistant results easier to act on and verify the full Atlas flow. | Overview appears after analysis, with up to 12 entries initially. Reviewed and saved two real Codex suggestions and rechecked both files in the same conversation. | [Atlas Codex review](verification.md#atlas-codex-review) |

@@ -99,6 +99,7 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
     private var memoryKey: AssistantMemory.Key?
     private var revision = ""
     let sourceURL: URL
+    var allowsProjectSuggestions: () -> Bool = { true }
     var relatedRoot: (() -> URL?)?
     private var generation: UUID?
     var questionRevisions: String? { summary == nil ? nil : revision }
@@ -389,6 +390,43 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         }
         searchSheet = sheet
         sheet.present(on: host, focus: reply?.passage) { [weak self] in self?.searchSheet = nil }
+    }
+
+    private var rejectedSuggestions: UUID?
+    private var inclusion: Task<Void, Never>?
+
+    private func includeRecommendations(_ matches: [AssistantProjectSearch.Match], checkout: URL?, asReply: Bool) {
+        guard !matches.isEmpty, canExtendContext, request == nil, !editingDraft,
+            let context = panel.related.context, allowsProjectSuggestions()
+        else { return }
+        let reply = asReply ? relatedReply : replying
+        guard !asReply || reply != nil else { return }
+        let key = memoryKey
+        let revision = analysis.revision
+        let position = analysis.selection
+        inclusion?.cancel()
+        inclusion = Task { [weak self] in
+            let valid: Bool
+            do {
+                try await AssistantProjectSearch.validate(matches, checkout: checkout, in: context)
+                valid = true
+            } catch { valid = false }
+            guard let self, !Task.isCancelled, self.canExtendContext, self.request == nil, self.memoryKey == key,
+                self.analysis.revision == revision, self.panel.related.context == context,
+                self.relatedRoot?() == context.root, self.analysis.selection == position,
+                (asReply ? self.relatedReply : self.replying)?.question == reply?.question
+            else { return }
+            if !self.isCurrent {
+                self.invalidate()
+                return
+            }
+            if !valid || !self.extendContext(matches.map(\.id), reply: reply, expected: matches.map(\.bytes)) {
+                self.rejectedSuggestions = revision
+                self.panel.related.clearRecommendations()
+                self.notice = relatedString("changed")
+                self.updateControls()
+            }
+        }
     }
 
     private var canExtendContext: Bool {
@@ -844,6 +882,9 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         panel.source.addItems(withTitles: conversation.scopes.map { assistantString($0.rawValue) })
         connect(panel.modes, #selector(changePage))
         connect(panel.reviewDisclosure, #selector(foldReview))
+        panel.related.onRecommendation = { [weak self] matches, checkout, asReply in
+            self?.includeRecommendations(matches, checkout: checkout, asReply: asReply)
+        }
         panel.related.onInclude = { [weak self] urls, asReply in
             guard let self, self.canExtendContext else { return false }
             let reply = asReply ? self.relatedReply : nil
@@ -955,6 +996,8 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
     private func endSession() {
         guard !closed else { return }
         closed = true
+        panel.related.cancel()
+        inclusion?.cancel()
         searchSheet?.close()
         onClearHighlights?()
         #if !APP_STORE
@@ -1249,10 +1292,16 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
 
     private func updateRelated() {
         let included = scope == .project ? project?.files.map(\.url) ?? [] : [sourceURL]
+        let suggest =
+            scope == .document && analysis.fullAnalysis && !analysis.loading && !analysis.stale
+            && analysis.revision != rejectedSuggestions && allowsProjectSuggestions()
+            && canExtendContext && provider != nil
         panel.related.update(
             document: sourceURL, source: canExtendContext ? conversation.contexts[.document] : nil,
             root: relatedRoot?(), included: included, enabled: request == nil && !stale && provider != nil,
-            offerReply: canExtendContext && relatedReply != nil)
+            offerReply: canExtendContext && relatedReply != nil,
+            analysis: suggest ? analysis.revision : nil,
+            evidence: suggest ? analysis.findings.items.prefix(12).flatMap { $0.evidence.map(\.quote) } : [])
     }
 
     private func updateControls() {
@@ -1517,6 +1566,7 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         else { return }
         if provider == nil { panel.providers.removeItem(at: 0) }
         if provider != model {
+            panel.related.clearRecommendations()
             clearQuotedDraft()
             panel.question.resetDraftHistory()
         }
@@ -1531,6 +1581,7 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
 
     @objc private func newChat() {
         guard request == nil, let provider else { return }
+        panel.related.clearRecommendations()
         replying = nil
         if scope == .draft {
             priorDraftFindings[provider] = nil

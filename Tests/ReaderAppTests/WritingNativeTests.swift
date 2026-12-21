@@ -34,7 +34,9 @@ final class WritingNativeTests: XCTestCase {
         XCTAssertEqual(mode.selectedIndex, 0)
         writer.toggleSource(nil)
         XCTAssertEqual(mode.selectedIndex, 1)
-        let menus = toolbar.items.compactMap { $0 as? NSMenuToolbarItem }
+        let menus = toolbar.items.compactMap { $0 as? NSMenuToolbarItem }.filter {
+            $0.itemIdentifier.rawValue != "saveMarkdown"
+        }
         XCTAssertEqual(menus.count, 2)
         for menu in menus {
             for item in menu.menu.items where !item.isSeparatorItem {

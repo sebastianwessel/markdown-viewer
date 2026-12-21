@@ -2,8 +2,8 @@ import AppKit
 import ReaderRendering
 
 /// Inspect the current document's actual Markdown links, never model output.
-/// Discovery reads names and metadata only. The existing project picker path
-/// reads the saved bytes after an explicit click or drop.
+/// Link suggestions use metadata only. A successful document analysis also
+/// enables the bounded local content search in AssistantProjectSearch.
 struct AssistantRelatedContext: Equatable, Sendable {
     let document: URL
     let source: String
@@ -87,10 +87,18 @@ final class AssistantRelatedFiles: NSStackView {
     var onInclude: (([URL], Bool) -> Bool)?
     private var offerReply = false
     private let include = ReaderActionButton()
+    private let second = ReaderActionButton()
+    private let both = ReaderActionButton()
+    private var revision: UUID?
+    private var recommendations: [AssistantProjectSearch.Match] = []
+    private var checkout: URL?
+    private var canIncludeBoth = false
+    private var links = Set<URL>()
+    private(set) var options: [URL] = []
+    var onRecommendation: (([AssistantProjectSearch.Match], URL?, Bool) -> Void)?
     private let others = NSPopUpButton(frame: .zero, pullsDown: true)
     private(set) var context: AssistantRelatedContext?
     private var discovery: Task<Void, Never>?
-    private var options: [URL] = []
     private var enabled = false
 
     override init(frame: NSRect) {
@@ -98,26 +106,37 @@ final class AssistantRelatedFiles: NSStackView {
         isHidden = true
         spacing = 4
         alignment = .centerY
-        include.target = self
-        include.action = #selector(addFirst)
-        include.image = NSImage(systemSymbolName: "plus.circle", accessibilityDescription: nil)
-        include.imagePosition = .imageLeading
-        include.bezelStyle = .accessoryBarAction
-        include.showsBorderOnlyWhileMouseInside = true
-        include.lineBreakMode = .byTruncatingMiddle
-        include.contentTintColor = .controlAccentColor
-        include.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        include.heightAnchor.constraint(greaterThanOrEqualToConstant: ReaderChrome.actionSize).isActive = true
+        for button in [include, second, both] {
+            button.target = self
+            button.action = #selector(addSuggestion(_:))
+            button.bezelStyle = .accessoryBarAction
+            button.showsBorderOnlyWhileMouseInside = true
+            button.lineBreakMode = .byTruncatingMiddle
+            button.contentTintColor = .controlAccentColor
+            button.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+            button.heightAnchor.constraint(greaterThanOrEqualToConstant: ReaderChrome.actionSize).isActive = true
+            if button !== both {
+                button.image = NSImage(systemSymbolName: "plus.circle", accessibilityDescription: nil)
+                button.imagePosition = .imageLeading
+            }
+        }
+        both.setContentCompressionResistancePriority(.required, for: .horizontal)
+        both.isHidden = true
+        second.isHidden = true
         others.isBordered = false
         others.toolTip = localized("others", table: "AssistantRelated")
         others.setAccessibilityLabel(others.toolTip)
         others.setContentCompressionResistancePriority(.required, for: .horizontal)
-        for view in [include, others, NSView()] { addArrangedSubview(view) }
+        for view in [include, second, both, others, NSView()] { addArrangedSubview(view) }
     }
 
     required init?(coder: NSCoder) { nil }
 
-    func update(document: URL, source: String?, root: URL?, included: [URL], enabled: Bool, offerReply: Bool = false) {
+    func update(
+        document: URL, source: String?, root: URL?, included: [URL], enabled: Bool, offerReply: Bool = false,
+        analysis: UUID? = nil, evidence: [String] = []
+    ) {
+        let analysis = root == nil ? nil : analysis
         let changed = self.offerReply != offerReply
         self.offerReply = offerReply
         self.enabled = enabled
@@ -126,36 +145,112 @@ final class AssistantRelatedFiles: NSStackView {
             AssistantRelatedContext(
                 document: document, source: $0, root: root ?? document.deletingLastPathComponent(), included: included)
         }
-        guard next != context else {
+        guard next != context || revision != analysis else {
             if changed { updateTitles() }
             return
         }
+        // Keep the remaining choices while the user adds files one at a time.
+        // Never carry them to a different document or a new analysis.
+        if let next, let context, next.root == context.root, next.source == context.source,
+            next.document == context.document, next.included.count > context.included.count,
+            next.included.starts(with: context.included), analysis == nil, !recommendations.isEmpty
+        {
+            discovery?.cancel()
+            self.context = next
+            revision = nil
+            let remaining = options.filter { next.accepts([$0]) }
+            recommendations.removeAll { !remaining.contains($0.id) }
+            show(remaining)
+            return
+        }
+        let retained = next == context ? options.filter(links.contains) : []
         context = next
+        revision = analysis
+        recommendations = []
+        canIncludeBoth = false
+        checkout = nil
         discovery?.cancel()
         options.removeAll()
         others.removeAllItems()
-        isHidden = true
+        show(retained)
         guard let next else { return }
         discovery = Task { [weak self] in
             let files = await next.suggestions()
-            guard !Task.isCancelled, let self else { return }
-            options = files
-            updateTitles()
-            isHidden = !self.enabled || files.isEmpty
+            guard !Task.isCancelled else { return }
+            self?.links = Set(files)
+            self?.show(files)
+            guard analysis != nil, root != nil, AssistantProjectSearch.canSuggest(in: next.root) else { return }
+            let job = Task.detached(priority: .utility) {
+                try AssistantProjectSearch.scan(next, focus: nil, evidence: evidence)
+            }
+            let search = try? await withTaskCancellationHandler {
+                try await job.value
+            } onCancel: {
+                job.cancel()
+            }
+            guard let search, !Task.isCancelled, let self else { return }
+            let linked = search.matches.filter { self.links.contains($0.id) }
+            var combined = Array(linked.prefix(1).map(\.id))
+            for match in search.matches where match.suggested && !combined.contains(match.id) {
+                combined.append(match.id)
+                if combined.count == 4 { break }
+            }
+            combined += files.filter { !combined.contains($0) }
+            checkout = search.checkout
+            recommendations = search.matches.filter { combined.contains($0.id) }
+            show(combined)
         }
     }
 
+    func cancel() {
+        discovery?.cancel()
+        discovery = nil
+    }
+
+    func clearRecommendations() {
+        recommendations.removeAll()
+        show(options.filter(links.contains))
+    }
+
+    private func show(_ files: [URL]) {
+        options = files
+        canIncludeBoth =
+            files.count > 1
+            && files.prefix(2).allSatisfy { url in recommendations.contains { $0.id == url } }
+            && context?.accepts(Array(files.prefix(2))) == true
+        updateTitles()
+        isHidden = !enabled || files.isEmpty
+    }
+
     private func updateTitles() {
-        guard let next = context, let first = options.first else { return }
-        let document = next.document
+        guard let next = context, !options.isEmpty else { return }
         others.removeAllItems()
         let format = localized(offerReply ? "replyWith" : "include", table: "AssistantRelated")
-        include.title = String(format: format, next.label(first))
-        include.toolTip = String(format: localized("hint", table: "AssistantRelated"), document.lastPathComponent)
-        include.setAccessibilityHelp(include.toolTip)
-        others.isHidden = options.count == 1
-        others.addItem(withTitle: "+\(options.count - 1)")
-        for file in options.dropFirst() {
+        second.isHidden = !canIncludeBoth
+        both.isHidden = !canIncludeBoth
+        both.title = relatedString(offerReply ? "replyBoth" : "both")
+        let visible = canIncludeBoth ? 2 : 1
+        for (button, file) in zip([include, second], options.prefix(visible)) {
+            let fullTitle = String(format: format, next.label(file))
+            let simple = options.prefix(visible).count { $0.lastPathComponent == file.lastPathComponent } == 1
+            button.title = canIncludeBoth ? (simple ? file.lastPathComponent : next.label(file)) : fullTitle
+            button.setAccessibilityLabel(fullTitle)
+            if links.contains(file) {
+                button.toolTip = relatedString("hint", next.document.lastPathComponent)
+            } else {
+                button.toolTip = relatedString(
+                    "match", next.label(file), recommendations.first { $0.id == file }?.excerpt ?? "")
+            }
+            button.setAccessibilityHelp(button.toolTip)
+        }
+        if canIncludeBoth {
+            let names = options.prefix(2).map(next.label).joined(separator: ", ")
+            both.toolTip = String(format: format, names)
+            both.setAccessibilityHelp(both.toolTip)
+        }
+        others.isHidden = options.count <= visible
+        others.addItem(withTitle: "+\(options.count - visible)")
+        for file in options.dropFirst(visible) {
             let item = NSMenuItem(
                 title: String(format: format, next.label(file)), action: #selector(addOther(_:)), keyEquivalent: "")
             item.target = self
@@ -164,12 +259,29 @@ final class AssistantRelatedFiles: NSStackView {
         }
     }
 
-    @objc private func addFirst() {
-        if let first = options.first { _ = add([first], asReply: offerReply) }
+    @objc private func addSuggestion(_ button: NSButton) {
+        guard !options.isEmpty else { return }
+        if button === both && canIncludeBoth {
+            choose(Array(options.prefix(2)))
+        } else if button === second && canIncludeBoth {
+            choose([options[1]])
+        } else if button === include {
+            choose([options[0]])
+        }
     }
 
     @objc private func addOther(_ sender: NSMenuItem) {
-        if let url = sender.representedObject as? URL, options.contains(url) { _ = add([url], asReply: offerReply) }
+        if let file = sender.representedObject as? URL, options.contains(file) { choose([file]) }
+    }
+
+    private func choose(_ files: [URL]) {
+        guard enabled else { return }
+        let matches = files.compactMap { file in recommendations.first { $0.id == file } }
+        if matches.count == files.count, let onRecommendation {
+            onRecommendation(matches, checkout, offerReply)
+        } else if files.allSatisfy(links.contains) {
+            _ = add(files, asReply: offerReply)
+        }
     }
 
     func accepts(_ urls: [URL]) -> Bool {

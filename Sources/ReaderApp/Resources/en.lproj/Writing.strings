@@ -18,6 +18,15 @@
 "alreadyEditingDetail" = "Finish editing the other document or choose another name.";
 "save" = "Save";
 "saveAs" = "Save As…";
+"edited" = "Edited";
+"revertToSaved" = "Revert to Saved…";
+"discardChanges" = "Discard Changes…";
+"revertAction" = "Revert";
+"discardAction" = "Discard Changes";
+"discardQuestion" = "Discard changes to “%@”?";
+"revertDetail" = "Replace this draft with the current file on disk. You can undo this change.";
+"discardDetail" = "Clear this draft and keep it open. You can undo this change.";
+"revertFailed" = "Couldn’t open the saved file. Your draft is unchanged.";
 "saveFailed" = "Couldn’t save your document.";
 "cancel" = "Cancel";
 "discard" = "Don’t Save";

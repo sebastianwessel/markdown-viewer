@@ -74,6 +74,7 @@ final class AssistantOverview: ObservableObject {
     @Published private(set) var status = [Int: Status]()
     private(set) var revision = UUID()
     private(set) var isAnalysis = false
+    private(set) var fullAnalysis = false
     var onAction: ((Action) -> Void)?
     var onChange: (() -> Void)?
 
@@ -82,6 +83,7 @@ final class AssistantOverview: ObservableObject {
     func copyForTab() -> AssistantOverview {
         let copy = AssistantOverview()
         copy.isAnalysis = isAnalysis
+        copy.fullAnalysis = fullAnalysis
         copy.findings = findings
         copy.selection = selection
         copy.status = status
@@ -175,6 +177,7 @@ final class AssistantOverview: ObservableObject {
         scan = nil
         revision = UUID()
         isAnalysis = true
+        fullAnalysis = !partial && project == nil
         status.removeAll()
         selection = 0
         stale = false

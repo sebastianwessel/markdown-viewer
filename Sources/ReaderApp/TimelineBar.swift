@@ -17,7 +17,6 @@ final class TimelineBar: NSView {
 
     var onSelect: ((Int) -> Void)?
     var onWillExpand: (() -> Void)?
-    var onClose: (() -> Void)?
     var onFocus: ((Bool) -> Void)?
 
     private let host = NSView()
@@ -27,7 +26,6 @@ final class TimelineBar: NSView {
     private let newer = ReaderActionButton()
     private let last = ReaderActionButton()
     private let details = ReaderActionButton()
-    private let close = ReaderActionButton()
     private let position = NSTextField(labelWithString: "")
     private let date = NSTextField(labelWithString: "")
     private let subject = NSTextField(labelWithString: "")
@@ -61,7 +59,6 @@ final class TimelineBar: NSView {
         button(newer, "chevron.right", "newer", #selector(step(_:)))
         button(last, "clock.arrow.circlepath", "last", #selector(step(_:)))
         button(details, "chevron.up", "expand", #selector(toggleDetails))
-        button(close, "xmark", "close", #selector(closeTimeline))
         for label in [subject, metadata, position, date] {
             label.lineBreakMode = .byTruncatingTail
             label.maximumNumberOfLines = 1
@@ -174,8 +171,7 @@ final class TimelineBar: NSView {
         let compact = width < 560
         last.imagePosition = compact ? .imageOnly : .imageLeading
         let lastWidth = compact ? size : ceil(last.intrinsicContentSize.width) + 10
-        close.frame = NSRect(x: width - edge - size, y: y, width: size, height: size)
-        details.frame = close.frame.offsetBy(dx: -size, dy: 0)
+        details.frame = NSRect(x: width - edge - size, y: y, width: size, height: size)
         last.frame = NSRect(x: details.frame.minX - lastWidth, y: y, width: lastWidth, height: size)
         layoutPosition(endingAt: last.frame.minX - gap, center: 24, width: narrow ? 58 : 64)
         layoutRuler(start: edge, end: position.frame.minX - gap, height: 48, size: size)
@@ -195,8 +191,7 @@ final class TimelineBar: NSView {
         subject.isHidden = true
         metadata.isHidden = true
         let size = ReaderChrome.actionSize
-        close.frame = NSRect(x: width - size - 4, y: 2, width: size, height: size)
-        details.frame = close.frame.offsetBy(dx: -size, dy: 0)
+        details.frame = NSRect(x: width - size - 4, y: 2, width: size, height: size)
         last.imagePosition = .imageOnly
         last.frame = details.frame.offsetBy(dx: -size, dy: 0)
 
@@ -239,7 +234,6 @@ final class TimelineBar: NSView {
     }
 
     @objc private func changeScope() { onFocus?(scopePicker.selectedSegment == 1) }
-    @objc private func closeTimeline() { onClose?() }
 
     @objc private func toggleDetails() {
         setExpanded(!expanded)
