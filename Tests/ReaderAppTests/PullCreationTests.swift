@@ -72,7 +72,10 @@
                                 fields,
                                 ["base": "main", "head": "docs/setup", "title": "Setup", "body": "Read **this**."])
                             posts += 1
-                            guard !reject else { throw GitHubReviewError.cannotRead }
+                            if reject {
+                                let denied = Data("HTTP/2.0 403 Forbidden\r\n\r\n{}".utf8)
+                                return try GitHubReviewClient.postResponse(denied, exitStatus: 1)
+                            }
                             accepted = true
                             if loseResponse { throw GitHubReviewError.uncertain }
                             return Data(pull.utf8)
@@ -100,8 +103,7 @@
                 [.posixPermissions: 0o755], ofItemAtPath: root.appendingPathComponent("Tool.md").path)
             try FileManager.default.createSymbolicLink(
                 at: root.appendingPathComponent("Link.md"), withDestinationURL: file)
-            let destination = root.appendingPathComponent("test.git")
-            try git("init", "--bare", "--quiet", destination.path)
+            let receiver = try PullPushFixture(root: root, branch: details.branch)
             let remote = Remote(base)
             remote.loseResponse = true
             let client = remote.client(root)
@@ -113,17 +115,7 @@
             XCTAssertEqual(try git("branch", "--show-current"), "main")
             let result = try await client.publishCreation(draft, message: summary, details: details, retry: nil) {
                 draft, sha in
-                try PullUpdateGit.send(draft, commit: sha, cli: URL(fileURLWithPath: "/opt/homebrew/bin/gh")) {
-                    process in
-                    var args = try XCTUnwrap(process.arguments)
-                    XCTAssertEqual(args.last, sha + ":refs/heads/docs/setup")
-                    XCTAssertEqual(args[args.count - 2], "https://github.com/editor/docs.git")
-                    XCTAssertFalse(args.contains { $0.contains("force") })
-                    process.environment?["GIT_ALLOW_PROTOCOL"] = "file"
-                    args[args.count - 2] = destination.path
-                    process.arguments = args
-                    _ = try GitInspection().runBounded(process)
-                }
+                try receiver.send(draft, sha)
                 remote.head = sha
             }
             let sha = try git("rev-parse", "HEAD")
@@ -132,7 +124,7 @@
             XCTAssertEqual(try git("branch", "--show-current"), details.branch)
             XCTAssertEqual(try git("rev-parse", "main"), base)
             XCTAssertEqual(try git("rev-parse", "HEAD^"), base)
-            XCTAssertEqual(try git("--git-dir=" + destination.path, "rev-parse", details.branch), sha)
+            XCTAssertEqual(try receiver.refs, sha + " refs/heads/" + details.branch)
             XCTAssertEqual(try git("diff", "--name-only", "main", "HEAD"), "Guide.md\nNew [1].md")
             XCTAssertEqual(try GitInspection().run(["show", "HEAD:New [1].md"], in: root), Data(addition.utf8))
             XCTAssertEqual(try git("show", ":Other.md"), "staged")
@@ -146,9 +138,11 @@
             var draft = try await client.prepareCreation(file: nil)
             XCTAssertTrue(draft.selection.isEmpty)
             draft.selection = [0]
-            let push: @Sendable (PullUpdatePreview, String) throws -> Void = { _, sha in
+            let receiver = try PullPushFixture(root: root, branch: details.branch)
+            try receiver.denyPush()
+            let push: @Sendable (PullUpdatePreview, String) throws -> Void = { draft, sha in
                 remote.pushCount += 1
-                if remote.pushCount == 1 { throw GitHubReviewError.cannotRead }
+                try receiver.send(draft, sha)
                 remote.head = sha
             }
             let local = try await client.publishCreation(
@@ -156,10 +150,16 @@
             let sha = try git("rev-parse", "HEAD")
             XCTAssertEqual(local, .committed(sha))
             XCTAssertEqual(remote.posts, 0)
+            XCTAssertTrue(try git("for-each-ref", "refs/remotes/origin/").isEmpty)
+            try receiver.allowAfterDenial(from: nil, to: sha)
             remote.reject = true
             let pushed = try await client.publishCreation(
                 draft, message: summary, details: details, retry: sha, push: push)
             XCTAssertEqual(pushed, .branchPushed(sha))
+            XCTAssertEqual(try receiver.refs, sha + " refs/heads/" + details.branch)
+            XCTAssertEqual(try git("rev-parse", "refs/remotes/origin/" + details.branch), sha)
+            XCTAssertEqual(remote.posts, 1)
+            XCTAssertFalse(remote.accepted)
             remote.reject = false
             remote.head = nil
             do {
@@ -173,6 +173,8 @@
             XCTAssertEqual(created, .created(sha, try XCTUnwrap(URL(string: "https://github.com/editor/docs/pull/15"))))
             XCTAssertEqual(remote.pushCount, 2)
             XCTAssertEqual(remote.posts, 2)
+            XCTAssertEqual(try receiver.refs, sha + " refs/heads/" + details.branch)
+            XCTAssertEqual(try git("rev-parse", "HEAD"), sha)
             XCTAssertEqual(try git("rev-parse", "HEAD^"), base)
         }
 

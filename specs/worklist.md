@@ -6,25 +6,18 @@ Capture new feedback here while work is in progress. Use [GitHub Issues](https:/
 
 Keep [cross-surface rendering](rendering-quality.md) alongside the release and interaction checks below. Re-run the corpus and compare [diagram geometry](mermaid-baseline.md) before changing any rendering dependency. Record remaining layout, accessibility, offline and fidelity gaps in the verification record.
 
-- [ ] **Inspect a release installation.** Repeat Finder previews on a clean Mac with the Store extension, including image access, VoiceOver descriptions and keyboard navigation. Print the large-text sample on paper.
-- [ ] **Keep native math experimental.** The [sandbox prototype](math-evaluation.md) required library internals. Before shipping typesetting, verify a supported font loader, distribution notices, inline selection, spoken navigation and Finder. The reader keeps selectable TeX.
+## Local checks and remaining evidence
 
-## GitHub verification
+See [verification](verification.md) for results from all eight checks. Keep release and hardware checks open until observed.
 
-- [ ] **Verify publication with a writable test PR.** Local Git and simulated GitHub tests cover selected files, one commit, push retries and lost PR responses. Exercise the live success and permission-denied paths in a designated repository.
-
-## Inbox
-
-Add a short entry with what you were trying to do, what got in the way and what a better outcome would look like. Check for an existing item before adding another. An idea in the inbox is a proposal, not a release commitment.
-
-- [ ] **Compare assistant answers.** Ask the same question about a changed timeout and rollback procedure in On This Mac and Codex. Check the facts and references against the document. Use a public example.
-
-## Checks still open
-
-- [ ] **Check the full [interaction review](native-review.md) on a second Mac.** Open from Finder, switch from a selected passage to Edit, open a sibling tab while typing, then compare the saved file. Test all system tab preferences, tab detachment, and quitting with several dirty tabs. Keep a PR open in a separate tab and verify that no local edits alter either pinned revision.
-- [ ] **Try writing on a second Mac.** Check VoiceOver, IME composition, iCloud conflict handling, sandboxed Save As and local images with a fresh file grant. Test the fallback for very large documents.
-- [ ] **Resize the inspector by hand.** In a narrow and a wide window, drag the right divider, open Chat, resize it and return to Notes. Verify that Notes returns to its previous width. In-process mouse drags passed at 1000 and 1200 pt in English and German. Check with a physical pointer, Full Keyboard Access, VoiceOver and Increase Contrast. Include spoken file statuses and selected rows in the Files sidebar.
-- [ ] **Check the first folder permission prompt on a clean Mac.** Choose Documents from Locations, cancel once, then grant access. Verify that canceling preserves the starting window and that a successful choice opens only the selected directory.
+- [x] Inspect the six-page large-text print PDF. Paper inspection was replaced by PDF review.
+- [x] Recheck [math feasibility](math-evaluation.md) and selectable TeX. Defer typesetting until supported font loading and distribution notices are available.
+- [x] Create and update a live two-file draft PR. Verify a rejected push and retry of the same commit. A signed-in, read-only account is still needed for a real authenticated denial.
+- [x] Compare On This Mac and Codex on a public timeout and rollback diff. Both got the facts right. Only Codex returned linked references in this run.
+- [x] Exercise all three tab preferences, detachment, dirty Quit and a pinned review beside a local save.
+- [x] Exercise marked text, coordinated replacement, conflict recovery and large-file fallback.
+- [ ] Repeat [interaction checks](native-review.md) on a second Mac with hardware IME, iCloud conflict, physical divider drags, Full Keyboard Access, VoiceOver and Increase Contrast. Include spoken file statuses.
+- [ ] Verify first Documents permission, sandboxed Save As and local images with a fresh grant, and Finder Space with the signed Store extension on a clean installation.
 
 ## Recent changes
 

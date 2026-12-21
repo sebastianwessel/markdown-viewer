@@ -1,5 +1,17 @@
 # Verification
 
+## Local acceptance pass, December 21, 2026
+
+**MD-WRITE and continuity.** An AppKit input method can end composition with unmarkText alone. Replaced formatted text following emoji with とうきょう then 東京, checked dirty state, undo, redo and CRLF save. Exercised coordinated external replacement, blocked close, Cancel, save a copy and return to the external file. A local stress probe opened 8,800,021 bytes (100,000 CRLF lines) in Source with Preview paused. An unsaved outline jump at UTF-16 offset 8,700,010 and an edit to 終わり saved exactly.
+
+With process-local manual, always and full-screen-only tab preferences, ordinary windows grouped only for always. Started Edit at a selection, opened a sibling while dirty, detached and regrouped. Saved one file during Quit, cancelled the second, checked both files and finished saving. A separate sibling save test kept both PR revisions pinned. Hardware input, two-device sync and a second Mac remain unverified.
+
+**MD-REVIEW-PULL.** The app's publication client and Git transport created [draft PR 6](https://github.com/sebastianwessel/markdown-viewer/pull/6) from a modified and a new file, leaving a third untracked. The test adapter supplied GitHub's draft flag. Two subsequent pushes without credentials were rejected. Authenticated retries reused the pending commits. After 0ee5ded the remote branch moved before the PR did. With bounded read-back, aa9913e returned confirmed and matched both. Recovery also repaired an older tracking ref without another push. Tests cover a competing fetch, hook rejection, simulated HTTP 403 and a lost POST response. No authenticated read-only account was available.
+
+**MD-READ and distribution.** Saved the actual print operation for Examples/Rendering/GitHub.md from a 320 pt dark reader at 24 pt. Checked six A4 pages visually and extracted text at both ends. Inspected wrapping, tables, light SVG, inline code, expanded sections and footnotes. PDF only as requested. The [math evaluation](math-evaluation.md) records the current library decision. A signed Store Finder preview on a clean Mac and spoken navigation remain outstanding.
+
+**MD-REVIEW-ASSISTANT.** In an isolated direct app, previewed a synthetic Git diff and asked both models about the timeout, rollback threshold and recovery procedure. Both returned 15 to 30 (units unspecified), above 5% for ten minutes to above 2% for five, us-east and retention of the index. On This Mac quoted lines without linked citations and recalled the follow-up name. After Escape, Cancel and approval for this chat, Codex returned five numbered references consistent with the patch. Did not confirm every click destination.
+
 ## Project files and nested changes, December 21, 2026
 
 **MD-GIT-TREE-NAVIGATION.** Mounted All files with nested Markdown and Mermaid, Swift, TypeScript and ordinary files. Verified compact rows, status on collapsed folders, secondary labels, keyboard selection without unwanted previews, the two non-document file commands and removal of stale markers on refresh. Changed files retained deleted Markdown and omitted changes to source files. A temporary Git repository showed untracked Mermaid and deleted source files in the working tree, and a modified source file against a branch. Only the Markdown change appeared in the branch review.

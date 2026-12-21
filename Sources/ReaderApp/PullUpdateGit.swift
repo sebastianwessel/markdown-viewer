@@ -474,10 +474,22 @@ struct PullUpdateGit {
         return commit
     }
 
-    func recordPush(_ preview: PullUpdatePreview, commit: String) {
+    // A previous push with a lost acknowledgement can leave origin behind.
+    // Capture only a direct tracking ref on the reviewed history before sending.
+    func trackingTip(_ preview: PullUpdatePreview) -> String? {
+        let ref = "refs/remotes/origin/" + preview.branch
+        guard let tip = try? output(["for-each-ref", "--format=%(symref)%(objectname)", ref]),
+            GitInspection.isCommitID(tip)
+        else { return nil }
+        if tip == preview.head { return tip }
+        guard (try? output(["merge-base", "--is-ancestor", tip, preview.head])) != nil else { return nil }
+        return tip
+    }
+
+    func recordPush(_ preview: PullUpdatePreview, commit: String, replacing tip: String? = nil) {
         // A new branch may only create a tracking ref. Never replace a concurrent fetch.
         _ = try? output([
-            "update-ref", "--no-deref", "refs/remotes/origin/" + preview.branch, commit, preview.expectedRemoteTip,
+            "update-ref", "--no-deref", "refs/remotes/origin/" + preview.branch, commit, tip ?? preview.expectedRemoteTip,
         ])
     }
 }

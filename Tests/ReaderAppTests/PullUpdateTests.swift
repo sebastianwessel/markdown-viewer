@@ -69,6 +69,7 @@
             var state = "open"
             var offline = false
             var attempts = 0
+            var delayedPullHeads: [String] = []
 
             init(_ head: String) { self.head = head }
 
@@ -83,9 +84,10 @@
                         if path == "repos/editor/docs/git/ref/heads/docs/topic" {
                             return Data("{\"object\":{\"sha\":\"\(head)\"}}".utf8)
                         }
+                        let reported = delayedPullHeads.isEmpty ? head : delayedPullHeads.removeFirst()
                         let data = """
                             {"number":5,"title":"Rollback","state":"\(state)",
-                            "head":{"ref":"docs/topic","sha":"\(head)","repo":{"full_name":"\(source)"}},
+                            "head":{"ref":"docs/topic","sha":"\(reported)","repo":{"full_name":"\(source)"}},
                             "base":{"ref":"main","sha":"\(String(repeating:"c",count:40))","repo":{"full_name":"editor/docs"}}}
                             """
                         return Data((path.contains("state=open") ? "[\(data)]" : data).utf8)
@@ -107,8 +109,7 @@
             try git("config", "committer.name", "Override")
             try git("config", "remote.origin.pushurl", "https://untrusted.invalid/elsewhere")
             try git("config", "url.https://untrusted.invalid/.insteadOf", "https://github.com/")
-            let destination = root.appendingPathComponent("test.git")
-            try git("init", "--bare", "--quiet", destination.path)
+            let receiver = try PullPushFixture(root: root, branch: "docs/topic")
             let remote = Remote(head)
             let client = remote.client(root)
             var preview = try await client.prepareUpdate(file: file)
@@ -123,20 +124,7 @@
             // An unselected file can change again while the sheet is open.
             try Data("further local edits".utf8).write(to: later)
             let push: @Sendable (PullUpdatePreview, String) throws -> Void = { draft, sha in
-                try PullUpdateGit.send(draft, commit: sha, cli: URL(fileURLWithPath: "/opt/homebrew/bin/gh")) {
-                    process in
-                    var args = try XCTUnwrap(process.arguments)
-                    XCTAssertEqual(args.last, sha + ":refs/heads/docs/topic")
-                    XCTAssertFalse(args.contains { $0.contains("force") })
-                    XCTAssertEqual(args[args.count - 2], "https://github.com/editor/docs.git")
-                    XCTAssertEqual(process.environment?["GIT_ALLOW_PROTOCOL"], "https")
-                    XCTAssertNotEqual(process.currentDirectoryURL, draft.root)
-                    // Use the real isolated push process, with a local-only test transport.
-                    process.environment?["GIT_ALLOW_PROTOCOL"] = "file"
-                    args[args.count - 2] = destination.path
-                    process.arguments = args
-                    _ = try GitInspection().runBounded(process)
-                }
+                try receiver.send(draft, sha)
                 remote.head = sha
             }
             // The branch disappears after the API check. Never recreate it, even on an empty remote.
@@ -144,19 +132,8 @@
             let sha = try git("rev-parse", "HEAD")
             XCTAssertNotEqual(sha, head)
             XCTAssertEqual(blocked, .committed(sha))
-            XCTAssertTrue(try git("--git-dir=" + destination.path, "for-each-ref").isEmpty)
-            let seed = Process()
-            seed.executableURL = URL(fileURLWithPath: "/usr/bin/git")
-            seed.currentDirectoryURL = root
-            seed.environment = [
-                "PATH": "/usr/bin:/bin", "GIT_ALLOW_PROTOCOL": "file", "GIT_CONFIG_GLOBAL": "/dev/null",
-                "GIT_CONFIG_NOSYSTEM": "1",
-            ]
-            seed.arguments = [
-                "-c", "core.hooksPath=/dev/null", "push", "--", destination.path, head + ":refs/heads/docs/topic",
-            ]
-            _ = try GitInspection().runBounded(seed)
-            XCTAssertEqual(seed.terminationStatus, 0)
+            XCTAssertTrue(try receiver.refs.isEmpty)
+            try receiver.seed(head)
             let reopened = try await client.prepareUpdate(file: later)
             XCTAssertEqual(reopened.pendingCommit, sha)
             XCTAssertEqual(reopened.selectedFiles.map(\.path), ["Guide [1].md", "docs/Guide [1].md"])
@@ -172,7 +149,7 @@
             let result = try await client.publishUpdate(reopened, message: summary, retry: sha, push: push)
             XCTAssertEqual(result, .pushed(sha))
             XCTAssertEqual(try git("rev-parse", "HEAD^"), head)
-            XCTAssertEqual(try git("--git-dir=" + destination.path, "rev-parse", "docs/topic"), sha)
+            XCTAssertEqual(try receiver.refs, sha + " refs/heads/docs/topic")
             XCTAssertEqual(try git("rev-parse", "refs/remotes/origin/docs/topic"), sha)
             XCTAssertEqual(try git("show", "-s", "--format=%s", sha), summary)
             XCTAssertEqual(try git("show", "HEAD:Other.md"), "other")
@@ -263,27 +240,90 @@
             XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent("filter-ran").path))
         }
 
+        func testPostPushWaitsForPullToCatchUpWithoutWritingAgain() async throws {
+            let remote = Remote(head)
+            let client = remote.client(root)
+            let preview = try await client.prepareUpdate(file: file)
+            let result = try await client.publishUpdate(preview, message: summary, retry: nil) { draft, sha in
+                remote.attempts += 1
+                remote.delayedPullHeads = [draft.head]
+                remote.head = sha
+            }
+            XCTAssertEqual(result, .pushed(remote.head))
+            XCTAssertEqual(remote.attempts, 1)
+            XCTAssertEqual(try git("rev-parse", "refs/remotes/origin/docs/topic"), remote.head)
+            XCTAssertEqual(try git("rev-parse", "HEAD^"), head)
+        }
+
+        func testNextConfirmedPushRepairsTrackingAfterLostAcknowledgement() async throws {
+            let remote = Remote(head)
+            let client = remote.client(root)
+            let first = try await client.prepareUpdate(file: file)
+            let result = try await client.publishUpdate(first, message: summary, retry: nil) { _, sha in
+                remote.head = sha
+                remote.offline = true
+            }
+            let ref = "refs/remotes/origin/docs/topic"
+            XCTAssertEqual(result, .uncertain(remote.head))
+            XCTAssertEqual(try git("rev-parse", ref), head)
+            remote.offline = false
+            try Data("Next edit".utf8).write(to: file)
+            let next = try await client.prepareUpdate(file: file)
+            let sent = try await client.publishUpdate(next, message: summary, retry: nil) { _, sha in
+                remote.head = sha
+            }
+            XCTAssertEqual(sent, .pushed(remote.head))
+            XCTAssertEqual(try git("rev-parse", ref), remote.head)
+
+            // Simulate a fetch racing the final tracking update.
+            let local = PullUpdateGit(root: root)
+            try git("update-ref", ref, head)
+            let expected = try XCTUnwrap(local.trackingTip(next))
+            try git("update-ref", ref, next.head)
+            local.recordPush(next, commit: remote.head, replacing: expected)
+            XCTAssertEqual(try git("rev-parse", ref), next.head)
+        }
+
+        func testPostPushDoesNotWaitPastAnUnrelatedPullRevision() async throws {
+            let remote = Remote(head)
+            let client = remote.client(root)
+            let preview = try await client.prepareUpdate(file: file)
+            let result = try await client.publishUpdate(preview, message: summary, retry: nil) { _, sha in
+                remote.delayedPullHeads = [String(repeating: "d", count: 40)]
+                remote.head = sha
+            }
+            XCTAssertEqual(result, .uncertain(remote.head))
+            XCTAssertEqual(try git("rev-parse", "refs/remotes/origin/docs/topic"), head)
+        }
+
         func testPushRetrySurvivesReopeningAndLostAcknowledgement() async throws {
             let remote = Remote(head)
             let client = remote.client(root)
             let preview = try await client.prepareUpdate(file: file)
-            let rejected = try await client.publishUpdate(preview, message: summary, retry: nil) { _, _ in
+            let receiver = try PullPushFixture(root: root, branch: "docs/topic", seed: head)
+            try receiver.denyPush()
+            let rejected = try await client.publishUpdate(preview, message: summary, retry: nil) { draft, sha in
                 remote.attempts += 1
-                throw GitHubReviewError.rejected
+                try receiver.send(draft, sha)
             }
             let committed = try git("rev-parse", "HEAD")
             XCTAssertEqual(rejected, .committed(committed))
             XCTAssertNotEqual(committed, head)
+            XCTAssertEqual(try git("rev-parse", "refs/remotes/origin/docs/topic"), head)
+            try receiver.allowAfterDenial(from: head, to: committed)
             let reopened = try await client.prepareUpdate(file: file)
             XCTAssertEqual(reopened.pendingCommit, committed)
             XCTAssertEqual(reopened.message, summary)
-            let uncertain = try await client.publishUpdate(reopened, message: summary, retry: committed) { _, id in
+            let uncertain = try await client.publishUpdate(reopened, message: summary, retry: committed) { draft, id in
                 remote.attempts += 1
+                try receiver.send(draft, id)
                 remote.head = id
                 remote.offline = true
                 throw GitHubReviewError.uncertain
             }
             XCTAssertEqual(uncertain, .uncertain(committed))
+            XCTAssertEqual(try receiver.refs, committed + " refs/heads/docs/topic")
+            XCTAssertEqual(try git("rev-parse", "refs/remotes/origin/docs/topic"), head)
             let offline = try await client.publishUpdate(reopened, message: summary, retry: committed) { _, _ in
                 XCTFail("Pushed without checking GitHub")
             }

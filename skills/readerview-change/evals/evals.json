@@ -100,6 +100,16 @@
       "id": "file-action-sheet",
       "prompt": "A rename test stops when a sheet opens in CI. The file on disk may also be open in a second tab. Is this a reader crash?",
       "expected_output": "Check a plain AppKit sheet under the same conditions. Exercise a disposable pair of files on a desktop, recover from a name conflict and check both tabs and the saved path. Distinguish missing desktop evidence from a reproducible reader failure."
+    },
+    {
+      "id": "composition-end",
+      "prompt": "The input method commits a candidate but Save stays dimmed.",
+      "expected_output": "Exercise unmarkText without insertText in the mounted editor, then verify dirty state, undo and saved bytes."
+    },
+    {
+      "id": "delayed-pr",
+      "prompt": "A push succeeded but the app still offers to retry.",
+      "expected_output": "Advance the branch before the PR head. Verify bounded reads, recovery without another push and preservation of a concurrent fetch."
     }
   ]
 }

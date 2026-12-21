@@ -8,6 +8,8 @@ This review compares the app’s main journeys with the [design guide](design.md
 
 | User friction | Change | Evidence |
 | --- | --- | --- |
+| A successful push could appear uncertain. | Recheck the branch and PR without repeating the push. | Live draft PR and delayed-head tests. |
+| Finishing composition could leave a document marked clean. | Record the change when the input method unmarks text. | Marked replacement, undo and save. |
 | A second line repeated the change state and collapsed folders hid edits. | Use system colors and distinct shapes on compact rows. Mark ancestors and keep full status in localized help. Distinguish document folders from source folders. | Mounted light and dark windows, narrow row reuse, keyboard and filter tests. Physical VoiceOver check remains open. |
 | Long branch lists and returning to a review took repeated navigation. | Filter more than 12 alternatives inline. Move the last open PR to the top only after loading the GitHub list. Clear it with recent files. | 301 branches, mouse and keyboard, English and German |
 | Responding to a current comment required a separate client. | Check Out & Edit keeps the selected line through confirmation and verifies the discussion again. Compare stays read-only. | Mounted checkout, real local Git and simulated GitHub |

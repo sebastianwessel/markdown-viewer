@@ -215,8 +215,6 @@ final class NavigationStateCoherenceTests: XCTestCase {
         try files.git("commit", "-qam", "Proposed edits")
         let head = try revision("HEAD")
         try files.git("switch", "-qc", "unrelated", base)
-        let local = Data("# Local draft".utf8)
-        try local.write(to: files.edited)
         let target = GitComparisonBranch(
             ref: "refs/remotes/origin/main", name: "origin/main", isRemote: true, pinnedCommit: base)
         let pull = GitHubReviewClient.Pull(
@@ -224,6 +222,8 @@ final class NavigationStateCoherenceTests: XCTestCase {
             head: .init(ref: "feature", sha: head, repo: nil),
             base: .init(ref: "main", sha: base, repo: .init(name: "reader/docs")))
         for file in [nil, files.clean] {
+            let local = Data("# Local draft".utf8)
+            try local.write(to: files.edited)
             let controller = try ReaderWindow(root: files.root, document: file)
             defer { controller.close() }
             let split = try XCTUnwrap(controller.window?.contentViewController as? NSSplitViewController)
@@ -239,14 +239,36 @@ final class NavigationStateCoherenceTests: XCTestCase {
             XCTAssertFalse(controller.canBeginEditing(files.edited))
             XCTAssertFalse(controller.validateMenuItem(menuItem(#selector(ReaderWindow.editMarkdown(_:)))))
             XCTAssertEqual(session.summaryInput?.snapshot.targetCommit, base)
-            let pinned = try XCTUnwrap(session.summaryInput?.id)
+            let pinned = try XCTUnwrap(session.summaryInput)
             WritingSessions().refreshPullStatuses(in: files.root, submitting: controller, branchesChanged: true)
-            XCTAssertEqual(session.summaryInput?.id, pinned)
+            XCTAssertEqual(session.summaryInput?.id, pinned.id)
             XCTAssertEqual(session.branchReviewScope?.isReady, true)
             XCTAssertEqual(inspector.summary.pullNumber, 5)
             XCTAssertTrue(sidebar.isShowingChangedFiles)
             XCTAssertTrue(session.focusedReader.textView.string.contains("After"))
             XCTAssertNil(controller.activeCommentIntent)
+            XCTAssertEqual(try Data(contentsOf: files.edited), local)
+
+            // In-app saves refresh every other reader, including an open PR.
+            let sibling = try ReaderWindow(url: files.edited)
+            defer { sibling.close() }
+            let writers = WritingSessions()
+            writers.onSave = { controller.markdownSaved(at: $0) }
+            let writer = writers.show(try MarkdownDraft(contentsOf: files.edited), owner: sibling)
+            writer.editor.insertText(
+                " revised", replacementRange: NSRange(location: writer.draft.text.utf16.count, length: 0))
+            let saved = await withCheckedContinuation { result in
+                writer.save(asCopy: false) { result.resume(returning: $0) }
+            }
+            XCTAssertTrue(saved)
+            let current = try XCTUnwrap(session.summaryInput)
+            XCTAssertEqual(current.id, pinned.id)
+            XCTAssertEqual(current.snapshot.currentCommit, head)
+            XCTAssertEqual(current.snapshot.targetCommit, base)
+            XCTAssertEqual(current.snapshot.old, pinned.snapshot.old)
+            XCTAssertEqual(current.snapshot.new, pinned.snapshot.new)
+            XCTAssertTrue(session.focusedReader.textView.string.contains("After"))
+
             sidebar.onOpenFile?(files.removed)
             try await waitUntil { session.isReady && session.showsBefore }
             XCTAssertEqual(inspector.summary.pullNumber, 5)
@@ -255,10 +277,11 @@ final class NavigationStateCoherenceTests: XCTestCase {
             XCTAssertEqual(session.summaryInput?.snapshot.currentCommit, head)
             controller.toggleChanges(nil)
             XCTAssertEqual(
-                controller.reader.textView.string.trimmingCharacters(in: .whitespacesAndNewlines), "Local draft")
+                controller.reader.textView.string.trimmingCharacters(in: .whitespacesAndNewlines),
+                "Local draft revised")
             XCTAssertNil(inspector.summary.pullNumber)
             XCTAssertEqual(try revision("HEAD"), base)
-            XCTAssertEqual(try Data(contentsOf: files.edited), local)
+            XCTAssertEqual(try Data(contentsOf: files.edited), Data("# Local draft revised".utf8))
         }
     }
 

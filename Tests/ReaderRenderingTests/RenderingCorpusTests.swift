@@ -96,22 +96,43 @@ final class RenderingCorpusTests: XCTestCase {
         }
     }
 
-    func testMathSourceSurvivesMarkdownEscapesAndEmphasis() throws {
-        let source = try String(contentsOf: corpus.appendingPathComponent("Math.md"), encoding: .utf8)
-        let doc = try MarkdownDocument(source: source, directory: corpus)
-        for literal in [
-            #"$\{x \mid x > 0\}$"#, #"$\text{cost} = \$4$"#, #"$\frac{1}{$"#,
-            #"$r = \frac{e}{n}$"#, #"$`\sqrt{x_1^2+x_2^2}`$"#, "$delimiter", "The final paragraph",
+    func testMathSelectionRetainsReadableSourceAcrossReflow() throws {
+        _ = NSApplication.shared
+        let reader = ReaderView()
+        try reader.openDocument(at: corpus.appendingPathComponent("Math.md"))
+        let source = try XCTUnwrap(reader.rawMarkdown) as NSString
+        let text = reader.textView
+        XCTAssertTrue(text.string.contains("from $5 to $12.50. We reserved $20"))
+        XCTAssertTrue(text.string.contains("Show $HOME and $x_1$ as code."))
+        XCTAssertTrue(text.string.contains(#"echo "$HOME" '$x_1$'"#))
+        XCTAssertTrue(text.string.contains(#"\begin{pmatrix}1 & 2 \\ 3 & 4\end{pmatrix}"#))
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        // A headless runner may lack a pasteboard server. Still exercise the AppKit selection and source map.
+        let supportsCopy = board.setString("probe", forType: .string)
+        for sample in [
+            #"For $n > 0$, report $r = \frac{e}{n}$ and the trigger $r \ge 0.02$."#,
+            #"\frac{e}{n}"#, #"$`\sqrt{x_1^2+x_2^2}`$"#, #"$x_{i} * y_{j} * z$"#, #"$\{x \mid x > 0\}$"#,
+            #"$r = \frac{e}{n}$"#, #"$\text{cost} = \$4$"#, #"\sum_{k=1}^{n} x_k = n \bar{x}"#,
+            #"\begin{pmatrix}1 & 2 \\ 3 & 4\end{pmatrix}"#, #"$\frac{1}{$"#, "$delimiter", "The final paragraph",
         ] {
-            let original = (source as NSString).range(of: literal)
-            let rendered = try XCTUnwrap(doc.displayRange(forSourceRange: original), literal)
-            XCTAssertEqual(doc.text.mutableString.substring(with: rendered), literal)
-            XCTAssertEqual(doc.sourceRange(for: rendered), original)
+            let original = source.range(of: sample)
+            let range = try XCTUnwrap(reader.displayRange(forSourceRange: original), sample)
+            text.setSelectedRange(range)
+            for name in [NSAppearance.Name.aqua, .darkAqua] {
+                reader.appearance = NSAppearance(named: name)
+                reader.frame.size = NSSize(width: name == .aqua ? 800 : 320, height: 480)
+                reader.textSize = name == .aqua ? .standard : .extraLarge
+                reader.layoutSubtreeIfNeeded()
+                XCTAssertEqual(reader.sourceRange(for: text.selectedRange()), original, sample)
+                XCTAssertEqual(text.accessibilitySelectedTextRange(), range, sample)
+                XCTAssertEqual(text.accessibilitySelectedText(), sample)
+                if supportsCopy {
+                    XCTAssertTrue(text.writeSelection(to: board, types: text.writablePasteboardTypes))
+                    XCTAssertEqual(board.string(forType: .string), sample)
+                }
+            }
         }
-        XCTAssertTrue(doc.text.string.contains("from $5 to $12.50. We reserved $20"))
-        XCTAssertTrue(doc.text.string.contains("Show $HOME and $x_1$ as code."))
-        XCTAssertTrue(doc.text.string.contains(#"echo "$HOME" '$x_1$'"#))
-        XCTAssertTrue(doc.text.string.contains(#"\begin{pmatrix}1 & 2 \\ 3 & 4\end{pmatrix}"#))
     }
 
     func testMathDoesNotLeakIntoCodeOrOtherParagraphs() throws {

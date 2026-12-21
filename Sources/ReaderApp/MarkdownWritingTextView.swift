@@ -174,6 +174,16 @@ final class MarkdownWritingTextView: NSTextView {
         }
     }
 
+    override func unmarkText() {
+        // An input method can commit the visible candidate without calling
+        // insertText. AppKit then removes the mark without a change notification.
+        let wasMarked = hasMarkedText()
+        super.unmarkText()
+        if wasMarked && !hasMarkedText() {
+            NotificationCenter.default.post(name: NSText.didChangeNotification, object: self)
+        }
+    }
+
     override func insertText(_ value: Any, replacementRange range: NSRange) {
         let text = (value as? String) ?? (value as? NSAttributedString)?.string
         if let key = text, key.utf16.count == 1,

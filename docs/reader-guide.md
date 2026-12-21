@@ -394,7 +394,7 @@ Use the GitHub build with GitHub CLI signed in. Check out the source branch of a
 
 Only modified, tracked Markdown files are eligible. Save other drafts before opening the sheet. The review can hold up to 64 MiB of Markdown across both versions of all eligible files. Untracked files, staged changes and unsaved drafts stay out of the commit. If a checked file changes, reopen the review to inspect the new version.
 
-When you close the sheet, working comparisons in this project reflect the local commit. A clean file can still be waiting for a push. If the push fails or GitHub doesn’t confirm it, **Retry Push** checks the branch first and reuses the same local commit. Its file selection is locked. You can also reopen **Update Pull Request…** before making further changes. If someone updated the branch, fetch the changes and review again.
+When you close the sheet, working comparisons in this project reflect the local commit. A clean file can still be waiting for a push. Markdown Viewer briefly rechecks GitHub if the branch and PR update at different times. If the push fails or GitHub doesn’t confirm it, **Retry Push** checks the branch first and reuses the same local commit. Its file selection is locked. You can also reopen **Update Pull Request…** before making further changes. If someone updated the branch, fetch the changes and review again.
 
 Use your Git client for forks, other unpushed commits, staged files, renames, deletions, merges, or projects that require hooks, signing or special file conversions.
 
