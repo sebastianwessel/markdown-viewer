@@ -24,6 +24,7 @@ See [verification](verification.md) for results from all eight checks. Keep rele
 
 | Feedback | Outcome | Checks |
 | --- | --- | --- |
+| Reduce inspector controls and answer questions in place. | One primary analysis action, optional preview, accessible native composer and per-file edit review from replies. | MD-REVIEW-ASSISTANT, MD-WRITE |
 | Review a document without guessing at missing details. | Assistant unifies offline highlights, explicit analysis, source checks, review questions and undoable corrections. The fictional `Examples/Atlas` project includes reproducible checks in `Tests/AtlasEvaluation`. | MD-REVIEW-ASSISTANT, MD-WRITE |
 | Find changes in collapsed folders without a second line on each file. | Compact symbols mark changes up the tree. Type icons and filled folders distinguish Markdown and Mermaid. Open a diagram without leaving a draft. | MD-GIT-TREE-NAVIGATION |
 | Switch from a PR comment to editing. | Check Out & Edit confirms a clean same-repository switch and opens the verified passage. The PR sheet offers checkout when a switch or download is needed. | MD-REVIEW-PULL |

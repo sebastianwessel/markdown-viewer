@@ -428,6 +428,10 @@ extension AssistantClarity {
             #"\b(?:utc|gmt|cet|cest|est|edt|pst|pdt|cst|cdt|mst|mdt|mez|mesz|local time|ortszeit|[a-z]+\/[a-z_]+)\b|[+−-]\d\d:?\d\d\b"#
         )
         private static let rollback = Pattern(#"\b(?:roll back|rollback|route traffic back|zurückrollen)\b"#)
+        // A linked procedure is a reference. A condition on that reference
+        // does not establish a second, incomplete rollback instruction.
+        private static let procedureLink = Pattern(
+            #"\[(?:rollback|roll back) (?:procedure|runbook|guide)\]\([^)]+\)"#)
         private static let condition = Pattern(#"\b(?:if|when|falls|wenn)\b"#)
         private static let trigger = Pattern(#"\d|fails?|failure|unavailable|ausfall"#)
         private static let period = Pattern(
@@ -461,7 +465,7 @@ extension AssistantClarity {
                 add(.timezone, passage)
             }
             if Self.rollback.matches(lower)
-                && Self.condition.matches(lower)
+                && Self.condition.matches(lower) && !Self.procedureLink.matches(lower)
             {
                 if !Self.trigger.matches(lower) {
                     add(.rollback, passage)

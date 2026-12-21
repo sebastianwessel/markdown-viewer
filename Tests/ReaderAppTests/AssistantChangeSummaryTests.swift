@@ -150,9 +150,14 @@ final class AssistantChangeSummaryTests: XCTestCase {
     }
 
     #if !APP_STORE
-        func testRememberedExternalProviderOnlyGetsADraftEvenWithAlwaysAllow() async throws {
+        func testExplicitChangeSummaryHonorsApprovedProviderWithoutASecondSend() async throws {
             let chat = try showChat(lastUsed: .external(.codex))
             defer { chat.close() }
+            var sent = [String]()
+            chat.services.answer = { text, _ in
+                sent.append(text)
+                return "Reviewed."
+            }
             // A Settings change during discovery must leave this chat on the original destination.
             chat.services.defaults.set(AssistantModel.onDevice.preference, forKey: AssistantModel.defaultKey)
             AssistantPermission(provider: .codex, defaults: chat.services.defaults).mode = .always
@@ -163,8 +168,10 @@ final class AssistantChangeSummaryTests: XCTestCase {
             XCTAssertTrue(chat.prepareChangeSummary())
             try await settle(chat)
             XCTAssertEqual(chat.panel.providers.titleOfSelectedItem, "Codex")
-            XCTAssertEqual(chat.panel.question.string, AssistantConversation.Scope.diff.summaryQuestion)
-            XCTAssertTrue(chat.panel.submit.isEnabled)
+            XCTAssertTrue(chat.panel.question.string.isEmpty)
+            XCTAssertEqual(sent.count, 1)
+            XCTAssertTrue(sent.first?.hasSuffix(patch) == true)
+            XCTAssertTrue(chat.analysis.isAnalysis)
         }
     #endif
 }

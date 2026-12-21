@@ -335,7 +335,7 @@ If the comparison changed, reopen the PR and check the new version. If GitHub di
 3. Choose **Show** to find the passage or **Comment** to open its editor. If a link address is hidden, the reader switches that pane to Markdown. A removal opens on the previous side.
 4. Check off the highlights you’ve reviewed. Use **Dismiss** to set an item aside and **Reopen** to bring it back. Checkmarks are private to this window and revision. They never approve a pull request or close a discussion.
 
-**What changed for readers?** Choose **Analyze File Changes…** in the highlights or Review menu. This uses the file’s changes even if you have text selected. **On This Mac** can start immediately. With **Claude Code** or **Codex**, preview the prepared question and press **Send**. Follow numbered references to confirm values, units and changed steps. **Diff excerpts** means only complete sections of a large comparison are included. Check the full diff for omissions.
+**What changed for readers?** Choose **Analyze File Changes…** in the highlights or Review menu. This uses the file’s changes even if you have text selected. Analysis starts immediately when sharing is allowed. Confirm an external sharing request if prompted. Follow numbered references to confirm values, units and changed steps. **Diff excerpts** means only complete sections of a large comparison are included. Check the full diff for omissions.
 
 ### Review a specific pull request
 
@@ -411,24 +411,25 @@ Open **Assistant** beside **Outline** and **Notes**, click the sparkles button o
 
 ### Start with the text
 
-**Highlights** shows what Markdown Viewer can find locally, including headings, tasks, diagrams and [changes](#review-the-important-changes-first). Use **Show** to inspect a passage. **Mark reviewed** records your progress in Assistant. **Complete task…** and **Reopen task…** propose a change to an actual Markdown checkbox. Check the replacement, choose **Apply Edit**, then use **⌘Z** to undo or **⌘S** to save.
+**Highlights** shows what Markdown Viewer can find locally, including headings, tasks, diagrams and [changes](#review-the-important-changes-first). Use **Show** to inspect a passage. Open the **…** menu beside a finding for **Mark reviewed**, **Dismiss** and any additional comment actions. **Reopen** restores an item. **Complete task…** and **Reopen task…** propose a change to an actual Markdown checkbox. Check the replacement, choose **Apply Edit**, then use **⌘Z** to undo or **⌘S** to save.
 
 ### Find instructions that leave room for guessing
 
-Open the fictional [East Quay pilot](../Examples/Atlas/product/clarity.md) in Read. In **Assistant → Highlights**, find **Timeout unit missing** and choose **Show**. “Set the request timeout to 30.” could mean 30 seconds or 30 milliseconds, a thousandfold difference. **Ask author…** prepares a local question. Check it before saving. No message goes to the author until you share it.
+Open the fictional [East Quay pilot](../Examples/Atlas/product/clarity.md) in Read. In **Assistant → Highlights**, find **Timeout unit missing** and choose **Show**. “Set the request timeout to 30.” could mean 30 seconds or 30 milliseconds, a thousandfold difference. The finding’s **… → Ask author…** prepares a local question. Check it before saving. No message goes to the author until you share it.
 
 With **On This Mac**, ask “Does the instruction specify a unit for the request timeout?” When one instruction matches, a **Local check** can answer directly from the selected text. Follow the number to verify the wording. If the text is ambiguous, check the source before acting on a model’s suggestion.
 
 A table heading or nearby definition can supply the unit. For a definition in a separate document, choose **Add context (+) → Choose Markdown Files…** and select both the draft and the [approved console settings](../Examples/Atlas/product/settings.md). Check the quoted setting and its definition together. Use **Compare…** for conflicting passages. Confirm that the environment, version and setting match before choosing a value. In a selected-files review, **Ask author…** opens a question you can edit and copy. Use **Review edit…** where available to check a proposed replacement in its original file.
 
-In a comparison, look for **Clarity** when local checks find issues in the selected version. To go beyond those checks, choose **Add context (+) → Check clarity and consistency**. Preview the request and its scope before sending. Ask whether the steps include prerequisites, limits, expected results and a way to recover when something fails. Check diagrams against the instructions. For an answer about unchanged text, include the appropriate document version instead of just a diff.
+In a comparison, look for **Clarity** when local checks find issues in the selected version. To go beyond those checks, choose **Add context (+) → Check clarity and consistency**. This starts the check with the selected provider and scope, subject to your sharing settings. Ask whether the steps include prerequisites, limits, expected results and a way to recover when something fails. Check diagrams against the instructions. For an answer about unchanged text, include the appropriate document version instead of just a diff.
 
 ### Ask a question or request an analysis
 
 1. **Check the context.** A selection takes priority. Otherwise look for **Document**, **Draft** or **Git diff**. In a comparison, choose **Previous** or **Current** to discuss one side. To ask about a note’s passage, select it in **Notes**, open **Ask Assistant** again and verify **Selection**. This includes the selected words only.
 2. **Choose the destination.** **On This Mac** uses Apple’s local model on a supported Mac running macOS 26 or later, even if you connect Siri to ChatGPT. The GitHub build also supports signed Claude Code and Codex tools. Under **Markdown Viewer → Settings… → Assistant**, **Default Assistant** controls new conversations. **Last Used** initially prefers the local model if ready.
-3. **Choose a question.** Type “Which steps are still open?” directly, or use the suggested action to prepare an overview. Depending on the context, look for **Explain Selection**, **Analyze Document**, **Review Draft**, **Analyze Changes**, **Analyze Pull Request** or **Analyze Feedback**. In a PR, check which file’s diff is selected. Use the [branch overview](#review-a-specific-pull-request) for multiple committed changes.
-4. **Read the preview.** Click the eye button (**Preview prompt**) to check your question, the source and recent messages. Press **Return** to ask or **Shift-Return** for a new line. Confirm any sharing request.
+3. **Ask in your own words.** Type “Which steps are still open?” and press **Return** to send. **Shift-Return** adds a line. To inspect what will be shared first, choose **More (…) → Preview prompt**. With the box empty, the preview shows the primary analysis request.
+4. **Start an analysis.** Click the action beside **+** with the question box empty. Depending on the context, look for **Explain Selection**, **Analyze Document**, **Review Draft**, **Analyze Changes**, **Analyze Pull Request** or **Analyze Feedback**. In a PR, check which file’s diff is selected. Use the [branch overview](#review-a-specific-pull-request) for multiple committed changes.
+   Analysis starts without a second Send. Confirm sharing if asked. Use **Stop** to cancel. Once results arrive, use the view menu to switch between **Highlights**, **Findings** and **Conversation**. Choose **Recheck** to run the check again.
 
 ![On This Mac links findings to the fictional Atlas rollout](../site/assets/assistant.webp)
 
@@ -442,22 +443,30 @@ In **Findings**, distinguish **Local check** items from the model’s interpreta
 
 **Check your edits.** In Edit, use **Add context (+) → Set Checkpoint** before changing a passage. After editing, choose **Review Since Checkpoint** and inspect the old and new text in the preview. Ask “Did I fix it?” and name the requirement if the new context lacks it. If the source changes, choose **Refresh Context** or reopen the comparison, then run the check again. Recent findings can return for a matching file, revision, context and provider in the running app.
 
+### Answer a question and review the edits
+
+1. Open the [East Quay pilot](../Examples/Atlas/product/clarity.md). Choose **Reply** beneath the missing-unit question. Your question stays above the text box. Check the [approved settings](../Examples/Atlas/product/settings.md) and type “The approved unit is seconds.”
+2. To check other documents too, choose **Include Files…** before sending. The current saved document stays included. Only choose files you want to share with this provider. Hover over the file count to check the list. A link alone never adds a file.
+3. Press **Return**. For **Document**, **Draft** or **Selected files**, Assistant asks for changes based on your answer. Other contexts support discussion. If no passage matches uniquely, check the text and clarify the answer.
+4. In **Findings**, compare the original and proposed text for each file. Dismiss unwanted suggestions before reviewing the remaining edits together for that file. **Apply Edit** changes an unsaved draft. **⌘Z** undoes that file’s batch.
+5. For multiple files, return to the original review tab and apply each file’s edits before saving any of them. Saving changes the source and makes the old review stale. Save the drafts you want, then [review the changes together](#update-an-open-pull-request).
+
 ### Check several files or review feedback
 
-Try [Atlas](../Examples/Atlas/README.md), a fictional library search project. In **Add context (+) → Choose Markdown Files…**, select `operations/rollout.md`, `architecture/indexing.md` and `releases/2.4.md`. Choose **Check Consistency**, then preview the selected files. Ask which settings in the two drafts disagree with the approved runbook. Check both citations for each conflict. The picker accepts up to 12 saved Markdown files totaling 512 KiB. It uses their saved contents.
+Try [Atlas](../Examples/Atlas/README.md), a fictional library search project. In **Add context (+) → Choose Markdown Files…**, select `operations/rollout.md`, `architecture/indexing.md` and `releases/2.4.md`. Check the selection, then choose **Check Consistency**. Ask which settings in the two drafts disagree with the approved runbook. Check both citations for each conflict. The picker accepts up to 12 saved Markdown files totaling 512 KiB. It uses their saved contents.
 
 Use **Include Private Notes** for open comments with their quoted passages, or **Include PR Feedback** for loaded PR comments with paths and line numbers. These are separate contexts. Check the preview before sending. Save fixes in each file, then [review the changes together](#update-an-open-pull-request) or [create a new pull request](#create-a-pull-request-from-saved-files).
 
 ### Manage providers and sharing
 
-**If On This Mac is unavailable**, check [Apple Intelligence support](https://support.apple.com/en-us/121115) for your Mac, language and region. On macOS 26, check that Apple Intelligence is enabled in System Settings. If the model is downloading, wait for it to finish and choose **Rescan**. For a question that’s too long, select a shorter passage or use **New Chat** to clear earlier exchanges. The reader never redirects a failed request to another provider.
+**If On This Mac is unavailable**, check [Apple Intelligence support](https://support.apple.com/en-us/121115) for your Mac, language and region. On macOS 26, check that Apple Intelligence is enabled in System Settings. If the model is downloading, wait for it to finish and choose **More (…) → Rescan**. For a question that’s too long, select a shorter passage or use **New Chat** to clear earlier exchanges. The reader never redirects a failed request to another provider.
 
 **Set up Claude Code or Codex.** In **Settings → External Assistants**, open the **Setup Guide** beside your preferred tool. Install it and sign in, then choose **Rescan**. **Verified** means the app found a supported signed tool. It doesn’t check your sign-in. Choose the provider in Assistant and review the prompt before sharing. External providers may charge for usage.
 
 **Control sharing across documents.** In **Settings → External Assistants**, set permissions separately for Claude Code and Codex, even when a tool is missing. You can also use the lock menu in Assistant. Each choice applies across documents and open chats.
 
-- **Ask** (default) prompts you the first time you send a question about a context in a chat. Choose **Send and Allow This Chat** to continue with that context.
-- **Always Allow** skips routine confirmations. Drafts, editor selections, selected files, notes, PR feedback and checkpoint changes still require separate approval for an external provider. You still send each question yourself.
+- **Ask** (default) prompts you the first time you send a question about a context in a chat. Choose **Send and Allow This Chat** to continue with that context. A separate analysis or reply can ask again.
+- **Always Allow** skips routine confirmations. Drafts, editor selections, selected files, notes, PR feedback and checkpoint changes require **Send Once** for each external request. You still send each question yourself.
 - **Never Allow** blocks sending to that provider and stops pending requests in open chats. It can’t recall data already sent. You can still draft and preview a question.
 
 You can also check **Always allow Codex for all documents** in the confirmation dialog and choose **Send and Always Allow**. To bring back confirmation, choose **Ask** in the lock menu.

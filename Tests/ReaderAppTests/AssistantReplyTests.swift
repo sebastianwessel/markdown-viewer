@@ -1,0 +1,364 @@
+import AppKit
+import CoreGraphics
+import XCTest
+
+@testable import ReaderApp
+
+@MainActor
+final class AssistantReplyTests: XCTestCase {
+    let line = "Set the request timeout to 30."
+    let fix = "Set the request timeout to 30 seconds."
+    let answer = "Use seconds for the request timer."
+    private typealias Change = AssistantReply.Response.Change
+
+    private func fixtures() throws -> (first: URL, other: URL) {
+        let root = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
+            .appendingPathComponent(UUID().uuidString)
+        let child = root.appendingPathComponent("Operations")
+        try FileManager.default.createDirectory(at: child, withIntermediateDirectories: true)
+        addTeardownBlock { try FileManager.default.removeItem(at: root) }
+        let first = root.appendingPathComponent("Timer.md")
+        let other = child.appendingPathComponent("Timer.md")
+        try Data(line.utf8).write(to: first)
+        try Data("# 🟢 Café\r\n\r\n\(line)\r\nCommon\r\nCommon\r\n".utf8).write(to: other)
+        return (first, other)
+    }
+
+    private func json(_ changes: [Change]) throws -> String {
+        String(
+            decoding: try JSONEncoder().encode(AssistantReply.Response(summary: "Timer review", changes: changes)),
+            as: UTF8.self)
+    }
+
+    private func change(_ file: Int, before: String? = nil, after: String? = nil) -> Change {
+        Change(file: file, before: before ?? line, after: after ?? fix, reason: "Make the duration explicit.")
+    }
+
+    func testReplyResolvesIdenticalLinesWithinTheChosenFileAndRejectsUnsafeSuggestions() throws {
+        let urls = try fixtures()
+        let project = try XCTUnwrap(AssistantProject([urls.first, urls.other]))
+        let source = project.source
+        let question = AssistantFindings.Item(kind: .question, text: "Which unit?", evidence: [])
+        let reply = try XCTUnwrap(AssistantReply(question, source: source, canEdit: true))
+        let batch = try json([
+            change(1), change(2), change(1, before: "timeout"), change(2, before: "Common"),
+            change(0), change(-1), change(3), change(2, before: "## 2 · Timer.md"),
+            change(1, after: line), change(1, after: "bad\0text"),
+        ])
+        let result = try reply.review(batch, answer: answer, source: source, project: project)
+        XCTAssertTrue(result.partial)
+        let findings = AssistantFindings.analysis(result.turn, source: source, project: project)
+        XCTAssertEqual(findings.items.map(\.replacement), [fix, fix])
+        XCTAssertEqual(result.turn.evidence.compactMap { project.resolve($0)?.0 }, [urls.first, urls.other])
+        XCTAssertEqual(
+            result.turn.evidence.compactMap { findings.fileLabel(for: $0) }, ["1 · Timer.md", "2 · Timer.md"])
+        XCTAssertEqual(
+            result.turn.evidence.compactMap { project.resolve($0)?.1.location }, [0, "# 🟢 Café\r\n\r\n".utf16.count])
+        XCTAssertThrowsError(try reply.review("Apply this directly", answer: answer, source: source, project: project))
+        XCTAssertThrowsError(try reply.review(batch, answer: answer, source: source + "new", project: project))
+        try Data("Changed".utf8).write(to: urls.other)
+        XCTAssertNil(project.resolve(result.turn.evidence[1]))
+    }
+
+    func testReplyDoesNotInterpretEmbeddedCitationsPathsOrCommandsAsActions() throws {
+        let question = AssistantFindings.Item(kind: .question, text: "Which unit?", evidence: [])
+        let reply = try XCTUnwrap(AssistantReply(question, source: line, canEdit: true))
+        let response = try json([
+            Change(
+                file: 1, before: line, after: fix,
+                reason: "[risk] [1] [[cite:other]] => Other change [apply](file:///another.md)")
+        ])
+        let result = try reply.review(response, answer: answer, source: line, project: nil)
+        let findings = AssistantFindings.analysis(result.turn, source: line)
+        XCTAssertEqual(findings.items.count, 1)
+        let item = try XCTUnwrap(findings.items.first)
+        XCTAssertEqual(item.evidence.map(\.quote), [line])
+        XCTAssertEqual(item.replacement, fix)
+        XCTAssertNil(item.displayText.link)
+        XCTAssertEqual(item.kind, .interpretation)
+    }
+
+    private func wait(_ done: () -> Bool) async throws {
+        for _ in 0..<200 {
+            if done() { return }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertTrue(done())
+    }
+
+    private func send(_ sender: NSControl) throws {
+        XCTAssertTrue(sender.isEnabled)
+        XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(sender.action), to: sender.target, from: sender))
+    }
+
+    private func chat(_ url: URL, external: Bool = false) async throws -> ReviewAssistant {
+        _ = NSApplication.shared
+        let reader = try XCTUnwrap(ReviewAssistant(document: url, markdown: line, diff: nil, selection: nil))
+        reader.services.defaults = try XCTUnwrap(UserDefaults(suiteName: UUID().uuidString))
+        reader.services.availability = { external ? .unsupported : .available }
+        reader.services.localAnswer = { _ in
+            XCTFail("Unexpected generation")
+            return ""
+        }
+        #if !APP_STORE
+            reader.services.discover = {
+                external ? [.init(provider: .codex, executable: URL(fileURLWithPath: "/stub/codex"))] : []
+            }
+            reader.services.answer = { _, _ in
+                XCTFail("Unexpected external request")
+                return ""
+            }
+        #endif
+        let host = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 900, height: 600),
+            styleMask: [.titled], backing: .buffered, defer: false)
+        host.isReleasedWhenClosed = false
+        reader.present(in: host)
+        addTeardownBlock { @MainActor in
+            reader.close()
+            host.close()
+        }
+        try await wait { reader.panel.refresh.isEnabled }
+        return reader
+    }
+
+    private func start(_ chat: ReviewAssistant) throws {
+        let local = chat.local
+        let index = try XCTUnwrap(local.findings.items.firstIndex { $0.check != nil })
+        local.perform(.reply, at: index, revision: local.revision)
+        XCTAssertFalse(chat.panel.replyBanner.isHidden)
+        XCTAssertEqual(chat.panel.replyTitle.stringValue, localized("unit.question", table: "AssistantClarity"))
+        XCTAssertEqual(chat.panel.question.string, "")
+        chat.panel.question.string = answer
+        chat.textDidChange(Notification(name: NSText.didChangeNotification, object: chat.panel.question))
+        XCTAssertNil(chat.unsentQuestion)
+    }
+
+    func testAnswerThenAddFilesAndReviewBothChangesWithoutWriting() async throws {
+        let urls = try fixtures()
+        let chat = try await chat(urls.first)
+        try start(chat)
+        let panel = chat.panel
+        chat.includeFilesInReply([urls.first, urls.other])
+        XCTAssertEqual(panel.question.string, answer)
+        XCTAssertFalse(panel.replyBanner.isHidden)
+        XCTAssertEqual(chat.project?.files.count, 2)
+        XCTAssertTrue(panel.replyFiles.toolTip?.contains(urls.first.path) == true)
+        XCTAssertTrue(panel.replyFiles.toolTip?.contains(urls.other.path) == true)
+        XCTAssertFalse(panel.transcript.textView.string.contains(replyString("propose")))
+        var prompts = [String]()
+        let result = try json([change(1), change(2)])
+        chat.services.localProposal = {
+            prompts.append($0)
+            return result
+        }
+        try send(panel.submit)
+        try await wait { panel.refresh.isEnabled }
+        let prompt = try XCTUnwrap(prompts.first)
+        XCTAssertTrue(prompt.contains(localized("unit.question", table: "AssistantClarity")))
+        XCTAssertTrue(prompt.contains(answer))
+        XCTAssertTrue(prompt.contains("Café"))
+        XCTAssertFalse(prompt.contains(urls.other.path))
+        XCTAssertTrue(panel.replyBanner.isHidden)
+        XCTAssertTrue(panel.transcript.textView.string.contains(answer))
+        XCTAssertFalse(panel.transcript.textView.string.contains("\"changes\""))
+        let model = chat.analysis
+        XCTAssertEqual(model.findings.items.map(\.replacement), [fix, fix])
+        var files = [URL]()
+        chat.onAction = { [weak chat] scope, action, _ in
+            guard scope == .project, case .replace(let evidence, _) = action,
+                let url = chat?.project?.resolve(evidence)?.0
+            else { return XCTFail() }
+            files.append(url)
+        }
+        model.perform(.propose, at: 1, revision: model.revision)
+        model.perform(.propose, at: 0, revision: model.revision)
+        XCTAssertEqual(files, [urls.other, urls.first])
+        XCTAssertTrue(chat.project?.current == true)
+        try Data("Stale".utf8).write(to: urls.other)
+        model.perform(.propose, at: 1, revision: model.revision)
+        XCTAssertTrue(model.stale)
+        XCTAssertEqual(files.count, 2)
+    }
+
+    func testUnreadableAnswerAllowsRetryAndScopeSwitchClearsReply() async throws {
+        let urls = try fixtures()
+        let chat = try await chat(urls.first)
+        try start(chat)
+        chat.services.localProposal = { _ in "invalid" }
+        try send(chat.panel.submit)
+        try await wait { chat.panel.refresh.isEnabled }
+        XCTAssertFalse(chat.panel.replyBanner.isHidden)
+        XCTAssertEqual(chat.panel.question.string, answer)
+        XCTAssertFalse(chat.analysis.isAnalysis)
+        chat.useContext("Private", for: .notes)
+        XCTAssertTrue(chat.panel.replyBanner.isHidden)
+        XCTAssertTrue(chat.panel.question.string.isEmpty)
+        XCTAssertNil(chat.unsentQuestion)
+    }
+
+    func testReplyFromAnalysisRetainsUnrelatedFindingsStatusAndSourceLabels() async throws {
+        let urls = try fixtures()
+        let chat = try await chat(urls.first)
+        try start(chat)
+        chat.includeFilesInReply([urls.other])
+        try send(chat.panel.replyCancel)
+        let project = try XCTUnwrap(chat.project)
+        let model = chat.analysis
+        let body =
+            "Original overview\n[question] When is rollout?\n[decision] Wait for approval.\n[question] Which timer? [1]"
+        let reference = AssistantEvidence(
+            number: 1, quote: "Café", sourceRange: (project.source as NSString).range(of: "Café"),
+            markerRange: (body as NSString).range(of: "[1]"))
+        let analysis = AssistantConversation.Turn(question: "Analyze", answer: body, evidence: [reference])
+        model.load(source: project.source, turn: analysis, project: project)
+        let previous = model.findings.items
+        let original = model.revision
+        let answered = try XCTUnwrap(previous.firstIndex { $0.evidence.first == reference })
+        let dismissed = try XCTUnwrap(previous.firstIndex { $0.kind == .decision })
+        let reviewed = try XCTUnwrap(previous.firstIndex { $0.kind == .question })
+        model.mark(dismissed, .dismissed, revision: original)
+        model.mark(reviewed, .reviewed, revision: original)
+        model.showMore()
+        chat.panel.question.string = ""
+        chat.textDidChange(Notification(name: NSText.didChangeNotification, object: chat.panel.question))
+        model.perform(.reply, at: answered, revision: original)
+        XCTAssertFalse(chat.panel.replyBanner.isHidden)
+        chat.panel.question.string = answer
+        chat.textDidChange(Notification(name: NSText.didChangeNotification, object: chat.panel.question))
+        let response = try json([change(1), change(2), change(2, before: "Café", after: "Café (seconds)")])
+        chat.services.localProposal = { prompt in
+            XCTAssertTrue(prompt.contains(String(format: replyString("origin"), 2)))
+            return response
+        }
+        try send(chat.panel.submit)
+        try await wait { chat.panel.refresh.isEnabled }
+        XCTAssertNotEqual(model.revision, original)
+        XCTAssertEqual(model.findings.summary, "Original overview")
+        XCTAssertEqual(Array(model.findings.items.dropFirst(3)), previous)
+        XCTAssertEqual(model.status, [dismissed + 3: .dismissed, reviewed + 3: .reviewed])
+        XCTAssertTrue(model.expanded)
+        XCTAssertEqual(model.selection, 0)
+        let first = try XCTUnwrap(model.findings.items.first?.evidence.first)
+        let second = try XCTUnwrap(model.findings.items.dropFirst().first?.evidence.first)
+        XCTAssertEqual(model.proposals(for: first).count, 1)
+        XCTAssertEqual(model.proposals(for: second).count, 2)
+        XCTAssertEqual(model.findings.fileLabel(for: first), "1 · Timer.md")
+        XCTAssertEqual(model.findings.fileLabel(for: second), "2 · Timer.md")
+        XCTAssertEqual(model.findings.fileLabel(for: reference), "2 · Timer.md")
+        model.mark(2, .dismissed, revision: model.revision)
+        XCTAssertEqual(model.proposals(for: second).count, 1)
+        model.mark(1, .reviewed, revision: model.revision)
+        XCTAssertTrue(model.proposals(for: second).isEmpty)
+    }
+
+    func testCancellingNeverTransfersTheTypedAnswerToAnotherSource() async throws {
+        let urls = try fixtures()
+        let chat = try await chat(urls.first)
+        try start(chat)
+        try send(chat.panel.replyCancel)
+        XCTAssertTrue(chat.panel.replyBanner.isHidden)
+        XCTAssertEqual(chat.panel.question.string, answer)
+        XCTAssertNil(chat.unsentQuestion)
+        chat.useContext("Other notes", for: .notes)
+        XCTAssertTrue(chat.panel.question.string.isEmpty)
+        XCTAssertFalse(chat.panel.transcript.textView.string.contains(answer))
+    }
+
+    func testReviewSurvivesApplyingBothOriginalAndRelatedDraftsBeforeSaving() async throws {
+        try XCTSkipIf(CGSessionCopyCurrentDictionary() == nil, "AppKit sheets require a desktop session.")
+        _ = NSApplication.shared
+        let urls = try fixtures()
+        let sessions = WritingSessions()
+        func mounted(_ url: URL) throws -> ReaderWindow {
+            let controller = try ReaderWindow(url: url)
+            controller.writingSessions = sessions
+            controller.onEditMarkdown = { _, _, _ in }
+            let window = try XCTUnwrap(controller.window)
+            window.setContentSize(NSSize(width: 1160, height: 700))
+            window.makeKeyAndOrderFront(nil)
+            window.contentView?.layoutSubtreeIfNeeded()
+            return controller
+        }
+        let owner = try mounted(urls.first)
+        var siblings = [ReaderWindow]()
+        defer {
+            owner.onOpenSourceTab = nil
+            for sibling in siblings { sibling.close() }
+            owner.close()
+        }
+        owner.onOpenSourceTab = { url in
+            guard let target = try? mounted(url) else { return nil }
+            siblings.append(target)
+            return target
+        }
+        XCTAssertTrue(owner.performShortcut(.ask("")))
+        let assistant = try XCTUnwrap(owner.activeAssistant)
+        try await wait { assistant.panel.refresh.isEnabled }
+        try start(assistant)
+        assistant.includeFilesInReply([urls.other])
+        let project = try XCTUnwrap(assistant.project)
+        let question = AssistantFindings.Item(kind: .question, text: "Which unit?", evidence: [])
+        let reply = try XCTUnwrap(AssistantReply(question, source: project.source, canEdit: true))
+        let output = try reply.review(
+            json([change(1), change(2), change(2, before: "Café", after: "Café (seconds)")]),
+            answer: answer, source: project.source, project: project)
+        let model = assistant.analysis
+        model.reviewProposals(output.turn, source: project.source, project: project, partial: output.partial)
+        let revision = model.revision
+        for (index, url) in [urls.first, urls.other].enumerated() {
+            model.perform(.propose, at: index, revision: revision)
+            XCTAssertEqual(siblings.count, index + 1)
+            let target = try XCTUnwrap(siblings.last)
+            XCTAssertEqual(target.documentURL, url)
+            let window = try XCTUnwrap(target.window)
+            try await wait { window.attachedSheet != nil }
+            let sheet = try XCTUnwrap(window.attachedSheet)
+            window.endSheet(sheet, returnCode: .alertFirstButtonReturn)
+            try await wait { target.writer?.hasChanges == true }
+            XCTAssertTrue(target.writer?.editor.string.contains(fix) == true)
+            if url == urls.other {
+                XCTAssertTrue(target.writer?.editor.string.contains("🟢 Café (seconds)") == true)
+            }
+            XCTAssertNil(owner.writer)
+            XCTAssertTrue(owner.activeAssistant === assistant)
+            XCTAssertTrue(project.current)
+        }
+        for sibling in siblings {
+            let editor = try XCTUnwrap(sibling.writer)
+            let undo = try XCTUnwrap(editor.editor.undoManager)
+            XCTAssertTrue(undo.canUndo)
+            undo.undo()
+            XCTAssertFalse(editor.hasChanges)
+            XCTAssertTrue(editor.editor.string.contains(line))
+            XCTAssertFalse(editor.editor.string.contains("Café (seconds)"))
+        }
+        XCTAssertTrue(project.current)
+    }
+
+    #if !APP_STORE
+        func testIncludingFilesNeedsFreshConsentAndRejectsReplacementDuringApproval() async throws {
+            let urls = try fixtures()
+            let chat = try await chat(urls.first, external: true)
+            AssistantPermission(provider: .codex, defaults: chat.services.defaults).mode = .always
+            try start(chat)
+            chat.includeFilesInReply([urls.other])
+            var count = 0
+            chat.services.confirm = { _, _ in
+                count += 1
+                if count == 1 { return .cancel }
+                try? Data("Replaced".utf8).write(to: urls.other)
+                return .alertFirstButtonReturn
+            }
+            try send(chat.panel.submit)
+            try await wait { chat.panel.refresh.isEnabled }
+            XCTAssertEqual(count, 1)
+            XCTAssertEqual(chat.panel.question.string, answer)
+            try send(chat.panel.submit)
+            try await wait { chat.panel.refresh.isEnabled }
+            XCTAssertEqual(count, 2)
+            XCTAssertTrue(chat.local.stale)
+            XCTAssertFalse(chat.analysis.isAnalysis)
+        }
+    #endif
+}

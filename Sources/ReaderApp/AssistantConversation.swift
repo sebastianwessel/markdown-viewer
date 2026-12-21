@@ -58,6 +58,12 @@ struct AssistantConversation: Sendable {
 
         var summaryQuestion: String {
             switch self {
+            case .selection: assistantString("analysis.selection")
+            case .project: assistantString("analysis.project")
+            case .draft: assistantString("analysis.draft")
+            case .notes, .feedback: assistantString("analysis.notes")
+            case .excerpt: assistantString("analysis.excerpt")
+            case .checkpoint: assistantString("analysis.checkpoint")
             case .diff: assistantString("change.summary.full")
             case .diffExcerpts: assistantString("change.summary.partial")
             default: assistantString("Summarize the main points, decisions and open questions.")
@@ -69,21 +75,28 @@ struct AssistantConversation: Sendable {
         let question: String
         let answer: String
         let evidence: [AssistantEvidence]
+        let proposals: [Int: String]
 
-        init(question: String, answer: String, evidence: [AssistantEvidence] = []) {
+        init(question: String, answer: String, evidence: [AssistantEvidence] = [], proposals: [Int: String] = [:]) {
             self.question = question
             self.answer = answer
             self.evidence = evidence
+            self.proposals = proposals
         }
 
         fileprivate var byteCount: Int { question.utf8.count + answer.utf8.count }
-        fileprivate var storedBytes: Int { evidence.reduce(byteCount) { $0 + $1.quote.utf8.count } }
+        fileprivate var storedBytes: Int {
+            evidence.reduce(byteCount) { $0 + $1.quote.utf8.count + (proposals[$1.number]?.utf8.count ?? 0) }
+        }
 
         /// Let a follow-up like “Explain [2]” refer to a verified passage.
         /// Keep the number and quote together in the same scope and exchange.
         fileprivate var historyAnswer: String {
             var text = answer
-            for item in evidence { text += "\n[\(item.number)] “\(item.quote)”" }
+            for item in evidence {
+                text += "\n[\(item.number)] “\(item.quote)”"
+                if let proposal = proposals[item.number] { text += " → “\(proposal)”" }
+            }
             return text
         }
     }
@@ -167,7 +180,11 @@ struct AssistantConversation: Sendable {
         let turn = Turn(
             question: question.trimmingCharacters(in: .whitespacesAndNewlines), answer: parsed.answer,
             evidence: parsed.evidence)
-        guard turn.storedBytes <= Self.transcriptBytes else { return }
+        append(turn, scope: scope, provider: provider)
+    }
+
+    mutating func append(_ turn: Turn, scope: Scope, provider: AssistantModel) {
+        guard contexts[scope] != nil, turn.storedBytes <= Self.transcriptBytes else { return }
         let key = Channel(scope: scope, provider: provider)
         var thread = transcripts[key] ?? []
         thread.append(turn)

@@ -3,6 +3,12 @@ import XCTest
 @testable import ReaderApp
 
 final class AssistantClarityTests: XCTestCase {
+    func testLinkedRunbookDoesNotCreateAnotherRollbackInstruction() {
+        let link = "Follow the [rollback procedure](rollback.md) if the alarm fires during a hold."
+        XCTAssertFalse(AssistantClarity.scan(link).issues.contains { $0.kind == .rollback })
+        XCTAssertTrue(AssistantClarity.scan("Roll back if necessary.").issues.contains { $0.kind == .rollback })
+    }
+
     private let instruction = "Set the request timeout to 30."
 
     @MainActor

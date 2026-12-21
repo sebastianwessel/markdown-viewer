@@ -40,7 +40,7 @@
 "Ask about this passage" = "Fragen zur Auswahl";
 "Ask about this document" = "Fragen zum Dokument";
 "Ask about these changes" = "Fragen zu den Änderungen";
-"Write a question or choose a starting point below. Preview what will be shared using the eye button." = "Stelle eine Frage oder wähle unten einen Vorschlag. Das Augensymbol zeigt dir vor dem Senden, was du teilst.";
+"welcome.question" = "Stelle unten eine Frage. Unter „Mehr“ siehst du vorab, was du teilst.";
 "Copy the preview to use it in another app." = "Kopiere die Vorschau, um sie in einer anderen App zu verwenden.";
 "Send" = "Senden";
 "Send to %@" = "An %@ senden";
@@ -64,7 +64,6 @@
 "Last exchange too long to include. Ask a standalone question." = "Letzter Austausch zu lang. Stelle eine eigenständige Frage.";
 "Ask a follow-up" = "Anschlussfrage stellen";
 "Show source" = "Quelle anzeigen";
-"Click a number to see its source." = "Zahl anklicken, um die Quelle zu sehen.";
 "No matching passage in this view." = "Keine passende Stelle in dieser Ansicht.";
 "No answer could be verified. Try asking about a specific passage." = "Keine Antwort überprüfbar. Frage nach einer bestimmten Textstelle.";
 "After each supported claim, add [[cite:exact excerpt]] using a short, unique, verbatim passage from the supplied text, including Markdown punctuation. Use at most six citations. Omit citations for unsupported claims." = "Ergänze nach jeder belegten Aussage [[cite:exakter Auszug]] mit einer kurzen, eindeutigen, wörtlichen Passage aus dem bereitgestellten Text einschließlich Markdown-Zeichen. Verwende höchstens sechs Belege. Lasse Belege bei unbelegten Aussagen weg.";
@@ -143,3 +142,10 @@
 "Ask author" = "Autor fragen";
 "Copy Question" = "Frage kopieren";
 "Could a reader act or decide without guessing? Check the entire supplied scope, including unchanged sections when present. Flag contradictions, inconsistent names, missing units, ranges, defaults, time zones, thresholds, undefined terms, vague conditions, missing prerequisites, steps, expected outcomes, error handling and rollback triggers. Compare prose with tables, schemas, code and diagrams. Check nearby definitions and approved sources first. Match parameter, version, environment, audience and authority. Normalize equivalent units. Historical examples and deliberate revisions are not contradictions. Cite both sides of conflicts. Distinguish proven issues from open questions and say what you checked. Never guess a missing value. Group duplicates and prioritize reader impact." = "Kann man ohne Raten handeln oder entscheiden? Prüfe den gesamten vorliegenden Inhalt einschließlich unveränderter Abschnitte. Achte auf Widersprüche, wechselnde Begriffe, fehlende Einheiten, Bereiche, Standardwerte, Zeitzonen, Schwellen, undefinierte Begriffe, vage Bedingungen, fehlende Voraussetzungen, Schritte, erwartete Ergebnisse, Fehlerbehandlung und Rückkehrkriterien. Vergleiche Text, Tabellen, Schemata, Code und Diagramme. Prüfe zuerst nahe Definitionen und freigegebene Quellen. Beachte Parameter, Version, Umgebung, Zielgruppe und Verbindlichkeit. Rechne gleichwertige Einheiten um. Historische Beispiele und absichtliche Änderungen sind keine Widersprüche. Zitiere beide Seiten eines Konflikts. Trenne Belege von offenen Fragen und nenne den Prüfumfang. Rate nie. Bündle Wiederholungen und priorisiere nach Auswirkung.";
+"analysis.selection" = "Erkläre die ausgewählte Passage in einfachen Worten. Verwende nur diese Auswahl.";
+"analysis.project" = "Prüfe diese Dateien auf Widersprüche. Gib bei Abweichungen beide Quellen an.";
+"analysis.draft" = "Prüfe den Entwurf auf Verständlichkeit, Genauigkeit und fehlende Schritte. Schlage konkrete, belegbare Änderungen vor.";
+"analysis.notes" = "Benenne offene Rückmeldungen und gewünschte Änderungen. Trenne Fragen von Entscheidungen.";
+"analysis.excerpt" = "Fasse nur diesen Auszug zusammen. Die Prüfung ist unvollständig.";
+"analysis.checkpoint" = "Prüfe die seit dem Prüfpunkt geänderten Zeilen und erkläre ihre Auswirkungen.";
+"Send Once" = "Einmal senden";

@@ -93,7 +93,7 @@ final class AssistantTranscript: NSScrollView, NSTextViewDelegate, NSMenuItemVal
         borderType = .noBorder
         hasVerticalScroller = true
         autohidesScrollers = true
-        backgroundColor = .textBackgroundColor
+        drawsBackground = false
 
         textView.delegate = self
         textView.linkTextAttributes = [.foregroundColor: NSColor.linkColor]
@@ -111,7 +111,7 @@ final class AssistantTranscript: NSScrollView, NSTextViewDelegate, NSMenuItemVal
         textView.textContainer?.widthTracksTextView = true
         textView.textContainer?.lineFragmentPadding = 0
         textView.textContainerInset = NSSize(width: inset, height: inset)
-        textView.backgroundColor = .textBackgroundColor
+        textView.backgroundColor = .clear
         documentView = textView
     }
 

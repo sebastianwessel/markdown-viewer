@@ -276,7 +276,7 @@ struct ReviewSummaryPane: View {
         } label: {
             Image(systemName: symbol).renderingMode(.template)
                 .font(.callout.weight(.medium)).foregroundStyle(model.dark ? Color.white : .black)
-                .frame(width: 26, height: 22).contentShape(Rectangle())
+                .frame(width: 28, height: 28).contentShape(Rectangle())
                 .accessibilityLabel(summaryString(key))
         }.buttonStyle(.plain).help(summaryString(key)).disabled(!(0..<count).contains(index))
             .opacity((0..<count).contains(index) ? 1 : 0.4)
@@ -312,16 +312,18 @@ struct ReviewSummaryPane: View {
                 Text(verbatim: item.rationale).font(.callout).foregroundStyle(detail).fixedSize(
                     horizontal: false, vertical: true)
                 ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 6) { actions(index, snapshot: snapshot) }.fixedSize()
+                    HStack(spacing: 14) { actions(index, snapshot: snapshot) }.fixedSize()
                     VStack(alignment: .leading, spacing: 6) { actions(index, snapshot: snapshot) }
-                }.controlSize(.small).padding(.top, 2)
+                }.buttonStyle(.link).padding(.top, 2)
             }
             if model.failed == index {
                 Label(summaryString("unavailable"), systemImage: "exclamationmark.triangle")
                     .font(.caption).foregroundStyle(detail).fixedSize(horizontal: false, vertical: true)
             }
         }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
-            .background((model.position ?? 0) == index ? Color.accentColor.opacity(0.10) : .clear)
+            .overlay(alignment: .leading) {
+                if (model.position ?? 0) == index { Rectangle().fill(Color.accentColor).frame(width: 2) }
+            }
     }
 
     @ViewBuilder private func actions(_ index: Int, snapshot: UUID?) -> some View {
@@ -347,7 +349,20 @@ struct ReviewSummaryPane: View {
 
 /// Match the inspector's effective appearance, including per-window overrides.
 @MainActor
-final class SummaryHost: NSHostingView<ReviewSummaryPane> {
+protocol InspectorAppearance: View {
+    func setDark(_ dark: Bool)
+}
+
+extension ReviewSummaryPane: InspectorAppearance {
+    func setDark(_ dark: Bool) {
+        if model.dark != dark { model.dark = dark }
+    }
+}
+
+typealias SummaryHost = InspectorHost<ReviewSummaryPane>
+
+@MainActor
+final class InspectorHost<Content: InspectorAppearance>: NSHostingView<Content> {
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         synchronizeAppearance()
@@ -360,6 +375,6 @@ final class SummaryHost: NSHostingView<ReviewSummaryPane> {
 
     private func synchronizeAppearance() {
         let dark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-        if rootView.model.dark != dark { rootView.model.dark = dark }
+        rootView.setDark(dark)
     }
 }

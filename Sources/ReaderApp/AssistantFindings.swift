@@ -16,27 +16,37 @@ struct AssistantFindings: Sendable {
 
     /// These observations stay in the inspector. They are never appended
     /// to the conversation or interpreted as model-supplied citations.
-    struct LocalCheck: Sendable {
+    struct LocalCheck: Sendable, Equatable {
         let explanation: String
         let question: String
         let usesCurrent: Bool
     }
 
-    struct Item: Sendable {
+    struct Item: Sendable, Equatable {
         let kind: Kind
         let text: String
         let evidence: [AssistantEvidence]
         var replacement: String?
         var check: LocalCheck?
+        var proposalBatch: UUID?
+        var isProposal: Bool { proposalBatch != nil }
         var canCompare: Bool { kind == .conflict && evidence.count >= 2 }
     }
 
     var summary = ""
     var items = [Item]()
     var partial = false
-    private var fileLabels = [Int: String]()
+    // Citation numbers start over with each reply in a single review.
+    private var fileLabels = [NSRange: String]()
 
-    func fileLabel(for citation: AssistantEvidence) -> String? { fileLabels[citation.number] }
+    func fileLabel(for citation: AssistantEvidence) -> String? { fileLabels[citation.sourceRange] }
+
+    mutating func append(_ item: Item, from previous: Self) {
+        items.append(item)
+        for citation in item.evidence {
+            if let label = previous.fileLabel(for: citation) { fileLabels[citation.sourceRange] = label }
+        }
+    }
 
     /// Process complete lines only, with bounded cost even when called from the inspector
     /// on a large draft. The original source may contain a BOM, CRLF or surrogate pairs.
@@ -65,8 +75,10 @@ struct AssistantFindings: Sendable {
             for (index, file) in project.files.enumerated() {
                 let first = result.items.count
                 result.scan(String(decoding: file.bytes, as: UTF8.self), base: file.range.location)
-                for number in first..<result.items.count {
-                    result.fileLabels[number + 1] = "\(index + 1) · \(file.url.lastPathComponent)"
+                for item in result.items[first...] {
+                    if let range = item.evidence.first?.sourceRange {
+                        result.fileLabels[range] = "\(index + 1) · \(file.url.lastPathComponent)"
+                    }
                 }
             }
         } else {
@@ -76,7 +88,11 @@ struct AssistantFindings: Sendable {
         let completed = result.items.filter { $0.kind == .completed }.count
         let tasks = result.items.filter { $0.kind == .task }.count + completed
         let diagrams = result.items.filter { $0.kind == .diagram }.count
-        result.summary = String(format: overviewString("counts"), headings, completed, tasks, diagrams)
+        result.summary = [
+            headings > 0 ? String(format: overviewString("headingsCount"), headings) : nil,
+            tasks > 0 ? String(format: overviewString("tasksCount"), completed, tasks) : nil,
+            diagrams > 0 ? String(format: overviewString("diagramsCount"), diagrams) : nil,
+        ].compactMap { $0 }.joined(separator: " · ")
         let order = Kind.allCases
         result.items.sort { a, b in
             (order.firstIndex(of: a.kind) ?? order.count) < (order.firstIndex(of: b.kind) ?? order.count)
@@ -111,7 +127,7 @@ struct AssistantFindings: Sendable {
                             NSIntersectionRange($0.range, item.sourceRange) == item.sourceRange
                         })
                     else { break }
-                    fileLabels[number] = "\(index + 1) · \(project.files[index].url.lastPathComponent)"
+                    fileLabels[item.sourceRange] = "\(index + 1) · \(project.files[index].url.lastPathComponent)"
                 }
                 citations.append(
                     AssistantEvidence(
@@ -279,6 +295,7 @@ struct AssistantFindings: Sendable {
         if let project, !project.source.utf8.elementsEqual(source.utf8) { return Self(partial: true) }
         let original = source as NSString
         let answer = turn.answer as NSString
+        let batch = UUID()
         let references = turn.evidence.filter { item in
             let range = item.sourceRange
             let marker = item.markerRange
@@ -293,7 +310,7 @@ struct AssistantFindings: Sendable {
             if let project {
                 guard let index = project.files.firstIndex(where: { NSIntersectionRange($0.range, range) == range })
                 else { return false }
-                result.fileLabels[item.number] = "\(index + 1) · \(project.files[index].url.lastPathComponent)"
+                result.fileLabels[range] = "\(index + 1) · \(project.files[index].url.lastPathComponent)"
             }
             return true
         }
@@ -308,6 +325,17 @@ struct AssistantFindings: Sendable {
                 content.deleteCharacters(in: NSRange(location: marker.location - range.location, length: marker.length))
             }
             var body = (content as String).trimmingCharacters(in: .whitespaces)
+            if !turn.proposals.isEmpty {
+                if let citation = citations.first, let replacement = turn.proposals[citation.number] {
+                    result.items.append(
+                        Item(
+                            kind: .interpretation, text: body, evidence: [citation], replacement: replacement,
+                            proposalBatch: batch))
+                } else if range.location == 0 {
+                    result.summary = body
+                }
+                return true
+            }
             if let bullet = body.prefixMatch(of: #/^(?:[-*+]|\d+[.)])\h+/#) {
                 body.removeSubrange(bullet.range)
             }

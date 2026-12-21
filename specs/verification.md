@@ -1,5 +1,15 @@
 # Verification
 
+## Assistant actions and replies, December 21, 2026
+
+**MD-REVIEW-ASSISTANT, MD-REVIEW-LOCAL-CHAT and MD-WRITE.** Ran a clean Swift package build and the complete direct suite. All 741 tests passed (559 app, 175 rendering and 7 CLI). Checked the packaged reader, ad hoc signature, ZIP and Launch Services window, and opened the Atlas folder at its README. Verified the sandboxed build and extension and passed all 309 selected Store tests. Workflow and changed-line formatting checks passed.
+
+Mounted the actual inspector at 400 and 520 points and checked the Atlas window in English and German, light and dark. Corrected low-contrast hosted text under a per-window appearance override. Confirmed one explicit action starts analysis without opening the prompt, optional preview matches the on-device excerpt, a narrow Ask grant does not allow analysis, and cancellation permits retry. No provider request on open. The linked rollback runbook no longer creates a second trigger warning.
+
+With controlled responses, answered a finding and preserved unrelated decisions, dismissal and review progress. Verified an explicit additional-file selection, reapproval, stale and ambiguous matches, duplicate filenames, invalid output and cancellation. Mounted two sibling drafts using three suggestions, including two in a CRLF file with Unicode. Verified separate approvals and undo with unchanged disk bytes. Live provider generation of reply batches and hardware accessibility checks remain open.
+
+Updated the guide and film with native Atlas captures, replaying earlier rollout answers for consistent screenshots. In Chrome, checked the landing page, guide and privacy page at 320, 390, 768 and 1440 pixels. Verified both appearances in the screenshot viewer, 138 seconds of video, 53 captions, audio decoding and 13 seeks including Reply and recheck.
+
 ## Unified Assistant and Atlas, December 21, 2026
 
 **MD-REVIEW-ASSISTANT and MD-WRITE.** Mounted the inspector in English and German, including narrow light and dark views. Checked offline highlights, all changes, three initial findings, navigation, review, dismissal, reopening and progress across tabs. Automated tests exercised separate provider and revision state, selection-only previews, explicit analysis, sensitive sharing prompts, cancellation, bounded partial results and stale or ambiguous sources. A repeated task after emoji and accented text targeted the second occurrence. Cancel, Apply and Undo left the CRLF file on disk unchanged. The feedback test now opens the review window explicitly and dismisses its reservation alert before retrying.

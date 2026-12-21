@@ -13,6 +13,11 @@ final class ReviewAssistantTests: XCTestCase {
         XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(control.action), to: control.target, from: control))
     }
 
+    private func press(_ control: NSMenuItem) throws {
+        XCTAssertTrue(control.isEnabled)
+        XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(control.action), to: control.target, from: control))
+    }
+
     private func wait(until done: () -> Bool) async throws {
         for _ in 0..<200 {
             if done() { return }
@@ -41,12 +46,12 @@ final class ReviewAssistantTests: XCTestCase {
         XCTAssertFalse(chat.analysis.isAnalysis)
         XCTAssertEqual(prompts.count, 1)
         XCTAssertFalse(prompts[0].contains("Private document"))
-        try press(try XCTUnwrap(panel.suggestions.arrangedSubviews.first as? NSButton))
+        try press(panel.preview)
         XCTAssertEqual(prompts.count, 1)
         let preview = panel.transcript.textView.string
         XCTAssertTrue(preview.contains(assistantString("local.analysis")))
         XCTAssertFalse(preview.contains("Which day?"))
-        try press(panel.submit)
+        try press(try XCTUnwrap(panel.suggestions.arrangedSubviews.first as? NSButton))
         try await wait { panel.refresh.isEnabled }
         XCTAssertEqual(prompts.count, 2)
         XCTAssertEqual(AppleAssistant.preview(prompts[1]), preview)
@@ -61,6 +66,51 @@ final class ReviewAssistantTests: XCTestCase {
             prompts.last?.contains(String(format: assistantString("Remaining findings: %ld of %ld."), 0, 1)) == true)
         XCTAssertTrue(chat.analysis.isAnalysis)
         XCTAssertEqual(chat.analysis.remaining, 0)
+    }
+
+    func testPrimaryCommandPreviewsOnlyTheExcerptUsedByLocalAnalysis() async throws {
+        let chat = try await localChat(markdown: "Here. " + String(repeating: "abc", count: 3000) + "Outside.")
+        defer { chat.close() }
+        let panel = chat.panel
+        panel.source.selectItem(withTitle: assistantString("Document"))
+        try press(panel.source)
+        try press(panel.preview)
+        let preview = panel.transcript.textView.string
+        XCTAssertTrue(preview.contains(AssistantConversation.Scope.excerpt.summaryQuestion))
+        XCTAssertFalse(preview.contains("Outside."))
+        var requests = [String]()
+        chat.services.localAnalysis = { text in
+            requests.append(AppleAssistant.preview(text))
+            return "[fact] First line [[cite:Here.]]"
+        }
+        try press(try XCTUnwrap(panel.suggestions.arrangedSubviews.first as? NSButton))
+        try await wait { panel.refresh.isEnabled }
+        XCTAssertEqual(requests, [preview])
+        XCTAssertEqual(panel.source.titleOfSelectedItem, assistantString("Document excerpt"))
+        XCTAssertTrue(chat.analysis.findings.partial)
+        XCTAssertTrue(panel.question.string.isEmpty)
+    }
+
+    func testGroupReviewPreservesUnicodeAndSkipsUnchangedGaps() throws {
+        let text = "🍃 Café 30\r\n\r\nSecond line\r\nAnd again 10"
+        let batch = UUID()
+        func change(_ before: String, _ after: String) -> AssistantFindings.Item {
+            let item = AssistantEvidence(
+                number: 1, quote: before, sourceRange: (text as NSString).range(of: before),
+                markerRange: NSRange(location: 0, length: 0))
+            return .init(kind: .fact, text: "Unit", evidence: [item], replacement: after, proposalBatch: batch)
+        }
+        let one = change("30", "30 s")
+        let two = change("10", "10 ms")
+        let anchor = try XCTUnwrap(one.evidence.first)
+        let edit = try XCTUnwrap(
+            AssistantFileEdit(passage: anchor, replacement: "30 s", proposals: [two, one], source: text))
+        XCTAssertEqual(edit.replacement, "30 s\r\n\r\nSecond line\r\nAnd again 10 ms")
+        XCTAssertEqual(edit.review, "− 30\n\n+ 30 s\n\n− 10\n\n+ 10 ms")
+        for invalid in [[one, one], [one, change("Café 30", "no")], [two]] {
+            XCTAssertNil(AssistantFileEdit(passage: anchor, replacement: "30 s", proposals: invalid, source: text))
+        }
+        XCTAssertNil(AssistantFileEdit(passage: anchor, replacement: "30 s", proposals: [one], source: "!" + text))
     }
 
     func testCheckpointPreservesWholeUnicodeLinesAndProjectRejectsChangedFiles() throws {
@@ -111,6 +161,38 @@ final class ReviewAssistantTests: XCTestCase {
     }
 
     #if !APP_STORE
+        func testNarrowQuestionDoesNotAuthorizeAnalysisAndCancellationAllowsOneClickRetry() async throws {
+            let chat = try await makeChat([codex])
+            defer { chat.close() }
+            var decisions = 0
+            var requests = [String]()
+            chat.services.confirm = { _, _ in
+                decisions += 1
+                return decisions == 2 ? .cancel : .alertFirstButtonReturn
+            }
+            chat.services.answer = { text, _ in
+                requests.append(text)
+                return "[fact] Selected [[cite:Only this passage]]"
+            }
+            type("Which passage?", in: chat)
+            try press(chat.panel.submit)
+            try await wait { chat.panel.refresh.isEnabled }
+            let primary = try XCTUnwrap(chat.panel.suggestions.arrangedSubviews.first as? NSButton)
+            try press(primary)
+            try await wait { chat.panel.refresh.isEnabled }
+            XCTAssertEqual(requests.count, 1)
+            XCTAssertTrue(chat.panel.question.string.isEmpty)
+            XCTAssertFalse(chat.analysis.isAnalysis)
+            try press(primary)
+            try await wait { chat.panel.refresh.isEnabled }
+            XCTAssertEqual(decisions, 3)
+            XCTAssertEqual(requests.count, 2)
+            let sent = try XCTUnwrap(requests.last)
+            XCTAssertTrue(sent.contains(AssistantConversation.Scope.selection.summaryQuestion))
+            XCTAssertFalse(sent.contains("New document"))
+            XCTAssertTrue(chat.analysis.isAnalysis)
+        }
+
         func testSensitiveSourcesRequireConfirmationEvenWithAlwaysAndRecheckRevision() async throws {
             let chat = try await makeChat([codex], selection: nil)
             let permission = AssistantPermission(provider: .codex, defaults: chat.services.defaults)
@@ -138,7 +220,6 @@ final class ReviewAssistantTests: XCTestCase {
             XCTAssertEqual(approvals, 1)
             XCTAssertEqual(calls, 1)
             try press(try XCTUnwrap(chat.panel.suggestions.arrangedSubviews.first as? NSButton))
-            try press(chat.panel.submit)
             try await wait { chat.panel.refresh.isEnabled }
             XCTAssertEqual(approvals, 2)
             XCTAssertEqual(calls, 1)
@@ -151,10 +232,12 @@ final class ReviewAssistantTests: XCTestCase {
         XCTAssertNil(ReviewAssistant(document: document, markdown: "  ", diff: "", selection: nil))
     }
 
-    private func localChat(defaults: UserDefaults? = nil) async throws -> ReviewAssistant {
+    private func localChat(defaults: UserDefaults? = nil, markdown: String = "Private document") async throws
+        -> ReviewAssistant
+    {
         _ = NSApplication.shared
         let chat = try XCTUnwrap(
-            ReviewAssistant(document: document, markdown: "Private document", diff: nil, selection: "Deploy Friday."))
+            ReviewAssistant(document: document, markdown: markdown, diff: nil, selection: "Deploy Friday."))
         chat.services.defaults = defaults ?? UserDefaults(suiteName: UUID().uuidString)!
         chat.services.availability = { .available }
         chat.services.localAnswer = { _ in
@@ -202,7 +285,7 @@ final class ReviewAssistantTests: XCTestCase {
         defer { chat.close() }
         let question = chat.panel.question
         XCTAssertEqual(question.accessibilityPlaceholderValue(), assistantString("Ask a question"))
-        XCTAssertEqual(question.enclosingScrollView?.borderType, .bezelBorder)
+        XCTAssertEqual(question.enclosingScrollView?.borderType, .noBorder)
         let undo = try XCTUnwrap(question.undoManager)
         question.insertText("Ask 🦊", replacementRange: question.selectedRange())
         question.breakUndoCoalescing()
@@ -251,7 +334,6 @@ final class ReviewAssistantTests: XCTestCase {
         XCTAssertEqual(panel.providers.titleOfSelectedItem, assistantString("On This Mac"))
         XCTAssertTrue(panel.sharing.isHidden)
         XCTAssertTrue(chat.prepareDraft("When?"))
-        panel.preview.state = .on
         try press(panel.preview)
         let preview = panel.transcript.textView.string
         XCTAssertTrue(preview.hasPrefix(AppleAssistant.instructions))
@@ -279,7 +361,6 @@ final class ReviewAssistantTests: XCTestCase {
             panel.providers.selectItem(withTitle: "Codex")
             try press(panel.providers)
             XCTAssertFalse(panel.sharing.isHidden)
-            panel.preview.state = .on
             try press(panel.preview)
             XCTAssertFalse(panel.transcript.textView.string.contains("When?"))
             let reopened = try await localChat(defaults: chat.services.defaults)
@@ -518,7 +599,6 @@ final class ReviewAssistantTests: XCTestCase {
             let blocked = try await makeChat([codex], defaults: defaults)
             type("Another draft", in: blocked)
             XCTAssertFalse(blocked.panel.submit.isEnabled)
-            other.panel.preview.state = .on
             try press(other.panel.preview)
             XCTAssertTrue(other.panel.transcript.textView.string.contains("Unsent draft"))
             XCTAssertTrue(other.textView(other.panel.question, doCommandBy: #selector(NSResponder.insertNewline(_:))))
@@ -679,7 +759,6 @@ final class ReviewAssistantTests: XCTestCase {
             XCTAssertTrue(chat.replaceSelection("Updated passage"))
             XCTAssertTrue(panel.transcript.textView.string.isEmpty)
             type("Explain", in: chat)
-            panel.preview.state = .on
             try press(panel.preview)
             XCTAssertTrue(panel.transcript.textView.string.hasSuffix("Updated passage"))
             XCTAssertFalse(panel.transcript.textView.string.contains("Only this passage"))
@@ -715,7 +794,7 @@ final class ReviewAssistantTests: XCTestCase {
             XCTAssertEqual(sidebar.view.frame.width, 400, accuracy: 1)
             XCTAssertEqual(panel.source.toolTip, assistantString("Diff excerpts"))
             XCTAssertEqual(panel.providers.titleOfSelectedItem, claude.provider.title)
-            for button in [panel.providers, panel.sharing, panel.refresh, panel.source, panel.preview, panel.reset] {
+            for button in [panel.providers, panel.sharing, panel.source, panel.more] {
                 XCTAssertFalse(button.isHiddenOrHasHiddenAncestor)
                 XCTAssertGreaterThanOrEqual(button.frame.width, 22)
                 XCTAssertTrue(sidebar.view.bounds.contains(button.convert(button.bounds, to: sidebar.view)))
@@ -731,18 +810,16 @@ final class ReviewAssistantTests: XCTestCase {
             XCTAssertEqual(panel.providers.titleOfSelectedItem, claude.provider.title)
             XCTAssertEqual(panel.source.titleOfSelectedItem, assistantString("Selection"))
             let starters = panel.suggestions.arrangedSubviews.compactMap { $0 as? NSButton }
-            XCTAssertEqual(starters.count, 3)
-            XCTAssertEqual(starters[1].title, assistantString("Find Issues"))
-            try press(starters[0])
-            let starter = panel.question.string
-            XCTAssertFalse(starter.isEmpty)
-            XCTAssertFalse(starters[1].isEnabled)
-            panel.preview.state = .on
+            XCTAssertEqual(starters.count, 1)
+            XCTAssertEqual(starters[0].title, assistantString("Explain Selection"))
+            let starter = "Please explain this."
+            type(starter, in: chat)
+            XCTAssertTrue(panel.suggestions.isHidden)
             try press(panel.preview)
             panel.contentView?.layoutSubtreeIfNeeded()
             XCTAssertGreaterThan(panel.transcript.frame.height, 60)
             XCTAssertGreaterThan(panel.question.enclosingScrollView?.frame.width ?? 0, 340)
-            XCTAssertGreaterThan(panel.submit.frame.width, 60)
+            XCTAssertGreaterThan(panel.submit.frame.width, 24)
             for (index, value) in ["Only this passage", "-old\n+new", "New document", "Old document"].enumerated() {
                 panel.source.selectItem(at: index)
                 try press(panel.source)
@@ -800,7 +877,6 @@ final class ReviewAssistantTests: XCTestCase {
             }
             XCTAssertEqual(panel.source.titleOfSelectedItem, assistantString("Git diff"))
             type("What changed?", in: chat)
-            panel.preview.state = .on
             try press(panel.preview)
             let prompt = panel.transcript.textView.string
             XCTAssertTrue(prompt.hasSuffix("-old\n+new"))
@@ -1023,9 +1099,9 @@ final class ReviewAssistantTests: XCTestCase {
                 return true
             }
             type("Question", in: chat)
-            chat.panel.modes.selectedSegment = 0
+            chat.panel.modes.selectItem(at: 0)
             try press(chat.panel.modes)
-            chat.panel.modes.selectedSegment = 1
+            chat.panel.modes.selectItem(at: 1)
             try press(chat.panel.modes)
             try press(chat.panel.submit)
             XCTAssertTrue(try XCTUnwrap(copied).hasSuffix("Guide"))

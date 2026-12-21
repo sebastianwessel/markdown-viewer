@@ -21,7 +21,7 @@ and headings offline.
 Choose Analyze Document.
 
 00:00:13.050 --> 00:00:14.810
-Check the scope and the prompt.
+Review the findings right away.
 
 00:00:15.260 --> 00:00:17.810
 With On This Mac,
@@ -46,19 +46,18 @@ Seconds or milliseconds?
 That’s a thousand-fold difference.
 
 00:00:29.660 --> 00:00:30.920
-Ask the author.
+Choose Reply.
 
 00:00:30.920 --> 00:00:34.250
-The draft question points
-to the exact instruction.
+Answer in chat and include the files
+that need updating.
 
 00:00:34.410 --> 00:00:36.950
-Here, the approved settings
-say seconds.
+The approved unit is seconds.
 
 00:00:36.950 --> 00:00:39.810
-Add the unit, then check
-the draft again.
+Review each proposed edit,
+then check the draft again.
 
 00:00:40.840 --> 00:00:43.890 line:10%
 Open the GitHub pull request

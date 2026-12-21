@@ -11,13 +11,21 @@ final class AssistantPanel: NSPanel {
     let suggestions = NSStackView()
     let providers = NSPopUpButton()
     let sharing = NSButton()
-    let preview = NSButton()
-    let reset = NSButton()
-    let refresh = NSButton()
+    let more = NSPopUpButton(frame: .zero, pullsDown: true)
+    let preview = NSMenuItem(title: assistantString("Preview prompt"), action: nil, keyEquivalent: "")
+    let reset = NSMenuItem(title: assistantString("New Chat"), action: nil, keyEquivalent: "")
+    let refresh = NSMenuItem(title: assistantString("Rescan"), action: nil, keyEquivalent: "")
+    let replyBanner = NSStackView()
+    let replyTitle = NSTextField(wrappingLabelWithString: "")
+    let replyFiles = NSButton()
+    let replyCancel = NSButton()
+    private let scopeLabel = NSTextField(labelWithString: "")
     let progress = NSProgressIndicator.smallSpinner()
     let body = NSView()
-    let modes = NSSegmentedControl()
+    let modes = NSPopUpButton()
     let scopeMenu = NSPopUpButton(frame: .zero, pullsDown: true)
+    let previousFinding = NSButton()
+    let nextFinding = NSButton()
     let progressLabel = NSTextField(labelWithString: "")
     private var detailView: NSView?
 
@@ -44,69 +52,25 @@ final class AssistantPanel: NSPanel {
         contentMinSize = NSSize(width: 428, height: 450)
         let root = NSView()
         contentView = root
-        let header = NSStackView()
-        source.setAccessibilityLabel(assistantString("Context"))
-        source.controlSize = .small
-        // A long context title must not displace the provider or the inspector divider.
-        source.cell?.lineBreakMode = .byTruncatingTail
-        source.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        let footer = NSStackView()
-        providers.setAccessibilityLabel(assistantString("Assistant"))
-        providers.controlSize = .small
-        header.spacing = 4
-        symbol(sharing, "lock", "Sharing")
-        sharing.isEnabled = false
-        symbol(refresh, "arrow.clockwise", "Rescan")
-        symbol(preview, "eye", "Preview prompt")
-        preview.setButtonType(.toggle)
-        symbol(reset, "square.and.pencil", "New Chat")
-        for control in [providers, sharing, refresh, NSView(), source, preview, reset] {
-            header.addArrangedSubview(control)
-        }
-        footer.addArrangedSubview(progress)
-        status.font = .systemFont(ofSize: 12)
-        status.textColor = .secondaryLabelColor
-        status.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        status.setContentCompressionResistancePriority(.required, for: .vertical)
-        footer.addArrangedSubview(status)
-        footer.addArrangedSubview(NSView())
-        submit.bezelStyle = .rounded
-        submit.bezelColor = .controlAccentColor
-        submit.setContentCompressionResistancePriority(.required, for: .horizontal)
-        footer.addArrangedSubview(submit)
-        let editor = question.makeDraftScrollView()
-        if #available(macOS 15, *) { question.writingToolsBehavior = .limited }
-        question.isAutomaticTextReplacementEnabled = false
-        question.placeholder = assistantString("Ask a question")
-        question.setAccessibilityLabel(question.placeholder)
-        editor.heightAnchor.constraint(equalToConstant: 58).isActive = true
-        for key in ["Summarize", "Find Issues", "Explain"] {
-            let item = NSButton(title: assistantString(key), target: nil, action: nil)
-            item.controlSize = .small
-            item.tag = suggestions.arrangedSubviews.count
-            if item.tag == 0 { item.bezelColor = .controlAccentColor }
-            item.lineBreakMode = .byTruncatingTail
-            item.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-            suggestions.addArrangedSubview(item)
-        }
-        scopeMenu.controlSize = .small
-        scopeMenu.bezelStyle = .accessoryBarAction
-        scopeMenu.setAccessibilityLabel(assistantString("Add context"))
-        scopeMenu.toolTip = assistantString("Add context")
-        scopeMenu.addItem(withTitle: "")
-        scopeMenu.item(at: 0)?.image = NSImage(systemSymbolName: "plus.circle", accessibilityDescription: nil)
-        scopeMenu.isHidden = true
-        modes.trackingMode = .selectOne
-        modes.controlSize = .small
-        modes.segmentDistribution = .fillEqually
-        modes.setAccessibilityLabel(assistantString("Assistant"))
-        modes.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        let navigation = NSStackView(views: [modes, scopeMenu])
-        navigation.spacing = 4
-        progressLabel.font = .systemFont(ofSize: 11, weight: .medium)
+        let header = makeHeader()
+        let composer = makeComposer()
+        configureMenu(modes, label: assistantString("Assistant"))
+        modes.font = .systemFont(ofSize: NSFont.systemFontSize, weight: .semibold)
+        progressLabel.font = .preferredFont(forTextStyle: .callout)
         progressLabel.textColor = .secondaryLabelColor
         progressLabel.lineBreakMode = .byTruncatingTail
         progressLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        symbol(previousFinding, "chevron.left", overviewString("previous"))
+        symbol(nextFinding, "chevron.right", overviewString("next"))
+        previousFinding.isHidden = true
+        nextFinding.isHidden = true
+        let navigation = NSStackView(views: [modes, NSView(), progressLabel, previousFinding, nextFinding])
+        navigation.spacing = 4
+        status.font = .preferredFont(forTextStyle: .callout)
+        status.textColor = .secondaryLabelColor
+        status.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        status.setContentCompressionResistancePriority(.required, for: .vertical)
+        status.isHidden = true
         body.heightAnchor.constraint(greaterThanOrEqualToConstant: 80).isActive = true
         pin(transcript, in: body)
         welcome.orientation = .vertical
@@ -129,19 +93,138 @@ final class AssistantPanel: NSPanel {
             welcome.widthAnchor.constraint(lessThanOrEqualTo: body.widthAnchor, constant: -24),
             detail.widthAnchor.constraint(lessThanOrEqualToConstant: 340),
         ])
-        let divider = NSBox()
-        divider.boxType = .separator
-        let stack = NSStackView(views: [header, divider, navigation, progressLabel, body, suggestions, editor, footer])
+        let stack = NSStackView(views: [header, navigation, body, composer, status])
         stack.orientation = .vertical
         stack.alignment = .leading
-        stack.spacing = 7
+        stack.spacing = 8
         pin(stack, in: root, inset: 12)
-        for row in [header, divider, navigation, progressLabel, body, editor, footer] {
+        for row in stack.arrangedSubviews {
             row.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
         }
-        suggestions.widthAnchor.constraint(lessThanOrEqualTo: stack.widthAnchor).isActive = true
         setContentSize(NSSize(width: 468, height: 600))
         initialFirstResponder = question
+    }
+
+    private func makeHeader() -> NSStackView {
+        configureMenu(providers, label: assistantString("Assistant"))
+        configureMenu(source, label: assistantString("Context"))
+        source.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        scopeLabel.textColor = .secondaryLabelColor
+        scopeLabel.lineBreakMode = .byTruncatingTail
+        scopeLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        symbol(sharing, "lock", assistantString("Sharing"))
+        sharing.isEnabled = false
+        configureMenu(more, label: localized("More"), icon: "ellipsis.circle")
+        more.menu?.autoenablesItems = false
+        for (command, image) in [(preview, "eye"), (reset, "square.and.pencil"), (refresh, "arrow.clockwise")] {
+            command.image = NSImage(systemSymbolName: image, accessibilityDescription: nil)
+            more.menu?.addItem(command)
+        }
+        let header = NSStackView(views: [providers, sharing, NSView(), source, scopeLabel, more])
+        header.spacing = 6
+        return header
+    }
+
+    private func makeComposer() -> NSView {
+        let editor = question.makeDraftScrollView()
+        if #available(macOS 15, *) { question.writingToolsBehavior = .limited }
+        question.isAutomaticTextReplacementEnabled = false
+        question.placeholder = assistantString("Ask a question")
+        question.setAccessibilityLabel(question.placeholder)
+        question.textContainerInset = NSSize(width: 1, height: 4)
+        question.drawsBackground = false
+        editor.drawsBackground = false
+        editor.borderType = .noBorder
+        let font = question.font ?? .preferredFont(forTextStyle: .body)
+        let line = font.ascender - font.descender + font.leading
+        editor.heightAnchor.constraint(equalToConstant: 2 * ceil(line) + 8).isActive = true
+        replyBanner.isHidden = true
+        replyTitle.maximumNumberOfLines = 2
+        replyTitle.cell?.truncatesLastVisibleLine = true
+        replyTitle.font = .preferredFont(forTextStyle: .callout)
+        replyTitle.textColor = .secondaryLabelColor
+        replyTitle.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        replyTitle.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        replyFiles.bezelStyle = .rounded
+        replyFiles.setContentCompressionResistancePriority(.required, for: .horizontal)
+        symbol(replyCancel, "xmark.circle.fill", assistantString("Cancel"))
+        for component in [replyTitle, replyFiles, replyCancel] { replyBanner.addArrangedSubview(component) }
+        configureMenu(scopeMenu, label: assistantString("Add context"), icon: "plus.circle")
+        scopeMenu.isHidden = true
+        let primary = NSButton(title: assistantString("Summarize"), target: nil, action: nil)
+        primary.image = NSImage(systemSymbolName: "sparkles", accessibilityDescription: nil)
+        primary.imagePosition = .imageLeading
+        primary.lineBreakMode = .byTruncatingTail
+        primary.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        primary.isBordered = false
+        primary.contentTintColor = .controlAccentColor
+        primary.heightAnchor.constraint(greaterThanOrEqualToConstant: 28).isActive = true
+        suggestions.addArrangedSubview(primary)
+        submit.isBordered = false
+        submit.symbolConfiguration = .init(pointSize: 24, weight: .medium)
+        submit.contentTintColor = .controlAccentColor
+        submit.widthAnchor.constraint(equalToConstant: 32).isActive = true
+        submit.heightAnchor.constraint(equalToConstant: 32).isActive = true
+        let actions = NSStackView(views: [scopeMenu, suggestions, NSView(), progress, submit])
+        actions.spacing = 6
+        let contents = NSStackView(views: [replyBanner, editor, actions])
+        contents.orientation = .vertical
+        contents.spacing = 4
+        contents.alignment = .leading
+        for row in contents.arrangedSubviews {
+            row.widthAnchor.constraint(equalTo: contents.widthAnchor).isActive = true
+        }
+        if #available(macOS 26, *) {
+            let glass = NSGlassEffectView()
+            glass.cornerRadius = 20
+            let host = NSView()
+            pin(contents, in: host, inset: 8)
+            glass.contentView = host
+            return glass
+        }
+        let material = NSVisualEffectView()
+        material.blendingMode = .withinWindow
+        material.material = .contentBackground
+        material.wantsLayer = true
+        material.layer?.cornerRadius = 16
+        material.layer?.masksToBounds = true
+        pin(contents, in: material, inset: 8)
+        return material
+    }
+
+    func updateComposer() {
+        let fixedScope = source.numberOfItems == 1
+        source.isHidden = fixedScope
+        scopeLabel.isHidden = !fixedScope
+        scopeLabel.stringValue = source.titleOfSelectedItem ?? ""
+        scopeLabel.toolTip = source.titleOfSelectedItem
+        scopeLabel.setAccessibilityLabel(assistantString("Context"))
+        status.isHidden = status.stringValue.isEmpty
+        let icon: String
+        switch submit.title {
+        case assistantString("Stop"): icon = "stop.circle.fill"
+        case assistantString("Copy Prompt"): icon = "doc.on.doc"
+        default: icon = "arrow.up.circle.fill"
+        }
+        submit.image = NSImage(systemSymbolName: icon, accessibilityDescription: nil)
+        submit.imagePosition = .imageOnly
+        submit.toolTip = submit.title
+        submit.setAccessibilityLabel(submit.title)
+    }
+
+    private func configureMenu(_ control: NSPopUpButton, label: String, icon: String? = nil) {
+        control.isBordered = false
+        control.setAccessibilityLabel(label)
+        control.cell?.lineBreakMode = .byTruncatingTail
+        control.heightAnchor.constraint(greaterThanOrEqualToConstant: 28).isActive = true
+        if let icon {
+            control.toolTip = label
+            control.addItem(withTitle: "")
+            control.item(at: 0)?.image = NSImage(systemSymbolName: icon, accessibilityDescription: label)
+            control.imagePosition = .imageOnly
+            (control.cell as? NSPopUpButtonCell)?.arrowPosition = .noArrow
+            control.widthAnchor.constraint(equalToConstant: 28).isActive = true
+        }
     }
 
     private func pin(_ view: NSView, in parent: NSView, inset: CGFloat = 0) {
@@ -155,12 +238,11 @@ final class AssistantPanel: NSPanel {
         ])
     }
 
-    private func symbol(_ button: NSButton, _ name: String, _ key: String) {
-        let title = assistantString(key)
+    private func symbol(_ button: NSButton, _ name: String, _ title: String) {
         button.image = NSImage(systemSymbolName: name, accessibilityDescription: title)
         button.imagePosition = .imageOnly
-        button.bezelStyle = .accessoryBarAction
-        button.controlSize = .small
+        button.isBordered = false
+        button.heightAnchor.constraint(equalToConstant: 28).isActive = true
         button.widthAnchor.constraint(equalToConstant: 28).isActive = true
         button.toolTip = title
         button.setAccessibilityLabel(title)

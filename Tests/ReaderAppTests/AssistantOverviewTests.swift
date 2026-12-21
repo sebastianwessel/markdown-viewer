@@ -173,9 +173,10 @@ final class AssistantOverviewTests: XCTestCase {
         model.canComment = true
         model.load(source: "# Review\nSet the request timeout to 30.\n- [ ] Inspect\n- [x] Check\n- [ ] Retry")
         XCTAssertTrue(model.hasChecks)
-        let host = NSHostingView(rootView: AssistantOverviewPane(model: model))
+        let host = InspectorHost(rootView: AssistantOverviewPane(model: model))
         for mode in [NSAppearance.Name.darkAqua, .aqua] {
             host.appearance = NSAppearance(named: mode)
+            XCTAssertEqual(model.dark, mode == .darkAqua)
             host.frame = NSRect(x: 0, y: 0, width: 290, height: 420)
             host.layoutSubtreeIfNeeded()
             XCTAssertLessThanOrEqual(host.fittingSize.width, 290)

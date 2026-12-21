@@ -40,7 +40,7 @@
 "Ask about this passage" = "Ask about this passage";
 "Ask about this document" = "Ask about this document";
 "Ask about these changes" = "Ask about these changes";
-"Write a question or choose a starting point below. Preview what will be shared using the eye button." = "Write a question or choose a starting point below. Preview what will be shared using the eye button.";
+"welcome.question" = "Ask a question below. Use More to preview what will be shared.";
 "Copy the preview to use it in another app." = "Copy the preview to use it in another app.";
 "Send" = "Send";
 "Send to %@" = "Send to %@";
@@ -64,7 +64,6 @@
 "Last exchange too long to include. Ask a standalone question." = "Last exchange too long to include. Ask a standalone question.";
 "Ask a follow-up" = "Ask a follow-up";
 "Show source" = "Show source";
-"Click a number to see its source." = "Click a number to see its source.";
 "No matching passage in this view." = "No matching passage in this view.";
 "No answer could be verified. Try asking about a specific passage." = "No answer could be verified. Try asking about a specific passage.";
 "After each supported claim, add [[cite:exact excerpt]] using a short, unique, verbatim passage from the supplied text, including Markdown punctuation. Use at most six citations. Omit citations for unsupported claims." = "After each supported claim, add [[cite:exact excerpt]] using a short, unique, verbatim passage from the supplied text, including Markdown punctuation. Use at most six citations. Omit citations for unsupported claims.";
@@ -143,3 +142,10 @@
 "Ask author" = "Ask author";
 "Copy Question" = "Copy Question";
 "Could a reader act or decide without guessing? Check the entire supplied scope, including unchanged sections when present. Flag contradictions, inconsistent names, missing units, ranges, defaults, time zones, thresholds, undefined terms, vague conditions, missing prerequisites, steps, expected outcomes, error handling and rollback triggers. Compare prose with tables, schemas, code and diagrams. Check nearby definitions and approved sources first. Match parameter, version, environment, audience and authority. Normalize equivalent units. Historical examples and deliberate revisions are not contradictions. Cite both sides of conflicts. Distinguish proven issues from open questions and say what you checked. Never guess a missing value. Group duplicates and prioritize reader impact." = "Could a reader act or decide without guessing? Check the entire supplied scope, including unchanged sections when present. Flag contradictions, inconsistent names, missing units, ranges, defaults, time zones, thresholds, undefined terms, vague conditions, missing prerequisites, steps, expected outcomes, error handling and rollback triggers. Compare prose with tables, schemas, code and diagrams. Check nearby definitions and approved sources first. Match parameter, version, environment, audience and authority. Normalize equivalent units. Historical examples and deliberate revisions are not contradictions. Cite both sides of conflicts. Distinguish proven issues from open questions and say what you checked. Never guess a missing value. Group duplicates and prioritize reader impact.";
+"analysis.selection" = "Explain the selected passage in plain language. Use only this selection.";
+"analysis.project" = "Check these files for inconsistencies. Cite both sources when they disagree.";
+"analysis.draft" = "Review this draft for clarity, accuracy and missing steps. Suggest precise edits where the text supports them.";
+"analysis.notes" = "Identify unresolved feedback and the changes being requested. Separate questions from decisions.";
+"analysis.excerpt" = "Summarize only this excerpt. This is a partial review.";
+"analysis.checkpoint" = "Review the changed lines since the checkpoint and explain their impact.";
+"Send Once" = "Send Once";

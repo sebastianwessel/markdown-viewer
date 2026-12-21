@@ -66,7 +66,6 @@ final class ShortcutRoutingTests: XCTestCase {
         text.setSelectedRange((text.string as NSString).range(of: "Friday"))
         XCTAssertTrue(Application.routeShortcut(.ask(""), in: host))
         let panel = try XCTUnwrap(controller.activeAssistant?.panel)
-        panel.preview.state = .on
         XCTAssertTrue(
             NSApp.sendAction(try XCTUnwrap(panel.preview.action), to: panel.preview.target, from: panel.preview))
         XCTAssertTrue(panel.transcript.textView.string.hasSuffix("Friday"))
@@ -157,7 +156,6 @@ final class ShortcutRoutingTests: XCTestCase {
         XCTAssertTrue(reader.performShortcut(.ask("")))
         let panel = try XCTUnwrap(reader.activeAssistant?.panel)
         XCTAssertEqual(panel.question.string, "Which day?")
-        panel.preview.state = .on
         XCTAssertTrue(
             NSApp.sendAction(try XCTUnwrap(panel.preview.action), to: panel.preview.target, from: panel.preview))
         XCTAssertTrue(panel.transcript.textView.string.contains("Monday"))

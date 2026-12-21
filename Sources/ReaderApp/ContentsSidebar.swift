@@ -31,7 +31,6 @@ final class ContentsSidebar: NSViewController, NSTableViewDataSource, NSTableVie
     let summary = ReviewSummaryModel()
     private let scroll = NSScrollView()
     private let tabs = NSSegmentedControl()
-    private var usesCompactTabs = false
     private var pendingHighlights = false
     private enum Tab { case outline, notes, assistant }
     private var choices: [Tab] = [.outline]
@@ -166,33 +165,21 @@ final class ContentsSidebar: NSViewController, NSTableViewDataSource, NSTableVie
         onNavigationChange?()
     }
 
-    override func viewWillLayout() {
-        super.viewWillLayout()
-        if usesCompactTabs != shouldCompactTabs { updateTabLabels() }
-    }
-
-    // Keep room for localized tab titles, the open count and the Assistant close button.
-    private var shouldCompactTabs: Bool {
-        let available = view.bounds.width - (showsChat ? 48 : 16)
-        return available < 84 * CGFloat(choices.count) + 10 + (notesView == nil ? 0 : 20)
-    }
-
     private func updateTabLabels() {
-        usesCompactTabs = shouldCompactTabs
         if tabs.segmentCount != choices.count { tabs.segmentCount = choices.count }
         if !choices.contains(.notes) { tabs.setAccessibilityHelp(nil) }
         for (index, choice) in choices.enumerated() {
             let title: String
             let symbol: String
             var help: String?
-            var compactLabel = ""
+            var label = ""
             switch choice {
             case .outline:
                 title = sidebarString("Outline")
                 symbol = "list.bullet"
             case .notes:
-                if openNotes > 0 { compactLabel = openNotes > 99 ? "99+" : String(openNotes) }
-                title = sidebarString("Notes") + (compactLabel.isEmpty ? "" : " " + compactLabel)
+                if openNotes > 0 { label = openNotes > 99 ? "99+" : String(openNotes) }
+                title = sidebarString("Notes")
                 symbol = changedSinceHandoff ? "text.bubble.fill" : "text.bubble"
                 let count = String(format: workspaceNoteString("Open notes in this file: %ld"), openNotes)
                 help = changedSinceHandoff ? count + "\n" + sidebarString("Files changed since handoff") : count
@@ -202,12 +189,10 @@ final class ContentsSidebar: NSViewController, NSTableViewDataSource, NSTableVie
                 symbol = "sparkles"
             }
             let description = help ?? title
-            let showIcon = usesCompactTabs || (choice == .notes && changedSinceHandoff)
-            let label = usesCompactTabs ? compactLabel : title
             guard tabs.label(forSegment: index) != label || tabs.toolTip(forSegment: index) != description else {
                 continue
             }
-            let image = showIcon ? NSImage(systemSymbolName: symbol, accessibilityDescription: description) : nil
+            let image = NSImage(systemSymbolName: symbol, accessibilityDescription: description)
             tabs.setImage(image, forSegment: index)
             tabs.setLabel(label, forSegment: index)
             tabs.setToolTip(description, forSegment: index)
@@ -240,15 +225,13 @@ final class ContentsSidebar: NSViewController, NSTableViewDataSource, NSTableVie
     override func loadView() {
         let sidebar = NSView()
         tabs.setAccessibilityLabel(sidebarString("Inspector view"))
-        tabs.segmentDistribution = .fillProportionally
-        // The split view owns the inspector width, even while the segmented control swaps labels for icons.
+        tabs.segmentDistribution = .fillEqually
+        // The split view owns the inspector width, even with a localized Notes count.
         tabs.setContentHuggingPriority(.fittingSizeCompression, for: .horizontal)
         tabs.setContentCompressionResistancePriority(.fittingSizeCompression, for: .horizontal)
-        tabs.controlSize = .small
+        tabs.controlSize = .regular
         tabs.target = self
         tabs.action = #selector(changeTab)
-        let separator = NSBox()
-        separator.boxType = .separator
         scroll.hasVerticalScroller = true
         scroll.drawsBackground = false
         let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("heading"))
@@ -273,7 +256,7 @@ final class ContentsSidebar: NSViewController, NSTableViewDataSource, NSTableVie
         closeChat.isHidden = true
         closeChat.target = self
         closeChat.action = #selector(endChat)
-        for child in [separator, scroll, empty, tabs, closeChat] as [NSView] {
+        for child in [scroll, empty, tabs, closeChat] as [NSView] {
             child.translatesAutoresizingMaskIntoConstraints = false
             sidebar.addSubview(child)
         }
@@ -283,13 +266,10 @@ final class ContentsSidebar: NSViewController, NSTableViewDataSource, NSTableVie
             tabs.leadingAnchor.constraint(equalTo: sidebar.leadingAnchor, constant: 8),
             closeChat.trailingAnchor.constraint(equalTo: sidebar.trailingAnchor, constant: -7),
             closeChat.centerYAnchor.constraint(equalTo: tabs.centerYAnchor),
-            closeChat.widthAnchor.constraint(equalToConstant: 24),
-            closeChat.heightAnchor.constraint(equalToConstant: 24),
-            tabs.centerYAnchor.constraint(equalTo: sidebar.safeAreaLayoutGuide.topAnchor, constant: 18),
-            separator.topAnchor.constraint(equalTo: sidebar.safeAreaLayoutGuide.topAnchor, constant: 35),
-            separator.leadingAnchor.constraint(equalTo: sidebar.leadingAnchor),
-            separator.trailingAnchor.constraint(equalTo: sidebar.trailingAnchor),
-            scroll.topAnchor.constraint(equalTo: separator.bottomAnchor, constant: 6),
+            closeChat.widthAnchor.constraint(equalToConstant: 28),
+            closeChat.heightAnchor.constraint(equalToConstant: 28),
+            tabs.topAnchor.constraint(equalTo: sidebar.safeAreaLayoutGuide.topAnchor, constant: 8),
+            scroll.topAnchor.constraint(equalTo: tabs.bottomAnchor, constant: 8),
             scroll.leadingAnchor.constraint(equalTo: sidebar.leadingAnchor),
             scroll.trailingAnchor.constraint(equalTo: sidebar.trailingAnchor),
             scroll.bottomAnchor.constraint(equalTo: sidebar.bottomAnchor),
@@ -415,7 +395,6 @@ final class ContentsSidebar: NSViewController, NSTableViewDataSource, NSTableVie
         cell.textField?.font = .systemFont(ofSize: NSFont.systemFontSize,
                                            weight: heading.level == 1 ? .semibold : .regular)
         cell.textField?.stringValue = heading.title
-        cell.toolTip = heading.title
         cell.setAccessibilityLabel(heading.title)
         cell.setAccessibilityHelp(String(format: sidebarString("Heading level %d"), heading.level))
         return cell
@@ -457,5 +436,6 @@ private final class HeadingCell: NSTableCellView {
         let leading = min(indent, bounds.width * 0.3)
         field.frame = NSRect(x: leading, y: (bounds.height - height) / 2,
                              width: max(0, bounds.width - leading - 4), height: height)
+        toolTip = field.intrinsicContentSize.width > field.bounds.width ? field.stringValue : nil
     }
 }

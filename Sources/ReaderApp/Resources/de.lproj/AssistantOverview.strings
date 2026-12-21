@@ -1,5 +1,7 @@
 "instructions" = "Gib zuerst einen Überblick in einem Satz. Liste die wichtigsten Punkte zuerst auf, je einen pro Zeile. Beginne jede Zeile mit einem passenden Kürzel aus [risk], [conflict], [task], [decision], [question], [diagram] oder [fact]. Zitiere in derselben Zeile wörtlich, bei Widersprüchen beide Quellen. Kennzeichne Unsicherheit. Für eine sichere einzeilige Korrektur füge nach dem einzigen [[cite:alter Text]] ein => und den genauen Ersatz ein, mit einem Leerzeichen vor und nach =>. Lass unbelegte Aussagen weg.";
-"counts" = "Überschriften %ld · Aufgaben %ld/%ld · Diagramme %ld";
+"headingsCount" = "Überschriften %ld";
+"tasksCount" = "Aufgaben %ld/%ld";
+"diagramsCount" = "Diagramme %ld";
 "progress" = "%ld von %ld noch zu prüfen";
 "partial" = "Auszug";
 "stale" = "Quelle geändert";
@@ -44,3 +46,6 @@
 "askAuthor" = "Rückfrage…";
 "compare" = "Vergleichen …";
 "loading" = "Text wird lokal geprüft …";
+"reply" = "Antworten";
+"actions" = "Weitere Aktionen";
+"fileEdits" = "%ld Änderungen prüfen …";

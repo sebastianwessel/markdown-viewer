@@ -641,7 +641,6 @@ extension GitInspectionTests {
             let item = try XCTUnwrap(window.toolbar?.items.first { $0.itemIdentifier.rawValue == "askAssistant" })
             XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(item.action), to: item.target, from: item))
             let panel = try XCTUnwrap(controller.activeAssistant?.panel)
-            panel.preview.state = .on
             XCTAssertTrue(
                 NSApp.sendAction(try XCTUnwrap(panel.preview.action), to: panel.preview.target, from: panel.preview))
             let preview = panel.transcript.textView.string
@@ -760,7 +759,7 @@ extension GitInspectionTests {
         let model = inspector.summary
         try await waitForReview { session.isReady && model.brief != nil }
         let assistant = try XCTUnwrap(controller.activeAssistant)
-        XCTAssertEqual(assistant.panel.modes.selectedSegment, 0)
+        XCTAssertEqual(assistant.panel.modes.indexOfSelectedItem, 0)
         XCTAssertTrue(assistant.panel.body.subviews.contains { $0 is SummaryHost })
         XCTAssertFalse(model.overview.running)
         let items = try XCTUnwrap(model.brief?.items)

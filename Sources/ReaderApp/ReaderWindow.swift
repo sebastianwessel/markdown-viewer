@@ -1418,26 +1418,39 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
             else { return }
             surface.textView.setSelectedRange(display)
             review?.draftComment(in: surface, body: body)
-        case .replace(let item, let replacement):
+        case .replace(let passage, let value):
+            let review = assistant.analysis
+            let revision = review.revision
+            let proposals = review.proposals(for: passage)
+            guard
+                let edit = AssistantFileEdit(
+                    passage: passage, replacement: value, proposals: proposals, source: source)
+            else { return }
+            let item = edit.item
+            let replacement = edit.replacement
+            let valid = { [weak self, weak assistant] in
+                self?.activeAssistant === assistant && assistant?.analysis === review && review.revision == revision
+                    && proposals == review.proposals(for: passage)
+            }
             if scope == .project {
                 guard let project = assistant.project, let (url, range) = project.resolve(item),
                     let file = project.files.first(where: { $0.url == url }),
                     let text = String(data: file.bytes, encoding: .utf8),
-                    let target = self.documentURL == url && self.writer == nil && !self.comparison.isActive
-                        ? self : onOpenSourceTab?(url)
+                    let target = onOpenSourceTab?(url)
                 else { return }
                 let location = AssistantEvidence(
                     number: item.number, quote: item.quote, sourceRange: range, markerRange: item.markerRange)
                 target.offerEdit(
-                    .document, item: location, replacement: replacement, source: text, assistant: assistant
-                ) { [weak self, weak assistant] in
-                    self?.activeAssistant === assistant && project.current
+                    .document, item: location, replacement: replacement, source: text, assistant: assistant,
+                    changes: edit.review
+                ) { [weak assistant] in
+                    valid() && assistant?.project?.files.map(\.url) == project.files.map(\.url)
+                        && project.current
                 }
             } else {
-                offerEdit(scope, item: item, replacement: replacement, source: source, assistant: assistant) {
-                    [weak self, weak assistant] in
-                    self?.activeAssistant === assistant
-                }
+                offerEdit(
+                    scope, item: item, replacement: replacement, source: source, assistant: assistant,
+                    changes: edit.review, stillCurrent: valid)
             }
         default: break
         }
@@ -1445,19 +1458,19 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
 
     private func offerEdit(
         _ scope: ReviewAssistant.Scope, item: AssistantEvidence, replacement: String, source: String,
-        assistant: ReviewAssistant, stillCurrent: @escaping () -> Bool
+        assistant: ReviewAssistant, changes: String, stillCurrent: @escaping () -> Bool
     ) {
         guard let window, window.attachedSheet == nil, scope == .draft || scope == .document,
             let span = Range(item.sourceRange, in: source),
             source[span].utf8.elementsEqual(item.quote.utf8), !item.quote.isEmpty,
-            !replacement.contains("\0"), replacement.utf8.count <= 8192
+            replacement.utf8.count <= ReaderFileData.markdownLimit
         else { return }
         let alert = NSAlert()
         alert.messageText = assistantString("Apply to the draft?")
         alert.informativeText =
-            (documentURL?.lastPathComponent ?? writingString("untitled")) + "\n"
+            (documentURL?.path ?? writingString("untitled")) + "\n"
             + assistantString("Review the replacement. You can undo it before saving.")
-        alert.accessoryView = Self.passageView("− " + item.quote + "\n\n+ " + replacement)
+        alert.accessoryView = Self.passageView(changes)
         alert.addButton(withTitle: assistantString("Apply Edit"))
         alert.addButton(withTitle: assistantString("Cancel"))
         alert.beginSheetModal(for: window) { [weak self, weak assistant] response in

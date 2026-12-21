@@ -1,5 +1,7 @@
 "instructions" = "Start with a one-sentence overview. List the most important findings first, one per line. Start each line with one applicable tag, [risk], [conflict], [task], [decision], [question], [diagram] or [fact]. Include exact citations on that line, both sources for a conflict. Flag uncertainty. For a safe one-line fix append => and the exact replacement after the sole [[cite:old text]], with one space on each side of =>. Omit unsupported claims.";
-"counts" = "Headings %ld · Tasks %ld/%ld · Diagrams %ld";
+"headingsCount" = "Headings %ld";
+"tasksCount" = "Tasks %ld/%ld";
+"diagramsCount" = "Diagrams %ld";
 "progress" = "%ld of %ld left to review";
 "partial" = "Partial";
 "stale" = "Source changed";
@@ -44,3 +46,6 @@
 "askAuthor" = "Ask author…";
 "compare" = "Compare…";
 "loading" = "Checking text locally…";
+"reply" = "Reply";
+"actions" = "More actions";
+"fileEdits" = "Review %ld edits…";
