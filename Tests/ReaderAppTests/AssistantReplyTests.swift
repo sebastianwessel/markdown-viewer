@@ -123,10 +123,10 @@ final class AssistantReplyTests: XCTestCase {
     }
 
     private func start(_ chat: ReviewAssistant) throws {
-        chat.panel.highlights.performClick(nil)
-        let local = chat.local
-        let index = try XCTUnwrap(local.findings.items.firstIndex { $0.check != nil })
-        local.perform(.reply, at: index, revision: local.revision)
+        let model = chat.analysis
+        let question = localized("unit.question", table: "AssistantClarity")
+        model.load(source: line, turn: .init(question: "Review", answer: "Pilot\n[question] " + question, evidence: []))
+        model.perform(.reply, at: 0, revision: model.revision)
         XCTAssertFalse(chat.panel.replyBanner.isHidden)
         XCTAssertEqual(chat.panel.replyTitle.stringValue, localized("unit.question", table: "AssistantClarity"))
         XCTAssertEqual(chat.panel.question.string, "")
@@ -147,7 +147,6 @@ final class AssistantReplyTests: XCTestCase {
         XCTAssertFalse(panel.welcome.isHidden)
         XCTAssertEqual(panel.heading.stringValue, assistantString("Selected files"))
         XCTAssertTrue(panel.detail.stringValue.contains("Operations/Timer.md"))
-        XCTAssertTrue(panel.highlights.isHidden)
         XCTAssertTrue(panel.replyFiles.toolTip?.contains(urls.first.path) == true)
         XCTAssertTrue(panel.replyFiles.toolTip?.contains(urls.other.path) == true)
         XCTAssertFalse(panel.transcript.textView.string.contains(replyString("propose")))
@@ -202,7 +201,8 @@ final class AssistantReplyTests: XCTestCase {
         try await wait { chat.panel.ready }
         XCTAssertFalse(chat.panel.replyBanner.isHidden)
         XCTAssertEqual(chat.panel.question.string, answer)
-        XCTAssertFalse(chat.analysis.isAnalysis)
+        XCTAssertTrue(chat.analysis.isAnalysis)
+        XCTAssertTrue(chat.analysis.findings.items.allSatisfy { !$0.isProposal })
         chat.useContext("Private", for: .notes)
         XCTAssertTrue(chat.panel.replyBanner.isHidden)
         XCTAssertTrue(chat.panel.question.string.isEmpty)
@@ -336,6 +336,7 @@ final class AssistantReplyTests: XCTestCase {
             XCTAssertTrue(owner.activeAssistant === assistant)
             XCTAssertTrue(project.current)
         }
+        sessions.onSave = { [weak owner] url in owner?.markdownSaved(at: url) }
         for sibling in siblings {
             let editor = try XCTUnwrap(sibling.writer)
             let undo = try XCTUnwrap(editor.editor.undoManager)
@@ -344,8 +345,28 @@ final class AssistantReplyTests: XCTestCase {
             XCTAssertFalse(editor.hasChanges)
             XCTAssertTrue(editor.editor.string.contains(line))
             XCTAssertFalse(editor.editor.string.contains("Café (seconds)"))
+            undo.redo()
+            XCTAssertTrue(editor.hasChanges)
         }
         XCTAssertTrue(project.current)
+        for sibling in siblings.reversed() {
+            let editor = try XCTUnwrap(sibling.writer)
+            var saved: Bool?
+            editor.save(asCopy: false) { saved = $0 }
+            try await wait { saved != nil }
+            XCTAssertEqual(saved, true)
+            XCTAssertTrue(owner.activeAssistant === assistant)
+            XCTAssertTrue(model.stale)
+            XCTAssertFalse(assistant.panel.recovery.isHidden)
+        }
+        XCTAssertFalse(project.current)
+        try send(assistant.panel.recovery)
+        let fresh = try XCTUnwrap(assistant.project)
+        XCTAssertTrue(fresh.current)
+        XCTAssertEqual(fresh.files.count, 2)
+        XCTAssertTrue(fresh.files.allSatisfy { String(decoding: $0.bytes, as: UTF8.self).contains(fix) })
+        XCTAssertFalse(assistant.analysis.isAnalysis)
+        XCTAssertTrue(assistant.panel.modes.isHidden)
     }
 
     #if !APP_STORE
@@ -369,7 +390,7 @@ final class AssistantReplyTests: XCTestCase {
             try send(chat.panel.submit)
             try await wait { chat.panel.ready }
             XCTAssertEqual(count, 2)
-            XCTAssertTrue(chat.local.stale)
+            XCTAssertTrue(chat.analysis.stale)
             XCTAssertFalse(chat.analysis.isAnalysis)
         }
     #endif

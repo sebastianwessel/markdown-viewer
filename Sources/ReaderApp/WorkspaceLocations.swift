@@ -83,11 +83,7 @@ final class WorkspaceLocations: NSObject {
             let item = menu.addItem(withTitle: name, action: action, keyEquivalent: "")
             if names[name]?.count != 1 {
                 let directory = (url.deletingLastPathComponent().path as NSString).abbreviatingWithTildeInPath
-                if #available(macOS 14.4, *) {
-                    item.subtitle = directory
-                } else {
-                    item.title = "\(name) — \(directory)"
-                }
+                item.subtitle = directory
             }
             item.image =
                 url.hasDirectoryPath
@@ -116,7 +112,7 @@ final class WorkspaceLocations: NSObject {
         open.target = self
         open.image = NSImage(systemSymbolName: "doc", accessibilityDescription: nil)
         open.toolTip = favoritesHelp
-        if #available(macOS 14.4, *) { open.subtitle = sidebarString("Includes Finder Favorites") }
+        open.subtitle = sidebarString("Includes Finder Favorites")
         let choose = list.addItem(
             withTitle: localized("Open Folder…"), action: #selector(chooseFolder), keyEquivalent: "")
         choose.image = NSImage(systemSymbolName: "folder.badge.plus", accessibilityDescription: nil)

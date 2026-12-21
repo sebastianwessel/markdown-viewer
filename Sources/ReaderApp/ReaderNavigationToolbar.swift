@@ -10,6 +10,18 @@ final class ReaderNavigationToolbar: NSObject {
 
     private weak var history: NSToolbarItemGroup?
     private let pathControl = ReaderBreadcrumb()
+    private weak var pathItem: NSToolbarItem?
+
+    func setHistoricalTitle(_ name: String?) {
+        pathControl.historicalTitle = name
+    }
+
+    private func updateOverflow() {
+        guard let pathItem else { return }
+        let menu = NSMenuItem(title: pathControl.toolTip ?? pathItem.label, action: nil, keyEquivalent: "")
+        menu.submenu = pathControl.ancestorMenu()
+        pathItem.menuFormRepresentation = menu
+    }
 
     override init() {
         super.init()
@@ -40,6 +52,20 @@ final class ReaderNavigationToolbar: NSObject {
         return item
     }
 
+    func makePathItem(identifier: NSToolbarItem.Identifier) -> NSToolbarItem {
+        let item = NSToolbarItem(itemIdentifier: identifier)
+        item.label = localized("Document path")
+        item.visibilityPriority = .high
+        item.isNavigational = true
+        item.isBordered = false
+        item.autovalidates = false
+        pathControl.inToolbar = true
+        item.view = pathControl
+        pathItem = item
+        updateOverflow()
+        return item
+    }
+
     func makePathHeader() -> NSView {
         let header = NSView()
         pathControl.translatesAutoresizingMaskIntoConstraints = false
@@ -57,7 +83,9 @@ final class ReaderNavigationToolbar: NSObject {
     func update(documentURL: URL, rootURL: URL, canGoBack: Bool, canGoForward: Bool) {
         history?.subitems[0].isEnabled = canGoBack
         history?.subitems[1].isEnabled = canGoForward
-        pathControl.update(urls: Self.pathURLs(documentURL: documentURL, rootURL: rootURL))
+        let urls = Self.pathURLs(documentURL: documentURL, rootURL: rootURL)
+        guard pathControl.update(urls: urls) else { return }
+        updateOverflow()
     }
 
     static func pathURLs(documentURL: URL, rootURL: URL) -> [URL] {
@@ -95,6 +123,12 @@ final class ReaderBreadcrumb: NSView {
     private let file = NSTextField(labelWithString: "")
     private let overflow = NSButton()
     private var hiddenCount = 0
+    var inToolbar = false {
+        didSet {
+            file.font = .systemFont(ofSize: 13, weight: .semibold)
+            invalidateIntrinsicContentSize()
+        }
+    }
 
     init() {
         super.init(frame: .zero)
@@ -117,10 +151,18 @@ final class ReaderBreadcrumb: NSView {
 
     required init?(coder: NSCoder) { nil }
 
-    func update(urls: [URL]) {
+    var historicalTitle: String? {
+        didSet {
+            file.stringValue = historicalTitle ?? componentNames.last ?? ""
+            needsLayout = true
+        }
+    }
+
+    @discardableResult
+    func update(urls: [URL]) -> Bool {
         // History availability can change while the path stays put. Preserve
         // keyboard focus and avoid looking up every folder name again.
-        guard self.urls != urls else { return }
+        guard self.urls != urls else { return false }
         self.urls = urls
         componentNames = urls.map { FileManager.default.displayName(atPath: $0.path) }
         toolTip = componentNames.joined(separator: " / ")
@@ -130,12 +172,13 @@ final class ReaderBreadcrumb: NSView {
         folders = []
         separators = []
         for (index, name) in componentNames.dropLast().enumerated() {
-            let button = NSButton(title: name, target: self, action: #selector(selectFolder(_:)))
+            let button = ReaderActionButton(title: name, target: self, action: #selector(selectFolder(_:)))
             configure(button)
             button.tag = index
             button.attributedTitle = NSAttributedString(string: name, attributes: [
-                .font: NSFont.systemFont(ofSize: 12), .foregroundColor: NSColor.secondaryLabelColor
-            ])
+                    .font: NSFont.systemFont(ofSize: inToolbar ? 11 : 12),
+                    .foregroundColor: NSColor.secondaryLabelColor,
+                ])
             button.toolTip = urls[index].path
             button.setAccessibilityLabel(String(format: localized("Reveal %@ in Files"), name))
             addSubview(button)
@@ -147,9 +190,14 @@ final class ReaderBreadcrumb: NSView {
             addSubview(separator)
             separators.append(separator)
         }
-        file.stringValue = componentNames.last ?? ""
+        file.stringValue = historicalTitle ?? componentNames.last ?? ""
         file.toolTip = urls.last?.path
         needsLayout = true
+        return true
+    }
+
+    override var intrinsicContentSize: NSSize {
+        NSSize(width: 188, height: inToolbar ? 40 : ReaderChrome.actionSize)
     }
 
     override func layout() {
@@ -158,36 +206,41 @@ final class ReaderBreadcrumb: NSView {
         guard available > 1 else { return }
         let filenameWidth = (file.stringValue as NSString).size(withAttributes: [.font: file.font ?? NSFont.systemFont(ofSize: 12)]).width
         let naturalFile = max(24, ceil(filenameWidth) + 12)
-        let widths = folders.map { min(280, max(ReaderChrome.actionSize, ceil($0.attributedTitle.size().width) + 10)) }
+        let widths = folders.map { min(280, max(ReaderChrome.actionSize, ceil($0.attributedTitle.size().width) + 18)) }
         let separatorWidth: CGFloat = 15
         let overflowWidth = ReaderChrome.actionSize + 4
         var start = 0
-        var remaining = widths.reduce(0, +) + CGFloat(folders.count) * separatorWidth + naturalFile
+        let subtitle = inToolbar && !folders.isEmpty
+        let gapCount = max(0, folders.count - (subtitle ? 1 : 0))
+        var remaining = widths.reduce(0, +) + CGFloat(gapCount) * separatorWidth + (subtitle ? 0 : naturalFile)
         while start < folders.count && remaining + (start > 0 ? overflowWidth : 0) > available {
             remaining -= widths[start] + separatorWidth
             start += 1
         }
         hiddenCount = start
         overflow.isHidden = start == 0
-        let y = (bounds.height - ReaderChrome.actionSize) / 2
+        let height: CGFloat = subtitle ? 20 : ReaderChrome.actionSize
+        let y = subtitle ? 0 : (bounds.height - height) / 2
         var x: CGFloat = 0
         if start > 0 {
-            overflow.frame = NSRect(x: x, y: y, width: overflowWidth - 3, height: ReaderChrome.actionSize)
+            overflow.frame = NSRect(x: x, y: y, width: overflowWidth - 3, height: height)
             x += overflowWidth
         }
         for (index, button) in folders.enumerated() {
             let shown = index >= start
             button.isHidden = !shown
-            separators[index].isHidden = !shown
+            separators[index].isHidden = !shown || (subtitle && index == folders.count - 1)
             guard shown else { continue }
-            button.frame = NSRect(x: x, y: y, width: widths[index], height: ReaderChrome.actionSize)
+            button.frame = NSRect(x: x, y: y, width: widths[index], height: height)
             x += widths[index]
-            separators[index].frame = NSRect(x: x + 3, y: (bounds.height - 10) / 2, width: 9, height: 10)
+            separators[index].frame = NSRect(x: x + 3, y: y + (height - 10) / 2, width: 9, height: 10)
             x += separatorWidth
         }
         let fileHeight = file.intrinsicContentSize.height
-        file.frame = NSRect(x: x, y: (bounds.height - fileHeight) / 2,
-                            width: max(0, min(naturalFile, available - x)), height: fileHeight)
+        if subtitle { x = 5 }
+        file.frame = NSRect(
+            x: x, y: subtitle ? height : (bounds.height - fileHeight) / 2,
+            width: max(0, min(naturalFile, available - x)), height: fileHeight)
     }
 
     private func configure(_ button: NSButton) {
@@ -205,17 +258,22 @@ final class ReaderBreadcrumb: NSView {
     }
 
     @objc private func selectAncestor(_ sender: NSMenuItem) {
-        guard let url = sender.representedObject as? URL else { return }
+        guard let url = sender.representedObject as? URL, urls.dropLast().contains(url) else { return }
         onSelectFolder?(url)
     }
 
-    @objc private func showAncestors() {
+    func ancestorMenu(limit: Int = .max) -> NSMenu {
         let menu = NSMenu()
-        for (index, name) in componentNames.prefix(hiddenCount).enumerated() {
+        for (index, name) in componentNames.dropLast().prefix(limit).enumerated() {
             let item = menu.addItem(withTitle: name, action: #selector(selectAncestor(_:)), keyEquivalent: "")
             item.target = self
             item.representedObject = urls[index]
         }
-        menu.popUp(positioning: nil, at: NSPoint(x: overflow.frame.minX, y: overflow.frame.minY), in: self)
+        return menu
+    }
+
+    @objc private func showAncestors() {
+        ancestorMenu(limit: hiddenCount).popUp(
+            positioning: nil, at: NSPoint(x: overflow.frame.minX, y: overflow.frame.minY), in: self)
     }
 }

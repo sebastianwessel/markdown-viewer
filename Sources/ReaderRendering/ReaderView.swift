@@ -77,11 +77,9 @@ public final class ReaderView: NSScrollView, NSTextViewDelegate {
         textView.isEditable = false
         textView.isSelectable = true
         textView.isRichText = true
-        if #available(macOS 15.0, *) {
-            // Present summaries and rewrites in the system panel. The page and
-            // both comparison snapshots keep their exact text and anchor ranges.
-            textView.writingToolsBehavior = .limited
-        }
+        // Present summaries and rewrites in the system panel. The page and
+        // both comparison snapshots keep their exact text and anchor ranges.
+        textView.writingToolsBehavior = .limited
         textView.usesAdaptiveColorMappingForDarkAppearance = false
         textView.linkTextAttributes = [.cursor: NSCursor.pointingHand]
         textView.usesFindBar = true
@@ -482,8 +480,10 @@ public final class ReaderView: NSScrollView, NSTextViewDelegate {
         textView.layoutSubtreeIfNeeded()
         let visible = contentView.bounds.size
         let paper = textView.frame.size
+        let lower = -contentInsets.top
+        let upper = max(lower, paper.height - visible.height + contentInsets.bottom)
         let point = CGPoint(x: min(max(0, position.x), max(0, paper.width - visible.width)),
-                            y: min(max(0, position.y), max(0, paper.height - visible.height)))
+            y: min(max(lower, position.y), upper))
         contentView.scroll(to: point)
         reflectScrolledClipView(contentView)
     }

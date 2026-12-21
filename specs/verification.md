@@ -1,5 +1,25 @@
 # Verification
 
+## Atlas Codex review
+
+December 21, 2026 · Apple silicon · macOS 27.2.1 · Swift 6.4.4
+
+**MD-REVIEW-ASSISTANT, MD-REVIEW-SUMMARY and MD-WRITE.** Ran the app’s Assistant against real Codex responses in a temporary AppKit test harness. Used disposable copies of the fictional Atlas files. The harness supplied the user actions, including scope approval and saving. Opening Assistant showed the composer. Explicit analysis of `product/clarity.md` linked “Set the request timeout to 30.” The first run asked for a unit without explaining the consequence. After refining the analysis instruction, a fresh response explained the 1,000-fold difference and asked whether to use seconds or milliseconds. Wording and completeness can vary with the model.
+
+Answered 30 seconds for the gateway request and included `product/settings.md`. Reviewed two separate before/after suggestions, applied both through the editor, saved, refreshed the changed context and asked whether both files were fixed. Codex quoted the two updated sentences and identified the independent 10 versus 20 second export conflict. Neither export value changed. An earlier run lost the conversation on saving the originating file. The regression test now covers the two drafts, undo, redo, save and refresh. A separate live comparison named `ATLAS_TIMEOUT`, the change from 20 to 30 seconds and the effect on each copy attempt.
+
+## Native layout and packages
+
+**MD-INTERACTION-CONTINUITY and MD-GIT-COMPARISON-LAYOUT.** Matched packaged window captures isolated the change from SDK 14.0 to 27.3 before changing the deployment target. With the new minimum, `xcrun vtool -show-build` reported macOS 26.0 and SDK 27.3 for both the app and Quick Look extension in the direct bundle, extracted ZIP and sandbox rehearsal. Packaged launch, sandbox validation and 319 selected Store-configuration tests passed.
+
+Inspected English and German windows in light and dark appearances, including Read, Compare, paragraph history and widths from 520 to 1,500 points. Checked the first and last edits with the 44-point gutter and collapsed and expanded history. The top inset measured 96 points and reached 128 with wrapped controls. Expanding history increased the bottom inset from 64 to 112 points. The last edit remained reachable. Verified 50 German-locale tests covering Assistant, replies, evidence, change descriptions and toolbar navigation.
+
+**Local checks.** All 798 tests passed under `xcrun swift test --force-resolved-versions --enable-code-coverage` (615 app, 176 rendering, 7 CLI). The merged profile covered 38,789 of 43,356 first-party Swift lines (89.47%). Changed-line Swift formatting and `node scripts/check-workflow.mjs` passed, including 46 acceptance scenarios, Atlas fixtures, cask checks and website links.
+
+**Public walkthrough.** Replaced the app captures and updated the landing page, guide, privacy text, film, transcript and captions. The film uses replayed responses from the Atlas exercise. Checked all three pages in local Chromium at 320, 390, 768 and 1,440 CSS pixels. Images decoded without horizontal overflow. Tested preview switching, zoom, Escape and video playback with audio and 57 cues. Decoded the entire 152.5-second film with FFmpeg.
+
+**Still open.** Repeat on macOS 26 hardware, including physical trackpad and divider interaction, VoiceOver, Full Keyboard Access, Increase Contrast, Reduce Transparency and Reduce Motion. Automated layout and cursor checks do not establish how every pointer transition or spoken control behaves. Signed distribution, fresh-install permissions and the second-Mac checks remain separate.
+
 ## Dialog and film walkthrough
 
 December 21, 2026 · Apple silicon · macOS 27.2.1

@@ -94,9 +94,8 @@ final class ReviewAssistantTests: XCTestCase {
         XCTAssertFalse(panel.welcome.isHidden)
         XCTAssertTrue(panel.progressLabel.isHidden)
         XCTAssertTrue(panel.transcript.isHidden)
-        XCTAssertEqual(chat.local.total, 0)
-        try press(panel.highlights)
-        XCTAssertEqual(chat.local.findings.items.map(\.kind), [.section, .section])
+        XCTAssertFalse(chat.analysis.isAnalysis)
+        XCTAssertTrue(panel.modes.isHidden)
         XCTAssertEqual(count, 0)
         try press(try XCTUnwrap(panel.suggestions.arrangedSubviews.first as? NSButton))
         try await wait { panel.ready }
@@ -293,7 +292,8 @@ final class ReviewAssistantTests: XCTestCase {
             document: document, revision: "A", scope: .document, provider: .onDevice,
             digest: SHA256.hash(data: Data("A".utf8)))
         let first = memory.overview(key) { AssistantOverview() }
-        first.load(source: "# One\n# Two")
+        first.load(
+            source: "# One\n# Two", turn: .init(question: "Review", answer: "[task] One\n[task] Two", evidence: []))
         first.mark(0, .dismissed, revision: first.revision)
         first.go(to: 1)
         first.onAction = { _ in XCTFail("Another tab received the action") }
@@ -437,19 +437,22 @@ final class ReviewAssistantTests: XCTestCase {
         return chat
     }
 
-    func testUnitQuestionUsesOnlyTheSelectedPassageWithoutGeneration() async throws {
+    func testUnitQuestionUsesTheSelectedModelAndOnlyTheSelectedPassage() async throws {
         let chat = try await localChat()
         defer { chat.close() }
         let instruction = "Set the request timeout to 30."
         XCTAssertTrue(chat.replaceSelection(instruction))
         chat.preferSelection()
+        chat.services.localAnswer = { prompt in
+            XCTAssertFalse(prompt.contains("Private document"))
+            XCTAssertTrue(prompt.contains(instruction))
+            return "The unit is unspecified."
+        }
         type("Is the request timeout in seconds or milliseconds?", in: chat)
         try press(chat.panel.submit)
         try await wait { chat.panel.ready }
         let text = chat.panel.transcript.textView.string
-        XCTAssertTrue(text.contains(localized("local.title", table: "AssistantClarity")))
-        XCTAssertTrue(text.contains(localized("unit.question", table: "AssistantClarity")))
-        XCTAssertTrue(text.contains(instruction))
+        XCTAssertTrue(text.contains("The unit is unspecified."))
         XCTAssertFalse(text.contains("Private document"))
     }
 

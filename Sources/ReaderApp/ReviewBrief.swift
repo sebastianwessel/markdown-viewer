@@ -30,6 +30,28 @@ struct ReviewBrief: Sendable, Equatable {
         let beforeRange: NSRange?
         let currentRange: NSRange?
         var transition: String?
+
+        /// A pair of values has no meaning in isolation. Keep the actual key
+        /// or sentence around the change without guessing its language or units.
+        var changeTitle: String {
+            guard let transition else { return title }
+            if let key = setting { return key + " · " + transition }
+            let old = transition.components(separatedBy: " → ")[0]
+            if let before, !old.isEmpty, let range = before.range(of: old),
+                !before[range.upperBound...].contains(old),
+                before.trimmingCharacters(in: .whitespacesAndNewlines) != old
+            {
+                let text = before.replacingCharacters(in: range, with: transition)
+                if let styled = try? AttributedString(
+                    markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))
+                {
+                    return String(styled.characters)
+                }
+                return text
+            }
+            return section + " · " + title + " · " + transition
+        }
+        var setting: String?
     }
 
     let items: [Item]
@@ -72,7 +94,8 @@ struct ReviewBrief: Sendable, Equatable {
                     section: section.name, priority: change.priority,
                     title: reviewBriefString(change.title), rationale: reviewBriefString(change.reason),
                     before: a?.text, current: b?.text, beforeRange: a?.range, currentRange: b?.range,
-                    transition: change.transition))
+                    transition: change.transition,
+                    setting: change.transition == nil ? nil : left?.assignment.map { String($0.key) }))
         }
         items = entries.flatMap { $0 }
     }

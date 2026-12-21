@@ -99,7 +99,7 @@ final class AssistantPanelTests: XCTestCase {
         XCTAssertTrue(control.sendAction(control.action, to: control.target))
     }
 
-    func testOnlyCompletedScansWithFindingsOfferClarityInLargeComparisons() async throws {
+    func testLargeComparisonDoesNotGenerateOverviewOrClarityWhenSwitchingSources() async throws {
         _ = NSApplication.shared
         let text = String(repeating: "Check the connection.\n", count: 850)
         let document = URL(fileURLWithPath: "/tmp/Atlas-\(UUID()).md")
@@ -122,7 +122,7 @@ final class AssistantPanelTests: XCTestCase {
         let panel = chat.panel
         let clarity = assistantString("Clarity")
         XCTAssertFalse(panel.modes.itemTitles.contains(clarity))
-        try await settle { panel.ready && chat.quality?.loading != true }
+        try await settle { panel.ready }
         XCTAssertFalse(panel.modes.itemTitles.contains(clarity))
         func switchTo(_ name: String) {
             panel.source.selectItem(withTitle: assistantString(name))
@@ -131,13 +131,62 @@ final class AssistantPanelTests: XCTestCase {
         }
         switchTo("Previous")
         XCTAssertFalse(panel.modes.itemTitles.contains(clarity))
-        try await settle { panel.modes.itemTitles.contains(clarity) }
-        XCTAssertGreaterThan(chat.quality?.total ?? 0, 0)
+        XCTAssertTrue(panel.modes.isHidden)
         switchTo("Current")
         switchTo("Previous")
         switchTo("Current")
-        try await settle { chat.quality?.loading != true }
+        XCTAssertTrue(panel.modes.isHidden)
         XCTAssertFalse(panel.modes.itemTitles.contains(clarity))
+    }
+
+    func testExplicitChangeHighlightsPreserveSelectedChatScope() async throws {
+        _ = NSApplication.shared
+        let sidebar = ContentsSidebar()
+        let host = NSWindow(contentViewController: sidebar)
+        defer { host.close() }
+        host.setContentSize(NSSize(width: 400, height: 480))
+        let document = URL(fileURLWithPath: "/tmp/Atlas-\(UUID()).md")
+        let path = GitChange(
+            root: document.deletingLastPathComponent(), path: document.lastPathComponent, oldPath: nil,
+            status: .modified)
+        let before = "Wait 5 seconds."
+        let after = "Wait 30 seconds."
+        let diff = "@@ -1 +1 @@\n-\(before)\n+\(after)"
+        let snapshot = GitSnapshot(
+            change: path, changes: [path], baseCommit: "base", currentCommit: nil, old: Data(before.utf8),
+            new: Data(after.utf8), diff: diff)
+        sidebar.summary.update(SummaryInput(id: UUID(), snapshot: snapshot))
+        let chat = try XCTUnwrap(
+            ReviewAssistant(
+                document: document, markdown: nil, diff: diff, selection: after, current: after, previous: before))
+        defer { chat.close() }
+        chat.services.availability = { .available }
+        chat.services.defaults = UserDefaults(suiteName: UUID().uuidString)!
+        #if !APP_STORE
+            chat.services.discover = { [] }
+        #endif
+        chat.services.localAnswer = { _ in
+            XCTFail("Opening Git changes must not generate a reply")
+            return ""
+        }
+        chat.configure(summary: sidebar.summary, revision: UUID().uuidString, pull: false, writer: false)
+        chat.dock(in: sidebar)
+        let panel = chat.panel
+        try await settle { panel.ready }
+        XCTAssertTrue(panel.modes.isHidden)
+        let selected = chat.sharedContent
+        XCTAssertTrue(selected.contains(after))
+        XCTAssertFalse(selected.contains(before))
+        chat.showLocal()
+        XCTAssertEqual(panel.modes.titleOfSelectedItem, assistantString("Highlights"))
+        XCTAssertEqual(panel.source.titleOfSelectedItem, assistantString("Selection"))
+        XCTAssertEqual(chat.sharedContent, selected)
+        XCTAssertTrue(chat.replaceSelection("30 seconds"))
+        try choose("Conversation", on: panel)
+        try choose("Highlights", on: panel)
+        XCTAssertTrue(chat.sharedContent.hasSuffix("30 seconds"))
+        XCTAssertFalse(chat.sharedContent.contains(before))
+        XCTAssertFalse(chat.analysis.isAnalysis)
     }
 
     func testDockedReviewKeepsItsGeometryAndPositionInConversation() async throws {
@@ -184,7 +233,11 @@ final class AssistantPanelTests: XCTestCase {
         chat.configure(summary: summary, revision: UUID().uuidString, pull: false, writer: false)
         chat.dock(in: sidebar)
         let panel = chat.panel
-        try await settle { panel.ready && panel.nextFinding.isEnabled && summary.brief != nil }
+        try await settle { panel.ready }
+        XCTAssertTrue(panel.modes.isHidden)
+        XCTAssertNil(summary.brief)
+        chat.showLocal()
+        try await settle { panel.nextFinding.isEnabled && summary.brief != nil }
         root.layoutSubtreeIfNeeded()
         XCTAssertEqual(tabs.frame, tabFrame)
         XCTAssertEqual(panel.modes.titleOfSelectedItem, assistantString("Highlights"))
@@ -225,7 +278,7 @@ final class AssistantPanelTests: XCTestCase {
         panel.nextFinding.performClick(nil)
         panel.nextFinding.performClick(nil)
         XCTAssertEqual(summary.position, 3)
-        XCTAssertTrue(summary.expanded)
+        XCTAssertEqual(summary.visibleCount, 4)
         XCTAssertFalse(panel.nextFinding.isEnabled)
         panel.previousFinding.performClick(nil)
         XCTAssertEqual(summary.position, 2)

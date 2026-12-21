@@ -41,6 +41,23 @@ final class AssistantEvidenceTests: XCTestCase {
         XCTAssertEqual(parsed.evidence.map(\.quote), ["[Docs]"])
     }
 
+    func testCodexMultilineCitationDoesNotLeavePhantomFindings() throws {
+        let quote = "1. Sign in.\n3. Verify the deployment."
+        let source = "title: East Quay pilot\nstatus: draft\n" + quote
+        let reply = """
+            Pilot draft. [[cite:title: East Quay pilot
+            status: draft]]
+            [question] Which step is missing? [[cite:\(quote)]]
+            """
+        let parsed = AssistantEvidence.parse(reply, in: source, analysis: true)
+        XCTAssertEqual(parsed.answer, "Pilot draft. [1]\n[question] Which step is missing? [2]")
+        XCTAssertEqual(parsed.evidence.last?.quote, quote)
+        XCTAssertEqual(parsed.evidence.last?.sourceRange, (source as NSString).range(of: quote))
+        let missing = AssistantEvidence.parse("Check. [[cite:wrong\nwrong]]", in: source)
+        XCTAssertTrue(missing.evidence.isEmpty)
+        XCTAssertEqual(missing.answer, "Check.")
+    }
+
     func testUnfinishedCitationRecoversAtNextLineAndNoEmptyReplyIsStored() {
         let parsed = AssistantEvidence.parse("Claim. [[cite:here\nNext. [[cite:there]]", in: "here and there")
         XCTAssertEqual(parsed.answer, "Claim.\nNext. [1]")
@@ -68,6 +85,14 @@ final class AssistantEvidenceTests: XCTestCase {
         XCTAssertEqual(parsed.answer, example + "\nClaim. [1]")
         XCTAssertEqual(parsed.evidence.count, 1)
         XCTAssertEqual(parsed.evidence.first?.markerRange.location, example.utf16.count + "\nClaim. ".utf16.count)
+    }
+
+    func testAnalysisCanCiteBothSidesOfTwelveFindings() {
+        let quotes = (1...25).map { "value-\($0)." }
+        let answer = quotes.map { "[fact] Reading [[cite:\($0)]]" }.joined(separator: "\n")
+        let parsed = AssistantEvidence.parse(answer, in: quotes.joined(separator: "\n"), analysis: true)
+        XCTAssertEqual(parsed.evidence.map(\.quote), Array(quotes.prefix(24)))
+        XCTAssertFalse(parsed.answer.contains("[[cite:"))
     }
 
     func testCitationCountAndQuoteBytesAreBounded() {

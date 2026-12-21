@@ -10,7 +10,7 @@ Free and open source under [Apache 2.0](LICENSE).
 
 ## Get started
 
-The download requires **Apple silicon and macOS 14 or later**.
+This version requires **Apple silicon and macOS 26 or later**. The download and Homebrew links point to published builds, which may have different requirements and features. Check the [release notes](https://github.com/sebastianwessel/markdown-viewer/releases) for your version.
 
 1. Open the [latest GitHub release](https://github.com/sebastianwessel/markdown-viewer/releases/latest) and download `MarkdownViewer-macOS-arm64.zip` under **Assets**. You can [verify the ZIP](docs/reader-guide.md#download-from-github) before opening it.
 2. Double-click the ZIP in Finder, drag **Markdown Viewer.app** into **Applications** and open it there.
@@ -20,16 +20,16 @@ The GitHub archive is ad-hoc signed and lacks Apple notarization. If macOS block
 
 ## Read, write and review
 
-- **[Read a project](docs/reader-guide.md#reading-a-project-readme).** Follow links, jump to a heading and search with ⌘F. Try the [GitHub checklist](Examples/Rendering/GitHub.md) for nested tasks, tables, alerts, footnotes and collapsible sections. Zoom into images and Mermaid diagrams or open them separately. Press Space in Finder for Quick Look.
+- **[Read a project](docs/reader-guide.md#reading-a-project-readme).** Click a folder under the filename in the toolbar to reveal it in **Files**. Follow links, jump to a heading and search with ⌘F. Try the [GitHub checklist](Examples/Rendering/GitHub.md) for nested tasks, tables, alerts, footnotes and collapsible sections. Zoom into images and Mermaid diagrams or open them separately. Press Space in Finder for Quick Look.
 - **[Write Markdown](docs/reader-guide.md#write-markdown).** Choose **Edit** (⇧⌘E). In **Live**, type `**`, write in bold and press **Tab** to continue in plain text. Move between table cells with **Tab**, edit a link with **⌘K** and check [syntax colors](docs/reader-guide.md#code-colors) in **Live** or **Source**. Open **Preview** (⇧⌘P) beside the draft.
-- **[Compare revisions](docs/reader-guide.md#review-git-changes).** Press **⇧⌘D** to see the last change to a file with Assistant alongside. [Browse file or paragraph history](docs/reader-guide.md#trace-a-change-through-time) directly in **Read** or follow a cited question from Assistant. Compare local edits, branches or a pull request side by side or inline. Switch either pane to raw Markdown.
+- **[Compare revisions](docs/reader-guide.md#review-git-changes).** Press **⇧⌘D** to see the last change to a file. Choose **Review → Show Change Highlights** to browse the edits offline, or **Analyze Changes** for an explanation. [Browse file or paragraph history](docs/reader-guide.md#trace-a-change-through-time) directly in **Read** or follow a cited question from Assistant. Compare local edits, branches or a pull request side by side or inline. Switch either pane to raw Markdown.
 - **[Work with GitHub](docs/reader-guide.md#review-a-specific-pull-request).** With GitHub CLI signed in, [submit a review](docs/reader-guide.md#submit-a-github-review) with line suggestions, check out a PR branch from a comment, [review multiple edits and push selected files together](docs/reader-guide.md#update-an-open-pull-request), reply to feedback or [create a branch and PR from new and modified files](docs/reader-guide.md#create-a-pull-request-from-saved-files).
 - **[Keep notes](docs/reader-guide.md#highlight-and-comment).** Save a private highlight, ask a question or request a change. Copy selected feedback as Markdown, export it or return it to a [local agent](docs/agent-review.md). [Check the result](docs/reader-guide.md#check-changes-after-a-review) against a saved snapshot, even outside Git.
-- **[Ask about a passage](docs/reader-guide.md#ask-an-assistant).** See offline tasks, analyze a document, review a draft or check selected files for contradictions. Reply to a question, include related files and review the proposed edits before saving. Follow numbered citations back to the page. On supported Macs running macOS 26 or later, **On This Mac** uses Apple’s local model. Claude Code and Codex use your own accounts and may charge for usage. Review sharing choices in **Settings → Assistant** (⌘,).
+- **[Ask about a passage](docs/reader-guide.md#ask-an-assistant).** Opening Assistant sends nothing. Ask a question or choose **Analyze Document** for an overview with citations. Reply to a question, include related files and review the proposed edits before saving. Follow numbered citations back to the page. **On This Mac** uses Apple’s local model when available. Claude Code and Codex use your own accounts and may charge for usage. Review sharing choices in **Settings → Assistant** (⌘,).
 
-![On This Mac analyzing Atlas with matching source highlights](site/assets/assistant.webp)
+![Codex reviewing the Atlas pilot with matching source highlights](site/assets/assistant.webp)
 
-**[Watch Markdown Viewer in action](site/assets/rollout-review.mp4) (2:26).** Follow [Atlas](Examples/Atlas/README.md), a fictional library search project, from browsing file history to answering a finding in chat and reviewing a pull request. The [optional walkthrough](docs/reader-guide.md#example-walkthrough-for-a-release-plan) shows how to spot the edit, address comments across files and publish a follow-up guide.
+**[Watch Markdown Viewer in action](site/assets/rollout-review.mp4) (2:33).** Follow [Atlas](Examples/Atlas/README.md), a fictional library search project, from browsing file history to answering a finding in chat and reviewing a pull request. The [optional walkthrough](docs/reader-guide.md#example-walkthrough-for-a-release-plan) shows how to spot the edit, address comments across files and publish a follow-up guide.
 
 ## Updates and support
 

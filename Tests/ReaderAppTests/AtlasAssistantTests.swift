@@ -67,21 +67,19 @@ final class AtlasAssistantTests: XCTestCase {
         XCTAssertEqual(visited.count, 16)
     }
 
-    func testOfflineTasksAndChangeAnchors() throws {
+    func testCitedTasksAndChangeAnchors() throws {
         let path = "operations/rollout.md"
         let old = try read("Before/rollout.md", from: fixtures)
         let current = try read(path)
-        let facts = AssistantFindings.local(current)
-        XCTAssertFalse(facts.partial)
-        XCTAssertEqual(facts.items.filter { $0.kind == .completed }.count, 2)
-        let tasks = facts.items.filter { $0.kind == .task }
-        XCTAssertEqual(tasks.count, 4)
-        let nested = try XCTUnwrap(tasks.first { $0.text.contains("café") })
+        let reply = AssistantEvidence.parse(
+            "[task] Check café [[cite:- [ ] Compare the first ten results for `café`]] => - [x] Compare the first ten results for `café`",
+            in: current)
+        let turn = AssistantConversation.Turn(question: "Review", answer: reply.answer, evidence: reply.evidence)
+        let nested = try XCTUnwrap(AssistantFindings.analysis(turn, source: current).items.first)
         let range = try XCTUnwrap(nested.evidence.first?.sourceRange)
         let checked = try XCTUnwrap(nested.replacement)
         let draft = (current as NSString).replacingCharacters(in: range, with: checked)
         XCTAssertEqual(draft, current.replacing("  - [ ] Compare", with: "  - [x] Compare"))
-        XCTAssertEqual(AssistantFindings.local(draft).items.filter { $0.kind == .task }.count, 3)
 
         let brief = ReviewBrief(before: old, current: current, path: path)
         XCTAssertEqual(brief.items.map(\.section), ["Copy the index", "Rollback"])
@@ -158,8 +156,6 @@ final class AtlasAssistantTests: XCTestCase {
             XCTAssertEqual(resolved, [draft, settings])
         }
 
-        let findings = AssistantFindings.local(scope.source, project: scope)
-        XCTAssertEqual(findings.items.filter(\.canCompare).count, 1)
         let corrected = fixtures.appendingPathComponent("Fixed/product/clarity.md")
         let fixed = try XCTUnwrap(AssistantProject([corrected, settings]))
         let updated = AssistantClarity.scan(fixed.source, project: fixed)

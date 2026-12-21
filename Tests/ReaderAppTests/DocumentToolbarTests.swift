@@ -207,16 +207,18 @@ final class DocumentToolbarTests: XCTestCase {
         let toolbar = try XCTUnwrap(reader.window?.toolbar)
         let ids = toolbar.items.map { $0.itemIdentifier.rawValue }
         #if APP_STORE
-            XCTAssertEqual(Array(ids.prefix(2)), ["filesSidebar", "history"])
+            XCTAssertEqual(Array(ids.prefix(3)), ["filesSidebar", "history", "documentPath"])
             XCTAssertFalse(ids.contains("openPullRequest"))
-            XCTAssertEqual((toolbar.items[2] as? NSToolbarItemGroup)?.subitems.count, 2)
+            XCTAssertEqual((toolbar.items[4] as? NSToolbarItemGroup)?.subitems.count, 2)
         #else
-            XCTAssertEqual(Array(ids.prefix(4)), ["filesSidebar", "history", "compareDocument", "openPullRequest"])
-            let modes = try XCTUnwrap(toolbar.items[2] as? NSToolbarItemGroup)
-            XCTAssertTrue(modes.isNavigational)
+            XCTAssertEqual(Array(ids.prefix(3)), ["filesSidebar", "history", "documentPath"])
+            XCTAssertEqual(ids[4], "compareDocument")
+            XCTAssertEqual(ids[6], "openPullRequest")
+            let modes = try XCTUnwrap(toolbar.items[4] as? NSToolbarItemGroup)
+            XCTAssertFalse(modes.isNavigational)
             XCTAssertEqual(modes.subitems.count, 3)
             XCTAssertEqual(modes.selectedIndex, 0)
-            XCTAssertFalse(reader.validateToolbarItem(toolbar.items[3]))
+            XCTAssertFalse(reader.validateToolbarItem(toolbar.items[6]))
         #endif
         XCTAssertTrue(ids.contains("askAssistant"))
         XCTAssertTrue(Set(ids).isDisjoint(with: ["shareDocument", "editDocument", "readingAppearance", "properties"]))

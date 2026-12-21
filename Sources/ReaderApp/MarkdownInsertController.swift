@@ -201,7 +201,7 @@ final class InsertSheet: NSObject, NSTextFieldDelegate, NSTextViewDelegate {
         heading.addArrangedSubview(NSTextField(labelWithString: insertString("Template")))
         heading.addArrangedSubview(menu)
         let scroll = code.makeReviewScrollView()
-        if #available(macOS 15, *) { code.writingToolsBehavior = .none }
+        code.writingToolsBehavior = .none
         code.isAutomaticTextReplacementEnabled = false
         code.isContinuousSpellCheckingEnabled = false
         code.font = .monospacedSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)

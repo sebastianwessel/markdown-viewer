@@ -96,7 +96,7 @@ final class AssistantTranscript: NSScrollView, NSTextViewDelegate, NSMenuItemVal
         drawsBackground = false
 
         textView.delegate = self
-        textView.linkTextAttributes = [.foregroundColor: NSColor.linkColor]
+        textView.linkTextAttributes = [.foregroundColor: NSColor.linkColor, .cursor: NSCursor.pointingHand]
         textView.isEditable = false
         textView.isSelectable = true
         textView.isRichText = true

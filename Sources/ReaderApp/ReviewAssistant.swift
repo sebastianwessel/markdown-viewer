@@ -82,19 +82,15 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         #endif
     }
     private enum Page: String {
-        case local = "Highlights"
-        case clarity = "Clarity"
+        case changes = "Highlights"
         case analysis = "Findings"
         case chat = "Conversation"
     }
     private var pages = [Page]()
-    private var page: Page = .local
+    private var page: Page = .chat
     private var reviewPage: Page?
-    private var localView: NSView?
-    private var qualityView: NSView?
-    private(set) var quality: AssistantOverview?
+    private var changeBrowser: NSView?
     private var analysisView: NSView?
-    private(set) var local = AssistantOverview()
     private(set) var analysis = AssistantOverview()
     private var summary: ReviewSummaryModel?
     private var progressObservation: AnyCancellable?
@@ -116,9 +112,7 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
     weak var timeline: TimelineController? {
         didSet {
             guard oldValue !== timeline else { return }
-            for model in [local, analysis, quality].compactMap({ $0 }) {
-                model.timeline = scope == .document ? timeline : nil
-            }
+            analysis.timeline = scope == .document ? timeline : nil
         }
     }
     var onAction: ((Scope, AssistantOverview.Action, String) -> Void)?
@@ -155,6 +149,7 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
     }
 
     func configure(summary: ReviewSummaryModel?, revision: String, pull: Bool, writer: Bool) {
+        if self.summary !== summary { changeBrowser = nil }
         self.summary = summary
         self.revision = revision
         isPull = pull
@@ -376,7 +371,7 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         // Keep typed text editable in this conversation. It still belongs
         // to this source and provider, including after closing the banner.
         quotedDraft = !draft.isEmpty
-        page = analysis.isAnalysis ? .analysis : (localView == nil ? .chat : .local)
+        page = analysis.isAnalysis ? .analysis : .chat
         resetNotice()
     }
 
@@ -424,7 +419,7 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         panel.source.selectItem(withTitle: assistantString(next.rawValue))
         analyzing = false
         memoryKey = nil
-        page = .local
+        page = .chat
         changeSource()
     }
 
@@ -439,6 +434,35 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         refreshMenu()
         notice = assistantString("Edit applied. Review Since Checkpoint to recheck.")
         updateControls()
+    }
+
+    func revalidateSources() {
+        if !isCurrent { invalidate() }
+    }
+
+    func savedProjectFile(_ url: URL) {
+        guard scope == .project,
+            project?.files.contains(where: { $0.url.standardizedFileURL == url.standardizedFileURL }) == true,
+            !isCurrent
+        else { return }
+        invalidate()
+    }
+
+    /// Keep a selected-files review through a reload of its own document.
+    /// Replace the old document and clear selection before another scope can be shared.
+    func reloadProjectDocument(_ text: String) -> Bool {
+        guard scope == .project, !closed, !comparing, !isWriter else { return false }
+        if !isCurrent { invalidate() }
+        conversation.setContext(text, for: .document)
+        conversation.replaceSelection(nil)
+        let prefix = String(text.prefix(2048))
+        conversation.setContext(prefix.utf8.count < text.utf8.count ? prefix : nil, for: .excerpt)
+        consent.removeAll()
+        panel.source.removeAllItems()
+        panel.source.addItems(withTitles: conversation.scopes.map { assistantString($0.rawValue) })
+        panel.source.selectItem(withTitle: assistantString(scope.rawValue))
+        render()
+        return true
     }
 
     func sourceChanged() {
@@ -465,8 +489,6 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         if stale { return }
         stale = true
         analysis.stale = true
-        local.stale = true
-        quality?.stale = true
         consent[scope] = nil
         onClearHighlights?()
         request?.cancel()
@@ -474,21 +496,17 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         finish(nil)
     }
 
-    @objc private func browseHighlights() {
-        guard request == nil else { return }
-        page = .local
-        render()
-    }
-
+    // Git navigation belongs to the pinned comparison. Opening it must not
+    // replace a selected passage or broaden the scope of the next question.
     func showLocal() {
-        guard request == nil else { return }
-        if let summary, !comparing {
+        guard request == nil, let summary, summary.input != nil else { return }
+        if changeBrowser == nil {
             let view = SummaryHost(rootView: ReviewSummaryPane(model: summary))
             view.sizingOptions = []
-            localView = view
-            summary.load()
+            changeBrowser = view
         }
-        page = .local
+        summary.load()
+        page = .changes
         render()
     }
 
@@ -501,20 +519,19 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
     private func host(_ model: AssistantOverview) -> NSView {
         let view = InspectorHost(rootView: AssistantOverviewPane(model: model))
         view.sizingOptions = []
-        model.allowCurrentReply = scope == .current
         model.canEdit = [.draft, .document, .project].contains(scope)
         model.timeline = scope == .document ? timeline : nil
         model.canComment = [.document, .current, .previous, .diff, .diffExcerpts, .project].contains(scope)
         model.onChange = { [weak self] in self?.updateProgress() }
         model.onAction = { [weak self, weak model] action in
             guard let self, let model, !self.closed, self.request == nil, !self.stale,
-                model === self.local || model === self.analysis || model === self.quality
+                model === self.analysis
             else { return }
             guard self.isCurrent else {
                 self.invalidate()
                 return
             }
-            let target: Scope = model.usesCurrent ? .current : self.scope
+            let target: Scope = self.scope
             switch action {
             case .show(let item):
                 if self.onEvidence?(target, [item], 0, true) != true {
@@ -551,76 +568,15 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
             document: sourceURL, revision: revision, scope: scope, provider: provider,
             digest: digest.finalize())
 
-        let keepHighlights = page == .local && memoryKey?.scope == scope && localView != nil
         memoryKey = key
         reviewPage = nil
         analysis = session.overview(key) { AssistantOverview() }
         stale = !isCurrent
         analysis.stale = stale
         analysisView = host(analysis)
-        quality = nil
-        qualityView = nil
-        if summary != nil, comparing, scope != .diffExcerpts,
-            let text = conversation.contexts[scope == .previous ? .previous : .current]
-        {
-            let check = AssistantOverview()
-            check.load(
-                source: "", markdown: false, qualitySource: text, useCurrent: scope != .previous, background: true)
-            if check.loading {
-                quality = check
-                // A background scan is not itself a result. Only publish the
-                // page for the still-active comparison once it has evidence.
-                check.onChange = { [weak self, weak check] in
-                    guard let self, let check, self.quality === check, !check.loading,
-                        !self.stale, !self.closed
-                    else { return }
-                    guard check.total > 0 else {
-                        self.quality = nil
-                        return
-                    }
-                    self.qualityView = self.host(check)
-                    self.renderPages()
-                }
-            } else if check.total > 0 {
-                quality = check
-                qualityView = host(check)
-            }
-        }
-        if let summary, comparing {
-            let view = SummaryHost(rootView: ReviewSummaryPane(model: summary))
-            view.sizingOptions = []
-            localView = view
-            summary.load()
-        } else {
-            localView = nil
-            local = AssistantOverview()
-        }
-        if analysis.isAnalysis {
-            page = .analysis
-        } else {
-            page = keepHighlights || localView is SummaryHost ? .local : .chat
-        }
+        page = page == .changes && changeBrowser != nil ? .changes : (analysis.isAnalysis ? .analysis : .chat)
     }
 
-    /// The document's structure is a navigation aid, never the default AI review.
-    private func loadHighlights() {
-        guard localView == nil, let key = memoryKey else { return }
-        let localKey = AssistantMemory.Key(
-            document: sourceURL, revision: revision + "/local", scope: scope, provider: nil, digest: key.digest)
-        local = session.overview(localKey) {
-            let content = AssistantOverview()
-            content.load(
-                source: selectedSource, partial: scope == .excerpt,
-                markdown: [.document, .draft, .project, .excerpt, .current, .previous].contains(scope),
-                project: scope == .project ? project : nil, background: true)
-            return content
-        }
-        local.stale = stale
-        localView = host(local)
-    }
-
-    // Conversation keeps the review position. Stepping returns to the same
-    // kind of evidence, including a file's offline comparison highlights.
     private var navigationPage: Page? {
         page == .chat ? reviewPage : page
     }
@@ -632,14 +588,12 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
     private var navigationModel: AssistantOverview? {
         switch navigationPage {
         case .analysis: return analysis
-        case .local: return localView is SummaryHost ? nil : local
-        case .clarity: return quality
         default: return nil
         }
     }
 
     private var navigationSummary: ReviewSummaryModel? {
-        guard navigationPage == .local, localView is SummaryHost,
+        guard navigationPage == .changes, changeBrowser is SummaryHost,
             let summary, summary.available, !summary.showsOverview
         else { return nil }
         return summary
@@ -691,11 +645,10 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
     }
 
     private func renderPages() {
-        pages = [.local]
-        if qualityView != nil { pages.append(.clarity) }
+        pages = changeBrowser == nil ? [] : [.changes]
         if analysis.isAnalysis { pages.append(.analysis) }
         pages.append(.chat)
-        if !pages.contains(page) { page = .local }
+        if !pages.contains(page) { page = .chat }
         let active: Page = pending != nil ? .chat : page
         let control = panel.modes
         let titles = pages.map { assistantString($0.rawValue) }
@@ -705,11 +658,8 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         control.toolTip = control.titleOfSelectedItem
         if active != .chat { reviewPage = active }
         switch active {
-        case .local:
-            loadHighlights()
-            panel.display(localView)
+        case .changes: panel.display(changeBrowser)
         case .analysis: panel.display(analysisView)
-        case .clarity: panel.display(qualityView)
         case .chat: panel.display(nil)
         }
         if active != .chat {
@@ -787,7 +737,6 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         connect(panel.replyFiles, #selector(includeReplyFiles))
         connect(panel.replyCancel, #selector(cancelReply))
         panel.source.addItems(withTitles: conversation.scopes.map { assistantString($0.rawValue) })
-        connect(panel.highlights, #selector(browseHighlights))
         connect(panel.modes, #selector(changePage))
         connect(panel.previousFinding, #selector(stepFinding(_:)))
         connect(panel.nextFinding, #selector(stepFinding(_:)))
@@ -844,7 +793,7 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
     func setChatVisible(_ visible: Bool) {
         isShowingChat = visible
         if visible {
-            if !isCurrent { invalidate() }
+            revalidateSources()
             refreshHighlights()
             panel.question.window?.makeFirstResponder(panel.question)
         } else {
@@ -989,7 +938,7 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         if scope != next {
             clearQuotedDraft()
             analyzing = false
-            page = .local
+            page = .chat
         }
         scope = next
         resetNotice()
@@ -1016,7 +965,7 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
     }
 
     private var editingDraft: Bool {
-        if #available(macOS 15, *), panel.question.isWritingToolsActive { return true }
+        if panel.question.isWritingToolsActive { return true }
         return panel.question.hasMarkedText()
     }
 
@@ -1113,7 +1062,6 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         panel.transcript.show(turns, provider: provider?.title ?? "", pending: pending)
         let showingFiles = scope == .project && project != nil && !stale
         panel.welcome.isHidden = pending != nil || !turns.isEmpty || (replying != nil && !showingFiles)
-        panel.highlights.isHidden = replying != nil
         panel.transcript.isHidden = !panel.welcome.isHidden
         let heading: String
         let detail: String
@@ -1458,7 +1406,7 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         memoryKey = nil
         quotedDraft = false
         analyzing = false
-        page = .local
+        page = .chat
         conversation.clear(scope: scope, provider: provider)
         if let external = provider.externalProvider { consent[scope]?.remove(external) }
         setDraft("")
@@ -1511,19 +1459,9 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
                 replying?.canEdit == true
                 ? services.localProposal
                 : analyzing ? services.localAnalysis : services.localAnswer
-            let checkUnit =
-                replying == nil && !analyzing
-                && [.document, .draft, .current, .previous, .project, .selection].contains(scope)
-            let source = selectedSource
-            let files = scope == .project ? project : nil
             request = Task { [weak self] in
                 guard !Task.isCancelled, let self else { return }
                 await run(question, model: model) {
-                    if checkUnit,
-                        let reply = await AssistantClarity.unitReply(to: question, source: source, project: files)
-                    {
-                        return reply
-                    }
                     try Task.checkCancellation()
                     return try await answer(text)
                 }
@@ -1590,16 +1528,8 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         render()
         do {
             try Task.checkCancellation()
-            let reply = try await generate()
+            let answer = try await generate()
             try Task.checkCancellation()
-            let answer =
-                if analyzing {
-                    await AssistantClarity.checkedAnalysis(
-                        reply, source: selectedSource, project: scope == .project ? project : nil)
-                } else {
-                    reply
-                }
-            guard !Task.isCancelled else { return }
             guard isCurrent else {
                 invalidate()
                 return
@@ -1616,7 +1546,8 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
                 }
             } else {
                 conversation.append(
-                    question: replying?.message(question) ?? question, answer: answer, scope: scope, provider: model)
+                    question: replying?.message(question) ?? question, answer: answer, scope: scope, provider: model,
+                    analysis: analyzing)
             }
             replying = nil
             if analyzing, let turn = conversation.turns(scope: scope, provider: model).last, turn.question == question {

@@ -420,18 +420,21 @@ final class GitInspectionTests: XCTestCase {
         XCTAssertFalse(session.focusedReader.textView.string.contains("Earlier wording"))
         XCTAssertTrue(session.focusedReader.textView.string.contains("Updated wording"))
 
-        let path = try XCTUnwrap(descendants(of: session.view).compactMap { $0 as? ReaderBreadcrumb }.first)
-        let modeControl = try XCTUnwrap(descendants(of: session.view).compactMap { $0 as? NSSegmentedControl }
+        let path = try XCTUnwrap(window.toolbar?.items.compactMap { $0.view as? ReaderBreadcrumb }.first)
+        let accessory = try XCTUnwrap(split.splitViewItems[1].topAlignedAccessoryViewControllers.first?.view)
+        let modeControl = try XCTUnwrap(
+            descendants(of: accessory).compactMap { $0 as? NSSegmentedControl }
                 .first { $0.accessibilityLabel() == reviewControlsString("reviewControls.layout") })
         let pathFrame = session.view.convert(path.bounds, from: path)
         let modeFrame = session.view.convert(modeControl.bounds, from: modeControl)
-        XCTAssertGreaterThan(pathFrame.width, 300)
+        XCTAssertGreaterThan(pathFrame.width, 60)
         XCTAssertFalse(pathFrame.intersects(modeFrame))
-        XCTAssertEqual(pathFrame.midY, modeFrame.midY, accuracy: 10)
+        XCTAssertEqual(modeFrame.midX, session.view.bounds.midX, accuracy: 80)
 
         func selectSegment(_ key: String, _ index: Int, revision: String? = nil) throws {
             let label = (revision.map { localized($0) + " · " } ?? "") + reviewControlsString(key)
-            let control = try XCTUnwrap(descendants(of: session.view).compactMap { $0 as? NSSegmentedControl }
+            let control = try XCTUnwrap(
+                descendants(of: accessory).compactMap { $0 as? NSSegmentedControl }
                     .first { $0.accessibilityLabel() == label && !$0.isHiddenOrHasHiddenAncestor })
             control.selectedSegment = index
             XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(control.action), to: control.target, from: control))
@@ -457,24 +460,36 @@ final class GitInspectionTests: XCTestCase {
         XCTAssertEqual(gutter.frame.width, ComparisonGutter.width, accuracy: 1)
         XCTAssertEqual(prior.frame.width + gutter.frame.width + current.frame.width, session.view.bounds.width, accuracy: 3)
         let earlierHeading = (prior.textView.string as NSString).range(of: "Earlier wording")
-        prior.restoreScrollPosition(CGPoint(x: 0, y: try XCTUnwrap(prior.verticalPosition(for: earlierHeading))))
+        prior.restoreScrollPosition(
+            CGPoint(x: 0, y: try XCTUnwrap(prior.verticalPosition(for: earlierHeading)) - prior.contentInsets.top - 10))
         XCTAssertFalse(gutter.visibleRibbons().isEmpty)
         let visible = try XCTUnwrap(gutter.visibleRibbons().first)
         let viewport = try XCTUnwrap(gutter.viewport)
         XCTAssertGreaterThanOrEqual(visible.earlier.lowerBound, viewport.lowerBound)
         XCTAssertLessThanOrEqual(visible.current.upperBound, viewport.upperBound)
 
-        prior.restoreScrollPosition(CGPoint(x: 0, y: 0))
-        current.restoreScrollPosition(.zero)
+        prior.restoreScrollPosition(ComparisonScrollLink.position(prior))
+        current.restoreScrollPosition(ComparisonScrollLink.position(current))
         let leftFinish = (prior.textView.string as NSString).range(of: "Finish")
         let rightFinish = (current.textView.string as NSString).range(of: "Finish")
-        prior.restoreScrollPosition(CGPoint(x: 0, y: try XCTUnwrap(prior.verticalPosition(for: leftFinish))))
+        prior.restoreScrollPosition(
+            CGPoint(x: 0, y: try XCTUnwrap(prior.verticalPosition(for: leftFinish)) - prior.contentInsets.top))
         let leftY = prior.contentView.bounds.origin.y, rightY = current.contentView.bounds.origin.y
         XCTAssertGreaterThan(leftY, 500)
         XCTAssertGreaterThan(rightY, leftY + 100)
-        XCTAssertEqual(rightY, try XCTUnwrap(current.verticalPosition(for: rightFinish)), accuracy: 200)
-        current.restoreScrollPosition(.zero)
-        XCTAssertEqual(prior.contentView.bounds.origin.y, 0, accuracy: 2)
+        XCTAssertEqual(
+            rightY, try XCTUnwrap(current.verticalPosition(for: rightFinish)) - current.contentInsets.top, accuracy: 200
+        )
+        current.restoreScrollPosition(ComparisonScrollLink.position(current))
+        XCTAssertEqual(prior.contentView.bounds.origin.y, -prior.contentInsets.top, accuracy: 2)
+        XCTAssertGreaterThan(current.contentInsets.top, 0)
+        XCTAssertEqual(viewport.lowerBound, current.contentInsets.top, accuracy: 2)
+        XCTAssertEqual(viewport.upperBound, gutter.bounds.height - current.contentInsets.bottom, accuracy: 2)
+        current.restoreScrollPosition(ComparisonScrollLink.position(current, fraction: 1))
+        for pane in [prior, current] {
+            XCTAssertEqual(
+                pane.contentView.bounds.maxY - pane.contentInsets.bottom, pane.textView.frame.height, accuracy: 2)
+        }
 
         try selectSegment("reviewControls.rendering", 1, revision: "changes.before")
         XCTAssertTrue(session.hasMixedRendering)
@@ -514,7 +529,7 @@ final class GitInspectionTests: XCTestCase {
         XCTAssertTrue(current.headings.contains { $0.title == "Finish" })
         window.setContentSize(NSSize(width: 940, height: 760))
         window.contentView?.layoutSubtreeIfNeeded()
-        XCTAssertGreaterThan(path.frame.width, 200)
+        XCTAssertGreaterThan(path.frame.width, 60)
         XCTAssertGreaterThan(current.frame.width, 100)
         XCTAssertFalse(session.view.convert(path.bounds, from: path).intersects(session.view.convert(modeControl.bounds, from: modeControl)))
         window.setContentSize(NSSize(width: 1200, height: 760))

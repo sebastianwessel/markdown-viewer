@@ -173,10 +173,12 @@ struct AssistantConversation: Sendable {
         return transcripts[Channel(scope: scope, provider: provider)] ?? []
     }
 
-    mutating func append(question: String, answer: String, scope: Scope, provider: AssistantModel) {
+    mutating func append(
+        question: String, answer: String, scope: Scope, provider: AssistantModel, analysis: Bool = false
+    ) {
         guard let context = contexts[scope], Self.hasContent(question), Self.hasContent(answer) else { return }
         let parsed = AssistantEvidence.parse(
-            answer, in: context, originalPatch: scope == .diffExcerpts ? contexts[.diff] : nil)
+            answer, in: context, originalPatch: scope == .diffExcerpts ? contexts[.diff] : nil, analysis: analysis)
         let turn = Turn(
             question: question.trimmingCharacters(in: .whitespacesAndNewlines), answer: parsed.answer,
             evidence: parsed.evidence)
@@ -237,7 +239,9 @@ struct AssistantConversation: Sendable {
         if includeCitations {
             parts.append(
                 assistantString(
-                    "After each supported claim, add [[cite:exact excerpt]] using a short, unique, verbatim passage from the supplied text, including Markdown punctuation. Use at most six citations. Omit citations for unsupported claims."
+                    instructions != nil
+                        ? "analysis.citations"
+                        : "After each supported claim, add [[cite:exact excerpt]] using a short, unique, verbatim passage from the supplied text, including Markdown punctuation. Use at most six citations. Omit citations for unsupported claims."
                 ))
         }
         if isPatch {

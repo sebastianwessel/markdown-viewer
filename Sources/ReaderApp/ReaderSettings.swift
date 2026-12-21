@@ -362,11 +362,7 @@ private struct SettingsView: View {
                 Label(pane.title, systemImage: pane.symbol).tag(pane)
             }
         }.listStyle(.sidebar)
-        if #available(macOS 26, *) {
-            list.scrollEdgeEffectStyle(.soft, for: .all)
-        } else {
-            list
-        }
+        list.scrollEdgeEffectStyle(.soft, for: .all)
     }
 
     private func choice(_ picker: NSPopUpButton) -> some View {

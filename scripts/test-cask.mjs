@@ -11,7 +11,7 @@ const current = source.match(/^  version "([^"]+)"$/m)[1];
 const major = BigInt(current.split('.')[0]) + 1n;
 const next = `${major}.0.0`;
 assert(source.includes('url "https://github.com/sebastianwessel/markdown-viewer/releases/download/v#{version}/MarkdownViewer-macOS-arm64.zip"'));
-assert(source.includes('depends_on macos: :sonoma'));
+assert.match(source, /depends_on macos: :(sonoma|tahoe)/);
 assert(source.includes('depends_on arch: :arm64'));
 assert(source.includes('app "Markdown Viewer.app"'));
 
@@ -21,6 +21,7 @@ try {
   const archive = join(directory, 'MarkdownViewer-macOS-arm64.zip');
   mkdirSync(join(directory, 'Markdown Viewer.app/Contents'), { recursive: true });
   writeFileSync(join(directory, plist), `<plist version="1.0"><dict>
+    <key>LSMinimumSystemVersion</key><string>26.0</string>
     <key>CFBundleShortVersionString</key><string>${next}</string>
   </dict></plist>`);
   execFileSync('zip', ['-q', archive, plist], { cwd: directory });
@@ -28,6 +29,7 @@ try {
   const command = 'scripts/update-cask.mjs';
   const candidate = execFileSync(process.execPath, [command, next, archive], { encoding: 'utf8' });
   assert.equal(candidate, source.replace(`version "${current}"`, `version "${next}"`)
+    .replace(':sonoma', ':tahoe')
     .replace(/sha256 "[0-9a-f]{64}"/, `sha256 "${sha}"`));
   execFileSync('ruby', ['-c'], { input: candidate });
 

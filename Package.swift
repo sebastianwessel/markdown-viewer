@@ -4,7 +4,7 @@ import PackageDescription
 let package = Package(
     name: "MarkdownViewer",
     defaultLocalization: "en",
-    platforms: [.macOS(.v14)],
+    platforms: [.macOS(.v26)],
     products: [
         .executable(name: "md-viewer", targets: ["ReviewCLI"]),
         .executable(name: "ReaderApp", targets: ["ReaderApp"]),

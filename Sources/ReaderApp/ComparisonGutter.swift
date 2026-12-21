@@ -58,7 +58,7 @@ final class ComparisonGutter: NSView {
     var onSelect: ((Int) -> Void)?
     var commentTitle: ((Int) -> String?)?
     var onComment: ((Int) -> Void)?
-    private let comment = NSButton()
+    private let comment = ReaderActionButton()
 
     var selectedIndex: Int? { didSet { if oldValue != selectedIndex { needsDisplay = true } } }
 
@@ -135,7 +135,9 @@ final class ComparisonGutter: NSView {
             [reader.contentView.bounds.width, reader.contentView.bounds.height,
              reader.textView.frame.width, reader.textView.frame.height,
              reader.textView.textContainerOrigin.x, reader.textView.textContainerOrigin.y,
-             CGFloat(reader.textSize.rawValue)]
+                reader.contentInsets.top, reader.contentInsets.bottom,
+                CGFloat(reader.textSize.rawValue),
+            ]
         }
     }
 
@@ -156,8 +158,14 @@ final class ComparisonGutter: NSView {
         guard let before = earlierReader, let after = currentReader,
               !isHiddenOrHasHiddenAncestor, !before.isHiddenOrHasHiddenAncestor,
               !after.isHiddenOrHasHiddenAncestor else { return nil }
-        let a = convert(before.contentView.bounds, from: before.contentView)
-        let b = convert(after.contentView.bounds, from: after.contentView)
+        func visible(_ reader: ReaderView) -> NSRect {
+            var rect = reader.contentView.bounds
+            rect.origin.y += reader.contentInsets.top
+            rect.size.height -= reader.contentInsets.top + reader.contentInsets.bottom
+            return convert(rect, from: reader.contentView)
+        }
+        let a = visible(before)
+        let b = visible(after)
         let top = max(bounds.minY, a.minY, b.minY)
         let bottom = min(bounds.maxY, a.maxY, b.maxY)
         return bottom > top ? top...bottom : nil

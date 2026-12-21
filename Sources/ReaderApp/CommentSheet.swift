@@ -101,7 +101,7 @@ final class CommentSheet: NSObject, NSTextViewDelegate, NSPopoverDelegate {
         hint.textColor = .secondaryLabelColor
 
         let scroll = input.makeReviewScrollView()
-        if #available(macOS 15, *) { input.writingToolsBehavior = .complete }
+        input.writingToolsBehavior = .complete
         input.setAccessibilityLabel(reviewString("Comment"))
         input.string = proposed ?? draft.comment
         input.delegate = self

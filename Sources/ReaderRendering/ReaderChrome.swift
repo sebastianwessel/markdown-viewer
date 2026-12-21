@@ -9,26 +9,13 @@ public enum ReaderChrome {
     public static let gap: CGFloat = 8
 
     public static func glass(around content: NSView, radius: CGFloat = 18) -> NSView {
-        if #available(macOS 26, *) {
-            let effect = NSGlassEffectView()
-            effect.cornerRadius = radius
-            effect.contentView = content
-            #if compiler(>=6.4)
-                if #available(macOS 27, *) { effect.effectIsInteractive = true }
-            #endif
-            return effect
-        }
-        let material = NSVisualEffectView()
-        material.material = .popover
-        material.blendingMode = .withinWindow
-        material.wantsLayer = true
-        material.layer?.cornerRadius = radius
-        material.layer?.cornerCurve = .continuous
-        material.layer?.masksToBounds = true
-        content.autoresizingMask = [.width, .height]
-        content.frame = material.bounds
-        material.addSubview(content)
-        return material
+        let effect = NSGlassEffectView()
+        effect.cornerRadius = radius
+        effect.contentView = content
+        #if compiler(>=6.4)
+            if #available(macOS 27, *) { effect.effectIsInteractive = true }
+        #endif
+        return effect
     }
 
     /// Keep a full pointer and keyboard target around each symbol. Use inside

@@ -31,7 +31,25 @@ private struct ReviewCardSurface: ViewModifier {
     }
 }
 
+private struct ReviewHover: ViewModifier {
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.accessibilityReduceMotion) private var reducedMotion
+    @State private var hovering = false
+
+    func body(content: Content) -> some View {
+        let active = enabled && hovering
+        let control =
+            content
+            .background(RoundedRectangle(cornerRadius: 9).fill(Color.accentColor.opacity(active ? 0.1 : 0)))
+            .animation(reducedMotion ? nil : .easeOut(duration: 0.12), value: active)
+            .onHover { hovering = $0 }
+        control.pointerStyle(enabled ? .link : nil)
+    }
+}
+
 extension View {
+    func reviewHover() -> some View { modifier(ReviewHover()) }
+
     func reviewCard(selected: Bool) -> some View {
         modifier(ReviewCardSurface(selected: selected))
     }
@@ -60,7 +78,7 @@ struct ReviewEntryControls<Actions: View>: View {
                     .foregroundStyle(checked ? Color.accentColor : Color.secondary)
                     .frame(width: ReaderChrome.actionSize, height: ReaderChrome.actionSize)
                     .contentShape(Rectangle())
-            }.buttonStyle(.plain)
+            }.buttonStyle(.plain).reviewHover()
                 .accessibilityLabel(action + " · " + context)
                 .accessibilityValue(checked ? summaryString("checked") : "")
                 .accessibilityHint(summaryString("scope"))
@@ -130,7 +148,7 @@ struct ReviewCardButton: View {
             .frame(minHeight: ReaderChrome.actionSize)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.plain).reviewHover()
         .help(context)
         .reviewCard(selected: false)
     }

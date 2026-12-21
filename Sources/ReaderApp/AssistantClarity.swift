@@ -39,70 +39,6 @@ enum AssistantClarity {
         return review
     }
 
-    // A small model can repeat a unitless instruction while claiming that it
-    // specifies a unit. Answer a focused question from the selected text alone.
-    static func unitReply(to question: String, source: String, project: AssistantProject? = nil) async -> String? {
-        let query = question.lowercased()
-        guard query.utf8.count <= 320,
-            Pattern(#"\b(?:units?|einheiten?|einheit|seconds?|milliseconds?|sekunden?|millisekunden?|ms)\b"#).matches(
-                query),
-            query.contains("timeout") || query.contains("time-out"),
-            !Pattern(#"\b(?:compare|versus|contrast|rewrite|übersetze|vergleiche|vs)\b"#).matches(query)
-        else { return nil }
-        let review = review(source, project: project)
-        let report = review.report()
-        guard !report.partial, let value = review.uniqueTimer(in: query),
-            let issue = report.issues.first(where: {
-                $0.kind == .unit && $0.evidence.first?.sourceRange.location == value.passage.start
-            })
-        else { return nil }
-        let quotes = issue.evidence.map { "“" + $0.quote + "” [[cite:" + $0.quote + "]]" }
-        let answer =
-            ([localized("local.title", table: "AssistantClarity") + " · " + issue.message]
-            + quotes + [issue.explanation, issue.question]).joined(separator: "\n\n")
-        // Ambiguous or malformed quotes must not create a jump to another occurrence.
-        let parsed = AssistantEvidence.parse(answer, in: source)
-        guard parsed.evidence.map(\.sourceRange) == issue.evidence.map(\.sourceRange) else { return nil }
-        return answer
-    }
-
-    /// Validate before storing a turn. Otherwise a fabricated unit can survive
-    /// in the transcript or become the premise of the next question.
-    static func checkedAnalysis(_ reply: String, source: String, project: AssistantProject?) async -> String {
-        let duration = Pattern(
-            #"(?i)\d[\d.,]{0,20}[\h-]{0,8}(?:ms|msec|s|sec|seconds?|milliseconds?|minutes?|hours?|sekunden?|millisekunden?|minuten?|stunden?)\b"#
-        )
-        let conflict = Pattern(#"(?i)^\h*(?:[-*+]\h+)?\[(?:conflict|contradiction)\]"#)
-        let review = duration.matches(reply) ? review(source, project: project) : Review()
-        let missing = review.report().issues.filter { $0.kind == .unit && $0.evidence.count == 1 }
-        let label = localized("local.title", table: "AssistantClarity")
-        return reply.components(separatedBy: "\n").map { line in
-            let claimsConflict = conflict.matches(line)
-            guard claimsConflict || (!missing.isEmpty && duration.matches(line)) else { return line }
-            let parsed = AssistantEvidence.parse(line, in: source)
-            var checked = line
-            if claimsConflict, let tag = line.firstIndex(of: "]") {
-                let ranges = parsed.evidence.map(\.sourceRange)
-                let pair = ranges.contains { a in ranges.contains { b in NSIntersectionRange(a, b).length == 0 } }
-                let claim = line[line.index(after: tag)...].components(separatedBy: " => ")[0]
-                checked = (pair ? "[conflict]" : "[question]") + claim
-            }
-            guard !missing.isEmpty, duration.matches(parsed.answer) else { return checked }
-            let timer = review.uniqueTimer(in: parsed.answer.lowercased())
-            for issue in missing {
-                let target = issue.evidence[0]
-                let cited = parsed.evidence.contains {
-                    NSIntersectionRange($0.sourceRange, target.sourceRange).length > 0
-                }
-                guard cited || timer?.passage.start == target.sourceRange.location else { continue }
-                let question = "[question] " + label + " · " + issue.explanation + " " + issue.question
-                let result = question + " [[cite:" + target.quote + "]]"
-                let refs = AssistantEvidence.parse(result, in: source).evidence
-                return refs.map(\.sourceRange) == [target.sourceRange] ? result : question
-            }
-            return checked
-        }.joined(separator: "\n")
-    }
 }
 
 extension AssistantClarity {
@@ -511,20 +447,6 @@ extension AssistantClarity {
 
         private func canonical(_ key: String) -> String {
             key.lowercased().filter { $0.isLetter || $0.isNumber }
-        }
-
-        func uniqueTimer(in question: String) -> Value? {
-            guard let regex = Self.parameter else { return nil }
-            let names = regex.matches(in: question, range: NSRange(0..<question.utf16.count))
-                .map { canonical((question as NSString).substring(with: $0.range)) }
-            guard names.count == 1, let name = names.first, name.hasSuffix("timeout") else { return nil }
-            var requested = Scope()
-            requested.update(question)
-            let matching = values.filter { name == "timeout" ? $0.key.name.hasSuffix(name) : $0.key.name == name }
-            guard matching.count == 1, let timer = matching.first,
-                requested == Scope() || requested == timer.key.scope
-            else { return nil }
-            return timer
         }
 
         mutating func readTable(_ headers: [String], cells: [String], passage: Passage, scope: Scope) {

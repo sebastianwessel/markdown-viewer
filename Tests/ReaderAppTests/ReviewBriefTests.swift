@@ -45,6 +45,14 @@ final class ReviewBriefTests: XCTestCase {
         XCTAssertEqual(try passage(changedURL, item.currentRange), changedURL)
     }
 
+    func testValueLabelPreservesTheSettingOrSurroundingInstruction() {
+        let config = brief("export ATLAS_TIMEOUT=20", "export ATLAS_TIMEOUT=30").items.first
+        XCTAssertEqual(config?.changeTitle, "ATLAS_TIMEOUT · 20 → 30")
+        let sentence = brief("Timeout: 20 seconds", "Timeout: 30 seconds").items.first
+        XCTAssertEqual(sentence?.changeTitle, "Timeout: 20 seconds → 30 seconds")
+        XCTAssertTrue(brief("Zeitlimit 20", "Zeitlimit 30").items.first?.changeTitle.contains("Zeitlimit") == true)
+    }
+
     func testCompactTransitionOnlyPairsTheSameValueInContext() {
         XCTAssertEqual(
             brief("Wait 30 seconds.", "Wait 90 seconds.").items.first?.transition, "30 seconds → 90 seconds")

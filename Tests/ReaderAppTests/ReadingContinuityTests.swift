@@ -139,7 +139,7 @@ final class ReadingContinuityTests: XCTestCase {
             return id
         }
         let first = try await load("first")
-        XCTAssertEqual(model.visibleCount, 3)
+        XCTAssertEqual(model.visibleCount, 12)
         var visited = [String]()
         model.onShow = { _, item, _ in
             visited.append(item.section)
@@ -165,7 +165,7 @@ final class ReadingContinuityTests: XCTestCase {
         _ = try await load("second")
         model.toggleDismissed(2, snapshot: first)
         model.expand(snapshot: first)
-        XCTAssertEqual(model.visibleCount, 3)
+        XCTAssertEqual(model.visibleCount, 12)
         XCTAssertNil(model.position)
         XCTAssertTrue(model.dismissed.isEmpty)
         XCTAssertTrue(model.checked.isEmpty)

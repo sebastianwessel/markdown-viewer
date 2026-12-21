@@ -85,7 +85,7 @@ final class TimelineController {
         return (index > 0 ? entries[index - 1].date : nil, entries[index].date)
     }
 
-    func mount(in parent: NSView) {
+    func mount(in parent: NSView, accessory: Bool = false) {
         container.translatesAutoresizingMaskIntoConstraints = false
         parent.addSubview(container)
         collapsed = container.heightAnchor.constraint(equalToConstant: 0)
@@ -94,6 +94,7 @@ final class TimelineController {
             container.leadingAnchor.constraint(equalTo: parent.leadingAnchor),
             container.trailingAnchor.constraint(equalTo: parent.trailingAnchor), collapsed,
         ])
+        if accessory { container.topAnchor.constraint(equalTo: parent.topAnchor).isActive = true }
         bar.onClose = { [weak self] in
             guard let self else { return }
             if readingURL == nil {
@@ -149,7 +150,7 @@ final class TimelineController {
         collapsed.isActive = false
         bar.translatesAutoresizingMaskIntoConstraints = false
         container.addSubview(bar)
-        let vertical: CGFloat = bar.reading ? 2 : 4
+        let vertical: CGFloat = 8
         NSLayoutConstraint.activate([
             bar.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 12),
             bar.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -12),

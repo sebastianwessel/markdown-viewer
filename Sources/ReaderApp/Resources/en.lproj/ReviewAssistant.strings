@@ -97,8 +97,8 @@
 "Since checkpoint" = "Since checkpoint";
 "Document excerpt" = "Document excerpt";
 "Add context" = "Add context";
-"Highlights" = "Highlights";
-"Findings" = "Findings";
+"Highlights" = "Changes";
+"Findings" = "Overview";
 "Explain Selection" = "Explain Selection";
 "Analyze Pull Request" = "Analyze Pull Request";
 "Analyze Changes" = "Analyze Changes";
@@ -129,7 +129,7 @@
 "Apply Edit" = "Apply Edit";
 "Open in New Tab" = "Open in New Tab";
 "analysis.language" = "Review meaning across all supplied languages, including mixed passages. Write findings in English. Quote exactly and edit in each passage’s original language. Equivalent translations agree. Ask one clear question per unresolved decision or gap, even if implicit. Exclude sample prompts, rhetorical and answered questions. Headings and punctuation alone prove nothing. Disclose any language you cannot assess.";
-"local.analysis" = "Give a one-sentence overview and up to six findings with exact excerpts. Prioritize material risks, conflicts, changed limits, decisions and open tasks. If none are supported, give only the overview.";
+"local.analysis" = "Give a one-sentence overview and up to twelve findings with exact excerpts. Prioritize material risks, conflicts, changed limits, decisions and open tasks. If none are supported, give only the overview. Name the setting, previous value, new value and any supported unit for every change. Never give a bare number pair. Ask one question per finding. Keep independent decisions separate.";
 "Edit applied. Review Since Checkpoint to recheck." = "Edit applied. Review Since Checkpoint to recheck.";
 "Last approved edit in this draft:" = "Last approved edit in this draft:";
 "Current file" = "Current file";
@@ -139,7 +139,7 @@
 "Compare passages" = "Compare passages";
 "Ask author" = "Ask author";
 "Copy Question" = "Copy Question";
-"Could a reader act or decide without guessing? Check the entire supplied scope, including unchanged sections when present. Flag contradictions, inconsistent names, missing units, ranges, defaults, time zones, thresholds, undefined terms, vague conditions, missing prerequisites, steps, expected outcomes, error handling and rollback triggers. Compare prose with tables, schemas, code and diagrams. Check nearby definitions and approved sources first. Match parameter, version, environment, audience and authority. Normalize equivalent units. Historical examples and deliberate revisions are not contradictions. Cite both sides of conflicts. Distinguish proven issues from open questions and say what you checked. Never guess a missing value. Group duplicates and prioritize reader impact." = "Could a reader act or decide without guessing? Check the entire supplied scope, including unchanged sections when present. Flag contradictions, inconsistent names, missing units, ranges, defaults, time zones, thresholds, undefined terms, vague conditions, missing prerequisites, steps, expected outcomes, error handling and rollback triggers. Compare prose with tables, schemas, code and diagrams. Check nearby definitions and approved sources first. Match parameter, version, environment, audience and authority. Normalize equivalent units. Historical examples and deliberate revisions are not contradictions. Cite both sides of conflicts. Distinguish proven issues from open questions and say what you checked. Never guess a missing value. Group duplicates and prioritize reader impact.";
+"Could a reader act or decide without guessing? Check the entire supplied scope, including unchanged sections when present. Flag contradictions, inconsistent names, missing units, ranges, defaults, time zones, thresholds, undefined terms, vague conditions, missing prerequisites, steps, expected outcomes, error handling and rollback triggers. Compare prose with tables, schemas, code and diagrams. Check nearby definitions and approved sources first. Match parameter, version, environment, audience and authority. Normalize equivalent units. Historical examples and deliberate revisions are not contradictions. Cite both sides of conflicts. Distinguish proven issues from open questions and say what you checked. Never guess a missing value. Group duplicates and prioritize reader impact." = "Could a reader act or decide without guessing? Check the entire supplied scope, including unchanged sections when present. Flag contradictions, inconsistent names, missing units, ranges, defaults, time zones, thresholds, undefined terms, vague conditions, missing prerequisites, steps, expected outcomes, error handling and rollback triggers. Compare prose with tables, schemas, code and diagrams. Check nearby definitions and approved sources first. Match parameter, version, environment, audience and authority. Normalize equivalent units. Historical examples and deliberate revisions are not contradictions. Cite both sides of conflicts. Distinguish proven issues from open questions and say what you checked. Never guess a missing value. Group duplicates and prioritize reader impact. For a missing timeout unit, state the gap in the checked scope and the practical consequence in one brief finding. If seconds and milliseconds are plausible, explain the 1,000-fold difference and ask whether the timeout is in seconds or milliseconds. Never choose between them without evidence.";
 "analysis.selection" = "Explain the selected passage in plain language. Use only this selection.";
 "analysis.project" = "Check these files for inconsistencies. Cite both sources when they disagree.";
 "analysis.draft" = "Review this draft for clarity, accuracy and missing steps. Suggest precise edits where the text supports them.";
@@ -147,7 +147,6 @@
 "analysis.excerpt" = "Summarize only this excerpt. This is a partial review.";
 "analysis.checkpoint" = "Review the changed lines since the checkpoint and explain their impact.";
 "Send Once" = "Send Once";
-"Browse offline highlights" = "Browse offline highlights";
 "Assistant view" = "Assistant view";
 "Review Shared Content" = "Review Shared Content";
 "Copy your question and context to use in another app." = "Copy your question and context to use in another app.";
@@ -156,3 +155,4 @@
 "Source changed. Reopen Assistant." = "Source changed. Reopen Assistant.";
 "No assistant available." = "No assistant available.";
 "Preferred assistant unavailable." = "Preferred assistant unavailable.";
+"analysis.citations" = "Support each finding on the same line with [[cite:exact excerpt]]. Use short, unique verbatim quotes including Markdown punctuation. Use at most 24 citations. Omit unsupported claims.";

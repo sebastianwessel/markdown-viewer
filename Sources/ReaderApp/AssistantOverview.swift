@@ -34,7 +34,6 @@ final class AssistantOverview: ObservableObject {
 
     private var scan: Scan?
     @Published private(set) var loading = false
-    var allowCurrentReply = false
     @Published var dark = false
     @Published var canEdit = false
     weak var timeline: TimelineController? {
@@ -94,11 +93,7 @@ final class AssistantOverview: ObservableObject {
     }
 
     var total: Int { findings.items.count }
-    var hasChecks: Bool { findings.items.contains { $0.check != nil } }
     var remaining: Int { total - status.count }
-    var usesCurrent: Bool {
-        findings.items.indices.contains(selection) && findings.items[selection].check?.usesCurrent == true
-    }
     var aiTotal: Int { isAnalysis ? findings.items.count { $0.needsReview } : 0 }
     var openInterpretations: [String] {
         guard isAnalysis else { return [] }
@@ -175,29 +170,23 @@ final class AssistantOverview: ObservableObject {
     }
 
     func load(
-        source: String, turn: AssistantConversation.Turn? = nil, partial: Bool = false, markdown: Bool = true,
-        project: AssistantProject? = nil, qualitySource: String? = nil, useCurrent: Bool = true,
+        source: String, turn: AssistantConversation.Turn, partial: Bool = false,
+        project: AssistantProject? = nil,
         background: Bool = false
     ) {
         scan = nil
         revision = UUID()
-        isAnalysis = turn != nil
+        isAnalysis = true
         status.removeAll()
         selection = 0
         expanded = false
         stale = false
         let calculate: @Sendable () -> AssistantFindings = {
-            var next =
-                turn.map { AssistantFindings.analysis($0, source: source, project: project) }
-                ?? (markdown || project != nil
-                    ? AssistantFindings.local(source, project: project) : AssistantFindings.passages(source))
-            if turn == nil, let qualitySource {
-                next.includeChecks(qualitySource, usesCurrent: useCurrent)
-            }
+            var next = AssistantFindings.analysis(turn, source: source, project: project)
             next.partial = next.partial || partial
             return next
         }
-        if background, max(source.utf8.count, qualitySource?.utf8.count ?? 0) > 16 * 1024 {
+        if background, max(source.utf8.count, turn.answer.utf8.count) > 16 * 1024 {
             findings = AssistantFindings()
             observe(Scan(calculate))
         } else {
@@ -222,7 +211,7 @@ final class AssistantOverview: ObservableObject {
         }
     }
 
-    var visible: Range<Int> { 0..<(expanded ? total : min(3, total)) }
+    var visible: Range<Int> { 0..<(expanded ? total : min(12, total)) }
 
     func showMore() {
         expanded = true
@@ -243,7 +232,7 @@ final class AssistantOverview: ObservableObject {
     }
 
     func canReply(to item: AssistantFindings.Item) -> Bool {
-        (item.kind == .question || item.check != nil) && (item.check?.usesCurrent != true || allowCurrentReply)
+        item.acceptsReply
     }
 
     /// Reconstruct the action from the current card, even if a menu or
@@ -265,22 +254,17 @@ final class AssistantOverview: ObservableObject {
         case .reply: return
         case .history:
             guard hasHistory(item) else { return }
-            action = .history(passage, item.kind == .question || item.check != nil)
+            action = .history(passage, item.kind == .question)
         case .show: action = .show(passage)
         case .comment:
             guard canComment else { return }
-            if let check = item.check {
-                guard citation == 0 else { return }
-                action = .comment(passage, check.question)
-            } else {
-                action = .comment(passage, isAnalysis ? item.text : "")
-            }
+            action = .comment(passage, item.text)
         case .compare:
             guard item.canCompare else { return }
             action = .compare(item.evidence)
         case .explain: action = .explain(passage)
         case .propose:
-            guard canEdit, citation == 0, item.evidence.count == 1 || item.check != nil,
+            guard canEdit, citation == 0, item.evidence.count == 1,
                 let change = item.replacement
             else { return }
             action = .replace(passage, change)
@@ -315,9 +299,9 @@ struct AssistantOverviewPane: InspectorAppearance {
                     }
                     if !model.findings.summary.isEmpty {
                         Text(verbatim: model.findings.summary).textSelection(.enabled)
-                            .font(model.isAnalysis ? .body : .callout)
-                            .help(overviewString(model.isAnalysis ? "verify" : "local"))
-                            .foregroundStyle(model.isAnalysis ? ink : detail)
+                            .font(.body)
+                            .help(overviewString("verify"))
+                            .foregroundStyle(ink)
                             .fixedSize(horizontal: false, vertical: true).padding(ReaderChrome.gap)
                     }
                     if model.loading {
@@ -348,15 +332,16 @@ struct AssistantOverviewPane: InspectorAppearance {
 
     @ViewBuilder private func row(_ index: Int, item: AssistantFindings.Item, revision: UUID) -> some View {
         let marker = model.status[index]
-        let label = overviewString(item.check != nil ? "checkLabel" : item.kind.rawValue)
+        let file = item.isProposal ? item.evidence.first.flatMap { model.findings.fileLabel(for: $0) } : nil
+        let label = file ?? overviewString(item.isProposal ? "proposedEdit" : item.kind.rawValue)
         let active = index == model.selection
-        let symbol = item.check != nil ? "text.magnifyingglass" : item.kind.symbol
+        let symbol = item.isProposal ? "pencil" : item.kind.symbol
         if !active {
             let state =
                 marker == .dismissed
                 ? overviewString("dismissed") : marker == .reviewed ? overviewString("reviewed") : label
             ReviewCardButton(
-                title: Text(item.displayText), context: state,
+                title: file.map { Text(verbatim: $0 + " · " + item.text) } ?? Text(item.displayText), context: state,
                 symbol: marker == .dismissed ? "minus.circle" : marker == .reviewed ? "checkmark.circle" : symbol
             ) {
                 guard !model.stale, model.revision == revision else { return }
@@ -385,20 +370,18 @@ struct AssistantOverviewPane: InspectorAppearance {
                         if model.hasHistory(item) {
                             Button(
                                 timelineString(
-                                    item.kind == .question || item.check != nil ? "questionHistory" : "passageHistory"),
+                                    item.kind == .question ? "questionHistory" : "passageHistory"),
                                 systemImage: "clock.arrow.circlepath"
                             ) {
                                 model.perform(.history, at: index, revision: revision)
                             }
                         }
-                        if model.canComment && !item.evidence.isEmpty,
-                            item.check != nil
-                                || item.evidence.count == 1
-                                    && (model.canReply(to: item) || item.kind == .diagram
-                                        || model.canEdit && item.replacement != nil)
+                        if model.canComment && item.evidence.count == 1
+                            && (model.canReply(to: item) || item.kind == .diagram
+                                || model.canEdit && item.replacement != nil)
                         {
                             Button(
-                                overviewString(item.check == nil ? "comment" : "askAuthor"), systemImage: "bubble.left"
+                                overviewString("comment"), systemImage: "bubble.left"
                             ) {
                                 model.perform(.comment, at: index, revision: revision)
                             }
@@ -406,32 +389,22 @@ struct AssistantOverviewPane: InspectorAppearance {
                     }
                 }
                 Text(item.displayText).textSelection(.enabled).lineLimit(marker == nil ? nil : 1)
-                    .font(item.check == nil ? .body : .headline)
+                    .font(.body)
                     .foregroundStyle(marker == nil ? ink : detail)
                     .fixedSize(horizontal: false, vertical: true)
                 if marker == nil {
-                    if let check = item.check {
-                        Text(verbatim: check.explanation).font(.callout).foregroundStyle(detail)
-                            .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
-                    }
                     if item.evidence.isEmpty {
                         Label(overviewString("uncited"), systemImage: "questionmark.circle")
                             .font(.callout).foregroundStyle(detail)
                     }
                     ForEach(item.evidence.indices, id: \.self) { offset in
                         let quote = item.evidence[offset]
-                        if let file = model.findings.fileLabel(for: quote) {
+                        if !item.isProposal, let file = model.findings.fileLabel(for: quote) {
                             Text(verbatim: file).font(.callout.weight(.medium)).foregroundStyle(detail)
-                        } else if item.check?.usesCurrent == true {
-                            Text(assistantString("Current")).font(.callout).foregroundStyle(detail)
                         }
-                        if item.check != nil || model.isAnalysis && item.replacement != nil {
-                            if item.replacement != nil && offset == 0 {
-                                ReviewPassage(text: quote.quote, added: false)
-                            } else {
-                                passage(quote.quote)
-                            }
-                        } else if model.isAnalysis {
+                        if item.replacement != nil {
+                            ReviewPassage(text: quote.quote, added: false)
+                        } else {
                             DisclosureGroup(String(format: overviewString("source"), quote.number)) {
                                 passage(quote.quote)
                             }.font(.callout)
@@ -439,7 +412,7 @@ struct AssistantOverviewPane: InspectorAppearance {
                         if item.evidence.count > 1 {
                             ReviewCardActions {
                                 show(index, offset, revision)
-                                if item.check == nil && model.canComment {
+                                if model.canComment {
                                     Button(overviewString("comment"), systemImage: "bubble.left") {
                                         model.perform(.comment, at: index, citation: offset, revision: revision)
                                     }
@@ -447,12 +420,8 @@ struct AssistantOverviewPane: InspectorAppearance {
                             }
                         }
                     }
-                    if let proposed = item.replacement, model.isAnalysis || item.check != nil {
+                    if let proposed = item.replacement {
                         ReviewPassage(text: proposed, added: true)
-                    }
-                    if let check = item.check, item.replacement == nil {
-                        Text(verbatim: check.question).textSelection(.enabled)
-                            .fixedSize(horizontal: false, vertical: true)
                     }
                     ReviewCardActions { actions(item, index, revision) }
                 }
@@ -482,9 +451,8 @@ struct AssistantOverviewPane: InspectorAppearance {
         if item.kind == .diagram && !item.evidence.isEmpty {
             Button(overviewString("explain")) { model.perform(.explain, at: index, revision: revision) }
         } else if model.canEdit && item.replacement != nil {
-            let key = item.check != nil || model.isAnalysis ? "fix" : (item.kind == .completed ? "uncheck" : "check")
             let count = item.isProposal ? item.evidence.first.map { model.proposals(for: $0).count } ?? 0 : 0
-            let title = count > 1 ? String(format: overviewString("fileEdits"), count) : overviewString(key)
+            let title = count > 1 ? String(format: overviewString("fileEdits"), count) : overviewString("fix")
             Button(title) { model.perform(.propose, at: index, revision: revision) }
         } else if model.canReply(to: item) {
             Button(overviewString("reply"), systemImage: "arrowshape.turn.up.left") {
@@ -501,7 +469,7 @@ struct AssistantOverviewPane: InspectorAppearance {
 extension AssistantFindings.Item {
     /// Keep code and emphasis. Only our controls may open a location.
     var displayText: AttributedString {
-        guard check == nil, kind != .passage, text.utf8.count <= 4096,
+        guard text.utf8.count <= 4096,
             var parsed = try? AttributedString(
                 markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))
         else { return AttributedString(text) }
@@ -517,14 +485,11 @@ extension AssistantFindings.Kind {
         case .risk: "exclamationmark.triangle"
         case .conflict: "arrow.left.arrow.right"
         case .task: "checklist"
-        case .completed: "checkmark.square"
         case .decision: "checkmark.seal"
         case .question: "questionmark.bubble"
         case .diagram: "point.3.connected.trianglepath.dotted"
         case .fact: "info.circle"
-        case .section: "text.alignleft"
         case .interpretation: "sparkles"
-        case .passage: "text.quote"
         }
     }
 }

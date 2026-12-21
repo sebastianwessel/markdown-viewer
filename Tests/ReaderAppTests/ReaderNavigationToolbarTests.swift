@@ -50,6 +50,32 @@ final class ReaderNavigationToolbarTests: XCTestCase {
         XCTAssertTrue(wentForward)
     }
 
+    func testToolbarOverflowKeepsParentActionsAndRejectsAnOldPath() throws {
+        let root = URL(fileURLWithPath: "/Atlas", isDirectory: true)
+        let navigation = ReaderNavigationToolbar()
+        let item = navigation.makePathItem(identifier: .init("documentPath"))
+        let path = try XCTUnwrap(item.view as? ReaderBreadcrumb)
+        var revealed: URL?
+        navigation.onRevealFolder = { revealed = $0 }
+        navigation.update(
+            documentURL: root.appendingPathComponent("product/settings.md"), rootURL: root, canGoBack: false,
+            canGoForward: false)
+        XCTAssertEqual(item.menuFormRepresentation?.submenu?.items.map(\.title), ["Atlas", "product"])
+        let parent = try XCTUnwrap(item.menuFormRepresentation?.submenu?.items.last)
+        let action = try XCTUnwrap(parent.action)
+        XCTAssertTrue(NSApp.sendAction(action, to: parent.target, from: parent))
+        XCTAssertEqual(revealed?.lastPathComponent, "product")
+        navigation.setHistoricalTitle("settings.md — Earlier")
+        XCTAssertEqual(path.subviews.compactMap { $0 as? NSTextField }.first?.stringValue, "settings.md — Earlier")
+        navigation.setHistoricalTitle(nil)
+        navigation.update(
+            documentURL: root.appendingPathComponent("README.md"), rootURL: root, canGoBack: true, canGoForward: false)
+        revealed = nil
+        _ = NSApp.sendAction(action, to: parent.target, from: parent)
+        XCTAssertNil(revealed)
+        XCTAssertEqual(path.componentNames.last, "README.md")
+    }
+
     func testPathHeaderUsesAvailableWidthAndRetainsFullComponentNames() throws {
         _ = NSApplication.shared
         let navigation = ReaderNavigationToolbar()

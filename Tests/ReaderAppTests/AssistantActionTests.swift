@@ -7,7 +7,7 @@ import XCTest
 
 @MainActor
 final class AssistantActionTests: XCTestCase {
-    private let source = "# Release 🟢\r\n\r\n- [ ] Verify **Café**\r\n- [ ] Verify **Café**\r\n"
+    private let source = "# Release 🟢\r\n\r\n- [ ] Verify notes\r\n- [ ] Verify **Café**\r\n"
 
     private func reader(_ sessions: WritingSessions, content: String? = nil) throws -> ReaderWindow {
         try XCTSkipIf(CGSessionCopyCurrentDictionary() == nil, "AppKit sheets and popovers require a desktop session.")
@@ -37,13 +37,20 @@ final class AssistantActionTests: XCTestCase {
         XCTAssertTrue(condition(), file: file, line: line)
     }
 
+    private func review(_ response: String, source: String) -> AssistantConversation.Turn {
+        let reply = AssistantEvidence.parse(response, in: source)
+        return .init(question: "Review", answer: reply.answer, evidence: reply.evidence)
+    }
+
     private func task(in reader: ReaderWindow) async throws -> AssistantOverview {
         let assistant = try XCTUnwrap(reader.activeAssistant)
         XCTAssertTrue(assistant.isDocked)
         try await wait { assistant.panel.ready }
-        assistant.panel.highlights.performClick(nil)
-        let model = assistant.local
-        XCTAssertFalse(model.isAnalysis)
+        let model = assistant.analysis
+        let reply =
+            "[task] Notes [[cite:- [ ] Verify notes]]\n[task] Verify Café [[cite:- [ ] Verify **Café**]] => - [x] Verify **Café**"
+        model.load(source: source, turn: review(reply, source: source))
+        XCTAssertTrue(model.isAnalysis)
         XCTAssertFalse(model.stale)
         XCTAssertEqual(model.findings.items.prefix(2).map(\.kind), [.task, .task])
         XCTAssertEqual(
@@ -90,7 +97,7 @@ final class AssistantActionTests: XCTestCase {
         XCTAssertTrue(writer === sessions.existing(for: url))
         XCTAssertTrue(writer.editor.window === window)
         XCTAssertTrue(writer.hasChanges)
-        XCTAssertEqual(writer.editor.string, "# Release 🟢\n\n- [ ] Verify **Café**\n- [x] Verify **Café**\n")
+        XCTAssertEqual(writer.editor.string, "# Release 🟢\n\n- [ ] Verify notes\n- [x] Verify **Café**\n")
         XCTAssertEqual(try Data(contentsOf: url), Data(source.utf8))
         let undo = try XCTUnwrap(writer.editor.undoManager)
         XCTAssertTrue(undo.canUndo)
@@ -122,7 +129,7 @@ final class AssistantActionTests: XCTestCase {
         try await wait { self.composer != nil }
         let ui = views(try XCTUnwrap(composer))
         let field = try XCTUnwrap(ui.compactMap { $0 as? NSTextView }.first)
-        XCTAssertTrue(field.string.isEmpty)
+        XCTAssertEqual(field.string, "Verify Café")
         let text = owner.reader.textView
         XCTAssertEqual(text.selectedRange(), (text.string as NSString).range(of: "Verify Café", options: .backwards))
         XCTAssertTrue(ui.compactMap { $0 as? NSTextField }.contains { $0.stringValue == "Verify Café" })
@@ -152,10 +159,11 @@ final class AssistantActionTests: XCTestCase {
         let url = try XCTUnwrap(owner.documentURL)
         let assistant = try XCTUnwrap(owner.activeAssistant)
         try await wait { assistant.panel.ready }
-        assistant.panel.highlights.performClick(nil)
-        let overview = assistant.local
+        let overview = assistant.analysis
         let question = localized("unit.question", table: "AssistantClarity")
-        XCTAssertEqual(overview.findings.items.first?.check?.question, question)
+        overview.load(
+            source: instruction, turn: review("[question] \(question) [[cite:\(instruction)]]", source: instruction))
+        XCTAssertEqual(overview.findings.items.first?.text, question)
         overview.perform(.comment, at: 0, revision: overview.revision)
         try await wait { self.composer != nil }
         let controls = views(try XCTUnwrap(composer))
@@ -172,7 +180,7 @@ final class AssistantActionTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: url), Data(instruction.utf8))
     }
 
-    func testTimeoutEditUsesBothLocalReferencesAndUndoKeepsTheReviewSourceUnchanged() async throws {
+    func testTimeoutEditUsesBothVerifiedReferencesAndUndoKeepsTheReviewSourceUnchanged() async throws {
         let instruction = "Set the request timeout to 30."
         let definition = "The request timeout is measured in seconds."
         let content = "# Rollout 🔎\r\n\r\n" + definition + "\r\n\r\n" + instruction + "\r\n"
@@ -183,10 +191,12 @@ final class AssistantActionTests: XCTestCase {
         let url = try XCTUnwrap(owner.documentURL)
         let assistant = try XCTUnwrap(owner.activeAssistant)
         try await wait { assistant.panel.ready }
-        assistant.panel.highlights.performClick(nil)
-        let model = assistant.local
+        let model = assistant.analysis
+        let response =
+            "[task] Add units [[cite:\(instruction)]] => Set the request timeout to 30 seconds.\n[fact] Units [[cite:\(definition)]]"
+        model.load(source: content, turn: review(response, source: content))
         let issue = try XCTUnwrap(model.findings.items.first)
-        XCTAssertEqual(issue.evidence.map(\.quote), [instruction, definition])
+        XCTAssertEqual(model.findings.items.flatMap(\.evidence).map(\.quote), [instruction, definition])
         XCTAssertEqual(issue.replacement, "Set the request timeout to 30 seconds.")
         model.perform(.propose, at: 0, citation: 1, revision: model.revision)
         XCTAssertNil(window.attachedSheet)

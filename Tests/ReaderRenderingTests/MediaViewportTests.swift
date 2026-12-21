@@ -42,7 +42,9 @@ final class MediaViewportTests: XCTestCase {
     func testZoomAnchorPanLimitsAndRestoringFit() {
         var framing = MediaFraming(imageSize: CGSize(width: 500, height: 200))
         framing.resize(CGSize(width: 500, height: 200))
+        XCTAssertFalse(framing.canPan)
         framing.zoom(by: 2, around: CGPoint(x: 125, y: 50))
+        XCTAssertTrue(framing.canPan)
         XCTAssertEqual(framing.imageRect.origin, CGPoint(x: -125, y: -50))
         framing.pan(dx: -2000, dy: 3000)
         XCTAssertEqual(framing.imageRect.origin, CGPoint(x: -500, y: 0))

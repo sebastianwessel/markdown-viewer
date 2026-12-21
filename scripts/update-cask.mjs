@@ -25,8 +25,9 @@ assert(change >= 0 && next[change] > previous[change], 'The release must be newe
 // Check the version inside the ZIP, even if a stale build had the expected filename.
 const plist = execFileSync('unzip', ['-p', resolve(archive), 'Markdown Viewer.app/Contents/Info.plist']);
 const embedded = execFileSync('python3', ['-c',
-  'import plistlib, sys; print(plistlib.loads(sys.stdin.buffer.read())["CFBundleShortVersionString"])',
+  'import plistlib, sys; info = plistlib.loads(sys.stdin.buffer.read()); print(info["CFBundleShortVersionString"], info["LSMinimumSystemVersion"])',
 ], { input: plist, encoding: 'utf8' });
-assert.equal(embedded.trim(), version, 'The archived app version does not match the release');
+assert.equal(embedded.trim(), version + " 26.0", 'The archived app version does not match the release');
 const digest = createHash('sha256').update(readFileSync(archive)).digest('hex');
-process.stdout.write(cask.replace(fields, `  version "${version}"\n  sha256 "${digest}"`));
+// Advance the cask's OS requirement with the first 26+ release, never ahead of its ZIP.
+process.stdout.write(cask.replace('depends_on macos: :sonoma', 'depends_on macos: :tahoe').replace(fields, `  version "${version}"\n  sha256 "${digest}"`));

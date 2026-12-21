@@ -6,7 +6,7 @@ Start with a small public example that shows the problem. For substantial change
 
 ## Local setup
 
-The app runs on macOS 14 and later. To build it, use a Mac that supports [Xcode with Swift 6.2 or newer](https://developer.apple.com/xcode/system-requirements/). For example, Xcode 26.2 needs macOS 15.6 or later. Repository checks use Node.js, Python 3 and Ruby with its standard YAML library. CI runs on macOS 26. The first Swift build needs access to the packages in `Package.resolved`.
+The app runs on macOS 26 and later. To build it, use a Mac that supports [Xcode with Swift 6.2 or newer](https://developer.apple.com/xcode/system-requirements/). For example, Xcode 26.2 needs macOS 15.6 or later. Repository checks use Node.js, Python 3 and Ruby with its standard YAML library. CI runs on macOS 26. The first Swift build needs access to the packages in `Package.resolved`.
 
 Run these checks from the repository root.
 

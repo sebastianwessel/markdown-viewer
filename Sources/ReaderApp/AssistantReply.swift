@@ -15,8 +15,8 @@ struct AssistantReply: Sendable {
     let fileNumber: Int?
 
     init?(_ item: AssistantFindings.Item, source: String, canEdit: Bool, project: AssistantProject? = nil) {
-        guard item.kind == .question || item.check != nil else { return nil }
-        question = item.check?.question ?? item.text
+        guard item.acceptsReply else { return nil }
+        question = item.text
         guard !question.isEmpty, question.utf8.count <= 4096 else { return nil }
         if let location = item.evidence.first {
             guard let span = Range(location.sourceRange, in: source),
@@ -123,7 +123,6 @@ struct AssistantReply: Sendable {
 }
 
 extension AppleAssistant {
-    @available(macOS 26, *)
     @Generable
     struct ProposedEdit {
         @Guide(description: "The supplied file number, starting at 1. Use 1 for a single document.")
@@ -136,7 +135,6 @@ extension AppleAssistant {
         var reason: String
     }
 
-    @available(macOS 26, *)
     @Generable
     struct ProposedEdits {
         @Guide(description: "One sentence about the proposed changes or why there are none.")
@@ -146,7 +144,6 @@ extension AppleAssistant {
     }
 
     static func propose(_ prompt: String) async throws -> String {
-        guard #available(macOS 26, *) else { throw Failure.unavailable }
         return try await request(prompt, availability: availability()) { text in
             let session = LanguageModelSession(model: SystemLanguageModel.default, instructions: instructions)
             let edits = try await session.respond(to: text, generating: ProposedEdits.self).content

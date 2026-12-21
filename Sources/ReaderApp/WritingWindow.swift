@@ -80,7 +80,7 @@ final class WritingWindow: NSObject, NSTextViewDelegate {
         NSLayoutConstraint.activate([
             surface.leadingAnchor.constraint(equalTo: reader.leadingAnchor),
             surface.trailingAnchor.constraint(equalTo: reader.trailingAnchor),
-            surface.topAnchor.constraint(equalTo: reader.topAnchor),
+            surface.topAnchor.constraint(equalTo: reader.superview?.safeAreaLayoutGuide.topAnchor ?? reader.topAnchor),
             surface.bottomAnchor.constraint(equalTo: reader.bottomAnchor),
         ])
         reader.isHidden = true
@@ -115,7 +115,7 @@ final class WritingWindow: NSObject, NSTextViewDelegate {
         editor.importsGraphics = false
         editor.usesFindBar = true
         editor.usesAdaptiveColorMappingForDarkAppearance = false
-        if #available(macOS 15, *) { editor.writingToolsBehavior = .limited }
+        editor.writingToolsBehavior = .limited
         editor.isAutomaticTextReplacementEnabled = false
         editor.isAutomaticLinkDetectionEnabled = false
         editor.isAutomaticSpellingCorrectionEnabled = false

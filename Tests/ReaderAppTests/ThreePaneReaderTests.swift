@@ -5,7 +5,7 @@ import XCTest
 
 @MainActor
 final class ThreePaneReaderTests: XCTestCase {
-    func testIndependentSidebarTogglesKeepPathInsideReadingPane() throws {
+    func testIndependentSidebarTogglesKeepPathInToolbar() throws {
         _ = NSApplication.shared
         let root = try makeFixture()
         defer { try? FileManager.default.removeItem(at: root) }
@@ -18,7 +18,7 @@ final class ThreePaneReaderTests: XCTestCase {
         let files = split.splitViewItems[0]
         let document = split.splitViewItems[1]
         let outline = split.splitViewItems[2]
-        let path = try XCTUnwrap(descendants(document.viewController.view).compactMap { $0 as? ReaderBreadcrumb }.first)
+        let path = try XCTUnwrap(window.toolbar?.items.compactMap { $0.view as? ReaderBreadcrumb }.first)
 
         for width in [CGFloat(1200), 940] {
             window.setContentSize(NSSize(width: width, height: 760))
@@ -26,7 +26,7 @@ final class ThreePaneReaderTests: XCTestCase {
             XCTAssertEqual(window.contentView?.bounds.width ?? 0, width, accuracy: 1)
             XCTAssertGreaterThan(document.viewController.view.frame.width, files.viewController.view.frame.width)
             XCTAssertGreaterThan(document.viewController.view.frame.width, outline.viewController.view.frame.width)
-            XCTAssertEqual(path.frame.width, document.viewController.view.frame.width - 24, accuracy: 1)
+            XCTAssertTrue(window.toolbar?.items.contains { $0.view === path } == true)
             XCTAssertEqual(path.componentNames.last, file.lastPathComponent)
         }
 
@@ -52,7 +52,7 @@ final class ThreePaneReaderTests: XCTestCase {
         XCTAssertTrue(outline.isCollapsed)
         XCTAssertGreaterThanOrEqual(document.viewController.view.frame.width, 310)
         XCTAssertLessThanOrEqual(document.viewController.view.frame.width, effectiveWidth)
-        XCTAssertEqual(path.frame.width, document.viewController.view.frame.width - 24, accuracy: 1)
+        XCTAssertTrue(window.toolbar?.items.contains { $0.view === path } == true)
     }
 
     func testRepeatedHeadingSelectionScrollsAndParticipatesInHistory() throws {

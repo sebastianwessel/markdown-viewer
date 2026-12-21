@@ -157,7 +157,7 @@ jobs:
 
           ## Install
 
-          Download **MarkdownViewer-macOS-arm64.zip** for Apple silicon running macOS 14 or later.
+          Download **MarkdownViewer-macOS-arm64.zip** for Apple silicon running macOS 26 or later.
           Unzip it and drag **Markdown Viewer.app** into Applications.
 
           This build is ad-hoc signed and lacks Apple notarization. macOS may block it.

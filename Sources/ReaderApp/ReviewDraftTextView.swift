@@ -48,7 +48,7 @@ extension NSTextView {
         allowsUndo = true
         isAutomaticQuoteSubstitutionEnabled = false
         isAutomaticDashSubstitutionEnabled = false
-        if #available(macOS 15, *) { allowedWritingToolsResultOptions = [.plainText] }
+        allowedWritingToolsResultOptions = [.plainText]
         minSize = .zero
         maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         isVerticallyResizable = true

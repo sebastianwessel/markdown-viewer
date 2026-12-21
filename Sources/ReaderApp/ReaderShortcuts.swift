@@ -35,7 +35,6 @@ struct AskAboutDocumentIntent: AppIntent {
     static let authenticationPolicy: IntentAuthenticationPolicy = .requiresLocalDeviceAuthentication
     static let openAppWhenRun = true
 
-    @available(macOS 26, *)
     static var supportedModes: IntentModes { .foreground }
 
     @Parameter(title: LocalizedStringResource("Question", table: "ReaderShortcuts"))
@@ -56,7 +55,6 @@ struct SummarizeDocumentIntent: AppIntent {
     static let authenticationPolicy: IntentAuthenticationPolicy = .requiresLocalDeviceAuthentication
     static let openAppWhenRun = true
 
-    @available(macOS 26, *)
     static var supportedModes: IntentModes { .foreground }
 
     @MainActor
@@ -73,7 +71,6 @@ struct ShowOutlineIntent: AppIntent {
     static let authenticationPolicy: IntentAuthenticationPolicy = .requiresLocalDeviceAuthentication
     static let openAppWhenRun = true
 
-    @available(macOS 26, *)
     static var supportedModes: IntentModes { .foreground }
 
     @MainActor

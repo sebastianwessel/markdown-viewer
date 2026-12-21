@@ -129,7 +129,7 @@ final class ReviewSummaryModel: ObservableObject {
             dismissed.isEmpty ? status : status + " · " + String(format: summaryString("dismissed"), dismissed.count)
     }
 
-    private static let initialCount = 3
+    private static let initialCount = 12
     var visibleCount: Int {
         let total = brief?.items.count ?? 0
         return expanded ? total : min(total, Self.initialCount)
@@ -267,7 +267,7 @@ struct ReviewSummaryPane: View {
         let expanded = details.contains(index)
         if !selected {
             ReviewCardButton(
-                title: Text(verbatim: item.section + " · " + (item.transition ?? item.title)),
+                title: Text(verbatim: item.transition == nil ? item.section + " · " + item.title : item.changeTitle),
                 context: dismissed
                     ? overviewString("dismissed") : checked ? overviewString("reviewed") : item.rationale,
                 symbol: dismissed
@@ -296,22 +296,22 @@ struct ReviewSummaryPane: View {
                         toggleDismissal: { model.toggleDismissed(index, snapshot: snapshot) }
                     ) { EmptyView() }
                 }
-                let title = item.transition ?? item.title
+                let title = item.changeTitle
                 if dismissed || checked {
                     Text(verbatim: title).foregroundStyle(detail).lineLimit(1)
                 } else {
-                    if let transition = item.transition {
+                    if item.transition != nil {
                         Button {
                             if expanded { details.remove(index) } else { details.insert(index) }
                         } label: {
                             HStack(spacing: 6) {
-                                Text(verbatim: transition).font(.headline).foregroundStyle(ink)
+                                Text(verbatim: title).font(.headline).foregroundStyle(ink)
                                     .fixedSize(horizontal: false, vertical: true)
                                 Image(systemName: expanded ? "chevron.down" : "chevron.right")
                                     .font(.caption.weight(.semibold)).foregroundStyle(detail)
                             }.frame(minHeight: 24).contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.plain).reviewHover()
                         .help(item.rationale)
                         .accessibilityValue(overviewString(expanded ? "lessDetail" : "moreDetail"))
                     } else {

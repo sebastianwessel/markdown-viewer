@@ -370,7 +370,7 @@ final class NavigationStateCoherenceTests: XCTestCase {
         controller.navigate(to: files.edited, fragment: "end")
         try await waitUntil { session.isReady }
         XCTAssertGreaterThan(session.focusedReader.contentView.bounds.origin.y, 100)
-        XCTAssertEqual(controller.reader.contentView.bounds.origin.y, 0, accuracy: 1)
+        XCTAssertEqual(controller.reader.contentView.bounds.origin.y, -controller.reader.contentInsets.top, accuracy: 1)
         let viewport = session.focusedReader.contentView.bounds.origin.y
         open(files.clean)
         XCTAssertFalse(session.isActive)

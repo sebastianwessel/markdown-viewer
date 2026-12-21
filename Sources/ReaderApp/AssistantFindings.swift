@@ -8,18 +8,10 @@ func overviewString(_ key: String) -> String {
 /// to an action. A citation in a model answer establishes location, never truth.
 struct AssistantFindings: Sendable {
     enum Kind: String, CaseIterable, Sendable {
-        case risk, conflict, task, decision, question, diagram, fact, section, completed, interpretation, passage
+        case risk, conflict, task, decision, question, diagram, fact, interpretation
 
         // Protocol tags stay the same in every language.
         static let tags: [Kind] = [.risk, .conflict, .task, .decision, .question, .diagram, .fact]
-    }
-
-    /// These observations stay in the inspector. They are never appended
-    /// to the conversation or interpreted as model-supplied citations.
-    struct LocalCheck: Sendable, Equatable {
-        let explanation: String
-        let question: String
-        let usesCurrent: Bool
     }
 
     struct Item: Sendable, Equatable {
@@ -27,7 +19,9 @@ struct AssistantFindings: Sendable {
         let text: String
         let evidence: [AssistantEvidence]
         var replacement: String?
-        var check: LocalCheck?
+        var acceptsReply: Bool {
+            kind == .question || (!evidence.isEmpty && (kind == .risk || kind == .conflict))
+        }
         var proposalBatch: UUID?
         var isProposal: Bool { proposalBatch != nil }
         var needsReview: Bool {
@@ -69,208 +63,6 @@ struct AssistantFindings: Sendable {
             position = end
         }
         return clipped
-    }
-
-    static func local(_ source: String, project: AssistantProject? = nil) -> Self {
-        var result = Self()
-        if let project {
-            guard project.source.utf8.elementsEqual(source.utf8) else { return Self(partial: true) }
-            for (index, file) in project.files.enumerated() {
-                let first = result.items.count
-                result.scan(String(decoding: file.bytes, as: UTF8.self), base: file.range.location)
-                for item in result.items[first...] {
-                    if let range = item.evidence.first?.sourceRange {
-                        result.fileLabels[range] = "\(index + 1) · \(file.url.lastPathComponent)"
-                    }
-                }
-            }
-        } else {
-            result.scan(source, base: 0)
-        }
-        let headings = result.items.filter { $0.kind == .section }.count
-        let completed = result.items.filter { $0.kind == .completed }.count
-        let tasks = result.items.filter { $0.kind == .task }.count + completed
-        let diagrams = result.items.filter { $0.kind == .diagram }.count
-        result.summary = [
-            headings > 0 ? String(format: overviewString("headingsCount"), headings) : nil,
-            tasks > 0 ? String(format: overviewString("tasksCount"), completed, tasks) : nil,
-            diagrams > 0 ? String(format: overviewString("diagramsCount"), diagrams) : nil,
-        ].compactMap { $0 }.joined(separator: " · ")
-        let order = Kind.allCases
-        result.items.sort { a, b in
-            (order.firstIndex(of: a.kind) ?? order.count) < (order.firstIndex(of: b.kind) ?? order.count)
-        }
-        result.includeChecks(source, project: project)
-        return result
-    }
-
-    /// Keep synthetic paths and stale or partial quotes out of actionable
-    /// cards. The first verified range identifies the resolution target.
-    mutating func includeChecks(_ source: String, project: AssistantProject? = nil, usesCurrent: Bool = false) {
-        if let project, !project.source.utf8.elementsEqual(source.utf8) {
-            partial = true
-            return
-        }
-        guard !Task.isCancelled else { return }
-        let report = AssistantClarity.scan(source, project: project)
-        partial = partial || report.partial
-        guard !report.issues.isEmpty else { return }
-        var number = items.flatMap(\.evidence).map(\.number).max() ?? 0
-        var checks: [Item] = []
-        for issue in report.issues {
-            var citations: [AssistantEvidence] = []
-            for item in issue.evidence {
-                guard let range = Range(item.sourceRange, in: source),
-                    !item.quote.isEmpty, source[range].utf8.elementsEqual(item.quote.utf8)
-                else { break }
-                number += 1
-                if let project {
-                    guard
-                        let index = project.files.firstIndex(where: {
-                            NSIntersectionRange($0.range, item.sourceRange) == item.sourceRange
-                        })
-                    else { break }
-                    fileLabels[item.sourceRange] = "\(index + 1) · \(project.files[index].url.lastPathComponent)"
-                }
-                citations.append(
-                    AssistantEvidence(
-                        number: number, quote: item.quote, sourceRange: item.sourceRange,
-                        markerRange: NSRange(location: NSNotFound, length: 0)))
-            }
-            guard !citations.isEmpty, citations.count == issue.evidence.count else {
-                partial = true
-                continue
-            }
-            let check = LocalCheck(explanation: issue.explanation, question: issue.question, usesCurrent: usesCurrent)
-            checks.append(
-                Item(
-                    kind: issue.kind == .conflict ? .conflict : .risk, text: issue.message, evidence: citations,
-                    replacement: issue.replacement, check: check))
-        }
-        items.insert(contentsOf: checks, at: 0)
-    }
-
-    /// A selection may begin halfway through a code block. Treat its text,
-    /// notes and feedback as passages, never as editable Markdown tasks.
-    static func passages(_ source: String) -> Self {
-        var result = Self()
-        var start: Int?
-        var end = 0
-        let text = source as NSString
-        func finish() {
-            guard let first = start else { return }
-            let range = NSRange(first..<end)
-            let quote = text.substring(with: range)
-            let evidence = AssistantEvidence(
-                number: result.items.count + 1, quote: quote, sourceRange: range,
-                markerRange: NSRange(location: NSNotFound, length: 0))
-            result.items.append(Item(kind: .passage, text: quote, evidence: [evidence]))
-            start = nil
-        }
-        let clipped = lines(source, limit: 256 * 1024) { line, range in
-            if line.trimmingCharacters(in: .whitespaces).isEmpty {
-                finish()
-                return true
-            }
-            if let first = start, range.upperBound - first > 2048 { finish() }
-            if result.items.count == 512 { return false }
-            if range.length > 2048 {
-                result.partial = true
-                return true
-            }
-            if start == nil { start = range.location }
-            end = range.upperBound
-            return true
-        }
-        finish()
-        result.partial = result.partial || clipped
-        return result
-    }
-
-    private mutating func scan(_ source: String, base: Int) {
-        var fence: String?
-        var frontMatter = false
-        var inList = false
-        var warning = false
-        var diagram = false
-        var title = ""
-        var linesRead = 0
-        let clipped = Self.lines(source, limit: 256 * 1024) { line, range in
-            linesRead += 1
-            guard linesRead <= 8192, items.count < 512 else { return false }
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
-            func add(_ kind: Kind, _ label: String, replacement: String? = nil) {
-                let evidence = AssistantEvidence(
-                    number: items.count + 1, quote: line,
-                    sourceRange: NSRange(location: base + range.location, length: range.length),
-                    markerRange: NSRange(location: NSNotFound, length: 0))
-                items.append(Item(kind: kind, text: label, evidence: [evidence], replacement: replacement))
-            }
-            if let delimiter = fence {
-                if trimmed.hasPrefix(delimiter), trimmed.allSatisfy({ $0 == delimiter.first }) {
-                    fence = nil
-                    diagram = false
-                } else if diagram && !trimmed.isEmpty && range.length <= 2048 {
-                    add(.diagram, title.isEmpty ? "Mermaid · " + trimmed : title + " · " + trimmed)
-                    diagram = false
-                }
-                return true
-            }
-            if frontMatter {
-                if line == "---" || line == "..." { frontMatter = false }
-                return true
-            }
-            if linesRead == 1, trimmed == "---" {
-                frontMatter = true
-                return true
-            }
-            if warning {
-                warning = false
-                if trimmed.hasPrefix(">"), trimmed.count > 1, range.length <= 2048 {
-                    add(.risk, trimmed.dropFirst().trimmingCharacters(in: .whitespaces))
-                    return true
-                }
-            }
-            guard !trimmed.isEmpty else { return true }
-            if let first = trimmed.first, first == "`" || first == "~" {
-                let delimiter = trimmed.prefix { $0 == first }
-                if delimiter.count >= 3 {
-                    fence = String(delimiter)
-                    if trimmed.dropFirst(delimiter.count).trimmingCharacters(in: .whitespaces).lowercased() == "mermaid"
-                    {
-                        diagram = true
-                    }
-                    return true
-                }
-            }
-            guard range.length <= 2048 else {
-                partial = true
-                return true
-            }
-            let indented = line.hasPrefix("    ") || line.hasPrefix("\t")
-            if indented && !inList { return true }
-            if let prefix = line.prefixMatch(of: #/^\h*(?:[-*+]|\d{1,9}[.)])\h+/#) {
-                inList = true
-                let body = line[prefix.range.upperBound...]
-                if let marker = body.prefixMatch(of: #/^\[([ xX])\]\h+(\S.*)/#) {
-                    let done = marker.1 != " "
-                    var replacement = line
-                    replacement.replaceSubrange(marker.1.startIndex..<marker.1.endIndex, with: done ? " " : "x")
-                    add(done ? .completed : .task, String(marker.2), replacement: replacement)
-                    return true
-                }
-            } else if !indented {
-                inList = false
-            }
-            if let heading = trimmed.prefixMatch(of: #/^#{1,6}\h+(.+)/#) {
-                title = String(heading.1)
-                add(.section, title)
-            } else if trimmed == "> [!WARNING]" || trimmed == "> [!CAUTION]" {
-                warning = true
-            }
-            return true
-        }
-        partial = partial || clipped
     }
 
     static func analysis(_ turn: AssistantConversation.Turn, source: String, project: AssistantProject? = nil) -> Self {
@@ -347,8 +139,11 @@ struct AssistantFindings: Sendable {
                     body = String(body[..<divider.lowerBound]).trimmingCharacters(in: .whitespaces)
                 }
             }
+            let distinct = citations.contains { first in
+                citations.contains { NSIntersectionRange(first.sourceRange, $0.sourceRange).length == 0 }
+            }
             let verifiedKind: Kind =
-                kind == .conflict && citations.count < 2 ? .question : kind ?? .interpretation
+                kind == .conflict && !distinct ? .question : kind ?? .interpretation
             result.items.append(
                 Item(
                     kind: verifiedKind, text: body, evidence: citations,

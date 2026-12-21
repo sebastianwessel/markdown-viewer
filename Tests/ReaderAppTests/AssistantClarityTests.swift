@@ -11,70 +11,18 @@ final class AssistantClarityTests: XCTestCase {
 
     private let instruction = "Set the request timeout to 30."
 
-    @MainActor
-    func testConflictNeedsTwoDistinctPassagesAndCannotChooseAReplacement() async {
+    func testConflictNeedsTwoDistinctPassagesAndCannotChooseAReplacement() {
         let source = "Retry range TBD\nThe guide allows three attempts.\nThe contract allows two attempts."
-        let reply = """
+        let answer = """
             [conflict] Gaps [[cite:Retry range TBD]] => Five retries
-            [contradiction] Same claim [[cite:Retry range TBD]] [[cite:range TBD]]
+            [conflict] Same claim [[cite:Retry range TBD]] [[cite:range TBD]]
             [conflict] Limits differ [[cite:three attempts]] [[cite:two attempts]]
             """
-        let result = await AssistantClarity.checkedAnalysis(reply, source: source, project: nil)
-        XCTAssertTrue(result.hasPrefix("[question] Gaps"))
-        XCTAssertTrue(result.contains("[question] Same claim"))
-        XCTAssertTrue(result.contains("[conflict] Limits differ"))
-        XCTAssertFalse(result.contains("=>"))
-    }
-
-    @MainActor
-    func testAnalysisDoesNotTurnABareTimeoutIntoAConfirmedDuration() async {
-        let export = "Set the export timeout to 10 seconds."
-        let source = instruction + "\n" + export
-        let correct = "[decision] Keep the export timeout at 10 seconds. [[cite:\(export)]]"
-        let guessed =
-            "[decision] Set the request timeout to 30 seconds during gateway preparation. [[cite:\(instruction)]]"
-        let reply = await AssistantClarity.checkedAnalysis(guessed + "\n" + correct, source: source, project: nil)
-        XCTAssertFalse(reply.contains("30 seconds"))
-        XCTAssertTrue(reply.contains(localized("unit.detail", table: "AssistantClarity")))
-        XCTAssertTrue(reply.contains(localized("unit.question", table: "AssistantClarity")))
-        XCTAssertTrue(reply.contains(correct))
-        XCTAssertEqual(AssistantEvidence.parse(reply, in: source).evidence.map(\.quote), [instruction, export])
-        let suggestion = "[fact] Use this [[cite:\(instruction)]] => Set the request timeout to 30 ms."
-        let checked = await AssistantClarity.checkedAnalysis(suggestion, source: source, project: nil)
-        XCTAssertFalse(checked.contains("=>"))
-        let defined = source + "\nThe request timeout is measured in seconds."
-        let supported = await AssistantClarity.checkedAnalysis(guessed, source: defined, project: nil)
-        XCTAssertEqual(supported, guessed)
-        let bare = "[decision] Set the request timeout to 30 seconds."
-        let uncited = await AssistantClarity.checkedAnalysis(bare, source: source, project: nil)
-        XCTAssertFalse(uncited.contains("30 seconds"))
-    }
-
-    @MainActor
-    func testFocusedUnitReplyRequiresOneVerifiableTimerInScope() async throws {
-        let query = "Does the instruction specify a unit for the request timeout?"
-        let source = instruction + "\nSet the export timeout to 10 seconds."
-        let reply = await AssistantClarity.unitReply(to: query, source: source)
-        let parsed = AssistantEvidence.parse(try XCTUnwrap(reply), in: source)
-        XCTAssertEqual(parsed.evidence.map(\.quote), [instruction])
-        XCTAssertTrue(parsed.answer.contains(localized("unit.question", table: "AssistantClarity")))
-        let rule = "The request timeout is measured in seconds."
-        let defined = source + "\n" + rule
-        let supported = await AssistantClarity.unitReply(to: "Welche Einheit hat der Request-Timeout?", source: defined)
-        XCTAssertEqual(
-            AssistantEvidence.parse(try XCTUnwrap(supported), in: defined).evidence.map(\.quote),
-            [
-                instruction, rule,
-            ])
-        for (question, text) in [
-            (query, source + "\n" + instruction), (query, source + "\n" + String(repeating: "x", count: 2100)),
-            ("What unit is the timeout in?", source), ("What unit is the export timeout in?", source),
-            ("What unit is the request timeout in for staging?", source), ("Compare timeout units.", source),
-            ("What is the request timeout?", source), (query, "Set the request timeout to 30 seconds."),
-        ] {
-            let result = await AssistantClarity.unitReply(to: question, source: text)
-            XCTAssertNil(result, question)
-        }
+        let parsed = AssistantEvidence.parse(answer, in: source, analysis: true)
+        let result = AssistantFindings.analysis(
+            .init(question: "Review", answer: parsed.answer, evidence: parsed.evidence), source: source)
+        XCTAssertEqual(result.items.map(\.kind), [.question, .question, .conflict])
+        XCTAssertTrue(result.items.allSatisfy { $0.replacement == nil })
     }
 
     func testMissingUnitIsNeverGuessedAndRepetitionGroupsWithoutChangingOffsets() throws {

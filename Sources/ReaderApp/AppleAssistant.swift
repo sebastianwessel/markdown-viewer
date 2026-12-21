@@ -9,7 +9,6 @@ nonisolated enum AppleAssistant {
     }
 
     static func availability() -> Availability {
-        guard #available(macOS 26, *) else { return .unsupported }
         let model = SystemLanguageModel.default
         let state = availability(for: model.availability)
         #if compiler(>=6.3)
@@ -19,7 +18,6 @@ nonisolated enum AppleAssistant {
         return state
     }
 
-    @available(macOS 26, *)
     static func availability(for state: SystemLanguageModel.Availability) -> Availability {
         switch state {
         case .available: return .available
@@ -37,7 +35,6 @@ nonisolated enum AppleAssistant {
     // Questions, conversations and all text from a repository stay in the prompt.
     static var instructions: String { assistantString("local.instructions") }
 
-    @available(macOS 26, *)
     @Generable
     struct Finding {
         @Guide(description: "Finding category", .anyOf(AssistantFindings.Kind.tags.map(\.rawValue)))
@@ -55,7 +52,6 @@ nonisolated enum AppleAssistant {
         var otherExcerpt: String?
     }
 
-    @available(macOS 26, *)
     @Generable
     struct Overview {
         @Guide(description: "One sentence about the purpose of the supplied text.")
@@ -63,7 +59,7 @@ nonisolated enum AppleAssistant {
         @Guide(
             description:
                 "Highest impact first. Include genuine unresolved decisions or gaps, never sample questions. May be empty.",
-            .maximumCount(6))
+            .maximumCount(12))
         var findings: [Finding]
 
         var markdown: String {
@@ -82,7 +78,6 @@ nonisolated enum AppleAssistant {
     }
 
     static func analyze(_ prompt: String) async throws -> String {
-        guard #available(macOS 26, *) else { throw Failure.unavailable }
         return try await request(prompt, availability: availability()) { text in
             let session = LanguageModelSession(model: SystemLanguageModel.default, instructions: instructions)
             return try await session.respond(to: text, generating: Overview.self).content.markdown
@@ -90,7 +85,6 @@ nonisolated enum AppleAssistant {
     }
 
     static func answer(_ prompt: String) async throws -> String {
-        guard #available(macOS 26, *) else { throw Failure.unavailable }
         return try await request(prompt, availability: availability()) { text in
             // The prompt already includes this context's conversation history.
             // A fresh session prevents unrelated history from leaking between requests.
@@ -138,7 +132,7 @@ nonisolated enum AppleAssistant {
                     }
                 }
             #endif
-            if #available(macOS 26, *), let failure = error as? LanguageModelSession.GenerationError {
+            if let failure = error as? LanguageModelSession.GenerationError {
                 switch failure {
                 case .assetsUnavailable: return .unavailable
                 case .exceededContextWindowSize: return .context

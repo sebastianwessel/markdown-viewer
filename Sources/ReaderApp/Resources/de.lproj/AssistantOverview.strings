@@ -1,14 +1,10 @@
-"instructions" = "Gib zuerst einen Überblick in einem Satz. Liste belegte Befunde nach Auswirkung auf, je einen pro Zeile. Verwende unabhängig von der Sprache genau diese Kürzel: [risk], [conflict], [task], [decision], [question], [diagram] oder [fact]. Zitiere in derselben Zeile wörtlich, bei Widersprüchen beide Quellen. Kennzeichne Unsicherheit. Für eine sichere einzeilige Korrektur füge nach dem einzigen [[cite:alter Text]] ein => und den genauen Ersatz ein, mit einem Leerzeichen vor und nach =>. Fehlen Befunde, gib nur den Überblick aus.";
-"headingsCount" = "Überschriften %ld";
-"tasksCount" = "Aufgaben %ld/%ld";
-"diagramsCount" = "Diagramme %ld";
+"instructions" = "Gib zuerst einen Überblick in einem Satz. Liste belegte Befunde nach Auswirkung auf, je einen pro Zeile. Verwende unabhängig von der Sprache genau diese Kürzel: [risk], [conflict], [task], [decision], [question], [diagram] oder [fact]. Zitiere in derselben Zeile wörtlich, bei Widersprüchen beide Quellen. Kennzeichne Unsicherheit. Für eine sichere einzeilige Korrektur füge nach dem einzigen [[cite:alter Text]] ein => und den genauen Ersatz ein, mit einem Leerzeichen vor und nach =>. Fehlen Befunde, gib nur den Überblick aus. Benenne bei jeder Änderung die Einstellung, den alten und den neuen Wert und belegte Einheiten. Keine isolierten Zahlenpaare. Stelle jede offene Frage einzeln. Trenne unterschiedliche Entscheidungen. Kennzeichne Rückfragen mit [question].";
 "progress" = "%ld von %ld · %ld offen";
 "partial" = "Auszug";
 "stale" = "Quelle geändert";
 "staleHint" = "Die Quelle hat sich geändert. Prüfe zuerst die aktuelle Version.";
 "partialHint" = "Nur ein Teil des Inhalts ist zu sehen. Prüfe den übrigen Text separat.";
 "analysis" = "KI-Analyse";
-"local" = "Im Text";
 "previous" = "Vorheriger Punkt";
 "next" = "Nächster Punkt";
 "empty" = "Keine Punkte gefunden. Es kann trotzdem Probleme geben.";
@@ -21,8 +17,6 @@
 "question" = "Frage";
 "diagram" = "Diagramm";
 "fact" = "Kernaussage";
-"section" = "Abschnitt";
-"completed" = "Erledigte Aufgabe";
 "interpretation" = "Interpretation";
 "dismissed" = "Ausgeblendet";
 "reopen" = "Einblenden";
@@ -31,18 +25,12 @@
 "uncited" = "Keine bestätigte Textstelle";
 "source" = "Quelle [%ld]";
 "fix" = "Änderung prüfen…";
-"uncheck" = "Aufgabe erneut öffnen…";
-"check" = "Aufgabe erledigen…";
 "show" = "Zeigen";
 "comment" = "Kommentieren";
 "explain" = "Diagramm erklären";
-"passage" = "Textstelle";
 "back" = "Zurück";
 "forward" = "Weiter";
 "mixed" = "Analyse";
-"verifyMixed" = "Lokale Prüfungen bleiben außerhalb des Chats. Gleiche die KI-Aussagen mit dem Text ab.";
-"checkLabel" = "Lokale Prüfung";
-"askAuthor" = "Rückfrage…";
 "compare" = "Vergleichen …";
 "loading" = "Text wird lokal geprüft …";
 "reply" = "Antworten";
@@ -53,3 +41,4 @@
 "lessDetail" = "Wortlaut ausblenden";
 "moreDetail" = "Wortlaut anzeigen";
 "reviewed" = "Geprüft";
+"proposedEdit" = "Änderungsvorschlag";

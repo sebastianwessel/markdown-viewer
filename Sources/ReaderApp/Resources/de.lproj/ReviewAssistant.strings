@@ -97,8 +97,8 @@
 "Since checkpoint" = "Seit Prüfpunkt";
 "Document excerpt" = "Dokumentauszug";
 "Add context" = "Kontext hinzufügen";
-"Highlights" = "Überblick";
-"Findings" = "Befunde";
+"Highlights" = "Änderungen";
+"Findings" = "Überblick";
 "Explain Selection" = "Auswahl erklären";
 "Analyze Pull Request" = "Pull Request analysieren";
 "Analyze Changes" = "Änderungen analysieren";
@@ -129,7 +129,7 @@
 "Apply Edit" = "Änderung anwenden";
 "Open in New Tab" = "In neuem Tab öffnen";
 "analysis.language" = "Prüfe die Bedeutung in allen vorliegenden Sprachen, auch bei Sprachwechseln. Formuliere Befunde auf Deutsch. Zitiere wörtlich und ändere jede Passage in ihrer Originalsprache. Gleichwertige Übersetzungen stimmen überein. Stelle zu jeder offenen Entscheidung oder Lücke eine konkrete Frage, auch wenn sie nur angedeutet ist. Lass Beispielfragen, rhetorische und bereits beantwortete Fragen aus. Überschriften und Satzzeichen allein sind kein Beleg. Benenne Sprachen, die du nicht beurteilen kannst.";
-"local.analysis" = "Gib einen Satz als Überblick und bis zu sechs Befunde mit genauen Textstellen aus. Priorisiere relevante Risiken, Widersprüche, geänderte Grenzwerte, Entscheidungen und offene Aufgaben. Fehlen belegbare Befunde, gib nur den Überblick aus.";
+"local.analysis" = "Gib einen Satz als Überblick und bis zu zwölf Befunde mit genauen Textstellen aus. Priorisiere relevante Risiken, Widersprüche, geänderte Grenzwerte, Entscheidungen und offene Aufgaben. Fehlen belegbare Befunde, gib nur den Überblick aus. Benenne bei jeder Änderung die Einstellung, den alten und den neuen Wert und belegte Einheiten. Keine isolierten Zahlenpaare. Stelle jede offene Frage einzeln. Trenne unterschiedliche Entscheidungen.";
 "Edit applied. Review Since Checkpoint to recheck." = "Änderung übernommen. Wähle „Seit Prüfpunkt prüfen“.";
 "Last approved edit in this draft:" = "Letzte bestätigte Änderung in diesem Entwurf:";
 "Current file" = "Aktuelle Datei";
@@ -139,7 +139,7 @@
 "Compare passages" = "Textstellen vergleichen";
 "Ask author" = "Autor fragen";
 "Copy Question" = "Frage kopieren";
-"Could a reader act or decide without guessing? Check the entire supplied scope, including unchanged sections when present. Flag contradictions, inconsistent names, missing units, ranges, defaults, time zones, thresholds, undefined terms, vague conditions, missing prerequisites, steps, expected outcomes, error handling and rollback triggers. Compare prose with tables, schemas, code and diagrams. Check nearby definitions and approved sources first. Match parameter, version, environment, audience and authority. Normalize equivalent units. Historical examples and deliberate revisions are not contradictions. Cite both sides of conflicts. Distinguish proven issues from open questions and say what you checked. Never guess a missing value. Group duplicates and prioritize reader impact." = "Kann man ohne Raten handeln oder entscheiden? Prüfe den gesamten vorliegenden Inhalt einschließlich unveränderter Abschnitte. Achte auf Widersprüche, wechselnde Begriffe, fehlende Einheiten, Bereiche, Standardwerte, Zeitzonen, Schwellen, undefinierte Begriffe, vage Bedingungen, fehlende Voraussetzungen, Schritte, erwartete Ergebnisse, Fehlerbehandlung und Rückkehrkriterien. Vergleiche Text, Tabellen, Schemata, Code und Diagramme. Prüfe zuerst nahe Definitionen und freigegebene Quellen. Beachte Parameter, Version, Umgebung, Zielgruppe und Verbindlichkeit. Rechne gleichwertige Einheiten um. Historische Beispiele und absichtliche Änderungen sind keine Widersprüche. Zitiere beide Seiten eines Konflikts. Trenne Belege von offenen Fragen und nenne den Prüfumfang. Rate nie. Bündle Wiederholungen und priorisiere nach Auswirkung.";
+"Could a reader act or decide without guessing? Check the entire supplied scope, including unchanged sections when present. Flag contradictions, inconsistent names, missing units, ranges, defaults, time zones, thresholds, undefined terms, vague conditions, missing prerequisites, steps, expected outcomes, error handling and rollback triggers. Compare prose with tables, schemas, code and diagrams. Check nearby definitions and approved sources first. Match parameter, version, environment, audience and authority. Normalize equivalent units. Historical examples and deliberate revisions are not contradictions. Cite both sides of conflicts. Distinguish proven issues from open questions and say what you checked. Never guess a missing value. Group duplicates and prioritize reader impact." = "Kann man ohne Raten handeln oder entscheiden? Prüfe den gesamten vorliegenden Inhalt einschließlich unveränderter Abschnitte. Achte auf Widersprüche, wechselnde Begriffe, fehlende Einheiten, Bereiche, Standardwerte, Zeitzonen, Schwellen, undefinierte Begriffe, vage Bedingungen, fehlende Voraussetzungen, Schritte, erwartete Ergebnisse, Fehlerbehandlung und Rückkehrkriterien. Vergleiche Text, Tabellen, Schemata, Code und Diagramme. Prüfe zuerst nahe Definitionen und freigegebene Quellen. Beachte Parameter, Version, Umgebung, Zielgruppe und Verbindlichkeit. Rechne gleichwertige Einheiten um. Historische Beispiele und absichtliche Änderungen sind keine Widersprüche. Zitiere beide Seiten eines Konflikts. Trenne Belege von offenen Fragen und nenne den Prüfumfang. Rate nie. Bündle Wiederholungen und priorisiere nach Auswirkung. Fehlt die Zeiteinheit bei einem Timeout, benenne in einem kurzen Befund die Lücke im geprüften Bereich und die Auswirkung. Sind Sekunden und Millisekunden plausibel, erkläre den Faktor 1.000 und frage, ob der Timeout in Sekunden oder Millisekunden angegeben ist. Entscheide das nie ohne Beleg.";
 "analysis.selection" = "Erkläre die ausgewählte Passage in einfachen Worten. Verwende nur diese Auswahl.";
 "analysis.project" = "Prüfe diese Dateien auf Widersprüche. Gib bei Abweichungen beide Quellen an.";
 "analysis.draft" = "Prüfe den Entwurf auf Verständlichkeit, Genauigkeit und fehlende Schritte. Schlage konkrete, belegbare Änderungen vor.";
@@ -147,7 +147,6 @@
 "analysis.excerpt" = "Fasse nur diesen Auszug zusammen. Die Prüfung ist unvollständig.";
 "analysis.checkpoint" = "Prüfe die seit dem Prüfpunkt geänderten Zeilen und erkläre ihre Auswirkungen.";
 "Send Once" = "Einmal senden";
-"Browse offline highlights" = "Lokalen Überblick öffnen";
 "Assistant view" = "Ansicht im Assistenten";
 "Review Shared Content" = "Geteilte Inhalte prüfen";
 "Copy your question and context to use in another app." = "Kopiere deine Frage und den Kontext für eine andere App.";
@@ -156,3 +155,4 @@
 "Source changed. Reopen Assistant." = "Quelle geändert. Öffne den Assistenten erneut.";
 "No assistant available." = "Kein Assistent verfügbar.";
 "Preferred assistant unavailable." = "Gewählter Assistent nicht verfügbar.";
+"analysis.citations" = "Belege jede Aussage in derselben Zeile mit [[cite:exakter Auszug]]. Verwende kurze eindeutige wörtliche Zitate einschließlich Markdown. Höchstens 24 Belege. Lasse unbelegte Aussagen weg.";

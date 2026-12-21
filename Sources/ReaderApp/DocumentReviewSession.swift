@@ -88,6 +88,19 @@ extension GitSnapshot {
 final class DocumentReviewSession: NSViewController {
     private let reader: ReaderView
     private let headerView: NSView?
+    private var accessories: (top: NSView, bottom: NSView)?
+
+    func installAccessories(on pane: NSSplitViewItem) {
+        let top = NSSplitViewItemAccessoryViewController()
+        let bottom = NSSplitViewItemAccessoryViewController()
+        for accessory in [top, bottom] {
+            accessory.automaticallyAppliesContentInsets = false
+            accessory.view = NSView()
+        }
+        accessories = (top.view, bottom.view)
+        pane.addTopAlignedAccessoryViewController(top)
+        pane.addBottomAlignedAccessoryViewController(bottom)
+    }
     let timeline = TimelineController()
     var nextFocus: TimelineController.Focus?
     var isHistorical: Bool { baseline == .workingTree && snapshot?.currentCommit != nil && !isCheckpoint }
@@ -448,7 +461,7 @@ final class DocumentReviewSession: NSViewController {
             return
         }
         let prior = focusedReader
-        let fraction = prior.contentView.bounds.minY / max(1, ComparisonScrollLink.maximumOffset(prior))
+        let fraction = ComparisonScrollLink.fraction(prior)
         let surface = historyReader ?? ReaderView()
         surface.textSize = reader.textSize
         surface.allowsMediaInspection = false
@@ -477,7 +490,7 @@ final class DocumentReviewSession: NSViewController {
             surface.textView.setSelectedRange(display)
             surface.revealRange(display)
         } else {
-            surface.restoreScrollPosition(CGPoint(x: 0, y: fraction * ComparisonScrollLink.maximumOffset(surface)))
+            surface.restoreScrollPosition(ComparisonScrollLink.position(surface, fraction: fraction))
         }
     }
 
@@ -538,7 +551,9 @@ final class DocumentReviewSession: NSViewController {
         // readers, labels and gutter mounted with a stable common coordinate
         // system, including while switching files or reflowing an inline view.
         let container = NSView()
-        timeline.mount(in: container)
+        let navigation = accessories?.top ?? container
+        timeline.mount(in: accessories?.bottom ?? container, accessory: accessories != nil)
+        timeline.bar.onWillExpand = { [weak self] in self?.keepLastLineVisible() }
         timeline.onDisplay = { [weak self] snapshot, range in
             guard let self, isReady, baseline == .workingTree else { return }
             snapshotID = UUID()
@@ -553,23 +568,26 @@ final class DocumentReviewSession: NSViewController {
             }
         }
         for surface in [reader, reviewSurface, header, guidance] {
+            let parent = surface === header || surface === guidance ? navigation : container
             surface.translatesAutoresizingMaskIntoConstraints = false
-            container.addSubview(surface)
+            parent.addSubview(surface)
             NSLayoutConstraint.activate([
-                surface.leadingAnchor.constraint(equalTo: container.leadingAnchor),
-                surface.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+                surface.leadingAnchor.constraint(equalTo: parent.leadingAnchor),
+                surface.trailingAnchor.constraint(equalTo: parent.trailingAnchor),
             ])
         }
-        header.topAnchor.constraint(equalTo: container.topAnchor).isActive = true
+        header.topAnchor.constraint(equalTo: navigation.topAnchor).isActive = true
         guidance.topAnchor.constraint(equalTo: header.bottomAnchor).isActive = true
-        for surface in [reader, reviewSurface] {
-            surface.topAnchor.constraint(equalTo: guidance.bottomAnchor).isActive = true
-            surface.bottomAnchor.constraint(equalTo: timeline.container.topAnchor).isActive = true
+        if accessories != nil {
+            guidance.bottomAnchor.constraint(equalTo: navigation.bottomAnchor).isActive = true
         }
-
-        for surface in [
-            previous, comparison, gutter, leftLabel, rightLabel, leftRendering, rightRendering,
-        ] as [NSView] {
+        for surface in [reader, reviewSurface] {
+            let top = accessories == nil ? guidance.bottomAnchor : container.topAnchor
+            let bottom = accessories == nil ? timeline.container.topAnchor : container.bottomAnchor
+            surface.topAnchor.constraint(equalTo: top).isActive = true
+            surface.bottomAnchor.constraint(equalTo: bottom).isActive = true
+        }
+        for surface in [previous, comparison, gutter] as [NSView] {
             surface.translatesAutoresizingMaskIntoConstraints = false
             reviewSurface.addSubview(surface)
         }
@@ -598,18 +616,28 @@ final class DocumentReviewSession: NSViewController {
             label.textColor = .secondaryLabelColor
             label.lineBreakMode = .byTruncatingTail
             label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-            NSLayoutConstraint.activate([
-                label.leadingAnchor.constraint(equalTo: surface.leadingAnchor, constant: ReaderChrome.inset),
-                label.trailingAnchor.constraint(lessThanOrEqualTo: choice.leadingAnchor, constant: -4),
-                label.centerYAnchor.constraint(equalTo: reviewSurface.topAnchor, constant: 18),
-                choice.trailingAnchor.constraint(equalTo: surface.trailingAnchor, constant: -8),
-                choice.centerYAnchor.constraint(equalTo: label.centerYAnchor),
-                surface.bottomAnchor.constraint(equalTo: reviewSurface.bottomAnchor),
-            ])
+            surface.bottomAnchor.constraint(equalTo: reviewSurface.bottomAnchor).isActive = true
+            let parent = accessories == nil ? reviewSurface : header
+            for element in [label, choice] as [NSView] {
+                element.translatesAutoresizingMaskIntoConstraints = false
+                parent.addSubview(element)
+            }
+            if accessories == nil {
+                NSLayoutConstraint.activate([
+                    label.leadingAnchor.constraint(equalTo: surface.leadingAnchor, constant: ReaderChrome.inset),
+                    label.trailingAnchor.constraint(lessThanOrEqualTo: choice.leadingAnchor, constant: -4),
+                    label.centerYAnchor.constraint(equalTo: reviewSurface.topAnchor, constant: 18),
+                    choice.trailingAnchor.constraint(equalTo: surface.trailingAnchor, constant: -8),
+                    choice.centerYAnchor.constraint(equalTo: label.centerYAnchor),
+                ])
+            }
+        }
+        if accessories != nil {
+            header.installRevisions(leftLabel, leftRendering, rightLabel, rightRendering)
         }
         NSLayoutConstraint.activate([
             previous.leadingAnchor.constraint(equalTo: reviewSurface.leadingAnchor),
-            previous.topAnchor.constraint(equalTo: reviewSurface.topAnchor, constant: 36),
+            previous.topAnchor.constraint(equalTo: reviewSurface.topAnchor, constant: accessories == nil ? 36 : 0),
             previous.trailingAnchor.constraint(equalTo: gutter.leadingAnchor),
             gutter.centerXAnchor.constraint(equalTo: reviewSurface.centerXAnchor),
             gutter.widthAnchor.constraint(equalToConstant: ComparisonGutter.width),
@@ -628,6 +656,26 @@ final class DocumentReviewSession: NSViewController {
         view = container
         reviewSurface.isHidden = true
         setSplit(false)
+    }
+
+    // AppKit grows the bottom safe area without moving the clip origin.
+    // Preserve the end only if the reader was already there before expanding.
+    private func keepLastLineVisible() {
+        let surface = focusedReader
+        let scroll = surface.contentView.bounds
+        guard ComparisonScrollLink.maximumOffset(surface) > 0,
+            scroll.maxY >= surface.textView.frame.height - 1
+        else { return }
+        let revision = snapshotID
+        DispatchQueue.main.async { [weak self, weak surface] in
+            guard let self, let surface, self.snapshotID == revision, surface === self.focusedReader,
+                let window = surface.window
+            else { return }
+            window.contentView?.layoutSubtreeIfNeeded()
+            var end = ComparisonScrollLink.position(surface, fraction: 1)
+            end.x = scroll.minX
+            surface.restoreScrollPosition(end)
+        }
     }
 
     override func viewWillLayout() {
@@ -821,6 +869,7 @@ final class DocumentReviewSession: NSViewController {
         gutter.setChanges(earlier: [], current: [])
         let responder = view.window?.firstResponder
         reviewSurface.isHidden = true
+        setSplit(false)
         reader.isHidden = false
         if responder === previous.textView || responder === comparison.textView {
             view.window?.makeFirstResponder(reader.textView)
@@ -882,9 +931,7 @@ final class DocumentReviewSession: NSViewController {
         let focusInText =
             responder === reader.textView || responder === comparison.textView || responder === previous.textView
         let prior = anchor ?? (!previous.isHidden && snapshot.new == nil ? previous : comparison)
-        let oldOffset = prior.contentView.bounds.origin.y
-        let oldEnd = ComparisonScrollLink.maximumOffset(prior)
-        let fraction = oldEnd > 0 ? oldOffset / oldEnd : 0
+        let fraction = ComparisonScrollLink.fraction(prior)
         let baselineURL = baselineURL(for: snapshot)
         scrollLink.stop()
         do {
@@ -973,16 +1020,16 @@ final class DocumentReviewSession: NSViewController {
                 // Establish both complete TextKit geometries before observing
                 // scrolling; partial viewport heights otherwise cause the
                 // first large scroll gesture to use different estimates.
-                previous.restoreScrollPosition(.zero)
-                comparison.restoreScrollPosition(.zero)
+                previous.restoreScrollPosition(ComparisonScrollLink.position(previous))
+                comparison.restoreScrollPosition(ComparisonScrollLink.position(comparison))
                 scrollLink.start(earlier: earlierChanges, current: changeList)
                 gutter.setChanges(earlier: earlierChanges, current: changeList)
             }
             if preserveViewport {
                 // Force current layout before restoring the corresponding reading position.
                 let primary = anchor ?? focusedReader
-                primary.restoreScrollPosition(.zero)
-                primary.restoreScrollPosition(CGPoint(x: 0, y: fraction * ComparisonScrollLink.maximumOffset(primary)))
+                primary.restoreScrollPosition(ComparisonScrollLink.position(primary))
+                primary.restoreScrollPosition(ComparisonScrollLink.position(primary, fraction: fraction))
                 if displayMode == .sideBySide { scrollLink.synchronize(from: primary) }
             }
         } catch {
@@ -1130,7 +1177,7 @@ final class DocumentReviewSession: NSViewController {
                         (previous, earlierChanges[index].range), (comparison, changeList[index].range),
                     ] {
                         if let y = surface.verticalPosition(for: range) {
-                            surface.restoreScrollPosition(CGPoint(x: 0, y: max(0, y - 16)))
+                            surface.restoreScrollPosition(CGPoint(x: 0, y: max(0, y - 16) - surface.contentInsets.top))
                         }
                     }
                 }
@@ -1152,7 +1199,9 @@ private final class ReviewHeader: NSView {
         case reading
         case shared(CGFloat)
         case stacked
+        case accessory(Bool, Bool)
     }
+    private var revisions: [NSView] = []
     private var layoutMode: Layout?
     private var modeConstraints: [NSLayoutConstraint] = []
 
@@ -1166,6 +1215,10 @@ private final class ReviewHeader: NSView {
             addSubview(path)
             path.leadingAnchor.constraint(equalTo: leadingAnchor).isActive = true
             path.topAnchor.constraint(equalTo: topAnchor).isActive = true
+        }
+        guard path != nil else {
+            showControls(false)
+            return
         }
         let separator = NSBox()
         separator.boxType = .separator
@@ -1182,12 +1235,34 @@ private final class ReviewHeader: NSView {
 
     required init?(coder: NSCoder) { nil }
 
+    override func draw(_ dirtyRect: NSRect) {
+        // Keep text moving underneath the accessory out of the revision labels.
+        guard !revisions.isEmpty else { return }
+        NSColor.windowBackgroundColor.setFill()
+        dirtyRect.fill()
+    }
+
+    func installRevisions(
+        _ left: NSTextField, _ first: NSSegmentedControl, _ right: NSTextField, _ second: NSSegmentedControl
+    ) {
+        revisions = [left, first, right, second]
+        NSLayoutConstraint.activate([
+            left.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
+            first.leadingAnchor.constraint(equalTo: left.trailingAnchor, constant: 6),
+            second.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
+            right.trailingAnchor.constraint(equalTo: second.leadingAnchor, constant: -6),
+            left.centerYAnchor.constraint(equalTo: first.centerYAnchor),
+            right.centerYAnchor.constraint(equalTo: second.centerYAnchor),
+            first.centerYAnchor.constraint(equalTo: second.centerYAnchor),
+        ])
+    }
+
     func showControls(_ show: Bool, split: Bool = false) {
         // Unmount the glass and its content together. Inactive controls
         // must never draw, accept keys or reserve a row in Read or Edit.
         if show && controls.superview == nil {
             addSubview(controls)
-            controls.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8).isActive = true
+            if path != nil { controls.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8).isActive = true }
         } else if !show {
             controls.removeFromSuperview()
         }
@@ -1199,12 +1274,34 @@ private final class ReviewHeader: NSView {
         // that space to the breadcrumb before wrapping onto a second row.
         let controlsWidth: CGFloat = split ? 228 : 304
         let share = path != nil && width >= 304 + controlsWidth
-        let mode: Layout = controls.superview == nil ? .reading : (share ? .shared(controlsWidth) : .stacked)
+        let mode: Layout
+        if controls.superview == nil {
+            mode = .reading
+        } else if !revisions.isEmpty {
+            mode = .accessory(split, split && width < 540)
+        } else {
+            mode = share ? .shared(controlsWidth) : .stacked
+        }
         guard layoutMode != mode else { return }
         layoutMode = mode
         NSLayoutConstraint.deactivate(modeConstraints)
         let pathBottom = path?.bottomAnchor ?? topAnchor
-        if case .shared(let width) = mode, let path {
+        if case .accessory(let paired, let wrap) = mode {
+            modeConstraints = [
+                heightAnchor.constraint(equalToConstant: wrap ? 76 : 44),
+                controls.centerXAnchor.constraint(equalTo: centerXAnchor),
+                controls.centerYAnchor.constraint(equalTo: topAnchor, constant: 22),
+                controls.heightAnchor.constraint(equalToConstant: 32),
+                controls.widthAnchor.constraint(equalToConstant: controlsWidth),
+                revisions[1].centerYAnchor.constraint(equalTo: bottomAnchor, constant: -20),
+            ]
+            if paired && !wrap {
+                modeConstraints += [
+                    revisions[1].trailingAnchor.constraint(lessThanOrEqualTo: controls.leadingAnchor, constant: -6),
+                    revisions[2].leadingAnchor.constraint(greaterThanOrEqualTo: controls.trailingAnchor, constant: 6),
+                ]
+            }
+        } else if case .shared(let width) = mode, let path {
             modeConstraints = [
                 path.trailingAnchor.constraint(equalTo: controls.leadingAnchor),
                 controls.widthAnchor.constraint(equalToConstant: width),

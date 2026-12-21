@@ -6,6 +6,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
     private static let sidebarID = NSToolbarItem.Identifier("filesSidebar")
     private static let pullID = NSToolbarItem.Identifier("openPullRequest")
     private static let commentID = NSToolbarItem.Identifier("addComment")
+    private static let pathID = NSToolbarItem.Identifier("documentPath")
     private static let historyID = NSToolbarItem.Identifier("history")
     private static let moreID = NSToolbarItem.Identifier("more")
     private static let assistantID = NSToolbarItem.Identifier("askAssistant")
@@ -158,9 +159,11 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         let navigator = ReaderNavigationToolbar()
         self.navigator = navigator
         reviewSidebar = ReviewSidebar()
-        comparison = DocumentReviewSession(reader: reader, headerView: navigator.makePathHeader(),
-                                           footer: reviewSidebar.comparisonFooter)
+        comparison = DocumentReviewSession(
+            reader: reader,
+            footer: reviewSidebar.comparisonFooter)
         contents = NSSplitViewItem(sidebarWithViewController: reviewSidebar)
+        contents.allowsFullHeightLayout = true
         contents.minimumThickness = 205
         contents.maximumThickness = 360
         contents.preferredThicknessFraction = 0.22
@@ -178,11 +181,13 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         reader.showsInlineDocumentProperties = false
         split.addSplitViewItem(contents)
         let documentPane = NSSplitViewItem(viewController: comparison)
+        comparison.installAccessories(on: documentPane)
         documentPane.minimumThickness = 310
         documentPane.holdingPriority = .defaultLow
         split.addSplitViewItem(documentPane)
         split.addSplitViewItem(outline)
         let window = ReaderHostWindow(contentViewController: split)
+        window.styleMask.insert(.fullSizeContentView)
         super.init(window: window)
         let visibleFrame = NSScreen.main?.visibleFrame
         let initialWidth = min(1200, visibleFrame?.width ?? 1200)
@@ -355,7 +360,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
 
         properties.hostWindow = window
         window.toolbarStyle = .unified
-        window.titleVisibility = .visible
+        window.titleVisibility = documentURL == nil ? .visible : .hidden
         guard !isWelcome else { return }
         window.toolbar = browsingToolbar
         window.initialFirstResponder = documentURL == nil ? reviewSidebar.fileList : reader.textView
@@ -595,16 +600,17 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
     private func makeToolbar(_ identifier: NSToolbar.Identifier) -> NSToolbar {
         let toolbar = NSToolbar(identifier: identifier)
         toolbar.delegate = self
+        if identifier == "DocumentationReader" { toolbar.centeredItemIdentifiers = [Self.compareID] }
         toolbar.displayMode = .iconOnly
         // Let AppKit group navigation separately from the active document's
         // commands, and keep the tab strip and title bar on one surface.
-        toolbar.showsBaselineSeparator = false
         return toolbar
     }
 
     private func updateModeToolbar() {
         // AppKit synchronizes items across toolbars with the same identifier.
         // Leave the reader toolbar and its search field intact while editing.
+        window?.titleVisibility = writer == nil && documentURL != nil ? .hidden : .visible
         window?.toolbar = writer == nil ? browsingToolbar : makeToolbar("DocumentationEditing")
         writer?.updateWritingToolbar()
         updateReviewActions()
@@ -612,6 +618,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
     }
 
     func markdownSaved(at url: URL) {
+        activeAssistant?.savedProjectFile(url)
         if documentURL?.path == url.path {
             // Only our own atomic save may carry a pending question across a file-number change.
             if let index = chatDrafts.firstIndex(where: { $0.url == url && $0.revisions == nil }),
@@ -950,6 +957,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         if preview || showingEarlierTitle, let url = documentURL {
             let name = FileManager.default.displayName(atPath: url.path)
             window?.title = preview ? name + " — " + timelineString("earlier") : name
+            navigator.setHistoricalTitle(preview ? window?.title : nil)
             window?.representedURL = preview || readingSource == nil ? nil : url
         }
         showingEarlierTitle = preview
@@ -1229,7 +1237,14 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
                 ? "comparison.deletedDocument" : "reader.unavailableFile")
         try reader.showDocument(original ?? localized(fallback), at: entry.url)
         comparison.stopReadingHistory()
-        retireChat()
+        if reloading, documentURL == entry.url, let original,
+            activeAssistant?.reloadProjectDocument(original) == true
+        {
+            chat?.version = version
+            chat?.selection = nil
+        } else {
+            retireChat()
+        }
         readingVersion = version
         readingSource = original
         welcome?.removeFromSuperview()
@@ -1310,7 +1325,10 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
 
     private func updateNavigation() {
         guard let root else { return }
-        if writer == nil, window?.toolbar !== browsingToolbar { window?.toolbar = browsingToolbar }
+        if writer == nil, window?.toolbar !== browsingToolbar {
+            window?.titleVisibility = documentURL == nil ? .visible : .hidden
+            window?.toolbar = browsingToolbar
+        }
         let current = documentURL ?? root
         if statusRoot != repositoryRoot {
             cancelStatusRequest()
@@ -1613,7 +1631,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
                     number: item.number, quote: item.quote, sourceRange: range, markerRange: item.markerRange)
                 target.offerEdit(
                     .document, item: location, replacement: replacement, source: text, assistant: assistant,
-                    changes: edit.review
+                    changes: edit.review, projectEdit: true
                 ) { [weak assistant] in
                     valid() && assistant?.project?.files.map(\.url) == project.files.map(\.url)
                         && project.current
@@ -1629,7 +1647,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
 
     private func offerEdit(
         _ scope: ReviewAssistant.Scope, item: AssistantEvidence, replacement: String, source: String,
-        assistant: ReviewAssistant, changes: String, stillCurrent: @escaping () -> Bool
+        assistant: ReviewAssistant, changes: String, projectEdit: Bool = false, stillCurrent: @escaping () -> Bool
     ) {
         guard let window, window.attachedSheet == nil, scope == .draft || scope == .document,
             let span = Range(item.sourceRange, in: source),
@@ -1638,9 +1656,16 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         else { return }
         let alert = NSAlert()
         alert.messageText = assistantString("Apply to the draft?")
-        alert.informativeText =
-            (documentURL?.path ?? writingString("untitled")) + "\n"
-            + assistantString("Review the replacement. You can undo it before saving.")
+        let name =
+            documentURL.map { url in
+                if let files = assistant.project?.files,
+                    files.contains(where: { $0.url != url && $0.url.lastPathComponent == url.lastPathComponent })
+                {
+                    return url.path
+                }
+                return url.lastPathComponent
+            } ?? writingString("untitled")
+        alert.informativeText = name + "\n" + assistantString("Review the replacement. You can undo it before saving.")
         alert.accessoryView = Self.passageView(changes)
         alert.addButton(withTitle: assistantString("Apply Edit"))
         alert.addButton(withTitle: assistantString("Cancel"))
@@ -1655,6 +1680,11 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
                 }
                 let apply: (WritingWindow) -> Void = { [weak self] writer in
                     guard let self, self.writer === writer, writer.canPerformCommands else { return }
+                    // A different member can change while the editor opens asynchronously.
+                    if projectEdit, !stillCurrent() {
+                        assistant.revalidateSources()
+                        return
+                    }
                     let match =
                         scope == .draft ? item.sourceRange : writer.draft.selection(item.sourceRange, in: source)
                     let before = writer.editor.string
@@ -1859,10 +1889,6 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         return panes.bounds.maxX - leadingEdge - split.splitViewItems[1].minimumThickness
     }
 
-    private func suggestedChatWidth(in panes: NSSplitView) -> CGFloat {
-        max(Self.minimumChatWidth, min(480, panes.bounds.width * 0.33))
-    }
-
     func windowDidResize(_ notification: Notification) {
         guard let previous = suggestedChatLayout, !outline.isCollapsed, sidebar.showsChat else { return }
         let panes = split.splitView
@@ -1877,7 +1903,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         }
         suggestedChatLayout = (panes.bounds.width, width)
         guard panes.bounds.width < previous.window, comparison.view.bounds.width < 450 else { return }
-        let suggested = suggestedChatWidth(in: panes)
+        let suggested = Self.minimumChatWidth
         guard width > suggested + 1 else { return }
         panes.setPosition(panes.bounds.maxX - suggested, ofDividerAt: 1)
         suggestedChatLayout = (panes.bounds.width, sidebar.view.frame.width)
@@ -1895,7 +1921,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
             outline.automaticMaximumThickness = 580
             outline.minimumThickness = Self.minimumChatWidth
             outline.preferredThicknessFraction = 0.37
-            target = chatWidth ?? suggestedChatWidth(in: panes)
+            target = chatWidth ?? Self.minimumChatWidth
         } else {
             guard let navigationWidth else { return }
             self.navigationWidth = nil
@@ -2519,10 +2545,12 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
             return ReaderDistribution.current.supportsExternalTools
                 ? [Self.sidebarID, .flexibleSpace, Self.pullID] : [Self.sidebarID, .flexibleSpace]
         }
-        var navigation = [Self.sidebarID, Self.historyID, Self.compareID]
+        var navigation: [NSToolbarItem.Identifier] = [
+            Self.sidebarID, Self.historyID, Self.pathID, .flexibleSpace, Self.compareID, .flexibleSpace,
+        ]
         if ReaderDistribution.current.supportsExternalTools { navigation.append(Self.pullID) }
         return navigation + [
-            .flexibleSpace, Self.commentID, Self.assistantID, .space, Self.findID, Self.moreID,
+            Self.commentID, Self.assistantID, .space, Self.findID, Self.moreID,
             .toggleInspector,
         ]
     }
@@ -2546,6 +2574,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
             item.target = self
             item.action = #selector(toggleSidebar(_:))
             return item
+        case Self.pathID: return navigator.makePathItem(identifier: identifier)
         case Self.historyID: return navigator.makeHistoryItem(identifier: identifier)
         case Self.moreID: return documentActions.makeItem(identifier: identifier)
         case Self.findID: return find.makeItem(identifier: identifier)
@@ -2560,7 +2589,6 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
             item.toolTip = label + " (⇧⌘P)"
             item.target = self
             item.action = #selector(reviewPullRequest)
-            item.isNavigational = true
             return item
         case Self.commentID: return review?.makeCommentItem(identifier: identifier)
         case Self.assistantID:
@@ -2586,13 +2614,12 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
             item.label = guidanceString("Document view")
             item.paletteLabel = item.label
             item.autovalidates = false
-            item.isNavigational = true
+            item.visibilityPriority = .user
             for (index, segment) in item.subitems.enumerated() {
                 segment.autovalidates = false
                 segment.toolTip = titles[index]
             }
             item.selectedIndex = mode.rawValue
-            item.visibilityPriority = .high
             return item
         default: return writer?.toolbar(toolbar, itemForItemIdentifier: identifier, willBeInsertedIntoToolbar: flag)
         }

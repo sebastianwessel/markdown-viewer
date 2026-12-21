@@ -18,6 +18,25 @@ case "$channel" in
         ;;
     *) echo "Unknown MDVIEWER_CHANNEL: $channel (expected direct or app-store)" >&2; exit 1 ;;
 esac
+# Some SwiftPM versions pass the deployment floor as the SDK to ld. AppKit
+# selects its linked-on-or-after behavior using the SDK in LC_BUILD_VERSION.
+sdk="$(xcrun --sdk macosx --show-sdk-version)"
+minimum="$(plutil -extract LSMinimumSystemVersion raw Packaging/App-Info.plist)"
+[[ "$(plutil -extract LSMinimumSystemVersion raw Packaging/Preview-Info.plist)" == "$minimum" ]]
+set -- "$@" -Xlinker -platform_version -Xlinker macos -Xlinker "$minimum" -Xlinker "$sdk"
+verify_linkage() {
+    local binary="$1"
+    xcrun vtool -show-build "$binary" | awk -v sdk="$sdk" -v floor="$minimum" '
+        $1 == "platform" { platforms++; if ($2 != "MACOS") bad=1 }
+        $1 == "minos" { targets++; if ($2 != floor) bad=1 }
+        $1 == "sdk" { sdks++; if ($2 != sdk) bad=1 }
+        END { exit (bad || !platforms || targets != platforms || sdks != platforms) }
+    ' || {
+        echo "Expected macOS $minimum with SDK $sdk in $binary" >&2
+        xcrun vtool -show-build "$binary" >&2
+        return 1
+    }
+}
 xcrun swift build --force-resolved-versions -c release "$@"
 products="$(xcrun swift build --force-resolved-versions -c release "$@" --show-bin-path)"
 mkdir -p "$output"
@@ -48,6 +67,7 @@ done
 cp Packaging/MarkdownViewer.icns "$app/Contents/Resources/"
 for bundle in "$app" "$extension"; do
     executable=$(plutil -extract CFBundleExecutable raw "$bundle/Contents/Info.plist")
+    verify_linkage "$products/$executable"
     install -m 755 "$products/$executable" "$bundle/Contents/MacOS/$executable"
 done
 
@@ -79,6 +99,7 @@ else
     ditto -c -k --keepParent "$app" "$staging/$archive"
     ditto -x -k "$staging/$archive" "$staging/unpacked"
     codesign --verify --deep --strict "$staging/unpacked/Markdown Viewer.app"
+    verify_linkage "$staging/unpacked/Markdown Viewer.app/Contents/MacOS/ReaderApp"
 fi
 
 # Replace only this channel’s generated bundle after verification.

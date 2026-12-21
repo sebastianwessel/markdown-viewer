@@ -14,6 +14,10 @@ struct MediaFraming {
 
     var scale: CGFloat { manualScale ?? fitScale }
 
+    var canPan: Bool {
+        imageRect.width > viewportSize.width + 0.5 || imageRect.height > viewportSize.height + 0.5
+    }
+
     var imageRect: CGRect {
         let size = CGSize(width: imageSize.width * scale, height: imageSize.height * scale)
         return CGRect(x: (viewportSize.width - size.width) / 2 + offset.x,
@@ -354,10 +358,12 @@ final class MediaCanvas: NSView {
 
     func fit() {
         framing.fit()
+        window?.invalidateCursorRects(for: self)
         needsDisplay = true
     }
 
     func zoom(by factor: CGFloat, around point: NSPoint? = nil) {
+        defer { window?.invalidateCursorRects(for: self) }
         framing.zoom(by: factor, around: point ?? NSPoint(x: bounds.midX, y: bounds.midY))
         needsDisplay = true
     }
@@ -367,13 +373,16 @@ final class MediaCanvas: NSView {
         needsDisplay = true
     }
 
-    override func resetCursorRects() { addCursorRect(visibleRect, cursor: .openHand) }
+    override func resetCursorRects() {
+        super.resetCursorRects()
+        if framing.canPan { addCursorRect(visibleRect, cursor: .openHand) }
+    }
 
     override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
         lastDragPoint = event.locationInWindow
         if event.clickCount == 2 { fit() }
-        NSCursor.closedHand.set()
+        if framing.canPan { NSCursor.closedHand.set() }
     }
 
     override func mouseDragged(with event: NSEvent) {
@@ -382,7 +391,13 @@ final class MediaCanvas: NSView {
         lastDragPoint = point
     }
 
-    override func mouseUp(with event: NSEvent) { NSCursor.openHand.set() }
+    override func mouseUp(with event: NSEvent) {
+        if framing.canPan && visibleRect.contains(convert(event.locationInWindow, from: nil)) {
+            NSCursor.openHand.set()
+        } else {
+            NSCursor.arrow.set()
+        }
+    }
 
     override func magnify(with event: NSEvent) {
         zoom(by: 1 + event.magnification, around: convert(event.locationInWindow, from: nil))

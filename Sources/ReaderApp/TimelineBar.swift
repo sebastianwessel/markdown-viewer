@@ -15,16 +15,18 @@ final class TimelineBar: NSView {
     }
 
     var onSelect: ((Int) -> Void)?
+    var onWillExpand: (() -> Void)?
     var onClose: (() -> Void)?
     var onFocus: ((Bool) -> Void)?
 
     private let host = NSView()
+    private lazy var background = ReaderChrome.glass(around: host, radius: 16)
     private let ruler = TimelineRuler()
-    private let older = NSButton()
-    private let newer = NSButton()
-    private let last = NSButton()
-    private let details = NSButton()
-    private let close = NSButton()
+    private let older = ReaderActionButton()
+    private let newer = ReaderActionButton()
+    private let last = ReaderActionButton()
+    private let details = ReaderActionButton()
+    private let close = ReaderActionButton()
     private let position = NSTextField(labelWithString: "")
     private let date = NSTextField(labelWithString: "")
     private let subject = NSTextField(labelWithString: "")
@@ -51,7 +53,6 @@ final class TimelineBar: NSView {
 
     override init(frame: NSRect) {
         super.init(frame: frame)
-        let background = ReaderChrome.glass(around: host, radius: 16)
         background.frame = bounds
         background.autoresizingMask = [.width, .height]
         addSubview(background)
@@ -151,7 +152,9 @@ final class TimelineBar: NSView {
 
     override func layout() {
         super.layout()
-        let width = bounds.width
+        // Limit the floating material without constraining the split divider.
+        let width = min(680, bounds.width)
+        background.frame = NSRect(x: (bounds.width - width) / 2, y: 0, width: width, height: bounds.height)
         ruler.slim = slim
         position.font = .monospacedDigitSystemFont(
             ofSize: slim ? NSFont.smallSystemFontSize : NSFont.systemFontSize, weight: .medium)
@@ -241,6 +244,7 @@ final class TimelineBar: NSView {
 
     func setExpanded(_ value: Bool) {
         guard expanded != value else { return }
+        if value { onWillExpand?() }
         expanded = value
         button(
             details, expanded ? "chevron.down" : "chevron.up", expanded ? "collapse" : "expand",
@@ -272,6 +276,7 @@ private final class TimelineRuler: NSSlider {
     var items: [TimelineBar.Item] = [] {
         didSet {
             hovered = nil
+            window?.invalidateCursorRects(for: self)
             toolTip = items.count > 1 ? timelineString("scrub") : nil
             needsDisplay = true
         }
@@ -305,6 +310,11 @@ private final class TimelineRuler: NSSlider {
             owner: self, userInfo: nil)
         tracking = area
         addTrackingArea(area)
+    }
+
+    override func resetCursorRects() {
+        super.resetCursorRects()
+        if isEnabled && items.count > 1 { addCursorRect(visibleRect, cursor: .openHand) }
     }
 
     private func stop(at event: NSEvent) -> Int {
@@ -389,10 +399,21 @@ private final class TimelineRuler: NSSlider {
     override func mouseDown(with event: NSEvent) {
         guard isEnabled else { return }
         window?.makeFirstResponder(self)
+        NSCursor.closedHand.set()
         mouseDragged(with: event)
     }
 
+    override func mouseUp(with event: NSEvent) {
+        window?.invalidateCursorRects(for: self)
+        if isEnabled && visibleRect.contains(convert(event.locationInWindow, from: nil)) {
+            NSCursor.openHand.set()
+        } else {
+            NSCursor.arrow.set()
+        }
+    }
+
     override func mouseDragged(with event: NSEvent) {
+        guard isEnabled else { return }
         clearHover()
         move(stop(at: event) - integerValue)
     }

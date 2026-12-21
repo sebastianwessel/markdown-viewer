@@ -123,7 +123,7 @@ private struct FileMarker {
         switch folder ? .modified : status {
         case .modified:
             description = folder ? sidebarString("containsChanges") : localized("comparison.modified")
-            symbol = "circle.fill"
+            symbol = folder ? "circle.fill" : "pencil"
             color = .systemOrange
         case .added, .untracked:
             description = status == .added ? localized("comparison.added") : sidebarString("untrackedFile")

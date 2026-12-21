@@ -8,10 +8,10 @@ final class AssistantPanel: NSPanel {
     let transcript = AssistantTranscript(frame: .zero)
     let question = ReviewDraftTextView()
     let status = NSTextField(wrappingLabelWithString: "")
-    let submit = NSButton()
+    let submit = ReaderActionButton()
     let suggestions = NSStackView()
     let providers = NSPopUpButton()
-    let sharing = NSButton()
+    let sharing = ReaderActionButton()
     let more = NSPopUpButton(frame: .zero, pullsDown: true)
     let reset = NSMenuItem(title: assistantString("New Chat"), action: nil, keyEquivalent: "")
     let recovery = NSButton()
@@ -22,13 +22,13 @@ final class AssistantPanel: NSPanel {
     let replyBanner = NSStackView()
     let replyTitle = NSTextField(wrappingLabelWithString: "")
     let replyFiles = NSButton()
-    let replyCancel = NSButton()
+    let replyCancel = ReaderActionButton()
     let progress = NSProgressIndicator.smallSpinner()
     let body = NSView()
     let modes = NSPopUpButton()
     let scopeMenu = NSPopUpButton(frame: .zero, pullsDown: true)
-    let previousFinding = NSButton()
-    let nextFinding = NSButton()
+    let previousFinding = ReaderActionButton()
+    let nextFinding = ReaderActionButton()
     let progressLabel = NSTextField(labelWithString: "")
     private var detailView: NSView?
     private var pageWidth: NSLayoutConstraint!
@@ -41,7 +41,8 @@ final class AssistantPanel: NSPanel {
     }
 
     let welcome = NSStackView()
-    let highlights = NSButton(title: assistantString("Browse offline highlights"), target: nil, action: nil)
+    private let navigation = NSStackView()
+    private let boundary = NSBox()
     let heading = NSTextField(labelWithString: "")
     let detail = NSTextField(wrappingLabelWithString: "")
 
@@ -57,7 +58,7 @@ final class AssistantPanel: NSPanel {
         contentMinSize = NSSize(width: 428, height: 450)
         let root = NSView()
         contentView = root
-        let header = makeHeader()
+        configureMenus()
         let composer = makeComposer()
         configureMenu(modes, label: assistantString("Assistant view"))
         modes.font = .systemFont(ofSize: NSFont.systemFontSize, weight: .semibold)
@@ -72,10 +73,11 @@ final class AssistantPanel: NSPanel {
         previousFinding.isHidden = true
         nextFinding.isHidden = true
         progressLabel.alignment = .right
-        let navigation = NSStackView(views: [modes, NSView(), progressLabel, previousFinding, nextFinding])
+        for item in [modes, NSView(), progressLabel, previousFinding, nextFinding] {
+            navigation.addArrangedSubview(item)
+        }
         navigation.spacing = 4
         navigation.alignment = .centerY
-        let boundary = NSBox()
         boundary.boxType = .separator
         status.font = .preferredFont(forTextStyle: .callout)
         status.textColor = .secondaryLabelColor
@@ -96,11 +98,7 @@ final class AssistantPanel: NSPanel {
         detail.alignment = .center
         detail.textColor = .secondaryLabelColor
         detail.preferredMaxLayoutWidth = 308
-        highlights.bezelStyle = .accessoryBarAction
-        highlights.isBordered = false
-        highlights.contentTintColor = .controlAccentColor
-        highlights.heightAnchor.constraint(greaterThanOrEqualToConstant: ReaderChrome.actionSize).isActive = true
-        for view in [icon, heading, detail, highlights] { welcome.addArrangedSubview(view) }
+        for view in [icon, heading, detail] { welcome.addArrangedSubview(view) }
         welcome.translatesAutoresizingMaskIntoConstraints = false
         body.addSubview(welcome)
         NSLayoutConstraint.activate([
@@ -109,9 +107,7 @@ final class AssistantPanel: NSPanel {
             welcome.widthAnchor.constraint(lessThanOrEqualTo: body.widthAnchor, constant: -24),
             detail.widthAnchor.constraint(lessThanOrEqualToConstant: 340),
         ])
-        // Keep the two rows of controls and the input in the same place across
-        // all pages. Only the space for the document, findings or thread can flex.
-        let chrome = NSStackView(views: [header, navigation, boundary])
+        let chrome = NSStackView(views: [navigation, boundary])
         chrome.orientation = .vertical
         chrome.alignment = .leading
         chrome.spacing = 4
@@ -126,7 +122,7 @@ final class AssistantPanel: NSPanel {
         notice.addArrangedSubview(status)
         notice.addArrangedSubview(recovery)
         notice.isHidden = true
-        let messages = NSStackView(views: [notice, composer])
+        let messages = NSStackView(views: [notice, suggestions, composer])
         messages.orientation = .vertical
         messages.alignment = .leading
         messages.spacing = ReaderChrome.gap
@@ -141,7 +137,6 @@ final class AssistantPanel: NSPanel {
         }
         NSLayoutConstraint.activate([
             chrome.topAnchor.constraint(equalTo: root.topAnchor, constant: 4),
-            header.heightAnchor.constraint(equalToConstant: ReaderChrome.actionSize),
             navigation.heightAnchor.constraint(equalToConstant: ReaderChrome.actionSize),
             body.topAnchor.constraint(equalTo: chrome.bottomAnchor),
             body.bottomAnchor.constraint(equalTo: messages.topAnchor, constant: -ReaderChrome.gap),
@@ -151,7 +146,7 @@ final class AssistantPanel: NSPanel {
         initialFirstResponder = question
     }
 
-    private func makeHeader() -> NSStackView {
+    private func configureMenus() {
         configureMenu(providers, label: assistantString("Assistant"))
         configureMenu(source, label: assistantString("Context"))
         source.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -163,15 +158,14 @@ final class AssistantPanel: NSPanel {
         more.menu?.autoenablesItems = false
         reset.image = NSImage(systemSymbolName: "square.and.pencil", accessibilityDescription: nil)
         more.menu?.addItem(reset)
-        let header = NSStackView(views: [providers, sharing, NSView(), source, more])
-        header.alignment = .centerY
-        header.spacing = 4
-        return header
+        providers.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        providers.widthAnchor.constraint(greaterThanOrEqualToConstant: 55).isActive = true
+        source.widthAnchor.constraint(greaterThanOrEqualToConstant: 55).isActive = true
     }
 
     private func makeComposer() -> NSView {
         let editor = question.makeDraftScrollView()
-        if #available(macOS 15, *) { question.writingToolsBehavior = .limited }
+        question.writingToolsBehavior = .limited
         question.isAutomaticTextReplacementEnabled = false
         question.placeholder = assistantString("Ask a question")
         question.setAccessibilityLabel(question.placeholder)
@@ -198,12 +192,13 @@ final class AssistantPanel: NSPanel {
         for component in [replyTitle, replyFiles, replyCancel] { replyBanner.addArrangedSubview(component) }
         configureMenu(scopeMenu, label: assistantString("Add context"), icon: "plus.circle")
         scopeMenu.isHidden = true
-        let primary = NSButton(title: assistantString("Summarize"), target: nil, action: nil)
+        let primary = ReaderActionButton(title: assistantString("Summarize"), target: nil, action: nil)
         primary.image = NSImage(systemSymbolName: "sparkles", accessibilityDescription: nil)
         primary.imagePosition = .imageLeading
         primary.lineBreakMode = .byTruncatingTail
         primary.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        primary.isBordered = false
+        primary.bezelStyle = .accessoryBarAction
+        primary.showsBorderOnlyWhileMouseInside = true
         primary.contentTintColor = .controlAccentColor
         primary.heightAnchor.constraint(greaterThanOrEqualToConstant: ReaderChrome.actionSize).isActive = true
         suggestions.addArrangedSubview(primary)
@@ -212,7 +207,7 @@ final class AssistantPanel: NSPanel {
         submit.contentTintColor = .controlAccentColor
         submit.widthAnchor.constraint(equalToConstant: 32).isActive = true
         submit.heightAnchor.constraint(equalToConstant: 32).isActive = true
-        let actions = NSStackView(views: [scopeMenu, suggestions, NSView(), progress, submit])
+        let actions = NSStackView(views: [scopeMenu, providers, sharing, NSView(), source, more, progress, submit])
         actions.alignment = .centerY
         actions.spacing = 4
         let contents = NSStackView(views: [replyBanner, editor, actions])
@@ -225,15 +220,14 @@ final class AssistantPanel: NSPanel {
         let host = NSView()
         pin(contents, in: host, inset: ReaderChrome.gap)
         let glass = ReaderChrome.glass(around: host)
-        if #unavailable(macOS 26) {
-            glass.heightAnchor.constraint(equalTo: contents.heightAnchor, constant: 2 * ReaderChrome.gap).isActive =
-                true
-        }
         return glass
     }
 
     /// The popup arrow stays in place even when translated titles have very different widths.
     func setPages(_ titles: [String]) {
+        navigation.isHidden = titles.count < 2
+        boundary.isHidden = navigation.isHidden
+        modes.isHidden = navigation.isHidden
         guard modes.itemTitles != titles else { return }
         modes.removeAllItems()
         modes.addItems(withTitles: titles)
@@ -245,7 +239,8 @@ final class AssistantPanel: NSPanel {
     }
 
     func updateComposer() {
-        let fixedScope = source.numberOfItems == 1
+        let fixedScope = source.numberOfItems <= 1
+        source.isHidden = fixedScope && source.titleOfSelectedItem == assistantString("Document")
         (source.cell as? NSPopUpButtonCell)?.arrowPosition = fixedScope ? .noArrow : .arrowAtCenter
         status.isHidden = status.stringValue.isEmpty
         notice.isHidden = status.isHidden && recovery.isHidden

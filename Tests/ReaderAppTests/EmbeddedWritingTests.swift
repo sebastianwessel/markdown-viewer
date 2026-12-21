@@ -26,7 +26,9 @@ final class EmbeddedWritingTests: XCTestCase {
         for width in [940, 1200, 520] {
             window.setContentSize(NSSize(width: width, height: 640))
             window.contentView?.layoutSubtreeIfNeeded()
-            XCTAssertEqual(scroll.convert(scroll.bounds, to: nil), reader.reader.convert(reader.reader.bounds, to: nil))
+            let pane = try XCTUnwrap(reader.reader.superview)
+            let writingArea = pane.convert(pane.safeAreaLayoutGuide.frame, to: nil)
+            XCTAssertEqual(scroll.convert(scroll.bounds, to: nil), writingArea)
             XCTAssertGreaterThan(scroll.bounds.width, 200)
         }
         editor.insertText("Introduction\n", replacementRange: NSRange())
