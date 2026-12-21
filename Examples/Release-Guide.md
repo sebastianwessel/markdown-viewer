@@ -39,3 +39,7 @@ Disconnect the network, reopen the [field notes](Field-Notes.md), and search for
 </details>
 
 [^offline]: The local profile and route diagram travel with this edition. External map links need a connection.
+
+## Restore the previous edition
+
+See the [rollback checklist](Rollback-Check.md).
