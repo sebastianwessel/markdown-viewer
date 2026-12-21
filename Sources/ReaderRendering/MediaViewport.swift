@@ -61,7 +61,8 @@ struct MediaFraming {
 @MainActor
 public final class MediaViewport: NSView {
     private let canvas: MediaCanvas
-    private let tray = NSVisualEffectView()
+    private let actionsView = NSView()
+    private lazy var tray = ReaderChrome.glass(around: actionsView)
     private var controls: [MediaButton] = []
     private let more = MediaButton()
     private let actions = NSMenu()
@@ -79,12 +80,7 @@ public final class MediaViewport: NSView {
         super.init(frame: .zero)
         clipsToBounds = true
         addSubview(canvas)
-        tray.material = .popover
-        tray.blendingMode = .withinWindow
-        tray.state = .active
-        tray.wantsLayer = true
-        tray.layer?.cornerRadius = 9
-        tray.layer?.borderWidth = 0.5
+        tray.identifier = NSUserInterfaceItemIdentifier("MediaControls")
         tray.isHidden = true
         tray.setAccessibilityElement(false)
         addSubview(tray)
@@ -123,19 +119,12 @@ public final class MediaViewport: NSView {
     required init?(coder: NSCoder) { nil }
 
     private func configure(_ button: MediaButton, title: String, symbol: String, action: Selector) {
-        button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: title)
-        button.imagePosition = .imageOnly
-        button.bezelStyle = .accessoryBarAction
-        button.isBordered = false
-        button.controlSize = .small
-        button.contentTintColor = .labelColor
-        button.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 13, weight: .medium)
+        ReaderChrome.configureAction(button, title: title, symbol: symbol)
+        button.viewport = self
         button.target = self
         button.action = action
-        button.toolTip = title
-        button.setAccessibilityLabel(title)
         button.setAccessibilityParent(self)
-        tray.addSubview(button)
+        actionsView.addSubview(button)
     }
 
     private func addControl(_ key: String, symbol: String, action: Selector) {
@@ -145,6 +134,7 @@ public final class MediaViewport: NSView {
         controls.append(button)
         let item = actions.addItem(withTitle: name, action: action, keyEquivalent: "")
         item.target = self
+        item.image = button.image
     }
 
     public override func updateTrackingAreas() {
@@ -204,11 +194,6 @@ public final class MediaViewport: NSView {
         assistiveFocus(self, focused: accessibilityFocused)
     }
 
-    public override func viewDidChangeEffectiveAppearance() {
-        super.viewDidChangeEffectiveAppearance()
-        tray.layer?.borderColor = NSColor.separatorColor.cgColor
-    }
-
     public override func draw(_ dirtyRect: NSRect) {
         NSColor.textBackgroundColor.setFill()
         bounds.intersection(dirtyRect).fill()
@@ -217,20 +202,24 @@ public final class MediaViewport: NSView {
     public override func layout() {
         super.layout()
         canvas.frame = bounds
-        let buttonWidth: CGFloat = 28
-        let inset = min(7, max(0, (min(bounds.width, bounds.height) - buttonWidth) / 2))
+        let target = ReaderChrome.actionSize
+        let padding: CGFloat = 4
+        let diameter = target + 2 * padding
+        let inset = min(ReaderChrome.gap, max(0, (min(bounds.width, bounds.height) - diameter) / 2))
         let usableWidth = max(0, bounds.width - 2 * inset)
-        let fullWidth = CGFloat(controls.count) * buttonWidth + 4
+        let fullWidth = CGFloat(controls.count) * target + 2 * padding
         let compact = usableWidth < fullWidth
-        let width = min(usableWidth, compact ? buttonWidth + 4 : fullWidth)
-        let height = min(30, max(0, bounds.height - 2 * inset))
+        let width = min(usableWidth, compact ? diameter : fullWidth)
+        let height = min(diameter, max(0, bounds.height - 2 * inset))
         tray.frame = NSRect(x: bounds.maxX - inset - width, y: inset, width: width, height: height)
         more.isHidden = !compact
         more.frame = tray.bounds
         for (index, button) in controls.enumerated() {
             button.isHidden = compact
-            button.frame = NSRect(x: 2 + CGFloat(index) * buttonWidth, y: 1,
-                                  width: buttonWidth, height: max(0, height - 2))
+            let hitHeight = min(height, target)
+            button.frame = NSRect(
+                x: padding + CGFloat(index) * target, y: (height - hitHeight) / 2,
+                width: target, height: hitHeight)
         }
     }
 
@@ -251,7 +240,7 @@ public final class MediaViewport: NSView {
 
 @MainActor
 private final class MediaButton: NSButton {
-    private var viewport: MediaViewport? { superview?.superview as? MediaViewport }
+    weak var viewport: MediaViewport?
 
     override func becomeFirstResponder() -> Bool {
         let accepted = super.becomeFirstResponder()

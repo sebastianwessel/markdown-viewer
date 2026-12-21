@@ -1,7 +1,8 @@
 import AppKit
+import SwiftUI
 
 @MainActor
-final class ReaderSettings: NSObject {
+final class ReaderSettings: NSObject, NSWindowDelegate, NSMenuItemValidation {
     private let preferences: ReadingPreferences
     private(set) lazy var window = makeWindow()
     private var readingChoices = [NSPopUpButton]()
@@ -9,6 +10,7 @@ final class ReaderSettings: NSObject {
         await AssistantInstallation.scan()
     }
     private let localStatus = NSTextField(wrappingLabelWithString: "")
+    private let sample = NSTextField(wrappingLabelWithString: localized("sample", table: "Settings"))
     private let rescan = NSButton()
     private let progress = NSProgressIndicator.smallSpinner()
     private var discovery: Task<Void, Never>?
@@ -34,63 +36,45 @@ final class ReaderSettings: NSObject {
 
     @objc private func show() {
         window.makeKeyAndOrderFront(nil)
+        if !window.isKeyWindow { scanAssistants() }
+    }
+
+    let navigation = SettingsNavigation()
+
+    // Handle Go commands in the key Settings window before the reader behind it.
+    @objc func goBack(_ sender: Any?) { navigation.back() }
+    @objc func goForward(_ sender: Any?) { navigation.forward() }
+
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        switch item.action {
+        case #selector(goBack(_:)): return navigation.canGoBack
+        case #selector(goForward(_:)): return navigation.canGoForward
+        default: return true
+        }
     }
 
     private func makeWindow() -> NSWindow {
-        let form = NSStackView()
-        form.orientation = .vertical
-        form.alignment = .leading
-        form.spacing = 10
-        form.edgeInsets = NSEdgeInsets(top: 18, left: 20, bottom: 20, right: 20)
-        let width: CGFloat = 456
-        let pickerWidth: CGFloat = 170
-
-        func row(_ label: String, _ picker: NSPopUpButton, leading: [NSView]? = nil) {
-            picker.setAccessibilityLabel(label)
-            picker.widthAnchor.constraint(equalToConstant: pickerWidth).isActive = true
-            let row = NSStackView(views: (leading ?? [NSTextField(labelWithString: label), NSView()]) + [picker])
-            row.widthAnchor.constraint(equalToConstant: width).isActive = true
-            form.addArrangedSubview(row)
-        }
-
-        func separator() {
-            let separator = NSBox()
-            separator.boxType = .separator
-            separator.widthAnchor.constraint(equalToConstant: width).isActive = true
-            form.addArrangedSubview(separator)
-        }
-
-        func detail(_ field: NSTextField) {
-            field.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
-            field.textColor = .secondaryLabelColor
-            field.preferredMaxLayoutWidth = width
-            field.widthAnchor.constraint(equalToConstant: width).isActive = true
-            form.addArrangedSubview(field)
-        }
-
-        func heading(_ title: String) -> NSTextField {
-            let field = NSTextField(labelWithString: title)
-            field.font = .systemFont(ofSize: NSFont.systemFontSize, weight: .semibold)
-            return field
-        }
-
         let center = NotificationCenter.default
         for menu in [preferences.makeAppearanceMenu(), preferences.makeSizeMenu()] {
             let picker = NSPopUpButton()
             picker.menu = menu
-            row(menu.title, picker)
+            picker.setAccessibilityLabel(menu.title)
             readingChoices.append(picker)
         }
         center.addObserver(self, selector: #selector(refresh), name: ReadingPreferences.changed, object: preferences)
 
-        separator()
         rescan.title = assistantString("Rescan")
         rescan.target = self
         rescan.action = #selector(scanAssistants)
-        rescan.bezelStyle = .rounded
-        let assistant = NSStackView(views: [heading(assistantString("Assistant")), NSView(), progress, rescan])
-        assistant.widthAnchor.constraint(equalToConstant: width).isActive = true
-        form.addArrangedSubview(assistant)
+        rescan.bezelStyle = .push
+        localStatus.stringValue = assistantString("Looking for assistants…")
+        localStatus.setAccessibilityLabel(AssistantModel.onDevice.title)
+        localStatus.font = .preferredFont(forTextStyle: .callout)
+        localStatus.textColor = .secondaryLabelColor
+        sample.setAccessibilityLabel(localized("sampleTitle", table: "Settings"))
+        var root = SettingsView(
+            navigation: navigation, reading: readingChoices, sample: sample, localStatus: localStatus,
+            rescan: rescan, progress: progress)
 
         #if !APP_STORE
             defaultAssistant.addItem(withTitle: localized("lastUsed", table: "Settings"))
@@ -100,21 +84,8 @@ final class ReaderSettings: NSObject {
             }
             defaultAssistant.target = self
             defaultAssistant.action = #selector(setDefaultAssistant)
-            row(localized("defaultAssistant", table: "Settings"), defaultAssistant)
-            detail(NSTextField(wrappingLabelWithString: localized("defaultHelp", table: "Settings")))
-        #endif
-        localStatus.stringValue = assistantString("Looking for assistants…")
-        localStatus.setAccessibilityLabel(AssistantModel.onDevice.title)
-        detail(localStatus)
-        // Keep the window stable while the model becomes ready or the user returns from setup.
-        localStatus.heightAnchor.constraint(greaterThanOrEqualToConstant: 30).isActive = true
-
-        #if !APP_STORE
-            let sharing = heading(assistantString("Sharing"))
-            sharing.widthAnchor.constraint(equalToConstant: pickerWidth).isActive = true
-            let external = NSStackView(views: [heading(localized("sharing", table: "Settings")), NSView(), sharing])
-            external.widthAnchor.constraint(equalToConstant: width).isActive = true
-            form.addArrangedSubview(external)
+            defaultAssistant.setAccessibilityLabel(localized("defaultAssistant", table: "Settings"))
+            root.defaultAssistant = defaultAssistant
             for provider in AssistantProvider.allCases {
                 let permission = AssistantPermission(provider: provider, defaults: preferences.defaults)
                 let picker = NSPopUpButton()
@@ -130,48 +101,49 @@ final class ReaderSettings: NSObject {
                 status.textColor = .secondaryLabelColor
                 status.setAccessibilityLabel(provider.title)
                 toolStatus[provider] = status
-                let name = NSStackView(views: [NSTextField(labelWithString: provider.title), status])
-                name.orientation = .vertical
-                name.alignment = .leading
-                name.spacing = 2
                 let setup = NSButton(
                     title: localized("guide", table: "Settings"), target: self, action: #selector(setupGuide(_:)))
                 setup.identifier = NSUserInterfaceItemIdentifier(provider.rawValue)
-                setup.controlSize = .small
                 setup.setAccessibilityLabel(provider.title + " · " + setup.title)
                 setup.toolTip = provider.setupGuide.absoluteString
                 picker.setAccessibilityHelp(assistantString("All documents"))
-                row(permission.menuTitle, picker, leading: [name, NSView(), setup])
+                picker.setAccessibilityLabel(permission.menuTitle)
+                root.providers.append(.init(provider: provider, status: status, guide: setup, sharing: picker))
             }
-            detail(NSTextField(wrappingLabelWithString: localized("sharingHelp", table: "Settings")))
             center.addObserver(
                 self, selector: #selector(refresh), name: AssistantPermission.changed, object: preferences.defaults)
             if let updates {
-                separator()
                 let toggle = NSButton(
                     checkboxWithTitle: updateString("automatic"), target: updates,
                     action: #selector(UpdateController.toggleAutomatic))
-                form.addArrangedSubview(toggle)
+                root.automatic = toggle
                 automatic = toggle
-                detail(NSTextField(wrappingLabelWithString: updateString("schedule")))
                 let check = NSButton(
                     title: updates.checkTitle, target: updates, action: #selector(UpdateController.checkNow))
-                form.addArrangedSubview(check)
+                root.manual = check
                 manual = check
                 center.addObserver(self, selector: #selector(refresh), name: UpdateController.changed, object: updates)
             }
         #endif
 
         refresh()
+        let size = NSSize(width: 724, height: 520)
         let panel = NSWindow(
-            contentRect: NSRect(origin: .zero, size: form.fittingSize),
-            styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: true)
+            contentRect: NSRect(origin: .zero, size: size),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+            backing: .buffered, defer: true)
         panel.title = localized("title", table: "Settings")
-        panel.contentView = form
+        panel.delegate = self
+        panel.toolbarStyle = .unified
+        panel.minSize = NSSize(width: 662, height: 380)
+        let host = NSHostingController(rootView: root)
+        host.sizingOptions = []
+        panel.contentViewController = host
+        panel.setContentSize(size)
         panel.isReleasedWhenClosed = false
         panel.tabbingMode = .disallowed
         panel.center()
-        panel.setFrameAutosaveName("ReaderSettings")
+        panel.setFrameAutosaveName("ReaderSettingsNavigation")
         center.addObserver(
             self, selector: #selector(scanAssistants), name: NSWindow.didBecomeKeyNotification, object: panel)
         center.addObserver(self, selector: #selector(stopScan), name: NSWindow.willCloseNotification, object: panel)
@@ -206,6 +178,7 @@ final class ReaderSettings: NSObject {
     }
 
     @objc private func refresh() {
+        sample.font = .systemFont(ofSize: CGFloat(preferences.textSize.rawValue))
         for picker in readingChoices {
             picker.select(picker.itemArray.first { preferences.validateMenuItem($0) && $0.state == .on })
         }
@@ -244,4 +217,207 @@ final class ReaderSettings: NSObject {
             permission.mode = mode
         }
     #endif
+}
+
+@MainActor
+final class SettingsNavigation: ObservableObject {
+    enum Pane: CaseIterable {
+        case reading, assistant
+        #if !APP_STORE
+            case updates
+        #endif
+
+        var title: String {
+            switch self {
+            case .reading: return localized("reading", table: "Settings")
+            case .assistant: return assistantString("Assistant")
+            #if !APP_STORE
+                case .updates: return localized("updates", table: "Settings")
+            #endif
+            }
+        }
+
+        var symbol: String {
+            switch self {
+            case .reading: return "textformat.size"
+            case .assistant: return "sparkles"
+            #if !APP_STORE
+                case .updates: return "arrow.triangle.2.circlepath"
+            #endif
+            }
+        }
+    }
+
+    private var history: [Pane] = [.reading]
+    @Published private var index = 0
+    var selected: Pane { history[index] }
+    var canGoBack: Bool { index > 0 }
+    var canGoForward: Bool { index < history.count - 1 }
+
+    func visit(_ pane: Pane?) {
+        guard let pane, selected != pane else { return }
+        history.removeSubrange((index + 1)...)
+        history.append(pane)
+        index += 1
+    }
+
+    func back() { if canGoBack { index -= 1 } }
+    func forward() { if canGoForward { index += 1 } }
+}
+
+/// Embed the AppKit controls that share menu targets with View and Assistant.
+/// Only the surrounding navigation and grouped form belong to SwiftUI.
+private struct SettingControl: NSViewRepresentable {
+    let control: NSView
+    init(_ control: NSView) { self.control = control }
+    func makeNSView(context: Context) -> NSView { control }
+    func updateNSView(_ nsView: NSView, context: Context) {}
+}
+
+private struct SettingsView: View {
+    @ObservedObject var navigation: SettingsNavigation
+    let reading: [NSPopUpButton]
+    let sample: NSTextField
+    let localStatus: NSTextField
+    let rescan: NSButton
+    let progress: NSProgressIndicator
+    #if !APP_STORE
+        struct Provider {
+            let provider: AssistantProvider
+            let status: NSTextField
+            let guide: NSButton
+            let sharing: NSPopUpButton
+        }
+
+        var defaultAssistant: NSPopUpButton?
+        var providers: [Provider] = []
+        var automatic: NSButton?
+        var manual: NSButton?
+    #endif
+
+    private var panes: [SettingsNavigation.Pane] {
+        #if APP_STORE
+            SettingsNavigation.Pane.allCases
+        #else
+            SettingsNavigation.Pane.allCases.filter { $0 != .updates || manual != nil }
+        #endif
+    }
+
+    var body: some View {
+        NavigationSplitView(columnVisibility: .constant(.all)) {
+            sidebar
+                .navigationSplitViewColumnWidth(min: 154, ideal: 168, max: 180)
+                .toolbar(removing: .sidebarToggle)
+                .navigationTitle(localized("title", table: "Settings"))
+        } detail: {
+            Form {
+                switch navigation.selected {
+                case .reading:
+                    Section {
+                        ForEach(reading, id: \.self) { picker in
+                            LabeledContent(picker.menu?.title ?? "") { choice(picker) }
+                        }
+                    }
+                    Section(localized("sampleTitle", table: "Settings")) {
+                        SettingControl(sample).fixedSize(horizontal: false, vertical: true)
+                            .padding(.vertical, 8)
+                    }
+                case .assistant: assistant
+                #if !APP_STORE
+                    case .updates:
+                        if let automatic, let manual {
+                            Section {
+                                SettingControl(automatic)
+                                SettingControl(manual).fixedSize()
+                            } footer: {
+                                Text(updateString("schedule"))
+                            }
+                        }
+                #endif
+                }
+            }
+            .formStyle(.grouped)
+            .scrollContentBackground(.hidden)
+            .contentMargins(.top, 8, for: .scrollContent)
+            .navigationTitle(navigation.selected.title)
+            .id(navigation.selected)
+            .toolbar {
+                ToolbarItemGroup(placement: .navigation) {
+                    Button(localized("Back"), systemImage: "chevron.left", action: navigation.back)
+                        .disabled(!navigation.canGoBack).help(localized("Back"))
+                    Button(localized("Forward"), systemImage: "chevron.right", action: navigation.forward)
+                        .disabled(!navigation.canGoForward).help(localized("Forward"))
+                }
+            }
+        }
+        .navigationSplitViewStyle(.balanced)
+    }
+
+    @ViewBuilder private var sidebar: some View {
+        let list = List(
+            selection: Binding<SettingsNavigation.Pane?>(
+                get: { navigation.selected }, set: { navigation.visit($0) })
+        ) {
+            ForEach(panes, id: \.self) { pane in
+                Label(pane.title, systemImage: pane.symbol).tag(pane)
+            }
+        }.listStyle(.sidebar)
+        if #available(macOS 26, *) {
+            list.scrollEdgeEffectStyle(.soft, for: .all)
+        } else {
+            list
+        }
+    }
+
+    private func choice(_ picker: NSPopUpButton) -> some View {
+        SettingControl(picker).frame(width: 166)
+    }
+
+    @ViewBuilder private var assistant: some View {
+        #if !APP_STORE
+            if let defaultAssistant {
+                Section {
+                    LabeledContent(localized("defaultAssistant", table: "Settings")) {
+                        choice(defaultAssistant)
+                    }
+                } footer: {
+                    Text(localized("defaultHelp", table: "Settings"))
+                }
+            }
+        #endif
+        Section {
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(AssistantModel.onDevice.title)
+                    SettingControl(localStatus).fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer()
+                SettingControl(progress).fixedSize()
+                SettingControl(rescan).fixedSize()
+            }
+        }
+        #if !APP_STORE
+            Section {
+                ForEach(providers, id: \.provider) { tool in
+                    HStack(spacing: 8) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(tool.provider.title)
+                            SettingControl(tool.status).fixedSize()
+                        }
+                        Spacer(minLength: 0)
+                        SettingControl(tool.guide).fixedSize()
+                        choice(tool.sharing)
+                    }
+                }
+            } header: {
+                HStack {
+                    Text(localized("sharing", table: "Settings"))
+                    Spacer()
+                    Text(assistantString("Sharing")).frame(width: 166, alignment: .leading)
+                }
+            } footer: {
+                Text(localized("sharingHelp", table: "Settings"))
+            }
+        #endif
+    }
 }

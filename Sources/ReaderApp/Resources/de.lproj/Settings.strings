@@ -9,3 +9,7 @@
 "guide" = "Einrichtung";
 "guideError" = "Öffnen fehlgeschlagen";
 "sharingHelp" = "Installiere das signierte Tool, melde dich dort an und klicke auf „Erneut suchen“. Die Prüfung gilt nur für die Signatur. Die Freigabe gilt für alle Dokumente und umfasst deine Frage, den gewählten Kontext und die letzten Nachrichten.";
+"reading" = "Lesen";
+"updates" = "Updates";
+"sampleTitle" = "Textvorschau";
+"sample" = "An der Weggabelung führt der Höhenweg zum Aussichtspunkt, der Talweg am Bach entlang. Beide Wege führen zum Lager.";

@@ -161,6 +161,51 @@ final class ReviewSummaryModel: ObservableObject {
     }
 }
 
+/// Shared row affordances for offline changes, local checks and model findings.
+/// A check is always a private decision, never a document or pull request edit.
+struct ReviewEntryControls<Actions: View>: View {
+    let context: String
+    @Binding var checked: Bool
+    let dismissed: Bool
+    let toggleDismissal: () -> Void
+    @ViewBuilder let actions: () -> Actions
+
+    var body: some View {
+        if dismissed {
+            Button(overviewString("reopen"), action: toggleDismissal).buttonStyle(.link)
+                .accessibilityLabel(overviewString("reopen") + " · " + context)
+        } else {
+            Toggle(summaryString("checked"), isOn: $checked)
+                .toggleStyle(.checkbox).controlSize(.small).fixedSize()
+                .accessibilityLabel(Text(overviewString("review") + " · " + context))
+                .help(overviewString(checked ? "unreview" : "review"))
+            Menu {
+                actions()
+                Button(overviewString("dismiss"), systemImage: "minus.circle", action: toggleDismissal)
+            } label: {
+                Image(systemName: "ellipsis.circle")
+                    .frame(width: ReaderChrome.actionSize, height: ReaderChrome.actionSize)
+                    .contentShape(Rectangle())
+            }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                .accessibilityLabel(overviewString("actions") + " · " + context)
+                .help(overviewString("actions"))
+        }
+    }
+}
+
+struct ReviewEntryStyle: ViewModifier {
+    let selected: Bool
+
+    func body(content: Content) -> some View {
+        content.padding(.horizontal, ReaderChrome.gap).padding(.vertical, ReaderChrome.gap)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .overlay(alignment: .leading) {
+                if selected { Capsule().fill(Color.accentColor).frame(width: 2).padding(.vertical, 8) }
+            }
+            .accessibilityElement(children: .contain)
+    }
+}
+
 struct ReviewSummaryPane: View {
     @ObservedObject var model: ReviewSummaryModel
 
@@ -213,8 +258,6 @@ struct ReviewSummaryPane: View {
                 .foregroundStyle(detail).padding(12)
                 Spacer()
             } else {
-                navigation(count, snapshot: model.input?.id)
-                Divider()
                 ScrollViewReader { proxy in
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 0) {
@@ -247,63 +290,30 @@ struct ReviewSummaryPane: View {
     }
 
     private func more(_ count: Int, snapshot: UUID?) -> some View {
-        Button(String(format: summaryString("showMore"), count - model.visibleCount)) {
+        Button(String(format: overviewString("more"), count - model.visibleCount)) {
             model.expand(snapshot: snapshot)
         }.buttonStyle(.link)
     }
 
-    private func navigation(_ count: Int, snapshot: UUID?) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 5) {
-                Text(summaryString("highlights")).font(.headline).foregroundStyle(ink)
-                    .help(summaryString("scope"))
-                Spacer(minLength: 0)
-                if count > 1 {
-                    let current = model.position ?? 0
-                    step("previousHighlight", "chevron.backward", current - 1, count: count, snapshot: snapshot)
-                    Text("\(current + 1) / \(count)").monospacedDigit().font(.callout).foregroundStyle(ink)
-                    step("nextHighlight", "chevron.forward", current + 1, count: count, snapshot: snapshot)
-                }
-            }
-            ProgressView(value: Double(model.checked.count), total: Double(count))
-                .accessibilityLabel(summaryString("checked")).help(model.progressText)
-        }.padding(8)
-    }
-
-    private func step(_ key: String, _ symbol: String, _ index: Int, count: Int, snapshot: UUID?) -> some View {
-        Button {
-            model.show(index, comment: false, snapshot: snapshot)
-        } label: {
-            Image(systemName: symbol).renderingMode(.template)
-                .font(.callout.weight(.medium)).foregroundStyle(model.dark ? Color.white : .black)
-                .frame(width: 28, height: 28).contentShape(Rectangle())
-                .accessibilityLabel(summaryString(key))
-        }.buttonStyle(.plain).help(summaryString(key)).disabled(!(0..<count).contains(index))
-            .opacity((0..<count).contains(index) ? 1 : 0.4)
-    }
-
     private func card(_ index: Int, item: ReviewBrief.Item, snapshot: UUID?) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack {
+            HStack(spacing: 6) {
                 Text("\(index + 1)").font(.caption.monospacedDigit()).foregroundStyle(detail)
                 Label(item.priority.title, systemImage: item.priority == .high ? "flag.fill" : "text.alignleft")
                     .font(.caption.bold()).foregroundStyle(item.priority == .high ? Color.accentColor : detail)
                 Spacer(minLength: 0)
-                if model.dismissed.contains(index) {
-                    Button(summaryString("reopen")) { model.toggleDismissed(index, snapshot: snapshot) }
-                } else {
-                    Toggle(
-                        isOn: Binding(
-                            get: { model.checked.contains(index) },
-                            set: { value in
-                                guard model.input?.id == snapshot, !model.dismissed.contains(index) else { return }
-                                if value { model.checked.insert(index) } else { model.checked.remove(index) }
-                            })
-                    ) { Text(summaryString("checked")).foregroundStyle(ink) }
-                    .toggleStyle(.checkbox).help(summaryString("checked"))
-                    .accessibilityLabel(Text(summaryString("checked") + " · " + item.section + " · " + item.title))
-                }
-            }.controlSize(.small)
+                ReviewEntryControls(
+                    context: item.section + " · " + item.title,
+                    checked: Binding(
+                        get: { model.checked.contains(index) },
+                        set: { value in
+                            guard model.input?.id == snapshot, !model.dismissed.contains(index) else { return }
+                            if value { model.checked.insert(index) } else { model.checked.remove(index) }
+                        }),
+                    dismissed: model.dismissed.contains(index),
+                    toggleDismissal: { model.toggleDismissed(index, snapshot: snapshot) }
+                ) { EmptyView() }
+            }
             Text(verbatim: item.section).font(.caption).lineLimit(2).foregroundStyle(detail)
             Text(verbatim: item.transition ?? item.title).font(.headline).foregroundStyle(ink)
             if !model.dismissed.contains(index) {
@@ -313,24 +323,20 @@ struct ReviewSummaryPane: View {
                     horizontal: false, vertical: true)
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 14) { actions(index, snapshot: snapshot) }.fixedSize()
-                    VStack(alignment: .leading, spacing: 6) { actions(index, snapshot: snapshot) }
-                }.buttonStyle(.link).padding(.top, 2)
+                    VStack(alignment: .leading, spacing: 8) { actions(index, snapshot: snapshot) }
+                }.buttonStyle(.link).foregroundStyle(Color.accentColor).padding(.vertical, 3)
             }
             if model.failed == index {
                 Label(summaryString("unavailable"), systemImage: "exclamationmark.triangle")
                     .font(.caption).foregroundStyle(detail).fixedSize(horizontal: false, vertical: true)
             }
-        }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
-            .overlay(alignment: .leading) {
-                if (model.position ?? 0) == index { Rectangle().fill(Color.accentColor).frame(width: 2) }
-            }
+        }.modifier(ReviewEntryStyle(selected: (model.position ?? 0) == index))
     }
 
     @ViewBuilder private func actions(_ index: Int, snapshot: UUID?) -> some View {
         Button(summaryString("show")) { model.show(index, comment: false, snapshot: snapshot) }
         Button(reviewString("Comment")) { model.show(index, comment: true, snapshot: snapshot) }
             .help(summaryString("comment"))
-        Button(summaryString("dismiss")) { model.toggleDismissed(index, snapshot: snapshot) }
     }
 
     private func excerpt(_ text: String, added: Bool) -> some View {

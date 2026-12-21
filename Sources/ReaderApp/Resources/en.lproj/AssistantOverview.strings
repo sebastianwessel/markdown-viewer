@@ -25,7 +25,6 @@
 "completed" = "Completed task";
 "interpretation" = "Interpretation";
 "dismissed" = "Dismissed";
-"reviewed" = "Reviewed";
 "reopen" = "Reopen";
 "review" = "Mark reviewed";
 "dismiss" = "Dismiss";
@@ -50,3 +49,4 @@
 "actions" = "More actions";
 "fileEdits" = "Review %ld edits…";
 "position" = "%ld of %ld";
+"unreview" = "Mark unreviewed";

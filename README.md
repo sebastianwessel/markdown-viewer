@@ -25,7 +25,7 @@ The GitHub archive is ad-hoc signed and lacks Apple notarization. If macOS block
 - **[Compare revisions](docs/reader-guide.md#review-git-changes).** Press **⇧⌘D** to see the last change to a file with Assistant alongside. [Browse file or paragraph history](docs/reader-guide.md#trace-a-change-through-time) directly in **Read** or follow a cited question from Assistant. Compare local edits, branches or a pull request side by side or inline. Switch either pane to raw Markdown.
 - **[Work with GitHub](docs/reader-guide.md#review-a-specific-pull-request).** With GitHub CLI signed in, [submit a review](docs/reader-guide.md#submit-a-github-review) with line suggestions, check out a PR branch from a comment, [review multiple edits and push selected files together](docs/reader-guide.md#update-an-open-pull-request), reply to feedback or [create a branch and PR from new and modified files](docs/reader-guide.md#create-a-pull-request-from-saved-files).
 - **[Keep notes](docs/reader-guide.md#highlight-and-comment).** Save a private highlight, ask a question or request a change. Copy selected feedback as Markdown, export it or return it to a [local agent](docs/agent-review.md). [Check the result](docs/reader-guide.md#check-changes-after-a-review) against a saved snapshot, even outside Git.
-- **[Ask about a passage](docs/reader-guide.md#ask-an-assistant).** See offline tasks, analyze a document, review a draft or check selected files for contradictions. Reply to a question, include related files and review the proposed edits before saving. Follow numbered citations back to the page. On supported Macs running macOS 26 or later, **On This Mac** uses Apple’s local model. Claude Code and Codex use your own accounts and may charge for usage. Review sharing choices in **Settings** (⌘,).
+- **[Ask about a passage](docs/reader-guide.md#ask-an-assistant).** See offline tasks, analyze a document, review a draft or check selected files for contradictions. Reply to a question, include related files and review the proposed edits before saving. Follow numbered citations back to the page. On supported Macs running macOS 26 or later, **On This Mac** uses Apple’s local model. Claude Code and Codex use your own accounts and may charge for usage. Review sharing choices in **Settings → Assistant** (⌘,).
 
 ![On This Mac analyzing Atlas with matching source highlights](site/assets/assistant.webp)
 
@@ -33,7 +33,7 @@ The GitHub archive is ad-hoc signed and lacks Apple notarization. If macOS block
 
 ## Updates and support
 
-The GitHub build checks for stable releases daily while in use. Choose **Markdown Viewer → Check for Updates…** for a manual check. Use **Settings…** (⌘,) to turn off automatic checks. See [how to upgrade](docs/reader-guide.md#check-for-updates) and [all release notes](https://github.com/sebastianwessel/markdown-viewer/releases).
+The GitHub build checks for stable releases daily while in use. Choose **Markdown Viewer → Check for Updates…** for a manual check. Use **Settings… → Updates** (⌘,) to turn off automatic checks. See [how to upgrade](docs/reader-guide.md#check-for-updates) and [all release notes](https://github.com/sebastianwessel/markdown-viewer/releases).
 
 The reader and Finder preview can load remote HTTPS images automatically. See [Privacy](site/privacy.html) for what leaves your Mac and how to clear local history.
 

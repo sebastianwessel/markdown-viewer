@@ -204,7 +204,7 @@ struct PullRequestCommentList: View {
     var filter: String
 
     var body: some View {
-        VStack {
+        VStack(spacing: ReaderChrome.gap) {
             if let count = comments.openCount {
                 Toggle(String(format: pullRequestString("openOnly"), count), isOn: $openOnly)
                     .toggleStyle(.checkbox).frame(maxWidth: .infinity, alignment: .leading)
@@ -216,65 +216,82 @@ struct PullRequestCommentList: View {
                 Spacer()
             } else {
                 List(items) { item in
-                    VStack(alignment: .leading, spacing: 5) {
-                        HStack {
-                            if item.inReplyTo != nil {
-                                Image(systemName: "arrow.turn.down.right").accessibilityHidden(true)
-                            }
-                            Text(item.path).lineLimit(1).truncationMode(.middle)
-                            if let line = item.line, item.commit == comments.pull.head.sha,
-                                item.side == "LEFT" || item.side == "RIGHT"
-                            {
-                                let display =
-                                    item.startLine.map { $0 < line ? "\($0)–\(line)" : "\(line)" } ?? "\(line)"
-                                Text("\(gitHubReviewString(item.side == "LEFT" ? "Previous" : "Current")) · \(display)")
-                            } else if let line = item.originalLine ?? item.line {
-                                Text("\(pullRequestString("original")) · \(line)")
-                            }
-                        }.font(.caption).foregroundStyle(.secondary)
+                    VStack(alignment: .leading, spacing: ReaderChrome.gap) {
+                        identity(item)
                         CommentExcerpt(bodyText: item.body, searching: !filter.isEmpty)
-                        HStack {
-                            Text("@" + (item.user?.login ?? "GitHub")).bold()
-                            Spacer(minLength: 0)
-                            if let thread = comments.thread(for: item), item.inReplyTo == nil {
-                                if thread.isResolved {
-                                    Label(pullRequestString("resolved"), systemImage: "checkmark.circle")
-                                }
-                                if thread.canChange && comments.pull.state == "open" {
-                                    Button(pullRequestString(thread.isResolved ? "reopen" : "resolve")) {
-                                        changeResolution(item)
-                                    }.disabled(!canReply).buttonStyle(.borderless)
-                                }
-                            }
-                            FullCommentButton(comment: item) { Text(pullRequestString("showComment")) }
-                                .buttonStyle(.borderless)
-                        }.font(.caption).lineLimit(1)
-                        HStack(spacing: 14) {
-                            if canReveal, let anchor = item.anchor(in: comments) {
-                                Button(pullRequestString("reveal")) { reveal(anchor) }
-                            }
-                            if canReveal, let edit, item.location(on: comments.pull)?.previous == false {
-                                if comments.isCheckedOut {
-                                    Button(pullRequestString("editLocal")) { edit(item) }
-                                } else if canCheckOut && comments.canCheckOut {
-                                    Button(pullRequestString("switchAndEdit")) { edit(item) }
-                                }
-                            }
-                            Spacer(minLength: 0)
-                            ReplyButton(
-                                comment: item, login: comments.login ?? "", enabled: canReply, drafts: drafts,
-                                send: reply
-                            )
-                            .disabled(comments.login == nil)
-                            if let url = item.destination(for: comments.target) {
-                                Button(pullRequestString("thread")) { open(url) }
-                            }
-                        }.buttonStyle(.borderless).lineLimit(1)
-                    }.padding(.vertical, 6)
+                        actions(item)
+                    }.padding(.vertical, ReaderChrome.gap)
                 }.listStyle(.inset).id(generation)
             }
         }
         .disabled(!enabled)
+    }
+
+    private func identity(_ item: PullRequestComment) -> some View {
+        HStack(spacing: ReaderChrome.gap) {
+            if item.inReplyTo != nil {
+                Image(systemName: "arrow.turn.down.right").accessibilityHidden(true)
+            }
+            Text("@" + (item.user?.login ?? "GitHub")).fontWeight(.semibold).foregroundStyle(.primary)
+            Text(item.path).truncationMode(.middle).help(item.path)
+            if let line = item.line, item.commit == comments.pull.head.sha, item.side == "LEFT" || item.side == "RIGHT"
+            {
+                let display = item.startLine.map { $0 < line ? "\($0)–\(line)" : "\(line)" } ?? "\(line)"
+                Text("\(gitHubReviewString(item.side == "LEFT" ? "Previous" : "Current")) · \(display)").fixedSize()
+            } else if let line = item.originalLine ?? item.line {
+                Text("\(pullRequestString("original")) · \(line)").fixedSize()
+            }
+            Spacer(minLength: 0)
+            if comments.thread(for: item)?.isResolved == true, item.inReplyTo == nil {
+                Label(pullRequestString("resolved"), systemImage: "checkmark.circle").fixedSize()
+            }
+            FullCommentButton(comment: item) {
+                Image(systemName: "arrow.up.left.and.arrow.down.right").font(.body)
+                    .frame(width: ReaderChrome.actionSize, height: ReaderChrome.actionSize)
+            }.buttonStyle(.borderless).accessibilityLabel(pullRequestString("showComment"))
+        }.font(.callout).foregroundStyle(.secondary).lineLimit(1)
+    }
+
+    private func actions(_ item: PullRequestComment) -> some View {
+        HStack(spacing: ReaderChrome.inset) {
+            if canReveal, let anchor = item.anchor(in: comments) {
+                Button(pullRequestString("reveal")) { reveal(anchor) }
+            }
+            if canReveal, let edit, item.location(on: comments.pull)?.previous == false {
+                if comments.isCheckedOut {
+                    Button(pullRequestString("editLocal")) { edit(item) }
+                } else if canCheckOut && comments.canCheckOut {
+                    Button(pullRequestString("switchAndEdit")) { edit(item) }
+                }
+            }
+            Spacer(minLength: 0)
+            if comments.pull.state == "open" {
+                if let thread = comments.thread(for: item), item.inReplyTo == nil, thread.canChange {
+                    let title = pullRequestString(thread.isResolved ? "reopen" : "resolve")
+                    Button {
+                        changeResolution(item)
+                    } label: {
+                        ViewThatFits(in: .horizontal) {
+                            Text(title).fixedSize()
+                            Image(systemName: thread.isResolved ? "arrow.uturn.backward" : "checkmark.circle")
+                                .frame(width: ReaderChrome.actionSize, height: ReaderChrome.actionSize)
+                        }
+                    }.disabled(!canReply).accessibilityLabel(title).help(title)
+                }
+                if let login = comments.login {
+                    ReplyButton(comment: item, login: login, enabled: canReply, drafts: drafts, send: reply)
+                        .disabled(!canReply).fixedSize()
+                }
+            }
+            if let url = item.destination(for: comments.target) {
+                Button {
+                    open(url)
+                } label: {
+                    Image(systemName: "arrow.up.right.square")
+                        .frame(width: ReaderChrome.actionSize, height: ReaderChrome.actionSize)
+                }.accessibilityLabel(pullRequestString("thread")).help(pullRequestString("thread"))
+            }
+        }.buttonStyle(.borderless).lineLimit(1)
     }
 }
 
@@ -323,8 +340,8 @@ private struct ReplyButton: View {
             showing = true
         }
         .popover(isPresented: $showing) {
-            VStack(alignment: .leading) {
-                Text(pullRequestString("replyPrompt"))
+            VStack(alignment: .leading, spacing: ReaderChrome.inset) {
+                Text(pullRequestString("replyPrompt")).font(.headline)
                 Text(String(format: pullRequestString("replyAs"), login)).foregroundStyle(.secondary)
                 Picker(pullRequestString("replyPrompt"), selection: $preview) {
                     Text("Markdown").tag(false)
@@ -338,8 +355,10 @@ private struct ReplyButton: View {
                             .accessibilityLabel(pullRequestString("replyPrompt"))
                             .disabled(!enabled)
                     }
-                }.frame(width: 350, height: 140)
-                HStack {
+                }.frame(width: 360, height: 156)
+                    .background(Color(nsColor: .textBackgroundColor))
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                HStack(spacing: ReaderChrome.gap) {
                     Spacer()
                     Button(pullRequestString("cancelReply")) { showing = false }
                     Button(pullRequestString("sendReply")) {
@@ -350,7 +369,7 @@ private struct ReplyButton: View {
                         !enabled || bodyText.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                             || bodyText.wrappedValue.utf8.count > 65_536)
                 }
-            }.padding()
+            }.padding(16).buttonStyle(.automatic)
         }
     }
 }

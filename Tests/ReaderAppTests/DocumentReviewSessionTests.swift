@@ -171,6 +171,7 @@ final class DocumentReviewSessionTests: XCTestCase {
         defer { window.close() }
         window.setContentSize(NSSize(width: 940, height: 490))
         let header = try XCTUnwrap(path.superview)
+        XCTAssertFalse(descendants(header).contains { $0 is NSSegmentedControl })
         session.toggle(for: url, root: root)
         try await waitForLoad(session)
         XCTAssertTrue(session.isReady)
@@ -278,7 +279,7 @@ final class DocumentReviewSessionTests: XCTestCase {
                     XCTAssertLessThan(labelFrame.maxX, choiceFrame.minX)
                     XCTAssertLessThanOrEqual(choiceFrame.maxX, body.maxX)
                     XCTAssertEqual(choiceFrame.midY, labelFrame.midY, accuracy: 2)
-                    XCTAssertEqual(labelFrame.midY, body.maxY + 16, accuracy: 1)
+                    XCTAssertEqual(labelFrame.midY, body.maxY + 18, accuracy: 1)
                     XCTAssertLessThanOrEqual(labelFrame.maxY, view.convert(gutter.bounds, from: gutter).maxY)
                     let hit = view.hitTest(view.convert(NSPoint(x: body.midX, y: body.maxY - 38), to: view.superview))
                     XCTAssertTrue(hit === pane || hit?.isDescendant(of: pane) == true)
@@ -313,6 +314,7 @@ final class DocumentReviewSessionTests: XCTestCase {
             if index == 1 { session.toggle(for: url) }
         }
         session.toggle(for: second)
+        XCTAssertFalse(descendants(view).contains { $0 is NSSegmentedControl && !$0.isHiddenOrHasHiddenAncestor })
         XCTAssertFalse(reader.isHidden)
         XCTAssertFalse(session.isReady)
     }

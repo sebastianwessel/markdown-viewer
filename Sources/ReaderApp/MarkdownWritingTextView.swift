@@ -52,6 +52,26 @@ final class MarkdownWritingTextView: NSTextView {
         scrollRangeToVisible(selectedRange())
     }
 
+    var emptyHint = "" {
+        didSet {
+            setAccessibilityPlaceholderValue(emptyHint)
+            needsDisplay = true
+        }
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        guard string.isEmpty, !emptyHint.isEmpty, !hasMarkedText(),
+            let font = typingAttributes[.font] as? NSFont
+        else { return }
+        let origin = textContainerOrigin
+        let rect = NSRect(
+            x: origin.x + 2, y: origin.y, width: max(0, bounds.width - 2 * origin.x - 2),
+            height: max(0, bounds.height - origin.y))
+        (emptyHint as NSString).draw(
+            in: rect, withAttributes: [.font: font, .foregroundColor: NSColor.placeholderTextColor])
+    }
+
     override func drawBackground(in rect: NSRect) {
         super.drawBackground(in: rect)
         MarkdownWritingTable.draw(in: self, dirty: rect)

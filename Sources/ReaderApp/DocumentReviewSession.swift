@@ -599,9 +599,9 @@ final class DocumentReviewSession: NSViewController {
             label.lineBreakMode = .byTruncatingTail
             label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
             NSLayoutConstraint.activate([
-                label.leadingAnchor.constraint(equalTo: surface.leadingAnchor, constant: 10),
+                label.leadingAnchor.constraint(equalTo: surface.leadingAnchor, constant: ReaderChrome.inset),
                 label.trailingAnchor.constraint(lessThanOrEqualTo: choice.leadingAnchor, constant: -4),
-                label.centerYAnchor.constraint(equalTo: reviewSurface.topAnchor, constant: 16),
+                label.centerYAnchor.constraint(equalTo: reviewSurface.topAnchor, constant: 18),
                 choice.trailingAnchor.constraint(equalTo: surface.trailingAnchor, constant: -8),
                 choice.centerYAnchor.constraint(equalTo: label.centerYAnchor),
                 surface.bottomAnchor.constraint(equalTo: reviewSurface.bottomAnchor),
@@ -609,7 +609,7 @@ final class DocumentReviewSession: NSViewController {
         }
         NSLayoutConstraint.activate([
             previous.leadingAnchor.constraint(equalTo: reviewSurface.leadingAnchor),
-            previous.topAnchor.constraint(equalTo: reviewSurface.topAnchor, constant: 32),
+            previous.topAnchor.constraint(equalTo: reviewSurface.topAnchor, constant: 36),
             previous.trailingAnchor.constraint(equalTo: gutter.leadingAnchor),
             gutter.centerXAnchor.constraint(equalTo: reviewSurface.centerXAnchor),
             gutter.widthAnchor.constraint(equalToConstant: ComparisonGutter.width),
@@ -1156,26 +1156,17 @@ private final class ReviewHeader: NSView {
     private var layoutMode: Layout?
     private var modeConstraints: [NSLayoutConstraint] = []
 
-    override var isOpaque: Bool { true }
-
-    override func draw(_ dirtyRect: NSRect) {
-        NSColor.windowBackgroundColor.setFill()
-        dirtyRect.intersection(bounds).fill()
-    }
-
-    init(path: NSView?, controls: NSView) {
+    init(path: NSView?, controls content: NSView) {
         self.path = path
-        self.controls = controls
+        controls = ReaderChrome.glass(around: content, radius: 16)
         super.init(frame: .zero)
-        for item in [path, controls].compactMap({ $0 }) {
-            item.translatesAutoresizingMaskIntoConstraints = false
-            addSubview(item)
-        }
+        controls.translatesAutoresizingMaskIntoConstraints = false
         if let path {
+            path.translatesAutoresizingMaskIntoConstraints = false
+            addSubview(path)
             path.leadingAnchor.constraint(equalTo: leadingAnchor).isActive = true
             path.topAnchor.constraint(equalTo: topAnchor).isActive = true
         }
-        controls.trailingAnchor.constraint(equalTo: trailingAnchor).isActive = true
         let separator = NSBox()
         separator.boxType = .separator
         separator.translatesAutoresizingMaskIntoConstraints = false
@@ -1192,16 +1183,23 @@ private final class ReviewHeader: NSView {
     required init?(coder: NSCoder) { nil }
 
     func showControls(_ show: Bool, split: Bool = false) {
-        controls.isHidden = !show
+        // Unmount the glass and its content together. Inactive controls
+        // must never draw, accept keys or reserve a row in Read or Edit.
+        if show && controls.superview == nil {
+            addSubview(controls)
+            controls.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8).isActive = true
+        } else if !show {
+            controls.removeFromSuperview()
+        }
         updateLayout(for: bounds.width, split: split)
     }
 
     func updateLayout(for width: CGFloat, split: Bool) {
         // The split layout moves a segmented control to each pane. Return
         // that space to the breadcrumb before wrapping onto a second row.
-        let controlsWidth: CGFloat = split ? 208 : 288
+        let controlsWidth: CGFloat = split ? 228 : 304
         let share = path != nil && width >= 304 + controlsWidth
-        let mode: Layout = controls.isHidden ? .reading : (share ? .shared(controlsWidth) : .stacked)
+        let mode: Layout = controls.superview == nil ? .reading : (share ? .shared(controlsWidth) : .stacked)
         guard layoutMode != mode else { return }
         layoutMode = mode
         NSLayoutConstraint.deactivate(modeConstraints)
@@ -1210,16 +1208,19 @@ private final class ReviewHeader: NSView {
             modeConstraints = [
                 path.trailingAnchor.constraint(equalTo: controls.leadingAnchor),
                 controls.widthAnchor.constraint(equalToConstant: width),
-                controls.topAnchor.constraint(equalTo: topAnchor),
-                bottomAnchor.constraint(equalTo: controls.bottomAnchor),
+                controls.centerYAnchor.constraint(equalTo: centerYAnchor),
+                controls.heightAnchor.constraint(equalToConstant: 32),
                 bottomAnchor.constraint(equalTo: pathBottom),
             ]
+        } else if mode == .reading {
+            modeConstraints = [bottomAnchor.constraint(equalTo: pathBottom)]
+            if let path { modeConstraints.append(path.trailingAnchor.constraint(equalTo: trailingAnchor)) }
         } else {
             modeConstraints = [
-                controls.leadingAnchor.constraint(equalTo: leadingAnchor),
+                controls.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
                 controls.topAnchor.constraint(equalTo: pathBottom),
                 controls.heightAnchor.constraint(equalToConstant: 32),
-                bottomAnchor.constraint(equalTo: mode == .reading ? pathBottom : controls.bottomAnchor),
+                bottomAnchor.constraint(equalTo: controls.bottomAnchor, constant: 4),
             ]
             if let path { modeConstraints.append(path.trailingAnchor.constraint(equalTo: trailingAnchor)) }
         }

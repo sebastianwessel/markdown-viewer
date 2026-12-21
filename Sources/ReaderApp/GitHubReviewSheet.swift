@@ -41,21 +41,20 @@ final class GitHubReviewSheet: NSObject, NSWindowDelegate, NSMenuItemValidation,
         self.client = client
         self.drafts = drafts
         panel = NSPanel(
-            contentRect: NSRect(x: 0, y: 0, width: 540, height: 510),
-            styleMask: [.titled], backing: .buffered, defer: false)
+            contentRect: NSRect(x: 0, y: 0, width: 570, height: 540),
+            styleMask: [.titled, .resizable], backing: .buffered, defer: false)
         super.init()
         panel.isReleasedWhenClosed = false
         panel.delegate = self
         panel.title = gitHubReviewString("Prepare GitHub Review")
-        let root = NSView()
-        panel.contentView = root
-        status.preferredMaxLayoutWidth = 500
+        panel.contentMinSize = NSSize(width: 540, height: 510)
+        status.preferredMaxLayoutWidth = 530
         status.isSelectable = true
         account.lineBreakMode = .byTruncatingMiddle
         branch.lineBreakMode = .byTruncatingMiddle
-        account.font = .systemFont(ofSize: 13, weight: .semibold)
+        account.font = ReviewSheetLayout.headingFont
         branch.textColor = .secondaryLabelColor
-        branch.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
+        branch.font = ReviewSheetLayout.pathFont
         picker.setAccessibilityLabel(gitHubReviewString("Pull request"))
         picker.cell?.lineBreakMode = .byTruncatingTail
         picker.target = self
@@ -93,19 +92,11 @@ final class GitHubReviewSheet: NSObject, NSWindowDelegate, NSMenuItemValidation,
         open.action = #selector(openGitHub)
         open.isHidden = true
 
-        let buttons = NSStackView(views: [open, NSView(), progress, cancel, action])
-        buttons.spacing = 8
+        let buttons = ReviewSheetLayout.footer(
+            leading: [open], progress: progress, cancel: cancel, primary: action)
         let stack = NSStackView(views: [account, picker, branch, status])
-        stack.orientation = .vertical
-        stack.detachesHiddenViews = false
-        stack.alignment = .leading
-        stack.spacing = 10
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        root.addSubview(stack)
-        let scroll = NSScrollView()
-        scroll.hasVerticalScroller = true
-        scroll.autohidesScrollers = true
-        scroll.borderType = .bezelBorder
+        ReviewSheetLayout.install(stack, in: panel)
+        let scroll = ReviewScrollView()
         text.isEditable = false
         text.isSelectable = true
         text.usesFindBar = true
@@ -131,12 +122,6 @@ final class GitHubReviewSheet: NSObject, NSWindowDelegate, NSMenuItemValidation,
             view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
             view.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
         }
-        NSLayoutConstraint.activate([
-            stack.topAnchor.constraint(equalTo: root.topAnchor, constant: 18),
-            stack.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 20),
-            stack.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -20),
-            stack.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -16),
-        ])
     }
 
     func begin(on parent: NSWindow, completion: @escaping () -> Void) {

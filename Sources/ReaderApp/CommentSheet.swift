@@ -63,7 +63,7 @@ final class CommentSheet: NSObject, NSTextViewDelegate, NSPopoverDelegate {
         self.draft = draft
         self.save = save
         panel = NSPanel(
-            contentRect: NSRect(x: 0, y: 0, width: 398, height: 246),
+            contentRect: NSRect(x: 0, y: 0, width: 416, height: 260),
             styleMask: [.titled], backing: .buffered, defer: false)
         super.init()
         panel.title = reviewString(draft.comment.isEmpty ? "Add Comment" : "Edit Comment")
@@ -74,15 +74,15 @@ final class CommentSheet: NSObject, NSTextViewDelegate, NSPopoverDelegate {
         panel.contentView = root
         let passage = draft.isDocument ? reviewString("Whole document") : draft.anchor.quote
         let quote = NSTextField(labelWithString: passage)
-        quote.font = .systemFont(ofSize: 13, weight: .medium)
-        quote.textColor = .secondaryLabelColor
+        quote.font = .systemFont(ofSize: NSFont.systemFontSize, weight: .medium)
+        quote.textColor = .labelColor
         quote.lineBreakMode = .byTruncatingTail
         quote.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         quote.toolTip = passage
         let revision = NSTextField(labelWithString: "")
         if let source = draft.source, source.path != nil || source.commit != nil {
             revision.stringValue = localized(source.side == "previous" ? "changes.before" : "changes.current")
-            revision.font = .systemFont(ofSize: 12, weight: .semibold)
+            revision.font = .systemFont(ofSize: NSFont.smallSystemFontSize, weight: .semibold)
             revision.textColor = .secondaryLabelColor
             revision.toolTip = source.commit
         }
@@ -97,22 +97,20 @@ final class CommentSheet: NSObject, NSTextViewDelegate, NSPopoverDelegate {
         }
         purpose.target = self
         purpose.action = #selector(changeIntent)
-        hint.font = .systemFont(ofSize: 12)
+        hint.font = .preferredFont(forTextStyle: .callout)
         hint.textColor = .secondaryLabelColor
 
-        let scroll = input.makeDraftScrollView()
+        let scroll = input.makeReviewScrollView()
         if #available(macOS 15, *) { input.writingToolsBehavior = .complete }
         input.setAccessibilityLabel(reviewString("Comment"))
         input.string = proposed ?? draft.comment
         input.delegate = self
 
         cancelButton.title = reviewString("Cancel")
-        cancelButton.bezelStyle = .push
         cancelButton.target = self
         cancelButton.action = #selector(cancelComment)
         cancelButton.keyEquivalent = "\u{1b}"
         saveButton.title = reviewString("Save")
-        saveButton.bezelStyle = .push
         saveButton.target = self
         saveButton.action = #selector(saveComment)
         saveButton.keyEquivalent = "\r"
@@ -120,11 +118,7 @@ final class CommentSheet: NSObject, NSTextViewDelegate, NSPopoverDelegate {
         saveButton.toolTip = reviewString("Save Comment") + " (⌘↩)"
 
         let deletion = reviewString("Delete Annotation")
-        deleteButton.image = NSImage(systemSymbolName: "trash", accessibilityDescription: deletion)
-        deleteButton.imagePosition = .imageOnly
-        deleteButton.bezelStyle = .toolbar
-        deleteButton.toolTip = deletion
-        deleteButton.setAccessibilityLabel(deletion)
+        ReviewSheetLayout.symbol(deleteButton, title: deletion, image: "trash")
         deleteButton.target = self
         deleteButton.action = #selector(deleteComment)
         deleteButton.isHidden = true
@@ -139,14 +133,14 @@ final class CommentSheet: NSObject, NSTextViewDelegate, NSPopoverDelegate {
         resolveButton.action = #selector(toggleResolved)
         resolveButton.isHidden = true
 
-        let buttons = NSStackView(views: [deleteButton, resolveButton, NSView(), cancelButton, saveButton])
-        buttons.spacing = 8
+        let buttons = ReviewSheetLayout.footer(
+            leading: [deleteButton, resolveButton], cancel: cancelButton, primary: saveButton)
         for child in [quote, revision, purpose, hint, scroll, buttons] as [NSView] {
             child.translatesAutoresizingMaskIntoConstraints = false
             root.addSubview(child)
         }
         NSLayoutConstraint.activate([
-            quote.topAnchor.constraint(equalTo: root.topAnchor, constant: 14),
+            quote.topAnchor.constraint(equalTo: root.topAnchor, constant: 16),
             quote.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 16),
             quote.trailingAnchor.constraint(equalTo: revision.leadingAnchor, constant: -8),
             revision.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -16),
@@ -154,7 +148,7 @@ final class CommentSheet: NSObject, NSTextViewDelegate, NSPopoverDelegate {
             purpose.topAnchor.constraint(equalTo: quote.bottomAnchor, constant: 10),
             purpose.leadingAnchor.constraint(equalTo: quote.leadingAnchor),
             purpose.trailingAnchor.constraint(equalTo: revision.trailingAnchor),
-            hint.topAnchor.constraint(equalTo: purpose.bottomAnchor, constant: 6),
+            hint.topAnchor.constraint(equalTo: purpose.bottomAnchor, constant: ReaderChrome.gap),
             hint.leadingAnchor.constraint(equalTo: quote.leadingAnchor),
             hint.trailingAnchor.constraint(equalTo: purpose.trailingAnchor),
             scroll.topAnchor.constraint(equalTo: hint.bottomAnchor, constant: 10),
@@ -163,7 +157,7 @@ final class CommentSheet: NSObject, NSTextViewDelegate, NSPopoverDelegate {
             buttons.topAnchor.constraint(equalTo: scroll.bottomAnchor, constant: 12),
             buttons.leadingAnchor.constraint(equalTo: quote.leadingAnchor),
             buttons.trailingAnchor.constraint(equalTo: purpose.trailingAnchor),
-            buttons.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -14),
+            buttons.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -16),
         ])
         panel.initialFirstResponder = input
         updateControls()

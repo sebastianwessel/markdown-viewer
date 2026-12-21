@@ -10,7 +10,7 @@
 "Image Location" = "Bildadresse";
 "Destination" = "Ziel";
 "images/photo.png or https://…" = "bilder/foto.png oder https://…";
-"https://…, #heading or guide.md" = "https://…, #überschrift oder anleitung.md";
+"https://…, #heading or guide.md" = "https://…, #titel oder hilfe.md";
 "Describe the image" = "Bild beschreiben";
 "Use the destination as text" = "Ziel als Text verwenden";
 "Choose…" = "Auswählen…";

@@ -114,7 +114,7 @@ final class ContentsSidebarTests: XCTestCase {
         XCTAssertEqual(tabs.segmentCount, 3)
     }
 
-    func testInspectorRetainsChatDraftWithoutKeepingWideLayoutOrCloseButton() throws {
+    func testInspectorRetainsChatDraftWithoutMovingTabsOrKeepingWideLayout() throws {
         _ = NSApplication.shared
         let sidebar = ContentsSidebar()
         let window = NSWindow(
@@ -124,7 +124,6 @@ final class ContentsSidebarTests: XCTestCase {
         window.contentView?.addSubview(sidebar.view)
         defer { window.close() }
         let tabs = try XCTUnwrap(sidebar.view.subviews.compactMap { $0 as? NSSegmentedControl }.first)
-        let close = try XCTUnwrap(sidebar.view.subviews.compactMap { $0 as? NSButton }.first)
         let draft = NSTextField(string: "Do the new steps cover rollback?")
         draft.widthAnchor.constraint(greaterThanOrEqualToConstant: 400).isActive = true
         var changes: [Bool] = []
@@ -134,7 +133,9 @@ final class ContentsSidebarTests: XCTestCase {
         }
         sidebar.view.setFrameSize(NSSize(width: 440, height: 600))
         sidebar.attachChat(draft)
-        XCTAssertFalse(close.isHidden)
+        sidebar.view.layoutSubtreeIfNeeded()
+        let tabFrame = tabs.frame
+        XCTAssertFalse(sidebar.view.subviews.contains { $0 is NSButton })
         XCTAssertEqual(tabs.controlSize, .regular)
         XCTAssertEqual(tabs.segmentDistribution, .fillEqually)
         XCTAssertEqual(tabs.accessibilityLabel(), sidebarString("Inspector view"))
@@ -147,7 +148,8 @@ final class ContentsSidebarTests: XCTestCase {
         XCTAssertEqual(tabs.selectedSegment, 1)
         XCTAssertEqual(tabs.toolTip(forSegment: 1), assistantString("Assistant"))
         sidebar.showOutline()
-        XCTAssertTrue(close.isHidden)
+        sidebar.view.layoutSubtreeIfNeeded()
+        XCTAssertEqual(tabs.frame, tabFrame)
         XCTAssertNil(draft.window)
         sidebar.view.setFrameSize(NSSize(width: 180, height: 600))
         sidebar.view.layoutSubtreeIfNeeded()

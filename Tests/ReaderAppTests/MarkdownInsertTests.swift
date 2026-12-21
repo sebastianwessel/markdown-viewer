@@ -89,6 +89,34 @@ final class MarkdownInsertTests: XCTestCase {
         XCTAssertEqual(sheet.hint.stringValue, insertString("Remote images aren’t downloaded for this preview."))
     }
 
+    func testNarrowEditorKeepsInsertionControlsAndConfirmationVisible() throws {
+        _ = NSApplication.shared
+        let available = NSSize(width: 520, height: 340)
+        for kind in [MarkdownInsertController.Kind.link, .image, .table, .mermaid] {
+            let sheet = InsertSheet(kind, url: nil, selection: "", available: available)
+            let root = try XCTUnwrap(sheet.panel.contentView)
+            root.layoutSubtreeIfNeeded()
+            XCTAssertLessThanOrEqual(root.bounds.width, available.width)
+            XCTAssertLessThanOrEqual(root.bounds.height, available.height)
+            XCTAssertTrue(root.bounds.contains(sheet.confirm.convert(sheet.confirm.bounds, to: root)))
+            XCTAssertGreaterThanOrEqual(sheet.confirm.bounds.width, sheet.confirm.intrinsicContentSize.width)
+            switch kind {
+            case .link, .image:
+                let end = sheet.address.convert(sheet.address.bounds, to: root)
+                XCTAssertGreaterThan(end.width, 180)
+                XCTAssertEqual(sheet.label.convert(sheet.label.bounds, to: root).minX, end.minX, accuracy: 1)
+            case .table:
+                let grid = try XCTUnwrap(sheet.grid)
+                let fields = try XCTUnwrap(grid.firstField?.superview).subviews.compactMap { $0 as? NSTextField }
+                XCTAssertEqual(fields.count, 9)
+                XCTAssertLessThanOrEqual(fields[2].frame.maxX, grid.scroll.contentSize.width)
+            case .mermaid:
+                XCTAssertGreaterThan(sheet.preview.frame.width, 180)
+                XCTAssertGreaterThan(sheet.code.bounds.width, 180)
+            }
+        }
+    }
+
     func testSheetGeometryAndSelection() throws {
         _ = NSApplication.shared
         for kind: MarkdownInsertController.Kind in [.mermaid, .link, .image, .table] {

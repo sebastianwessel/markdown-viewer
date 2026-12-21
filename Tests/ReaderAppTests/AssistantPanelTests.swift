@@ -82,4 +82,116 @@ final class AssistantPanelTests: XCTestCase {
         panel.updateComposer()
         XCTAssertEqual(panel.submit.accessibilityLabel(), panel.submit.title)
     }
+
+    private func settle(_ condition: () -> Bool, line: UInt = #line) async throws {
+        for _ in 0..<200 {
+            if condition() { return }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertTrue(condition(), line: line)
+    }
+
+    private func choose(_ title: String, on panel: AssistantPanel) throws {
+        let control = panel.modes
+        XCTAssertFalse(control.isHidden)
+        control.selectItem(withTitle: assistantString(title))
+        XCTAssertEqual(control.titleOfSelectedItem, assistantString(title))
+        XCTAssertTrue(control.sendAction(control.action, to: control.target))
+    }
+
+    func testDockedReviewKeepsItsGeometryAndPositionInConversation() async throws {
+        _ = NSApplication.shared
+        let sidebar = ContentsSidebar()
+        sidebar.attachNotes(NSView())
+        let host = NSWindow(contentViewController: sidebar)
+        defer { host.close() }
+        host.setContentSize(NSSize(width: 400, height: 480))
+        let root = try XCTUnwrap(host.contentView)
+        root.layoutSubtreeIfNeeded()
+        let tabs = try XCTUnwrap(root.subviews.compactMap { $0 as? NSSegmentedControl }.first)
+        let tabFrame = tabs.frame
+        let document = URL(fileURLWithPath: "/tmp/Atlas-\(UUID()).md")
+        let path = GitChange(
+            root: document.deletingLastPathComponent(), path: document.lastPathComponent, oldPath: nil,
+            status: .modified)
+        let before = ["Copy", "Verify", "Cutover", "Rollback"].map { "## \($0)\nWait 5 seconds.\n" }.joined()
+        let after = before.replacing("5 seconds", with: "30 seconds")
+        let diff = "@@ -1 +1 @@\n-Wait 5 seconds.\n+Wait 30 seconds."
+        let snapshot = GitSnapshot(
+            change: path, changes: [path], baseCommit: "base", currentCommit: nil, old: Data(before.utf8),
+            new: Data(after.utf8), diff: diff)
+        let summary = sidebar.summary
+        summary.update(SummaryInput(id: UUID(), snapshot: snapshot))
+        var openings = [String]()
+        summary.onShow = { _, item, _ in
+            openings.append(item.section)
+            return true
+        }
+        let chat = try XCTUnwrap(
+            ReviewAssistant(
+                document: document, markdown: nil, diff: diff, selection: nil, current: after, previous: before))
+        defer { chat.close() }
+        chat.services.availability = { .available }
+        chat.services.defaults = UserDefaults(suiteName: UUID().uuidString)!
+        #if !APP_STORE
+            chat.services.discover = { [] }
+        #endif
+        chat.services.localAnswer = { _ in
+            XCTFail("Changing pages must stay local")
+            return ""
+        }
+        chat.configure(summary: summary, revision: UUID().uuidString, pull: false, writer: false)
+        chat.dock(in: sidebar)
+        let panel = chat.panel
+        try await settle { panel.refresh.isEnabled && panel.nextFinding.isEnabled && summary.brief != nil }
+        root.layoutSubtreeIfNeeded()
+        XCTAssertEqual(tabs.frame, tabFrame)
+        XCTAssertEqual(panel.modes.titleOfSelectedItem, assistantString("Highlights"))
+        let editor = try XCTUnwrap(panel.question.enclosingScrollView)
+        let controls =
+            [
+                panel.providers, panel.source, panel.more, panel.modes, panel.progressLabel, panel.previousFinding,
+                panel.nextFinding, editor, panel.submit, panel.body,
+            ] as [NSView]
+        func frames() -> [NSRect] {
+            root.layoutSubtreeIfNeeded()
+            return controls.map { $0.convert($0.bounds, to: root) }
+        }
+        for width: CGFloat in [400, 526] {
+            host.appearance = NSAppearance(named: width == 400 ? .aqua : .darkAqua)
+            host.setContentSize(NSSize(width: width, height: 480))
+            let initial = frames()
+            for title in ["Conversation", "Highlights", "Conversation"] {
+                try choose(title, on: panel)
+                XCTAssertEqual(frames(), initial)
+                XCTAssertTrue(controls.allSatisfy { !$0.isHiddenOrHasHiddenAncestor })
+                XCTAssertEqual(panel.welcome.isHidden, title == "Highlights")
+                XCTAssertEqual(panel.progressLabel.stringValue, summary.progressText)
+            }
+            panel.status.stringValue = String(repeating: "Source changed. ", count: 6)
+            panel.updateComposer()
+            XCTAssertEqual(frames().dropLast(), initial.dropLast())
+            panel.status.stringValue = ""
+            panel.updateComposer()
+            try choose("Highlights", on: panel)
+        }
+        try choose("Conversation", on: panel)
+        panel.nextFinding.performClick(nil)
+        XCTAssertEqual(summary.position, 1)
+        XCTAssertEqual(openings, ["Verify"])
+        XCTAssertEqual(panel.modes.titleOfSelectedItem, assistantString("Highlights"))
+        XCTAssertTrue(panel.previousFinding.isEnabled)
+        panel.nextFinding.performClick(nil)
+        panel.nextFinding.performClick(nil)
+        XCTAssertEqual(summary.position, 3)
+        XCTAssertTrue(summary.expanded)
+        XCTAssertFalse(panel.nextFinding.isEnabled)
+        panel.previousFinding.performClick(nil)
+        XCTAssertEqual(summary.position, 2)
+        var closed = false
+        sidebar.onEndChat = { closed = true }
+        let close = try XCTUnwrap(panel.more.item(withTitle: sidebarString("Close Assistant")))
+        XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(close.action), to: close.target, from: close))
+        XCTAssertTrue(closed)
+    }
 }

@@ -570,11 +570,11 @@ final class NavigationStateCoherenceTests: XCTestCase {
             XCTAssertFalse(session.isActive)
             XCTAssertTrue(session.timeline.available)
             XCTAssertTrue(session.timeline.hasPassage)
-            XCTAssertEqual(session.timeline.bar.intrinsicContentSize.height, 42)
+            XCTAssertEqual(session.timeline.bar.intrinsicContentSize.height, 32)
             XCTAssertNotNil(session.timeline.bar.superview)
             XCTAssertEqual(session.timeline.count, 2)
             controller.showParagraphHistory()
-            try await waitUntil { session.timeline.focused && session.timeline.bar.intrinsicContentSize.height > 42 }
+            try await waitUntil { session.timeline.focused && session.timeline.bar.intrinsicContentSize.height > 32 }
             session.timeline.bar.onSelect?(0)
             try await waitUntil { session.isPreviewingHistory }
             XCTAssertFalse(session.isActive)

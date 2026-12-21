@@ -7,7 +7,7 @@ final class InsertTableGrid: NSObject, NSTextFieldDelegate {
     }
 
     let controls = NSStackView()
-    let scroll = NSScrollView()
+    let scroll = ReviewScrollView()
     private let canvas = GridView()
     private let rows = NSStepper()
     private let columns = NSStepper()
@@ -53,18 +53,18 @@ final class InsertTableGrid: NSObject, NSTextFieldDelegate {
             stepper.target = self
             stepper.action = #selector(resize)
             count.alignment = .right
-            count.font = .monospacedDigitSystemFont(ofSize: 13, weight: .medium)
+            count.font = .monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .medium)
             count.widthAnchor.constraint(equalToConstant: 20).isActive = true
             controls.addArrangedSubview(NSTextField(labelWithString: title))
             controls.addArrangedSubview(count)
             controls.addArrangedSubview(stepper)
             controls.setCustomSpacing(20, after: stepper)
         }
-        scroll.heightAnchor.constraint(equalToConstant: 215).isActive = true
-        scroll.hasVerticalScroller = true
+        controls.spacing = ReaderChrome.gap
         scroll.hasHorizontalScroller = true
-        scroll.autohidesScrollers = true
-        scroll.borderType = .bezelBorder
+        scroll.contentView.postsFrameChangedNotifications = true
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(resize), name: NSView.frameDidChangeNotification, object: scroll.contentView)
         scroll.documentView = canvas
         resize()
         for (row, cells) in values.enumerated() {
@@ -103,11 +103,14 @@ final class InsertTableGrid: NSObject, NSTextFieldDelegate {
         let height = rows.integerValue + 1
         columnCount.integerValue = width
         rowCount.integerValue = height - 1
-        let cellWidth = max(142, floor(558 / CGFloat(width)))
-        canvas.setFrameSize(NSSize(width: cellWidth * CGFloat(width) + 10, height: CGFloat(height * 30 + 42)))
+        let inset = ReaderChrome.gap
+        let cellWidth = max(136, floor((scroll.contentSize.width - inset) / CGFloat(width)))
+        let rowHeight = ReaderChrome.actionSize + 4
+        let size = NSSize(
+            width: cellWidth * CGFloat(width) + inset, height: CGFloat(height + 1) * rowHeight + inset)
+        if canvas.frame.size != size { canvas.setFrameSize(size) }
         while alignment.count < width {
             let choice = NSPopUpButton()
-            choice.controlSize = .small
             choice.addItems(withTitles: ["Default", "Left", "Center", "Right"].map(insertString))
             choice.setAccessibilityLabel(String(format: insertString("Column %ld alignment"), alignment.count + 1))
             canvas.addSubview(choice)
@@ -115,7 +118,9 @@ final class InsertTableGrid: NSObject, NSTextFieldDelegate {
         }
         for (index, menu) in alignment.enumerated() {
             menu.isHidden = index >= width
-            menu.frame = NSRect(x: CGFloat(index) * cellWidth + 6, y: 6, width: cellWidth - 4, height: 24)
+            menu.frame = NSRect(
+                x: CGFloat(index) * cellWidth + inset, y: inset,
+                width: cellWidth - inset, height: menu.intrinsicContentSize.height)
         }
         while fields.count < height { fields.append([]) }
         for row in fields.indices {
@@ -126,7 +131,7 @@ final class InsertTableGrid: NSObject, NSTextFieldDelegate {
                 let column = fields[row].count + 1
                 let title = String(format: insertString("Header %ld"), column)
                 if row == 0 {
-                    field.font = .boldSystemFont(ofSize: 13)
+                    field.font = .boldSystemFont(ofSize: NSFont.systemFontSize)
                     field.placeholderString = title
                 }
                 field.setAccessibilityLabel(
@@ -137,7 +142,8 @@ final class InsertTableGrid: NSObject, NSTextFieldDelegate {
             for (index, field) in fields[row].enumerated() {
                 field.isHidden = index >= width || row >= height
                 field.frame = NSRect(
-                    x: CGFloat(index) * cellWidth + 8, y: CGFloat(row * 30 + 36), width: cellWidth - 7, height: 23)
+                    x: CGFloat(index) * cellWidth + inset, y: CGFloat(row + 1) * rowHeight + inset,
+                    width: cellWidth - inset, height: field.intrinsicContentSize.height)
             }
         }
         canvas.window?.recalculateKeyViewLoop()

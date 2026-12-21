@@ -45,28 +45,12 @@ final class TimelineBar: NSView {
     private var slim: Bool { reading && !expanded }
 
     override var intrinsicContentSize: NSSize {
-        NSSize(width: NSView.noIntrinsicMetric, height: expanded ? 112 : slim ? 42 : 60)
+        NSSize(width: NSView.noIntrinsicMetric, height: expanded ? 96 : slim ? 32 : 48)
     }
 
     override init(frame: NSRect) {
         super.init(frame: frame)
-        let background: NSView
-        if #available(macOS 26, *) {
-            let glass = NSGlassEffectView()
-            glass.cornerRadius = 20
-            glass.contentView = host
-            background = glass
-        } else {
-            let material = NSVisualEffectView()
-            material.material = .popover
-            material.blendingMode = .withinWindow
-            material.wantsLayer = true
-            material.layer?.cornerRadius = 16
-            material.layer?.masksToBounds = true
-            material.addSubview(host)
-            host.autoresizingMask = [.width, .height]
-            background = material
-        }
+        let background = ReaderChrome.glass(around: host, radius: 16)
         background.frame = bounds
         background.autoresizingMask = [.width, .height]
         addSubview(background)
@@ -106,12 +90,8 @@ final class TimelineBar: NSView {
     required init?(coder: NSCoder) { nil }
 
     private func button(_ button: NSButton, _ symbol: String, _ key: String, _ action: Selector) {
-        button.isBordered = false
-        button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
         button.title = timelineString(key)
-        button.imagePosition = .imageOnly
-        button.toolTip = button.title
-        button.setAccessibilityLabel(button.title)
+        ReaderChrome.configureAction(button, title: button.title, symbol: symbol)
         button.target = self
         button.action = action
         if button.superview == nil { host.addSubview(button) }
@@ -146,7 +126,6 @@ final class TimelineBar: NSView {
         let count = String(format: timelineString("position"), ordinal, items.count)
         position.stringValue = "\(ordinal) / \(items.count)"
         position.setAccessibilityValue(count)
-        date.stringValue = partial ? timelineString("partialLabel") : ruler.dateLabel(index)
         date.textColor = partial ? .labelColor : .secondaryLabelColor
         subject.stringValue = item?.title ?? ""
         let working = localized("workingCopy", table: "ComparisonFooter")
@@ -170,6 +149,10 @@ final class TimelineBar: NSView {
         super.layout()
         let width = bounds.width
         ruler.slim = slim
+        position.font = .monospacedDigitSystemFont(
+            ofSize: slim ? NSFont.smallSystemFontSize : NSFont.systemFontSize, weight: .medium)
+        date.isHidden = false
+        date.stringValue = partial ? timelineString("partialLabel") : ruler.dateLabel(selected)
         if slim {
             layoutRead(width)
             return
@@ -180,48 +163,55 @@ final class TimelineBar: NSView {
         let lastWidth = compact ? 32 : ceil(last.intrinsicContentSize.width) + 10
         // Keep the ruler stationary as the selected date and ordinal change.
         let digits = String(ruler.items.count).count
-        let positionWidth: CGFloat = max(64, CGFloat(digits * 16 + 18))
-        close.frame = NSRect(x: width - 40, y: 14, width: 32, height: 32)
+        let positionWidth: CGFloat = max(width < 340 ? 54 : 64, CGFloat(digits * 16 + 18))
+        close.frame = NSRect(x: width - 40, y: 8, width: 32, height: 32)
         details.frame = close.frame.offsetBy(dx: -32, dy: 0)
-        last.frame = NSRect(x: details.frame.minX - lastWidth, y: 14, width: lastWidth, height: 32)
-        position.frame = NSRect(x: last.frame.minX - positionWidth - 4, y: 31, width: positionWidth, height: 18)
-        date.frame = NSRect(x: position.frame.minX, y: 13, width: positionWidth, height: 16)
-        older.frame = NSRect(x: 8, y: 14, width: 32, height: 32)
-        newer.frame = NSRect(x: position.frame.minX - 36, y: 14, width: 32, height: 32)
-        ruler.frame = NSRect(x: 40, y: 6, width: max(0, newer.frame.minX - 40), height: 48)
+        last.frame = NSRect(x: details.frame.minX - lastWidth, y: 8, width: lastWidth, height: 32)
+        position.frame = NSRect(x: last.frame.minX - positionWidth - 4, y: 25, width: positionWidth, height: 18)
+        date.frame = NSRect(x: position.frame.minX, y: 7, width: positionWidth, height: 16)
+        older.frame = NSRect(x: 8, y: 8, width: 32, height: 32)
+        newer.frame = NSRect(x: position.frame.minX - 36, y: 8, width: 32, height: 32)
+        ruler.frame = NSRect(x: 40, y: 0, width: max(0, newer.frame.minX - 40), height: 48)
         subject.isHidden = !expanded
         metadata.isHidden = !expanded
         scopePicker.isHidden = !expanded || !hasScope
         let picker = scopePicker.isHidden ? NSSize.zero : scopePicker.intrinsicContentSize
         scopePicker.frame = NSRect(
-            x: width - picker.width - 14, y: 91 - picker.height / 2, width: picker.width, height: picker.height)
+            x: width - picker.width - 14, y: 80 - picker.height / 2, width: picker.width, height: picker.height)
         let textWidth = max(0, width - 32 - picker.width)
-        subject.frame = NSRect(x: 14, y: 84, width: textWidth, height: 18)
-        metadata.frame = NSRect(x: 14, y: 58, width: max(0, width - 28), height: 16)
+        subject.frame = NSRect(x: 14, y: 69, width: textWidth, height: 18)
+        metadata.frame = NSRect(x: 14, y: 49, width: max(0, width - 28), height: 15)
     }
 
     /// Keep a full-size pointer target even when the reader has little vertical space.
     private func layoutRead(_ width: CGFloat) {
         subject.isHidden = true
         metadata.isHidden = true
-        close.frame = NSRect(x: width - 36, y: 5, width: 32, height: 32)
-        details.frame = close.frame.offsetBy(dx: -32, dy: 0)
+        let size = ReaderChrome.actionSize
+        close.frame = NSRect(x: width - size - 4, y: 2, width: size, height: size)
+        details.frame = close.frame.offsetBy(dx: -size, dy: 0)
         last.imagePosition = .imageOnly
-        last.frame = details.frame.offsetBy(dx: -32, dy: 0)
-        position.frame = NSRect(x: last.frame.minX - 60, y: 21, width: 60, height: 17)
-        date.frame = NSRect(x: position.frame.minX, y: 5, width: 60, height: 16)
-        scopePicker.isHidden = !hasScope || width < 490
-        let picker = scopePicker.isHidden ? NSSize.zero : scopePicker.intrinsicContentSize
-        scopePicker.frame = NSRect(x: 10, y: 21 - picker.height / 2, width: picker.width, height: picker.height)
-        older.frame = NSRect(x: 4 + (scopePicker.isHidden ? 0 : picker.width + 12), y: 5, width: 32, height: 32)
-        newer.frame = NSRect(x: position.frame.minX - 32, y: 5, width: 32, height: 32)
-        ruler.frame = NSRect(x: older.frame.maxX, y: 1, width: max(0, newer.frame.minX - older.frame.maxX), height: 40)
-        let narrowScope = hasScope && scopePicker.isHidden
-        if narrowScope {
-            position.stringValue = scopePicker.label(forSegment: focused ? 1 : 0) ?? ""
-        } else {
-            position.stringValue = "\(selected + 1) / \(ruler.items.count)"
+        last.frame = details.frame.offsetBy(dx: -size, dy: 0)
+
+        // The ruler stays put as dates, digit counts and the selected change
+        // vary. Extended metadata remains available by expansion and VoiceOver.
+        let picker = scopePicker.intrinsicContentSize
+        scopePicker.isHidden = !hasScope || width < 380 + picker.width
+        scopePicker.frame = NSRect(x: 8, y: 16 - picker.height / 2, width: picker.width, height: picker.height)
+        let scoped = hasScope && scopePicker.isHidden
+        // A scope or coverage warning can replace the date, never the ordinal.
+        if scoped && !partial {
+            date.stringValue = scopePicker.label(forSegment: focused ? 1 : 0) ?? ""
         }
+        let dateWidth: CGFloat = scoped || partial || width >= 400 ? 58 : 0
+        date.isHidden = dateWidth == 0
+        date.frame = NSRect(x: last.frame.minX - dateWidth, y: 8, width: dateWidth, height: 16)
+        let positionWidth: CGFloat = max(52, CGFloat(String(ruler.items.count).count * 14 + 12))
+        position.frame = NSRect(x: date.frame.minX - positionWidth, y: 8, width: positionWidth, height: 16)
+        let start = scopePicker.isHidden ? 4 : picker.width + 12
+        older.frame = NSRect(x: start, y: 2, width: size, height: size)
+        newer.frame = NSRect(x: position.frame.minX - size, y: 2, width: size, height: size)
+        ruler.frame = NSRect(x: older.frame.maxX, y: 0, width: max(0, newer.frame.minX - older.frame.maxX), height: 32)
     }
 
     @objc private func changeScope() { onFocus?(scopePicker.selectedSegment == 1) }
@@ -294,18 +284,20 @@ private final class TimelineRuler: NSSlider {
             for i in 0...(majors * subdivisions) {
                 let major = i.isMultiple(of: subdivisions)
                 tick(
-                    CGFloat(i) / CGFloat(majors * subdivisions), width: major ? 2 : 1, height: major ? 18 : 8,
+                    CGFloat(i) / CGFloat(majors * subdivisions), width: major && !slim ? 2 : 1,
+                    height: slim ? (major ? 12 : 5) : (major ? 16 : 7),
                     color: major ? .secondaryLabelColor : .tertiaryLabelColor)
             }
         }
         let current = items.count > 1 ? doubleValue / Double(steps) : 0.5
-        tick(current, width: 12, height: 34, color: .controlAccentColor.withAlphaComponent(0.15))
-        tick(current, width: 4, height: 28, color: .controlAccentColor)
+        tick(current, width: slim ? 9 : 12, height: slim ? 24 : 32, color: .controlAccentColor.withAlphaComponent(0.15))
+        tick(current, width: slim ? 3 : 4, height: slim ? 18 : 26, color: .controlAccentColor)
         guard !slim else { return }
         let attributes: [NSAttributedString.Key: Any] = [
             .font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize),
             .foregroundColor: NSColor.secondaryLabelColor,
         ]
+        guard length > 80 else { return }
         let spans = min(items.count - 1, max(1, Int(length / 85)))
         var right: CGFloat = 0
         var previous = ""

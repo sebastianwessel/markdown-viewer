@@ -149,7 +149,7 @@ final class TimelineController {
         collapsed.isActive = false
         bar.translatesAutoresizingMaskIntoConstraints = false
         container.addSubview(bar)
-        let vertical: CGFloat = bar.reading ? 4 : 8
+        let vertical: CGFloat = bar.reading ? 2 : 4
         NSLayoutConstraint.activate([
             bar.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 12),
             bar.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -12),

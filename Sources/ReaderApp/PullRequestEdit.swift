@@ -134,7 +134,7 @@ extension WritingSessions {
                 writer?.host?.makeFirstResponder(writer?.editor)
             })
         content.sizingOptions = []
-        content.frame = NSRect(x: 0, y: 0, width: writer.host?.frame.width ?? host.frame.width, height: 32)
+        content.frame = NSRect(x: 0, y: 0, width: writer.host?.frame.width ?? host.frame.width, height: 36)
         bar.view = content
         writer.reviewComment = bar
         writer.reviewOrigin = origin
@@ -154,12 +154,17 @@ private struct PullRequestCommentBar: View {
     @State private var applied = false
     @State private var failed = false
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: ReaderChrome.gap) {
             FullCommentButton(comment: comment) {
-                HStack {
-                    Image(systemName: "bubble.left")
-                    Text(verbatim: "@" + (comment.user?.login ?? "GitHub")).bold()
-                    Text(verbatim: comment.body)
+                HStack(spacing: ReaderChrome.gap) {
+                    Image(systemName: "bubble.left").frame(
+                        width: ReaderChrome.actionSize, height: ReaderChrome.actionSize)
+                    Text(verbatim: "@" + (comment.user?.login ?? "GitHub")).fontWeight(.semibold)
+                    if failed {
+                        Label(pullRequestString("suggestionStale"), systemImage: "exclamationmark.triangle")
+                    } else {
+                        Text(verbatim: comment.body).foregroundStyle(.secondary)
+                    }
                 }.lineLimit(1)
             }
             .buttonStyle(.plain)
@@ -168,16 +173,21 @@ private struct PullRequestCommentBar: View {
                 Button(pullRequestString(applied ? "suggestionApplied" : "applySuggestion")) {
                     applied = apply()
                     failed = !applied
-                }.disabled(applied)
-                if failed { Text(pullRequestString("suggestionStale")).foregroundStyle(.secondary) }
+                }.disabled(applied).fixedSize()
+                    .help(failed ? pullRequestString("suggestionStale") : pullRequestString("applySuggestion"))
             }
             Button(pullUpdateString("review"), action: review).fixedSize()
-            Link(destination: thread) { Image(systemName: "arrow.up.right.square") }
-                .accessibilityLabel(pullRequestString("thread")).help(pullRequestString("thread"))
-            Button(action: dismiss) { Image(systemName: "xmark") }
-                .buttonStyle(.borderless)
-                .accessibilityLabel(pullRequestString("hideComment"))
-                .help(pullRequestString("hideComment"))
-        }.font(.callout).padding(.horizontal, 16)
+            Link(destination: thread) {
+                Image(systemName: "arrow.up.right.square")
+                    .frame(width: ReaderChrome.actionSize, height: ReaderChrome.actionSize)
+            }
+            .accessibilityLabel(pullRequestString("thread")).help(pullRequestString("thread"))
+            Button(action: dismiss) {
+                Image(systemName: "xmark").frame(width: ReaderChrome.actionSize, height: ReaderChrome.actionSize)
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel(pullRequestString("hideComment"))
+            .help(pullRequestString("hideComment"))
+        }.padding(.horizontal, ReaderChrome.inset)
     }
 }

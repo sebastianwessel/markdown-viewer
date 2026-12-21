@@ -53,6 +53,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
     private var inspectorWasCollapsed: Bool?
     private var navigationWidth: CGFloat?
     private var chatWidth: CGFloat?
+    private var suggestedChatLayout: (window: CGFloat, inspector: CGFloat)?
     private var inspectorObservation: NSKeyValueObservation?
     private let navigator: ReaderNavigationToolbar
     private weak var welcome: NSView?
@@ -362,7 +363,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         let panes = split.splitView
         window.contentView?.layoutSubtreeIfNeeded()
         if panes.bounds.width >= 960, !contents.isCollapsed, !outline.isCollapsed {
-            panes.setPosition(min(255, panes.bounds.width * 0.22), ofDividerAt: 0)
+            panes.setPosition(min(235, panes.bounds.width * 0.20), ofDividerAt: 0)
             panes.setPosition(panes.bounds.maxX - min(260, panes.bounds.width * 0.20), ofDividerAt: 1)
         }
         updateNavigation()
@@ -376,7 +377,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         icon.imageScaling = .scaleProportionallyUpOrDown
         icon.setAccessibilityElement(false)
         let title = NSTextField(labelWithString: isWelcome ? "Markdown Viewer" : localized("toolbar.chooseDocument"))
-        title.font = .systemFont(ofSize: 21, weight: .semibold)
+        title.font = .preferredFont(forTextStyle: .title2)
         title.alignment = .center
         title.lineBreakMode = .byTruncatingTail
         let supportsGit = ReaderDistribution.current.supportsExternalTools
@@ -392,15 +393,15 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         let stack = NSStackView(views: [icon, title, detail])
         stack.orientation = .vertical
         stack.alignment = .centerX
-        stack.spacing = 8
-        stack.setCustomSpacing(14, after: detail)
+        stack.spacing = ReaderChrome.gap
+        stack.setCustomSpacing(16, after: detail)
         func addAction(_ title: String, symbol: String, action: Selector) {
             let button = NSButton(title: title, target: self, action: action)
             button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
             button.imagePosition = .imageLeading
             button.bezelStyle = .rounded
             button.controlSize = .large
-            button.widthAnchor.constraint(equalToConstant: 236).isActive = true
+            button.widthAnchor.constraint(equalToConstant: 252).isActive = true
             stack.addArrangedSubview(button)
         }
         addAction(writingString("newDocument"), symbol: "square.and.pencil", action: #selector(newMarkdownFromWelcome))
@@ -595,6 +596,9 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         let toolbar = NSToolbar(identifier: identifier)
         toolbar.delegate = self
         toolbar.displayMode = .iconOnly
+        // Let AppKit group navigation separately from the active document's
+        // commands, and keep the tab strip and title bar on one surface.
+        toolbar.showsBaselineSeparator = false
         return toolbar
     }
 
@@ -1842,6 +1846,30 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         return panes.bounds.maxX - leadingEdge - split.splitViewItems[1].minimumThickness
     }
 
+    private func suggestedChatWidth(in panes: NSSplitView) -> CGFloat {
+        max(Self.minimumChatWidth, min(480, panes.bounds.width * 0.33))
+    }
+
+    func windowDidResize(_ notification: Notification) {
+        guard let previous = suggestedChatLayout, !outline.isCollapsed, sidebar.showsChat else { return }
+        let panes = split.splitView
+        let width = sidebar.view.frame.width
+        let available = availableInspectorWidth
+        // A divider adjustment is a preference. A width capped by the other
+        // panes is temporary and should not become one.
+        if abs(width - previous.inspector) > 1, width < available - 1 {
+            chatWidth = width
+            suggestedChatLayout = nil
+            return
+        }
+        suggestedChatLayout = (panes.bounds.width, width)
+        guard panes.bounds.width < previous.window, comparison.view.bounds.width < 450 else { return }
+        let suggested = suggestedChatWidth(in: panes)
+        guard width > suggested + 1 else { return }
+        panes.setPosition(panes.bounds.maxX - suggested, ofDividerAt: 1)
+        suggestedChatLayout = (panes.bounds.width, sidebar.view.frame.width)
+    }
+
     private func resizeInspector(forChat visible: Bool) {
         let panes = split.splitView
         let current = sidebar.view.frame.width
@@ -1854,12 +1882,14 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
             outline.automaticMaximumThickness = 580
             outline.minimumThickness = Self.minimumChatWidth
             outline.preferredThicknessFraction = 0.37
-            target = chatWidth ?? max(Self.minimumChatWidth, min(480, panes.bounds.width * 0.34))
+            target = chatWidth ?? suggestedChatWidth(in: panes)
         } else {
             guard let navigationWidth else { return }
             self.navigationWidth = nil
             // A narrow window can cap Chat without the user moving its divider.
-            if current >= outline.minimumThickness {
+            let moved = suggestedChatLayout.map { abs(current - $0.inspector) > 1 && current < available - 1 } ?? true
+            suggestedChatLayout = nil
+            if moved && current >= outline.minimumThickness {
                 chatWidth = current >= available - 1 ? max(chatWidth ?? 0, current) : current
             }
             outline.minimumThickness = 180
@@ -1873,6 +1903,9 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         // grows the inspector by one point on every tab switch.
         let position = panes.bounds.maxX - max(outline.minimumThickness, min(available, target))
         panes.setPosition(position, ofDividerAt: 1)
+        if visible && chatWidth == nil {
+            suggestedChatLayout = (panes.bounds.width, sidebar.view.frame.width)
+        }
     }
 
     private func endChat() {

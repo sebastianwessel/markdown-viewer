@@ -292,7 +292,7 @@ final class RepositoryNavigation: NSObject {
             field.setAccessibilityLabel(item.title)
             field.toolTip = navigationString("filterHelp")
             field.setAccessibilityHelp(field.toolTip)
-            field.controlSize = .small
+            field.controlSize = .regular
             field.isEnabled = isEnabled
             field.stringValue = branchQuery
             field.delegate = self

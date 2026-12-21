@@ -24,6 +24,7 @@ See [verification](verification.md) for results from all eight checks. Keep rele
 
 | Feedback | Outcome | Checks |
 | --- | --- | --- |
+| Keep Assistant still, reduce the mini timeline and align controls across the app. | Anchored navigation and draft, a 32 pt ruler, shared native controls, grouped Settings and consistent review sheets. | [Layout checks](verification.md#native-controls-and-assistant-layout-december-21-2026) |
 | Browse history in Read and keep Git colors visible. | A compact ruler follows a file or selected paragraph with multiple versions. A clock marks the revision separately from colored status indicators. | MD-GIT-CHANGES, MD-GIT-COMPARISON-LAYOUT |
 | See the last relevant change and ask about it immediately. | Compare opens Assistant without model use. File, paragraph and cited question history share a compact timeline. | MD-GIT-CHANGES, MD-GIT-COMPARISON-LAYOUT |
 | Review documents in different languages. | Explicit AI analysis preserves original quotations. Offline navigation is optional and separate from the review count. | MD-REVIEW-ASSISTANT |

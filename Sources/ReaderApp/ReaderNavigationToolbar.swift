@@ -46,9 +46,9 @@ final class ReaderNavigationToolbar: NSObject {
         NSLayoutConstraint.activate([
             pathControl.leadingAnchor.constraint(equalTo: header.leadingAnchor, constant: 12),
             pathControl.trailingAnchor.constraint(equalTo: header.trailingAnchor, constant: -12),
-            pathControl.topAnchor.constraint(equalTo: header.topAnchor, constant: 4),
-            pathControl.bottomAnchor.constraint(equalTo: header.bottomAnchor, constant: -4),
-            pathControl.heightAnchor.constraint(equalToConstant: 28),
+            pathControl.topAnchor.constraint(equalTo: header.topAnchor, constant: 6),
+            pathControl.bottomAnchor.constraint(equalTo: header.bottomAnchor, constant: -6),
+            pathControl.heightAnchor.constraint(equalToConstant: ReaderChrome.actionSize),
         ])
         return header
     }
@@ -157,9 +157,9 @@ final class ReaderBreadcrumb: NSView {
         guard available > 1 else { return }
         let filenameWidth = (file.stringValue as NSString).size(withAttributes: [.font: file.font ?? NSFont.systemFont(ofSize: 12)]).width
         let naturalFile = max(24, ceil(filenameWidth) + 12)
-        let widths = folders.map { min(280, max(24, ceil($0.attributedTitle.size().width) + 6)) }
+        let widths = folders.map { min(280, max(ReaderChrome.actionSize, ceil($0.attributedTitle.size().width) + 10)) }
         let separatorWidth: CGFloat = 15
-        let overflowWidth: CGFloat = 26
+        let overflowWidth = ReaderChrome.actionSize + 4
         var start = 0
         var remaining = widths.reduce(0, +) + CGFloat(folders.count) * separatorWidth + naturalFile
         while start < folders.count && remaining + (start > 0 ? overflowWidth : 0) > available {
@@ -168,10 +168,10 @@ final class ReaderBreadcrumb: NSView {
         }
         hiddenCount = start
         overflow.isHidden = start == 0
-        let y = (bounds.height - 22) / 2
+        let y = (bounds.height - ReaderChrome.actionSize) / 2
         var x: CGFloat = 0
         if start > 0 {
-            overflow.frame = NSRect(x: x, y: y, width: overflowWidth - 3, height: 22)
+            overflow.frame = NSRect(x: x, y: y, width: overflowWidth - 3, height: ReaderChrome.actionSize)
             x += overflowWidth
         }
         for (index, button) in folders.enumerated() {
@@ -179,7 +179,7 @@ final class ReaderBreadcrumb: NSView {
             button.isHidden = !shown
             separators[index].isHidden = !shown
             guard shown else { continue }
-            button.frame = NSRect(x: x, y: y, width: widths[index], height: 22)
+            button.frame = NSRect(x: x, y: y, width: widths[index], height: ReaderChrome.actionSize)
             x += widths[index]
             separators[index].frame = NSRect(x: x + 3, y: (bounds.height - 10) / 2, width: 9, height: 10)
             x += separatorWidth
@@ -190,9 +190,9 @@ final class ReaderBreadcrumb: NSView {
     }
 
     private func configure(_ button: NSButton) {
-        button.isBordered = false
-        button.bezelStyle = .inline
-        button.controlSize = .small
+        button.bezelStyle = .accessoryBarAction
+        button.showsBorderOnlyWhileMouseInside = true
+        button.controlSize = .regular
         button.font = .systemFont(ofSize: 12)
         button.cell?.lineBreakMode = .byTruncatingMiddle
         button.imagePosition = button === overflow ? .imageOnly : .noImage

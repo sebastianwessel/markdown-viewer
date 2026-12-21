@@ -129,8 +129,14 @@ final class MediaViewportTests: XCTestCase {
         viewport.frame = host.bounds
         viewport.layoutSubtreeIfNeeded()
         let canvas = try XCTUnwrap(viewport.subviews.first as? MediaCanvas)
-        let tray = try XCTUnwrap(viewport.subviews.compactMap { $0 as? NSVisualEffectView }.first)
-        let zoom = try XCTUnwrap(tray.subviews.compactMap { $0 as? NSButton }.first { $0.action == NSSelectorFromString("zoomIn") })
+        let tray = try XCTUnwrap(viewport.subviews.first { $0.identifier?.rawValue == "MediaControls" })
+        func buttons(in view: NSView) -> [NSButton] {
+            view.subviews.compactMap { $0 as? NSButton } + view.subviews.flatMap { buttons(in: $0) }
+        }
+        let zoom = try XCTUnwrap(buttons(in: tray).first { $0.action == NSSelectorFromString("zoomIn") })
+        XCTAssertEqual(zoom.frame.width, ReaderChrome.actionSize)
+        XCTAssertEqual(zoom.frame.height, ReaderChrome.actionSize)
+        if #available(macOS 26, *) { XCTAssertTrue(tray is NSGlassEffectView) }
         let center = zoom.convert(NSPoint(x: zoom.bounds.midX, y: zoom.bounds.midY), to: host)
         XCTAssertTrue(tray.isHidden)
         XCTAssertEqual(canvas.frame, viewport.bounds)
@@ -182,7 +188,7 @@ final class MediaViewportTests: XCTestCase {
         viewport.frame = NSRect(x: 0, y: 25, width: 400, height: 275)
         host.layoutSubtreeIfNeeded()
         let canvas = try XCTUnwrap(viewport.subviews.first as? MediaCanvas)
-        let tray = try XCTUnwrap(viewport.subviews.compactMap { $0 as? NSVisualEffectView }.first)
+        let tray = try XCTUnwrap(viewport.subviews.first { $0.identifier?.rawValue == "MediaControls" })
         field.nextKeyView = canvas
         window.makeFirstResponder(field)
         XCTAssertTrue(tray.isHidden)

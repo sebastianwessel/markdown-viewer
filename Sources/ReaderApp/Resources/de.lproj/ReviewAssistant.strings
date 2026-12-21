@@ -151,3 +151,4 @@
 "analysis.checkpoint" = "Prüfe die seit dem Prüfpunkt geänderten Zeilen und erkläre ihre Auswirkungen.";
 "Send Once" = "Einmal senden";
 "Browse offline highlights" = "Lokalen Überblick öffnen";
+"Assistant view" = "Ansicht im Assistenten";

@@ -355,6 +355,7 @@ final class PullRequestWorkspaceTests: XCTestCase {
         let host = try XCTUnwrap(
             descendants(content).compactMap { $0 as? NSHostingView<PullRequestCommentList?> }.first)
         XCTAssertTrue(primary.keyEquivalent.isEmpty)
+        let beforeRefresh = primary.convert(primary.bounds, to: content)
         sheet.findInDocument(find)
         XCTAssertNotNil(filter.currentEditor())
         XCTAssertGreaterThan(filter.bounds.width, 200)
@@ -366,6 +367,8 @@ final class PullRequestWorkspaceTests: XCTestCase {
         checkout.comments.append(comment.merging(["id": 20]) { _, new in new })
         try await load()
         XCTAssertEqual(counts, [1, 1, 2])
+        content.layoutSubtreeIfNeeded()
+        XCTAssertEqual(primary.convert(primary.bounds, to: content), beforeRefresh)
         XCTAssertEqual(host.rootView?.filter, "RAVI")
         XCTAssertEqual(filter.stringValue, "RAVI")
         let rows = try XCTUnwrap(host.rootView)

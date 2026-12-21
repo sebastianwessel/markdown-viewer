@@ -139,6 +139,13 @@ struct BranchOverviewPane: View {
     @ObservedObject var overview: BranchOverview
     let open: (URL) -> Void
 
+    @ViewBuilder private var batchActions: some View {
+        Button(summaryString(overview.preview.contains { $0.prompt != nil } ? "onDevice" : "skip")) {
+            overview.start()
+        }.buttonStyle(.borderedProminent)
+        Button(summaryString("cancel")) { overview.stop() }
+    }
+
     private var controls: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(summaryString("localOnly")).font(.caption).foregroundStyle(.secondary)
@@ -160,12 +167,10 @@ struct BranchOverviewPane: View {
                         Text(verbatim: file.path).lineLimit(2).truncationMode(.middle).help(file.path)
                     }
                 }
-                HStack {
-                    Button(summaryString(overview.preview.contains { $0.prompt != nil } ? "onDevice" : "skip")) {
-                        overview.start()
-                    }.buttonStyle(.borderedProminent)
-                    Button(summaryString("cancel")) { overview.stop() }
-                }.controlSize(.small)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: ReaderChrome.gap) { batchActions }.fixedSize()
+                    VStack(alignment: .leading, spacing: ReaderChrome.gap) { batchActions }
+                }
             } else if overview.nextCount > 0 {
                 Button {
                     overview.prepare()
@@ -182,8 +187,8 @@ struct BranchOverviewPane: View {
                 Text(summaryString("limit")).font(.caption)
             }
             Text(String(format: summaryString("processed"), overview.answers.count, overview.files.count))
-                .font(.caption).monospacedDigit()
-        }.frame(maxWidth: .infinity, alignment: .leading).padding(10)
+                .font(.callout).monospacedDigit().foregroundStyle(.secondary)
+        }.frame(maxWidth: .infinity, alignment: .leading).padding(ReaderChrome.gap)
     }
 
     var body: some View {
@@ -203,7 +208,7 @@ struct BranchOverviewPane: View {
                             Text(verbatim: result.text).foregroundStyle(result.generated ? Color.primary : .secondary)
                                 .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
                         }
-                    }.padding(10)
+                    }.padding(ReaderChrome.gap)
                     Divider()
                 }
             }

@@ -19,7 +19,6 @@ final class AssistantPanel: NSPanel {
     let replyTitle = NSTextField(wrappingLabelWithString: "")
     let replyFiles = NSButton()
     let replyCancel = NSButton()
-    private let scopeLabel = NSTextField(labelWithString: "")
     let progress = NSProgressIndicator.smallSpinner()
     let body = NSView()
     let modes = NSPopUpButton()
@@ -28,6 +27,7 @@ final class AssistantPanel: NSPanel {
     let nextFinding = NSButton()
     let progressLabel = NSTextField(labelWithString: "")
     private var detailView: NSView?
+    private var pageWidth: NSLayoutConstraint!
 
     func display(_ view: NSView?) {
         guard view !== detailView else { return }
@@ -55,9 +55,11 @@ final class AssistantPanel: NSPanel {
         contentView = root
         let header = makeHeader()
         let composer = makeComposer()
-        configureMenu(modes, label: assistantString("Assistant"))
+        configureMenu(modes, label: assistantString("Assistant view"))
         modes.font = .systemFont(ofSize: NSFont.systemFontSize, weight: .semibold)
-        progressLabel.font = .preferredFont(forTextStyle: .callout)
+        pageWidth = modes.widthAnchor.constraint(equalToConstant: 120)
+        pageWidth.isActive = true
+        progressLabel.font = .monospacedDigitSystemFont(ofSize: NSFont.smallSystemFontSize, weight: .regular)
         progressLabel.textColor = .secondaryLabelColor
         progressLabel.lineBreakMode = .byTruncatingTail
         progressLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -65,30 +67,35 @@ final class AssistantPanel: NSPanel {
         symbol(nextFinding, "chevron.right", overviewString("next"))
         previousFinding.isHidden = true
         nextFinding.isHidden = true
+        progressLabel.alignment = .right
         let navigation = NSStackView(views: [modes, NSView(), progressLabel, previousFinding, nextFinding])
         navigation.spacing = 4
+        navigation.alignment = .centerY
+        let boundary = NSBox()
+        boundary.boxType = .separator
         status.font = .preferredFont(forTextStyle: .callout)
         status.textColor = .secondaryLabelColor
         status.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        status.setContentCompressionResistancePriority(.required, for: .vertical)
+        status.setContentCompressionResistancePriority(.defaultHigh, for: .vertical)
+        status.isSelectable = true
         status.isHidden = true
         body.heightAnchor.constraint(greaterThanOrEqualToConstant: 80).isActive = true
         pin(transcript, in: body)
         welcome.orientation = .vertical
         welcome.alignment = .centerX
-        welcome.spacing = 10
+        welcome.spacing = ReaderChrome.gap
         let icon = NSImageView()
         icon.image = NSImage(systemSymbolName: "sparkles", accessibilityDescription: nil)
         icon.symbolConfiguration = .init(pointSize: 30, weight: .regular)
         icon.contentTintColor = .controlAccentColor
-        heading.font = .systemFont(ofSize: 17, weight: .semibold)
+        heading.font = .preferredFont(forTextStyle: .headline)
         detail.alignment = .center
         detail.textColor = .secondaryLabelColor
         detail.preferredMaxLayoutWidth = 308
         highlights.bezelStyle = .accessoryBarAction
         highlights.isBordered = false
         highlights.contentTintColor = .controlAccentColor
-        highlights.heightAnchor.constraint(greaterThanOrEqualToConstant: 28).isActive = true
+        highlights.heightAnchor.constraint(greaterThanOrEqualToConstant: ReaderChrome.actionSize).isActive = true
         for view in [icon, heading, detail, highlights] { welcome.addArrangedSubview(view) }
         welcome.translatesAutoresizingMaskIntoConstraints = false
         body.addSubview(welcome)
@@ -98,14 +105,36 @@ final class AssistantPanel: NSPanel {
             welcome.widthAnchor.constraint(lessThanOrEqualTo: body.widthAnchor, constant: -24),
             detail.widthAnchor.constraint(lessThanOrEqualToConstant: 340),
         ])
-        let stack = NSStackView(views: [header, navigation, body, composer, status])
-        stack.orientation = .vertical
-        stack.alignment = .leading
-        stack.spacing = 8
-        pin(stack, in: root, inset: 12)
-        for row in stack.arrangedSubviews {
-            row.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+        // Keep the two rows of controls and the input in the same place across
+        // all pages. Only the space for the document, findings or thread can flex.
+        let chrome = NSStackView(views: [header, navigation, boundary])
+        chrome.orientation = .vertical
+        chrome.alignment = .leading
+        chrome.spacing = 4
+        for row in chrome.arrangedSubviews {
+            row.widthAnchor.constraint(equalTo: chrome.widthAnchor).isActive = true
         }
+        let messages = NSStackView(views: [status, composer])
+        messages.orientation = .vertical
+        messages.alignment = .leading
+        messages.spacing = ReaderChrome.gap
+        for row in messages.arrangedSubviews {
+            row.widthAnchor.constraint(equalTo: messages.widthAnchor).isActive = true
+        }
+        for area in [chrome, body, messages] {
+            area.translatesAutoresizingMaskIntoConstraints = false
+            root.addSubview(area)
+            area.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: ReaderChrome.inset).isActive = true
+            area.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -ReaderChrome.inset).isActive = true
+        }
+        NSLayoutConstraint.activate([
+            chrome.topAnchor.constraint(equalTo: root.topAnchor, constant: 4),
+            header.heightAnchor.constraint(equalToConstant: ReaderChrome.actionSize),
+            navigation.heightAnchor.constraint(equalToConstant: ReaderChrome.actionSize),
+            body.topAnchor.constraint(equalTo: chrome.bottomAnchor),
+            body.bottomAnchor.constraint(equalTo: messages.topAnchor, constant: -ReaderChrome.gap),
+            messages.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -ReaderChrome.inset),
+        ])
         setContentSize(NSSize(width: 468, height: 600))
         initialFirstResponder = question
     }
@@ -114,9 +143,8 @@ final class AssistantPanel: NSPanel {
         configureMenu(providers, label: assistantString("Assistant"))
         configureMenu(source, label: assistantString("Context"))
         source.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        scopeLabel.textColor = .secondaryLabelColor
-        scopeLabel.lineBreakMode = .byTruncatingTail
-        scopeLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        source.setContentHuggingPriority(.required, for: .horizontal)
+        source.cell?.alignment = .right
         symbol(sharing, "lock", assistantString("Sharing"))
         sharing.isEnabled = false
         configureMenu(more, label: localized("More"), icon: "ellipsis.circle")
@@ -125,8 +153,9 @@ final class AssistantPanel: NSPanel {
             command.image = NSImage(systemSymbolName: image, accessibilityDescription: nil)
             more.menu?.addItem(command)
         }
-        let header = NSStackView(views: [providers, sharing, NSView(), source, scopeLabel, more])
-        header.spacing = 6
+        let header = NSStackView(views: [providers, sharing, NSView(), source, more])
+        header.alignment = .centerY
+        header.spacing = 4
         return header
     }
 
@@ -142,8 +171,11 @@ final class AssistantPanel: NSPanel {
         editor.borderType = .noBorder
         let font = question.font ?? .preferredFont(forTextStyle: .body)
         let line = font.ascender - font.descender + font.leading
-        editor.heightAnchor.constraint(equalToConstant: 2 * ceil(line) + 8).isActive = true
+        let editorHeight = 2 * ceil(line) + 8
+        editor.heightAnchor.constraint(equalToConstant: editorHeight).isActive = true
         replyBanner.isHidden = true
+        replyBanner.alignment = .centerY
+        replyBanner.spacing = 4
         replyTitle.maximumNumberOfLines = 2
         replyTitle.cell?.truncatesLastVisibleLine = true
         replyTitle.font = .preferredFont(forTextStyle: .callout)
@@ -163,7 +195,7 @@ final class AssistantPanel: NSPanel {
         primary.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         primary.isBordered = false
         primary.contentTintColor = .controlAccentColor
-        primary.heightAnchor.constraint(greaterThanOrEqualToConstant: 28).isActive = true
+        primary.heightAnchor.constraint(greaterThanOrEqualToConstant: ReaderChrome.actionSize).isActive = true
         suggestions.addArrangedSubview(primary)
         submit.isBordered = false
         submit.symbolConfiguration = .init(pointSize: 24, weight: .medium)
@@ -171,7 +203,8 @@ final class AssistantPanel: NSPanel {
         submit.widthAnchor.constraint(equalToConstant: 32).isActive = true
         submit.heightAnchor.constraint(equalToConstant: 32).isActive = true
         let actions = NSStackView(views: [scopeMenu, suggestions, NSView(), progress, submit])
-        actions.spacing = 6
+        actions.alignment = .centerY
+        actions.spacing = 4
         let contents = NSStackView(views: [replyBanner, editor, actions])
         contents.orientation = .vertical
         contents.spacing = 4
@@ -179,32 +212,33 @@ final class AssistantPanel: NSPanel {
         for row in contents.arrangedSubviews {
             row.widthAnchor.constraint(equalTo: contents.widthAnchor).isActive = true
         }
-        if #available(macOS 26, *) {
-            let glass = NSGlassEffectView()
-            glass.cornerRadius = 20
-            let host = NSView()
-            pin(contents, in: host, inset: 8)
-            glass.contentView = host
-            return glass
+        let host = NSView()
+        pin(contents, in: host, inset: ReaderChrome.gap)
+        let glass = ReaderChrome.glass(around: host)
+        if #unavailable(macOS 26) {
+            glass.heightAnchor.constraint(equalTo: contents.heightAnchor, constant: 2 * ReaderChrome.gap).isActive =
+                true
         }
-        let material = NSVisualEffectView()
-        material.blendingMode = .withinWindow
-        material.material = .contentBackground
-        material.wantsLayer = true
-        material.layer?.cornerRadius = 16
-        material.layer?.masksToBounds = true
-        pin(contents, in: material, inset: 8)
-        return material
+        return glass
+    }
+
+    /// The popup arrow stays in place even when translated titles have very different widths.
+    func setPages(_ titles: [String]) {
+        guard modes.itemTitles != titles else { return }
+        modes.removeAllItems()
+        modes.addItems(withTitles: titles)
+        pageWidth.constant = ceil(
+            titles.indices.map { index in
+                modes.selectItem(at: index)
+                return modes.intrinsicContentSize.width
+            }.max() ?? 0)
     }
 
     func updateComposer() {
         let fixedScope = source.numberOfItems == 1
-        source.isHidden = fixedScope
-        scopeLabel.isHidden = !fixedScope
-        scopeLabel.stringValue = source.titleOfSelectedItem ?? ""
-        scopeLabel.toolTip = source.titleOfSelectedItem
-        scopeLabel.setAccessibilityLabel(assistantString("Context"))
+        (source.cell as? NSPopUpButtonCell)?.arrowPosition = fixedScope ? .noArrow : .arrowAtCenter
         status.isHidden = status.stringValue.isEmpty
+        status.toolTip = status.stringValue
         let icon: String
         switch submit.title {
         case assistantString("Stop"): icon = "stop.circle.fill"
@@ -221,14 +255,14 @@ final class AssistantPanel: NSPanel {
         control.isBordered = false
         control.setAccessibilityLabel(label)
         control.cell?.lineBreakMode = .byTruncatingTail
-        control.heightAnchor.constraint(greaterThanOrEqualToConstant: 28).isActive = true
+        control.heightAnchor.constraint(equalToConstant: ReaderChrome.actionSize).isActive = true
         if let icon {
             control.toolTip = label
             control.addItem(withTitle: "")
             control.item(at: 0)?.image = NSImage(systemSymbolName: icon, accessibilityDescription: label)
             control.imagePosition = .imageOnly
             (control.cell as? NSPopUpButtonCell)?.arrowPosition = .noArrow
-            control.widthAnchor.constraint(equalToConstant: 28).isActive = true
+            control.widthAnchor.constraint(equalToConstant: ReaderChrome.actionSize).isActive = true
         }
     }
 
@@ -244,13 +278,9 @@ final class AssistantPanel: NSPanel {
     }
 
     private func symbol(_ button: NSButton, _ name: String, _ title: String) {
-        button.image = NSImage(systemSymbolName: name, accessibilityDescription: title)
-        button.imagePosition = .imageOnly
-        button.isBordered = false
-        button.heightAnchor.constraint(equalToConstant: 28).isActive = true
-        button.widthAnchor.constraint(equalToConstant: 28).isActive = true
-        button.toolTip = title
-        button.setAccessibilityLabel(title)
+        ReaderChrome.configureAction(button, title: title, symbol: name)
+        button.heightAnchor.constraint(equalToConstant: ReaderChrome.actionSize).isActive = true
+        button.widthAnchor.constraint(equalToConstant: ReaderChrome.actionSize).isActive = true
     }
 
     func reveal(beside reader: NSWindow) {

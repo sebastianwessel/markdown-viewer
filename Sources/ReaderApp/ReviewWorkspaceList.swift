@@ -202,7 +202,7 @@ final class ReviewWorkspaceList: NSTableView, NSTableViewDataSource, NSTableView
             return field
         }
         let stack = NSStackView()
-        stack.spacing = 6
+        stack.spacing = ReaderChrome.gap
         switch rows[row] {
         case .group(let path):
             let field = label(path, size: 12, weight: .semibold)
@@ -219,7 +219,7 @@ final class ReviewWorkspaceList: NSTableView, NSTableViewDataSource, NSTableView
                 button.state = checked ? .on : .off
                 stack.addArrangedSubview(button)
             }
-            let primary = label(title, size: 13, weight: .medium)
+            let primary = label(title, size: NSFont.systemFontSize, weight: .medium)
             let secondary = label(detail, size: 12)
             secondary.textColor = .secondaryLabelColor
             let lines = NSStackView(views: [primary, secondary])
@@ -229,6 +229,7 @@ final class ReviewWorkspaceList: NSTableView, NSTableViewDataSource, NSTableView
             stack.addArrangedSubview(lines)
             cell.textField = primary
             cell.toolTip = title + "\n" + detail
+            cell.setAccessibilityLabel(title + " · " + detail)
         }
         stack.translatesAutoresizingMaskIntoConstraints = false
         cell.addSubview(stack)

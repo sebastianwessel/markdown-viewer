@@ -31,18 +31,19 @@ final class ReviewActionsView: NSView {
         super.init(frame: frame)
         let separator = NSBox()
         separator.boxType = .separator
-        title.font = .systemFont(ofSize: 11, weight: .medium)
+        title.font = .preferredFont(forTextStyle: .caption1)
         title.textColor = .secondaryLabelColor
         title.lineBreakMode = .byTruncatingMiddle
         title.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         prepare.target = self
         prepare.action = #selector(begin)
-        prepare.bezelStyle = .rounded
+        prepare.bezelStyle = .push
         prepare.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         prepare.cell?.lineBreakMode = .byTruncatingTail
         history.target = self
         history.action = #selector(check)
-        history.bezelStyle = .rounded
+        history.bezelStyle = .accessoryBarAction
+        history.showsBorderOnlyWhileMouseInside = true
         history.imagePosition = .imageOnly
         more.isBordered = false
         more.addItem(withTitle: "")
@@ -53,7 +54,7 @@ final class ReviewActionsView: NSView {
         ] {
             more.menu?.addItem(withTitle: sidebarString(key), action: action, keyEquivalent: "").target = self
         }
-        row.spacing = 6
+        row.spacing = ReaderChrome.gap
         for button in [prepare, history, more] { row.addArrangedSubview(button) }
         for element in [separator, title, row] as [NSView] {
             element.translatesAutoresizingMaskIntoConstraints = false
@@ -64,13 +65,13 @@ final class ReviewActionsView: NSView {
             separator.leadingAnchor.constraint(equalTo: leadingAnchor),
             separator.trailingAnchor.constraint(equalTo: trailingAnchor),
             title.topAnchor.constraint(equalTo: separator.bottomAnchor, constant: 8),
-            title.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14),
+            title.leadingAnchor.constraint(equalTo: leadingAnchor, constant: ReaderChrome.inset),
             title.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
             row.topAnchor.constraint(equalTo: title.bottomAnchor, constant: 5),
-            row.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
-            row.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
-            row.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -10),
-            history.widthAnchor.constraint(equalToConstant: 30),
+            row.leadingAnchor.constraint(equalTo: leadingAnchor, constant: ReaderChrome.inset),
+            row.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -ReaderChrome.inset),
+            row.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -ReaderChrome.inset),
+            history.widthAnchor.constraint(equalToConstant: ReaderChrome.actionSize),
             more.widthAnchor.constraint(equalToConstant: 34),
         ])
         update()

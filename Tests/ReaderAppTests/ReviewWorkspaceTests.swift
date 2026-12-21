@@ -235,6 +235,8 @@ final class ReviewWorkspaceTests: XCTestCase {
             try XCTUnwrap(descendants(NSButton.self, in: view).first { $0.title == workspaceString(key) })
         }
         try press(mode)
+        view.layoutSubtreeIfNeeded()
+        let preparedModeFrame = mode.convert(mode.bounds, to: view)
         try press(button("GitHub PR…"))
         try await waitFor { mode.isEnabled }
         XCTAssertEqual(try store.history().first?.items.map(\.note.id), [first.id])
@@ -246,6 +248,8 @@ final class ReviewWorkspaceTests: XCTestCase {
         try press(mode)
         try await waitFor { preview.string.contains("See the updated command") }
         view.layoutSubtreeIfNeeded()
+        XCTAssertEqual(mode.convert(mode.bounds, to: view), preparedModeFrame)
+        XCTAssertGreaterThan(mode.visibleRect.width, 120)
         let originalText = preview.string
         let excerpt = (originalText as NSString).range(of: "Visible 🦊")
         func excerptStyle() throws -> NSParagraphStyle {

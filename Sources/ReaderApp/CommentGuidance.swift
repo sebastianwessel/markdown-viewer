@@ -90,7 +90,7 @@ final class CommentGuidance: NSView {
         wantsLayer = true
         clipsToBounds = true
         symbol.contentTintColor = .controlAccentColor
-        hint.font = NSFont.systemFont(ofSize: 12, weight: .medium)
+        hint.font = .preferredFont(forTextStyle: .callout)
         hint.lineBreakMode = .byTruncatingTail
         hint.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         finish.title = sidebarString("Done")
@@ -99,21 +99,31 @@ final class CommentGuidance: NSView {
         finish.toolTip = guidanceString("Return to reading")
         next.target = self
         next.action = #selector(proceed)
-        for action in [finish, next] {
-            action.controlSize = .small
-            action.bezelStyle = .rounded
+        for button in [finish, next] {
+            button.bezelStyle = .accessoryBarAction
+            button.showsBorderOnlyWhileMouseInside = true
+            button.heightAnchor.constraint(greaterThanOrEqualToConstant: ReaderChrome.actionSize).isActive = true
         }
-        let row = NSStackView(views: [symbol, hint, next, finish])
-        row.spacing = 8
+        let row = NSStackView(views: [symbol, hint, NSView(), next, finish])
+        row.spacing = ReaderChrome.gap
+        row.alignment = .centerY
+        let host = NSView()
+        let bar = ReaderChrome.glass(around: host)
         row.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(row)
+        bar.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(bar)
+        host.addSubview(row)
         height = heightAnchor.constraint(equalToConstant: 0)
-        let trailing = row.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12)
+        let trailing = row.trailingAnchor.constraint(equalTo: host.trailingAnchor, constant: -ReaderChrome.gap)
         trailing.priority = .defaultHigh
         NSLayoutConstraint.activate([
             height,
-            row.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
-            trailing, row.centerYAnchor.constraint(equalTo: centerYAnchor),
+            bar.leadingAnchor.constraint(equalTo: leadingAnchor, constant: ReaderChrome.inset),
+            bar.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -ReaderChrome.inset),
+            bar.centerYAnchor.constraint(equalTo: centerYAnchor),
+            bar.heightAnchor.constraint(equalToConstant: 36),
+            row.leadingAnchor.constraint(equalTo: host.leadingAnchor, constant: ReaderChrome.inset),
+            trailing, row.centerYAnchor.constraint(equalTo: host.centerYAnchor),
             symbol.widthAnchor.constraint(equalToConstant: 16),
         ])
         isHidden = true
@@ -121,17 +131,12 @@ final class CommentGuidance: NSView {
 
     required init?(coder: NSCoder) { nil }
 
-    override func draw(_ dirtyRect: NSRect) {
-        NSColor.controlAccentColor.withAlphaComponent(0.07).setFill()
-        dirtyRect.fill()
-    }
-
     func update(_ intent: ReviewIntent?, message: String? = nil, action: String? = nil) {
         let content = Presentation(intent: intent, message: message, action: action)
         guard presentation != content else { return }
         presentation = content
         let visible = intent != nil || message != nil
-        height.constant = visible ? 36 : 0
+        height.constant = visible ? 44 : 0
         isHidden = !visible
         guard visible else { return }
         finish.isHidden = intent == nil

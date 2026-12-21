@@ -25,7 +25,7 @@ final class PullRequestWorkspace: NSObject, NSTextFieldDelegate, NSWindowDelegat
     private var action: Action
     private let client: GitHubReviewClient
     let panel = NSPanel(
-        contentRect: NSRect(x: 0, y: 0, width: 510, height: 224),
+        contentRect: NSRect(x: 0, y: 0, width: 560, height: 236),
         styleMask: [.titled], backing: .buffered, defer: false)
     private let heading = NSTextField(labelWithString: "")
     private let input = NSTextField()
@@ -134,12 +134,12 @@ final class PullRequestWorkspace: NSObject, NSTextFieldDelegate, NSWindowDelegat
         filter.target = self
         filter.action = #selector(filterComments)
         panel.title = action.title
-        heading.font = .systemFont(ofSize: 13, weight: .semibold)
-        detail.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
+        heading.font = ReviewSheetLayout.headingFont
+        detail.font = ReviewSheetLayout.pathFont
         detail.textColor = .secondaryLabelColor
         heading.lineBreakMode = .byTruncatingMiddle
         detail.lineBreakMode = .byTruncatingTail
-        status.preferredMaxLayoutWidth = 470
+        status.preferredMaxLayoutWidth = 520
         status.isSelectable = true
         input.placeholderString = pullRequestString("input")
         input.setAccessibilityLabel(pullRequestString("input"))
@@ -163,27 +163,22 @@ final class PullRequestWorkspace: NSObject, NSTextFieldDelegate, NSWindowDelegat
         cancel.target = self
         cancel.action = #selector(close)
         cancel.keyEquivalent = "\u{1b}"
-        let buttons = NSStackView(views: [browser, NSView(), progress, cancel, primary])
+        let buttons = ReviewSheetLayout.footer(
+            leading: [browser], progress: progress, cancel: cancel, primary: primary)
         entry.orientation = .horizontal
         entry.addArrangedSubview(input)
         entry.addArrangedSubview(picker)
         input.setContentHuggingPriority(.defaultLow, for: .horizontal)
         input.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         let stack = NSStackView()
-        stack.orientation = .vertical
-        stack.alignment = .leading
-        stack.spacing = 10
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        let root = NSView()
-        panel.contentView = root
-        root.addSubview(stack)
+        ReviewSheetLayout.install(stack, in: panel)
         var rows: [NSView] = []
         if action == .create {
             rows.append(heading)
         } else {
             heading.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
             heading.setContentHuggingPriority(.defaultLow, for: .horizontal)
-            rows.append(NSStackView(views: [heading, mode]))
+            rows.append(NSStackView(views: [heading, NSView(), mode]))
             rows.append(entry)
         }
         if action == .create {
@@ -194,7 +189,7 @@ final class PullRequestWorkspace: NSObject, NSTextFieldDelegate, NSWindowDelegat
             checkout.isHidden = true
             detail.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
             detail.setContentHuggingPriority(.defaultLow, for: .horizontal)
-            rows.append(NSStackView(views: [detail, checkout]))
+            rows.append(NSStackView(views: [detail, NSView(), checkout]))
         }
         rows.append(status)
         if action == .create {
@@ -212,12 +207,6 @@ final class PullRequestWorkspace: NSObject, NSTextFieldDelegate, NSWindowDelegat
             row.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
             row.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
         }
-        NSLayoutConstraint.activate([
-            stack.topAnchor.constraint(equalTo: root.topAnchor, constant: 18),
-            stack.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 20),
-            stack.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -20),
-            stack.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -16),
-        ])
     }
 
     private func enablePrimary() {
@@ -266,7 +255,7 @@ final class PullRequestWorkspace: NSObject, NSTextFieldDelegate, NSWindowDelegat
                     detail.stringValue = "\(verified.head) → \(verified.base) · \(verified.headSHA.prefix(12))"
                     detail.toolTip = detail.stringValue
                     status.stringValue = pullRequestString("publishHelp")
-                    panel.setContentSize(NSSize(width: 540, height: 440))
+                    panel.setContentSize(NSSize(width: 560, height: 460))
                     composer.display(verified)
                     primary.title = pullRequestString("publishPull")
                     primary.isEnabled = composer.valid
@@ -392,9 +381,9 @@ final class PullRequestWorkspace: NSObject, NSTextFieldDelegate, NSWindowDelegat
         filter.isHidden = true
         filter.stringValue = ""
         comments.rootView = nil
-        if panel.contentView?.frame.height ?? 0 > 224 {
-            panel.setContentSize(NSSize(width: 510, height: 224))
-        }
+        // Preserve the expanded comments pane while changing a number or
+        // choosing another PR. Collapse only on an explicit return to Changes.
+        if action == .open { sizeForComments(false) }
         let text = input.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         picker.isHidden = pulls.isEmpty
         primary.title = action == .open ? gitHubReviewString("Compare") : pullRequestString("commentsButton")
@@ -452,6 +441,13 @@ final class PullRequestWorkspace: NSObject, NSTextFieldDelegate, NSWindowDelegat
         }
     }
 
+    private func sizeForComments(_ visible: Bool) {
+        let availableHeight = (panel.sheetParent?.contentView?.bounds.height ?? 590) - 30
+        let height: CGFloat = visible ? min(560, max(400, availableHeight)) : 236
+        guard panel.contentLayoutRect.height != height else { return }
+        panel.setContentSize(NSSize(width: 560, height: height))
+    }
+
     private func showComments(_ list: PullRequestComments) {
         commentsUpdated?(list.target, list)
         setBusy(false)
@@ -462,11 +458,10 @@ final class PullRequestWorkspace: NSObject, NSTextFieldDelegate, NSWindowDelegat
         status.stringValue = list.help(canEdit: editComment != nil)
         guard !list.items.isEmpty else {
             comments.rootView = nil
-            panel.setContentSize(NSSize(width: 510, height: 224))
+            sizeForComments(false)
             return
         }
-        let availableHeight = (panel.sheetParent?.contentView?.bounds.height ?? 550) - 30
-        panel.setContentSize(NSSize(width: 510, height: min(510, max(360, availableHeight))))
+        sizeForComments(true)
         comments.rootView = PullRequestCommentList(
             generation: commentsGeneration, drafts: replyDrafts, comments: list, canReveal: canReveal,
             open: { [weak self] url in

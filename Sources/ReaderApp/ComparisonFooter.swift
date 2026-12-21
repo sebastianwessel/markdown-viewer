@@ -28,11 +28,11 @@ final class ComparisonFooter: NSViewController {
         let after = addRow(current, title: localized("changes.current"), to: root)
         NSLayoutConstraint.activate([
             separator.topAnchor.constraint(equalTo: root.topAnchor),
-            separator.leadingAnchor.constraint(equalTo: root.leadingAnchor),
-            separator.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            separator.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: ReaderChrome.inset),
+            separator.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -ReaderChrome.inset),
             before.widthAnchor.constraint(equalTo: after.widthAnchor),
             previous.topAnchor.constraint(equalTo: separator.bottomAnchor, constant: 8),
-            current.topAnchor.constraint(equalTo: previous.bottomAnchor, constant: 6),
+            current.topAnchor.constraint(equalTo: previous.bottomAnchor, constant: ReaderChrome.gap),
             current.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -10),
         ])
         view = root
@@ -41,11 +41,11 @@ final class ComparisonFooter: NSViewController {
 
     private func addRow(_ picker: NSPopUpButton, title: String, to root: NSView) -> NSTextField {
         let caption = NSTextField(labelWithString: title)
-        caption.font = .systemFont(ofSize: 11, weight: .medium)
+        caption.font = .systemFont(ofSize: NSFont.smallSystemFontSize, weight: .medium)
         caption.textColor = .secondaryLabelColor
         caption.setContentCompressionResistancePriority(.required, for: .horizontal)
         caption.setAccessibilityElement(false)
-        picker.controlSize = .small
+        picker.controlSize = .regular
         picker.cell?.lineBreakMode = .byTruncatingMiddle
         picker.autoenablesItems = false
         picker.target = self

@@ -101,7 +101,7 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
         }
         back.isHidden = true
         open.isHidden = true
-        title.font = .systemFont(ofSize: 14, weight: .semibold)
+        title.font = ReviewSheetLayout.headingFont
         title.lineBreakMode = .byTruncatingMiddle
         title.isSelectable = true
         status.isSelectable = true
@@ -116,20 +116,10 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
         primary.isHidden = true
         primary.target = self
         primary.action = #selector(confirm)
-        stack.orientation = .vertical
-        stack.alignment = .leading
-        stack.spacing = 10
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        let content = NSView(frame: panel.contentLayoutRect)
-        panel.contentView = content
-        content.addSubview(stack)
-        NSLayoutConstraint.activate([
-            stack.topAnchor.constraint(equalTo: content.topAnchor, constant: 16),
-            stack.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 20),
-            stack.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -20),
-            stack.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -16),
-        ])
-        for row in [title, status, NSStackView(views: [back, progress, NSView(), open, cancel, primary])] as [NSView] {
+        ReviewSheetLayout.install(stack, in: panel)
+        let buttons = ReviewSheetLayout.footer(
+            leading: [back, open], progress: progress, cancel: cancel, primary: primary)
+        for row in [title, status, buttons] as [NSView] {
             addRow(row)
         }
     }
@@ -190,10 +180,8 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
         if multiple {
             let list = PullUpdateFileList(draft)
             fileList = list
-            let scroll = NSScrollView()
-            scroll.hasVerticalScroller = true
+            let scroll = ReviewScrollView()
             scroll.documentView = list
-            scroll.borderType = .bezelBorder
             let header = NSStackView(views: [list.controls, path])
             review.addArrangedSubview(scroll)
             review.addArrangedSubview(session.view)
@@ -241,7 +229,7 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
     private func inspect(_ row: Int) {
         guard !writing, let draft = preview, draft.files.indices.contains(row) else { return }
         let file = draft.files[row]
-        path.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
+        path.font = ReviewSheetLayout.pathFont
         path.stringValue = file.path
         path.toolTip = file.path
         let committed = (draft.pendingCommit ?? localCommit) != nil && draft.selection.contains(row)
@@ -529,19 +517,22 @@ private final class PullUpdateFileList: NSTableView, NSTableViewDataSource, NSTa
         addTableColumn(NSTableColumn(identifier: .init("path")))
         columnAutoresizingStyle = .lastColumnOnlyAutoresizingStyle
         headerView = nil
-        style = .fullWidth
-        rowHeight = showsStatus ? 42 : 28
+        style = .inset
+        rowHeight = ReaderChrome.actionSize
         allowsEmptySelection = false
         delegate = self
         dataSource = self
         setAccessibilityLabel(pullUpdateString("files"))
         setAccessibilityHelp(pullUpdateString("fileHelp"))
-        count.font = .systemFont(ofSize: 12, weight: .medium)
-        controls.spacing = 6
+        count.font = .preferredFont(forTextStyle: .callout)
+        controls.spacing = ReaderChrome.gap
+        count.lineBreakMode = .byTruncatingTail
+        count.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         controls.addArrangedSubview(count)
         controls.addArrangedSubview(NSView())
         for button in [all, none] {
-            button.controlSize = .small
+            button.bezelStyle = .accessoryBarAction
+            button.showsBorderOnlyWhileMouseInside = true
             button.target = self
             button.action = #selector(changeAll(_:))
             controls.addArrangedSubview(button)
@@ -579,6 +570,7 @@ private final class PullUpdateFileList: NSTableView, NSTableViewDataSource, NSTa
 
     private func updateControls(row: Int? = nil) {
         count.stringValue = String(format: pullUpdateString("selected"), checked.count, files.count)
+        count.toolTip = count.stringValue
         all.isEnabled = !frozen && checked.count < files.count
         none.isEnabled = !frozen && !checked.isEmpty
         // A full reload would move the highlighted file back to the first row.
@@ -625,6 +617,7 @@ private final class PullUpdateFileList: NSTableView, NSTableViewDataSource, NSTa
         let path = file.path
         let cell = NSTableCellView()
         let line = NSStackView()
+        line.spacing = 6
         if previousRow == nil {
             let box = NSButton(checkboxWithTitle: "", target: self, action: #selector(toggle(_:)))
             box.setAccessibilityLabel(path)
@@ -633,27 +626,37 @@ private final class PullUpdateFileList: NSTableView, NSTableViewDataSource, NSTa
             line.addArrangedSubview(box)
         }
         let label = NSTextField(labelWithString: path)
-        label.lineBreakMode = .byTruncatingMiddle
+        label.lineBreakMode = .byTruncatingHead
         label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        label.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        line.addArrangedSubview(label)
+        cell.toolTip = path
         if showsStatus {
-            let kind = NSTextField(labelWithString: pullUpdateString(file.original == nil ? "new" : "modified"))
-            kind.font = .systemFont(ofSize: 11)
+            line.addArrangedSubview(NSView())
+            let added = file.original == nil
+            let title = pullUpdateString(added ? "new" : "modified")
+            let kind = NSTextField(labelWithString: title)
+            kind.font = .preferredFont(forTextStyle: .caption1)
             kind.textColor = .secondaryLabelColor
-            let lines = NSStackView(views: [label, kind])
-            lines.orientation = .vertical
-            lines.alignment = .leading
-            lines.spacing = 1
-            line.addArrangedSubview(lines)
-        } else {
-            line.addArrangedSubview(label)
+            let marker = NSImageView()
+            marker.image = NSImage(
+                systemSymbolName: added ? "plus.circle.fill" : "circle.fill", accessibilityDescription: nil)
+            marker.symbolConfiguration = .init(textStyle: .caption1, scale: .medium)
+            marker.contentTintColor = added ? .systemGreen : .systemOrange
+            marker.setContentCompressionResistancePriority(.required, for: .horizontal)
+            marker.widthAnchor.constraint(equalToConstant: 16).isActive = true
+            marker.setAccessibilityElement(false)
+            line.addArrangedSubview(kind)
+            line.addArrangedSubview(marker)
+            cell.toolTip = path + " · " + title
+            cell.setAccessibilityLabel(cell.toolTip)
         }
         line.translatesAutoresizingMaskIntoConstraints = false
         cell.addSubview(line)
         cell.textField = label
-        cell.toolTip = path
         NSLayoutConstraint.activate([
-            line.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 5),
-            line.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -5),
+            line.leadingAnchor.constraint(equalTo: cell.leadingAnchor),
+            line.trailingAnchor.constraint(equalTo: cell.trailingAnchor),
             line.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
         ])
         return cell

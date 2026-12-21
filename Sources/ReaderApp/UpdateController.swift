@@ -137,16 +137,18 @@ final class UpdateController: NSObject, NSMenuItemValidation {
 
     private static func showResult(_ result: ReleaseCheck.Result?, installed: String) async {
         let alert = NSAlert()
-        switch result {
-        case .unpublished:
+            alert.alertStyle = .informational
+            switch result {
+            case .unpublished:
             alert.messageText = updateString("unpublished")
             alert.informativeText = updateString("unpublished.detail")
         case .current:
             alert.messageText = updateString("current")
             alert.informativeText = String(format: updateString("current.detail"), installed)
         case .none:
-            alert.messageText = updateString("failed")
-            alert.informativeText = updateString("failed.detail")
+                alert.alertStyle = .warning
+                alert.messageText = updateString("failed")
+                alert.informativeText = updateString("failed.detail")
         case .available(let version, let download):
             alert.messageText = String(format: updateString("available"), version)
             alert.informativeText = String(format: updateString(download == nil ? "unverified" : "offer"), installed)

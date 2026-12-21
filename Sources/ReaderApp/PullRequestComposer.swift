@@ -9,8 +9,8 @@ final class PullRequestComposer: NSStackView, NSTextFieldDelegate, NSTextViewDel
     private let preview = NSTextView()
     private let mode = NSSegmentedControl(
         labels: ["Markdown", gitHubReviewString("formatted")], trackingMode: .selectOne, target: nil, action: nil)
-    private lazy var editor = input.makeDraftScrollView()
-    private lazy var output = preview.makeDraftScrollView()
+    private lazy var editor = input.makeReviewScrollView()
+    private lazy var output = preview.makeReviewScrollView()
     var onValidation: ((Bool) -> Void)?
     var title: String { titleField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines) }
     var body: String { input.string }
@@ -20,6 +20,8 @@ final class PullRequestComposer: NSStackView, NSTextFieldDelegate, NSTextViewDel
         super.init(frame: frame)
         orientation = .vertical
         alignment = .leading
+        spacing = ReaderChrome.inset
+        titleField.usesSingleLineMode = true
         titleField.placeholderString = pullRequestString("prTitle")
         titleField.setAccessibilityLabel(pullRequestString("prTitle"))
         titleField.delegate = self
@@ -39,13 +41,12 @@ final class PullRequestComposer: NSStackView, NSTextFieldDelegate, NSTextViewDel
             addArrangedSubview(branchRow)
             branchRow.widthAnchor.constraint(equalTo: widthAnchor).isActive = true
             let titleLabel = NSTextField(labelWithString: pullRequestString("prTitle"))
-            titleField.usesSingleLineMode = true
             heading = NSStackView(views: [titleLabel, titleField])
             addArrangedSubview(heading)
             label.widthAnchor.constraint(equalTo: titleLabel.widthAnchor).isActive = true
             let optional = NSTextField(labelWithString: pullUpdateString("optionalBody"))
             optional.textColor = .secondaryLabelColor
-            optional.font = .systemFont(ofSize: 12)
+            optional.font = .preferredFont(forTextStyle: .callout)
             addArrangedSubview(NSStackView(views: [mode, optional]))
         } else {
             heading = titleField

@@ -15,10 +15,6 @@ private final class ReviewBackground: NSView {
         }
     }
 
-    override func draw(_ dirtyRect: NSRect) {
-        NSColor.windowBackgroundColor.setFill()
-        dirtyRect.fill()
-    }
 }
 
 @MainActor
@@ -141,11 +137,7 @@ final class ReviewWorkspace: NSWindowController, NSMenuItemValidation {
         let title = workspaceString(key)
         let button = NSButton(title: title, target: self, action: action)
         if let symbol {
-            button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: title)
-            button.imagePosition = .imageOnly
-            button.bezelStyle = .toolbar
-            button.toolTip = title
-            button.setAccessibilityLabel(title)
+            ReviewSheetLayout.symbol(button, title: title, image: symbol)
         }
         return button
     }
@@ -156,7 +148,8 @@ final class ReviewWorkspace: NSWindowController, NSMenuItemValidation {
             guard let self else { return }
             widePreview = wide
             compare.imagePosition = wide ? .imageLeading : .imageOnly
-            compare.bezelStyle = wide ? .rounded : .toolbar
+            compare.bezelStyle = wide ? .push : .accessoryBarAction
+            compare.showsBorderOnlyWhileMouseInside = !wide
             guard checking, !following, let current, evidence.indices.contains(current), let checkpoint else { return }
             let change = evidence[current]
             let selection = text.selectedRange()
@@ -197,8 +190,12 @@ final class ReviewWorkspace: NSWindowController, NSMenuItemValidation {
         let sidebar = NSVisualEffectView()
         sidebar.material = .sidebar
         sidebar.blendingMode = .withinWindow
+        sidebar.wantsLayer = true
+        sidebar.layer?.cornerRadius = ReaderChrome.inset
+        sidebar.layer?.cornerCurve = .continuous
+        sidebar.layer?.masksToBounds = true
         folder.stringValue = selection.root.lastPathComponent
-        folder.font = .systemFont(ofSize: 13, weight: .semibold)
+        folder.font = ReviewSheetLayout.headingFont
         folder.lineBreakMode = .byTruncatingMiddle
         folder.toolTip = selection.root.path
         folder.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -222,13 +219,12 @@ final class ReviewWorkspace: NSWindowController, NSMenuItemValidation {
         text.textContainer?.widthTracksTextView = true
         text.textContainer?.lineFragmentPadding = 0
         detail.documentView = text
-        titleField.font = .systemFont(ofSize: 18, weight: .semibold)
+        titleField.font = .preferredFont(forTextStyle: .title3)
         previewMode.selectedSegment = 0
-        previewMode.controlSize = .small
         previewMode.setAccessibilityLabel(workspaceString("Review preview"))
         previewMode.setToolTip(workspaceString("See the exact text to copy, export or return."), forSegment: 1)
         let heading = NSStackView(views: [titleField, NSView(), previewMode])
-        status.font = .systemFont(ofSize: 12)
+        status.font = .preferredFont(forTextStyle: .callout)
         status.textColor = .secondaryLabelColor
         for field in [titleField, status] {
             field.lineBreakMode = .byTruncatingTail
@@ -248,56 +244,57 @@ final class ReviewWorkspace: NSWindowController, NSMenuItemValidation {
         github.toolTip = workspaceString("Preview selected requests on GitHub without Markdown focus instructions.")
         for control in [dates, refresh, trash, responses] { control.isHidden = true }
         let header = NSStackView(views: [mode, NSView(), profiles, dates, refresh, responses, trash])
+        header.spacing = ReaderChrome.gap
+        let host = NSView()
+        let bar = ReaderChrome.glass(around: host, radius: 20)
+        header.translatesAutoresizingMaskIntoConstraints = false
+        host.addSubview(header)
         let footerButtons: [NSView] =
             prefersGitHub ? [follow, next, export, copy, github, send] : [github, follow, next, export, copy, send]
         let footer = NSStackView(views: [done, progress, NSView()] + footerButtons)
-        let top = NSBox()
+        footer.spacing = ReaderChrome.gap
+        decisions.spacing = ReaderChrome.gap
         let bottom = NSBox()
-        let divider = NSBox()
-        for box in [top, bottom, divider] { box.boxType = .separator }
+        bottom.boxType = .separator
         for view in [
-            header, top, sidebar, folder, scroll, all, divider, heading, detail, decisions, bottom, status, footer,
+            bar, sidebar, folder, scroll, all, heading, detail, decisions, bottom, status, footer,
         ] {
             view.translatesAutoresizingMaskIntoConstraints = false
             root.addSubview(view)
         }
         let width = sidebar.widthAnchor.constraint(equalTo: root.widthAnchor, multiplier: 0.26, constant: 35)
         width.priority = .defaultHigh
-        let inset = top.bottomAnchor
+        let inset = bar.bottomAnchor
         let lower = bottom.topAnchor
         aboveDecisions = detail.bottomAnchor.constraint(equalTo: decisions.topAnchor, constant: -10)
         fullDetail = detail.bottomAnchor.constraint(equalTo: lower, constant: -12)
         actions(preview: true, ready: false)
         NSLayoutConstraint.activate([
-            header.topAnchor.constraint(equalTo: root.topAnchor, constant: 14),
-            header.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 16),
-            header.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -16),
-            top.heightAnchor.constraint(equalToConstant: 1),
+            bar.topAnchor.constraint(equalTo: root.topAnchor, constant: ReaderChrome.inset),
+            bar.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: ReaderChrome.inset),
+            bar.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -ReaderChrome.inset),
+            bar.heightAnchor.constraint(equalToConstant: 40),
+            header.leadingAnchor.constraint(equalTo: host.leadingAnchor, constant: ReaderChrome.gap),
+            header.trailingAnchor.constraint(equalTo: host.trailingAnchor, constant: -ReaderChrome.gap),
+            header.centerYAnchor.constraint(equalTo: host.centerYAnchor),
             bottom.heightAnchor.constraint(equalToConstant: 1),
-            divider.widthAnchor.constraint(equalToConstant: 1),
-            top.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 12),
-            top.leadingAnchor.constraint(equalTo: root.leadingAnchor),
-            top.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-            sidebar.topAnchor.constraint(equalTo: inset),
-            sidebar.leadingAnchor.constraint(equalTo: root.leadingAnchor),
-            sidebar.bottomAnchor.constraint(equalTo: lower),
+            sidebar.topAnchor.constraint(equalTo: inset, constant: ReaderChrome.inset),
+            sidebar.leadingAnchor.constraint(equalTo: bar.leadingAnchor),
+            sidebar.bottomAnchor.constraint(equalTo: lower, constant: -ReaderChrome.inset),
             width, sidebar.widthAnchor.constraint(greaterThanOrEqualToConstant: 170),
             sidebar.widthAnchor.constraint(lessThanOrEqualToConstant: 315),
             folder.leadingAnchor.constraint(equalTo: sidebar.leadingAnchor, constant: 18),
             folder.trailingAnchor.constraint(equalTo: sidebar.trailingAnchor, constant: -12),
-            folder.topAnchor.constraint(equalTo: inset, constant: 18),
-            scroll.topAnchor.constraint(equalTo: folder.bottomAnchor, constant: 5),
+            folder.topAnchor.constraint(equalTo: sidebar.topAnchor, constant: ReaderChrome.inset),
+            scroll.topAnchor.constraint(equalTo: folder.bottomAnchor, constant: ReaderChrome.gap),
             scroll.leadingAnchor.constraint(equalTo: sidebar.leadingAnchor),
             scroll.trailingAnchor.constraint(equalTo: sidebar.trailingAnchor),
             scroll.bottomAnchor.constraint(equalTo: all.topAnchor, constant: -8),
             all.centerXAnchor.constraint(equalTo: sidebar.centerXAnchor),
-            all.bottomAnchor.constraint(equalTo: lower, constant: -12),
-            divider.leadingAnchor.constraint(equalTo: sidebar.trailingAnchor),
-            divider.topAnchor.constraint(equalTo: inset),
-            divider.bottomAnchor.constraint(equalTo: lower),
-            heading.leadingAnchor.constraint(equalTo: divider.trailingAnchor, constant: 20),
+            all.bottomAnchor.constraint(equalTo: sidebar.bottomAnchor, constant: -ReaderChrome.inset),
+            heading.leadingAnchor.constraint(equalTo: sidebar.trailingAnchor, constant: 16),
             heading.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -20),
-            heading.topAnchor.constraint(equalTo: inset, constant: 17),
+            heading.topAnchor.constraint(equalTo: sidebar.topAnchor, constant: 8),
             detail.leadingAnchor.constraint(equalTo: heading.leadingAnchor),
             detail.trailingAnchor.constraint(equalTo: heading.trailingAnchor),
             detail.topAnchor.constraint(equalTo: heading.bottomAnchor, constant: 12),
@@ -307,12 +304,12 @@ final class ReviewWorkspace: NSWindowController, NSMenuItemValidation {
             bottom.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             bottom.trailingAnchor.constraint(equalTo: root.trailingAnchor),
             status.topAnchor.constraint(equalTo: bottom.bottomAnchor, constant: 10),
-            status.leadingAnchor.constraint(equalTo: header.leadingAnchor),
-            status.trailingAnchor.constraint(equalTo: header.trailingAnchor),
+            status.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 20),
+            status.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -20),
             footer.topAnchor.constraint(equalTo: status.bottomAnchor, constant: 10),
-            footer.leadingAnchor.constraint(equalTo: header.leadingAnchor),
-            footer.trailingAnchor.constraint(equalTo: header.trailingAnchor),
-            footer.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -14),
+            footer.leadingAnchor.constraint(equalTo: status.leadingAnchor),
+            footer.trailingAnchor.constraint(equalTo: status.trailingAnchor),
+            footer.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -16),
         ])
     }
 
@@ -337,6 +334,7 @@ final class ReviewWorkspace: NSWindowController, NSMenuItemValidation {
 
     private func display(_ title: String, _ body: NSAttributedString) {
         titleField.stringValue = title
+        titleField.toolTip = title
         text.setAccessibilityLabel(title)
         text.textStorage?.setAttributedString(body)
         let start = NSRange(location: 0, length: 0)

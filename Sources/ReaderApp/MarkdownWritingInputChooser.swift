@@ -74,14 +74,14 @@ final class MarkdownWritingChooser: NSObject, NSTableViewDataSource, NSTableView
         panel.isOpaque = false
         panel.becomesKeyOnlyIfNeeded = true
         let scroll = NSScrollView()
-        scroll.wantsLayer = true
-        scroll.layer?.cornerRadius = 9
-        scroll.layer?.masksToBounds = true
+        scroll.drawsBackground = false
+        scroll.borderType = .noBorder
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
         table.style = .inset
+        table.backgroundColor = .clear
         table.headerView = nil
-        table.rowHeight = 24
+        table.rowHeight = ReaderChrome.actionSize
         table.intercellSpacing = NSSize(width: 0, height: 2)
         table.addTableColumn(NSTableColumn(identifier: .init("command")))
         table.columnAutoresizingStyle = .firstColumnOnlyAutoresizingStyle
@@ -91,17 +91,18 @@ final class MarkdownWritingChooser: NSObject, NSTableViewDataSource, NSTableView
         table.action = #selector(click)
         table.setAccessibilityLabel(writingString("commands"))
         scroll.documentView = table
-        panel.contentView = scroll
+        panel.contentView = ReaderChrome.glass(around: scroll)
     }
 
     func show(_ choices: [Choice], at caret: NSRect, in window: NSWindow) {
         self.choices = choices
         table.reloadData()
         let screen = window.screen?.visibleFrame ?? window.frame
-        let size = NSSize(width: 254, height: CGFloat(min(6, choices.count)) * 26 + 8)
+        let rowHeight = table.rowHeight + table.intercellSpacing.height
+        let size = NSSize(width: min(292, screen.width), height: CGFloat(min(6, choices.count)) * rowHeight + 12)
         let x = max(screen.minX, min(caret.minX, screen.maxX - size.width))
         let below = caret.minY - size.height - 4
-        let y = below >= screen.minY ? below : caret.maxY + 4
+        let y = below >= screen.minY ? below : min(caret.maxY + 4, screen.maxY - size.height)
         panel.setFrame(NSRect(origin: NSPoint(x: x, y: y), size: size), display: true)
         table.sizeLastColumnToFit()
         if panel.parent == nil { window.addChildWindow(panel, ordered: .above) }
@@ -141,11 +142,18 @@ final class MarkdownWritingChooser: NSObject, NSTableViewDataSource, NSTableView
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         guard choices.indices.contains(row) else { return nil }
         let choice = choices[row]
+        let icon = NSImageView()
+        icon.image = NSImage(systemSymbolName: choice.symbol, accessibilityDescription: nil)
+        icon.contentTintColor = .labelColor
+        icon.symbolConfiguration = .init(textStyle: .body, scale: .medium)
+        icon.widthAnchor.constraint(equalToConstant: 20).isActive = true
+        icon.setAccessibilityElement(false)
         let label = NSTextField(labelWithString: choice.title)
         let hint = NSTextField(labelWithString: "/" + choice.shortcut)
         hint.textColor = .secondaryLabelColor
-        hint.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
-        let stack = NSStackView(views: [label, NSView(), hint])
+        hint.font = .monospacedSystemFont(ofSize: NSFont.smallSystemFontSize, weight: .regular)
+        let stack = NSStackView(views: [icon, label, NSView(), hint])
+        stack.spacing = ReaderChrome.gap
         stack.edgeInsets = NSEdgeInsets(top: 0, left: 6, bottom: 0, right: 6)
         return stack
     }

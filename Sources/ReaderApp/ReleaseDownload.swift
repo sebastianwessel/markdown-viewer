@@ -131,12 +131,13 @@ struct ReleaseDownload: Sendable, Equatable {
         let alert = NSAlert()
         switch result {
         case .success(let file):
-            alert.messageText = String(format: downloadText("ready"), tag)
-            alert.informativeText = downloadText("install")
+                alert.alertStyle = .informational
+                alert.messageText = String(format: downloadText("ready"), tag)
+                alert.informativeText = downloadText("install")
             alert.addButton(withTitle: downloadText("reveal"))
-            alert.addButton(withTitle: downloadText("later"))
-            if alert.runModal() == .alertFirstButtonReturn {
-                NSWorkspace.shared.activateFileViewerSelecting([file])
+                alert.addButton(withTitle: downloadText("later")).keyEquivalent = "\u{1b}"
+                if alert.runModal() == .alertFirstButtonReturn {
+                    NSWorkspace.shared.activateFileViewerSelecting([file])
             }
         case .failure(let error):
             alert.alertStyle = .warning
@@ -175,10 +176,12 @@ private final class DownloadProgress: NSObject {
 
     func run(_ asset: ReleaseDownload, folder: URL) async -> Result<URL, Error> {
         let alert = NSAlert()
-        alert.messageText = String(format: downloadText("downloading"), asset.tag)
-        let bar = NSProgressIndicator(frame: NSRect(x: 0, y: 0, width: 260, height: 16))
-        bar.isIndeterminate = true
-        bar.startAnimation(nil)
+            alert.alertStyle = .informational
+            alert.messageText = String(format: downloadText("downloading"), asset.tag)
+            let bar = NSProgressIndicator(frame: NSRect(x: 0, y: 0, width: 260, height: 16))
+            bar.setAccessibilityLabel(alert.messageText)
+            bar.isIndeterminate = true
+            bar.startAnimation(nil)
         alert.accessoryView = bar
         let button = alert.addButton(withTitle: downloadText("cancel"))
         button.keyEquivalent = "\u{1b}"

@@ -31,7 +31,19 @@ final class ReviewDraftTextView: NSTextView {
 }
 
 extension NSTextView {
+    func makeReviewScrollView() -> NSScrollView {
+        makeDraftScrollView(in: ReviewScrollView())
+    }
+
     func makeDraftScrollView() -> NSScrollView {
+        let scroll = NSScrollView()
+        scroll.borderType = .bezelBorder
+        scroll.hasVerticalScroller = true
+        scroll.autohidesScrollers = true
+        return makeDraftScrollView(in: scroll)
+    }
+
+    private func makeDraftScrollView(in scroll: NSScrollView) -> NSScrollView {
         isRichText = false
         allowsUndo = true
         isAutomaticQuoteSubstitutionEnabled = false
@@ -45,10 +57,6 @@ extension NSTextView {
         textContainer?.widthTracksTextView = true
         textContainerInset = NSSize(width: 6, height: 8)
         font = .systemFont(ofSize: 14)
-        let scroll = NSScrollView()
-        scroll.borderType = .bezelBorder
-        scroll.hasVerticalScroller = true
-        scroll.autohidesScrollers = true
         scroll.documentView = self
         return scroll
     }

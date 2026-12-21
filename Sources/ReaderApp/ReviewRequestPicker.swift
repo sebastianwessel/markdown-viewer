@@ -4,7 +4,7 @@ import ReaderRendering
 @MainActor
 final class ReviewRequestPicker {
     private let alert = NSAlert()
-    private let choices = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 356, height: 28), pullsDown: false)
+    private let choices = NSPopUpButton()
     private let request: ReviewNote
     private(set) var targets: [ReviewDraft] = []
 
@@ -18,11 +18,15 @@ final class ReviewRequestPicker {
         choices.cell?.lineBreakMode = .byTruncatingMiddle
         choices.addItem(withTitle: reviewString("Finding open requests…"))
         choices.isEnabled = false
+        choices.frame.size = NSSize(width: 356, height: choices.intrinsicContentSize.height)
         alert.accessoryView = choices
     }
 
     func display(_ drafts: [ReviewDraft], root: URL) {
         choices.removeAllItems()
+        choices.isEnabled = false
+        alert.buttons[0].isEnabled = false
+        targets = []
         guard drafts.contains(where: { $0.note == request }) else {
             choices.addItem(
                 withTitle: reviewString("This note changed elsewhere. Reopen it to see the latest version."))

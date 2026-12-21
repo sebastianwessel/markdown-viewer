@@ -80,7 +80,7 @@ extension WritingWindow: NSMenuItemValidation, NSToolbarItemValidation {
     }
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [.flexibleSpace, Tool.modes, .flexibleSpace, Tool.format, Tool.insert, .space, Tool.preview, Tool.save]
+        [.flexibleSpace, Tool.modes, .space, Tool.format, Tool.insert, .space, Tool.preview, Tool.save]
     }
 
     func toolbar(
@@ -93,6 +93,7 @@ extension WritingWindow: NSMenuItemValidation, NSToolbarItemValidation {
                 itemIdentifier: id, titles: titles, selectionMode: .selectOne,
                 labels: titles, target: self, action: #selector(changeMode(_:)))
             item.label = writingString("mode")
+            item.paletteLabel = item.label
             #if compiler(>=6.4)
                 if #available(macOS 27, *) { item.role = .valueSelection }
             #endif
@@ -120,6 +121,7 @@ extension WritingWindow: NSMenuItemValidation, NSToolbarItemValidation {
             item = NSToolbarItem(itemIdentifier: id)
             title = writingString("preview")
             symbol = "rectangle.split.2x1"
+            item.visibilityPriority = .high
             item.action = #selector(togglePreview(_:))
             item.target = self
         case Tool.save:
@@ -131,6 +133,7 @@ extension WritingWindow: NSMenuItemValidation, NSToolbarItemValidation {
         default: return nil
         }
         item.label = title
+        item.paletteLabel = title
         item.toolTip = id == Tool.save ? title + " (⌘S)" : title
         item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: title)
         return item

@@ -87,6 +87,7 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
     }
     private var pages = [Page]()
     private var page: Page = .local
+    private var reviewPage: Page?
     private var localView: NSView?
     private var qualityView: NSView?
     private var quality: AssistantOverview?
@@ -147,7 +148,7 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         session = .shared
         memoryKey = nil
         if let summary {
-            progressObservation = summary.$progressText.sink { [weak self] _ in
+            progressObservation = summary.objectWillChange.sink { [weak self] _ in
                 Task { @MainActor in self?.updateProgress() }
             }
         }
@@ -510,6 +511,7 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
 
         let keepHighlights = page == .local && memoryKey?.scope == scope && localView != nil
         memoryKey = key
+        reviewPage = nil
         analysis = session.overview(key) { AssistantOverview() }
         stale = !isCurrent
         analysis.stale = stale
@@ -561,40 +563,71 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         localView = host(local)
     }
 
-    private var visibleOverview: AssistantOverview? {
-        guard !previewing, pending == nil else { return nil }
-        switch page {
+    // Conversation keeps the review position. Stepping returns to the same
+    // kind of evidence, including a file's offline comparison highlights.
+    private var navigationPage: Page? {
+        guard !previewing, pending == nil, !stale else { return nil }
+        return page == .chat ? reviewPage : page
+    }
+
+    private var navigationModel: AssistantOverview? {
+        switch navigationPage {
         case .analysis: return analysis
         case .local: return localView is SummaryHost ? nil : local
         case .clarity: return quality
-        case .chat: return nil
+        default: return nil
         }
+    }
+
+    private var navigationSummary: ReviewSummaryModel? {
+        guard navigationPage == .local, localView is SummaryHost,
+            let summary, summary.available, !summary.showsOverview
+        else { return nil }
+        return summary
     }
 
     @objc private func stepFinding(_ sender: NSButton) {
-        guard let model = visibleOverview, !model.stale else { return }
-        model.go(to: model.selection + (sender === panel.previousFinding ? -1 : 1))
+        guard let destination = navigationPage else { return }
+        let delta = sender === panel.previousFinding ? -1 : 1
+        if let model = navigationModel, !model.stale {
+            model.go(to: model.selection + delta)
+        } else if let summary = navigationSummary {
+            summary.show((summary.position ?? 0) + delta, comment: false, snapshot: summary.input?.id)
+        } else {
+            return
+        }
+        guard !closed else { return }
+        if page != destination {
+            page = destination
+            renderPages()
+        }
+        updateProgress()
     }
 
     private func updateProgress() {
-        let model = visibleOverview
-        let navigation = !stale && (model?.total ?? 0) > 1
-        panel.previousFinding.isHidden = !navigation
-        panel.nextFinding.isHidden = !navigation
-        panel.previousFinding.isEnabled = (model?.selection ?? 0) > 0
-        panel.nextFinding.isEnabled = (model?.selection ?? 0) + 1 < (model?.total ?? 0)
-        let progress: String
-        if let model {
-            progress = model.progress
-        } else if page == .local && !previewing, let summary {
-            progress = summary.progressText
-        } else {
-            progress = analysis.isAnalysis ? analysis.progress : ""
+        let model = navigationModel
+        let file = navigationSummary
+        let count = model?.total ?? file?.brief?.items.count ?? 0
+        let index = model?.selection ?? file?.position ?? 0
+        let previous = file == nil ? overviewString("previous") : summaryString("previousHighlight")
+        let next = file == nil ? overviewString("next") : summaryString("nextHighlight")
+        for (button, title, enabled) in [
+            (panel.previousFinding, previous, index > 0),
+            (panel.nextFinding, next, index + 1 < count),
+        ] {
+            button.toolTip = title
+            button.setAccessibilityLabel(title)
+            button.isHidden = count < 2
+            button.isEnabled = enabled && model?.stale != true
         }
+        let progress = model?.progress ?? file?.progressText ?? ""
         let prefix = isPull && [.diff, .diffExcerpts].contains(scope) ? assistantString("Current file") + " · " : ""
-        let label = stale || progress.isEmpty ? "" : prefix + progress
+        let label = progress.isEmpty ? "" : prefix + progress
+        let position = String(format: overviewString("position"), index + 1, count)
+        let hint = count > 1 && position != progress ? position + " · " + label : label
         panel.progressLabel.stringValue = label
-        panel.progressLabel.toolTip = label
+        panel.progressLabel.toolTip = hint
+        panel.progressLabel.setAccessibilityValue(hint)
         panel.progressLabel.isHidden = label.isEmpty
     }
 
@@ -607,13 +640,11 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         let active: Page = previewing || pending != nil ? .chat : page
         let control = panel.modes
         let titles = pages.map { assistantString($0.rawValue) }
-        if control.itemTitles != titles {
-            control.removeAllItems()
-            control.addItems(withTitles: titles)
-        }
+        panel.setPages(titles)
         control.selectItem(at: pages.firstIndex(of: active) ?? 0)
         control.isEnabled = pending == nil
-        control.isHidden = active == .chat && !panel.welcome.isHidden && pages.count == 2
+        control.toolTip = control.titleOfSelectedItem
+        if active != .chat { reviewPage = active }
         switch active {
         case .local:
             loadHighlights()
@@ -742,6 +773,14 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         guard !isDocked, let content = panel.contentView else { return }
         isDocked = true
         panel.contentView = nil
+        if let menu = panel.more.menu {
+            menu.addItem(.separator())
+            let close = menu.addItem(
+                withTitle: sidebarString("Close Assistant"), action: #selector(ContentsSidebar.endChat),
+                keyEquivalent: "")
+            close.target = sidebar
+            close.image = NSImage(systemSymbolName: "xmark", accessibilityDescription: nil)
+        }
         sidebar.attachChat(content)
         rescan()
     }

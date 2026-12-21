@@ -153,6 +153,8 @@ final class WritingNativeTests: XCTestCase {
             window.appearance = NSAppearance(named: width == 940 ? .aqua : .darkAqua)
             window.setContentSize(NSSize(width: width, height: 480))
             window.contentView?.layoutSubtreeIfNeeded()
+            XCTAssertEqual(
+                writer.editor.textContainerInset, writer.textSize.columnInsets(for: scroll.contentSize.width))
             for size in ReaderTextSize.allCases {
                 writer.textSize = size
                 reader.setFrameSize(scroll.contentSize)

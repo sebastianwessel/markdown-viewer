@@ -658,9 +658,9 @@ final class RepoFilesSidebar: NSViewController, NSOutlineViewDataSource, NSOutli
         if let row = item as? RepositoryNavigation.Item {
             if row.isSection { return 32 }
             if case .pull = row.kind { return 42 }
-            return 25
+            return ReaderChrome.actionSize
         }
-        return (item as? Item)?.subtitle == nil ? 28 : 42
+        return (item as? Item)?.subtitle == nil ? ReaderChrome.actionSize : 42
     }
 
     func outlineView(_ outlineView: NSOutlineView, viewFor tableColumn: NSTableColumn?, item: Any) -> NSView? {

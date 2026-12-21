@@ -26,13 +26,13 @@ final class TimelineBarTests: XCTestCase {
     func testReadingRulerLeavesRoomForButtonsAndHidesOnlyTheCompactScopePicker() throws {
         _ = NSApplication.shared
         for width: CGFloat in [350, 520, 800] {
-            let bar = TimelineBar(frame: NSRect(x: 0, y: 0, width: width, height: 42))
+            let bar = TimelineBar(frame: NSRect(x: 0, y: 0, width: width, height: 32))
             bar.reading = true
             bar.update(items: items, selected: 1, scope: "Frage", focused: true, partial: false)
             bar.layoutSubtreeIfNeeded()
-            XCTAssertEqual(bar.intrinsicContentSize.height, 42)
+            XCTAssertEqual(bar.intrinsicContentSize.height, 32)
             let picker = try XCTUnwrap(controls(bar).compactMap { $0 as? NSSegmentedControl }.first)
-            XCTAssertEqual(picker.isHidden, width < 490)
+            XCTAssertEqual(picker.isHidden, width < 380 + picker.intrinsicContentSize.width)
             let slider = try XCTUnwrap(controls(bar).compactMap { $0 as? NSSlider }.first)
             XCTAssertGreaterThan(slider.frame.width, 90)
             let visible = controls(bar).filter { !$0.isHiddenOrHasHiddenAncestor }
@@ -43,6 +43,12 @@ final class TimelineBarTests: XCTestCase {
                     XCTAssertFalse(frame.intersects(other.convert(other.bounds, to: bar)))
                 }
             }
+            let labels = visible.compactMap { $0 as? NSTextField }
+            XCTAssertTrue(labels.contains { $0.stringValue == "2 / \(items.count)" })
+            bar.update(items: items, selected: 2, scope: "Frage", focused: true, partial: true)
+            bar.layoutSubtreeIfNeeded()
+            XCTAssertTrue(labels.contains { $0.stringValue == "3 / \(items.count)" })
+            XCTAssertTrue(labels.contains { $0.stringValue == localized("partialLabel", table: "TimelineBar") })
             try button("latest", in: bar).performClick(nil)
             XCTAssertEqual(slider.integerValue, items.count - 1)
         }
@@ -72,13 +78,13 @@ final class TimelineBarTests: XCTestCase {
             window.setContentSize(NSSize(width: width, height: 150))
             window.appearance = NSAppearance(named: width == 400 ? .darkAqua : .aqua)
             view.layoutSubtreeIfNeeded()
-            XCTAssertEqual(bar.bounds.height, 60)
+            XCTAssertEqual(bar.bounds.height, 48)
             XCTAssertTrue(picker.isHidden)
             let ruler = slider.convert(slider.bounds, to: bar)
             XCTAssertGreaterThan(ruler.width, 100)
             try button("expand", in: bar).performClick(nil)
             view.layoutSubtreeIfNeeded()
-            XCTAssertEqual(bar.bounds.height, 112)
+            XCTAssertEqual(bar.bounds.height, 96)
             XCTAssertEqual(slider.convert(slider.bounds, to: bar), ruler)
             XCTAssertFalse(picker.isHidden)
             XCTAssertEqual(picker.label(forSegment: 1), "Absatz")
@@ -103,7 +109,7 @@ final class TimelineBarTests: XCTestCase {
 
     func testDateRulerMouseWheelKeyboardAndAccessibilityFollowTheSameChanges() throws {
         _ = NSApplication.shared
-        let bar = TimelineBar(frame: NSRect(x: 0, y: 0, width: 400, height: 60))
+        let bar = TimelineBar(frame: NSRect(x: 0, y: 0, width: 400, height: 48))
         bar.update(items: items, selected: 8, scope: nil, focused: false, partial: true)
         bar.layoutSubtreeIfNeeded()
         let slider = try XCTUnwrap(controls(bar).compactMap { $0 as? NSSlider }.first)
@@ -149,7 +155,7 @@ final class TimelineBarTests: XCTestCase {
 
     func testDenseHistoryStaysNavigableAtCompactWidth() throws {
         _ = NSApplication.shared
-        let bar = TimelineBar(frame: NSRect(x: 0, y: 0, width: 376, height: 60))
+        let bar = TimelineBar(frame: NSRect(x: 0, y: 0, width: 376, height: 48))
         let slider = try XCTUnwrap(controls(bar).compactMap { $0 as? NSSlider }.first)
         let history = Array(repeating: items[0], count: 48)
         bar.update(items: history, selected: 0, scope: nil, focused: false, partial: true)

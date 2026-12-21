@@ -17,7 +17,6 @@ final class WritingWindow: NSObject, NSTextViewDelegate {
     let preview = ReaderView()
     private lazy var scroll = editor.makeDraftScrollView()
     private let split = NSSplitViewController()
-    private let placeholder = NSTextField(labelWithString: writingString("hint"))
     private let previewHint = NSTextField(wrappingLabelWithString: "")
     private var style = MarkdownWritingStyle()
     private var previewWasVisible = false
@@ -105,7 +104,6 @@ final class WritingWindow: NSObject, NSTextViewDelegate {
         }
         applyStyle()
         updateMargins()
-        placeholder.isHidden = !draft.text.isEmpty
         host?.makeFirstResponder(editor)
         editor.scrollRangeToVisible(editor.selectedRange())
     }
@@ -126,7 +124,11 @@ final class WritingWindow: NSObject, NSTextViewDelegate {
         editor.documentURL = draft.fileURL
         editor.onInsert = { [weak self] kind, trigger in self?.insert(kind, replacing: trigger) }
         editor.setAccessibilityLabel(writingString("document"))
-        editor.setAccessibilityPlaceholderValue(placeholder.stringValue)
+        editor.emptyHint = writingString("hint")
+        scroll.contentView.postsFrameChangedNotifications = true
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(updateMargins), name: NSView.frameDidChangeNotification,
+            object: scroll.contentView)
         let controller = NSViewController()
         controller.view = scroll
         split.splitView.isVertical = true
@@ -134,16 +136,6 @@ final class WritingWindow: NSObject, NSTextViewDelegate {
         let pane = NSSplitViewItem(viewController: controller)
         pane.minimumThickness = 270
         split.addSplitViewItem(pane)
-        placeholder.textColor = .placeholderTextColor
-        placeholder.font = .systemFont(ofSize: 15)
-        placeholder.lineBreakMode = .byTruncatingTail
-        placeholder.translatesAutoresizingMaskIntoConstraints = false
-        editor.addSubview(placeholder)
-        NSLayoutConstraint.activate([
-            placeholder.centerXAnchor.constraint(equalTo: editor.centerXAnchor),
-            placeholder.topAnchor.constraint(equalTo: editor.topAnchor, constant: 88),
-            placeholder.widthAnchor.constraint(lessThanOrEqualTo: editor.widthAnchor, constant: -36),
-        ])
     }
 
     private func configurePreview() {
@@ -154,6 +146,7 @@ final class WritingWindow: NSObject, NSTextViewDelegate {
         let controller = NSViewController()
         let surface = NSView()
         controller.view = surface
+        previewHint.font = .preferredFont(forTextStyle: .body)
         previewHint.textColor = .secondaryLabelColor
         previewHint.alignment = .center
         previewHint.isHidden = true
@@ -177,7 +170,7 @@ final class WritingWindow: NSObject, NSTextViewDelegate {
         split.addSplitViewItem(previewItem)
     }
 
-    private func updateMargins() {
+    @objc private func updateMargins() {
         let inset = textSize.columnInsets(for: scroll.contentSize.width)
         if editor.textContainerInset != inset { editor.textContainerInset = inset }
         style.resizeTables(in: editor)
@@ -195,7 +188,6 @@ final class WritingWindow: NSObject, NSTextViewDelegate {
 
     func textDidChange(_ notification: Notification) {
         guard !styling else { return }
-        placeholder.isHidden = !editor.string.isEmpty
         // Unicode canonical equivalence is insufficient for a source editor.
         host?.isDocumentEdited =
             editor.textStorage?.length != savedLength

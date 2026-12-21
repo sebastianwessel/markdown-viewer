@@ -310,19 +310,20 @@ struct AssistantOverviewPane: InspectorAppearance {
                             overviewString(model.stale ? "staleHint" : "partialHint"),
                             systemImage: "exclamationmark.triangle"
                         )
-                        .font(.callout).foregroundStyle(detail).padding(.bottom, 8)
+                        .font(.callout).foregroundStyle(detail).padding(ReaderChrome.gap)
                     }
                     if !model.findings.summary.isEmpty {
                         Text(verbatim: model.findings.summary).textSelection(.enabled)
                             .font(model.isAnalysis ? .body : .callout)
                             .foregroundStyle(model.isAnalysis ? ink : detail)
-                            .fixedSize(horizontal: false, vertical: true).padding(.vertical, 6)
+                            .fixedSize(horizontal: false, vertical: true).padding(ReaderChrome.gap)
                     }
                     if model.loading {
                         ProgressView(overviewString("loading")).controlSize(.small).padding(8)
                     } else if model.total == 0 || model.isAnalysis {
                         Text(overviewString(model.total == 0 ? "empty" : "verify"))
-                            .font(.callout).foregroundStyle(detail).padding(.bottom, 8)
+                            .font(.callout).foregroundStyle(detail).padding(.horizontal, ReaderChrome.gap).padding(
+                                .bottom, ReaderChrome.gap)
                     }
                     ForEach(model.visible, id: \.self) { index in
                         Divider()
@@ -331,9 +332,9 @@ struct AssistantOverviewPane: InspectorAppearance {
                     if model.visible.count < model.total {
                         Button(String(format: overviewString("more"), model.total - model.visible.count)) {
                             model.showMore()
-                        }.buttonStyle(.link).foregroundStyle(Color.accentColor).padding(.vertical, 10)
+                        }.buttonStyle(.link).foregroundStyle(Color.accentColor).padding(10)
                     }
-                }.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 4)
+                }.frame(maxWidth: .infinity, alignment: .leading)
             }.onAppear {
                 if model.selection > 0 { proxy.scrollTo(model.selection, anchor: .top) }
             }.onChange(of: model.selection) { _, selected in
@@ -350,55 +351,44 @@ struct AssistantOverviewPane: InspectorAppearance {
         let active = index == model.selection
         return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
-                if let marker {
-                    Label(
-                        overviewString(marker == .dismissed ? "dismissed" : "reviewed"),
-                        systemImage: marker == .dismissed ? "minus.circle" : "checkmark.circle"
-                    )
-                    .foregroundStyle(detail)
+                if marker == .dismissed {
+                    Label(overviewString("dismissed"), systemImage: "minus.circle").foregroundStyle(detail)
                 } else {
                     Text("\(index + 1) · \(label)").font(.callout.weight(.medium))
                         .foregroundStyle(active ? Color.accentColor : detail)
                 }
                 Spacer(minLength: 0)
-                if marker != nil {
-                    Button(overviewString("reopen")) { model.mark(index, nil, revision: revision) }
-                        .buttonStyle(.link).foregroundStyle(Color.accentColor)
-                } else {
-                    Menu {
-                        Button(overviewString("review"), systemImage: "checkmark.circle") {
-                            model.mark(index, .reviewed, revision: revision)
+                ReviewEntryControls(
+                    context: label + " \(index + 1)",
+                    checked: Binding(
+                        get: { model.status[index] == .reviewed },
+                        set: { model.mark(index, $0 ? .reviewed : nil, revision: revision) }),
+                    dismissed: marker == .dismissed,
+                    toggleDismissal: {
+                        model.mark(index, marker == .dismissed ? nil : .dismissed, revision: revision)
+                    }
+                ) {
+                    if model.hasHistory(item) {
+                        Button(
+                            timelineString(
+                                item.kind == .question || item.check != nil ? "questionHistory" : "passageHistory"),
+                            systemImage: "clock.arrow.circlepath"
+                        ) {
+                            model.perform(.history, at: index, revision: revision)
                         }
-                        Button(overviewString("dismiss"), systemImage: "minus.circle") {
-                            model.mark(index, .dismissed, revision: revision)
+                    }
+                    if model.canComment && !item.evidence.isEmpty,
+                        item.check != nil
+                            || item.evidence.count == 1
+                                && (model.canReply(to: item) || item.kind == .diagram
+                                    || model.canEdit && item.replacement != nil)
+                    {
+                        Button(
+                            overviewString(item.check == nil ? "comment" : "askAuthor"), systemImage: "bubble.left"
+                        ) {
+                            model.perform(.comment, at: index, revision: revision)
                         }
-                        if model.hasHistory(item) {
-                            Button(
-                                timelineString(
-                                    item.kind == .question || item.check != nil ? "questionHistory" : "passageHistory"),
-                                systemImage: "clock.arrow.circlepath"
-                            ) {
-                                model.perform(.history, at: index, revision: revision)
-                            }
-                        }
-                        if model.canComment && !item.evidence.isEmpty,
-                            item.check != nil
-                                || item.evidence.count == 1
-                                    && (model.canReply(to: item) || item.kind == .diagram
-                                        || model.canEdit && item.replacement != nil)
-                        {
-                            Divider()
-                            Button(
-                                overviewString(item.check == nil ? "comment" : "askAuthor"), systemImage: "bubble.left"
-                            ) {
-                                model.perform(.comment, at: index, revision: revision)
-                            }
-                        }
-                    } label: {
-                        Image(systemName: "ellipsis.circle").frame(width: 26, height: 24).contentShape(Rectangle())
-                    }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-                        .accessibilityLabel(overviewString("actions") + " · " + label + " \(index + 1)")
-                        .help(overviewString("actions"))
+                    }
                 }
             }
             Text(item.displayText).textSelection(.enabled).lineLimit(marker == nil ? nil : 1)
@@ -449,8 +439,7 @@ struct AssistantOverviewPane: InspectorAppearance {
                     VStack(alignment: .leading, spacing: 8) { actions(item, index, revision) }
                 }.buttonStyle(.link).foregroundStyle(Color.accentColor).padding(.vertical, 3)
             }
-        }.disabled(model.stale).padding(.vertical, 8).frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityElement(children: .contain)
+        }.disabled(model.stale).modifier(ReviewEntryStyle(selected: active))
     }
 
     private func passage(_ text: String, prefix: String) -> some View {

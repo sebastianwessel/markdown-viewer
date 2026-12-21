@@ -135,7 +135,9 @@ final class WorkspaceFileActions {
         let alert = NSAlert()
         alert.messageText = String(format: title("renameTitle"), file.lastPathComponent)
         alert.informativeText = issue ?? file.deletingLastPathComponent().path
-        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 310, height: 24))
+        let field = NSTextField()
+        field.usesSingleLineMode = true
+        field.frame.size = NSSize(width: 320, height: field.intrinsicContentSize.height)
         field.stringValue = proposed
         field.setAccessibilityLabel(title("name"))
         alert.accessoryView = field
@@ -174,7 +176,8 @@ final class WorkspaceFileActions {
         label.lineBreakMode = .byTruncatingMiddle
         label.widthAnchor.constraint(lessThanOrEqualToConstant: 300).isActive = true
         let row = NSStackView(views: [spinner, label])
-        row.edgeInsets = NSEdgeInsets(top: 16, left: 20, bottom: 16, right: 20)
+        row.edgeInsets = ReviewSheetLayout.insets
+        row.spacing = ReaderChrome.gap
         let sheet = NSPanel(contentRect: .zero, styleMask: .titled, backing: .buffered, defer: false)
         sheet.contentView = row
         sheet.setContentSize(row.fittingSize)

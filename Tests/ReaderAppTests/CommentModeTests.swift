@@ -27,6 +27,39 @@ final class CommentModeTests: XCTestCase {
         return try XCTUnwrap(controller.reader.selectionActions?())
     }
 
+    func testCommentGuidanceKeepsActionsVisibleAndCollapsesWhenDone() throws {
+        let (window, _, _) = try fixture()
+        defer { window.close() }
+        let split = try XCTUnwrap(window.window?.contentViewController as? NSSplitViewController)
+        let session = try XCTUnwrap(split.splitViewItems[1].viewController as? DocumentReviewSession)
+        let bar = session.guidance
+        func buttons(_ node: NSView) -> [NSButton] {
+            node.subviews.flatMap { view in
+                if let button = view as? NSButton { return [button] }
+                return buttons(view)
+            }
+        }
+        let title = reviewString("Prepare Review…")
+        for width: CGFloat in [670, 1380] {
+            window.window?.setContentSize(NSSize(width: width, height: 600))
+            bar.update(.question, action: title)
+            split.view.layoutSubtreeIfNeeded()
+            let visible = buttons(bar).filter { !$0.isHiddenOrHasHiddenAncestor }
+            let next = try XCTUnwrap(visible.first { $0.accessibilityLabel() == title })
+            let done = try XCTUnwrap(visible.first { $0.title == sidebarString("Done") })
+            let nextFrame = next.convert(next.bounds, to: bar)
+            let doneFrame = done.convert(done.bounds, to: bar)
+            XCTAssertTrue(bar.bounds.contains(nextFrame))
+            XCTAssertTrue(bar.bounds.contains(doneFrame))
+            XCTAssertGreaterThanOrEqual(nextFrame.height, ReaderChrome.actionSize)
+            XCTAssertLessThan(nextFrame.maxX, doneFrame.minX)
+            bar.update(nil)
+            split.view.layoutSubtreeIfNeeded()
+            XCTAssertTrue(bar.isHidden)
+            XCTAssertEqual(bar.bounds.height, 0)
+        }
+    }
+
     func testOptionalAutomaticCommentsOpenNotesAndStoppingRestoresFiles() throws {
         let (window, sidebar, _) = try fixture()
         defer { window.close() }

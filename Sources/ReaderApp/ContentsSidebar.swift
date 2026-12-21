@@ -44,8 +44,6 @@ final class ContentsSidebar: NSViewController, NSTableViewDataSource, NSTableVie
     var onNavigationChange: (() -> Void)?
     private var chatView: NSView?
     private(set) var showsChat = false
-    private let closeChat = NSButton()
-    private var tabsTrailing: NSLayoutConstraint?
     var onChatVisibility: ((Bool) -> Void)?
     var onEndChat: (() -> Void)?
     var onOpenAssistant: (() -> Void)?
@@ -116,7 +114,7 @@ final class ContentsSidebar: NSViewController, NSTableViewDataSource, NSTableVie
         refreshTab()
     }
 
-    @objc private func endChat() { onEndChat?() }
+    @objc func endChat() { onEndChat?() }
 
     func updateSummary(_ input: SummaryInput?) {
         _ = view
@@ -210,8 +208,6 @@ final class ContentsSidebar: NSViewController, NSTableViewDataSource, NSTableVie
         notesView?.isHidden = !showsNotes
         updateTabLabels()
         tabs.selectedSegment = choices.firstIndex(of: selected) ?? 0
-        tabsTrailing?.constant = showsChat ? -40 : -8
-        closeChat.isHidden = !showsChat
         updateChatLayout()
         scroll.isHidden = selected != .outline
         empty.isHidden = scroll.isHidden || !headings.isEmpty
@@ -229,6 +225,8 @@ final class ContentsSidebar: NSViewController, NSTableViewDataSource, NSTableVie
         // The split view owns the inspector width, even with a localized Notes count.
         tabs.setContentHuggingPriority(.fittingSizeCompression, for: .horizontal)
         tabs.setContentCompressionResistancePriority(.fittingSizeCompression, for: .horizontal)
+        // A short inspector page must stretch below the tabs, never the tab row itself.
+        tabs.setContentHuggingPriority(.required, for: .vertical)
         tabs.controlSize = .regular
         tabs.target = self
         tabs.action = #selector(changeTab)
@@ -248,28 +246,15 @@ final class ContentsSidebar: NSViewController, NSTableViewDataSource, NSTableVie
         table.activateSelection = { [weak self] in self?.jumpToSelection() }
         scroll.documentView = table
         empty.textColor = .secondaryLabelColor
-        let label = sidebarString("Close Assistant")
-        closeChat.image = NSImage(systemSymbolName: "xmark", accessibilityDescription: label)
-        closeChat.toolTip = label
-        closeChat.setAccessibilityLabel(label)
-        closeChat.isBordered = false
-        closeChat.isHidden = true
-        closeChat.target = self
-        closeChat.action = #selector(endChat)
-        for child in [scroll, empty, tabs, closeChat] as [NSView] {
+        for child in [scroll, empty, tabs] as [NSView] {
             child.translatesAutoresizingMaskIntoConstraints = false
             sidebar.addSubview(child)
         }
-        tabsTrailing = tabs.trailingAnchor.constraint(equalTo: sidebar.trailingAnchor, constant: -8)
-        tabsTrailing?.isActive = true
         NSLayoutConstraint.activate([
-            tabs.leadingAnchor.constraint(equalTo: sidebar.leadingAnchor, constant: 8),
-            closeChat.trailingAnchor.constraint(equalTo: sidebar.trailingAnchor, constant: -7),
-            closeChat.centerYAnchor.constraint(equalTo: tabs.centerYAnchor),
-            closeChat.widthAnchor.constraint(equalToConstant: 28),
-            closeChat.heightAnchor.constraint(equalToConstant: 28),
-            tabs.topAnchor.constraint(equalTo: sidebar.safeAreaLayoutGuide.topAnchor, constant: 8),
-            scroll.topAnchor.constraint(equalTo: tabs.bottomAnchor, constant: 8),
+            tabs.leadingAnchor.constraint(equalTo: sidebar.leadingAnchor, constant: ReaderChrome.inset),
+            tabs.trailingAnchor.constraint(equalTo: sidebar.trailingAnchor, constant: -ReaderChrome.inset),
+            tabs.topAnchor.constraint(equalTo: sidebar.safeAreaLayoutGuide.topAnchor, constant: ReaderChrome.gap),
+            scroll.topAnchor.constraint(equalTo: tabs.bottomAnchor, constant: ReaderChrome.gap),
             scroll.leadingAnchor.constraint(equalTo: sidebar.leadingAnchor),
             scroll.trailingAnchor.constraint(equalTo: sidebar.trailingAnchor),
             scroll.bottomAnchor.constraint(equalTo: sidebar.bottomAnchor),

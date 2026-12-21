@@ -95,7 +95,7 @@ final class DocumentChangesView: NSViewController, NSTableViewDataSource, NSTabl
         let bar = NSStackView(views: [rendering, display, spacer, progress, status, actions])
         bar.orientation = .horizontal
         bar.alignment = .centerY
-        bar.spacing = 6
+        bar.spacing = 4
         // Mode switches remain reachable even when labels or the available width change.
         for control in [rendering, display, status, actions] {
             bar.setVisibilityPriority(.mustHold, for: control)
@@ -127,8 +127,8 @@ final class DocumentChangesView: NSViewController, NSTableViewDataSource, NSTabl
     ) {
         control.segmentCount = titles.count
         control.trackingMode = .selectOne
-        control.controlSize = .small
-        control.segmentStyle = .roundRect
+        control.controlSize = .regular
+        control.segmentStyle = .automatic
         control.segmentDistribution = .fillEqually
         control.target = target
         control.action = action
@@ -140,7 +140,7 @@ final class DocumentChangesView: NSViewController, NSTableViewDataSource, NSTabl
             control.setImage(image, forSegment: index)
             control.setImageScaling(.scaleNone, forSegment: index)
             control.setToolTip(titles[index], forSegment: index)
-            control.setWidth(27, forSegment: index)
+            control.setWidth(ReaderChrome.actionSize, forSegment: index)
         }
         control.selectedSegment = 0
         control.setContentCompressionResistancePriority(.required, for: .horizontal)
@@ -148,15 +148,13 @@ final class DocumentChangesView: NSViewController, NSTableViewDataSource, NSTabl
     }
 
     private func configureAction(_ button: NSButton, symbol: String, label: String, action: Selector) {
-        button.bezelStyle = .accessoryBarAction
-        button.controlSize = .small
-        button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
-        button.imagePosition = .imageOnly
-        button.toolTip = localized(label)
-        button.setAccessibilityLabel(localized(label))
+        ReaderChrome.configureAction(button, title: localized(label), symbol: symbol)
         button.target = self
         button.action = action
-        button.widthAnchor.constraint(equalToConstant: 24).isActive = true
+        NSLayoutConstraint.activate([
+            button.widthAnchor.constraint(equalToConstant: ReaderChrome.actionSize),
+            button.heightAnchor.constraint(equalTo: button.widthAnchor),
+        ])
     }
 
     private func configureChangeList() {
@@ -171,7 +169,7 @@ final class DocumentChangesView: NSViewController, NSTableViewDataSource, NSTabl
         table.action = #selector(selectChange)
         table.activateSelection = { [weak self] in self?.selectChange() }
         table.style = .inset
-        table.rowHeight = 24
+        table.rowHeight = ReaderChrome.actionSize
         table.setAccessibilityLabel(localized("changes.list"))
         scroll.documentView = table
         scroll.hasVerticalScroller = true
@@ -200,7 +198,7 @@ final class DocumentChangesView: NSViewController, NSTableViewDataSource, NSTabl
             setStatus(
                 String(format: localized("changes.position"), position + 1, changes.count),
                 detail: String(format: localized("comparison.position"), position + 1, changes.count))
-            status.font = .monospacedDigitSystemFont(ofSize: 11, weight: .medium)
+            status.font = .monospacedDigitSystemFont(ofSize: NSFont.smallSystemFontSize, weight: .medium)
         } else {
             setStatus(nil)
         }

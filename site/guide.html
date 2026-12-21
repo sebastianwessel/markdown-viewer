@@ -125,7 +125,7 @@ open build</code></pre>
     <section id="updates">
       <h2>Check for updates</h2>
       <p>If you installed with <a href="#brew-update">Homebrew</a>, use it for upgrades. For a GitHub download, follow these steps.</p>
-      <p>Choose <strong>Markdown Viewer → Check for Updates…</strong> for the latest stable release. The app also checks daily while open. To use manual checks only, turn off <strong>Automatically Check for Updates</strong> in <a href="#settings">Settings</a> (<kbd>⌘,</kbd>).</p>
+      <p>Choose <strong>Markdown Viewer → Check for Updates…</strong> for the latest stable release. The app also checks daily while open. To use manual checks only, turn off <strong>Automatically Check for Updates</strong> in <a href="#settings">Settings → Updates</a> (<kbd>⌘,</kbd>).</p>
       <ol>
         <li>When a new version appears, choose <strong>View Release Notes</strong> to see what changed, or <strong>Download Update…</strong> to get the ZIP. Choose <strong>Not Now</strong> to keep reading.</li>
         <li>Choose a folder and click <strong>Download</strong>. You can cancel while the file downloads. After the app checks the ZIP against the release checksum, choose <strong>Show in Finder</strong>.</li>
@@ -179,7 +179,11 @@ brew upgrade --cask sebastianwessel/markdown-viewer/markdown-viewer</code></pre>
       <p>Try the <a href="https://github.com/sebastianwessel/markdown-viewer/blob/main/Examples/Rendering/GitHub.md">release checklist</a> from <code>Examples/Rendering</code>. Keep its <code>SVG</code> folder beside it. Follow the rollout link and narrow the window to see the table reflow. Click a footnote number and use the return arrow to get back.</p>
       <p>Expand <strong>Route marker &amp; keyboard checks</strong> under Release details. Switch between Light and Dark to see the matching picture. Nested tasks, GitHub alerts and code examples stay readable in both appearances.</p>
       <h3 id="settings">Settings</h3>
-      <p>Choose <strong>Markdown Viewer → Settings…</strong> (<kbd>⌘,</kbd>) for <strong>Appearance</strong> and <strong>Text Size</strong>. The GitHub build also lets you manage <a href="#assistant-sharing">assistant sharing</a> and <a href="#updates">update checks</a> without opening a file.</p>
+      <p>Choose <strong>Markdown Viewer → Settings…</strong> (<kbd>⌘,</kbd>) and select <strong>Reading</strong>. Check <strong>Appearance</strong> and <strong>Text Size</strong> against the live sample. Use <kbd>⌘[</kbd> and <kbd>⌘]</kbd> to revisit Settings pages. The GitHub build also lets you manage <a href="#assistant-sharing">assistant sharing</a> and <a href="#updates">update checks</a> without opening a file.</p>
+      <figure>
+        <button type="button" data-zoom disabled><img src="./assets/reading-settings.webp" width="1324" height="964" loading="lazy" decoding="async" alt="Reading settings with an appearance menu, text size and a sample paragraph"></button>
+        <figcaption>Try a text size here before returning to a long document.</figcaption>
+      </figure>
       <p><strong>Auto</strong> follows your Mac. Choose <strong>Light</strong> or <strong>Dark</strong> to keep one appearance. You can also use <strong>More → Appearance</strong> or the <strong>View</strong> menu. Appearance and text size apply to all open documents and persist across launches.</p>
       <h3 id="code">Highlight and copy code</h3>
       <p>In your Markdown file, put the language after the opening three backticks. Use <code>bash</code> for shell commands and <code>env</code>, <code>dotenv</code> or <code>.env</code> for environment variables. Close each block with three backticks on a line of their own.</p>
@@ -242,7 +246,7 @@ ATLAS_DEBUG=true
       </ul>
       <p>To revise an item, click inside it and choose the same <strong>Insert</strong> command again. For example, click a table cell and choose <strong>Table</strong> to reopen the grid. Check the fields and click <strong>Apply</strong>. If the editor can’t identify an item, switch to <strong>Source</strong> and select it with its Markdown markers. For a diagram, include both lines of backticks.</p>
       <figure>
-        <button type="button" data-zoom disabled><img src="./assets/link.webp" width="1052" height="596" loading="lazy" decoding="async" alt="Link editor with the label rollback plan, a relative file path and an optional title"></button>
+        <button type="button" data-zoom disabled><img src="./assets/link.webp" width="1096" height="428" loading="lazy" decoding="async" alt="Link editor with the label rollback plan, a relative file path and an optional title"></button>
         <figcaption>Click a link’s text and press <kbd>⌘K</kbd> to change its label, destination or title.</figcaption>
       </figure>
       <h3>Code colors</h3>
@@ -422,7 +426,7 @@ ATLAS_DEBUG=true
       <p>If the branch and both revisions are already on your Mac and the PR head is checked out, choose <strong>Compare</strong>. Otherwise, choose <strong>Check Out Branch…</strong> beside the PR or <strong>Check Out &amp; Edit…</strong> on a current comment. Check the account, project, branch names and commit. Confirm to download missing revisions and switch the files on your Mac. Cancel keeps your current branch.</p>
       <p>Use a clean project with no active editors. Save your drafts, close the editing tabs and commit or set aside local changes first. The app can create the local branch, reuse it or advance it without a merge. Use your Git client for forks, diverged branches or an unfinished Git operation.</p>
       <figure>
-        <button type="button" data-zoom disabled><img src="./assets/threads.webp" width="1020" height="1020" loading="lazy" decoding="async" alt="Two current GitHub comments on different files with Show in Diff and Check Out &amp; Edit actions"></button>
+        <button type="button" data-zoom disabled><img src="./assets/threads.webp" width="1120" height="1120" loading="lazy" decoding="async" alt="Two current GitHub comments on different files with Show in Diff and Check Out &amp; Edit actions"></button>
         <figcaption>Show in Diff keeps your branch. Check Out &amp; Edit opens the passage after you confirm the switch.</figcaption>
       </figure>
       <h3 id="update-pull">Update an open pull request</h3>
@@ -445,9 +449,9 @@ ATLAS_DEBUG=true
       <h3>Scan a file’s changes</h3>
       <p>Open a <a href="#review">Git comparison</a> and select <strong>Assistant → Highlights</strong> in the right sidebar, or choose <strong>Review → Show Change Highlights</strong>.</p>
       <p>These local highlights work offline. Start with the first three. Use the arrows to step through changes or choose <strong>Show more</strong>. Select <strong>Show</strong> to jump to the original wording or <strong>Comment</strong> to ask about it. One excerpt can represent several edits. Check the full comparison for context.</p>
-      <p>Check off each item you’ve reviewed. Choose <strong>Dismiss</strong> to set an item aside or <strong>Reopen</strong> to return to it. Progress stays private to this window and revision. Checking an item never approves the pull request.</p>
+      <p>Check off each item you’ve reviewed. Open the item’s <strong>…</strong> menu to <strong>Dismiss</strong> or <strong>Reopen</strong> it. Progress stays private to this window and revision. Checking an item never approves the pull request.</p>
       <figure>
-        <button type="button" data-zoom disabled><img src="./assets/summary.webp" width="2720" height="1716" loading="lazy" decoding="async" alt="The Atlas rollout compared side by side, with three offline highlights in Assistant"></button>
+        <button type="button" data-zoom disabled><img src="./assets/summary.webp" width="2880" height="1744" loading="lazy" decoding="async" alt="The Atlas rollout compared side by side, with the changed timeout in Assistant"></button>
         <figcaption>Use Assistant to jump to a change, then read the surrounding text before marking it as reviewed.</figcaption>
       </figure>
     </section>
@@ -484,7 +488,7 @@ ATLAS_DEBUG=true
 
     <section id="assistant">
       <h2>Use Assistant</h2>
-      <p>Open <strong>Assistant</strong> beside <strong>Outline</strong> and <strong>Notes</strong>, click the sparkles button or choose <strong>Review → Ask Assistant…</strong>. Drag the divider to adjust its width. Compact windows open a separate panel. Opening Assistant never starts a model.</p>
+      <p>Open <strong>Assistant</strong> beside <strong>Outline</strong> and <strong>Notes</strong>, click the sparkles button or choose <strong>Review → Ask Assistant…</strong>. Drag the divider to adjust its width. Compact windows open a separate panel. Opening Assistant never starts a model. Choose <strong>More (…) → Close Assistant</strong> to close it in the sidebar.</p>
       <h3>Start with local highlights</h3>
       <p>Ask a question or choose <strong>Analyze Document</strong> for a review in context. Source quotes stay in the document’s language. Choose <strong>Browse offline highlights</strong> for headings, diagrams and tasks. Local <a href="#review">change highlights</a> open automatically in Compare when the inspector fits. Choose <strong>Show</strong> to inspect the passage. Use the finding’s <strong>…</strong> menu to mark it reviewed or dismiss it.</p>
       <p>To change an actual Markdown checkbox, choose <strong>Complete task…</strong> or <strong>Reopen task…</strong>. Compare the two lines and choose <strong>Apply Edit</strong>. Use <kbd>⌘Z</kbd> to undo or <kbd>⌘S</kbd> to save.</p>
@@ -493,9 +497,9 @@ ATLAS_DEBUG=true
       <p>With <strong>On This Mac</strong>, ask “Does the instruction specify a unit for the request timeout?” When one instruction matches, a <strong>Local check</strong> can answer directly from the selected text. Follow the number to verify the wording. If the text is ambiguous, check the source before acting on a model’s suggestion.</p>
       <p>Check nearby definitions and table headings. If the definition lives elsewhere, use <strong>Add context (+) → Choose Markdown Files…</strong> and select both the draft and <a href="https://github.com/sebastianwessel/markdown-viewer/blob/main/Examples/Atlas/product/settings.md">console settings</a>. Check the exact passages. Use <strong>Compare…</strong> when the same setting has conflicting values. Verify that both refer to the same environment and version. In a selected-files review, <strong>Ask author…</strong> lets you edit and copy a question. Use <strong>Review edit…</strong> where available to check a proposed replacement in its original file.</p>
       <figure>
-        <button type="button" data-zoom disabled><img src="./assets/clarity.webp" width="2340" height="1494" loading="lazy" decoding="async" alt="The instruction Set the request timeout to 30 is highlighted alongside a missing unit warning and Reply action."></button>
+        <button type="button" data-zoom disabled><img src="./assets/clarity.webp" width="2420" height="1600" loading="lazy" decoding="async" alt="The instruction Set the request timeout to 30 appears alongside a missing unit warning and Reply action."></button>
         <figcaption>Choose Show to inspect the instruction, then Reply to answer in chat.
-          <details class="variant"><summary>View in dark mode</summary><img src="./assets/clarity-dark.webp" width="2340" height="1494" loading="lazy" decoding="async" alt="The missing timeout unit in the East Quay pilot, in dark appearance"></details>
+          <details class="variant"><summary>View in dark mode</summary><img src="./assets/clarity-dark.webp" width="2420" height="1600" loading="lazy" decoding="async" alt="The missing timeout unit in the East Quay pilot, in dark appearance"></details>
         </figcaption>
       </figure>
       <p>During a comparison, look for <strong>Clarity</strong> when local checks find issues. For a model review, choose <strong>Add context (+) → Check clarity and consistency</strong> to start the check. Ask whether a new reader can follow each step, tell when it worked and recover from a failure. Include the relevant version if the answer depends on text outside the diff.</p>
@@ -508,21 +512,21 @@ ATLAS_DEBUG=true
         <p>If a question is too long, select a shorter passage and reopen <strong>Ask Assistant</strong>, or choose <strong>New Chat</strong> to clear the conversation. A failed request never switches providers automatically.</p>
       </details>
       <h3>Use Claude Code or Codex</h3>
-      <p>In <strong>Settings → External Assistants</strong>, open the <strong>Setup Guide</strong> beside the tool you want. Install it, sign in and choose <strong>Rescan</strong>. <strong>Verified</strong> means the app found a supported signed tool. It doesn’t check your sign-in. Select the provider in Assistant and preview your question before sharing. External providers may charge for usage.</p>
+      <p>In <strong>Settings → Assistant → External Assistants</strong>, open the <strong>Setup Guide</strong> beside the tool you want. Install it, sign in and choose <strong>Rescan</strong>. <strong>Verified</strong> means the app found a supported signed tool. It doesn’t check your sign-in. Select the provider in Assistant and preview your question before sharing. External providers may charge for usage.</p>
       <h3>Ask a question and follow up</h3>
       <ol>
         <li>Select a passage and open <strong>Ask Assistant</strong> or choose <strong>Document</strong> to discuss the whole page. Type a question such as “Which steps are still open?” Press <kbd>Return</kbd> to ask or <kbd>Shift-Return</kbd> for a new line.</li>
         <li>For an overview, leave the question box empty. The action beside <strong>+</strong> starts analysis in one click once sharing is allowed. Depending on context, look for <strong>Analyze Document</strong>, <strong>Review Draft</strong>, <strong>Explain Selection</strong>, <strong>Analyze Changes</strong>, <strong>Analyze Pull Request</strong> or <strong>Analyze Feedback</strong>.</li>
         <li>To inspect a request before starting, choose <strong>More (…) → Preview prompt</strong>. With the box empty, this shows the primary analysis request. Confirm any sharing request.</li>
-        <li>Open <strong>Conversation</strong> to follow up. Click inside a reply and press <kbd>⌘F</kbd> to search it.</li>
+        <li>Use the view menu below the assistant name to switch between <strong>Highlights</strong> and <strong>Conversation</strong>. <strong>Clarity</strong> and <strong>Findings</strong> appear when available. Your draft stays in the question box. Click inside a reply and press <kbd>⌘F</kbd> to search it.</li>
       </ol>
       <h3 id="citations">Check an answer against the document</h3>
       <p>The reader scrolls to the first passage it can match. Click a numbered citation in the answer to jump to the matching text, temporarily marked in yellow. A citation confirms where the words appear. You still need to check the assistant’s interpretation.</p>
       <p>During a comparison, following a citation can reveal <strong>Previous</strong> or switch one side to Markdown. The reader leaves missing or ambiguous quotes unmarked. Switching conversations or ending the chat clears the marks. They don’t change your file or add comments.</p>
       <figure>
-        <button type="button" data-zoom disabled><img src="./assets/assistant.webp" width="2340" height="1494" loading="lazy" decoding="async" alt="On This Mac lists six findings about the Atlas rollout and highlights matching passages."></button>
-        <figcaption>In this fictional project, Assistant cites the decision to start the rollout with one library branch.
-          <details class="variant"><summary>View in dark mode</summary><img src="./assets/assistant-dark.webp" width="2340" height="1494" alt="The Atlas plan and Assistant sidebar with numbered citations and matching highlights in dark mode" loading="lazy" decoding="async"></details>
+        <button type="button" data-zoom disabled><img src="./assets/assistant.webp" width="2880" height="1744" loading="lazy" decoding="async" alt="A sample response lists six findings about the Atlas rollout and highlights matching passages."></button>
+        <figcaption>This illustrative answer for the fictional Atlas project cites the decision to start the rollout with one library branch.
+          <details class="variant"><summary>View in dark mode</summary><img src="./assets/assistant-dark.webp" width="2880" height="1744" alt="The Atlas plan and Assistant sidebar with numbered citations and matching highlights in dark mode" loading="lazy" decoding="async"></details>
         </figcaption>
       </figure>
       <h3 id="assistant-review">Find the change that matters</h3>
@@ -543,7 +547,7 @@ ATLAS_DEBUG=true
       <p>Try <a href="https://github.com/sebastianwessel/markdown-viewer/tree/main/Examples/Atlas">Atlas</a>, a fictional library search project. In <strong>Add context (+) → Choose Markdown Files…</strong>, select <code>operations/rollout.md</code>, <code>architecture/indexing.md</code> and <code>releases/2.4.md</code>. Choose <strong>Check Consistency</strong> or ask “Which settings in these drafts disagree with the approved runbook?” Verify each cited value in both files. You can choose up to 12 saved Markdown files totaling 512 KiB.</p>
       <p>Save your corrections, then <a href="#update-pull">review the selected files together</a> or <a href="#create-pull">create a pull request</a>. Assistant never publishes on its own. For a coding agent that’s waiting for feedback, use <a href="#agent">Prepare Review</a>.</p>
       <h3 id="assistant-sharing">Control sharing across documents</h3>
-      <p>In <strong>Markdown Viewer → Settings…</strong> (<kbd>⌘,</kbd>), find <strong>External Assistants</strong> to manage Claude Code and Codex separately, even if a tool is missing. You can also use the lock menu in Assistant. Each choice applies to every document and open chat for that provider. <strong>On This Mac</strong> runs locally.</p>
+      <p>In <strong>Markdown Viewer → Settings…</strong> (<kbd>⌘,</kbd>), choose <strong>Assistant → External Assistants</strong> to manage Claude Code and Codex separately, even if a tool is missing. You can also use the lock menu in Assistant. Each choice applies to every document and open chat for that provider. <strong>On This Mac</strong> runs locally.</p>
       <ul>
         <li><strong>Ask</strong> (default) prompts you the first time you send a question about a context in a chat. Choose <strong>Send and Allow This Chat</strong> to continue with that context. A separate analysis or reply can ask again.</li>
         <li><strong>Always Allow</strong> skips routine confirmations. Drafts, editor selections, selected files, notes, PR feedback and checkpoint changes require <strong>Send Once</strong> for each external request.</li>

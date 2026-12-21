@@ -136,6 +136,15 @@ final class MarkdownWritingInputTests: XCTestCase {
         type("/bold")
         XCTAssertTrue(window.firstResponder === view)
         XCTAssertEqual(window.childWindows?.count, 1)
+        let panel = try XCTUnwrap(window.childWindows?.first?.contentView)
+        panel.layoutSubtreeIfNeeded()
+        if #available(macOS 26, *) { XCTAssertTrue(panel is NSGlassEffectView) }
+        func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+        let list = try XCTUnwrap(descendants(panel).compactMap { $0 as? NSTableView }.first)
+        XCTAssertEqual(list.rowHeight, ReaderChrome.actionSize)
+        XCTAssertGreaterThanOrEqual(list.bounds.width, 200)
+        let row = try XCTUnwrap(list.view(atColumn: 0, row: 0, makeIfNecessary: true))
+        XCTAssertNotNil(descendants(row).compactMap { $0 as? NSImageView }.first?.image)
         try key(53)
         XCTAssertEqual(view.string, "/bold")
         XCTAssertTrue(window.childWindows?.isEmpty ?? true)

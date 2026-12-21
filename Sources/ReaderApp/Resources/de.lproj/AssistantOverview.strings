@@ -24,11 +24,10 @@
 "section" = "Abschnitt";
 "completed" = "Erledigte Aufgabe";
 "interpretation" = "Interpretation";
-"dismissed" = "Verworfen";
-"reviewed" = "Geprüft";
-"reopen" = "Erneut öffnen";
-"review" = "Geprüft";
-"dismiss" = "Verwerfen";
+"dismissed" = "Ausgeblendet";
+"reopen" = "Einblenden";
+"review" = "Als geprüft markieren";
+"dismiss" = "Ausblenden";
 "uncited" = "Keine bestätigte Textstelle";
 "source" = "Quelle [%ld]";
 "fix" = "Änderung prüfen…";
@@ -50,3 +49,4 @@
 "actions" = "Weitere Aktionen";
 "fileEdits" = "%ld Änderungen prüfen …";
 "position" = "%ld von %ld";
+"unreview" = "Prüfmarkierung entfernen";

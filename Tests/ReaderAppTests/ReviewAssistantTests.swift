@@ -115,6 +115,46 @@ final class ReviewAssistantTests: XCTestCase {
         XCTAssertEqual(count, 1)
     }
 
+    func testConversationKeepsTheFindingPositionAndUnsentDraftThroughStepping() async throws {
+        let chat = try await localChat(markdown: "Atlas\n\nShip Friday.\n\nStop after 30 seconds.")
+        defer { chat.close() }
+        var requests = 0
+        chat.services.localAnalysis = { _ in
+            requests += 1
+            return """
+                Check the plan.
+                [risk] Check the delay. [[cite:Stop after 30 seconds.]]
+                [question] Who owns the release? [[cite:Ship Friday.]]
+                """
+        }
+        let panel = chat.panel
+        panel.source.selectItem(withTitle: assistantString("Document"))
+        try press(panel.source)
+        try press(try XCTUnwrap(panel.suggestions.arrangedSubviews.first as? NSButton))
+        try await wait { panel.refresh.isEnabled && chat.analysis.total == 2 }
+        XCTAssertEqual(panel.modes.titleOfSelectedItem, assistantString("Findings"))
+        let progress = panel.progressLabel.stringValue
+        panel.modes.selectItem(withTitle: assistantString("Conversation"))
+        try press(panel.modes)
+        let transcript = panel.transcript.textView
+        let quote = (transcript.string as NSString).range(of: "Check the delay.")
+        XCTAssertNotEqual(quote.location, NSNotFound)
+        if quote.location == NSNotFound { return }
+        transcript.setSelectedRange(quote)
+        type("That is the new limit.", in: chat)
+        XCTAssertEqual(panel.progressLabel.stringValue, progress)
+        try press(panel.nextFinding)
+        XCTAssertEqual(chat.analysis.selection, 1)
+        XCTAssertEqual(panel.modes.titleOfSelectedItem, assistantString("Findings"))
+        XCTAssertTrue(panel.transcript.isHidden)
+        XCTAssertFalse(panel.nextFinding.isEnabled)
+        panel.modes.selectItem(withTitle: assistantString("Conversation"))
+        try press(panel.modes)
+        XCTAssertEqual(panel.question.string, "That is the new limit.")
+        XCTAssertEqual(transcript.selectedRange(), quote)
+        XCTAssertEqual(requests, 1)
+    }
+
     func testPrimaryCommandPreviewsOnlyTheExcerptUsedByLocalAnalysis() async throws {
         let chat = try await localChat(markdown: "Here. " + String(repeating: "abc", count: 3000) + "Outside.")
         defer { chat.close() }

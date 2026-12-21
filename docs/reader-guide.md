@@ -116,7 +116,7 @@ Use UTF-8 Markdown files up to 32 MiB with the extension `.md`, `.markdown`, `.m
 
 ## Reading appearance
 
-Choose **Markdown Viewer → Settings…** (⌘,) to set **Appearance** and **Text Size** for all windows. The GitHub build also lets you manage [assistant sharing](#ask-an-assistant) and [update checks](#check-for-updates) without opening a file.
+Open **Markdown Viewer → Settings…** (⌘,) and select **Reading**. Change **Appearance** or **Text Size** and check the sample below. Changes apply to all windows. Use **⌘[** and **⌘]** to revisit earlier Settings pages. The GitHub build also lets you manage [assistant sharing](#ask-an-assistant) and [update checks](#check-for-updates) without opening a file.
 
 **Auto** follows your Mac. Choose **Light** or **Dark** under **View → Appearance** or **More → Appearance** to keep one appearance. Use **View → Text Size** to increase (⌘+), decrease (⌘−) or reset (⌘0) the reading size. These choices persist across launches.
 
@@ -304,7 +304,7 @@ In **Read**, look below the document. The timeline appears when the file has at 
 - **Return to latest version** brings back your selection. Close the timeline to hide it. Reopen it with **Review → File History**. Browsing leaves the files on disk untouched. Links and local images use files in your checkout relative to the historical path.
 - Choose **Compare** at an earlier version to see what changed then, ask Assistant or comment. Finish any pending question or comment before switching revisions. **Last change** jumps to the latest change to this file. Return to **Read** to edit the working copy.
 
-![Six changes to a fictional Atlas runbook, with the copy timeout changing from 15 to 30](../site/assets/timeline.webp)
+![The sixth of seven versions of the Atlas runbook, with the copy timeout changing from 15 to 30](../site/assets/timeline.webp)
 
 History comes from the current branch’s first-parent path and the file on disk. It skips unrelated edits and follows recognized renames. **Partial** means the available history was limited or a passage could no longer be identified reliably. If no match is reliable, check the file history. Unsaved drafts and macOS backups are outside this timeline. Branch and pull request comparisons keep their selected revisions.
 
@@ -348,7 +348,7 @@ If the comparison changed, reopen the PR and check the new version. If GitHub di
 1. Open a comparison. Choose **Assistant → Highlights** beside the document, or **Review → Show Change Highlights**. **Review Changed Files** starts here automatically.
 2. Check the original and new wording. These local highlights work offline. Start with the first three, choose **Show more** or move through the list with the arrows. One excerpt can represent several edits. Use the full comparison for context.
 3. Choose **Show** to find the passage or **Comment** to open its editor. If a link address is hidden, the reader switches that pane to Markdown. A removal opens on the previous side.
-4. Check off the highlights you’ve reviewed. Use **Dismiss** to set an item aside and **Reopen** to bring it back. Checkmarks are private to this window and revision. They never approve a pull request or close a discussion.
+4. Check off the highlights you’ve reviewed. Open the item’s **…** menu and choose **Dismiss** to set it aside or **Reopen** to bring it back. Checkmarks are private to this window and revision. They never approve a pull request or close a discussion.
 
 **What changed for readers?** Choose **Analyze File Changes…** in the highlights or Review menu. This uses the file’s changes even if you have text selected. Analysis starts immediately when sharing is allowed. Confirm an external sharing request if prompted. Follow numbered references to confirm values, units and changed steps. **Diff excerpts** means only complete sections of a large comparison are included. Check the full diff for omissions.
 
@@ -446,9 +446,11 @@ In a comparison, look for **Clarity** when local checks find issues in the selec
 2. **Choose the destination.** **On This Mac** uses Apple’s local model on a supported Mac running macOS 26 or later, even if you connect Siri to ChatGPT. The GitHub build also supports signed Claude Code and Codex tools. Under **Markdown Viewer → Settings… → Assistant**, **Default Assistant** controls new conversations. **Last Used** initially prefers the local model if ready.
 3. **Ask in your own words.** Type “Which steps are still open?” and press **Return** to send. **Shift-Return** adds a line. To inspect what will be shared first, choose **More (…) → Preview prompt**. With the box empty, the preview shows the primary analysis request.
 4. **Start an analysis.** Click the action beside **+** with the question box empty. Depending on the context, look for **Explain Selection**, **Analyze Document**, **Review Draft**, **Analyze Changes**, **Analyze Pull Request** or **Analyze Feedback**. In a PR, check which file’s diff is selected. Use the [branch overview](#review-a-specific-pull-request) for multiple committed changes.
-   Analysis starts without a second Send. Confirm sharing if asked. Use **Stop** to cancel. Once results arrive, use the view menu to switch between **Highlights**, **Findings** and **Conversation**. Choose **Recheck** to run the check again.
+   Analysis starts without a second Send. Confirm sharing if asked. Use **Stop** to cancel. Choose **Recheck** to run the check again.
 
-![On This Mac links findings to the fictional Atlas rollout](../site/assets/assistant.webp)
+Use the view menu below the assistant name to switch between **Highlights** and **Conversation**. **Clarity** and **Findings** appear there when available. Write a follow-up, switch views to check the source, then return to your draft. To close the docked Assistant, choose **More (…) → Close Assistant**.
+
+![An illustrative answer links findings to the fictional Atlas rollout](../site/assets/assistant.webp)
 
 ### Check a finding and act on it
 
@@ -478,9 +480,9 @@ Use **Include Private Notes** for open comments with their quoted passages, or *
 
 **If On This Mac is unavailable**, check [Apple Intelligence support](https://support.apple.com/en-us/121115) for your Mac, language and region. On macOS 26, check that Apple Intelligence is enabled in System Settings. If the model is downloading, wait for it to finish and choose **More (…) → Rescan**. For a question that’s too long, select a shorter passage or use **New Chat** to clear earlier exchanges. The reader never redirects a failed request to another provider.
 
-**Set up Claude Code or Codex.** In **Settings → External Assistants**, open the **Setup Guide** beside your preferred tool. Install it and sign in, then choose **Rescan**. **Verified** means the app found a supported signed tool. It doesn’t check your sign-in. Choose the provider in Assistant and review the prompt before sharing. External providers may charge for usage.
+**Set up Claude Code or Codex.** In **Settings → Assistant → External Assistants**, open the **Setup Guide** beside your preferred tool. Install it and sign in, then choose **Rescan**. **Verified** means the app found a supported signed tool. It doesn’t check your sign-in. Choose the provider in Assistant and review the prompt before sharing. External providers may charge for usage.
 
-**Control sharing across documents.** In **Settings → External Assistants**, set permissions separately for Claude Code and Codex, even when a tool is missing. You can also use the lock menu in Assistant. Each choice applies across documents and open chats.
+**Control sharing across documents.** In **Settings → Assistant → External Assistants**, set permissions separately for Claude Code and Codex, even when a tool is missing. You can also use the lock menu in Assistant. Each choice applies across documents and open chats.
 
 - **Ask** (default) prompts you the first time you send a question about a context in a chat. Choose **Send and Allow This Chat** to continue with that context. A separate analysis or reply can ask again.
 - **Always Allow** skips routine confirmations. Drafts, editor selections, selected files, notes, PR feedback and checkpoint changes require **Send Once** for each external request. You still send each question yourself.
@@ -553,7 +555,7 @@ The project updates its Homebrew package after publishing each GitHub release. I
 
 For a GitHub download, check the [latest release notes](https://github.com/sebastianwessel/markdown-viewer/releases/latest) or use the app’s update command.
 
-Choose **Markdown Viewer → Check for Updates…** to check GitHub for a newer stable release. Automatic checks run at most once a day while the app is open. To use manual checks only, open **Settings…** (⌘,) and turn off **Automatically Check for Updates**. Update checks send no document or folder information.
+Choose **Markdown Viewer → Check for Updates…** to check GitHub for a newer stable release. Automatic checks run at most once a day while the app is open. To use manual checks only, open **Settings… → Updates** (⌘,) and turn off **Automatically Check for Updates**. Update checks send no document or folder information.
 
 If a newer release has an archive for your Mac, choose **Download Update…**. The app checks the ZIP against the size and SHA-256 digest published by GitHub. Open the verified ZIP in Finder, quit Markdown Viewer, and drag the new **Markdown Viewer.app** into Applications. Choose **Replace** and reopen the app. The current distribution is ad-hoc signed. macOS may block it because it has not been notarized.
 

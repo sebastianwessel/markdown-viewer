@@ -18,9 +18,9 @@ final class GitHubSuggestionEditor: NSObject, NSTextViewDelegate {
         let existing = preview.replacements[index]
         alert.messageText = preview.comments[index].location
         alert.informativeText = gitHubReviewString("suggestHelp")
-        let scroll = input.makeDraftScrollView()
+        let scroll = input.makeReviewScrollView()
         scroll.frame.size = NSSize(width: 420, height: 140)
-        input.font = .monospacedSystemFont(ofSize: 13, weight: .regular)
+        input.font = .monospacedSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
         input.string = existing ?? original
         input.setAccessibilityLabel(gitHubReviewString("replacement"))
         input.delegate = self

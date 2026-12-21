@@ -169,16 +169,13 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
         fileScope.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         fileScope.setAccessibilityLabel(sidebarString("Show files"))
         for button in [favoriteButton, newDocumentButton] {
-            button.isBordered = false
-            button.imagePosition = .imageOnly
             button.target = self
         }
         favoriteButton.setButtonType(.pushOnPushOff)
         favoriteButton.action = #selector(toggleFavorite(_:))
         let newTitle = writingString("newDocument")
         newDocumentButton.identifier = .init("newDocument")
-        newDocumentButton.image = NSImage(systemSymbolName: Self.newDocumentSymbol, accessibilityDescription: nil)
-        newDocumentButton.setAccessibilityLabel(newTitle)
+        ReaderChrome.configureAction(newDocumentButton, title: newTitle, symbol: Self.newDocumentSymbol)
         newDocumentButton.toolTip = newTitle + " (⌘N)"
         newDocumentButton.isEnabled = onNewDocument != nil
         newDocumentButton.action = #selector(createDocument(_:))
@@ -240,10 +237,7 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
             button.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
             button.cell?.lineBreakMode = .byTruncatingTail
         }
-        addInHeader.isBordered = false
-        addInHeader.image = NSImage(systemSymbolName: "plus.bubble", accessibilityDescription: nil)
-        addInHeader.imagePosition = .imageOnly
-        addInEmptyState.controlSize = .small
+        ReaderChrome.configureAction(addInHeader, title: addInHeader.title, symbol: "plus.bubble")
         let detailScroll = NSScrollView()
         detailScroll.drawsBackground = false
         detailScroll.hasVerticalScroller = true
@@ -313,8 +307,8 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
         NSLayoutConstraint.activate([
             addInHeader.trailingAnchor.constraint(equalTo: notesView.trailingAnchor, constant: -10),
             addInHeader.topAnchor.constraint(equalTo: notesView.topAnchor, constant: 6),
-            addInHeader.widthAnchor.constraint(equalToConstant: 26),
-            addInHeader.heightAnchor.constraint(equalToConstant: 24),
+            addInHeader.widthAnchor.constraint(equalToConstant: ReaderChrome.actionSize),
+            addInHeader.heightAnchor.constraint(equalToConstant: ReaderChrome.actionSize),
             noteContext.leadingAnchor.constraint(equalTo: notesView.leadingAnchor, constant: 12),
             noteContext.trailingAnchor.constraint(equalTo: addInHeader.leadingAnchor, constant: -4),
             noteContext.centerYAnchor.constraint(equalTo: addInHeader.centerYAnchor),
@@ -359,25 +353,25 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
         }
         NSLayoutConstraint.activate([
             folder.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 12),
-            folder.topAnchor.constraint(equalTo: root.safeAreaLayoutGuide.topAnchor, constant: 8),
-            folder.heightAnchor.constraint(equalToConstant: 26),
+            folder.topAnchor.constraint(equalTo: root.safeAreaLayoutGuide.topAnchor, constant: 6),
+            folder.heightAnchor.constraint(equalToConstant: ReaderChrome.actionSize),
             // Pop-up button frames extend beyond their Auto Layout alignment rects.
             folder.trailingAnchor.constraint(equalTo: fileScope.leadingAnchor, constant: -8),
             fileScope.centerYAnchor.constraint(equalTo: folder.centerYAnchor),
             fileScope.widthAnchor.constraint(equalToConstant: 40),
-            fileScope.trailingAnchor.constraint(equalTo: favoriteButton.leadingAnchor, constant: -6),
+            fileScope.trailingAnchor.constraint(equalTo: favoriteButton.leadingAnchor, constant: -4),
             favoriteButton.centerYAnchor.constraint(equalTo: folder.centerYAnchor),
-            favoriteButton.widthAnchor.constraint(equalToConstant: 24),
-            favoriteButton.heightAnchor.constraint(equalToConstant: 24),
+            favoriteButton.widthAnchor.constraint(equalToConstant: ReaderChrome.actionSize),
+            favoriteButton.heightAnchor.constraint(equalToConstant: ReaderChrome.actionSize),
             favoriteButton.trailingAnchor.constraint(equalTo: newDocumentButton.leadingAnchor, constant: -4),
             newDocumentButton.centerYAnchor.constraint(equalTo: folder.centerYAnchor),
             newDocumentButton.widthAnchor.constraint(equalTo: favoriteButton.widthAnchor),
             newDocumentButton.heightAnchor.constraint(equalTo: favoriteButton.heightAnchor),
-            newDocumentButton.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -10),
+            newDocumentButton.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -8),
             places.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 12),
             places.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -12),
             places.topAnchor.constraint(equalTo: root.safeAreaLayoutGuide.topAnchor, constant: 10),
-            files.view.topAnchor.constraint(equalTo: folder.bottomAnchor, constant: 5),
+            files.view.topAnchor.constraint(equalTo: folder.bottomAnchor, constant: 6),
             files.view.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             files.view.trailingAnchor.constraint(equalTo: root.trailingAnchor),
             footer.leadingAnchor.constraint(equalTo: root.leadingAnchor),
@@ -521,8 +515,7 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
         favoriteButton.state = marked ? .on : .off
         favoriteButton.isEnabled = activeFile.flatMap { workspace?.relativePath(for: $0) } != nil
         let title = sidebarString(marked ? "Remove from Favorites" : "Add to Favorites")
-        favoriteButton.image = NSImage(
-            systemSymbolName: marked ? "star.fill" : "star", accessibilityDescription: nil)
+        ReaderChrome.configureAction(favoriteButton, title: title, symbol: marked ? "star.fill" : "star")
         favoriteButton.toolTip = [title, activeFile?.lastPathComponent].compactMap { $0 }.joined(
             separator: "\n")
         favoriteButton.setAccessibilityLabel(title)
@@ -1179,7 +1172,7 @@ private final class SidebarSummaryCell: NSTableCellView {
             labels.centerYAnchor.constraint(equalTo: centerYAnchor),
             deleteButton.centerYAnchor.constraint(equalTo: centerYAnchor),
             deleteButton.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -2),
-            deleteButton.widthAnchor.constraint(equalToConstant: 26),
+            deleteButton.widthAnchor.constraint(equalToConstant: ReaderChrome.actionSize),
             deleteButton.heightAnchor.constraint(equalTo: deleteButton.widthAnchor),
         ])
     }
