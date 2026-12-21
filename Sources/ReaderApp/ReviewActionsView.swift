@@ -1,4 +1,5 @@
 import AppKit
+import ReaderRendering
 
 /// The bottom of Notes is the one place to hand off a review or revisit it.
 /// A pending agent request is scoped to its original file, even after navigation.

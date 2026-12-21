@@ -1,4 +1,5 @@
 import AppKit
+import ReaderRendering
 import SwiftUI
 
 /// A comment can point at a pinned revision even when it has no safe local edit.

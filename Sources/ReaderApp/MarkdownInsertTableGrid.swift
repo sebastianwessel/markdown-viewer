@@ -1,4 +1,5 @@
 import AppKit
+import ReaderRendering
 
 @MainActor
 final class InsertTableGrid: NSObject, NSTextFieldDelegate {

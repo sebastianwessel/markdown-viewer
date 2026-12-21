@@ -1,3 +1,4 @@
+import ReaderRendering
 import SwiftUI
 
 /// A short, private reading list. One prompt per document keeps answers tied

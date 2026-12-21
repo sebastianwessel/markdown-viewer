@@ -1,4 +1,5 @@
 import AppKit
+import ReaderRendering
 
 /// Native controls shared by the chat window and sandboxed prompt preview.
 @MainActor

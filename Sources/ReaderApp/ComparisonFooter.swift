@@ -1,4 +1,5 @@
 import AppKit
+import ReaderRendering
 
 private func footerString(_ key: String) -> String {
     localized(key, table: "ComparisonFooter")

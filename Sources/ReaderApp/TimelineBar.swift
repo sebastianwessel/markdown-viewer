@@ -1,4 +1,5 @@
 import AppKit
+import ReaderRendering
 
 func timelineString(_ key: String) -> String {
     localized(key, table: "TimelineBar")

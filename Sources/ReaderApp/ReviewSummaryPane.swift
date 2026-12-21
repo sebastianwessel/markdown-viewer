@@ -1,5 +1,6 @@
 import AppKit
 import CryptoKit
+import ReaderRendering
 import SwiftUI
 
 func summaryString(_ key: String) -> String {

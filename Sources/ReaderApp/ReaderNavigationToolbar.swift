@@ -1,4 +1,5 @@
 import AppKit
+import ReaderRendering
 
 /// Native history controls and a path confined to the browser's current root.
 @MainActor

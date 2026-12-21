@@ -1,4 +1,5 @@
 import AppKit
+import ReaderRendering
 
 /// A child panel leaves the insertion point and keyboard focus in the document.
 @MainActor

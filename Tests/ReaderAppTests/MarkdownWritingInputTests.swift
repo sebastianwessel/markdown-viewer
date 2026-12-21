@@ -1,4 +1,5 @@
 import AppKit
+import ReaderRendering
 import XCTest
 
 @testable import ReaderApp

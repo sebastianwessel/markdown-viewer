@@ -1,4 +1,5 @@
 import AppKit
+import ReaderRendering
 
 extension NSProgressIndicator {
     static func smallSpinner() -> NSProgressIndicator {

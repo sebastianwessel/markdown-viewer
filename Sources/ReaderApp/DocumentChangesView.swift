@@ -1,4 +1,5 @@
 import AppKit
+import ReaderRendering
 
 func reviewControlsString(_ key: String) -> String {
     localized(key, table: "ReviewControls")
