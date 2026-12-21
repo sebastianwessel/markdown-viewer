@@ -213,8 +213,7 @@ extension GitHubReviewClient {
         // repeat reads while both endpoints still name the two reviewed commits.
         for delay in [0, 350, 900] {
             if delay > 0 {
-                do { try await Task.sleep(for: .milliseconds(delay)) }
-                catch { return .uncertain(sha) }
+                do { try await Task.sleep(for: .milliseconds(delay)) } catch { return .uncertain(sha) }
             }
             guard let actual = try? remoteRevisions() else { return .uncertain(sha) }
             if actual.pull == sha && actual.branch == sha { return confirmed(sha) }

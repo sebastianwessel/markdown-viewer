@@ -489,7 +489,8 @@ struct PullUpdateGit {
     func recordPush(_ preview: PullUpdatePreview, commit: String, replacing tip: String? = nil) {
         // A new branch may only create a tracking ref. Never replace a concurrent fetch.
         _ = try? output([
-            "update-ref", "--no-deref", "refs/remotes/origin/" + preview.branch, commit, tip ?? preview.expectedRemoteTip,
+            "update-ref", "--no-deref", "refs/remotes/origin/" + preview.branch, commit,
+            tip ?? preview.expectedRemoteTip,
         ])
     }
 }
