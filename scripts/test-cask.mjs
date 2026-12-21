@@ -1,4 +1,4 @@
-// Test the release command offline without installing a tap or modifying the app.
+// Run the same transition as the release job, without credentials or network access.
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -6,32 +6,66 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-const source = readFileSync('Casks/markdown-viewer.rb', 'utf8');
-const current = source.match(/^  version "([^"]+)"$/m)[1];
-const major = BigInt(current.split('.')[0]) + 1n;
-const next = `${major}.0.0`;
-assert(source.includes('url "https://github.com/sebastianwessel/markdown-viewer/releases/download/v#{version}/MarkdownViewer-macOS-arm64.zip"'));
-assert.match(source, /depends_on macos: :(sonoma|tahoe)/);
-assert(source.includes('depends_on arch: :arm64'));
-assert(source.includes('app "Markdown Viewer.app"'));
+const template = readFileSync('Packaging/Homebrew/markdown-viewer.rb.in', 'utf8');
+assert(template.includes('url "https://github.com/sebastianwessel/markdown-viewer/releases/download/v#{version}/MarkdownViewer-macOS-arm64.zip"'));
+assert(template.includes('depends_on macos: :tahoe'));
+assert(template.includes('depends_on arch: :arm64'));
+assert(template.includes('app "Markdown Viewer.app"'));
+assert(template.includes('brew upgrade --cask sebastianwessel/tap/markdown-viewer'));
+const job = JSON.parse(execFileSync('ruby', ['-ryaml', '-rjson', '-e',
+  'puts JSON.generate(YAML.safe_load(File.read(ARGV[0])).fetch("jobs").fetch("homebrew"))',
+  '.github/workflows/release.yml'], { encoding: 'utf8' }));
+assert.equal(job.environment, 'homebrew');
+assert(job.needs.includes('publish'));
+const validation = job.steps.find(step => step.id === 'cask').run;
+assert.equal(job.steps.at(-1).if, "steps.cask.outputs.changed == 'true'");
 
 const directory = mkdtempSync(join(tmpdir(), 'markdown-viewer-cask-'));
 try {
   const plist = 'Markdown Viewer.app/Contents/Info.plist';
   const archive = join(directory, 'MarkdownViewer-macOS-arm64.zip');
   mkdirSync(join(directory, 'Markdown Viewer.app/Contents'), { recursive: true });
-  writeFileSync(join(directory, plist), `<plist version="1.0"><dict>
-    <key>LSMinimumSystemVersion</key><string>26.0</string>
-    <key>CFBundleShortVersionString</key><string>${next}</string>
-  </dict></plist>`);
-  execFileSync('zip', ['-q', archive, plist], { cwd: directory });
+  function pack(minimum) {
+    writeFileSync(join(directory, plist), `<plist version="1.0"><dict>
+      <key>LSMinimumSystemVersion</key><string>${minimum}</string>
+      <key>CFBundleShortVersionString</key><string>1.0.0</string>
+    </dict></plist>`);
+    execFileSync('zip', ['-q', archive, plist], { cwd: directory });
+  }
+  pack('26.0');
   const sha = createHash('sha256').update(readFileSync(archive)).digest('hex');
   const command = 'scripts/update-cask.mjs';
-  const candidate = execFileSync(process.execPath, [command, next, archive], { encoding: 'utf8' });
-  assert.equal(candidate, source.replace(`version "${current}"`, `version "${next}"`)
-    .replace(':sonoma', ':tahoe')
-    .replace(/sha256 "[0-9a-f]{64}"/, `sha256 "${sha}"`));
+  const candidate = execFileSync(process.execPath, [command, '1.0.0', archive], { encoding: 'utf8' });
+  assert.equal(candidate, template.replace('@VERSION@', '1.0.0').replace('@SHA256@', sha));
   execFileSync('ruby', ['-c'], { input: candidate });
+
+  const published = join(directory, 'tap/Casks/markdown-viewer.rb');
+  const output = join(directory, 'output');
+  mkdirSync(join(directory, 'tap/Casks'), { recursive: true });
+  function transition(before, proposed, outcome) {
+    writeFileSync(published, before);
+    writeFileSync(join(directory, 'markdown-viewer.rb'), proposed);
+    writeFileSync(output, '');
+    const result = spawnSync('bash', ['-c', validation], {
+      cwd: directory, encoding: 'utf8',
+      env: { PATH: process.env.PATH, RELEASE_TAG: 'v1.0.0', GITHUB_OUTPUT: output },
+    });
+    assert.equal(result.status, outcome === 'reject' ? 1 : 0, result.stderr);
+    assert.equal(readFileSync(output, 'utf8'), outcome === 'publish' ? 'changed=true\n' : '');
+    assert.equal(readFileSync(published, 'utf8'), outcome === 'publish' ? proposed : before);
+  }
+  const old = candidate.replace(sha, 'a'.repeat(64));
+  // Published tap commit ace70b6. Keep the fixture independent of the release template.
+  const sonoma = readFileSync('Tests/Homebrew/markdown-viewer-0.3.0.rb', 'utf8');
+  transition(sonoma, candidate, 'publish');
+  transition(old.replace('1.0.0', '0.9.9'), candidate, 'publish');
+  transition(candidate, candidate, 'retry');
+  transition(old, candidate, 'reject');
+  transition(old.replace('1.0.0', '1.0.1'), candidate, 'reject');
+  transition(sonoma, old, 'reject');
+  transition(sonoma, candidate.replace(':tahoe', ':sonoma'), 'reject');
+  transition(sonoma, candidate.replace('github.com', 'other.example'), 'reject');
+  transition(sonoma, candidate + 'unexpected\n', 'reject');
 
   function rejects(version, path, reason) {
     const result = spawnSync(process.execPath, [command, version, path], { encoding: 'utf8' });
@@ -42,11 +76,12 @@ try {
   for (const invalid of ['v1.0.0', '01.0.0', '1.0.0-beta.1', '1.0.0"\n']) {
     rejects(invalid, archive, /major.minor.patch/);
   }
-  for (const stale of ['0.0.0', current]) rejects(stale, archive, /must be newer/);
-  rejects(`${major}.0.1`, archive, /archived app version/);
-  rejects(next, 'MarkdownViewer-macOS-x86_64.zip', /MarkdownViewer-macOS-arm64.zip/);
+  rejects('1.0.1', archive, /archived app version/);
+  rejects('1.0.0', 'MarkdownViewer-macOS-x86_64.zip', /MarkdownViewer-macOS-arm64.zip/);
+  pack('14.0');
+  rejects('1.0.0', archive, /archived app version/);
   writeFileSync(archive, 'invalid ZIP');
-  rejects(next, archive, /unzip/);
+  rejects('1.0.0', archive, /unzip/);
 } finally {
   rmSync(directory, { recursive: true, force: true });
 }

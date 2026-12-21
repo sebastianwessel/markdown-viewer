@@ -22,11 +22,10 @@ To check the download yourself, save [SHA256SUMS.txt](https://github.com/sebasti
 
 ### Install with Homebrew
 
-If you use [Homebrew](https://brew.sh/), add the project’s tap in Terminal. Its cask installs a GitHub release with the same macOS signing restrictions.
+If you use [Homebrew](https://brew.sh/), run this command in Terminal. It adds the [dedicated tap](https://github.com/sebastianwessel/homebrew-tap) and installs the published GitHub build. The same macOS signing restrictions apply.
 
 ```sh
-brew tap sebastianwessel/markdown-viewer https://github.com/sebastianwessel/markdown-viewer.git
-brew install --cask sebastianwessel/markdown-viewer/markdown-viewer
+brew install --cask sebastianwessel/tap/markdown-viewer
 ```
 
 Open the app from Applications and [use Homebrew for upgrades](#homebrew-installations). The tap can lag behind a GitHub release. If Homebrew can’t find the cask, use the [release ZIP](#download-from-github).
@@ -601,10 +600,10 @@ You can select and copy the upgrade command in the update alert. Quit Markdown V
 
 ```sh
 brew update
-brew upgrade --cask sebastianwessel/markdown-viewer/markdown-viewer
+brew upgrade --cask sebastianwessel/tap/markdown-viewer
 ```
 
-The project updates its Homebrew package after publishing each GitHub release. If Homebrew says you’re up to date and GitHub shows a newer release, check again later.
+The release workflow updates the tap automatically after each stable GitHub release. If Homebrew says you’re up to date and GitHub shows a newer release, check again later.
 
 ### GitHub downloads
 

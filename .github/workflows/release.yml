@@ -159,6 +159,7 @@ jobs:
 
           Download **MarkdownViewer-macOS-arm64.zip** for Apple silicon running macOS 26 or later.
           Unzip it and drag **Markdown Viewer.app** into Applications.
+          Or install the latest published cask with `brew install --cask sebastianwessel/tap/markdown-viewer`.
 
           This build is ad-hoc signed and lacks Apple notarization. macOS may block it.
           See the [installation guide](https://sebastianwessel.github.io/markdown-viewer/guide.html#install)
@@ -167,56 +168,90 @@ jobs:
           gh release create "$RELEASE_TAG" "${archives[0]}" SHA256SUMS.txt \
             --verify-tag --generate-notes --title "Markdown Viewer $RELEASE_TAG" --notes-file notes.md
 
-  # A maintainer opens the PR so normal review and required CI run on protected main.
+  # The environment is restricted to v*.*.* tags. Only the push step sees the tap key.
   homebrew:
     if: github.repository == 'sebastianwessel/markdown-viewer'
     needs: [resolve, package, publish]
     runs-on: ubuntu-latest
+    environment: homebrew
+    concurrency: publish-homebrew-cask
     timeout-minutes: 10
-    permissions:
-      contents: write
+    env:
+      RELEASE_TAG: ${{ needs.resolve.outputs.tag }}
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           artifact-ids: ${{ needs.package.outputs.artifact-id }}
           merge-multiple: true
-      - name: Prepare a Homebrew update for review
+      - name: Verify the published asset and read the tap
         env:
-          GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ needs.resolve.outputs.tag }}
         run: |
           set -euo pipefail
-          repo="repos/$GH_REPO"
           archive=MarkdownViewer-macOS-arm64.zip
           sha="$(sha256sum "$archive" | cut -d' ' -f1)"
-          gh api "$repo/releases/latest" | jq -e --arg tag "$RELEASE_TAG" --arg digest "sha256:$sha" --arg name "$archive" \
-            '.tag_name == $tag and any(.assets[]; .name == $name and .digest == $digest and .state == "uploaded")'
-
-          # Treat the artifact as data. Only a version and digest change is allowed.
-          path=Casks/markdown-viewer.rb
-          gh api "$repo/commits/main" > main.json
-          parent="$(jq -er .sha main.json)"
-          base="$(jq -er .commit.tree.sha main.json)"
-          gh api "$repo/contents/$path?ref=$parent" --jq .content | base64 --decode > current.rb
-          sed -E -e "s/^  version \"[0-9.]+\"$/  version \"${RELEASE_TAG#v}\"/" \
-            -e "s/^  sha256 \"[0-9a-f]{64}\"$/  sha256 \"$sha\"/" current.rb | cmp - markdown-viewer.rb
-          if cmp -s current.rb markdown-viewer.rb; then
-            echo 'Homebrew already matches this release.' >> "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
-          previous="$(sed -En 's/^  version "([0-9.]+)"$/v\1/p' current.rb)"
-          if [[ -z "$previous" || "$previous" == "$RELEASE_TAG" ]] || ! printf '%s\n' "$previous" "$RELEASE_TAG" | sort -VC; then
-            echo 'The cask on main must be older than this release.' >&2
-            exit 1
-          fi
-
-          # Create the branch in one operation. Never move an existing ref.
-          branch="brew/$RELEASE_TAG"
-          tree="$(jq -n --arg base "$base" --arg path "$path" --rawfile cask markdown-viewer.rb \
-            '{base_tree:$base,tree:[{path:$path,mode:"100644",type:"blob",content:$cask}]}' |
-            gh api "$repo/git/trees" --input - --jq .sha)"
-          commit="$(gh api "$repo/git/commits" -f message="Update Homebrew cask to $RELEASE_TAG" \
-            -f tree="$tree" -f "parents[]=$parent" --jq .sha)"
-          gh api "$repo/git/refs" -f ref="refs/heads/$branch" -f sha="$commit" --silent
-          echo "[Open the Homebrew update PR]($GITHUB_SERVER_URL/$GH_REPO/compare/main...$branch?expand=1) and merge after verification." >> "$GITHUB_STEP_SUMMARY"
+          # GitHub can take a moment to expose the new latest release and its asset digest.
+          for delay in 0 3 8 15; do
+            sleep "$delay"
+            if gh api "repos/$GITHUB_REPOSITORY/releases/latest" | jq -e --arg tag "$RELEASE_TAG" --arg digest "sha256:$sha" --arg name "$archive" \
+              '.tag_name == $tag and (.draft or .prerelease | not) and any(.assets[]; .name == $name and .digest == $digest and .state == "uploaded")'; then
+              break
+            fi
+            if [[ "$delay" == 15 ]]; then
+              echo 'Latest GitHub release does not match the verified tag and archive.' >&2
+              exit 1
+            fi
+          done
+          git clone --single-branch --branch main --depth 1 https://github.com/sebastianwessel/homebrew-tap.git tap
+      - name: Validate the cask transition
+        id: cask
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib, os, pathlib, re
+          path = pathlib.Path('tap/Casks/markdown-viewer.rb')
+          if path.is_symlink() or path.parent.is_symlink():
+              raise SystemExit('Unexpected cask symlink')
+          current = path.read_bytes()
+          candidate = pathlib.Path('markdown-viewer.rb').read_bytes()
+          version = os.environ['RELEASE_TAG'].removeprefix('v').encode()
+          digest = hashlib.sha256(pathlib.Path('MarkdownViewer-macOS-arm64.zip').read_bytes()).hexdigest().encode()
+          semver = rb'(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}'
+          field = rb'^  version "(' + semver + rb')"\n  sha256 "[0-9a-f]{64}"$'
+          previous = re.findall(field, current, re.M)
+          if len(previous) != 1 or not re.fullmatch(semver, version):
+              raise SystemExit('Invalid cask or release version')
+          fields = b'  version "' + version + b'"\n  sha256 "' + digest + b'"'
+          expected = re.sub(field, fields, current, flags=re.M)
+          # Only the published 0.3.0 archive still supports Sonoma.
+          if previous[0] == b'0.3.0':
+              expected = expected.replace(b'depends_on macos: :sonoma', b'depends_on macos: :tahoe')
+          if candidate != expected or b'  depends_on macos: :tahoe\n' not in candidate:
+              raise SystemExit('Unexpected cask content or checksum')
+          if current == candidate:
+              print('Homebrew already matches this release.')
+          elif tuple(map(int, previous[0].split(b'.'))) >= tuple(map(int, version.split(b'.'))):
+              raise SystemExit('Refusing to replace or downgrade a published cask')
+          else:
+              path.write_bytes(candidate)
+              with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
+                  print('changed=true', file=output)
+          PY
+      - name: Publish to the dedicated tap
+        if: steps.cask.outputs.changed == 'true'
+        working-directory: tap
+        env:
+          TAP_KEY: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          key="$(mktemp)"
+          trap 'rm -- "$key" "$key.hosts"' EXIT
+          printf '%s\n' "${TAP_KEY:?Missing tap deploy key}" > "$key"
+          unset TAP_KEY
+          echo 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl' > "$key.hosts"
+          export GIT_SSH_COMMAND="ssh -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$key.hosts -i $key"
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit -m "Update Markdown Viewer to $RELEASE_TAG" -- Casks/markdown-viewer.rb
+          git push git@github.com:sebastianwessel/homebrew-tap.git HEAD:refs/heads/main
+          echo "Published $RELEASE_TAG to [Homebrew](https://github.com/sebastianwessel/homebrew-tap/commit/$(git rev-parse HEAD))." >> "$GITHUB_STEP_SUMMARY"

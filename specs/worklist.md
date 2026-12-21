@@ -24,6 +24,7 @@ See [verification](verification.md) for results from all eight checks. Keep rele
 
 | Feedback | Outcome | Checks |
 | --- | --- | --- |
+| Install from a dedicated Homebrew tap. | Published the 0.3.0 cask. Stable releases update the tap automatically once the new workflow reaches main. Confirm the first live macOS 26 upgrade after publication. | [Tap verification](verification.md#dedicated-homebrew-tap-and-release-updates), MD-UPDATE |
 | Edit GitHub alerts and keep essential controls in narrow windows. | Create and change all five alerts in place. Add footnotes, details, dividers, inline math and text formats. Adapt the toolbar as space changes. | [Editor comparison](rendering-quality.md#read-live-and-source), MD-WRITE, MD-WINDOW-DESIGN |
 | Keep the same passage across modes. | Track scroll and selection separately. Restore Live / Source in a single editor, separate Save and group each revision label with its rendering controls. | [Passage and toolbar checks](verification.md#passage-and-toolbar-checks) |
 | Keep navigation stable while editing and show unsaved changes. | Retain the path and centered modes. Use the toolbar and menus for Undo, Redo, Save, Save As and a confirmed, undoable revert. Refresh glyphs after edits that change the font of following lines. | MD-WRITE, MD-WINDOW-DESIGN |

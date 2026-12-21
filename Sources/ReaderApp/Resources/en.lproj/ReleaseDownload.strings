@@ -3,7 +3,7 @@
 "downloading" = "Downloading and verifying Markdown Viewer %@…";
 "cancel" = "Cancel";
 "ready" = "Markdown Viewer %@ is ready to install";
-"install" = "Quit Markdown Viewer. If you got the app from GitHub, unzip the archive, replace the app in Applications and reopen it. macOS may block apps without Apple notarization.\n\nInstalled with Homebrew? Leave the ZIP unopened and run this command in Terminal.\nbrew upgrade --cask markdown-viewer";
+"install" = "Quit Markdown Viewer. If you got the app from GitHub, unzip the archive, replace the app in Applications and reopen it. macOS may block apps without Apple notarization.\n\nInstalled with Homebrew? Leave the ZIP unopened and run this command in Terminal.\nbrew upgrade --cask sebastianwessel/tap/markdown-viewer";
 "reveal" = "Show in Finder";
 "later" = "Later";
 "failed" = "Couldn’t download the update";

@@ -1,5 +1,17 @@
 # Verification
 
+## Dedicated Homebrew tap and release updates
+
+December 21, 2026 · Apple silicon · macOS 27.2.1 · Homebrew 7.0.21
+
+**MD-UPDATE.** Verified the published 0.3.0 archive against GitHub’s asset digest and SHA256SUMS.txt. Its embedded minimum is macOS 14. The [tap](https://github.com/sebastianwessel/homebrew-tap/commit/ace70b6) installed it from a fully qualified cask name with no prior tap, using a separate test applications directory. Checked the version, signature and Homebrew receipt. Upgrade reported current. Removed the test copy. Gatekeeper launch and Quick Look on a clean Mac remain unverified.
+
+**Release rehearsal.** Verified the tap deploy key with an authenticated dry-run push. Checked the GitHub environment tag restriction. Ran the workflow’s cask validation against the published cask and a local 1.0.0 ZIP. Only the version, SHA-256 and Sonoma to Tahoe requirement changed. A retry made no write. Tests cover a subsequent update, downgrade, changed digest at the same version, wrong minimum OS, malformed ZIP and unauthorized URL or Ruby changes. The first live release after merge must still confirm automatic publication and an actual upgrade on a Mac.
+
+**Website and application.** Checked installation and upgrade commands in Chrome at 320, 390, 768 and 1,440 CSS pixels. Verified 12 copy actions using an intercepted clipboard. Updated the selectable update alert and both localized download instructions. The full direct test run passed 867 tests with 89.91% first-party line coverage. A subsequent run passed 40 focused update and sidebar tests. Workflow, template, actionlint, localization, archive and packaged launch checks passed.
+
+**Sidebar regression.** The previous hosted run exposed a race between loading the initial file list and opening Branches. Reproduced a hidden filter before the fix. On completion the file remains selected without scrolling away from the newly expanded section. The navigation tests passed five repeated runs. The separate Swift CodeQL run did not obtain a hosted runner.
+
 ## GitHub authoring and compact windows
 
 December 21, 2026 · Apple silicon · macOS 27.2.1 · SDK 27.3

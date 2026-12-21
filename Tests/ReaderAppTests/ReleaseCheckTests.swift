@@ -34,7 +34,7 @@
                 XCTAssertEqual(alert.buttons.last?.keyEquivalent, "\u{1b}")
                 if canDownload {
                     let command = try XCTUnwrap(alert.accessoryView as? NSTextField)
-                    XCTAssertEqual(command.stringValue, "brew upgrade --cask markdown-viewer")
+                    XCTAssertEqual(command.stringValue, "brew upgrade --cask sebastianwessel/tap/markdown-viewer")
                     XCTAssertTrue(command.isSelectable)
                     XCTAssertFalse(command.isEditable)
                     XCTAssertGreaterThanOrEqual(command.frame.width, command.intrinsicContentSize.width)

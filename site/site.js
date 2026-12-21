@@ -299,7 +299,6 @@ function setupCopy(block) {
 }
 
 function setupGuide() {
-  document.querySelectorAll('.terminal').forEach(setupCopy);
   function showLinkedDetails() {
     const target = document.getElementById(location.hash.slice(1));
     if (target instanceof HTMLDetailsElement) target.open = true;
@@ -362,6 +361,7 @@ function setupGuide() {
 }
 
 setupScreenshots();
+document.querySelectorAll('.terminal').forEach(setupCopy);
 if (select('.guide-nav')) setupGuide();
 if (select('.landing')) {
   setupPreview(select('#write'));

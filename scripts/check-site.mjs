@@ -101,6 +101,12 @@ for (const [name, {html}] of pages) {
 const release = 'https://github.com/sebastianwessel/markdown-viewer/releases/latest';
 const landing = pages.get('index.html').html;
 const guide = pages.get('guide.html').html;
+const cask = 'sebastianwessel/tap/markdown-viewer';
+for (const page of [landing, guide]) {
+  assert(page.includes('<code>brew install --cask ' + cask + '</code>'), 'Offer the single-command Homebrew install');
+  assert(!page.includes('sebastianwessel/markdown-viewer/markdown-viewer'), 'Remove the old project tap');
+}
+assert(guide.includes('<code>brew update\nbrew upgrade --cask ' + cask + '</code>'), 'Show the dedicated tap upgrade');
 const editor = landing.match(/<section id="write"[\s\S]*?<\/section>/)?.[0];
 assert(editor, 'Show the editor on the landing page');
 assert.deepEqual([...editor.matchAll(/<button data-view="([^"]+)"[^>]*>([^<]+)<\/button>/g)]

@@ -154,7 +154,8 @@
                 alert.informativeText = String(
                     format: updateString(download == nil ? "unverified" : "offer"), installed)
                 if download != nil {
-                    let command = NSTextField(labelWithString: "brew upgrade --cask markdown-viewer")
+                    let command = NSTextField(
+                        labelWithString: "brew upgrade --cask sebastianwessel/tap/markdown-viewer")
                     command.font = .monospacedSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
                     command.isSelectable = true
                     command.sizeToFit()

@@ -3,7 +3,7 @@
 "downloading" = "Markdown Viewer %@ wird geladen und geprüft …";
 "cancel" = "Abbrechen";
 "ready" = "Markdown Viewer %@ ist bereit zur Installation";
-"install" = "Beende Markdown Viewer. Bei einer Installation über GitHub entpacke das Archiv, ersetze die App im Ordner „Programme“ und öffne sie erneut. macOS kann Apps ohne Apple-Notarisierung blockieren.\n\nMit Homebrew installiert? Lass das Archiv geschlossen und führe diesen Befehl im Terminal aus.\nbrew upgrade --cask markdown-viewer";
+"install" = "Beende Markdown Viewer. Bei einer Installation über GitHub entpacke das Archiv, ersetze die App im Ordner „Programme“ und öffne sie erneut. macOS kann Apps ohne Apple-Notarisierung blockieren.\n\nMit Homebrew installiert? Lass das Archiv geschlossen und führe diesen Befehl im Terminal aus.\nbrew upgrade --cask sebastianwessel/tap/markdown-viewer";
 "reveal" = "Im Finder zeigen";
 "later" = "Später";
 "failed" = "Update konnte nicht geladen werden";

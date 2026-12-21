@@ -171,11 +171,16 @@
     <div class="wrap" data-reveal>
       <img src="./assets/icon.png" width="104" height="104" alt="" loading="lazy">
       <h2 id="install-title">Open a Markdown file.</h2>
-      <p class="lead">Free for Apple silicon Macs running macOS 26 or later. Check the <a href="https://github.com/sebastianwessel/markdown-viewer/releases">release notes</a> for features in the published build.</p>
+      <p class="lead">Free for Apple silicon Macs running macOS 26 or later. The published build may be older. Check the <a href="https://github.com/sebastianwessel/markdown-viewer/releases">release notes</a> for features and requirements.</p>
       <div class="actions">
         <a class="pill primary" href="./guide.html#install">Install Markdown Viewer</a>
         <a class="more" href="./guide.html#build">Build from source <span aria-hidden="true">→</span></a>
       </div>
+      <div class="terminal">
+        <div><span>Homebrew</span><button aria-live="polite" hidden>Copy command</button></div>
+        <pre><code>brew install --cask sebastianwessel/tap/markdown-viewer</code></pre>
+      </div>
+      <p class="availability">The ZIP and Homebrew build are ad-hoc signed. macOS may block them until Apple notarizes the app.</p>
     </div>
   </section>
 </main>

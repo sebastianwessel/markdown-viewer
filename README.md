@@ -12,11 +12,19 @@ Free and open source under [Apache 2.0](LICENSE).
 
 This version requires **Apple silicon and macOS 26 or later**. The download and Homebrew links point to published builds, which may have different requirements and features. Check the [release notes](https://github.com/sebastianwessel/markdown-viewer/releases) for your version.
 
+Install with [Homebrew](docs/reader-guide.md#install-with-homebrew) from the [official project tap](https://github.com/sebastianwessel/homebrew-tap).
+
+```sh
+brew install --cask sebastianwessel/tap/markdown-viewer
+```
+
+You can also install the same build manually.
+
 1. Open the [latest GitHub release](https://github.com/sebastianwessel/markdown-viewer/releases/latest) and download `MarkdownViewer-macOS-arm64.zip` under **Assets**. You can [verify the ZIP](docs/reader-guide.md#download-from-github) before opening it.
 2. Double-click the ZIP in Finder, drag **Markdown Viewer.app** into **Applications** and open it there.
 3. Press **⌘O** to open a file or folder from Finder Favorites, or **⌘N** to start a new document.
 
-The GitHub archive is ad-hoc signed and lacks Apple notarization. If macOS blocks it, [build from source](#build-from-source) or ask your administrator for a notarized build. Already using Homebrew? See [installation and upgrades](docs/reader-guide.md#install-with-homebrew).
+Both methods install an ad-hoc signed app without Apple notarization. If macOS blocks it, [build from source](#build-from-source) or ask your administrator for a notarized build. For Homebrew updates, follow the [upgrade instructions](docs/reader-guide.md#homebrew-installations).
 
 ## Read, write and review
 

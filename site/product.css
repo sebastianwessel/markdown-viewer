@@ -218,6 +218,9 @@ figcaption { display: flex; align-items: center; justify-content: center; gap: 3
 .cta img { margin: 0 auto 20px; filter: drop-shadow(0 10px 12px #0d256229) }
 .cta h2 { font-size: clamp(38px,4.8vw,72px) }
 .cta .actions { gap: 26px }
+.cta .terminal { margin: 30px auto 0; max-width: 35rem; text-align: left; font: 15px/1.5 ui-monospace, monospace }
+.cta .terminal div { font-family: system-ui, sans-serif }
+#homebrew pre, #brew-update pre, .cta pre { white-space: pre-wrap; overflow-wrap: anywhere }
 .bottom { padding-block: 36px; gap: 20px }
 .bottom .brand { font-size: 17px }
 .bottom img { width: 32px }

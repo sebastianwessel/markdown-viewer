@@ -91,13 +91,13 @@
       </details>
       <details id="homebrew">
         <summary>Install with Homebrew</summary>
-        <p>Already use <a href="https://brew.sh/">Homebrew</a>? Add the project’s own tap in Terminal and install the app. It uses the same Apple silicon archive as the GitHub download, with the same macOS security checks.</p>
+        <p>With <a href="https://brew.sh/">Homebrew</a> installed, run this command in Terminal. It adds <a href="https://github.com/sebastianwessel/homebrew-tap">our tap</a> and installs the published Apple silicon app.</p>
         <div class="terminal">
-          <div><span>Terminal</span><button aria-live="polite" hidden>Copy commands</button></div>
-          <pre><code>brew tap sebastianwessel/markdown-viewer https://github.com/sebastianwessel/markdown-viewer.git
-brew install --cask sebastianwessel/markdown-viewer/markdown-viewer</code></pre>
+          <div><span>Terminal</span><button aria-live="polite" hidden>Copy command</button></div>
+          <pre><code>brew install --cask sebastianwessel/tap/markdown-viewer</code></pre>
         </div>
-        <p>Open the app from Applications and <a href="#brew-update">use Homebrew for upgrades</a>. The tap may trail a GitHub release. If Homebrew can’t find the cask, download the <a href="https://github.com/sebastianwessel/markdown-viewer/releases/latest">latest release ZIP</a>.</p>
+        <p>Open <strong>Markdown Viewer</strong> from Applications. Homebrew uses the same ad-hoc signed ZIP as GitHub. Apple hasn’t notarized it, so macOS may block it. You can <a href="#build">build from source</a> instead.</p>
+        <p>Use <a href="#brew-update">Homebrew for upgrades</a> to keep its version record in sync.</p>
       </details>
       <details id="build">
         <summary>Build from source</summary>
@@ -139,8 +139,9 @@ open build</code></pre>
         <div class="terminal">
           <div><span>Terminal</span><button aria-live="polite" hidden>Copy commands</button></div>
           <pre><code>brew update
-brew upgrade --cask sebastianwessel/markdown-viewer/markdown-viewer</code></pre>
+brew upgrade --cask sebastianwessel/tap/markdown-viewer</code></pre>
         </div>
+        <p>The tap updates automatically after each stable release. If a release just appeared on GitHub, allow a few minutes and try again.</p>
       </details>
     </section>
 
