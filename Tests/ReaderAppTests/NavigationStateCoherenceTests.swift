@@ -166,8 +166,10 @@ final class NavigationStateCoherenceTests: XCTestCase {
         _ = NSApplication.shared
         let files = try Fixture()
         defer { try? FileManager.default.removeItem(at: files.root) }
+        try files.git("remote", "add", "origin", "git@github.com:reader/docs.git")
         let controller = try ReaderWindow(root: files.root)
         defer { controller.close() }
+        try await waitUntil { controller.canReviewGitHub }
         let window = try XCTUnwrap(controller.window)
         let toolbar = try XCTUnwrap(window.toolbar)
         let pull = try XCTUnwrap(toolbar.items.first { $0.itemIdentifier.rawValue == "openPullRequest" })
@@ -346,6 +348,54 @@ final class NavigationStateCoherenceTests: XCTestCase {
         XCTAssertNil(controller.writer)
         XCTAssertEqual(session.baseline, .workingTree)
         XCTAssertEqual(controller.documentURL, files.edited)
+    }
+
+    func testEditFromCleanComparisonFollowsLatestFileAndRefreshesAnExternalSave() async throws {
+        _ = NSApplication.shared
+        let files = try Fixture()
+        defer { try? FileManager.default.removeItem(at: files.root) }
+        try files.git("commit", "-qm", "Documentation update", "--", "Edited.md")
+        try files.git("commit", "-qam", "Unrelated deletion")
+        let controller = try ReaderWindow(url: files.edited)
+        defer { controller.close() }
+        let window = try XCTUnwrap(controller.window)
+        let split = try XCTUnwrap(window.contentViewController as? NSSplitViewController)
+        let session = try XCTUnwrap(split.splitViewItems[1].viewController as? DocumentReviewSession)
+        let modes = try XCTUnwrap(
+            window.toolbar?.items.first { $0.itemIdentifier.rawValue == "compareDocument" } as? NSToolbarItemGroup)
+        let menu = menuItem(#selector(ReaderWindow.editMarkdown(_:)))
+        let writers = WritingSessions()
+        var receivedSelection: NSRange?
+        controller.onEditMarkdown = { [weak controller] url, range, source in
+            guard let controller else { return }
+            receivedSelection = range
+            writers.edit(url, selection: range, source: source, owner: controller)
+        }
+        controller.toggleChanges(nil)
+        try await waitUntil { session.isReady && session.isHistorical }
+        XCTAssertTrue(modes.subitems[1].isEnabled)
+        XCTAssertTrue(controller.validateMenuItem(menu))
+        session.timeline.bar.onSelect?(0)
+        try await waitUntil { session.timeline.selectedIndex == 0 }
+        XCTAssertFalse(modes.subitems[1].isEnabled)
+        XCTAssertFalse(controller.validateMenuItem(menu))
+        controller.editMarkdown(nil)
+        XCTAssertNil(controller.writer)
+        XCTAssertTrue(session.isActive)
+        session.timeline.bar.onSelect?(1)
+        try await waitUntil { session.timeline.selectedIndex == 1 }
+        XCTAssertTrue(modes.subitems[1].isEnabled)
+        let text = session.focusedReader.textView
+        window.makeFirstResponder(text)
+        text.setSelectedRange((text.string as NSString).range(of: "Section 17"))
+        try Data("# External save".utf8).write(to: files.edited, options: .atomic)
+        modes.selectedIndex = 1
+        controller.toggleChanges(modes)
+        try await waitUntil { controller.writer != nil }
+        XCTAssertFalse(session.isActive)
+        XCTAssertNil(receivedSelection)
+        XCTAssertEqual(controller.writer?.editor.string, "# External save")
+        XCTAssertEqual(controller.writer?.draft.fileURL, files.edited)
     }
 
     func testLatestSidebarActivationAndHistoryRestoreReadingAndReview() async throws {

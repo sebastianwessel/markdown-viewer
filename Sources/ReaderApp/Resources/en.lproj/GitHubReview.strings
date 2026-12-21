@@ -23,8 +23,8 @@
 "created" = "Your review is pending. Open GitHub to check and submit it.";
 "missingCLI" = "Install GitHub CLI (gh) with Homebrew or MacPorts, then run “gh auth login” in Terminal and try again.";
 "signIn" = "Couldn’t reach your GitHub account. Check your connection and run “gh auth status” in Terminal.";
-"noOrigin" = "The origin remote is missing or unreadable. Connect this folder to GitHub in your Git client or open a file from the correct checkout.";
-"unsupportedOrigin" = "This origin address isn’t supported. Use the SSH or HTTPS clone address from github.com in your Git client.";
+"noOrigin" = "This folder has no readable GitHub connection. For pull requests, choose a repository with a GitHub origin.";
+"unsupportedOrigin" = "Set origin to a single SSH or HTTPS clone address from github.com.";
 "noCommit" = "The current commit is unreadable. Select a local branch with a commit and try again.";
 "noPull" = "No open pull request matches this commit. Open a pull request first to review a different branch.";
 "stale" = "The pull request, account, checkout or feedback changed. Close this sheet and review the current version.";

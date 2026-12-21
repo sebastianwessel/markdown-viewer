@@ -19,6 +19,7 @@ final class ReaderReviewFlow {
     var onRefresh: (() -> Void)?
     var onHandoffStatusChange: (() -> Void)?
     var branchScope: (() -> ReviewBranchScope?)?
+    var hasGitHubOrigin: ((URL) -> Bool)?
     var preferredPull: (() -> GitHubReviewClient.Pull?)?
 
     func bind(window: NSWindow, sidebar: ReviewSidebar, controller: ReviewController) {
@@ -169,9 +170,7 @@ final class ReaderReviewFlow {
                 cancelRequest()
             }
         }
-        if ReaderDistribution.current.supportsExternalTools,
-            FileManager.default.fileExists(atPath: root.appendingPathComponent(".git").path)
-        {
+        if ReaderDistribution.current.supportsExternalTools, hasGitHubOrigin?(root) == true {
             workspace.onGitHub = { parent, selection, completion in
                 GitHubReviewSheet.present(
                     on: parent, root: root, drafts: selection, preferredPull: pull, completion: completion)

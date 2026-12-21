@@ -98,7 +98,9 @@ actor GitHubReviewClient {
     }
 
     func origin() throws -> String {
-        guard let remote = try? git(["config", "--local", "--no-includes", "--get", "remote.origin.url"]),
+        // --get returns only the last URL, which can differ from Git's fetch
+        // destination. Multiple destinations aren't a single review target.
+        guard let remote = try? git(["config", "--local", "--no-includes", "--get-all", "remote.origin.url"]),
             !remote.isEmpty
         else { throw GitHubReviewError.noOrigin }
         guard let repository = Self.repository(remote) else { throw GitHubReviewError.unsupportedOrigin }
@@ -340,6 +342,8 @@ actor GitHubReviewClient {
             try Task.checkCancellation()
             switch command {
             case .git(let args):
+                let expected = root.standardizedFileURL.resolvingSymlinksInPath()
+                guard GitInspection.root(containing: root)?.path == expected.path else { throw GitHubReviewError.stale }
                 return try GitInspection().run(args, in: root)
             case .api(let path, let body):
                 // Don't let the repository choose an executable, host, pager or credentials.

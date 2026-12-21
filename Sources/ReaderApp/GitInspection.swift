@@ -89,12 +89,31 @@ struct GitInspection: Sendable {
         let sourceRef: String?
     }
 
+    /// Find the nearest checkout, including a linked worktree's regular .git file.
+    /// A broken or unsafe marker is a boundary too. Never inherit a parent's origin.
+    static func root(containing directory: URL) -> URL? {
+        #if APP_STORE
+            return nil
+        #else
+            guard directory.isFileURL else { return nil }
+            var root = directory.standardizedFileURL.resolvingSymlinksInPath()
+            var info = stat()
+            while true {
+                let marker = root.appendingPathComponent(".git", isDirectory: false)
+                if lstat(marker.path, &info) == 0 {
+                    let type = info.st_mode & S_IFMT
+                    return type == S_IFDIR || type == S_IFREG ? root : nil
+                }
+                guard errno == ENOENT, root.path != "/" else { return nil }
+                root.deleteLastPathComponent()
+            }
+        #endif
+    }
+
     private func repositoryRoot(in directory: URL, expectedRoot: URL? = nil) throws -> URL {
-        var root = (expectedRoot ?? directory).standardizedFileURL.resolvingSymlinksInPath()
-        while !FileManager.default.fileExists(atPath: root.appendingPathComponent(".git").path) {
-            guard expectedRoot == nil, root.path != "/" else { throw GitInspectionError.notRepository }
-            root.deleteLastPathComponent()
-        }
+        guard let root = Self.root(containing: expectedRoot ?? directory),
+            expectedRoot == nil || root.path == expectedRoot?.standardizedFileURL.resolvingSymlinksInPath().path
+        else { throw GitInspectionError.notRepository }
         let inside = try run(["rev-parse", "--is-inside-work-tree"], in: root)
         guard inside == Data("true\n".utf8) else { throw GitInspectionError.unsupported }
         return root
@@ -587,6 +606,9 @@ struct GitInspection: Sendable {
                 ]
             process.environment = [
                 "PATH": "/usr/bin:/bin", "GIT_TERMINAL_PROMPT": "0", "GIT_NO_LAZY_FETCH": "1",
+                // Every operation runs at the selected checkout root. If it disappears or
+                // contains an invalid .git, Git must not silently switch to a parent.
+                "GIT_CEILING_DIRECTORIES": directory.resolvingSymlinksInPath().deletingLastPathComponent().path,
                 // Inspect only the actual objects behind the pinned revisions.
                 // Deny transports even on a Git version without GIT_NO_LAZY_FETCH.
                 "GIT_NO_REPLACE_OBJECTS": "1", "GIT_ALLOW_PROTOCOL": "",

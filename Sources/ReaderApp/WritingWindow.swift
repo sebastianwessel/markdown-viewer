@@ -45,6 +45,15 @@ final class WritingWindow: NSObject, NSTextViewDelegate {
         }
     }
     let directory: URL?
+    var writingNotes: WritingNotes?
+
+    private func detachNotes() {
+        guard let writingNotes else { return }
+        writingNotes.disconnect()
+        self.writingNotes = nil
+        readerOwner?.detachWritingNotes()
+    }
+
     var assistantCheckpoint: String?
     var onSave: ((URL) -> Void)?
     var onClose: (() -> Void)?
@@ -344,7 +353,10 @@ final class WritingWindow: NSObject, NSTextViewDelegate {
     }
 
     func didSave(_ saved: MarkdownDraft) {
-        if draft.fileURL != saved.fileURL { reviewComment = nil }
+        if draft.fileURL != saved.fileURL {
+            reviewComment = nil
+            detachNotes()
+        }
         draft = saved
         savedLength = saved.text.utf16.count
         editor.documentURL = saved.fileURL
@@ -359,6 +371,7 @@ final class WritingWindow: NSObject, NSTextViewDelegate {
     }
 
     func detach() {
+        detachNotes()
         reviewComment = nil
         NotificationCenter.default.removeObserver(self)
         rendering?.cancel()

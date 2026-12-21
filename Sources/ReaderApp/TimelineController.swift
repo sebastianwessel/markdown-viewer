@@ -75,6 +75,15 @@ final class TimelineController {
     private(set) var selectedIndex = 0
     var count: Int { history?.indices(focused: focused).count ?? 0 }
 
+    // On a clean checkout Compare shows the last commit that touched the
+    // document. A paragraph's last change can be an older file revision.
+    func showsLatestLocalVersion(_ snapshot: GitSnapshot) -> Bool {
+        guard let history, let working = history.working, let commit = snapshot.currentCommit,
+            commit == history.document.entries.last?.commit, snapshot.change.url == working.change.url
+        else { return false }
+        return snapshot.new == working.new
+    }
+
     var dates: (before: Date?, after: Date)? {
         guard let history else { return nil }
         let indices = history.indices(focused: focused)

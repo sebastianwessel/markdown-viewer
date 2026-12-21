@@ -337,8 +337,13 @@ final class PullRequestWorkspace: NSObject, NSTextFieldDelegate, NSWindowDelegat
                     detail.stringValue = client.root.path
                     detail.lineBreakMode = .byTruncatingMiddle
                     detail.toolTip = client.root.path
-                    primary.title = pullRequestString("retry")
-                    enablePrimary()
+                    if let reason = error as? GitHubReviewError, reason == .noOrigin || reason == .unsupportedOrigin {
+                        primary.isHidden = true
+                        cancel.title = gitHubReviewString("Done")
+                    } else {
+                        primary.title = pullRequestString("retry")
+                        enablePrimary()
+                    }
                     showError(error)
                 } else {
                     let reason = error as? GitHubReviewError ?? .cannotRead

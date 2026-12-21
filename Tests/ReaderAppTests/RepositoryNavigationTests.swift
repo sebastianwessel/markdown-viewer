@@ -22,7 +22,7 @@ final class RepositoryNavigationTests: XCTestCase {
             XCTFail("Unrequested branch lookup")
             throw GitInspectionError.unavailable
         }
-        navigation.readPulls = { _ in
+        navigation.readPulls = { _, _ in
             XCTFail("Unrequested GitHub lookup")
             return []
         }
@@ -35,7 +35,7 @@ final class RepositoryNavigationTests: XCTestCase {
         let outline = try XCTUnwrap(scrolls.first?.documentView as? NSOutlineView)
         XCTAssertFalse(outline.floatsGroupRows)
         XCTAssertEqual(outline.numberOfRows, 1)
-        navigation.update(root: root, baseline: .workingTree, pullNumber: nil)
+        navigation.update(root: root, gitHubOrigin: "org/docs", baseline: .workingTree, pullNumber: nil)
         XCTAssertEqual(outline.numberOfRows, 4)
         XCTAssertTrue(outline.isItemExpanded(navigation.files))
         files.reveal(file)
@@ -52,6 +52,34 @@ final class RepositoryNavigationTests: XCTestCase {
     private func waitForRows(_ count: Int, in outline: NSOutlineView) async throws {
         for _ in 0..<100 where outline.numberOfRows != count { try await Task.sleep(for: .milliseconds(5)) }
         XCTAssertEqual(outline.numberOfRows, count)
+    }
+
+    @MainActor
+    func testChangingOriginOnlyReplacesPullSectionAndKeepsFileSelection() async throws {
+        let (files, outline) = try mount()
+        let navigation = files.repositoryNavigation
+        let selected = try XCTUnwrap(outline.item(atRow: outline.selectedRow) as? NSObject)
+        navigation.update(root: root, gitHubOrigin: nil, baseline: .workingTree, pullNumber: nil)
+        XCTAssertEqual(outline.numberOfRows, 3)
+        XCTAssertEqual(outline.selectedRow, 2)
+        XCTAssertTrue(outline.item(atRow: 1) as? NSObject === navigation.files)
+        navigation.update(root: root, gitHubOrigin: "org/atlas", baseline: .workingTree, pullNumber: nil)
+        XCTAssertEqual(outline.numberOfRows, 4)
+        XCTAssertEqual(outline.selectedRow, 3)
+        let pulls = try XCTUnwrap(outline.item(atRow: 1))
+        var lookups = [String]()
+        navigation.readPulls = { _, origin in
+            lookups.append(origin)
+            return []
+        }
+        outline.expandItem(pulls)
+        for _ in 0..<100 where lookups.isEmpty { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertEqual(lookups, ["org/atlas"])
+        navigation.update(root: root, gitHubOrigin: "org/other", baseline: .workingTree, pullNumber: nil)
+        XCTAssertFalse(outline.isItemExpanded(pulls))
+        XCTAssertEqual(outline.numberOfRows, 4)
+        XCTAssertTrue(outline.item(atRow: outline.selectedRow) as? NSObject === selected)
+        XCTAssertEqual(lookups, ["org/atlas"])
     }
 
     @MainActor
@@ -90,7 +118,7 @@ final class RepositoryNavigationTests: XCTestCase {
         outline.expandItem(section)
         try await waitForRows(8, in: outline)
         XCTAssertEqual((0..<8).map { outline.level(forRow: $0) }, [0, 1, 2, 1, 2, 0, 0, 1])
-        navigation.update(root: root, baseline: .branch(remote.ref), pullNumber: nil)
+        navigation.update(root: root, gitHubOrigin: "org/docs", baseline: .branch(remote.ref), pullNumber: nil)
         let inactive = try button(2, in: outline)
         let active = try button(4, in: outline)
         XCTAssertNotNil(active.image)
@@ -98,7 +126,8 @@ final class RepositoryNavigationTests: XCTestCase {
         active.performClick(nil)
         XCTAssertEqual(compared, [remote])
         XCTAssertEqual(outline.selectedRow, 7)
-        navigation.update(root: root, baseline: .pair(source: local, target: remote), pullNumber: 42)
+        navigation.update(
+            root: root, gitHubOrigin: "org/docs", baseline: .pair(source: local, target: remote), pullNumber: 42)
         XCTAssertFalse(try button(4, in: outline).image === active.image)
         active.performClick(nil)
         XCTAssertEqual(compared, [remote], "A replaced button must never select the new row at its old index")
@@ -117,7 +146,7 @@ final class RepositoryNavigationTests: XCTestCase {
         var results: [GitHubReviewClient.Pull?] = []
         navigation.onOpenPull = { results.append($0) }
         let fixture = pull
-        navigation.readPulls = { _ in [fixture, fixture] }
+        navigation.readPulls = { _, _ in [fixture, fixture] }
         try button(1, in: outline).performClick(nil)
         try button(2, in: outline).performClick(nil)
         XCTAssertEqual(results, [nil])
@@ -131,7 +160,7 @@ final class RepositoryNavigationTests: XCTestCase {
         XCTAssertFalse(try button(3, in: outline).isEnabled)
         XCTAssertTrue(outline.isEnabled)
         let updated = fixture.withHead(String(repeating: "d", count: 40))
-        navigation.readPulls = { _ in [updated, updated] }
+        navigation.readPulls = { _, _ in [updated, updated] }
         navigation.refreshAfterGitChange(branchesChanged: false)
         navigation.isEnabled = true
         try await waitForRows(7, in: outline)
@@ -139,7 +168,7 @@ final class RepositoryNavigationTests: XCTestCase {
         XCTAssertEqual(results, [nil, pull], "The previous PR entry should be invalidated")
         try button(3, in: outline).performClick(nil)
         XCTAssertEqual(results, [nil, pull, updated])
-        navigation.update(root: nil, baseline: .workingTree, pullNumber: nil)
+        navigation.update(root: nil, gitHubOrigin: nil, baseline: .workingTree, pullNumber: nil)
         entry.performClick(nil)
         XCTAssertEqual(results, [nil, pull, updated], "An old PR cannot be opened after leaving its repository")
         XCTAssertEqual(outline.numberOfRows, 1)
@@ -153,7 +182,7 @@ final class RepositoryNavigationTests: XCTestCase {
         let navigation = files.repositoryNavigation
         var attempts = 0
         let fixture = pull
-        navigation.readPulls = { _ in
+        navigation.readPulls = { _, _ in
             attempts += 1
             if attempts == 1 { throw GitHubReviewError.signIn }
             return Array(repeating: fixture, count: 30)
@@ -188,7 +217,7 @@ final class RepositoryNavigationTests: XCTestCase {
         var started = false
         var cancelled = false
         let fixture = pull
-        navigation.readPulls = { _ in
+        navigation.readPulls = { _, _ in
             started = true
             do { try await Task.sleep(for: .seconds(5)) } catch { cancelled = true }
             return [fixture]
@@ -196,7 +225,8 @@ final class RepositoryNavigationTests: XCTestCase {
         outline.expandItem(try XCTUnwrap(outline.item(atRow: 1)))
         for _ in 0..<100 where !started { try await Task.sleep(for: .milliseconds(5)) }
         XCTAssertTrue(started)
-        navigation.update(root: URL(fileURLWithPath: "/other"), baseline: .workingTree, pullNumber: nil)
+        navigation.update(
+            root: URL(fileURLWithPath: "/other"), gitHubOrigin: "org/docs", baseline: .workingTree, pullNumber: nil)
         for _ in 0..<100 where !cancelled { try await Task.sleep(for: .milliseconds(5)) }
         XCTAssertTrue(cancelled)
         XCTAssertEqual(outline.numberOfRows, 4)
@@ -231,11 +261,11 @@ extension RepositoryNavigationTests {
         let navigation = sidebar.repositoryNavigation
         _ = sidebar.view
         let outline = sidebar.fileList
-        navigation.readPulls = { _ in
+        navigation.readPulls = { _, _ in
             XCTFail("Restoration must stay offline")
             return []
         }
-        navigation.update(root: root, baseline: .workingTree, pullNumber: nil)
+        navigation.update(root: root, gitHubOrigin: "org/docs", baseline: .workingTree, pullNumber: nil)
         navigation.remember(pull)
         await Task.yield()
         let stored = try XCTUnwrap(defaults.persistentDomain(forName: suite))
@@ -256,10 +286,10 @@ extension RepositoryNavigationTests {
         let updated = fresh(42)
         var opened: GitHubReviewClient.Pull?
         navigation.onOpenPull = { opened = $0 }
-        navigation.update(root: nil, baseline: .workingTree, pullNumber: nil)
-        navigation.update(root: root, baseline: .workingTree, pullNumber: nil)
+        navigation.update(root: nil, gitHubOrigin: nil, baseline: .workingTree, pullNumber: nil)
+        navigation.update(root: root, gitHubOrigin: "org/docs", baseline: .workingTree, pullNumber: nil)
         func show(_ list: [GitHubReviewClient.Pull]) async throws -> NSButton {
-            navigation.readPulls = { _ in list }
+            navigation.readPulls = { _, _ in list }
             outline.collapseItem(section)
             outline.expandItem(section)
             for _ in 0..<100 {
@@ -279,9 +309,9 @@ extension RepositoryNavigationTests {
         XCTAssertNil(opened)
         entry.performClick(nil)
         XCTAssertEqual(opened, updated)
-        navigation.update(root: root, baseline: .workingTree, pullNumber: 42)
+        navigation.update(root: root, gitHubOrigin: "org/docs", baseline: .workingTree, pullNumber: 42)
         XCTAssertTrue(try button(3, in: outline).title.hasPrefix("#42  Current title"))
-        navigation.update(root: root, baseline: .workingTree, pullNumber: nil)
+        navigation.update(root: root, gitHubOrigin: "org/docs", baseline: .workingTree, pullNumber: nil)
         ReviewSidebar.clearRecents(defaults: defaults)
         XCTAssertFalse(ReviewSidebar.hasRecents(defaults: defaults))
         XCTAssertTrue(try button(3, in: outline).title.hasPrefix("#42  Current title"))
@@ -320,10 +350,11 @@ extension RepositoryNavigationTests {
             let split = try XCTUnwrap(window.contentViewController as? NSSplitViewController)
             let sidebar = try XCTUnwrap(split.splitViewItems.first?.viewController as? ReviewSidebar)
             let outline = sidebar.fileList
+            XCTAssertEqual(sidebar.repositoryNavigation.sections.count, 2)
             let section = try XCTUnwrap(outline.item(atRow: 0))
             outline.expandItem(section)
             for _ in 0..<200 where outline.numberOfRows < 300 { try await Task.sleep(for: .milliseconds(10)) }
-            XCTAssertEqual(outline.numberOfRows, 308)
+            XCTAssertEqual(outline.numberOfRows, 307)
             let content = try XCTUnwrap(window.contentView)
             content.layoutSubtreeIfNeeded()
             XCTAssertTrue(outline.visibleRect.intersects(outline.rect(ofRow: 1)))
@@ -339,12 +370,12 @@ extension RepositoryNavigationTests {
                 XCTAssertTrue(field.currentEditor() === editor)
             }
             type("no matches")
-            XCTAssertEqual(outline.numberOfRows, 6)
+            XCTAssertEqual(outline.numberOfRows, 5)
             type("RELEASE-175")
-            XCTAssertEqual(outline.numberOfRows, 9)
+            XCTAssertEqual(outline.numberOfRows, 8)
             XCTAssertEqual(try button(3, in: outline).title, "origin/release-175")
             XCTAssertEqual(try button(5, in: outline).title, "origin/release-175")
-            XCTAssertEqual(outline.selectedRow, 8)
+            XCTAssertEqual(outline.selectedRow, 7)
             editor.doCommand(by: #selector(NSResponder.moveDown(_:)))
             let first = try button(3, in: outline)
             XCTAssertTrue(window.firstResponder === first)
@@ -364,9 +395,9 @@ extension RepositoryNavigationTests {
             try key(53, on: second)
             XCTAssertTrue(field.currentEditor() === editor)
             editor.doCommand(by: #selector(NSResponder.cancelOperation(_:)))
-            XCTAssertEqual(outline.numberOfRows, 308)
+            XCTAssertEqual(outline.numberOfRows, 307)
             type("release-077")
-            XCTAssertEqual(outline.numberOfRows, 7)
+            XCTAssertEqual(outline.numberOfRows, 6)
             editor.doCommand(by: #selector(NSResponder.insertNewline(_:)))
             let session = try XCTUnwrap(
                 split.splitViewItems.compactMap { $0.viewController as? DocumentReviewSession }.first)

@@ -625,7 +625,7 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
                 marked ? "star.slash" : "star", #selector(toggleFavorite(_:)))
         }
         if local, workspace?.relativePath(for: url) != nil, ReaderDistribution.current.supportsExternalTools,
-            repositoryNavigation.isPresent, onProposeFile != nil
+            repositoryNavigation.canPropose(url), onProposeFile != nil
         {
             menu.addItem(.separator())
             add(FileProposal.title, "arrow.triangle.pull", #selector(proposeFile(_:)))
@@ -645,7 +645,7 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
     }
 
     @objc private func proposeFile(_ item: NSMenuItem) {
-        guard let url = item.representedObject as? URL, hasLocalFile(url), repositoryNavigation.isPresent,
+        guard let url = item.representedObject as? URL, hasLocalFile(url), repositoryNavigation.canPropose(url),
             workspace?.relativePath(for: url) != nil
         else { return }
         onProposeFile?(url)

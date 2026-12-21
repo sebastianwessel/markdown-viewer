@@ -49,3 +49,8 @@
 "saveToRead" = "Sichere das Dokument zum Lesen. Vor dem Sichern kannst du die Vorschau verwenden.";
 "noLocalCopy" = "Es gibt keine lesbare lokale Kopie dieser Datei.";
 "noLocalCopyDetail" = "Sichere oder schließe deinen Entwurf, um die Version in diesem Tab anzusehen.";
+"showNoteHighlights" = "Markierungen zeigen";
+"showPassage" = "Passage im Entwurf zeigen";
+"passageChanged" = "Passage geändert";
+"notLocated" = "Passage nicht gefunden";
+"wholeDocument" = "Gesamtes Dokument";

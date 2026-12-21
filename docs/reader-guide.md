@@ -61,6 +61,8 @@ While your draft is untitled, has unsaved changes or is being saved, choosing an
 
 ### Manage files in a project
 
+Opening a file deep in a folder keeps the project tree in place. If you follow a link to another project, **Back** and **Forward** restore each project’s folder. A nested Git checkout uses its own history and remotes.
+
 Control-click a local file in **Files**. Choose **Show in Finder** to reveal it or **Copy Pathname** (⌥⌘C) to copy its full path. The menu acts on the file you click. The **File** menu acts on the open document. For local Markdown files you can also rename the file or move it to the Trash.
 
 - **Rename…** (Return in Files) selects the name before the extension. Type a new name and press Return. If you omit the extension, the app keeps it. Avoid names already used by another file or saved notes. Working-copy notes and entries in Favorites and Recents follow the rename. Git revision notes and saved reviews keep their original paths.
@@ -76,7 +78,13 @@ To start a draft, choose **File → New** (⌘N) or click **New Document** on th
 
 In **Files**, click **New Document** beside the star. To suggest a save location, Control-click a folder or a Markdown file inside it and choose **New Document**. You can change the name and folder when you save.
 
-You can also choose **Edit** from a loaded working-copy comparison. For a branch or pull request, return to **Read** first and check the local file. Historical and deleted versions are read-only.
+Choose **Edit** directly from a working-copy comparison or the latest local change, even if the file is clean. For an older version, go to **Last change** first. Branch and pull request snapshots stay read-only.
+
+### Follow comments while writing
+
+If the file has open notes, select **Notes** in Edit. Click a comment to select its passage. Turn off **Show highlights** for a clear page. Comments keep following the draft even while hidden. Add lines above a passage and its highlight moves with it. Edit the passage itself and the note shows **Passage changed** beside the original quote. Undo restores the previous state. If the passage disappears or its location is unclear, the note stays in the list without a jump.
+
+These indicators describe the current editing session. Saving keeps the original private comments. Return to **Read** to resolve them or attach a note again if the passage can no longer be found.
 
 ### Try a checklist
 
@@ -285,6 +293,8 @@ Choose **Edit** to [write in Markdown Viewer](#write-markdown). To use another a
 
 ## Review Git changes
 
+A local Git checkout works without GitHub. History, changes and local branches belong to the nearest checkout. Pull request actions require a supported GitHub.com **origin**. After configuring one, switch back to the reader to refresh. The local Atlas demo has no remote.
+
 **Prepare Review** (Feedback vorbereiten) gathers open feedback to share. **Check Changes** (Seit Übergabe prüfen) checks files against a saved handoff. For Git changes, use **Compare** (Vergleichen).
 
 Choose **Compare** in the toolbar or press **⇧⌘D** to compare the current file. Choose **Read** to return to the document. To start at the first changed file with local highlights visible, choose **Review → Review Changed Files**. Selecting text still lets you copy it or add a comment.
@@ -297,6 +307,8 @@ In inline view, select current text only. Switch to **Side by Side** for deleted
 
 Files in a Git checkout show their change state directly in the tree. By default, choosing a marked Markdown file opens its comparison. After you explicitly choose **Read**, ordinary file lists keep readable documents in Read. Choose **Changed files** in the menu beside the star and select a file to compare it. Selecting an unchanged document in **All files**, **Recents** or **Favorites** returns you to reading. Compare opens **Assistant** on the right when it fits. Opening Assistant sends nothing. For a list of changes without AI, choose **Review → Show Change Highlights**. Choose **Analyze Changes** or ask a question when you want an interpretation. You can still switch to Outline or Notes. **Read** restores your previous inspector. The left sidebar stays closed if you hid it.
 
+Hover over a tick to bring nearby dates into focus without moving the selected version.
+
 ### Trace a change through time
 
 In **Read** or a local **Compare** view, look for a ruler at the bottom of the page. It appears when the file has at least two versions in your local Git checkout. Saved edits count as the newest version. A new, untracked file or a file with only its first commit has no earlier version to show.
@@ -306,7 +318,7 @@ In **Read** or a local **Compare** view, look for a ruler at the bottom of the p
 - Scroll over the ruler, drag the blue marker or focus it and use the arrow keys. Hover over a tick to see the date, author and change description without switching versions. Expand the ruler to keep those details in view. A teal clock marks the file and its folders while you view a revision. The colored Git markers still show actual changes.
 - Select text in the latest version to follow just that paragraph. The ruler switches automatically if it can trace at least two versions. Choose **File** to see all changes again. For a question with a traceable source, choose **… → Question History** in Assistant.
 - **Return to latest version** brings back your selection. Close the timeline to hide it. Reopen it with **Review → File History**. Browsing leaves the files on disk untouched. Links and local images use files in your checkout relative to the historical path.
-- Choose **Compare** at an earlier version to see what changed then, ask Assistant or comment. Finish any pending question or comment before switching revisions. **Last change** jumps to the latest change to this file. Return to **Read** to edit the working copy.
+- Choose **Compare** at an earlier version to see what changed then, ask Assistant or comment. Finish any pending question or comment before switching revisions. **Last change** jumps to the latest change to this file. Choose **Edit** there to work on the local copy.
 
 ![Codex explains that ATLAS_TIMEOUT increases from 20 to 30 seconds per copy attempt beside the diff](../site/assets/timeline.webp)
 
@@ -441,6 +453,10 @@ Open the fictional [East Quay pilot](../Examples/Atlas/product/clarity.md) and c
 Use **Show** to check the original passage. Without an approved definition, ask the author “Is the timeout in seconds or milliseconds?” The model may miss a gap or suggest an incorrect answer.
 
 A table heading or nearby definition can supply the unit. When a link points to a saved Markdown file in the open folder, Assistant can suggest it for review. Choose **Include settings.md** to add the [approved console settings](../Examples/Atlas/product/settings.md) to the review. If there are more suggestions, click the number beside the filename to see them. Your message stays in the box. Adding a file sends nothing.
+
+To find files the author didn’t link, choose **Add context (+) → Find Related Files…** from the saved document or an open question. The Mac ranks Markdown files in the open project using shared words and, for supported languages, meaning. Search stops at nested checkouts. In the GitHub download it respects Git exclusions. Check the folder name and any partial-results notice. A search can miss relevant files.
+
+To ask for a second opinion, choose **Check with** your assistant. With no boxes checked, this uses the top matching excerpts. Check specific files first to narrow the request. The count shows how many excerpts are in scope. External checks always ask before sharing the current passage and excerpts. Your unsent answer stays in the composer. Inspect the suggestions, tick the files you want and choose **Include Files** or **Reply with Files**. Only those files join the review. Send when ready.
 
 Choose **Check Consistency** to review both files. Check the quoted setting and its definition together. Use **Compare…** for conflicting passages. Confirm that the environment, version and setting match before choosing a value. In a selected-files review, choose **Comment** on a source to edit the question for that file, then choose **Copy Question**. Use **Review edit…** where available to check a proposed replacement in its original file.
 

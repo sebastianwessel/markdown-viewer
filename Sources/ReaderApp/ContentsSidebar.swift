@@ -49,10 +49,12 @@ final class ContentsSidebar: NSViewController, NSTableViewDataSource, NSTableVie
     var onOpenAssistant: (() -> Void)?
     var onOpenHighlights: (() -> Void)?
 
-    func attachNotes(_ content: NSView) {
+    private var editingNotes = false
+    func attachNotes(_ content: NSView, editing: Bool = false) {
         guard content !== notesView else { return }
         _ = view
         notesView?.removeFromSuperview()
+        editingNotes = editing
         notesView = content
         // Isolate the Notes footer's internal constraints from the split
         // view while keeping its selection and editor anchors mounted.
@@ -199,7 +201,7 @@ final class ContentsSidebar: NSViewController, NSTableViewDataSource, NSTableVie
 
     private func refreshTab() {
         choices = [.outline]
-        if !isEditingDocument, notesView != nil { choices.append(.notes) }
+        if isEditingDocument == editingNotes, notesView != nil { choices.append(.notes) }
         choices.append(.assistant)
         let selected = showsChat ? Tab.assistant : (choices.contains(navigation) ? navigation : .outline)
         let wasShowingNotes = showsNotes

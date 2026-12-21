@@ -50,7 +50,15 @@
             let files = try XCTUnwrap(sidebar.fileList.delegate as? RepoFilesSidebar)
             let menu = try XCTUnwrap(files.fileMenu)
             XCTAssertNil(menu(inside, false)?.item(withTitle: FileProposal.title))
-            sidebar.repositoryNavigation.update(root: root, baseline: .workingTree, pullNumber: nil)
+            sidebar.repositoryNavigation.update(root: root, gitHubOrigin: nil, baseline: .workingTree, pullNumber: nil)
+            XCTAssertNil(menu(inside, false)?.item(withTitle: FileProposal.title))
+            sidebar.repositoryNavigation.update(
+                root: root, gitHubOrigin: "editor/docs", baseline: .workingTree, pullNumber: nil)
+            let nested = root.appendingPathComponent("docs/Nested")
+            try FileManager.default.createDirectory(at: nested, withIntermediateDirectories: true)
+            try git("-C", nested.path, "init", "-q")
+            let nestedFile = try saved("docs/Nested/Test.md").url
+            XCTAssertNil(menu(nestedFile, false)?.item(withTitle: FileProposal.title))
             sidebar.setChangedFiles([(inside, .added), (outside, .added)], root: root, showChanges: true)
             XCTAssertNil(menu(outside, false)?.item(withTitle: FileProposal.title))
             let item = try XCTUnwrap(menu(inside, false)?.item(withTitle: FileProposal.title))

@@ -4,6 +4,10 @@ The document is the largest and most legible surface. Readers can navigate to a 
 
 ## Controls and secondary surfaces
 
+Follow [Meet Liquid Glass](https://developer.apple.com/videos/play/wwdc2025/219/) for responsive controls. Let the system handle glass optics. Emphasize nearby timeline ticks without shifting hit targets or changing the selected date. Honor reduced motion. Name the drop target and keep its preview steady. Give the entire collapsed finding a hit target.
+
+Use one native sheet for related files. Show the search folder, scope, excerpts and optional model reasons together. Keep selection separate from approval to send. In the writing inspector, pair the changed-passage tint with an icon and label. Keep the original quote visible.
+
 Use the list to select a request. Reserve full quotations and the proposed result for the detail pane. A narrow sheet must still show who receives the work and what remains private. Prefer natural word wrapping, short relative paths and selectable read-only values. Keep a visible boundary around an empty reply field after focus moves to another control. Use the same margins for an image and a diagram opened in a separate window.
 
 Use the system’s toolbar, sidebar, menu, sheet and alert treatments. Reserve glass for floating controls over content. Keep one selected review card open on a quiet background. Use the same shape, spacing and check control in Git changes and model findings. A collapsed row has one keyboard target, a short title and a type or status symbol. Selecting a row reveals its actions without moving the document. Name the setting or instruction before a value change. Include the filename in a collapsed edit proposal. Use signs and spoken labels for exact before and after text.

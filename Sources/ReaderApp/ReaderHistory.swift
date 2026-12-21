@@ -13,6 +13,9 @@ struct ReaderHistory {
         var fragment: String?
         var viewport: CGPoint?
         var review: Review?
+        // A link may leave the original project. Back and Forward should
+        // restore the folder the reader was browsing, even across checkouts.
+        var browsingRoot: URL?
         // A path selected from Git may have no corresponding file or folder on disk.
         let snapshotRoot: URL?
 
@@ -33,6 +36,10 @@ struct ReaderHistory {
     var canGoBack: Bool { !back.isEmpty }
     var canGoForward: Bool { !forward.isEmpty }
 
+    mutating func rememberBrowsingRoot(_ root: URL) {
+        current?.browsingRoot = root
+    }
+
     /// Don’t keep Back/Forward destinations that no longer exist. An entry
     /// pinned to a Git revision still refers to its original path.
     mutating func fileMoved(from source: URL, to destination: URL?) {
@@ -40,7 +47,9 @@ struct ReaderHistory {
             guard entry.url.path == source.path else { return entry }
             if let review = entry.review, review.baseline != .workingTree { return entry }
             return destination.map {
-                Entry(url: $0, fragment: entry.fragment, viewport: entry.viewport, review: entry.review)
+                var renamed = Entry(url: $0, fragment: entry.fragment, viewport: entry.viewport, review: entry.review)
+                renamed.browsingRoot = entry.browsingRoot
+                return renamed
             }
         }
         back = back.compactMap(updated)

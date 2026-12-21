@@ -255,6 +255,10 @@ final class ReaderReviewFlowTests: XCTestCase {
         XCTAssertEqual(try ReviewDraft.collect(root: root).count, 6)
         let flow = ReaderReviewFlow()
         flow.branchScope = { scope }
+        let localOnly = flow.makeWorkspace(root: root, drafts: drafts, checking: false)
+        XCTAssertNil(localOnly.onGitHub)
+        localOnly.close()
+        flow.hasGitHubOrigin = { $0 == root }
         let panel = flow.makeWorkspace(root: root, drafts: drafts, checking: false)
         XCTAssertNotNil(panel.onGitHub)
         panel.close()
@@ -294,9 +298,7 @@ final class ReaderReviewFlowTests: XCTestCase {
         controller.refreshChanges(nil)
         sidebar.revealNote(request.id)
         XCTAssertTrue(controller.validateMenuItem(action))
-        let open = try XCTUnwrap(menu.item(withTitle: PullRequestWorkspace.Action.open.title))
-        XCTAssertEqual(open.keyEquivalent, "p")
-        XCTAssertEqual(open.keyEquivalentModifierMask, [.shift, .command])
+        XCTAssertNil(menu.item(withTitle: PullRequestWorkspace.Action.open.title))
         controller.populateReviewMenu(menu)
         XCTAssertEqual(menu.items.filter { !$0.isHidden && $0.action == action.action }.count, 1)
     }

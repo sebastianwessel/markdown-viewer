@@ -166,13 +166,14 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         let menu = panel.scopeMenu
         menu.isHidden = false
         let commands: [(Int, String?)] = [
-            (0, "Choose Markdown Files…"), (1, "Include Private Notes"), (2, "Include PR Feedback"),
+            (9, relatedString("find")), (0, "Choose Markdown Files…"), (1, "Include Private Notes"),
+            (2, "Include PR Feedback"),
             (3, "Set Checkpoint"), (4, "Review Since Checkpoint"), (6, feedback?.title),
             (7, publish?.title), (8, "Check clarity and consistency"),
         ]
         for (index, title) in commands {
             guard let title else { continue }
-            menu.addItem(withTitle: assistantString(title))
+            menu.addItem(withTitle: index == 9 ? title : assistantString(title))
             guard let item = menu.lastItem else { continue }
             item.tag = index
             item.target = self
@@ -191,9 +192,13 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         for item in panel.scopeMenu.itemArray.dropFirst() {
             switch item.tag {
             case 1: item.isEnabled = currentSource?(.notes) != nil
-            case 2: item.isEnabled = currentSource?(.feedback) != nil
+            case 2: item.isHidden = currentSource?(.feedback) == nil
             case 3: item.isEnabled = currentSource?(isWriter ? .draft : .document) != nil && summary == nil
             case 4: item.isEnabled = checkpoint != nil
+            case 9:
+                item.isHidden =
+                    !canExtendContext || provider == nil || relatedRoot?() == nil
+                    || (panel.related.context?.included.count ?? 12) >= 12
             case 8: item.isEnabled = canCheckClarity
             case 6: item.isHidden = feedback?.available() != true
             case 7: item.isHidden = publish?.available() != true
@@ -210,6 +215,7 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         guard request == nil, !closed, let host = panel.question.window else { return }
         let base: Scope = isWriter ? .draft : .document
         switch sender.tag {
+        case 9: findRelated()
         case 0:
             chooseFiles(in: host, forReply: canIncludeReplyFiles)
         case 1, 2:
@@ -324,6 +330,67 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         _ = extendContext(urls)
     }
 
+    private(set) var searchSheet: AssistantProjectSearchSheet?
+
+    func findRelated() {
+        guard canExtendContext, request == nil, let provider, searchSheet == nil,
+            let host = panel.question.window, host.attachedSheet == nil, isCurrent,
+            let context = panel.related.context, context.included.count < 12,
+            context.root == relatedRoot?()
+        else { return }
+        let reply = replying ?? relatedReply
+        let key = memoryKey
+        let valid: () -> Bool = { [weak self] in
+            guard let self else { return false }
+            return self.memoryKey == key && self.provider == provider && self.request == nil
+                && self.canExtendContext && self.isCurrent && self.panel.related.context == context
+                && self.relatedRoot?() == context.root && !Task.isCancelled
+        }
+        var assess: AssistantProjectSearchSheet.Assess? = { [weak self] check, window in
+            guard let self, valid() else { throw CancellationError() }
+            func verify() async throws {
+                try await check.validate(in: context)
+                guard valid() else {
+                    throw CocoaError(.fileReadUnknown)
+                }
+            }
+            try await verify()
+            let answer: String
+            if provider == .onDevice {
+                answer = try await self.services.localAnswer(check.prompt)
+            } else {
+                #if !APP_STORE
+                    guard let permission = self.permission, permission.mode != .never, let selected = self.selected
+                    else { return nil }
+                    let alert = permission.alert(
+                        context: relatedString(check.selected ? "chosenScope" : "scope", check.candidates.count),
+                        content: check.prompt, once: true)
+                    guard await self.services.confirm(alert, window) == .alertFirstButtonReturn,
+                        permission.mode != .never, self.selected == selected
+                    else { return nil }
+                    try await verify()
+                    answer = try await self.services.answer(check.prompt, selected)
+                #else
+                    return nil
+                #endif
+            }
+            try await verify()
+            return try check.suggestions(answer)
+        }
+        #if !APP_STORE
+            if permission?.mode == .never { assess = nil }
+        #endif
+        let sheet = AssistantProjectSearchSheet(
+            context: context, provider: provider, reply: reply != nil,
+            assess: assess
+        ) { [weak self] matches in
+            guard valid() else { return false }
+            return self?.extendContext(matches.map(\.id), reply: reply, expected: matches.map(\.bytes)) == true
+        }
+        searchSheet = sheet
+        sheet.present(on: host, focus: reply?.passage) { [weak self] in self?.searchSheet = nil }
+    }
+
     private var canExtendContext: Bool {
         guard !isWriter, !stale, !closed, let document = conversation.contexts[.document] else { return false }
         if scope == .document { return true }
@@ -333,7 +400,7 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
 
     /// The picker, a clicked suggestion and a drop share the same explicit
     /// context change. Preserve only the draft and its current reply target.
-    private func extendContext(_ urls: [URL], reply: AssistantReply? = nil) -> Bool {
+    private func extendContext(_ urls: [URL], reply: AssistantReply? = nil, expected: [Data]? = nil) -> Bool {
         guard !closed, request == nil, !urls.isEmpty, !stale, !editingDraft else { return false }
         let replying = reply ?? self.replying
         let existing = scope == .project ? project?.files.map(\.url) ?? [] : [sourceURL]
@@ -343,6 +410,7 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
             updateControls()
             return false
         }
+        if let expected, collection.files.dropFirst(existing.count).map(\.bytes) != expected { return false }
         let previous = scope == .project ? project?.files.map(\.bytes) ?? [] : [Data(selectedSource.utf8)]
         guard isCurrent, collection.files.prefix(existing.count).map(\.bytes) == previous else {
             invalidate()
@@ -506,6 +574,7 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
 
     private func invalidate() {
         if stale { return }
+        searchSheet?.close()
         stale = true
         analysis.stale = true
         consent[scope] = nil
@@ -886,6 +955,7 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
     private func endSession() {
         guard !closed else { return }
         closed = true
+        searchSheet?.close()
         onClearHighlights?()
         #if !APP_STORE
             NotificationCenter.default.removeObserver(self, name: AssistantPermission.changed, object: nil)
@@ -1423,6 +1493,7 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
                 panel.detail.stringValue = localWelcome
             }
             guard changed == provider?.externalProvider else { return }
+            searchSheet?.close()
             // A sheet opened under the old policy must never authorize the new one.
             if let alert = activeAlert {
                 request?.cancel()

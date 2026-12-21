@@ -225,7 +225,16 @@ ATLAS_DEBUG=true
       <p>Choose <strong>Edit</strong> (<kbd>⇧⌘E</kbd>) to revise a local file in the same tab. Select a passage first to start there. If the file is already open for editing, its draft comes forward.</p>
       <p>Choose <strong>File → New</strong> (<kbd>⌘N</kbd>) or <strong>New Document</strong> on the welcome screen. An empty reader becomes your editor. With a project file open, the draft starts in another tab.</p>
       <p>In <strong>Files</strong>, click <strong>New Document</strong> beside the star. To suggest a save location, Control-click a folder or a Markdown file inside it and choose <strong>New Document</strong>. You can change the name and folder when you save.</p>
-      <p>From a working-copy comparison, choose <strong>Edit</strong> directly. Branch and pull request snapshots stay read-only. Switch to <strong>Read</strong> to check the local file first.</p>
+      <p>Choose <strong>Edit</strong> directly from a working-copy comparison or the latest local change, even when the file is clean. Branch and pull request snapshots stay read-only. Switch to <strong>Read</strong> to check the local file first.</p>
+      <h3 id="writing-notes">Follow comments as you edit</h3>
+      <p>Open <strong>Notes</strong> in Edit when the file has open comments. Click a comment to select its passage. Add a line above it and the highlight moves with the text. Turn off <strong>Show highlights</strong> for a clear page while the app keeps track.</p>
+      <p>Change the wording and the note shows <strong>Passage changed</strong> beside the original quote. Undo restores the previous state. If the text disappears or its location is unclear, the note stays in the list without a jump. Return to Read to resolve the comment or attach it again.</p>
+      <figure>
+        <button type="button" data-zoom disabled><img src="./assets/writing-notes.webp" width="2720" height="1620" loading="lazy" decoding="async" alt="An orange highlight marks the clarified timeout. The original instruction and question remain in Notes."></button>
+        <figcaption>The author added “seconds” to the timeout. The two blue passages still have their original wording.
+          <details class="variant"><summary>View in dark mode</summary><img src="./assets/writing-notes-dark.webp" width="2720" height="1620" loading="lazy" decoding="async" alt="An orange highlight marks the clarified timeout. The original instruction and question remain in Notes. Dark appearance."></details>
+        </figcaption>
+      </figure>
       <h3>Try a checklist</h3>
       <ol>
         <li>In <strong>Live</strong>, type <code># Release checklist</code> and press <kbd>Return</kbd>. The heading stays formatted. Move the caret back to the heading marker to edit its syntax.</li>
@@ -273,6 +282,7 @@ ATLAS_DEBUG=true
 
     <section id="review">
       <h2>Review Git changes</h2>
+      <p>Opening a nested file keeps the project tree in place. Follow a link to a different project and use Back to restore the previous folder. Each checkout has its own history, even inside another repository. Local timelines and comparisons work without a remote. Pull request actions require a supported GitHub.com origin.</p>
       <p>Open a local Git repository and select a changed Markdown file in <strong>Files</strong>. Choose <strong>Read</strong> to browse files without automatically reopening comparisons. To compare the document you’re reading, click <strong>Compare</strong> or press <kbd>⇧⌘D</kbd>.</p>
       <p>When there’s room, Compare opens Assistant beside the diff. Choose <strong>Analyze Changes</strong> or <strong>Analyze Pull Request</strong> for an explanation. The timeline and comparison work without a model.</p>
       <h3 id="timeline">Follow a change through time</h3>
@@ -281,7 +291,7 @@ ATLAS_DEBUG=true
         <button type="button" data-zoom disabled><img src="./assets/read-history.webp" width="3000" height="1620" loading="lazy" decoding="async" alt="The fifth of seven Atlas revisions sets a 15-second timeout. Teal clocks mark the open file and its folder. An orange pencil marks the modified rollout.md file."></button>
         <figcaption>In this fictional Atlas project, the teal clock marks the revision you’re reading. Orange dots mark folders with changes. A pencil marks each modified file.</figcaption>
       </figure>
-      <p>Hover over a tick to read its date, author and description without changing versions. Select text in the latest version to follow a paragraph. The ruler narrows to that paragraph when it can identify at least two versions. Choose <strong>File</strong> to see every change again. For a question with a traceable source, use <strong>… → Question History</strong> in Assistant.</p>
+      <p>Hover over the ruler to bring nearby ticks into focus. Point to a tick to read its date, author and description without changing versions. Select text in the latest version to follow a paragraph. The ruler narrows to that paragraph when it can identify at least two versions. Choose <strong>File</strong> to see every change again. For a question with a traceable source, use <strong>… → Question History</strong> in Assistant.</p>
       <p>Choose <strong>Compare</strong> on an earlier version to see what changed then. In this separate two-version example, the index worker timeout increases from 20 to 30 seconds. Choose <strong>Analyze Changes</strong> for an explanation.</p>
       <figure>
         <button type="button" data-zoom disabled><img src="./assets/timeline.webp" width="2720" height="1620" loading="lazy" decoding="async" alt="Codex explains that ATLAS_TIMEOUT increases from 20 to 30 seconds per copy attempt beside the diff"></button>
@@ -538,6 +548,16 @@ ATLAS_DEBUG=true
         </figcaption>
       </figure>
       <p>For a focused review, choose <strong>Add context (+) → Check clarity and consistency</strong>. In Compare, select <strong>Current</strong> to include unchanged instructions in the current revision.</p>
+      <h3 id="related-files">Find files that aren’t linked</h3>
+      <p>The East Quay pilot mentions a rollback threshold but never links to the rollout plan. Open the Atlas folder, select the pilot guide and choose <strong>Add context (+) → Find Related Files…</strong>. Your Mac ranks saved Markdown by shared terms and, where available, meaning. Check the folder name and any partial results message.</p>
+      <p>Choose <strong>Check with Codex…</strong> or your selected assistant for a second opinion. Check specific files first to narrow the request. Otherwise the app offers the top excerpts. Review the count and <a href="./privacy.html#assistant">sharing details</a>. A model can miss a connection or suggest a file that doesn’t apply.</p>
+      <p>Tick the files you want to review and choose <strong>Include Files</strong> or <strong>Reply with Files</strong>. Check the names and send your question when ready.</p>
+      <figure>
+        <button type="button" data-zoom disabled><img src="./assets/related-files.webp" width="2720" height="1620" loading="lazy" decoding="async" alt="Codex suggests seven of thirteen Atlas files. The console settings and rollout plan are checked."></button>
+        <figcaption>The rollout plan supplies the missing five-minute window. Open the file to check whether the rule applies to this pilot.
+          <details class="variant"><summary>View in dark mode</summary><img src="./assets/related-files-dark.webp" width="2720" height="1620" loading="lazy" decoding="async" alt="Codex suggests seven of thirteen Atlas files. The console settings and rollout plan are checked. Dark appearance."></details>
+        </figcaption>
+      </figure>
       <h3>Choose a destination</h3>
       <p><strong>On This Mac</strong> uses Apple’s local model even if you connect Siri to ChatGPT. The GitHub build also supports Claude Code and Codex. Check the destination and scope before sharing.</p>
       <p>Open <strong>Markdown Viewer → Settings…</strong> (<kbd>⌘,</kbd>) and look under <strong>Assistant</strong>. <strong>Default Assistant</strong> controls new chats. <strong>Last Used</strong> initially prefers <strong>On This Mac</strong> when Apple’s model is ready on a supported Mac running macOS 26 or later. It works offline without a separate account. Choosing a specific default leaves existing chats and drafts with their original provider.</p>
@@ -681,21 +701,23 @@ When the error rate exceeds **2% for five minutes**, route traffic back to **us-
         </div>
       </details>
       <details id="tour-transcript">
-        <summary>Film transcript · Markdown Viewer in action (2:33)</summary>
+        <summary>Film transcript · Markdown Viewer in action (2:51)</summary>
         <p><strong>0:00 · <a href="#share">Read a plan</a></strong><br>Markdown Viewer brings your documents, diagrams, and reviews together on your Mac. Imagine you're working on Atlas, a fictional library project. In Finder, press Space to preview the rollout plan.</p>
         <p><strong>0:12 · <a href="#timeline">Browse history</a></strong><br>Open the file. Scroll the timeline to see how the instructions changed, without switching branches. Select a paragraph to follow just those lines.</p>
         <p><strong>0:21 · <a href="#assistant">Open Assistant</a></strong><br>Open Assistant and choose where to send your question. Your documents stay private until you choose to share them. Choose Analyze Document. Here, Codex reviews the pilot guide and groups the findings into an overview.</p>
         <p><strong>0:34 · <a href="#clarity">Clarify a unit</a></strong><br>The pilot guide says, set the request timeout to thirty. Seconds or milliseconds? That's a thousand-fold difference.</p>
         <p><strong>0:41 · <a href="#reply">Answer in chat</a></strong><br>Choose Reply. Confirm the unit with the author, then include the console settings in your answer. Check the filenames. Compare the proposed wording and approve each edit before saving either draft. Refresh the saved files and ask, did I fix it? Both now say thirty seconds. The export timeouts still differ.</p>
-        <p><strong>1:00 · <a href="#pull-requests">Review a pull request</a></strong><br>Next, a teammate asks you to review a pull request. Open it in Markdown Viewer and choose Compare.</p>
-        <p><strong>1:07 · <a href="#review">Compare revisions</a></strong><br>Assistant opens beside the comparison. Choose Analyze Changes for an explanation. The index worker timeout increased from twenty to thirty seconds per copy attempt. Follow the sources to verify it.</p>
-        <p><strong>1:20 · <a href="#compare-notes">Ask a question</a></strong><br>Select the passage and ask a question. Your comment stays on your Mac until you share it.</p>
-        <p><strong>1:25 · <a href="#feedback">Prepare a review</a></strong><br>In Prepare Review, choose the requests to share. Private notes stay out.</p>
-        <p><strong>1:29 · <a href="#github-review">Suggest an edit</a></strong><br>For the rollback instructions, suggest the exact wording. How long should the error rate stay above two percent? Check the account and the lines you're commenting on. Submit the review, or save it as pending.</p>
-        <p><strong>1:42 · <a href="#checkout">Address feedback</a></strong><br>Now imagine you're the author. Open the comments, find the question, and choose Edit Locally to go straight to the line.</p>
-        <p><strong>1:49 · <a href="#update-pull">Review saved changes</a></strong><br>Save your edits. Compare the files together, and check just the ones that belong in this update. Commit and push once. The existing pull request now includes both fixes.</p>
-        <p><strong>1:59 · <a href="#write">Write a guide</a></strong><br>What if the team needs a new guide? Create a Markdown file. In Live, type the steps and add a checklist. A table makes the limits easy to scan. Code examples keep their syntax highlighting. Switch to Source to see the Markdown beside the rendered page.</p>
-        <p><strong>2:15 · <a href="#create-pull">Start a pull request</a></strong><br>From Review, choose Create Pull Request. Select the new guide and the existing plan you updated. Name the new branch, check the title, and preview the description. Create the pull request when you're ready. Your teammates can review the two files together. Markdown Viewer for Mac.</p>
+        <p><strong>1:00 · <a href="#related-files">Find related files</a></strong><br>The pilot guide never links to the rollout plan. Find Related Files searches this project on your Mac. To get a second opinion, approve the excerpts for Codex.</p>
+        <p><strong>1:11 · <a href="#writing-notes">Follow comments as you edit</a></strong><br>In Edit, open Notes. Comments follow the text as you type. Change a passage, and its original wording stays beside the question.</p>
+        <p><strong>1:19 · <a href="#pull-requests">Review a pull request</a></strong><br>Next, a teammate asks you to review a pull request. Open it in Markdown Viewer and choose Compare.</p>
+        <p><strong>1:25 · <a href="#review">Compare revisions</a></strong><br>Assistant opens beside the comparison. Choose Analyze Changes for an explanation. The index worker timeout increased from twenty to thirty seconds per copy attempt. Follow the sources to verify it.</p>
+        <p><strong>1:38 · <a href="#compare-notes">Ask a question</a></strong><br>Select the passage and ask a question. Your comment stays on your Mac until you share it.</p>
+        <p><strong>1:43 · <a href="#feedback">Prepare a review</a></strong><br>In Prepare Review, choose the requests to share. Private notes stay out.</p>
+        <p><strong>1:48 · <a href="#github-review">Suggest an edit</a></strong><br>For the rollback instructions, suggest the exact wording. How long should the error rate stay above two percent? Check the account and the lines you're commenting on. Submit the review, or save it as pending.</p>
+        <p><strong>2:00 · <a href="#checkout">Address feedback</a></strong><br>Now imagine you're the author. Open the comments, find the question, and choose Edit Locally to go straight to the line.</p>
+        <p><strong>2:07 · <a href="#update-pull">Review saved changes</a></strong><br>Save your edits. Compare the files together, and check just the ones that belong in this update. Commit and push once. The existing pull request now includes both fixes.</p>
+        <p><strong>2:18 · <a href="#write">Write a guide</a></strong><br>What if the team needs a new guide? Create a Markdown file. In Live, type the steps and add a checklist. A table makes the limits easy to scan. Code examples keep their syntax highlighting. Switch to Source to see the Markdown beside the rendered page.</p>
+        <p><strong>2:51 · <a href="#create-pull">Start a pull request</a></strong><br>From Review, choose Create Pull Request. Select the new guide and the existing plan you updated. Name the new branch, check the title, and preview the description. Create the pull request when you're ready. Your teammates can review the two files together. Markdown Viewer for Mac.</p>
       </details>
     </section>
 

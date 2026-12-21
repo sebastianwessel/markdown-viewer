@@ -44,9 +44,10 @@ final class RepositoryNavigation: NSObject {
     var readBranches: (URL) async throws -> GitComparisonOptions = { root in
         try await GitInspection().comparisonOptions(for: root.appendingPathComponent("README.md"), root: root)
     }
-    var readPulls: (URL) async throws -> [GitHubReviewClient.Pull] = { root in
+    var readPulls: (URL, String) async throws -> [GitHubReviewClient.Pull] = { root, expectedOrigin in
         let client = GitHubReviewClient(root: root)
         let origin = try await client.origin()
+        guard origin == expectedOrigin else { throw GitHubReviewError.stale }
         return try await client.openPulls(in: origin)
     }
 
@@ -54,10 +55,17 @@ final class RepositoryNavigation: NSObject {
     let files = Item(.files, sidebarString("Files"))
     let fileStatus = Item(.status, localized("repository.noFolder"))
     var isPresent: Bool { root != nil }
-    var sections: [Item] { [branches, pulls, files] }
+    var sections: [Item] { gitHubOrigin == nil ? [branches, files] : [branches, pulls, files] }
     private let branches = Item(.branches, navigationString("branches"))
     private let pulls = Item(.pulls, navigationString("pulls"))
     private var root: URL?
+    private var gitHubOrigin: String?
+
+    func canPropose(_ file: URL) -> Bool {
+        guard let root, gitHubOrigin != nil else { return false }
+        return GitInspection.root(containing: file.deletingLastPathComponent())?.path == root.path
+    }
+
     private var baseline = GitComparisonBaseline.workingTree
     private var pullNumber: Int?
     private var availableBranches: [GitComparisonBranch] = []
@@ -117,8 +125,13 @@ final class RepositoryNavigation: NSObject {
         self.onRootChange = onRootChange
     }
 
-    func update(root: URL?, baseline: GitComparisonBaseline, pullNumber: Int?) {
-        guard root != self.root || baseline != self.baseline || pullNumber != self.pullNumber else { return }
+    func update(root: URL?, gitHubOrigin: String?, baseline: GitComparisonBaseline, pullNumber: Int?) {
+        let origin = root == nil ? nil : gitHubOrigin
+        let previousOrigin = self.gitHubOrigin
+        guard
+            root != self.root || origin != previousOrigin || baseline != self.baseline
+                || pullNumber != self.pullNumber
+        else { return }
         self.baseline = baseline
         self.pullNumber = pullNumber
         if root != self.root {
@@ -126,10 +139,23 @@ final class RepositoryNavigation: NSObject {
                 outline.collapseItem(section)
             }
             self.root = root
+            self.gitHubOrigin = origin
             reset(branches)
             reset(pulls)
             onRootChange()
         } else {
+            if origin != previousOrigin {
+                // Local discovery may finish after a file was selected. Only
+                // change the PR section, preserving expanded folders and focus.
+                if outline.isItemExpanded(pulls) { outline.collapseItem(pulls) }
+                reset(pulls)
+                self.gitHubOrigin = origin
+                if previousOrigin == nil {
+                    outline.insertItems(at: IndexSet(integer: 1), inParent: nil, withAnimation: [])
+                } else if origin == nil {
+                    outline.removeItems(at: IndexSet(integer: 1), inParent: nil, withAnimation: [])
+                }
+            }
             refreshRows()
         }
     }
@@ -195,6 +221,7 @@ final class RepositoryNavigation: NSObject {
         guard let root, isEnabled, section.needsLoad, outline.isItemExpanded(section) else { return }
         section.needsLoad = false
         let showPulls = section === pulls
+        let origin = gitHubOrigin
         let readPulls = readPulls
         let readBranches = readBranches
         section.task = Task { [weak self, weak section] in
@@ -202,7 +229,8 @@ final class RepositoryNavigation: NSObject {
             var children: [Item] = []
             do {
                 if showPulls {
-                    let result = try await readPulls(root)
+                    guard let origin else { return }
+                    let result = try await readPulls(root, origin)
                     guard !Task.isCancelled, let self else { return }
                     children = pullRows(result)
                 } else {

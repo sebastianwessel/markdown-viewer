@@ -7,6 +7,7 @@ private struct ReviewCardSurface: ViewModifier {
     @Environment(\.colorScheme) private var appearance
     @Environment(\.colorSchemeContrast) private var contrast
     let selected: Bool
+    var inset = true
 
     func body(content: Content) -> some View {
         let surface = RoundedRectangle(cornerRadius: 14, style: .continuous)
@@ -16,8 +17,8 @@ private struct ReviewCardSurface: ViewModifier {
         return
             content
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, ReaderChrome.inset)
-            .padding(.vertical, 10)
+            .padding(.horizontal, inset ? ReaderChrome.inset : 0)
+            .padding(.vertical, inset ? 10 : 0)
             .background(surface.fill(Color.white.opacity(dark ? 0.065 : 0.86)))
             .overlay {
                 surface.strokeBorder(
@@ -34,13 +35,21 @@ private struct ReviewCardSurface: ViewModifier {
 private struct ReviewHover: ViewModifier {
     @Environment(\.isEnabled) private var enabled
     @Environment(\.accessibilityReduceMotion) private var reducedMotion
+    @Environment(\.colorSchemeContrast) private var contrast
     @State private var hovering = false
+    let radius: CGFloat
 
     func body(content: Content) -> some View {
         let active = enabled && hovering
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         let control =
             content
-            .background(RoundedRectangle(cornerRadius: 9).fill(Color.accentColor.opacity(active ? 0.1 : 0)))
+            .background(shape.fill(Color.accentColor.opacity(active ? 0.1 : 0)))
+            .overlay {
+                if active && contrast == .increased {
+                    shape.strokeBorder(Color.primary, lineWidth: 2).allowsHitTesting(false)
+                }
+            }
             .animation(reducedMotion ? nil : .easeOut(duration: 0.12), value: active)
             .onHover { hovering = $0 }
         control.pointerStyle(enabled ? .link : nil)
@@ -48,7 +57,7 @@ private struct ReviewHover: ViewModifier {
 }
 
 extension View {
-    func reviewHover() -> some View { modifier(ReviewHover()) }
+    func reviewHover(radius: CGFloat = 9) -> some View { modifier(ReviewHover(radius: radius)) }
 
     func reviewCard(selected: Bool) -> some View {
         modifier(ReviewCardSurface(selected: selected))
@@ -58,6 +67,7 @@ extension View {
 /// Keep decisions about the review visually separate from actions which
 /// change the document, such as completing a Markdown task.
 struct ReviewEntryControls<Actions: View>: View {
+    @Environment(\.accessibilityReduceMotion) private var reducedMotion
     let context: String
     @Binding var checked: Bool
     let dismissed: Bool
@@ -74,8 +84,10 @@ struct ReviewEntryControls<Actions: View>: View {
                 checked.toggle()
             } label: {
                 Image(systemName: checked ? "checkmark.circle.fill" : "circle")
+                    .contentTransition(reducedMotion ? .identity : .symbolEffect(.replace))
                     .font(.system(size: 17, weight: .regular))
                     .foregroundStyle(checked ? Color.accentColor : Color.secondary)
+                    .animation(reducedMotion ? nil : .snappy(duration: 0.2), value: checked)
                     .frame(width: ReaderChrome.actionSize, height: ReaderChrome.actionSize)
                     .contentShape(Rectangle())
             }.buttonStyle(.plain).reviewHover()
@@ -147,10 +159,12 @@ struct ReviewCardButton: View {
                     .foregroundStyle(.secondary).accessibilityHidden(true)
             }
             .frame(minHeight: ReaderChrome.actionSize)
-            .contentShape(Rectangle())
+            .padding(.horizontal, ReaderChrome.inset)
+            .padding(.vertical, 10)
+            .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
-        .buttonStyle(.plain).reviewHover()
+        .buttonStyle(.plain).reviewHover(radius: 14)
         .help(context)
-        .reviewCard(selected: false)
+        .modifier(ReviewCardSurface(selected: false, inset: false))
     }
 }

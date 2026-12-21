@@ -39,8 +39,9 @@ struct AssistantRelatedContext: Equatable, Sendable {
 
     /// Reject the whole drop if one item is unsuitable. Never resolve a
     /// document-supplied symlink, including in an intermediate directory.
-    func accepts(_ files: [URL]) -> Bool {
-        guard !files.isEmpty, included.count + files.count <= 12, root.isFileURL,
+    func accepts(_ files: [URL], allowExisting: Bool = false) -> Bool {
+        guard !files.isEmpty || (allowExisting && included.contains(document)), included.count + files.count <= 12,
+            root.isFileURL,
             (root.host ?? "").isEmpty, root.pathComponents.count > 1,
             document.pathComponents.starts(with: root.pathComponents),
             (try? root.resourceValues(forKeys: [.volumeIsLocalKey]).volumeIsLocal) == true

@@ -1,5 +1,6 @@
 import AppKit
 import ReaderRendering
+import SwiftUI
 
 func timelineString(_ key: String) -> String {
     localized(key, table: "TimelineBar")
@@ -240,7 +241,15 @@ final class TimelineBar: NSView {
     @objc private func changeScope() { onFocus?(scopePicker.selectedSegment == 1) }
     @objc private func closeTimeline() { onClose?() }
 
-    @objc private func toggleDetails() { setExpanded(!expanded) }
+    @objc private func toggleDetails() {
+        setExpanded(!expanded)
+        // Only animate the reader's explicit disclosure. History refresh and
+        // restoring another document must leave its scroll geometry stable.
+        guard window?.isVisible == true, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        NSAnimationContext.animate(.snappy(duration: 0.24)) {
+            superview?.layoutSubtreeIfNeeded()
+        }
+    }
 
     func setExpanded(_ value: Bool) {
         guard expanded != value else { return }
@@ -328,9 +337,11 @@ private final class TimelineRuler: NSSlider {
 
     // Let the reader inspect a stop without replacing the document or
     // invalidating the active comparison and Assistant context.
+    override func mouseEntered(with event: NSEvent) { mouseMoved(with: event) }
+
     override func mouseMoved(with event: NSEvent) {
         let index = stop(at: event)
-        guard isEnabled, index != hovered, items.indices.contains(index) else { return }
+        guard isEnabled, !scrubbing, index != hovered, items.indices.contains(index) else { return }
         hovered = index
         let item = items[index]
         let date = item.date.formatted(date: .abbreviated, time: .shortened)
@@ -362,19 +373,31 @@ private final class TimelineRuler: NSSlider {
             color.setFill()
             NSBezierPath(roundedRect: rect, xRadius: width / 2, yRadius: width / 2).fill()
         }
+        let contrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+        let current = items.count > 1 ? doubleValue / Double(steps) : 0.5
+        let focus = scrubbing ? current : hovered.map { CGFloat($0) / CGFloat(steps) }
+        // Magnify the marks close to the pointer, never their positions.
+        // A stationary pointer must still resolve to exactly the same change.
+        let magnify = focus != nil && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         if items.count > 1 {
             for i in 0...(majors * subdivisions) {
                 let major = i.isMultiple(of: subdivisions)
+                let fraction = CGFloat(i) / CGFloat(majors * subdivisions)
+                var height: CGFloat = slim ? (major ? 12 : 5) : (major ? 16 : 7)
+                if magnify, let focus {
+                    let distance = min(1, abs(fraction - focus) * length / 32)
+                    height += 6 * (1 - distance * distance) * (1 - distance * distance)
+                }
                 tick(
-                    CGFloat(i) / CGFloat(majors * subdivisions), width: major && !slim ? 2 : 1,
-                    height: slim ? (major ? 12 : 5) : (major ? 16 : 7),
-                    color: major ? .secondaryLabelColor : .tertiaryLabelColor)
+                    fraction, width: major && !slim ? 2 : 1, height: height,
+                    color: major
+                        ? (contrast ? .labelColor : .secondaryLabelColor)
+                        : (contrast ? .secondaryLabelColor : .tertiaryLabelColor))
             }
         }
-        if let hovered, hovered != integerValue {
-            tick(CGFloat(hovered) / CGFloat(steps), width: 2, height: slim ? 16 : 21, color: .labelColor)
+        if let focus, hovered != integerValue && !scrubbing {
+            tick(focus, width: 2, height: slim ? 21 : 26, color: .labelColor)
         }
-        let current = items.count > 1 ? doubleValue / Double(steps) : 0.5
         let engaged = scrubbing || hovered == integerValue
         let halo: CGFloat = (slim ? 9 : 12) + (engaged ? 4 : 0)
         tick(

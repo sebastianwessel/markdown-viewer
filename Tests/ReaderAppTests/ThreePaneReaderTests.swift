@@ -156,6 +156,84 @@ final class ThreePaneReaderTests: XCTestCase {
         XCTAssertFalse(session.isActive)
     }
 
+    #if !APP_STORE
+        func testFolderOnlyWindowTracksCheckoutChangesWhenRefocused() throws {
+            _ = NSApplication.shared
+            let project = try makeFixture()
+            defer { try? FileManager.default.removeItem(at: project) }
+            let reader = try ReaderWindow(root: project)
+            defer { reader.close() }
+            let window = try XCTUnwrap(reader.window?.contentViewController as? NSSplitViewController)
+            let sidebar = try XCTUnwrap(window.splitViewItems.first?.viewController as? ReviewSidebar)
+            let focus = Notification(name: NSWindow.didBecomeKeyNotification, object: reader.window)
+            XCTAssertFalse(sidebar.repositoryNavigation.isPresent)
+            try git("init", "-q", in: project)
+            reader.windowDidBecomeKey(focus)
+            XCTAssertTrue(sidebar.repositoryNavigation.isPresent)
+            try FileManager.default.moveItem(
+                at: project.appendingPathComponent(".git"), to: project.appendingPathComponent(".old-git"))
+            reader.windowDidBecomeKey(focus)
+            XCTAssertFalse(sidebar.repositoryNavigation.isPresent)
+            XCTAssertEqual(reader.treeRoot?.path, project.path)
+            XCTAssertNil(reader.documentURL)
+        }
+
+        func testSidebarFollowsNestedCheckoutWithoutReplacingTheFolder() async throws {
+            _ = NSApplication.shared
+            let project = try makeFixture()
+            defer { try? FileManager.default.removeItem(at: project) }
+            let start = project.appendingPathComponent("Start.md")
+            try Data("# Start".utf8).write(to: start)
+            let checkout = project.appendingPathComponent("Atlas", isDirectory: true)
+            let docs = checkout.appendingPathComponent("docs/runbooks", isDirectory: true)
+            try FileManager.default.createDirectory(at: docs, withIntermediateDirectories: true)
+            let rollout = docs.appendingPathComponent("rollout.md")
+            try Data("# Deploy".utf8).write(to: rollout)
+            try git("init", "-q", in: checkout)
+            try git("add", ".", in: checkout)
+            try git("commit", "-qm", "base", in: checkout)
+            try Data("# Deploy safely".utf8).write(to: rollout)
+
+            let reader = try ReaderWindow(root: project, document: start)
+            defer { reader.close() }
+            let window = try XCTUnwrap(reader.window?.contentViewController as? NSSplitViewController)
+            let sidebar = try XCTUnwrap(window.splitViewItems.first?.viewController as? ReviewSidebar)
+            let session = try XCTUnwrap(window.splitViewItems[1].viewController as? DocumentReviewSession)
+            let navigation = sidebar.repositoryNavigation
+            XCTAssertFalse(navigation.isPresent)
+            XCTAssertEqual(reader.relatedDocumentRoot?.path, project.path)
+            sidebar.onOpenFile?(rollout)
+            XCTAssertEqual(reader.treeRoot?.path, project.path)
+            XCTAssertEqual(reader.relatedDocumentRoot, checkout)
+            XCTAssertEqual(reader.documentURL, rollout)
+            XCTAssertTrue(navigation.isPresent)
+            XCTAssertEqual(navigation.sections.count, 2)
+            XCTAssertEqual(ReaderWindow.inferredRoot(for: rollout), checkout)
+            for _ in 0..<150 where !session.isActive { try await Task.sleep(for: .milliseconds(20)) }
+            XCTAssertTrue(session.isActive)
+            XCTAssertFalse(reader.canReviewGitHub)
+            reader.goBack(nil)
+            XCTAssertFalse(navigation.isPresent)
+            XCTAssertFalse(session.isActive)
+            XCTAssertEqual(reader.documentURL, start)
+            XCTAssertEqual(reader.treeRoot?.path, project.path)
+            XCTAssertEqual(reader.relatedDocumentRoot?.path, project.path)
+
+            try git("remote", "add", "origin", "git@github.com:example/Atlas.git", in: checkout)
+            reader.goForward(nil)
+            for _ in 0..<150 where !reader.canReviewGitHub { try await Task.sleep(for: .milliseconds(20)) }
+            XCTAssertEqual(navigation.sections.count, 3)
+            XCTAssertEqual(reader.gitHubOrigin, "example/Atlas")
+            XCTAssertEqual(reader.treeRoot?.path, project.path)
+            XCTAssertEqual(reader.documentURL, rollout)
+            let scoped = try ReaderWindow(root: docs, document: rollout)
+            defer { scoped.close() }
+            XCTAssertEqual(scoped.relatedDocumentRoot?.path, docs.path)
+            for _ in 0..<150 where !scoped.canReviewGitHub { try await Task.sleep(for: .milliseconds(20)) }
+            XCTAssertEqual(scoped.gitHubOrigin, "example/Atlas")
+        }
+    #endif
+
     private func git(_ arguments: String..., in root: URL) throws {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/git")

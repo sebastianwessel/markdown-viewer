@@ -1,5 +1,6 @@
 import AppKit
 import ReaderRendering
+import SwiftUI
 
 /// A document drop opens one local file in a separate tab. Never interpret
 /// dragged text, links or promised files as a request to read a document.
@@ -32,10 +33,15 @@ final class DocumentDropView: NSView {
     }
 
     func preview(_ pasteboard: NSPasteboard, actions: NSDragOperation) -> NSDragOperation {
-        hideFeedback()
-        guard !actions.isDisjoint(with: [.link, .copy]), let file = candidate(pasteboard) else { return [] }
-        pending = file
-        showFeedback()
+        guard !actions.isDisjoint(with: [.link, .copy]), let file = candidate(pasteboard) else {
+            hideFeedback()
+            return []
+        }
+        if pending != file {
+            hideFeedback()
+            pending = file
+            showFeedback(for: file)
+        }
         return actions.contains(.link) ? .link : .copy
     }
 
@@ -52,7 +58,7 @@ final class DocumentDropView: NSView {
         return openTab?(file) == true
     }
 
-    private func showFeedback() {
+    private func showFeedback(for file: URL) {
         let target = NSView(frame: safeAreaRect.insetBy(dx: 6, dy: 6))
         target.autoresizingMask = [.width, .height]
         target.wantsLayer = true
@@ -62,18 +68,35 @@ final class DocumentDropView: NSView {
         target.layer?.backgroundColor = NSColor.controlAccentColor.withAlphaComponent(0.08).cgColor
         let label = NSTextField(labelWithString: sidebarString("Open in New Tab"))
         label.font = .preferredFont(forTextStyle: .headline)
-        label.sizeToFit()
+        let document = NSTextField(labelWithString: file.lastPathComponent)
+        document.font = .preferredFont(forTextStyle: .callout)
+        document.textColor = .secondaryLabelColor
         let content = NSView()
-        content.frame.size = NSSize(width: label.frame.width + 32, height: label.frame.height + 20)
-        label.setFrameOrigin(NSPoint(x: 16, y: 10))
-        content.addSubview(label)
+        // Include the line fragment padding used by truncating text cells.
+        let natural = max(label.intrinsicContentSize.width, document.intrinsicContentSize.width)
+        let width = min(max(0, target.bounds.width - 56), 320, ceil(natural) + 8)
+        var y: CGFloat = 10
+        for field in [document, label] {
+            field.alignment = .center
+            field.maximumNumberOfLines = 1
+            field.lineBreakMode = .byTruncatingMiddle
+            field.frame = NSRect(x: 16, y: y, width: width, height: field.intrinsicContentSize.height)
+            content.addSubview(field)
+            y = field.frame.maxY + 2
+        }
+        content.frame.size = NSSize(width: width + 32, height: y + 8)
         let badge = ReaderChrome.glass(around: content)
         badge.frame.size = content.frame.size
-        badge.setFrameOrigin(
-            NSPoint(x: target.bounds.midX - badge.bounds.midX, y: target.bounds.midY - badge.bounds.midY))
+        let center = NSPoint(x: target.bounds.midX - badge.bounds.midX, y: target.bounds.midY - badge.bounds.midY)
+        badge.setFrameOrigin(center)
+        badge.autoresizingMask = [.minXMargin, .maxXMargin, .minYMargin, .maxYMargin]
         target.addSubview(badge)
         addSubview(target)
         feedback = target
+        if window?.isVisible == true, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            badge.setFrameOrigin(NSPoint(x: center.x, y: center.y - 8))
+            NSAnimationContext.animate(.snappy(duration: 0.22)) { badge.setFrameOrigin(center) }
+        }
     }
 
     private func hideFeedback() {

@@ -27,6 +27,70 @@ final class GitInspectionTests: XCTestCase {
         XCTAssertEqual(process.terminationStatus, 0)
     }
 
+    func testLocalOnlyNestedCheckoutCannotUseParentGitHubOrigin() async throws {
+        try git("remote", "add", "origin", "https://github.com/editor/docs.git")
+        try git("init", "-q", "Atlas")
+        let nested = root.appendingPathComponent("Atlas", isDirectory: true)
+        let docs = nested.appendingPathComponent("Operations/Runbooks", isDirectory: true)
+        try FileManager.default.createDirectory(at: docs, withIntermediateDirectories: true)
+        XCTAssertEqual(GitInspection.root(containing: docs), nested)
+        let options = try await inspection.comparisonOptions(for: docs.appendingPathComponent("rollout.md"))
+        XCTAssertEqual(options.root, nested)
+        let client = GitHubReviewClient(root: nested)
+        let local = try? await client.origin()
+        XCTAssertNil(local)
+        try git("-C", "Atlas", "remote", "add", "origin", "git@github.com:editor/Atlas.git")
+        let origin = try await client.origin()
+        XCTAssertEqual(origin, "editor/Atlas")
+        try git("-C", "Atlas", "remote", "set-url", "--add", "origin", "git@github.com:someone/other.git")
+        let ambiguous = try? await client.origin()
+        XCTAssertNil(ambiguous)
+        try FileManager.default.removeItem(at: nested.appendingPathComponent(".git"))
+        let stale = try? await client.origin()
+        XCTAssertNil(stale, "A cached client must never silently use the parent remote")
+        XCTAssertThrowsError(try inspection.run(["rev-parse", "--show-toplevel"], in: nested))
+        try FileManager.default.createSymbolicLink(
+            at: nested.appendingPathComponent(".git"), withDestinationURL: root.appendingPathComponent(".git"))
+        XCTAssertNil(GitInspection.root(containing: docs))
+        let redirected = try? await client.origin()
+        XCTAssertNil(redirected)
+    }
+
+    @MainActor
+    func testLocalGitCommandsStayAvailableWhileOriginChanges() async throws {
+        _ = NSApplication.shared
+        let doc = root.appendingPathComponent("README.md")
+        try Data("# Atlas".utf8).write(to: doc)
+        let reader = try ReaderWindow(url: doc)
+        defer { reader.close() }
+        func verify(gitHub: Bool) {
+            let menu = NSMenu()
+            reader.populateReviewMenu(menu)
+            XCTAssertNotNil(menu.item(withTitle: guidanceString("Review Changed Files")))
+            let open = menu.item(withTitle: PullRequestWorkspace.Action.open.title)
+            XCTAssertEqual(open != nil, gitHub)
+            if let open {
+                XCTAssertEqual(open.keyEquivalent, "p")
+                XCTAssertEqual(open.keyEquivalentModifierMask, [.shift, .command])
+            }
+            XCTAssertEqual(menu.item(withTitle: PullRequestWorkspace.Action.create.title) != nil, gitHub)
+            XCTAssertEqual(menu.item(withTitle: PullRequestWorkspace.Action.comments.title) != nil, gitHub)
+            XCTAssertEqual(menu.item(withTitle: pullRequestString("createFromFiles")) != nil, gitHub)
+            let pull = reader.window?.toolbar?.items.first { $0.itemIdentifier.rawValue == "openPullRequest" }
+            XCTAssertEqual(pull?.isHidden, !gitHub)
+        }
+        try await waitForReview { reader.changedFiles[doc.path] != nil }
+        verify(gitHub: false)
+        try git("remote", "add", "origin", "https://github.com/editor/atlas.git")
+        reader.refreshChanges(nil)
+        try await waitForReview { reader.gitHubOrigin == "editor/atlas" }
+        verify(gitHub: true)
+        try git("remote", "set-url", "origin", "https://example.invalid/editor/atlas.git")
+        reader.refreshChanges(nil)
+        try await waitForReview { !reader.canReviewGitHub }
+        verify(gitHub: false)
+    }
+
     func testOtherFileBadgesStayOutOfReviewAndRespectBaseline() async throws {
         let doc = root.appendingPathComponent("Guide.md")
         let code = root.appendingPathComponent("Server.swift")
@@ -110,6 +174,9 @@ final class GitInspectionTests: XCTestCase {
         try git("commit", "-qm", "base")
         let linked = root.appendingPathComponent("linked")
         try git("worktree", "add", "-q", "--detach", linked.path)
+        try git("remote", "add", "origin", "git@github.com:editor/linked.git")
+        let origin = try await GitHubReviewClient(root: linked).origin()
+        XCTAssertEqual(origin, "editor/linked")
         try git("-C", linked.path, "mv", "old.md", "other.md")
         let result = try await inspection.snapshot(for: linked.appendingPathComponent("other.md"))
         XCTAssertEqual(result.change.status, .renamed)
@@ -763,8 +830,8 @@ extension GitInspectionTests {
         let menu = NSMenu()
         controller.populateReviewMenu(menu)
         XCTAssertNotNil(menu.item(withTitle: assistantString("Ask Assistant…")))
-        XCTAssertNotNil(menu.item(withTitle: PullRequestWorkspace.Action.create.title))
-        XCTAssertNotNil(menu.item(withTitle: PullRequestWorkspace.Action.comments.title))
+        XCTAssertNil(menu.item(withTitle: PullRequestWorkspace.Action.create.title))
+        XCTAssertNil(menu.item(withTitle: PullRequestWorkspace.Action.comments.title))
         let action = try XCTUnwrap(menu.item(withTitle: guidanceString("Review Changed Files")))
         XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(action.action), to: action.target, from: action))
         let split = try XCTUnwrap(controller.window?.contentViewController as? NSSplitViewController)

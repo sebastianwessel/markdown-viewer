@@ -49,3 +49,8 @@
 "saveToRead" = "Save the document to read it. Use Preview to check it before saving.";
 "noLocalCopy" = "This file has no readable local copy.";
 "noLocalCopyDetail" = "Save or close your draft to view the revision in this tab.";
+"showNoteHighlights" = "Show highlights";
+"showPassage" = "Show passage in draft";
+"passageChanged" = "Passage changed";
+"notLocated" = "Passage not found";
+"wholeDocument" = "Whole document";

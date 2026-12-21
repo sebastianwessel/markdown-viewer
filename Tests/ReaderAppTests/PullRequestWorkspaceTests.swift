@@ -74,7 +74,7 @@ final class PullRequestWorkspaceTests: XCTestCase {
             case .git(let args):
                 switch args.first {
                 case "config":
-                    XCTAssertEqual(args, ["config", "--local", "--no-includes", "--get", "remote.origin.url"])
+                    XCTAssertEqual(args, ["config", "--local", "--no-includes", "--get-all", "remote.origin.url"])
                     guard let origin else { throw GitInspectionError.failed }
                     return Data(origin.utf8)
                 case "rev-parse":
@@ -189,10 +189,38 @@ final class PullRequestWorkspaceTests: XCTestCase {
     }
 
     @MainActor
-    func testRetryRechecksCheckoutAndOffersTheOnlyMatchingPullWithoutNestedMenus() async throws {
+    func testRemovedOriginExplainsMissingConnectionWithoutRetryOrNetworkAccess() async throws {
         _ = NSApplication.shared
         let checkout = Checkout()
         checkout.origin = nil
+        let sheet = PullRequestWorkspace(action: .open, client: checkout.client())
+        let parent = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 650, height: 480),
+            styleMask: [.titled], backing: .buffered, defer: false)
+        parent.isReleasedWhenClosed = false
+        defer {
+            parent.endSheet(sheet.panel)
+            parent.close()
+        }
+        sheet.begin(on: parent) { _, _, _ in XCTFail("No PR should be opened") }
+        let content = try XCTUnwrap(sheet.panel.contentView)
+        func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+        let views = descendants(content)
+        let fields = views.compactMap { $0 as? NSTextField }
+        for _ in 0..<150 where !fields.contains(where: { $0.stringValue == GitHubReviewError.noOrigin.message }) {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertTrue(fields.contains { $0.stringValue == GitHubReviewError.noOrigin.message })
+        let buttons = views.compactMap { $0 as? NSButton }.filter { !$0.isHiddenOrHasHiddenAncestor }
+        XCTAssertFalse(buttons.contains { $0.title == pullRequestString("retry") })
+        XCTAssertTrue(buttons.contains { $0.title == gitHubReviewString("Done") })
+        XCTAssertTrue(checkout.requests.isEmpty)
+    }
+
+    @MainActor
+    func testCheckoutOffersTheOnlyMatchingPullWithoutNestedMenus() async throws {
+        _ = NSApplication.shared
+        let checkout = Checkout()
         let sheet = PullRequestWorkspace(action: .open, client: checkout.client())
         let parent = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 650, height: 480),
@@ -215,12 +243,6 @@ final class PullRequestWorkspaceTests: XCTestCase {
             descendants(content).compactMap { $0 as? NSButton }.first {
                 $0.title == gitHubReviewString("Compare") || $0.title == pullRequestString("retry")
             })
-        for _ in 0..<150 where !primary.isEnabled { try await Task.sleep(for: .milliseconds(20)) }
-        XCTAssertEqual(primary.title, pullRequestString("retry"))
-        XCTAssertEqual(primary.keyEquivalent, "\r")
-        XCTAssertTrue(checkout.requests.isEmpty)
-        checkout.origin = "git@github.com:editor/docs.git"
-        XCTAssertTrue(primary.sendAction(primary.action, to: primary.target))
         for _ in 0..<150 where !primary.isEnabled { try await Task.sleep(for: .milliseconds(20)) }
         XCTAssertEqual(primary.title, gitHubReviewString("Compare"))
         let field = try XCTUnwrap(

@@ -1,5 +1,19 @@
 # Verification
 
+## Project discovery and editing
+
+December 21, 2026 · Apple silicon · macOS 27.2.1
+
+**MD-REVIEW-ASSISTANT.** Mounted the reader with a disposable copy of the fictional Atlas project. The first run exposed a mismatch between the temporary folder and its physical path. After correcting that mismatch, the local search ranked 13 other Markdown documents from the pilot. With scripted approval, real Codex suggested seven, including the unlinked rollout procedure and the linked console settings. Selected those two files, verified three in scope and verified the typed question stayed out of the excerpt request and in the composer. The German On This Mac run at 940 pt returned suggestions and allowed the same selection. It suggested all eight candidates in one run and gave less precise reasons. Suggestions are leads, not proof of completeness. Tests cover no automatic inference, explicit subsets, ignored files, changed ignore rules, duplicate and invalid IDs, cancellation at the approval sheet and a file changed during confirmation under Always Allow.
+
+**MD-GIT-TREE-NAVIGATION and MD-GIT-CHANGES.** Reproduced losing the root after following a link across projects and opening a nested file. Verified Back, Forward, reopening a project, nested checkout boundaries, worktree markers and folder activation after Git initialization and removal. The local Atlas fixture had a valid checkout without a remote. Checked local history and changes independently of PR availability, adding and changing origin, unsupported origins, stale roots and mocked GitHub responses. Verified Edit from working changes and the latest clean file after an unrelated commit. An external save invalidated stale offsets. Older and pinned comparisons remained read-only.
+
+**MD-WRITE and MD-WINDOW-DESIGN.** Inspected Atlas captures in English and German, light and dark. The draft showed three notes. Changing the timeout marked one passage and retained its original question and quotation. Tested real TextKit insertion, hidden highlights, replacement, selection, undo, unchanged saved notes and original file bytes. Model checks include repeated text, formatting, combining marks, emoji, CRLF, a byte order mark and deletion. Inspected hover, disclosure and drop previews. The initial narrow drop preview clipped its action label. The corrected preview showed the filename and full action. Hardware gestures, VoiceOver, Reduce Motion and Increase Contrast remain manual checks. The motion capture harness also logged transient negative geometry warnings at startup without visible clipping in the settled windows.
+
+**Checks and delivery.** The direct suite passed 829 tests (646 application, 176 rendering, 7 CLI) with 89.54% first-party Swift line coverage. The Store configuration passed 335 selected checks. Repeated the German model path after the final localized button adjustment. Verified the sandbox rehearsal and Quick Look extension and launched the direct package. The linked applications and the archived reader report a macOS 26.0 minimum and SDK 27.3. No live PR creation or review submission was part of these regressions.
+
+**Public guide.** Added four English captures and two narrated chapters to the Atlas walkthrough. Decoded the 171-second H.264 and AAC movie, checked the crop at the changed comment and matched captions to the transcript. Checked the local landing page, guide and privacy page in Chrome at 320, 390, 768 and 1,440 CSS pixels. Verified image decoding, preview switching, both new screenshot dialogs, dismissal and video playback with audio and 63 caption cues.
+
 ## Linked Atlas reply and floating controls
 
 December 21, 2026 · Apple silicon · macOS 27.2.1

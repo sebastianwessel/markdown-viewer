@@ -248,7 +248,8 @@ final class ReviewSidebarTests: XCTestCase {
         let guide = root.appendingPathComponent("Guide.md")
         sidebar.setRepositoryRoot(root)
         sidebar.setChangedFiles([(guide, .modified)], root: root, showChanges: true)
-        sidebar.repositoryNavigation.update(root: root, baseline: .workingTree, pullNumber: nil)
+        sidebar.repositoryNavigation.update(
+            root: root, gitHubOrigin: "org/docs", baseline: .workingTree, pullNumber: nil)
         let files = sidebar.repositoryNavigation.files
         sidebar.revealFile(guide)
         XCTAssertEqual(outline.selectedRow, 3)
@@ -271,7 +272,8 @@ final class ReviewSidebarTests: XCTestCase {
         let files = (1...24).map { root.appendingPathComponent("Guide-\($0).md") }
         sidebar.setRepositoryRoot(root)
         sidebar.setChangedFiles(files.map { ($0, .modified) }, root: root, showChanges: true)
-        sidebar.repositoryNavigation.update(root: root, baseline: .workingTree, pullNumber: nil)
+        sidebar.repositoryNavigation.update(
+            root: root, gitHubOrigin: "org/docs", baseline: .workingTree, pullNumber: nil)
         sidebar.view.layoutSubtreeIfNeeded()
         sidebar.revealFile(try XCTUnwrap(files.last))
         XCTAssertGreaterThan(outline.selectedRow, 0)
@@ -294,7 +296,8 @@ final class ReviewSidebarTests: XCTestCase {
         let root = URL(fileURLWithPath: "/sample-docs", isDirectory: true)
         let files = (1...24).map { root.appendingPathComponent("Guide-\($0).md") }
         sidebar.setRepositoryRoot(root)
-        sidebar.repositoryNavigation.update(root: root, baseline: .workingTree, pullNumber: nil)
+        sidebar.repositoryNavigation.update(
+            root: root, gitHubOrigin: "org/docs", baseline: .workingTree, pullNumber: nil)
         sidebar.isComparisonActive = true
         sidebar.setChangedFiles(nil, root: root, showChanges: true, loading: true)
         sidebar.view.layoutSubtreeIfNeeded()

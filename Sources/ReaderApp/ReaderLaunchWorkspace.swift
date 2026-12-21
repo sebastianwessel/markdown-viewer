@@ -53,8 +53,7 @@ struct ReaderLaunchWorkspace {
         static func repositoryRoot(for folder: URL) -> URL? {
             guard folder.isFileURL, (try? folder.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
             else { return nil }
-            let root = ReaderWindow.inferredRoot(for: folder.appendingPathComponent("README.md"))
-            return FileManager.default.fileExists(atPath: root.appendingPathComponent(".git").path) ? root : nil
+            return GitInspection.root(containing: folder)
         }
     #endif
 }

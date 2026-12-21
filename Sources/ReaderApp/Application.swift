@@ -220,7 +220,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
         panel.prompt = localized("Open Folder")
-        if let root = origin?.root { panel.directoryURL = root }
+        if let root = origin?.treeRoot { panel.directoryURL = root }
         switch action {
         case .documents, .recent:
             panel.prompt = localized("Open")
@@ -276,7 +276,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
     static func readerForFolder(
         _ root: URL, among readers: some Sequence<ReaderWindow>, openLandingDocument: Bool
     ) -> ReaderWindow? {
-        let matches = readers.filter { $0.root?.path == root.path }
+        let matches = readers.filter { $0.treeRoot?.path == root.path }
         return matches.first(where: { $0.canReplaceEmptyWindow })
             ?? (openLandingDocument ? matches.first(where: { $0.documentURL != nil }) : nil)
     }
@@ -300,13 +300,14 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @discardableResult
     private func open(_ input: URL, replacing origin: ReaderWindow? = nil) -> ReaderWindow? {
         let url = input.standardizedFileURL.resolvingSymlinksInPath()
+        let root = ReaderWindow.browsingRoot(for: url, within: origin?.treeRoot)
         if let reader = writing.existing(for: url)?.readerOwner
-            ?? readers.values.first(where: { $0.documentURL == url })
+            ?? readers.values.first(where: { $0.documentURL == url && (origin == nil || $0.treeRoot == root) })
         {
             reader.refreshIfChanged()
             return present(reader, replacing: origin)
         }
-        return showReader(root: ReaderWindow.inferredRoot(for: url), document: url, replacing: origin)
+        return showReader(root: root, document: url, replacing: origin)
     }
 
     private func showReader(root: URL?, document: URL?, replacing origin: ReaderWindow?) -> ReaderWindow? {
@@ -345,7 +346,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let sibling = try ReaderWindow(root: origin.treeRoot, document: document, textSize: preferences.textSize)
             guard let window = sibling.window else { return nil }
             register(sibling)
-            if let root = sibling.root { workspace.remember(root) }
+            if let root = sibling.treeRoot { workspace.remember(root) }
             switch destination {
             case .tab: host.addTabbedWindow(window, ordered: .above)
             case .window: window.tabbingMode = .disallowed

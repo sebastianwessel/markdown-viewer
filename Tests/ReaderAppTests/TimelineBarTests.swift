@@ -165,6 +165,40 @@ final class TimelineBarTests: XCTestCase {
         XCTAssertEqual(selection, [0, 4, 5, 4, 5, 6, 8])
     }
 
+    func testPointerPreviewIsTransientAndDoesNotNavigateOrReplaceCoverage() throws {
+        _ = NSApplication.shared
+        let bar = TimelineBar(frame: NSRect(x: 0, y: 0, width: 440, height: 32))
+        bar.reading = true
+        bar.update(items: items, selected: 8, scope: nil, focused: false, partial: true)
+        bar.layoutSubtreeIfNeeded()
+        bar.onSelect = { _ in XCTFail("Pointer inspection must not select a different revision") }
+        let ruler = try XCTUnwrap(controls(bar).compactMap { $0 as? NSSlider }.first)
+        let value = try XCTUnwrap(ruler.accessibilityValueDescription())
+        XCTAssertTrue(value.contains(timelineString("partial")))
+        let event = try XCTUnwrap(
+            NSEvent.mouseEvent(
+                with: .mouseMoved, location: ruler.convert(NSPoint(x: ruler.bounds.midX, y: 12), to: nil),
+                modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, eventNumber: 0, clickCount: 0,
+                pressure: 0))
+        func render() throws -> Data {
+            let image = try XCTUnwrap(ruler.bitmapImageRepForCachingDisplay(in: ruler.bounds))
+            ruler.cacheDisplay(in: ruler.bounds, to: image)
+            return try XCTUnwrap(image.representation(using: .png, properties: [:]))
+        }
+        let resting = try render()
+        ruler.mouseEntered(with: event)
+        XCTAssertTrue(ruler.toolTip?.contains(items[4].title) == true)
+        XCTAssertNotEqual(try render(), resting)
+        ruler.mouseExited(with: event)
+        XCTAssertEqual(ruler.toolTip, timelineString("scrub"))
+        XCTAssertEqual(try render(), resting)
+        XCTAssertEqual(ruler.accessibilityValueDescription(), value)
+        ruler.mouseEntered(with: event)
+        bar.update(items: [items[0]], selected: 0, scope: nil, focused: false, partial: false)
+        XCTAssertNil(ruler.toolTip)
+        XCTAssertFalse(ruler.isEnabled)
+    }
+
     func testMinimumWidthAllowsDraggingToEveryStopWithoutLosingScopeOrPosition() throws {
         _ = NSApplication.shared
         let history = Array(repeating: items[0], count: 49)

@@ -14,8 +14,10 @@ final class IntegratedEditingTests: XCTestCase {
         let folder = root.appendingPathComponent("docs", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
-        try FileManager.default.createDirectory(
-            at: root.appendingPathComponent(".git"), withIntermediateDirectories: false)
+        #if !APP_STORE
+            _ = try GitInspection().run(["init", "--quiet", "--template="], in: root)
+            _ = try GitInspection().run(["remote", "add", "origin", "git@github.com:editor/docs.git"], in: root)
+        #endif
         let file = folder.appendingPathComponent("Rollback.md")
         let reader = try ReaderWindow(root: root)
         defer { reader.close() }
@@ -33,6 +35,10 @@ final class IntegratedEditingTests: XCTestCase {
         }
         XCTAssertTrue(saved)
         XCTAssertEqual(reader.documentURL, file)
+        #if !APP_STORE
+            for _ in 0..<150 where !reader.canReviewGitHub { try await Task.sleep(for: .milliseconds(20)) }
+            XCTAssertTrue(reader.canReviewGitHub)
+        #endif
         reader.proposeDocument(nil)
         let expected = ReaderDistribution.current.supportsExternalTools ? [file] : []
         XCTAssertEqual(proposed, expected)
