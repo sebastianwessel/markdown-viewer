@@ -464,14 +464,17 @@ final class RepoFilesSidebar: NSViewController, NSOutlineViewDataSource, NSOutli
         let row = outline.selectedRow
         guard row >= 0, let item = outline.item(atRow: row) as? Item else { return }
         outline.scrollRowToVisible(row)
+        let visibleTop = outline.visibleRect.minY
         // The PR list and footer can arrive in either order. AppKit finishes
         // measuring expanded folders after the first scroll. Recheck the
-        // actual row bounds once, ignoring a replaced list or a newer selection.
+        // actual row bounds once. A scroll or inserted branch list supersedes
+        // this request even when the same file is still selected.
         DispatchQueue.main.async { [weak self, weak item] in
             guard let self, let item, let root = self.view.superview else { return }
             root.layoutSubtreeIfNeeded()
-            let row = outline.selectedRow
-            guard row >= 0, outline.item(atRow: row) as? Item === item else { return }
+            guard outline.selectedRow == row, outline.item(atRow: row) as? Item === item,
+                outline.visibleRect.minY == visibleTop
+            else { return }
             let rect = outline.rect(ofRow: row)
             if !outline.visibleRect.contains(rect) {
                 outline.scrollToVisible(rect.insetBy(dx: 0, dy: -4))

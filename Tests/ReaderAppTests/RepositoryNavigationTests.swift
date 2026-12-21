@@ -55,6 +55,29 @@ final class RepositoryNavigationTests: XCTestCase {
     }
 
     @MainActor
+    func testDeferredFileRevealRespectsScrollingBackToTheBranchFilter() async throws {
+        let (files, outline) = try mount()
+        let host = NSView(frame: files.view.frame)
+        host.addSubview(files.view)
+        defer { withExtendedLifetime((host, files)) {} }
+        let choices = Array(repeating: remote, count: 40)
+        files.repositoryNavigation.readBranches = { root in
+            GitComparisonOptions(root: root, source: "work", branches: choices)
+        }
+        outline.expandItem(try XCTUnwrap(outline.item(atRow: 0)))
+        try await waitForRows(45, in: outline)
+        host.layoutSubtreeIfNeeded()
+        files.revealSelectedRow()
+        XCTAssertFalse(outline.visibleRect.intersects(outline.rect(ofRow: 1)))
+        outline.scrollRowToVisible(0)
+        await withCheckedContinuation { continuation in
+            DispatchQueue.main.async { continuation.resume() }
+        }
+        XCTAssertTrue(outline.visibleRect.intersects(outline.rect(ofRow: 1)))
+        XCTAssertEqual(outline.selectedRow, 44)
+    }
+
+    @MainActor
     func testBranchesLoadOnExpansionAndIdenticalNamesKeepFileSelection() async throws {
         let (files, outline) = try mount()
         defer { withExtendedLifetime(files) {} }
@@ -298,9 +321,11 @@ extension RepositoryNavigationTests {
             outline.expandItem(section)
             for _ in 0..<200 where outline.numberOfRows < 300 { try await Task.sleep(for: .milliseconds(10)) }
             XCTAssertEqual(outline.numberOfRows, 308)
-            let field = try XCTUnwrap(outline.view(atColumn: 0, row: 1, makeIfNecessary: true) as? NSSearchField)
             let content = try XCTUnwrap(window.contentView)
-            let point = content.convert(NSPoint(x: field.bounds.midX, y: field.bounds.midY), from: field)
+            content.layoutSubtreeIfNeeded()
+            XCTAssertTrue(outline.visibleRect.intersects(outline.rect(ofRow: 1)))
+            let field = try XCTUnwrap(outline.view(atColumn: 0, row: 1, makeIfNecessary: true) as? NSSearchField)
+            let point = field.convert(NSPoint(x: field.bounds.midX, y: field.bounds.midY), to: content.superview)
             let hit = try XCTUnwrap(content.hitTest(point))
             XCTAssertTrue(hit === field || hit.isDescendant(of: field))
             XCTAssertTrue(window.makeFirstResponder(field))
