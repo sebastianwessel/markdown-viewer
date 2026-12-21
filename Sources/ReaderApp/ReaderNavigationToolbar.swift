@@ -121,7 +121,7 @@ final class ReaderBreadcrumb: NSView {
     private var folders: [NSButton] = []
     private var separators: [NSImageView] = []
     private let file = NSTextField(labelWithString: "")
-    private let overflow = NSButton()
+    private let overflow = ReaderActionButton()
     private var hiddenCount = 0
     var inToolbar = false {
         didSet {

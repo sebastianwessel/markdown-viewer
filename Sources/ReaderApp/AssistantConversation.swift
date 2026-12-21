@@ -76,6 +76,7 @@ struct AssistantConversation: Sendable {
         let answer: String
         let evidence: [AssistantEvidence]
         let proposals: [Int: String]
+        var analysis = false
 
         init(question: String, answer: String, evidence: [AssistantEvidence] = [], proposals: [Int: String] = [:]) {
             self.question = question
@@ -179,9 +180,10 @@ struct AssistantConversation: Sendable {
         guard let context = contexts[scope], Self.hasContent(question), Self.hasContent(answer) else { return }
         let parsed = AssistantEvidence.parse(
             answer, in: context, originalPatch: scope == .diffExcerpts ? contexts[.diff] : nil, analysis: analysis)
-        let turn = Turn(
+        var turn = Turn(
             question: question.trimmingCharacters(in: .whitespacesAndNewlines), answer: parsed.answer,
             evidence: parsed.evidence)
+        turn.analysis = analysis
         append(turn, scope: scope, provider: provider)
     }
 

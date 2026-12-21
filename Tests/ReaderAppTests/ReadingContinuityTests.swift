@@ -164,7 +164,6 @@ final class ReadingContinuityTests: XCTestCase {
         XCTAssertTrue(model.progressText.contains("12"))
         _ = try await load("second")
         model.toggleDismissed(2, snapshot: first)
-        model.expand(snapshot: first)
         XCTAssertEqual(model.visibleCount, 12)
         XCTAssertNil(model.position)
         XCTAssertTrue(model.dismissed.isEmpty)

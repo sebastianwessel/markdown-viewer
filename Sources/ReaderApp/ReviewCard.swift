@@ -133,12 +133,13 @@ struct ReviewCardButton: View {
     let title: Text
     let context: String
     let symbol: String
+    var tint: Color = .secondary
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
             HStack(alignment: .center, spacing: 10) {
-                Image(systemName: symbol).frame(width: 18).foregroundStyle(.secondary)
+                Image(systemName: symbol).frame(width: 18).foregroundStyle(tint)
                     .accessibilityLabel(context)
                 title.lineLimit(2).multilineTextAlignment(.leading)
                     .frame(maxWidth: .infinity, alignment: .leading)

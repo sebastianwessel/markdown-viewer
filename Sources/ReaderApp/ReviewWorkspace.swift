@@ -135,10 +135,9 @@ final class ReviewWorkspace: NSWindowController, NSMenuItemValidation {
 
     private func button(_ key: String, _ action: Selector, symbol: String? = nil) -> NSButton {
         let title = workspaceString(key)
-        let button = NSButton(title: title, target: self, action: action)
-        if let symbol {
-            ReviewSheetLayout.symbol(button, title: title, image: symbol)
-        }
+        guard let symbol else { return NSButton(title: title, target: self, action: action) }
+        let button = ReaderActionButton(title: title, target: self, action: action)
+        ReviewSheetLayout.symbol(button, title: title, image: symbol)
         return button
     }
 

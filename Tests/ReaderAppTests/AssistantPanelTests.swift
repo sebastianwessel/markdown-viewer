@@ -47,7 +47,14 @@ final class AssistantPanelTests: XCTestCase {
                 panel.updateComposer()
                 root.layoutSubtreeIfNeeded()
                 XCTAssertGreaterThan(panel.body.bounds.height, 130)
-                XCTAssertGreaterThan(editor.bounds.width, width - 60)
+                XCTAssertGreaterThan(editor.bounds.width, replying ? width - 60 : width - 240)
+                XCTAssertGreaterThan(panel.body.safeAreaInsets.bottom, 80)
+                XCTAssertTrue(panel.question.registeredDraggedTypes.contains(.fileURL))
+                if !replying {
+                    XCTAssertLessThanOrEqual(
+                        editor.convert(editor.bounds, to: root).maxX,
+                        primary.convert(primary.bounds, to: root).minX)
+                }
                 XCTAssertEqual(panel.submit.imagePosition, .imageOnly)
                 XCTAssertEqual(panel.submit.accessibilityLabel(), panel.submit.title)
                 XCTAssertTrue(panel.status.isHidden)

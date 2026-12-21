@@ -1,5 +1,19 @@
 # Verification
 
+## Linked Atlas reply and floating controls
+
+December 21, 2026 · Apple silicon · macOS 27.2.1
+
+**MD-REVIEW-ASSISTANT and MD-REVIEW-SUMMARY.** Used AppKit with disposable copies of Atlas and scripted approvals. The first request to real Codex used the pilot alone. The 23-entry result included the 1,000-fold timeout ambiguity. Clicked the suggested `settings.md` while replying, inspected the proposed changes, applied each in its own draft and saved both. Refreshed the context and verified both 30-second request timeouts with Codex. Its answer quoted the separate 10- and 20-second export timeouts, which remained unchanged. A fourth request named the copy worker’s `ATLAS_TIMEOUT` change from 20 to 30 seconds. No project documents were overwritten.
+
+Independent review found that accepting a suggestion before choosing Reply could lose the question. A mounted test now chooses **Reply with settings.md** directly, checks the question and both files in the next request, sees one provisional edit and stops generation. No actionable proposal survives cancellation. Additional checks covered broken and off-root links, symlinks, duplicate files, provider isolation, a late answer, scope changes, escaped delimiters and incomplete JSON. Preview text carries no actions. Tested three live on-device streams and simulated Claude and Codex process events. The local model produced 5 text, 7 review and 5 edit previews. Its rationale once assumed an unsupported previous unit. Always check wording against the original. No live Claude exercise. Codex may emit only a completed message.
+
+**MD-WINDOW-DESIGN and MD-GIT-COMPARISON-LAYOUT.** Inspected captured short and wrapped messages in light and dark windows. The 524-point transcript scrolled to offset 406 with 816 points of text and a 114-point bottom inset. The final message and the 23rd card cleared the composer. Compared Read, Compare, selection and expanded history at widths from 520 to 1,500 points. The expanded ruler preserved the last change. The softer bottom edge is available from macOS 26.1. Version 26.0 uses the system default. Checked 38 German Assistant tests. Exercised the file pasteboard, registered drag types, opening a separate tab, changed drop contents and rejected moves. Replayed the Atlas answers in the walkthrough, including a partial proposal from the recorded JSON.
+
+**Build and walkthrough.** The full run passed 808 tests (625 app, 176 rendering, 7 CLI) with 89.40% first-party Swift line coverage. Changed-line Swift formatting and all 46 workflow scenarios passed. The direct bundle opened the sample and the Atlas pilot through Launch Services. The sandbox rehearsal and Quick Look extension passed the Store build check. Both executables reported a macOS 26.0 minimum and SDK 27.3. Verified the three local site pages in Chrome at 320, 390, 768 and 1,440 CSS pixels with image decoding, preview switching, zoom, Escape and video playback. Fully decoded the 152.5-second film with audio. Verified 57 timed cues and the spoken transcript.
+
+**Outstanding.** Repeat physical Finder drags and pointer transitions, VoiceOver and accessibility overrides on a second Mac. Most controls retain native AppKit or SwiftUI behavior. This pass did not exercise every combination of dialog, input device and accessibility setting.
+
 ## Atlas Codex review
 
 December 21, 2026 · Apple silicon · macOS 27.2.1 · Swift 6.4.4

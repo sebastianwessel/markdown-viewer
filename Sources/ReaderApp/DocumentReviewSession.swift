@@ -97,6 +97,9 @@ final class DocumentReviewSession: NSViewController {
             accessory.automaticallyAppliesContentInsets = false
             accessory.view = NSView()
         }
+        // The floating ruler owns its glass. Let text fade beneath it, while
+        // keeping a distinct edge at the revision labels above the document.
+        if #available(macOS 26.1, *) { bottom.preferredScrollEdgeEffectStyle = .soft }
         accessories = (top.view, bottom.view)
         pane.addTopAlignedAccessoryViewController(top)
         pane.addBottomAlignedAccessoryViewController(bottom)
@@ -550,7 +553,7 @@ final class DocumentReviewSession: NSViewController {
         // A hidden arranged subview can be detached by NSStackView. Keep the
         // readers, labels and gutter mounted with a stable common coordinate
         // system, including while switching files or reflowing an inline view.
-        let container = NSView()
+        let container = DocumentDropView()
         let navigation = accessories?.top ?? container
         timeline.mount(in: accessories?.bottom ?? container, accessory: accessories != nil)
         timeline.bar.onWillExpand = { [weak self] in self?.keepLastLineVisible() }

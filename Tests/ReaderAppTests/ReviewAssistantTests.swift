@@ -129,12 +129,14 @@ final class ReviewAssistantTests: XCTestCase {
         try press(panel.source)
         try press(try XCTUnwrap(panel.suggestions.arrangedSubviews.first as? NSButton))
         try await wait { panel.ready && chat.analysis.total == 2 }
-        XCTAssertEqual(panel.modes.titleOfSelectedItem, assistantString("Findings"))
+        XCTAssertTrue(panel.modes.isHidden)
+        XCTAssertFalse(panel.reviewDisclosure.isHidden)
         let progress = panel.progressLabel.stringValue
-        panel.modes.selectItem(withTitle: assistantString("Conversation"))
-        try press(panel.modes)
+        try press(panel.reviewDisclosure)
         let transcript = panel.transcript.textView
-        let quote = (transcript.string as NSString).range(of: "Check the delay.")
+        XCTAssertFalse(transcript.string.contains("[risk]"))
+        XCTAssertFalse(transcript.string.contains("Check the delay."))
+        let quote = (transcript.string as NSString).range(of: "Check the plan.")
         XCTAssertNotEqual(quote.location, NSNotFound)
         if quote.location == NSNotFound { return }
         transcript.setSelectedRange(quote)
@@ -142,11 +144,11 @@ final class ReviewAssistantTests: XCTestCase {
         XCTAssertEqual(panel.progressLabel.stringValue, progress)
         try press(panel.nextFinding)
         XCTAssertEqual(chat.analysis.selection, 1)
-        XCTAssertEqual(panel.modes.titleOfSelectedItem, assistantString("Findings"))
+        XCTAssertTrue(panel.modes.isHidden)
+        XCTAssertFalse(panel.reviewDisclosure.isHidden)
         XCTAssertTrue(panel.transcript.isHidden)
         XCTAssertFalse(panel.nextFinding.isEnabled)
-        panel.modes.selectItem(withTitle: assistantString("Conversation"))
-        try press(panel.modes)
+        try press(panel.reviewDisclosure)
         XCTAssertEqual(panel.question.string, "That is the new limit.")
         XCTAssertEqual(transcript.selectedRange(), quote)
         XCTAssertEqual(requests, 1)

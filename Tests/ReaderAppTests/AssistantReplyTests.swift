@@ -231,7 +231,6 @@ final class AssistantReplyTests: XCTestCase {
         let reviewed = try XCTUnwrap(previous.firstIndex { $0.kind == .question })
         model.mark(dismissed, .dismissed, revision: original)
         model.mark(reviewed, .reviewed, revision: original)
-        model.showMore()
         chat.panel.question.string = ""
         chat.textDidChange(Notification(name: NSText.didChangeNotification, object: chat.panel.question))
         model.perform(.reply, at: answered, revision: original)
@@ -249,7 +248,7 @@ final class AssistantReplyTests: XCTestCase {
         XCTAssertEqual(model.findings.summary, "Original overview")
         XCTAssertEqual(Array(model.findings.items.dropFirst(3)), previous)
         XCTAssertEqual(model.status, [dismissed + 3: .dismissed, reviewed + 3: .reviewed])
-        XCTAssertTrue(model.expanded)
+        XCTAssertEqual(model.visible.count, model.total)
         XCTAssertEqual(model.selection, 0)
         let first = try XCTUnwrap(model.findings.items.first?.evidence.first)
         let second = try XCTUnwrap(model.findings.items.dropFirst().first?.evidence.first)

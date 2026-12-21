@@ -146,7 +146,8 @@ extension AppleAssistant {
     static func propose(_ prompt: String) async throws -> String {
         return try await request(prompt, availability: availability()) { text in
             let session = LanguageModelSession(model: SystemLanguageModel.default, instructions: instructions)
-            let edits = try await session.respond(to: text, generating: ProposedEdits.self).content
+            let stream = session.streamResponse(to: text, generating: ProposedEdits.self)
+            let edits = try await AssistantStream.collect(stream) { $0.rawContent.jsonString }
             let response = AssistantReply.Response(
                 summary: edits.summary,
                 changes: edits.changes.map {

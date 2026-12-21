@@ -128,6 +128,68 @@
             }
         }
 
+        func testClaudeStreamsOnlyAnswerTextAndRequiresSuccessfulResult() async throws {
+            let options = ReviewAssistantClaude.arguments
+            for flag in ["stream-json", "--include-partial-messages", "--verbose"] {
+                XCTAssertTrue(options.contains(flag))
+            }
+            let stream = #"""
+                {"type":"system","result":"private"}
+                {"type":"stream_event","event":{"type":"message_start"}}
+                {"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"Hello"}}}
+                {"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"thinking_delta","text":"private"}}}
+                {"type":"stream_event","parent_tool_use_id":"1","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"private"}}}
+                {"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":" 💬"}}}
+                """#
+            let final = #"{"type":"result","is_error":false,"result":"Hello 💬!"}"#
+            let data = try await assertPreview(.claude, stream, final, expected: "Hello 💬")
+            XCTAssertEqual(try ReviewAssistantClaude.decode(data), "Hello 💬!")
+            for invalid in [
+                stream, stream + "\n" + #"{"type":"system","is_error":false,"result":"private"}"#,
+                stream + "\n" + #"{"type":"result","is_error":true,"result":"private"}"#,
+                stream + "\n" + #"{"type":"result","is_error":false,"parent_tool_use_id":"1","result":"private"}"#,
+            ] {
+                XCTAssertThrowsError(try ReviewAssistantClaude.decode(Data(invalid.utf8)))
+            }
+        }
+
+        func testCodexStreamsOnlyCumulativeAgentAnswerAndWaitsForFinalTurn() async throws {
+            let stream = #"""
+                {"type":"item.updated","item":{"type":"agent_message","phase":"final_answer","text":"One"}}
+                {"type":"item.updated","item":{"type":"agent_message","phase":"final_answer","text":"One two"}}
+                {"type":"item.completed","item":{"type":"reasoning","text":"private"}}
+                {"type":"item.completed","item":{"type":"agent_message","phase":"commentary","text":"private"}}
+                """#
+            let final = #"""
+                {"type":"item.completed","item":{"type":"agent_message","phase":"final_answer","text":"One two three"}}
+                {"type":"turn.completed"}
+                """#
+            let data = try await assertPreview(.codex, stream, final, expected: "One two")
+            XCTAssertEqual(try ReviewAssistantCodex.decode(data), "One two three")
+            XCTAssertThrowsError(try ReviewAssistantCodex.decode(Data(stream.utf8)))
+        }
+
+        @MainActor
+        private func assertPreview(_ provider: AssistantProvider, _ stream: String, _ final: String, expected: String)
+            async throws -> Data
+        {
+            // Hold the final record back. A preview must arrive while the
+            // subprocess is still running and must not move its output offset.
+            let command = #"printf '%s\n' "$1"; sleep 0.6; printf '%s\n' "$2""#
+            var previews = [String]()
+            let receive: @MainActor @Sendable (String) -> Void = { previews.append($0) }
+            let data = try await AssistantStream.$onPartial.withValue(receive) {
+                try await AssistantRunner.execute(
+                    URL(fileURLWithPath: "/bin/sh"),
+                    arguments: ["-c", command, "sample", stream, final], input: "", provider: provider)
+            }
+            XCTAssertNil(AssistantStream.onPartial)
+            XCTAssertEqual(previews.first, expected)
+            XCTAssertFalse(previews.contains(where: { $0.contains("private") }))
+            XCTAssertEqual(String(decoding: data, as: UTF8.self), stream + "\n" + final + "\n")
+            return data
+        }
+
         func testChildReceivesMinimalEnvironmentWithoutPromptOrInheritedCredentials() async throws {
             let data = try await AssistantRunner.execute(
                 URL(fileURLWithPath: "/usr/bin/env"), arguments: [], input: "private input")

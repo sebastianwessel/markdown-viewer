@@ -53,12 +53,12 @@ final class DocumentChangesView: NSViewController, NSTableViewDataSource, NSTabl
 
     private let rendering = NSSegmentedControl()
     private let display = NSSegmentedControl()
-    private let previous = NSButton()
-    private let next = NSButton()
+    private let previous = ReaderActionButton()
+    private let next = ReaderActionButton()
     private let progress = NSProgressIndicator.smallSpinner()
     private let status = NSTextField(labelWithString: "")
     private lazy var actions = NSStackView(views: [previous, next, disclosure])
-    private let disclosure = NSButton()
+    private let disclosure = ReaderActionButton()
     private let table = ChangeListTableView()
     private let scroll = NSScrollView()
     private var changes: [String] = []

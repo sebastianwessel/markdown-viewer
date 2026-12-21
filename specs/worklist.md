@@ -24,6 +24,7 @@ See [verification](verification.md) for results from all eight checks. Keep rele
 
 | Feedback | Outcome | Checks |
 | --- | --- | --- |
+| Suggest linked files, simplify replies and let content scroll beneath the controls. | Added a single-step reply with linked settings, provisional text and edit previews, continuous prioritized findings and one floating composer. Removed the stray message background. Added file drag feedback and softened the timeline edge. | [Linked Atlas reply and floating controls](verification.md#linked-atlas-reply-and-floating-controls) |
 | Make Assistant results easier to act on and verify the full Atlas flow. | Overview appears after analysis, with up to 12 entries initially. Reviewed and saved two real Codex suggestions and rechecked both files in the same conversation. | [Atlas Codex review](verification.md#atlas-codex-review) |
 | Use native Liquid Glass and keep the first and last edits visible. | Raised the minimum to macOS 26, corrected SDK linkage and checked the toolbar, full-height sidebar, shared comparison controls and history ruler. Updated the site, film and guide. | [Native layout and packages](verification.md#native-layout-and-packages) |
 | Inspect remaining sheets, dialogs and secondary windows and refresh public help. | Corrected clipped review text, file selection and reply visibility, simplified insert and publication sheets, and replaced tour media, captions and walkthroughs. | [Dialog and film walkthrough](verification.md#dialog-and-film-walkthrough) |

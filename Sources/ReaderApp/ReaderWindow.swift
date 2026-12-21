@@ -229,6 +229,13 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         }
         reviewSidebar.onNewDocument = { [weak self] folder in self?.onNewMarkdown?(folder) }
         reviewSidebar.onOpenFile = { [weak self] url in self?.openSidebarFile(url) }
+        if let drop = comparison.view as? DocumentDropView {
+            drop.canOpen = { [weak self] in
+                guard let self else { return false }
+                return writer == nil && self.window?.attachedSheet == nil && onOpenSourceTab != nil
+            }
+            drop.openTab = { [weak self] file in self?.onOpenSourceTab?(file) != nil }
+        }
         reviewSidebar.onPreviewDiagram = { [weak self] url in self?.previewDiagram(url) }
         comparison.onLoadingFiles = { [weak self] in
             guard let self else { return }
@@ -1815,6 +1822,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
             guard let self, self.writer == nil, self.refreshReadingCopy() else { return }
             self.askAssistant()
         }
+        assistant.relatedRoot = { [weak self] in self?.treeRoot }
         assistant.currentSource = { [weak self] in self?.assistantSource($0) }
         assistant.onAction = { [weak self] scope, action, source in
             self?.assistantAction(scope, action: action, source: source)

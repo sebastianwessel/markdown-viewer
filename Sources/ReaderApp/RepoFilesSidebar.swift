@@ -97,6 +97,8 @@ final class RepoFilesSidebar: NSViewController, NSOutlineViewDataSource, NSOutli
         outline.setAccessibilityHelp(localized("keyboardHelp", table: "Files"))
         outline.delegate = self
         outline.dataSource = self
+        outline.setDraggingSourceOperationMask([.copy, .link], forLocal: true)
+        outline.setDraggingSourceOperationMask(.copy, forLocal: false)
         outline.target = self
         outline.action = #selector(clickedRow)
         outline.activateSelection = { [weak self] in self?.openSelection(explicit: false) }
@@ -598,6 +600,14 @@ final class RepoFilesSidebar: NSViewController, NSOutlineViewDataSource, NSOutli
     func outlineView(_ outlineView: NSOutlineView, child index: Int, ofItem item: Any?) -> Any {
         if let rows = navigationRows(for: item) { return rows[index] }
         return children(of: item)[index]
+    }
+
+    func outlineView(_ outlineView: NSOutlineView, pasteboardWriterForItem item: Any) -> NSPasteboardWriting? {
+        // Never substitute the checkout for a deleted or historical revision.
+        guard let item = item as? Item, !item.isDirectory, item.status != .deleted,
+            !historyPaths.contains(item.url.path), ReaderWindow.isReadableOriginal(item.url)
+        else { return nil }
+        return item.url as NSURL
     }
 
     func outlineView(_ outlineView: NSOutlineView, shouldSelectItem item: Any) -> Bool {

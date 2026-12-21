@@ -1,6 +1,38 @@
 import Foundation
 import FoundationModels
 
+/// A provisional response belongs only to its generating task. Neither other
+/// chats nor background work such as branch summaries can receive its updates.
+enum AssistantStream {
+    @TaskLocal static var onPartial: (@MainActor @Sendable (String) -> Void)?
+
+    @MainActor
+    static func publish(_ text: String) throws {
+        try Task.checkCancellation()
+        guard !text.isEmpty, text.utf8.count <= 256 * 1024 else { return }
+        onPartial?(text)
+    }
+
+    static func collect<T>(
+        _ stream: LanguageModelSession.ResponseStream<T>,
+        preview: (LanguageModelSession.ResponseStream<T>.Snapshot) -> String
+    ) async throws -> T {
+        if onPartial != nil {
+            var next = ContinuousClock.now
+            for try await snapshot in stream {
+                try Task.checkCancellation()
+                guard ContinuousClock.now >= next else { continue }
+                let text = preview(snapshot)
+                guard !text.isEmpty else { continue }
+                try await publish(text)
+                next = .now.advanced(by: .milliseconds(80))
+            }
+        }
+        // Only the validated complete response may enter history or drive an edit.
+        return try await stream.collect().content
+    }
+}
+
 /// The system model runs on this Mac. No command-line tool, cloud model or
 /// implicit retry can receive the reader's prompt through this path.
 nonisolated enum AppleAssistant {
@@ -80,7 +112,16 @@ nonisolated enum AppleAssistant {
     static func analyze(_ prompt: String) async throws -> String {
         return try await request(prompt, availability: availability()) { text in
             let session = LanguageModelSession(model: SystemLanguageModel.default, instructions: instructions)
-            return try await session.respond(to: text, generating: Overview.self).content.markdown
+            let stream = session.streamResponse(to: text, generating: Overview.self)
+            let result = try await AssistantStream.collect(stream) { snapshot in
+                let draft = snapshot.content
+                let claims = (draft.findings ?? []).compactMap { item -> String? in
+                    guard let tag = item.kind, let claim = item.claim else { return nil }
+                    return "[\(tag)] \(claim)"
+                }
+                return ([draft.overview ?? ""] + claims).joined(separator: "\n")
+            }
+            return result.markdown
         }
     }
 
@@ -89,7 +130,7 @@ nonisolated enum AppleAssistant {
             // The prompt already includes this context's conversation history.
             // A fresh session prevents unrelated history from leaking between requests.
             let session = LanguageModelSession(model: SystemLanguageModel.default, instructions: instructions)
-            return try await session.respond(to: text).content
+            return try await AssistantStream.collect(session.streamResponse(to: text)) { $0.content }
         }
     }
 

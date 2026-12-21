@@ -72,7 +72,6 @@ final class AssistantOverview: ObservableObject {
     }
     @Published private(set) var selection = 0
     @Published private(set) var status = [Int: Status]()
-    @Published private(set) var expanded = false
     private(set) var revision = UUID()
     private(set) var isAnalysis = false
     var onAction: ((Action) -> Void)?
@@ -86,7 +85,6 @@ final class AssistantOverview: ObservableObject {
         copy.findings = findings
         copy.selection = selection
         copy.status = status
-        copy.expanded = expanded
         copy.stale = stale
         if let scan { copy.observe(scan) }
         return copy
@@ -179,10 +177,13 @@ final class AssistantOverview: ObservableObject {
         isAnalysis = true
         status.removeAll()
         selection = 0
-        expanded = false
         stale = false
         let calculate: @Sendable () -> AssistantFindings = {
             var next = AssistantFindings.analysis(turn, source: source, project: project)
+            // A cited opening sentence has its own source controls. Keep it
+            // above the queue just like a summary without references.
+            let lead = next.items.first?.kind == .interpretation && next.summary.isEmpty ? 1 : 0
+            next.items[lead...].sort { $0.kind.priority < $1.kind.priority }
             next.partial = next.partial || partial
             return next
         }
@@ -211,16 +212,10 @@ final class AssistantOverview: ObservableObject {
         }
     }
 
-    var visible: Range<Int> { 0..<(expanded ? total : min(12, total)) }
-
-    func showMore() {
-        expanded = true
-        checkHistory()
-    }
+    var visible: Range<Int> { findings.items.indices }
 
     func go(to index: Int) {
         guard findings.items.indices.contains(index) else { return }
-        if !visible.contains(index) { showMore() }
         selection = index
         onChange?()
     }
@@ -314,11 +309,6 @@ struct AssistantOverviewPane: InspectorAppearance {
                     ForEach(model.visible, id: \.self) { index in
                         row(index, item: items[index], revision: revision).id(index)
                     }
-                    if model.visible.count < model.total {
-                        Button(String(format: overviewString("more"), model.total - model.visible.count)) {
-                            model.showMore()
-                        }.buttonStyle(.bordered).frame(maxWidth: .infinity)
-                    }
                 }.padding(.vertical, ReaderChrome.gap).frame(maxWidth: .infinity, alignment: .leading)
             }.onAppear {
                 if model.selection > 0 { proxy.scrollTo(model.selection, anchor: .top) }
@@ -334,6 +324,7 @@ struct AssistantOverviewPane: InspectorAppearance {
         let marker = model.status[index]
         let file = item.isProposal ? item.evidence.first.flatMap { model.findings.fileLabel(for: $0) } : nil
         let label = file ?? overviewString(item.isProposal ? "proposedEdit" : item.kind.rawValue)
+        let tint = marker == nil ? item.kind.tint : detail
         let active = index == model.selection
         let symbol = item.isProposal ? "pencil" : item.kind.symbol
         if !active {
@@ -342,7 +333,8 @@ struct AssistantOverviewPane: InspectorAppearance {
                 ? overviewString("dismissed") : marker == .reviewed ? overviewString("reviewed") : label
             ReviewCardButton(
                 title: file.map { Text(verbatim: $0 + " · " + item.text) } ?? Text(item.displayText), context: state,
-                symbol: marker == .dismissed ? "minus.circle" : marker == .reviewed ? "checkmark.circle" : symbol
+                symbol: marker == .dismissed ? "minus.circle" : marker == .reviewed ? "checkmark.circle" : symbol,
+                tint: tint
             ) {
                 guard !model.stale, model.revision == revision else { return }
                 model.go(to: index)
@@ -352,7 +344,7 @@ struct AssistantOverviewPane: InspectorAppearance {
                 HStack(spacing: 4) {
                     Image(systemName: marker == .dismissed ? "minus.circle" : symbol)
                         .font(.callout.weight(.medium))
-                        .foregroundStyle(active && marker == nil ? Color.accentColor : detail)
+                        .foregroundStyle(tint)
                         .accessibilityHidden(true)
                     Text(marker == .dismissed ? overviewString("dismissed") : label)
                         .font(.callout.weight(.medium)).foregroundStyle(detail)
@@ -407,17 +399,17 @@ struct AssistantOverviewPane: InspectorAppearance {
                         } else {
                             DisclosureGroup(String(format: overviewString("source"), quote.number)) {
                                 passage(quote.quote)
-                            }.font(.callout)
-                        }
-                        if item.evidence.count > 1 {
-                            ReviewCardActions {
-                                show(index, offset, revision)
-                                if model.canComment {
-                                    Button(overviewString("comment"), systemImage: "bubble.left") {
-                                        model.perform(.comment, at: index, citation: offset, revision: revision)
+                                if item.evidence.count > 1 {
+                                    ReviewCardActions {
+                                        show(index, offset, revision)
+                                        if model.canComment {
+                                            Button(overviewString("comment"), systemImage: "bubble.left") {
+                                                model.perform(.comment, at: index, citation: offset, revision: revision)
+                                            }
+                                        }
                                     }
                                 }
-                            }
+                            }.font(.callout)
                         }
                     }
                     if let proposed = item.replacement {
@@ -480,6 +472,24 @@ extension AssistantFindings.Item {
 }
 
 extension AssistantFindings.Kind {
+    fileprivate var priority: Int {
+        switch self {
+        case .risk, .conflict: 0
+        case .question, .task: 1
+        default: 2
+        }
+    }
+
+    fileprivate var tint: Color {
+        switch self {
+        case .risk: .orange
+        case .conflict: .red
+        case .question: .accentColor
+        case .task: .teal
+        default: .secondary
+        }
+    }
+
     fileprivate var symbol: String {
         switch self {
         case .risk: "exclamationmark.triangle"

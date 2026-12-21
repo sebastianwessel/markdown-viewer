@@ -18,6 +18,12 @@ final class ThreePaneReaderTests: XCTestCase {
         let files = split.splitViewItems[0]
         let document = split.splitViewItems[1]
         let outline = split.splitViewItems[2]
+        if #available(macOS 26.1, *) {
+            let history = try XCTUnwrap(document.bottomAlignedAccessoryViewControllers.first)
+            XCTAssertEqual(history.preferredScrollEdgeEffectStyle, .soft)
+            XCTAssertEqual(
+                document.topAlignedAccessoryViewControllers.first?.preferredScrollEdgeEffectStyle, .automatic)
+        }
         let path = try XCTUnwrap(window.toolbar?.items.compactMap { $0.view as? ReaderBreadcrumb }.first)
 
         for width in [CGFloat(1200), 940] {
@@ -159,6 +165,63 @@ final class ThreePaneReaderTests: XCTestCase {
         try process.run()
         process.waitUntilExit()
         XCTAssertEqual(process.terminationStatus, 0)
+    }
+
+    func testFilesDragOpensJustTheDroppedDocumentInAnotherTab() throws {
+        _ = NSApplication.shared
+        let root = try makeFixture()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let current = root.appendingPathComponent("another-long-directory-name/A Very Long Document Name.md")
+        let file = root.appendingPathComponent("Pilot ü.md")
+        let other = root.appendingPathComponent("Pilot.txt")
+        for url in [file, other] { try Data("# Pilot".utf8).write(to: url) }
+        let browser = try ReaderWindow(root: root, document: current)
+        defer { browser.close() }
+        let split = try XCTUnwrap(browser.window?.contentViewController as? NSSplitViewController)
+        let drop = try XCTUnwrap(split.splitViewItems[1].viewController.view as? DocumentDropView)
+        XCTAssertTrue(drop.registeredDraggedTypes.contains(.fileURL))
+        let files = RepoFilesSidebar()
+        _ = files.setRoot(root, changes: [file.path: .modified], changedOnly: true)
+        let outline = files.keyboardTarget
+        let item = try XCTUnwrap(outline.item(atRow: 0))
+        let drag = try XCTUnwrap(files.outlineView(outline, pasteboardWriterForItem: item))
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+        XCTAssertTrue(pasteboard.writeObjects([drag]))
+        XCTAssertEqual(drop.preview(pasteboard, actions: .copy), [])
+
+        var opened = [URL]()
+        browser.onOpenSourceTab = { [weak browser] url in
+            opened.append(url)
+            return browser
+        }
+        let initialCount = drop.subviews.count
+        XCTAssertEqual(drop.preview(pasteboard, actions: .move), [])
+        XCTAssertEqual(drop.preview(pasteboard, actions: [.copy, .link]), .link)
+        XCTAssertEqual(drop.subviews.count, initialCount + 1)
+        drop.draggingExited(nil)
+        XCTAssertEqual(drop.subviews.count, initialCount)
+        XCTAssertFalse(drop.open(pasteboard))
+        XCTAssertEqual(drop.preview(pasteboard, actions: .copy), .copy)
+        XCTAssertTrue(drop.open(pasteboard))
+        XCTAssertEqual(drop.subviews.count, initialCount)
+        XCTAssertEqual(opened, [file])
+        XCTAssertEqual(browser.documentURL, current)
+        XCTAssertEqual(try Data(contentsOf: file), Data("# Pilot".utf8))
+
+        files.setHistoricalFile(file)
+        XCTAssertNil(files.outlineView(outline, pasteboardWriterForItem: item))
+        for urls in [[other], [root], [current, file]] {
+            pasteboard.clearContents()
+            XCTAssertTrue(pasteboard.writeObjects(urls.map { $0 as NSURL }))
+            XCTAssertEqual(drop.preview(pasteboard, actions: .copy), [])
+        }
+        pasteboard.clearContents()
+        XCTAssertTrue(pasteboard.writeObjects([drag]))
+        XCTAssertEqual(drop.preview(pasteboard, actions: .copy), .copy)
+        try FileManager.default.removeItem(at: file)
+        XCTAssertFalse(drop.open(pasteboard))
+        XCTAssertEqual(opened, [file])
     }
 
     private func makeFixture() throws -> URL {

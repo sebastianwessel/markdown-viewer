@@ -286,6 +286,9 @@ private final class TimelineRuler: NSSlider {
     private var lastScroll: TimeInterval = 0
     private var tracking: NSTrackingArea?
     private var hovered: Int?
+    private var scrubbing = false {
+        didSet { needsDisplay = true }
+    }
 
     func dateLabel(_ index: Int) -> String {
         guard items.indices.contains(index) else { return "" }
@@ -372,7 +375,11 @@ private final class TimelineRuler: NSSlider {
             tick(CGFloat(hovered) / CGFloat(steps), width: 2, height: slim ? 16 : 21, color: .labelColor)
         }
         let current = items.count > 1 ? doubleValue / Double(steps) : 0.5
-        tick(current, width: slim ? 9 : 12, height: slim ? 24 : 32, color: .controlAccentColor.withAlphaComponent(0.15))
+        let engaged = scrubbing || hovered == integerValue
+        let halo: CGFloat = (slim ? 9 : 12) + (engaged ? 4 : 0)
+        tick(
+            current, width: halo, height: slim ? 24 : 32,
+            color: .controlAccentColor.withAlphaComponent(engaged ? 0.3 : 0.15))
         tick(current, width: slim ? 3 : 4, height: slim ? 18 : 26, color: .controlAccentColor)
         guard !slim else { return }
         let attributes: [NSAttributedString.Key: Any] = [
@@ -399,11 +406,13 @@ private final class TimelineRuler: NSSlider {
     override func mouseDown(with event: NSEvent) {
         guard isEnabled else { return }
         window?.makeFirstResponder(self)
+        scrubbing = true
         NSCursor.closedHand.set()
         mouseDragged(with: event)
     }
 
     override func mouseUp(with event: NSEvent) {
+        scrubbing = false
         window?.invalidateCursorRects(for: self)
         if isEnabled && visibleRect.contains(convert(event.locationInWindow, from: nil)) {
             NSCursor.openHand.set()

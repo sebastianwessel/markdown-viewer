@@ -1,0 +1,4 @@
+"include" = "Include %@";
+"hint" = "Linked from %@. Add this file to the review before sending.";
+"others" = "Other linked files";
+"replyWith" = "Reply with %@";

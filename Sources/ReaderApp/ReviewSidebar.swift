@@ -45,8 +45,8 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
         didSet { newDocumentButton.isEnabled = onNewDocument != nil }
     }
     private let fileScope = NSPopUpButton(frame: .zero, pullsDown: false)
-    private let favoriteButton = NSButton()
-    private let newDocumentButton = NSButton()
+    private let favoriteButton = ReaderActionButton()
+    private let newDocumentButton = ReaderActionButton()
     private static let newDocumentSymbol = "doc.badge.plus"
     private var workspace: WorkspaceFiles?
     // Keep an arrow-key traversal stable while recording the actual open order.
@@ -60,7 +60,7 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
     private let emptyTitle = NSTextField(wrappingLabelWithString: "")
     private let guidance = NSTextField(wrappingLabelWithString: "")
     private let empty = NSStackView()
-    private let addInHeader = NSButton()
+    private let addInHeader = ReaderActionButton()
     private var filesChangedSinceHandoff = false
     private var openCount = 0
     private let addInEmptyState = NSButton()
@@ -1130,7 +1130,7 @@ private final class NotesTableView: NSTableView {
 private final class SidebarSummaryCell: NSTableCellView {
     private let title = NSTextField(labelWithString: "")
     private let detail = NSTextField(labelWithString: "")
-    let deleteButton = NSButton()
+    let deleteButton = ReaderActionButton()
 
     init() {
         super.init(frame: .zero)

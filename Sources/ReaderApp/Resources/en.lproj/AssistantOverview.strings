@@ -9,7 +9,7 @@
 "next" = "Next finding";
 "empty" = "No findings here. There may still be issues.";
 "verify" = "Check the interpretation against the source. Other issues may remain.";
-"more" = "Show %ld more";
+"streaming" = "Writing…";
 "risk" = "Risk";
 "conflict" = "Conflict";
 "task" = "Task";

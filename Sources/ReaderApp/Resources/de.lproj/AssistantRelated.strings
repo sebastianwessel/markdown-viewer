@@ -1,0 +1,4 @@
+"include" = "%@ einbeziehen";
+"hint" = "In %@ verlinkt. Diese Datei vor dem Senden in die Prüfung einbeziehen.";
+"others" = "Weitere verlinkte Dateien";
+"replyWith" = "Mit %@ antworten";

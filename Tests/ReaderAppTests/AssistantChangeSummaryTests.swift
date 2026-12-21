@@ -92,7 +92,7 @@ final class AssistantChangeSummaryTests: XCTestCase {
         XCTAssertEqual(chat.panel.source.titleOfSelectedItem, assistantString("Git diff"))
         XCTAssertEqual(prompts.count, 1)
         XCTAssertTrue(prompts.first?.hasSuffix(patch) == true)
-        XCTAssertTrue(chat.panel.transcript.textView.string.contains("60 s"))
+        XCTAssertTrue(chat.analysis.findings.items.contains { $0.text.contains("60 s") })
         XCTAssertTrue(chat.prepareDraft("Keep my unsent question"))
         XCTAssertFalse(chat.prepareChangeSummary())
         XCTAssertEqual(chat.panel.question.string, "Keep my unsent question")
@@ -125,7 +125,8 @@ final class AssistantChangeSummaryTests: XCTestCase {
         XCTAssertTrue(chat.prepareChangeSummary())
         try await settle(chat)
         XCTAssertEqual(chat.panel.source.titleOfSelectedItem, assistantString("Diff excerpts"))
-        XCTAssertTrue(chat.panel.transcript.textView.string.contains(assistantString("change.summary.partial")))
+        XCTAssertTrue(chat.analysis.findings.partial)
+        XCTAssertTrue(chat.analysis.progress.contains(overviewString("partial")))
         XCTAssertFalse(try XCTUnwrap(prompts.first).contains("Excluded limit"))
         XCTAssertTrue(chat.prepareDraft("Why?"))
         let button = chat.panel.submit

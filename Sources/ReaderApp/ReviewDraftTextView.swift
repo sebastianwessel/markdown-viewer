@@ -3,7 +3,7 @@ import AppKit
 /// Plain text in both comment and chat drafts. Keep Undo local to this draft
 /// even when Chat shares the document's window and responder chain.
 @MainActor
-final class ReviewDraftTextView: NSTextView {
+class ReviewDraftTextView: NSTextView {
     private let edits = UndoManager()
     override var undoManager: UndoManager? { edits }
 

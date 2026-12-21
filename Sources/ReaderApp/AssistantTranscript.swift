@@ -16,11 +16,9 @@ private final class Citation: NSObject, NSCopying {
 
 @MainActor
 private final class TranscriptTextView: NSTextView {
-    var bubbles: [(range: NSRange, user: Bool)] = []
-
     override func drawBackground(in rect: NSRect) {
         super.drawBackground(in: rect)
-        guard !bubbles.isEmpty, let layout = textLayoutManager, let content = layout.textContentManager,
+        guard let layout = textLayoutManager, let content = layout.textContentManager,
             let viewport = layout.textViewportLayoutController.viewportRange
         else { return }
         let origin = textContainerOrigin
@@ -39,25 +37,6 @@ private final class TranscriptTextView: NSTextView {
                 if frame.width > 0 { draw(frame.offsetBy(dx: origin.x, dy: origin.y)) }
                 return true
             }
-        }
-        for bubble in bubbles {
-            let span = NSIntersectionRange(visible, bubble.range)
-            guard span.length > 0 else { continue }
-            var frame = NSRect.null
-            segments(span) { frame = frame.union($0) }
-            guard !frame.isNull else { continue }
-            if span != bubble.range {
-                // A long reply should not acquire a new corner mid-paragraph as it scrolls.
-                frame = frame.union(
-                    NSRect(x: origin.x, y: frame.minY, width: bounds.width - 2 * origin.x, height: frame.height))
-            }
-            frame = frame.insetBy(dx: -11, dy: -9).intersection(bounds.insetBy(dx: 6, dy: 0))
-            guard frame.intersects(rect) else { continue }
-            let color =
-                bubble.user
-                ? NSColor.controlAccentColor.withAlphaComponent(0.13) : NSColor.labelColor.withAlphaComponent(0.055)
-            color.setFill()
-            NSBezierPath(roundedRect: frame, xRadius: 13, yRadius: 13).fill()
         }
         storage.enumerateAttribute(.link, in: visible) { token, range, _ in
             guard token is Citation else { return }
@@ -86,7 +65,8 @@ final class AssistantTranscript: NSScrollView, NSTextViewDelegate, NSMenuItemVal
     private var thread: Thread?
     private var lastQuestion = 0
     private var reveal: (question: Int, reply: Int)?
-    private let inset: CGFloat = 18
+    private var previewStart: Int?
+    private let inset: CGFloat = 16
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -140,7 +120,7 @@ final class AssistantTranscript: NSScrollView, NSTextViewDelegate, NSMenuItemVal
         textView.setAccessibilityLabel(assistantString("Review Shared Content"))
         guard thread != nil || !textView.string.utf8.elementsEqual(text.utf8) else { return }
         thread = nil
-        transcript.bubbles.removeAll()
+        previewStart = nil
         reveal = nil
         textView.textStorage?.setAttributedString(NSAttributedString(string: text, attributes: Self.body))
         textView.setSelectedRange(NSRange(location: 0, length: 0))
@@ -157,24 +137,43 @@ final class AssistantTranscript: NSScrollView, NSTextViewDelegate, NSMenuItemVal
         let append =
             thread?.provider == provider && turns.starts(with: thread?.turns ?? [])
             && (thread?.pending == nil || turns.dropFirst(preceding).first?.question == thread?.pending)
-        let answering = append && thread?.pending != nil
+        let answering = append && thread?.pending?.isEmpty == false
         let readingHistory = answering && browsingEarlierMessages
         let prior = documentVisibleRect.origin
         thread = next
         storage.beginEditing()
+        if let previewStart, previewStart <= storage.length {
+            storage.deleteCharacters(in: NSRange(previewStart..<storage.length))
+        }
+        previewStart = nil
         if !append {
-            transcript.bubbles.removeAll()
             storage.setAttributedString(NSAttributedString())
         }
         var reply = 0
         for index in (append ? preceding : 0)..<turns.count {
             let turn = turns[index]
-            if !(answering && index == preceding) { addQuestion(turn.question, to: storage) }
+            if turn.analysis {
+                lastQuestion = storage.length
+            } else if !(answering && index == preceding) {
+                addQuestion(turn.question, to: storage)
+            }
             reply = addSpeaker(provider, user: false, to: storage)
-            storage.append(Self.answer(turn, index: index))
-            transcript.bubbles.append((NSRange(location: reply, length: storage.length - reply), false))
+            if turn.analysis || !turn.proposals.isEmpty {
+                // Findings and verified actions live in the foldable review. A
+                // conversation needs only the outcome, never the wire format.
+                let first = String(turn.answer.prefix { !$0.isNewline })
+                let lead = AssistantPreview.prose(first, analysis: true)
+                if lead.hasPrefix("• ") || lead.isEmpty {
+                    storage.append(NSAttributedString(string: assistantString("Findings"), attributes: Self.body))
+                } else {
+                    let summary = AssistantConversation.Turn(question: "", answer: first, evidence: turn.evidence)
+                    storage.append(Self.answer(summary, index: index))
+                }
+            } else {
+                storage.append(Self.answer(turn, index: index))
+            }
         }
-        if let pending {
+        if let pending, !pending.isEmpty {
             addQuestion(pending, to: storage)
             reply = lastQuestion
         }
@@ -190,6 +189,31 @@ final class AssistantTranscript: NSScrollView, NSTextViewDelegate, NSMenuItemVal
         }
     }
 
+    func preview(_ text: String) {
+        guard let thread, thread.pending != nil, let storage = textView.textStorage else { return }
+        let prior = documentVisibleRect.origin
+        let follow =
+            !browsingEarlierMessages && textView.selectedRange().length == 0
+            && (previewStart == nil || documentVisibleRect.maxY + 12 >= textView.bounds.maxY)
+        let start = previewStart ?? storage.length
+        let selected = textView.selectedRange()
+        storage.beginEditing()
+        storage.deleteCharacters(in: NSRange(start..<storage.length))
+        previewStart = start
+        if !text.isEmpty {
+            _ = addSpeaker(thread.provider + " · " + overviewString("streaming"), user: false, to: storage)
+            storage.append(AssistantMarkdown.render(NSAttributedString(string: text, attributes: Self.body)))
+        }
+        storage.endEditing()
+        reveal = nil
+        if follow {
+            textView.scrollToEndOfDocument(nil)
+        } else {
+            if NSMaxRange(selected) <= start { textView.setSelectedRange(selected) }
+            textView.scroll(prior)
+        }
+    }
+
     private func addQuestion(_ question: String, to text: NSTextStorage) {
         lastQuestion = addSpeaker(assistantString("You"), user: true, to: text)
         let paragraph = NSMutableParagraphStyle()
@@ -200,14 +224,13 @@ final class AssistantTranscript: NSScrollView, NSTextViewDelegate, NSMenuItemVal
         var style = Self.body
         style[.paragraphStyle] = paragraph
         text.append(NSAttributedString(string: question, attributes: style))
-        transcript.bubbles.append((NSRange(location: lastQuestion, length: text.length - lastQuestion), true))
     }
 
     private func addSpeaker(_ name: String, user: Bool, to text: NSTextStorage) -> Int {
         if text.length > 0 { text.append(NSAttributedString(string: "\n", attributes: Self.body)) }
         let start = text.length
         let style = NSMutableParagraphStyle()
-        style.paragraphSpacingBefore = start == 0 ? 0 : (user ? 34 : 28)
+        style.paragraphSpacingBefore = start == 0 ? 0 : (user ? 24 : 14)
         style.alignment = user ? .right : .natural
         style.paragraphSpacing = 4
         text.append(

@@ -38,7 +38,7 @@ final class AssistantOverviewTests: XCTestCase {
         let source = (1...30).map { "- [ ] Step \($0)" }.joined(separator: "\n")
         let tasks = (1...30).map { "[task] Step \($0)" }.joined(separator: "\n")
         model.load(source: source, turn: answer(tasks, in: source))
-        XCTAssertEqual(model.visible, 0..<12)
+        XCTAssertEqual(model.visible, 0..<30)
         for index in 0..<30 {
             model.go(to: index)
             XCTAssertTrue(model.visible.contains(index))
@@ -52,7 +52,7 @@ final class AssistantOverviewTests: XCTestCase {
         model.canComment = true
         model.onAction = { _ in XCTFail("Callback from a different tab") }
         let copy = model.copyForTab()
-        XCTAssertTrue(copy.expanded)
+        XCTAssertEqual(copy.visible.count, 30)
         XCTAssertEqual(copy.selection, 5)
         XCTAssertEqual(copy.remaining, 28)
         XCTAssertFalse(copy.canEdit)

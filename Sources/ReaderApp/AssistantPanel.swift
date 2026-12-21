@@ -1,12 +1,29 @@
 import AppKit
 import ReaderRendering
 
+/// Let both the TextKit transcript and SwiftUI findings run behind the
+/// composer. Its measured height changes with replies, notices and context.
+private final class AssistantSurface: NSView {
+    weak var body: NSView?
+    weak var composer: NSView?
+
+    override func layout() {
+        super.layout()
+        guard let body, let composer else { return }
+        let bottom = composer.frame.maxY - body.frame.minY + ReaderChrome.gap
+        guard bottom > 0, abs(body.additionalSafeAreaInsets.bottom - bottom) > 0.5 else { return }
+        body.additionalSafeAreaInsets.bottom = bottom
+    }
+}
+
 /// Native controls shared by the chat window and docked inspector.
 @MainActor
 final class AssistantPanel: NSPanel {
     let source = NSPopUpButton()
     let transcript = AssistantTranscript(frame: .zero)
-    let question = ReviewDraftTextView()
+    let question = AssistantRelatedDraft()
+    let related = AssistantRelatedFiles()
+    let reviewDisclosure = ReaderActionButton()
     let status = NSTextField(wrappingLabelWithString: "")
     let submit = ReaderActionButton()
     let suggestions = NSStackView()
@@ -56,7 +73,7 @@ final class AssistantPanel: NSPanel {
         hidesOnDeactivate = false
         collectionBehavior = [.fullScreenAuxiliary]
         contentMinSize = NSSize(width: 428, height: 450)
-        let root = NSView()
+        let root = AssistantSurface()
         contentView = root
         configureMenus()
         let composer = makeComposer()
@@ -73,7 +90,13 @@ final class AssistantPanel: NSPanel {
         previousFinding.isHidden = true
         nextFinding.isHidden = true
         progressLabel.alignment = .right
-        for item in [modes, NSView(), progressLabel, previousFinding, nextFinding] {
+        reviewDisclosure.isHidden = true
+        reviewDisclosure.imagePosition = .imageLeading
+        reviewDisclosure.isBordered = false
+        reviewDisclosure.lineBreakMode = .byTruncatingTail
+        reviewDisclosure.font = .systemFont(ofSize: NSFont.systemFontSize, weight: .semibold)
+        reviewDisclosure.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        for item in [modes, reviewDisclosure, NSView(), progressLabel, previousFinding, nextFinding] {
             navigation.addArrangedSubview(item)
         }
         navigation.spacing = 4
@@ -103,7 +126,7 @@ final class AssistantPanel: NSPanel {
         body.addSubview(welcome)
         NSLayoutConstraint.activate([
             welcome.centerXAnchor.constraint(equalTo: body.centerXAnchor),
-            welcome.centerYAnchor.constraint(equalTo: body.centerYAnchor),
+            welcome.centerYAnchor.constraint(equalTo: body.safeAreaLayoutGuide.centerYAnchor),
             welcome.widthAnchor.constraint(lessThanOrEqualTo: body.widthAnchor, constant: -24),
             detail.widthAnchor.constraint(lessThanOrEqualToConstant: 340),
         ])
@@ -122,14 +145,9 @@ final class AssistantPanel: NSPanel {
         notice.addArrangedSubview(status)
         notice.addArrangedSubview(recovery)
         notice.isHidden = true
-        let messages = NSStackView(views: [notice, suggestions, composer])
-        messages.orientation = .vertical
-        messages.alignment = .leading
-        messages.spacing = ReaderChrome.gap
-        for row in messages.arrangedSubviews {
-            row.widthAnchor.constraint(equalTo: messages.widthAnchor).isActive = true
-        }
-        for area in [chrome, body, messages] {
+        root.body = body
+        root.composer = composer
+        for area in [chrome, body, composer] {
             area.translatesAutoresizingMaskIntoConstraints = false
             root.addSubview(area)
             area.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: ReaderChrome.inset).isActive = true
@@ -139,8 +157,8 @@ final class AssistantPanel: NSPanel {
             chrome.topAnchor.constraint(equalTo: root.topAnchor, constant: 4),
             navigation.heightAnchor.constraint(equalToConstant: ReaderChrome.actionSize),
             body.topAnchor.constraint(equalTo: chrome.bottomAnchor),
-            body.bottomAnchor.constraint(equalTo: messages.topAnchor, constant: -ReaderChrome.gap),
-            messages.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -ReaderChrome.inset),
+            body.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+            composer.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -ReaderChrome.inset),
         ])
         setContentSize(NSSize(width: 468, height: 600))
         initialFirstResponder = question
@@ -165,6 +183,8 @@ final class AssistantPanel: NSPanel {
 
     private func makeComposer() -> NSView {
         let editor = question.makeDraftScrollView()
+        question.related = related
+        question.registerForDraggedTypes([.fileURL])
         question.writingToolsBehavior = .limited
         question.isAutomaticTextReplacementEnabled = false
         question.placeholder = assistantString("Ask a question")
@@ -210,7 +230,12 @@ final class AssistantPanel: NSPanel {
         let actions = NSStackView(views: [scopeMenu, providers, sharing, NSView(), source, more, progress, submit])
         actions.alignment = .centerY
         actions.spacing = 4
-        let contents = NSStackView(views: [replyBanner, editor, actions])
+        let input = NSStackView(views: [editor, suggestions])
+        input.alignment = .centerY
+        input.spacing = 4
+        editor.widthAnchor.constraint(greaterThanOrEqualToConstant: 92).isActive = true
+        suggestions.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        let contents = NSStackView(views: [notice, replyBanner, related, input, actions])
         contents.orientation = .vertical
         contents.spacing = 4
         contents.alignment = .leading
@@ -224,10 +249,10 @@ final class AssistantPanel: NSPanel {
     }
 
     /// The popup arrow stays in place even when translated titles have very different widths.
-    func setPages(_ titles: [String]) {
-        navigation.isHidden = titles.count < 2
+    func setPages(_ titles: [String], progress: Bool = false) {
+        navigation.isHidden = titles.count < 2 && !progress
         boundary.isHidden = navigation.isHidden
-        modes.isHidden = navigation.isHidden
+        modes.isHidden = titles.count < 2
         guard modes.itemTitles != titles else { return }
         modes.removeAllItems()
         modes.addItems(withTitles: titles)

@@ -49,14 +49,12 @@ final class ReviewSummaryModel: ObservableObject {
     @Published var checked = Set<Int>() { didSet { updateProgress() } }
     @Published private(set) var dismissed = Set<Int>() { didSet { updateProgress() } }
     @Published private(set) var progressText = ""
-    @Published private(set) var expanded = false
     @Published private(set) var selected: Int?
     @Published private(set) var failed: Int?
     private struct Progress {
         let key: SummaryKey
         let checked: Set<Int>
         let dismissed: Set<Int>
-        let expanded: Bool
         let selected: Int?
     }
     private var recent = [Progress]()
@@ -82,9 +80,9 @@ final class ReviewSummaryModel: ObservableObject {
         worker = nil
         if let key {
             recent.removeAll { $0.key == key }
-            if selected != nil || !checked.isEmpty || !dismissed.isEmpty || expanded {
+            if selected != nil || !checked.isEmpty || !dismissed.isEmpty {
                 recent.append(
-                    Progress(key: key, checked: checked, dismissed: dismissed, expanded: expanded, selected: selected))
+                    Progress(key: key, checked: checked, dismissed: dismissed, selected: selected))
                 if recent.count > 128 { recent.removeFirst() }
             }
         }
@@ -95,7 +93,6 @@ final class ReviewSummaryModel: ObservableObject {
         selected = nil
         checked = []
         dismissed = []
-        expanded = false
     }
 
     func load() {
@@ -112,7 +109,6 @@ final class ReviewSummaryModel: ObservableObject {
             if let progress = recent.first(where: { $0.key == key }) {
                 self.checked = progress.checked.filter { result.items.indices.contains($0) }
                 self.dismissed = progress.dismissed.filter { result.items.indices.contains($0) }
-                self.expanded = progress.expanded
                 self.selected = progress.selected.flatMap { result.items.indices.contains($0) ? $0 : nil }
             }
             self.brief = result
@@ -129,18 +125,8 @@ final class ReviewSummaryModel: ObservableObject {
             dismissed.isEmpty ? status : status + " · " + String(format: summaryString("dismissed"), dismissed.count)
     }
 
-    private static let initialCount = 12
-    var visibleCount: Int {
-        let total = brief?.items.count ?? 0
-        return expanded ? total : min(total, Self.initialCount)
-    }
-
+    var visibleCount: Int { brief?.items.count ?? 0 }
     var position: Int? { failed ?? selected }
-
-    func expand(snapshot: UUID?) {
-        guard available, snapshot == input?.id, brief != nil else { return }
-        expanded = true
-    }
 
     func toggleDismissed(_ index: Int, snapshot: UUID?) {
         guard available, snapshot == input?.id, brief?.items.indices.contains(index) == true else { return }
@@ -152,7 +138,6 @@ final class ReviewSummaryModel: ObservableObject {
 
     func focus(_ index: Int, snapshot: UUID?) {
         guard available, snapshot == input?.id, brief?.items.indices.contains(index) == true else { return }
-        if index >= visibleCount { expanded = true }
         failed = nil
         selected = index
     }
@@ -161,7 +146,6 @@ final class ReviewSummaryModel: ObservableObject {
         guard available, let input, snapshot == nil || snapshot == input.id,
             let items = brief?.items, items.indices.contains(index)
         else { return }
-        if index >= visibleCount { expanded = true }
         let shown = onShow?(input.id, items[index], comment) == true
         guard self.input?.id == input.id else { return }
         failed = shown ? nil : index
@@ -235,9 +219,6 @@ struct ReviewSummaryPane: View {
                             ForEach(0..<model.visibleCount, id: \.self) { i in
                                 card(i, item: brief.items[i], snapshot: model.input?.id).id(i)
                             }
-                            if model.visibleCount < count {
-                                more(count, snapshot: model.input?.id).padding(10)
-                            }
                         }.padding(.vertical, ReaderChrome.gap)
                     }
                     .onAppear {
@@ -252,12 +233,6 @@ struct ReviewSummaryPane: View {
             ProgressView(summaryString("loading")).controlSize(.small).padding()
             Spacer()
         }
-    }
-
-    private func more(_ count: Int, snapshot: UUID?) -> some View {
-        Button(String(format: overviewString("more"), count - model.visibleCount)) {
-            model.expand(snapshot: snapshot)
-        }.buttonStyle(.bordered).frame(maxWidth: .infinity)
     }
 
     @ViewBuilder private func card(_ index: Int, item: ReviewBrief.Item, snapshot: UUID?) -> some View {

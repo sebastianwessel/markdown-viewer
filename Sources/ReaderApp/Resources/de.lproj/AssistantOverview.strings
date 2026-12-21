@@ -9,7 +9,7 @@
 "next" = "Nächster Punkt";
 "empty" = "Keine Punkte gefunden. Es kann trotzdem Probleme geben.";
 "verify" = "Prüfe die Interpretation anhand der Quelle. Es kann weitere Probleme geben.";
-"more" = "%ld weitere anzeigen";
+"streaming" = "Schreibt …";
 "risk" = "Risiko";
 "conflict" = "Widerspruch";
 "task" = "Aufgabe";

@@ -4,6 +4,27 @@ import XCTest
 @testable import ReaderApp
 
 final class AppleAssistantTests: XCTestCase {
+    @MainActor
+    func testStreamPreviewsAreBoundedAndStopAtCancellation() async throws {
+        var previews = [String]()
+        let receive: @MainActor @Sendable (String) -> Void = { previews.append($0) }
+        try await AssistantStream.$onPartial.withValue(receive) {
+            try AssistantStream.publish("")
+            try AssistantStream.publish(String(repeating: "💬", count: 65_537))
+            try AssistantStream.publish("draft")
+            let cancelled = Task {
+                withUnsafeCurrentTask { $0?.cancel() }
+                try AssistantStream.publish("late answer")
+            }
+            do {
+                try await cancelled.value
+                XCTFail("Cancelled generations must not update a new conversation")
+            } catch is CancellationError {}
+        }
+        XCTAssertEqual(previews, ["draft"])
+        XCTAssertNil(AssistantStream.onPartial)
+    }
+
     func testAvailabilityReasons() {
         guard #available(macOS 26, *) else {
             XCTAssertEqual(AppleAssistant.availability(), .unsupported)

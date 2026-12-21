@@ -42,7 +42,7 @@ final class CommentSheet: NSObject, NSTextViewDelegate, NSPopoverDelegate {
     private let input = ReviewDraftTextView(frame: NSRect(x: 0, y: 0, width: 360, height: 92))
     private let saveButton = NSButton()
     private let cancelButton = NSButton()
-    private let deleteButton = NSButton()
+    private let deleteButton = ReaderActionButton()
     private let resolveButton = NSButton()
     private let purpose = NSSegmentedControl()
     private let hint = NSTextField(labelWithString: "")

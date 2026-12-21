@@ -99,6 +99,8 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
     private var memoryKey: AssistantMemory.Key?
     private var revision = ""
     let sourceURL: URL
+    var relatedRoot: (() -> URL?)?
+    private var generation: UUID?
     var questionRevisions: String? { summary == nil ? nil : revision }
     private var analyzing = false
     private var isPull = false
@@ -317,31 +319,45 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         }
     }
 
-    /// Only this explicit picker can expand a reply. Never include a draft,
-    /// selection, other conversation or more files discovered through links.
     func includeFilesInReply(_ urls: [URL]) {
-        guard let replying, canIncludeReplyFiles, !closed, request == nil, !urls.isEmpty, !stale else { return }
+        guard canIncludeReplyFiles else { return }
+        _ = extendContext(urls)
+    }
+
+    private var canExtendContext: Bool {
+        guard !isWriter, !stale, !closed, let document = conversation.contexts[.document] else { return false }
+        if scope == .document { return true }
+        return scope == .project
+            && project?.files.contains { $0.url == sourceURL && $0.bytes.elementsEqual(document.utf8) } == true
+    }
+
+    /// The picker, a clicked suggestion and a drop share the same explicit
+    /// context change. Preserve only the draft and its current reply target.
+    private func extendContext(_ urls: [URL], reply: AssistantReply? = nil) -> Bool {
+        guard !closed, request == nil, !urls.isEmpty, !stale, !editingDraft else { return false }
+        let replying = reply ?? self.replying
         let existing = scope == .project ? project?.files.map(\.url) ?? [] : [sourceURL]
         let selected = existing + urls.filter { !existing.contains($0) }
         guard let collection = AssistantProject(selected) else {
             notice = assistantString("Choose up to 12 saved Markdown files (512 KB total).")
             updateControls()
-            return
+            return false
         }
         let previous = scope == .project ? project?.files.map(\.bytes) ?? [] : [Data(selectedSource.utf8)]
         guard isCurrent, collection.files.prefix(existing.count).map(\.bytes) == previous else {
             invalidate()
-            return
+            return false
         }
         let answer = panel.question.string
         self.project = collection
         useContext(collection.source, for: .project)
         self.replying = replying
-        quotedDraft = true
+        quotedDraft = replying != nil || !answer.isEmpty
         page = .chat
         setDraft(answer)
         resetNotice()
         panel.question.window?.makeFirstResponder(panel.question)
+        return true
     }
 
     private func beginReply(_ item: AssistantFindings.Item, target: Scope) {
@@ -394,6 +410,9 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         panel.replyTitle.toolTip = names.isEmpty ? replying.question : replying.question + "\n" + names
         panel.replyFiles.title =
             files.isEmpty ? replyString("files") : String(format: replyString("count"), files.count)
+        panel.replyFiles.image = NSImage(systemSymbolName: "paperclip", accessibilityDescription: nil)
+        panel.replyFiles.imagePosition = files.isEmpty ? .imageOnly : .imageLeading
+        panel.replyFiles.setAccessibilityLabel(panel.replyFiles.title)
         panel.replyFiles.toolTip = names.isEmpty ? replyString("filesHelp") : replyString("filesHelp") + "\n" + names
         panel.replyFiles.setAccessibilityHelp(panel.replyFiles.toolTip)
         panel.replyTitle.setAccessibilityLabel(replying.question)
@@ -510,6 +529,12 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         render()
     }
 
+    @objc private func foldReview() {
+        guard analysis.isAnalysis, request == nil, !closed, page != .changes else { return }
+        page = page == .analysis ? .chat : .analysis
+        render()
+    }
+
     @objc private func changePage() {
         guard pages.indices.contains(panel.modes.indexOfSelectedItem) else { return }
         page = pages[panel.modes.indexOfSelectedItem]
@@ -522,7 +547,10 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         model.canEdit = [.draft, .document, .project].contains(scope)
         model.timeline = scope == .document ? timeline : nil
         model.canComment = [.document, .current, .previous, .diff, .diffExcerpts, .project].contains(scope)
-        model.onChange = { [weak self] in self?.updateProgress() }
+        model.onChange = { [weak self] in
+            self?.updateProgress()
+            self?.updateRelated()
+        }
         model.onAction = { [weak self, weak model] action in
             guard let self, let model, !self.closed, self.request == nil, !self.stale,
                 model === self.analysis
@@ -578,7 +606,7 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
     }
 
     private var navigationPage: Page? {
-        page == .chat ? reviewPage : page
+        page == .chat ? (analysis.isAnalysis ? .analysis : reviewPage) : page
     }
 
     private var canStepFinding: Bool {
@@ -646,14 +674,22 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
 
     private func renderPages() {
         pages = changeBrowser == nil ? [] : [.changes]
-        if analysis.isAnalysis { pages.append(.analysis) }
         pages.append(.chat)
-        if !pages.contains(page) { page = .chat }
+        if !pages.contains(page) && !(page == .analysis && analysis.isAnalysis) { page = .chat }
         let active: Page = pending != nil ? .chat : page
         let control = panel.modes
         let titles = pages.map { assistantString($0.rawValue) }
-        panel.setPages(titles)
-        control.selectItem(at: pages.firstIndex(of: active) ?? 0)
+        let review = panel.reviewDisclosure
+        let expanded = active == .analysis
+        review.isHidden = !analysis.isAnalysis || active == .changes
+        review.isEnabled = request == nil
+        review.title = assistantString("Findings")
+        review.image = NSImage(
+            systemSymbolName: expanded ? "chevron.down" : "chevron.forward", accessibilityDescription: nil)
+        review.setAccessibilityExpanded(expanded)
+        review.toolTip = assistantString(expanded ? "Conversation" : "Findings")
+        panel.setPages(titles, progress: !review.isHidden)
+        control.selectItem(at: pages.firstIndex(of: expanded ? .chat : active) ?? 0)
         control.isEnabled = request == nil && pending == nil
         control.toolTip = control.titleOfSelectedItem
         if active != .chat { reviewPage = active }
@@ -738,6 +774,13 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         connect(panel.replyCancel, #selector(cancelReply))
         panel.source.addItems(withTitles: conversation.scopes.map { assistantString($0.rawValue) })
         connect(panel.modes, #selector(changePage))
+        connect(panel.reviewDisclosure, #selector(foldReview))
+        panel.related.onInclude = { [weak self] urls, asReply in
+            guard let self, self.canExtendContext else { return false }
+            let reply = asReply ? self.relatedReply : nil
+            guard !asReply || reply != nil else { return false }
+            return self.extendContext(urls, reply: reply)
+        }
         connect(panel.previousFinding, #selector(stepFinding(_:)))
         connect(panel.nextFinding, #selector(stepFinding(_:)))
         connect(panel.source, #selector(changeSource))
@@ -1059,7 +1102,8 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
             ? assistantString(turns.isEmpty ? "Ask a question" : "Ask a follow-up")
             : replyString("answerPlaceholder")
         panel.question.setAccessibilityLabel(panel.question.placeholder)
-        panel.transcript.show(turns, provider: provider?.title ?? "", pending: pending)
+        panel.transcript.show(
+            turns, provider: provider?.title ?? "", pending: analyzing && pending != nil ? "" : pending)
         let showingFiles = scope == .project && project != nil && !stale
         panel.welcome.isHidden = pending != nil || !turns.isEmpty || (replying != nil && !showingFiles)
         panel.transcript.isHidden = !panel.welcome.isHidden
@@ -1123,8 +1167,27 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         updateControls()
     }
 
+    private var relatedReply: AssistantReply? {
+        let index = analysis.selection
+        guard page == .analysis, canReplaceDraft, !analysis.stale, analysis.status[index] == nil,
+            analysis.findings.items.indices.contains(index)
+        else { return nil }
+        return AssistantReply(
+            analysis.findings.items[index], source: fullSource, canEdit: true,
+            project: scope == .project ? project : nil)
+    }
+
+    private func updateRelated() {
+        let included = scope == .project ? project?.files.map(\.url) ?? [] : [sourceURL]
+        panel.related.update(
+            document: sourceURL, source: canExtendContext ? conversation.contexts[.document] : nil,
+            root: relatedRoot?(), included: included, enabled: request == nil && !stale && provider != nil,
+            offerReply: canExtendContext && relatedReply != nil)
+    }
+
     private func updateControls() {
         defer { panel.updateComposer() }
+        updateRelated()
         let tooLong = oversized
         let hasQuestion = tooLong || !draft.isEmpty
         panel.suggestions.isHidden = hasQuestion || request != nil || replying != nil || !canRunCommand || stale
@@ -1528,8 +1591,30 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         render()
         do {
             try Task.checkCancellation()
-            let answer = try await generate()
+            let id = UUID()
+            generation = id
+            let receive: @MainActor @Sendable (String) -> Void = { [weak self] snapshot in
+                guard let self, self.generation == id, !self.closed, !self.stale,
+                    self.request != nil, !Task.isCancelled
+                else { return }
+                let preview: String
+                if self.replying?.canEdit == true {
+                    let names =
+                        self.scope == .project
+                        ? self.project?.files.map { $0.url.lastPathComponent } ?? []
+                        : [self.sourceURL.lastPathComponent]
+                    preview = AssistantPreview.edits(snapshot, names: names)
+                } else {
+                    preview = AssistantPreview.prose(snapshot, analysis: self.analyzing)
+                }
+                self.panel.transcript.preview(preview)
+            }
+            let answer = try await AssistantStream.$onPartial.withValue(receive) {
+                try await generate()
+            }
             try Task.checkCancellation()
+            guard generation == id else { return }
+            generation = nil
             guard isCurrent else {
                 invalidate()
                 return
@@ -1590,6 +1675,7 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
     }
 
     private func finish(_ key: String?, rescan: Bool = false) {
+        generation = nil
         activeAlert = nil
         request = nil
         if runningCommand {
