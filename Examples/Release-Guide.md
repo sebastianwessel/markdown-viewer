@@ -45,3 +45,5 @@ Disconnect the network, reopen the [field notes](Field-Notes.md), and search for
 See the [rollback checklist](Rollback-Check.md).
 
 Restore only after pausing distribution.
+
+Check the map offline before resuming distribution.
