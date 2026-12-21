@@ -50,7 +50,7 @@ The toolbar’s **More (…)** menu groups external editors, sharing, appearance
 Click a file in **Files** to browse in the current tab. To keep several documents open, choose one of these options.
 
 - Press **⌘T** for a new tab at the current folder, then choose a file.
-- Control-click a file and choose **Open in New Tab** or **Open in New Window**. Both open the local file, even when you’re comparing a different branch. These options require a readable local copy.
+- Control-click a Markdown file and choose **Open in New Tab** or **Open in New Window**. Both open the local file, even when you’re comparing a different branch. These options require a readable local copy.
 - Press **Control-Tab** or **Control-Shift-Tab** to switch tabs. Drag a tab out to work in a separate window. For automatic grouping, check [your Mac’s tab preference](https://support.apple.com/en-ie/guide/mac-help/mchla4695cce/27/mac/27) under **System Settings → Desktop & Dock**.
 
 When you return to a clean reading tab, the app checks for external file changes. An active edit or comparison keeps its own content.
@@ -59,7 +59,7 @@ While your draft is untitled, has unsaved changes or is being saved, choosing an
 
 ### Manage files in a project
 
-Control-click a local Markdown file in **Files**. Choose **Show in Finder** to reveal it or **Copy Pathname** (⌥⌘C) to copy its full path. The menu acts on the file you click. The **File** menu acts on the open document.
+Control-click a local file in **Files**. Choose **Show in Finder** to reveal it or **Copy Pathname** (⌥⌘C) to copy its full path. The menu acts on the file you click. The **File** menu acts on the open document. For local Markdown files you can also rename the file or move it to the Trash.
 
 - **Rename…** (Return in Files) selects the name before the extension. Type a new name and press Return. If you omit the extension, the app keeps it. Avoid names already used by another file or saved notes. Working-copy notes and entries in Favorites and Recents follow the rename. Git revision notes and saved reviews keep their original paths.
 - **Move to Trash** (⌘Delete in Files) asks for confirmation. To restore the file, open Trash in Finder and choose **Put Back**. Notes remain on this Mac at the original path. Restoring a different document there can bring those notes back into view.
@@ -72,7 +72,7 @@ Choose **Edit** (⇧⌘E) beside **Read** to write in the same tab. Select a pas
 
 To start a draft, choose **File → New** (⌘N) or click **New Document** on the welcome screen. An empty reader becomes your editor. If a project file is open, the draft starts in another tab.
 
-In **Files**, click **New Document** beside the star. To suggest a save location, Control-click a folder or a file inside it and choose **New Document**. You can change the name and folder when you save.
+In **Files**, click **New Document** beside the star. To suggest a save location, Control-click a folder or a Markdown file inside it and choose **New Document**. You can change the name and folder when you save.
 
 You can also choose **Edit** from a loaded working-copy comparison. For a branch or pull request, return to **Read** first and check the local file. Historical and deleted versions are read-only.
 
@@ -167,7 +167,11 @@ Click the icon between the folder name and the star to choose what to browse.
 - **All files** shows the folder tree. Expand folders under **Files** and click a Markdown file to read it. Click a folder in the path above the page to reveal it in the tree.
 - **Changed files** in a Git checkout shows only the Markdown files affected by the current comparison, including deleted files. Choose **All files** to see the full tree again.
 - **Recents** lists the last 20 documents you opened in this project. The order stays steady as you browse. Leave Recents and return to see the newest first.
-- **Favorites** lists starred documents alphabetically. Click the star to add or remove the open document. Control-click another file to add or remove it from Favorites.
+- **Favorites** lists starred documents alphabetically. Click the star to add or remove the open document. Control-click another Markdown file to add or remove it from Favorites.
+
+Look for filled folder icons to find Markdown or Mermaid files, even several levels down. Other file types have quieter icons and names. Click a local `.mmd` or `.mermaid` file, or select it and press **Return**, to preview its diagram without leaving your draft.
+
+An orange dot beside a folder means something changed inside. Follow the dots through collapsed folders. On a file, an orange dot means modified, a green plus means added (outlined for untracked), a red minus means deleted and a purple arrow means renamed. Hold the pointer over a row for the full path and status. **All files** includes changes to other file types. **Changed files** and pull request review focus on Markdown.
 
 In a Git checkout, **Branches**, **Pull Requests** and **Files** share one scrolling list. Expand or collapse each group using its disclosure arrow. Expand **Branches** to compare your checkout with another local or fetched remote branch. The current branch is already one side of the comparison. If a branch is missing, fetch it in your Git client, then collapse and reopen **Branches**. Expand **Pull Requests** to ask GitHub for open requests, then click a title. The lists load on demand. An open PR list refreshes after you commit in the app. After an external push, collapse and reopen **Pull Requests**. A checkmark identifies the active comparison and the selection marks your open file. Your checkout stays on its current branch.
 
@@ -287,7 +291,7 @@ Choose **Compare** in the toolbar or press **⇧⌘D** to compare the current fi
 
 In inline view, select current text only. Switch to **Side by Side** for deleted text or a selection that mixes versions. If the comment button is missing, try selecting a smaller passage or switching to raw Markdown. Saving a comment leaves both files untouched. You choose what to include in a review before sharing it.
 
-Files in a Git checkout show their change state directly in the tree. By default, choosing a marked file opens its comparison. After you explicitly choose **Read**, ordinary file lists keep readable documents in Read. Choose **Changed files** in the menu beside the star and select a file to compare it. Selecting an unchanged document in **All files**, **Recents** or **Favorites** returns you to reading. Compare keeps hidden sidebars and Notes in place. If the left sidebar is visible, Compare selects **Changed files**.
+Files in a Git checkout show their change state directly in the tree. By default, choosing a marked Markdown file opens its comparison. After you explicitly choose **Read**, ordinary file lists keep readable documents in Read. Choose **Changed files** in the menu beside the star and select a file to compare it. Selecting an unchanged document in **All files**, **Recents** or **Favorites** returns you to reading. Compare keeps hidden sidebars and Notes in place. If the left sidebar is visible, Compare selects **Changed files**.
 
 The two selectors below Files answer different questions.
 

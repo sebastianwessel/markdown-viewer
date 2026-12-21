@@ -240,7 +240,7 @@ final class DocumentReviewSession: NSViewController {
     private(set) var isActive = false
     var isReady: Bool { isActive && snapshot != nil && !reviewSurface.isHidden }
     var onLoadingFiles: (() -> Void)?
-    var onChangedFiles: (([GitChange]?) -> Void)?
+    var onChangedFiles: ((ProjectChanges?) -> Void)?
     var onModeChanged: (() -> Void)?
     var onShowProperties: (() -> Void)?
     var canStartComment: (() -> Bool)?
@@ -657,7 +657,7 @@ final class DocumentReviewSession: NSViewController {
                 if displayMode == .sideBySide, destination?.viewport != nil || destination?.fragment != nil {
                     scrollLink.synchronize(from: focusedReader)
                 }
-                onChangedFiles?(snapshot.changes)
+                onChangedFiles?(ProjectChanges(markdown: snapshot.changes, other: snapshot.otherChanges))
             } catch {
                 guard !Task.isCancelled, let self else { return }
                 isLoading = false

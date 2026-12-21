@@ -27,7 +27,7 @@ final class RepositoryNavigationTests: XCTestCase {
             return []
         }
         let file = root.appendingPathComponent("Guide.md")
-        files.setRoot(root, changes: [file.path: "M"], changedOnly: true)
+        files.setRoot(root, changes: [file.path: .modified], changedOnly: true)
         files.view.frame = NSRect(x: 0, y: 0, width: 205, height: 360)
         files.view.layoutSubtreeIfNeeded()
         let scrolls = files.view.subviews.compactMap { $0 as? NSScrollView }
@@ -186,7 +186,7 @@ final class RepositoryNavigationTests: XCTestCase {
         let message = try XCTUnwrap(outline.view(atColumn: 0, row: 3, makeIfNecessary: true) as? NSTextField)
         XCTAssertEqual(message.stringValue, sidebarString("No changed files."))
         outline.collapseItem(navigation.files)
-        files.setRoot(root, changes: [root.appendingPathComponent("Guide.md").path: "M"], changedOnly: true)
+        files.setRoot(root, changes: [root.appendingPathComponent("Guide.md").path: .modified], changedOnly: true)
         XCTAssertEqual(outline.numberOfRows, 3)
         files.showShortcuts([], in: root, changes: [:], title: "Favorites", emptyText: "None", forceReload: false)
         XCTAssertEqual(try button(2, in: outline).title, "Favorites")

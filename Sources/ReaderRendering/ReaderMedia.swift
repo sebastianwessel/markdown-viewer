@@ -7,6 +7,23 @@ public struct ReaderMedia {
     let diagram: DiagramArtwork?
     let appearanceImages: [Bool: NSImage]
 
+    package static func isMermaidFile(_ url: URL) -> Bool {
+        ["mmd", "mermaid"].contains(url.pathExtension.lowercased())
+    }
+
+    @MainActor
+    package static func mermaid(_ source: String, filename: String, appearance: NSAppearance) throws -> ReaderMedia {
+        let diagram = try DiagramArtwork(source: source, appearance: appearance)
+        guard let image = diagram.image(for: appearance) else {
+            throw MermaidRenderingError(message: diagramString("draw"))
+        }
+        // The inspector titles the window with the first line and exposes the full description to VoiceOver.
+        return ReaderMedia(title: filename + "\n" + diagram.accessibilityDescription, image: image, diagram: diagram)
+    }
+
+    @MainActor
+    package var diagramWarning: String? { diagram?.warnings.first?.diagnostic }
+
     @MainActor
     public func image(for appearance: NSAppearance) -> NSImage {
         let dark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua

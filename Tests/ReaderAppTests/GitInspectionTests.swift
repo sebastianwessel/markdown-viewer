@@ -27,6 +27,28 @@ final class GitInspectionTests: XCTestCase {
         XCTAssertEqual(process.terminationStatus, 0)
     }
 
+    func testOtherFileBadgesStayOutOfReviewAndRespectBaseline() async throws {
+        let doc = root.appendingPathComponent("Guide.md")
+        let code = root.appendingPathComponent("Server.swift")
+        let diagram = root.appendingPathComponent("Queue.mmd")
+        try Data("Before".utf8).write(to: doc)
+        try Data("let count = 2".utf8).write(to: code)
+        try git("add", ".")
+        try git("commit", "-qm", "base")
+        try git("branch", "base")
+        try Data("After".utf8).write(to: doc)
+        try Data("let count = 3".utf8).write(to: code)
+        try git("commit", "-qam", "changes")
+        try Data("flowchart TD".utf8).write(to: diagram)
+        try FileManager.default.removeItem(at: code)
+        let project = try await inspection.projectChanges(in: root)
+        XCTAssertEqual(project.other, [diagram.path: .untracked, code.path: .deleted])
+        XCTAssertTrue(project.markdown.isEmpty)
+        let snapshot = try await inspection.snapshot(for: doc, baseline: .branch("refs/heads/base"))
+        XCTAssertEqual(snapshot.changes.map(\.url), [doc])
+        XCTAssertEqual(snapshot.otherChanges, [code.path: .modified])
+    }
+
     func testNetEditsIgnoreIndexOnlyDifferences() async throws {
         let file = root.appendingPathComponent("-README [one].md")
         try Data("base\n".utf8).write(to: file)

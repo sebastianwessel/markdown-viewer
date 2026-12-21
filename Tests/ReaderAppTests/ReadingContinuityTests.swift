@@ -106,7 +106,7 @@ final class ReadingContinuityTests: XCTestCase {
         let root = URL(fileURLWithPath: "/tmp", isDirectory: true).resolvingSymlinksInPath()
         let url = root.appendingPathComponent("Manual/Guide.md")
         files.onOpenFile = { _ in XCTFail("Folder opened a document") }
-        files.setRoot(root, changes: [url.path: "Added"], changedOnly: true)
+        files.setRoot(root, changes: [url.path: .added], changedOnly: true)
         let tree = try XCTUnwrap(
             files.view.subviews.compactMap { ($0 as? NSScrollView)?.documentView as? NSOutlineView }.first)
         let file = try XCTUnwrap(tree.item(atRow: 1))

@@ -41,6 +41,113 @@ final class ReviewSidebarTests: XCTestCase {
                 item: item) as? NSTableCellView)
     }
 
+    func testCompactStatusAndNestedFoldersStayInSyncWithFilters() async throws {
+        _ = NSApplication.shared
+        let root = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let paths = [
+            "Code/Job.swift", "Docs/Archive/Notes.md", "Flows/Core/Map.mmd", "Plan.md", "Script.ts", "View.mermaid",
+        ]
+        for path in paths {
+            let url = root.appendingPathComponent(path)
+            try FileManager.default.createDirectory(
+                at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data().write(to: url)
+        }
+        let sidebar = ReviewSidebar()
+        let (scope, outline) = try controls(sidebar)
+        let window = NSWindow(contentViewController: sidebar)
+        defer { window.close() }
+        var previews: [URL] = []
+        sidebar.onOpenFile = { _ in XCTFail("Only Markdown should reach the reader") }
+        sidebar.onPreviewDiagram = { previews.append($0) }
+        sidebar.setRepositoryRoot(root)
+        let notes = root.appendingPathComponent(paths[1])
+        let script = root.appendingPathComponent(paths[0])
+        sidebar.setChangedFiles([(notes, .modified)], root: root, other: [script.path: .added])
+        let documents = sidebarString("containsDocuments")
+        let changes = sidebarString("containsChanges")
+        for _ in 0..<200 {
+            if outline.numberOfRows == 6, try row(2, in: outline).toolTip?.contains(documents) == true { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(outline.numberOfRows, 6)
+        let code = try row(0, in: outline)
+        XCTAssertEqual(code.textField?.textColor, .secondaryLabelColor)
+        XCTAssertTrue(code.toolTip?.contains(changes) == true)
+        XCTAssertFalse(code.toolTip?.contains(documents) == true)
+        let docs = try row(1, in: outline)
+        XCTAssertTrue(docs.toolTip?.contains(documents) == true)
+        XCTAssertTrue(docs.accessibilityLabel()?.contains(changes) == true)
+        XCTAssertTrue(try row(2, in: outline).toolTip?.contains(documents) == true)
+        XCTAssertEqual(try row(4, in: outline).textField?.textColor, .secondaryLabelColor)
+        XCTAssertEqual(outline.rect(ofRow: 0).height, outline.rect(ofRow: 3).height)
+        let codeMenu = try menu(at: 4, in: outline)
+        XCTAssertEqual(
+            codeMenu.items.map(\.title), [localized("Show in Finder"), localized("copyPath", table: "Files")])
+        outline.selectRowIndexes([4], byExtendingSelection: false)
+        try activate(outline)
+        let down = try XCTUnwrap(
+            NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [.function, .numericPad],
+                timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: "\u{f701}",
+                charactersIgnoringModifiers: "\u{f701}", isARepeat: false, keyCode: 125))
+        outline.keyDown(with: down)
+        XCTAssertEqual(outline.selectedRow, 5)
+        XCTAssertTrue(previews.isEmpty)
+        try activate(outline)
+        XCTAssertEqual(previews, [root.appendingPathComponent("View.mermaid")])
+        sidebar.setChangedFiles([], root: root)
+        XCTAssertFalse(try row(0, in: outline).toolTip?.contains(changes) == true)
+        XCTAssertFalse(try row(1, in: outline).toolTip?.contains(changes) == true)
+        XCTAssertTrue(try row(1, in: outline).toolTip?.contains(documents) == true)
+        sidebar.setChangedFiles([(notes, .deleted)], root: root, other: [script.path: .modified], showChanges: true)
+        XCTAssertEqual(scope.selectedItem?.title, sidebarString("Changed files"))
+        XCTAssertEqual(outline.numberOfRows, 3)
+        for i in [0, 1] {
+            XCTAssertTrue(try row(i, in: outline).toolTip?.contains(changes) == true)
+        }
+        XCTAssertEqual(try row(2, in: outline).textField?.stringValue, "Notes.md")
+        XCTAssertTrue(try row(2, in: outline).toolTip?.contains(localized("comparison.removed")) == true)
+        XCTAssertEqual(outline.rect(ofRow: 2).height, outline.rect(ofRow: 0).height)
+    }
+
+    func testFileCellReusePreservesStatusShapeAndSelectionContrast() throws {
+        _ = NSApplication.shared
+        let cell = FileCell()
+        cell.frame = NSRect(x: 0, y: 0, width: 124, height: 28)
+        let url = URL(fileURLWithPath: "/sample-docs/An exceptionally long name.md")
+        func find(_ view: NSView) -> NSImageView? {
+            if view.identifier?.rawValue == "fileChange" { return view as? NSImageView }
+            return view.subviews.lazy.compactMap(find).first
+        }
+        var shapes = Set<Data>()
+        for status: GitChange.Status in [.modified, .added, .untracked, .deleted, .renamed] {
+            cell.configure(
+                url: url, folder: false, document: true, subdued: false,
+                favorite: false, status: status, subtitle: nil)
+            cell.layoutSubtreeIfNeeded()
+            let badge = try XCTUnwrap(find(cell))
+            XCTAssertGreaterThan(badge.frame.width, 6)
+            let rect = badge.convert(badge.bounds, to: cell)
+            XCTAssertLessThanOrEqual(rect.maxX, cell.bounds.maxX)
+            XCTAssertGreaterThan(rect.minX, 30)
+            XCTAssertEqual(cell.textField?.accessibilityLabel(), cell.accessibilityLabel())
+            XCTAssertEqual(cell.textField?.stringValue, url.lastPathComponent)
+            shapes.insert(try XCTUnwrap(badge.image?.tiffRepresentation))
+            cell.backgroundStyle = .emphasized
+            XCTAssertEqual(badge.contentTintColor, .alternateSelectedControlTextColor)
+            cell.backgroundStyle = .normal
+        }
+        XCTAssertEqual(shapes.count, 5)
+        cell.configure(
+            url: url, folder: false, document: true, subdued: false, favorite: true, status: nil, subtitle: nil)
+        XCTAssertTrue(find(cell)?.image == nil)
+        XCTAssertTrue(cell.toolTip?.contains(sidebarString("Favorite")) == true)
+        XCTAssertFalse(cell.toolTip?.contains(localized("comparison.renamed")) == true)
+    }
+
     func testChangedFilesUseRepositoryFoldersAndKeepSelectionAfterRefresh() throws {
         _ = NSApplication.shared
         let sidebar = ReviewSidebar()
@@ -55,7 +162,7 @@ final class ReviewSidebarTests: XCTestCase {
         XCTAssertFalse(scope.isHidden)
         XCTAssertTrue(scope.item(at: 1)?.isHidden == true)
 
-        let changes = [(current, "Changed"), (renamed, "Renamed"), (removed, "Removed")]
+        let changes: [(URL, GitChange.Status)] = [(current, .modified), (renamed, .renamed), (removed, .deleted)]
         sidebar.setChangedFiles(changes, root: root)
         XCTAssertFalse(scope.isHidden)
         XCTAssertEqual(scope.selectedItem?.title, sidebarString("All files"))
@@ -68,8 +175,8 @@ final class ReviewSidebarTests: XCTestCase {
             try (0..<outline.numberOfRows).map { try row($0, in: outline).textField?.stringValue },
             ["guides", "archive", "Notes.md", "Notes.md", "Start.md"])
         XCTAssertEqual(outline.selectedRow, 2)
-        XCTAssertTrue(try row(2, in: outline).toolTip?.contains("Removed") == true)
-        XCTAssertTrue(try row(3, in: outline).toolTip?.contains("Renamed") == true)
+        XCTAssertTrue(try row(2, in: outline).toolTip?.contains(localized("comparison.removed")) == true)
+        XCTAssertTrue(try row(3, in: outline).toolTip?.contains(localized("comparison.renamed")) == true)
 
         var opened: [URL] = []
         sidebar.onOpenFile = { opened.append($0) }
@@ -86,7 +193,7 @@ final class ReviewSidebarTests: XCTestCase {
         XCTAssertEqual(opened, [removed, renamed])
 
         sidebar.setChangedFiles(
-            [(root.appendingPathComponent("drafts/Draft.md"), "Added")] + changes,
+            [(root.appendingPathComponent("drafts/Draft.md"), .added)] + changes,
             root: root)
         XCTAssertEqual(outline.selectedRow, 4)
         XCTAssertEqual(opened, [removed, renamed])
@@ -107,13 +214,13 @@ final class ReviewSidebarTests: XCTestCase {
         let root = URL(fileURLWithPath: "/sample-docs", isDirectory: true)
         let guide = root.appendingPathComponent("Guide.md")
         sidebar.setRepositoryRoot(root)
-        sidebar.setChangedFiles([(guide, "M")], root: root, showChanges: true)
+        sidebar.setChangedFiles([(guide, .modified)], root: root, showChanges: true)
         sidebar.repositoryNavigation.update(root: root, baseline: .workingTree, pullNumber: nil)
         let files = sidebar.repositoryNavigation.files
         sidebar.revealFile(guide)
         XCTAssertEqual(outline.selectedRow, 3)
         outline.collapseItem(files)
-        sidebar.setChangedFiles([(guide, "A")], root: root)
+        sidebar.setChangedFiles([(guide, .added)], root: root)
         XCTAssertFalse(outline.isItemExpanded(files))
         outline.expandItem(files)
         XCTAssertEqual(outline.selectedRow, 3)
@@ -130,7 +237,7 @@ final class ReviewSidebarTests: XCTestCase {
         let root = URL(fileURLWithPath: "/sample-docs", isDirectory: true)
         let files = (1...24).map { root.appendingPathComponent("Guide-\($0).md") }
         sidebar.setRepositoryRoot(root)
-        sidebar.setChangedFiles(files.map { ($0, "M") }, root: root, showChanges: true)
+        sidebar.setChangedFiles(files.map { ($0, .modified) }, root: root, showChanges: true)
         sidebar.repositoryNavigation.update(root: root, baseline: .workingTree, pullNumber: nil)
         sidebar.view.layoutSubtreeIfNeeded()
         sidebar.revealFile(try XCTUnwrap(files.last))
@@ -158,7 +265,7 @@ final class ReviewSidebarTests: XCTestCase {
         sidebar.isComparisonActive = true
         sidebar.setChangedFiles(nil, root: root, showChanges: true, loading: true)
         sidebar.view.layoutSubtreeIfNeeded()
-        sidebar.setChangedFiles(files.map { ($0, "M") }, root: root)
+        sidebar.setChangedFiles(files.map { ($0, .modified) }, root: root)
         sidebar.revealFile(files[20])
         sidebar.revealFile(files[17])
         sidebar.view.setFrameSize(NSSize(width: 205, height: 360))
@@ -177,7 +284,7 @@ final class ReviewSidebarTests: XCTestCase {
         let (menu, outline) = try controls(sidebar)
         let root = URL(fileURLWithPath: "/sample-docs", isDirectory: true)
         sidebar.setRepositoryRoot(root)
-        sidebar.setChangedFiles([(root.appendingPathComponent("Notes.md"), "Changed")], root: root)
+        sidebar.setChangedFiles([(root.appendingPathComponent("Notes.md"), .modified)], root: root)
         XCTAssertEqual(menu.numberOfItems, 4)
         menu.selectItem(at: 1)
         try activate(menu)
@@ -206,14 +313,14 @@ final class ReviewSidebarTests: XCTestCase {
         for file in [current, clean] {
             try "# Guide".write(to: file, atomically: true, encoding: .utf8)
         }
-        let changes = [(current, "Changed"), (removed, "Removed")]
+        let changes: [(URL, GitChange.Status)] = [(current, .modified), (removed, .deleted)]
         sidebar.setRepositoryRoot(root)
         sidebar.revealFile(current)
         sidebar.setChangedFiles(changes, root: root)
         for _ in 0..<100 where outline.selectedRow < 0 { try await Task.sleep(for: .milliseconds(10)) }
         XCTAssertEqual(outline.numberOfRows, 3)
         XCTAssertEqual(outline.selectedRow, 1)
-        XCTAssertTrue(try row(1, in: outline).toolTip?.contains("Changed") == true)
+        XCTAssertTrue(try row(1, in: outline).toolTip?.contains(localized("comparison.modified")) == true)
         XCTAssertEqual(try row(2, in: outline).textField?.stringValue, "Start.md")
         sidebar.revealFile(removed)
         XCTAssertEqual(outline.selectedRow, 2)
@@ -249,7 +356,7 @@ final class ReviewSidebarTests: XCTestCase {
         let file = root.appendingPathComponent("Guide.md")
         sidebar.setRepositoryRoot(root)
         sidebar.revealFile(file)
-        sidebar.setChangedFiles([(file, "Changed")], root: root, showChanges: true)
+        sidebar.setChangedFiles([(file, .modified)], root: root, showChanges: true)
         XCTAssertEqual(outline.selectedRow, 0)
         let files = try XCTUnwrap(sidebar.children.first { $0 is RepoFilesSidebar })
         let labels = files.view.subviews.compactMap { $0 as? NSTextField }
@@ -262,9 +369,9 @@ final class ReviewSidebarTests: XCTestCase {
         sidebar.setChangedFiles(nil, root: root)
         XCTAssertEqual(scope.indexOfSelectedItem, 1)
         XCTAssertTrue(labels.contains { !$0.isHidden && $0.stringValue == localized("comparison.unavailable") })
-        sidebar.setChangedFiles([(file, "Added")], root: root)
+        sidebar.setChangedFiles([(file, .added)], root: root)
         XCTAssertEqual(outline.selectedRow, 0)
-        XCTAssertTrue(try row(0, in: outline).toolTip?.contains("Added") == true)
+        XCTAssertTrue(try row(0, in: outline).toolTip?.contains(localized("comparison.added")) == true)
     }
 
     func testChangedTreeKeepsExplicitlyCollapsedBranchOnRefresh() throws {
@@ -276,13 +383,13 @@ final class ReviewSidebarTests: XCTestCase {
         let nested = root.appendingPathComponent("guides/Guide.md")
         sidebar.setRepositoryRoot(root)
         sidebar.revealFile(current)
-        sidebar.setChangedFiles([(current, "Changed"), (nested, "Changed")], root: root, showChanges: true)
+        sidebar.setChangedFiles([(current, .modified), (nested, .modified)], root: root, showChanges: true)
         XCTAssertEqual(outline.numberOfRows, 3)
         let folder = try XCTUnwrap(outline.item(atRow: 0))
         outline.collapseItem(folder)
         XCTAssertEqual(outline.numberOfRows, 2)
 
-        sidebar.setChangedFiles([(current, "Added"), (nested, "Changed")], root: root)
+        sidebar.setChangedFiles([(current, .added), (nested, .modified)], root: root)
         XCTAssertEqual(outline.numberOfRows, 2)
         XCTAssertEqual(outline.selectedRow, 1)
         XCTAssertFalse(outline.isItemExpanded(try XCTUnwrap(outline.item(atRow: 0))))
@@ -290,7 +397,7 @@ final class ReviewSidebarTests: XCTestCase {
         sidebar.revealFile(nested)
         XCTAssertEqual(outline.selectedRow, 1)
         outline.collapseItem(try XCTUnwrap(outline.item(atRow: 0)))
-        sidebar.setChangedFiles([(current, "Changed"), (nested, "Added")], root: root)
+        sidebar.setChangedFiles([(current, .modified), (nested, .added)], root: root)
         XCTAssertEqual(outline.numberOfRows, 2)
         XCTAssertEqual(outline.selectedRow, -1)
         sidebar.revealFile(nested)
@@ -325,10 +432,10 @@ final class ReviewSidebarTests: XCTestCase {
         XCTAssertEqual(outline.selectedRow, 0)
         XCTAssertEqual(try row(1, in: outline).textField?.stringValue, "Another.md")
 
-        sidebar.setChangedFiles([(file, "Changed")], root: root)
+        sidebar.setChangedFiles([(file, .modified)], root: root)
         for _ in 0..<100 where outline.numberOfRows != 3 { try await Task.sleep(for: .milliseconds(10)) }
         XCTAssertEqual(outline.selectedRow, 0)
-        XCTAssertTrue(try row(2, in: outline).toolTip?.contains("Changed") == true)
+        XCTAssertTrue(try row(2, in: outline).toolTip?.contains(localized("comparison.modified")) == true)
     }
 
     func testExpandingUnloadedDirectoryRevealsItsChildrenAndKeepsExpansion() async throws {
@@ -375,22 +482,22 @@ final class ReviewSidebarTests: XCTestCase {
         sidebar.setRepositoryRoot(root)
         sidebar.revealFile(file)
         for _ in 0..<100 where outline.selectedRow < 0 { try await Task.sleep(for: .milliseconds(10)) }
-        sidebar.setChangedFiles([(file, "Changed"), (removed, "Removed")], root: root)
+        sidebar.setChangedFiles([(file, .modified), (removed, .deleted)], root: root)
         XCTAssertEqual(outline.numberOfRows, 3)
         let directory = try XCTUnwrap(outline.item(atRow: 0) as? NSObject)
         let marked = try row(1, in: outline)
-        XCTAssertTrue(marked.toolTip?.contains("Changed") == true)
+        XCTAssertTrue(marked.toolTip?.contains(localized("comparison.modified")) == true)
 
         sidebar.setChangedFiles(nil, root: root, loading: true)
         XCTAssertEqual(outline.numberOfRows, 2)
         XCTAssertTrue((outline.item(atRow: 0) as? NSObject) === directory)
         XCTAssertEqual(outline.selectedRow, 1)
-        XCTAssertFalse(try row(1, in: outline).toolTip?.contains("Changed") == true)
+        XCTAssertFalse(try row(1, in: outline).toolTip?.contains(localized("comparison.modified")) == true)
 
-        sidebar.setChangedFiles([(file, "Added")], root: root)
+        sidebar.setChangedFiles([(file, .added)], root: root)
         XCTAssertEqual(outline.numberOfRows, 2)
         XCTAssertEqual(outline.selectedRow, 1)
-        XCTAssertTrue(try row(1, in: outline).toolTip?.contains("Added") == true)
+        XCTAssertTrue(try row(1, in: outline).toolTip?.contains(localized("comparison.added")) == true)
     }
 
     func testNotesRestoreSelectionByIdentityWithoutSelectingAnotherPassage() throws {
@@ -581,7 +688,7 @@ final class ReviewSidebarTests: XCTestCase {
         XCTAssertEqual(renamed.map(\.path), [clicked.path, current.path])
         XCTAssertEqual(trashed.map(\.path), [clicked.path, current.path])
         let missing = root.appendingPathComponent("Missing.md")
-        sidebar.setChangedFiles([(missing, "D")], root: root, showChanges: true)
+        sidebar.setChangedFiles([(missing, .deleted)], root: root, showChanges: true)
         let virtual = try menu(at: 0, in: outline)
         XCTAssertNil(virtual.item(withTitle: rename.title))
         XCTAssertNil(virtual.item(withTitle: trash.title))

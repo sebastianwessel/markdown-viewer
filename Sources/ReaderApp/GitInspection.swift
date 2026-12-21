@@ -15,6 +15,12 @@ struct GitChange: Equatable, Sendable {
     var url: URL { root.appendingPathComponent(path, isDirectory: false) }
 }
 
+/// Only Markdown changes can become review inputs. Other paths supply sidebar badges only.
+struct ProjectChanges: Sendable {
+    let markdown: [GitChange]
+    let other: [String: GitChange.Status]
+}
+
 struct GitSnapshot: Sendable {
     let change: GitChange
     let changes: [GitChange]
@@ -28,6 +34,7 @@ struct GitSnapshot: Sendable {
     // PR verification must match the fetched target tip, which can differ
     // from the common ancestor whose bytes appear on the left.
     var targetCommit: String?
+    var otherChanges: [String: GitChange.Status] = [:]
 }
 
 enum GitComparisonBaseline: Equatable, Sendable {
@@ -114,8 +121,12 @@ struct GitInspection: Sendable {
     }
 
     func changes(in directory: URL, against ref: String? = nil) async throws -> [GitChange] {
+        try await projectChanges(in: directory, against: ref).markdown
+    }
+
+    func projectChanges(in directory: URL, against ref: String? = nil) async throws -> ProjectChanges {
         let repo = try checkout(in: directory)
-        let result: [GitChange]
+        let result: ProjectChanges
         if let ref {
             guard let head = repo.commit else { throw GitInspectionError.branchUnavailable }
             let target = try branchTip(ref, in: repo.root)
@@ -139,7 +150,7 @@ struct GitInspection: Sendable {
         let target = try pinnedCommit(base, in: root)
         let source = try pinnedCommit(head, in: root)
         let ancestor = try mergeBase(target, source, in: root)
-        return try changes(in: repo, base: ancestor, head: source)
+        return try changes(in: repo, base: ancestor, head: source).markdown
     }
 
     static func isCommitID(_ value: String) -> Bool {
@@ -211,11 +222,17 @@ struct GitInspection: Sendable {
     }
 
     private func changes(in repo: Checkout, base: String? = nil, head: String? = nil,
-                         selected: WorkingFile? = nil) throws -> [GitChange] {
+        selected: WorkingFile? = nil
+    ) throws -> ProjectChanges {
+        var other: [String: GitChange.Status] = [:]
         var files: [String: GitChange] = [:]
         func record(_ path: String, _ status: GitChange.Status, from oldPath: String? = nil) {
             let item = GitChange(root: repo.root, path: path, oldPath: oldPath, status: status)
-            if ReaderView.isMarkdownFile(item.url) { files[path] = item }
+            if ReaderView.isMarkdownFile(item.url) {
+                files[path] = item
+            } else {
+                other[item.url.path] = status
+            }
         }
         func fields(_ arguments: [String]) throws -> [String] {
             try run(arguments, in: repo.root).split(separator: 0).map {
@@ -242,9 +259,10 @@ struct GitInspection: Sendable {
                     let newMarkdown = ReaderView.isMarkdownFile(repo.root.appendingPathComponent(destination))
                     switch (oldMarkdown, newMarkdown) {
                     case (true, true): record(destination, .renamed, from: path)
-                    case (true, false): record(path, .deleted)
-                    case (false, true): record(destination, .added)
-                    case (false, false): break
+                    case (false, false): record(destination, .renamed)
+                    default:
+                        record(path, .deleted)
+                        record(destination, .added)
                     }
                 case "C":
                     guard let destination = tokens.next() else { throw GitInspectionError.failed }
@@ -259,7 +277,7 @@ struct GitInspection: Sendable {
                 }
             }
         }
-        if head != nil { return files.values.sorted { $0.path < $1.path } }
+        if head != nil { return ProjectChanges(markdown: files.values.sorted { $0.path < $1.path }, other: other) }
         for path in try fields(["ls-files", "-z", "--others", "--exclude-standard"]) {
             record(path, .untracked)
         }
@@ -305,7 +323,7 @@ struct GitInspection: Sendable {
                 }
             }
         }
-        return files.values.sorted { $0.path < $1.path }
+        return ProjectChanges(markdown: files.values.sorted { $0.path < $1.path }, other: other)
     }
 
     func markdownBlobs(at commit: String, in root: URL, paths: [String] = []) throws -> [(
@@ -397,7 +415,8 @@ struct GitInspection: Sendable {
         }
         let working = head == nil ? WorkingFile(path: relative, contents: new,
                                                isExecutable: executableBit(of: repo.root.appendingPathComponent(relative))) : nil
-        var files = try changes(in: repo, base: base, head: head, selected: working)
+        let project = try changes(in: repo, base: base, head: head, selected: working)
+        var files = project.markdown
         var listed = files.first { $0.path == relative }
         if head == nil, files.contains(where: { $0.oldPath == relative }) { new = nil }
         if head == nil, new == nil, let source = listed?.oldPath {
@@ -449,7 +468,7 @@ struct GitInspection: Sendable {
         }
         return GitSnapshot(
             change: change, changes: files, baseCommit: base, currentCommit: head,
-            old: old, new: new, diff: diff, targetCommit: targetCommit)
+            old: old, new: new, diff: diff, targetCommit: targetCommit, otherChanges: project.other)
     }
 
     private func verifyCheckout(_ pinned: Checkout) throws {

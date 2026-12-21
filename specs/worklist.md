@@ -23,13 +23,14 @@ Add a short entry with what you were trying to do, what got in the way and what 
 
 - [ ] **Check the full [interaction review](native-review.md) on a second Mac.** Open from Finder, switch from a selected passage to Edit, open a sibling tab while typing, then compare the saved file. Test all system tab preferences, tab detachment, and quitting with several dirty tabs. Keep a PR open in a separate tab and verify that no local edits alter either pinned revision.
 - [ ] **Try writing on a second Mac.** Check VoiceOver, IME composition, iCloud conflict handling, sandboxed Save As and local images with a fresh file grant. Test the fallback for very large documents.
-- [ ] **Resize the inspector by hand.** In a narrow and a wide window, drag the right divider, open Chat, resize it and return to Notes. Verify that Notes returns to its previous width. In-process mouse drags passed at 1000 and 1200 pt in English and German. Check with a physical pointer, Full Keyboard Access, VoiceOver and Increase Contrast.
+- [ ] **Resize the inspector by hand.** In a narrow and a wide window, drag the right divider, open Chat, resize it and return to Notes. Verify that Notes returns to its previous width. In-process mouse drags passed at 1000 and 1200 pt in English and German. Check with a physical pointer, Full Keyboard Access, VoiceOver and Increase Contrast. Include spoken file statuses and selected rows in the Files sidebar.
 - [ ] **Check the first folder permission prompt on a clean Mac.** Choose Documents from Locations, cancel once, then grant access. Verify that canceling preserves the starting window and that a successful choice opens only the selected directory.
 
 ## Recent changes
 
 | Feedback | Outcome | Checks |
 | --- | --- | --- |
+| Find changes in collapsed folders without a second line on each file. | Compact symbols mark changes up the tree. Type icons and filled folders distinguish Markdown and Mermaid. Open a diagram without leaving a draft. | MD-GIT-TREE-NAVIGATION |
 | Switch from a PR comment to editing. | Check Out & Edit confirms a clean same-repository switch and opens the verified passage. The PR sheet offers checkout when a switch or download is needed. | MD-REVIEW-PULL |
 | Find a branch or return to an open review. | Filter long branch lists by keyboard and resume the last open PR after expanding Pull Requests. Clear Menu removes the saved number. | MD-GIT-TREE-NAVIGATION |
 | Opening Chat can shrink Files. | Preserve Files and the inspector’s previous width. Float Chat when docking it would take too much room. | MD-INTERACTION-CONTINUITY |

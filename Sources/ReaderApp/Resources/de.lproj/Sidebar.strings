@@ -46,3 +46,7 @@
 "Home" = "Benutzerordner";
 "Desktop" = "Schreibtisch";
 "Downloads" = "Downloads";
+"containsDocuments" = "Enthält Markdown- oder Mermaid-Dateien";
+"containsChanges" = "Enthält Änderungen";
+"untrackedFile" = "Nicht verfolgt";
+"previewDiagram" = "Diagramm anzeigen";

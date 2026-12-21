@@ -116,7 +116,7 @@ open build</code></pre>
       <p>To <a href="#github-review">review a pull request</a>, click <strong>Open Pull Request…</strong> (<kbd>⇧⌘P</kbd>) and choose the local repository if prompted. You can start without opening a document.</p>
       <p>On your next visit, the sidebar shows the last available local folder. Click the folder name at the top to open a file, switch folders or go up to a parent folder. You can also use <strong>File → Open Folder…</strong> (<kbd>⇧⌘O</kbd>). Return to this page with <strong>Help → Markdown Viewer User Guide</strong>.</p>
       <h3>Keep multiple files open</h3>
-      <p>Press <kbd>⌘T</kbd> for a new tab in the current folder. Control-click a file to open its local copy in a new tab or window. Use <kbd>Control-Tab</kbd> to switch tabs or drag a tab out to work side by side.</p>
+      <p>Press <kbd>⌘T</kbd> for a new tab in the current folder. Control-click a Markdown file to open its local copy in a new tab or window. Use <kbd>Control-Tab</kbd> to switch tabs or drag a tab out to work side by side.</p>
       <p>When you return to a clean reading tab, the app checks for external file changes. A click in Files normally navigates in place. If your draft is untitled, has unsaved changes or is being saved, clicking another readable local file opens it in a new tab and keeps your draft open.</p>
       <h3>Make Markdown Viewer your default</h3>
       <p>In Finder, select a Markdown file and press <kbd>⌘I</kbd>. Expand <strong>Open with</strong>, choose <strong>Markdown Viewer</strong>, then click <strong>Change All…</strong> to use it for that file type.</p>
@@ -147,9 +147,12 @@ brew upgrade --cask sebastianwessel/markdown-viewer/markdown-viewer</code></pre>
       <h2>Browse a project</h2>
       <p>Open a folder and the reader looks for a README or index at the top level. If there isn’t one, choose a document in <strong>Files</strong>. Opening a single file inside a Git repository starts the tree at the repository root.</p>
       <figure>
-        <button type="button" data-zoom disabled><img src="./assets/reader.webp" alt="The Markdown Viewer window showing the file tree, document and heading outline" loading="lazy" decoding="async"></button>
-        <figcaption>Choose a file on the left and jump to a heading on the right.</figcaption>
+        <button type="button" data-zoom disabled><img src="./assets/reader.webp" width="2240" height="1524" alt="Atlas release guide with change markers on Guides, its collapsed Operations folder and individual files" loading="lazy" decoding="async"></button>
+        <figcaption>Follow the orange dots from Guides to Operations to find changes inside a closed folder.</figcaption>
+        <details class="variant"><summary>Dark appearance</summary><img src="./assets/reader-dark.webp" width="2240" height="1524" loading="lazy" decoding="async" alt="Dark appearance with distinct symbols for modified, deleted, added and renamed files"></details>
       </figure>
+      <p>Filled folders lead to Markdown pages and Mermaid diagrams. Other files use quieter icons. Click a local <code>.mmd</code> or <code>.mermaid</code> file or select it and press <kbd>Return</kbd> to preview the diagram without leaving your draft.</p>
+      <p>In Git projects, an orange dot marks a modified file. A green plus means added, an outlined plus means untracked, a red minus means deleted and a purple arrow means renamed. Hover over a row for the full path and status. Choose <strong>Changed files</strong> to focus on Markdown.</p>
       <ul>
         <li><strong>Return to a document.</strong> Click the icon between the folder name and the star. Choose <strong>Recents</strong> for pages you’ve opened in this folder. Click the star to keep the current page in <strong>Favorites</strong>. Click it again to remove it. Choose <strong>All files</strong> for the full tree.</li>
         <li><strong>Move between pages.</strong> Follow links to other Markdown files in the same window. Use <strong>Go → Back</strong> or <strong>Forward</strong> to revisit a reading position.</li>
@@ -163,7 +166,7 @@ brew upgrade --cask sebastianwessel/markdown-viewer/markdown-viewer</code></pre>
       <h3>Find a phrase again</h3>
       <p>Select a phrase and press <kbd>⌘E</kbd>, then <kbd>⌘G</kbd> to step through matches. The search field shows your position when there’s room. To search just a draft, Preview, Chat reply, review preview or GitHub review, click inside it and press <kbd>⌘F</kbd>. In a draft, use <kbd>⌥⌘F</kbd> to replace text.</p>
       <h3 id="files">Manage local files</h3>
-      <p>Control-click a local Markdown file in <strong>Files</strong>. Choose <strong>Show in Finder</strong> to reveal it or <strong>Copy Pathname</strong> (<kbd>⌥⌘C</kbd>) to copy its full path. The row menu acts on the file you click. The <strong>File</strong> menu acts on the open document.</p>
+      <p>Control-click a local file in <strong>Files</strong>. Choose <strong>Show in Finder</strong> to reveal it or <strong>Copy Pathname</strong> (<kbd>⌥⌘C</kbd>) to copy its full path. The row menu acts on the file you click. The <strong>File</strong> menu acts on the open document. For local Markdown files you can also rename the file or move it to the Trash.</p>
       <ul>
         <li><strong>Rename…</strong> (<kbd>Return</kbd> in Files) selects the name before the extension. Enter a new name and press Return. Omit the extension to keep it. Avoid names already used by another file or saved notes. Working-copy notes and entries in Favorites and Recents follow the rename. Git revision notes and saved reviews keep their original paths.</li>
         <li><strong>Move to Trash</strong> (<kbd>⌘Delete</kbd> in Files) asks for confirmation. To restore the file, open Trash in Finder and choose <strong>Put Back</strong>. Notes stay on this Mac at the original path. They can reappear if a different file uses that path.</li>
@@ -215,7 +218,7 @@ ATLAS_DEBUG=true
       <h2>Write Markdown</h2>
       <p>Choose <strong>Edit</strong> (<kbd>⇧⌘E</kbd>) to revise a local file in the same tab. Select a passage first to start there. If the file is already open for editing, its draft comes forward.</p>
       <p>Choose <strong>File → New</strong> (<kbd>⌘N</kbd>) or <strong>New Document</strong> on the welcome screen. An empty reader becomes your editor. With a project file open, the draft starts in another tab.</p>
-      <p>In <strong>Files</strong>, click <strong>New Document</strong> beside the star. To suggest a save location, Control-click a folder or a file inside it and choose <strong>New Document</strong>. You can change the name and folder when you save.</p>
+      <p>In <strong>Files</strong>, click <strong>New Document</strong> beside the star. To suggest a save location, Control-click a folder or a Markdown file inside it and choose <strong>New Document</strong>. You can change the name and folder when you save.</p>
       <p>From a working-copy comparison, choose <strong>Edit</strong> directly. Branch and pull request snapshots stay read-only. Switch to <strong>Read</strong> to check the local file first.</p>
       <h3>Try a checklist</h3>
       <ol>

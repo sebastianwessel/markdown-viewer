@@ -51,7 +51,7 @@
             let menu = try XCTUnwrap(files.fileMenu)
             XCTAssertNil(menu(inside, false)?.item(withTitle: FileProposal.title))
             sidebar.repositoryNavigation.update(root: root, baseline: .workingTree, pullNumber: nil)
-            sidebar.setChangedFiles([(inside, "Added"), (outside, "Added")], root: root, showChanges: true)
+            sidebar.setChangedFiles([(inside, .added), (outside, .added)], root: root, showChanges: true)
             XCTAssertNil(menu(outside, false)?.item(withTitle: FileProposal.title))
             let item = try XCTUnwrap(menu(inside, false)?.item(withTitle: FileProposal.title))
             XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(item.action), to: item.target, from: item))

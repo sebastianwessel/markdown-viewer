@@ -36,6 +36,7 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
     private var activeFile: URL?
     private var revealedFolder: URL?
     var onOpenFile: ((URL) -> Void)?
+    var onPreviewDiagram: ((URL) -> Void)?
     var onOpenSeparately: ((URL, ReaderOpenDestination) -> Void)?
     var onProposeFile: ((URL) -> Void)?
     var onRenameFile: ((URL) -> Void)?
@@ -51,7 +52,8 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
     // Keep an arrow-key traversal stable while recording the actual open order.
     private var recentOrder: [URL]?
     private var changeRoot: URL?
-    private var changes: [String: String]?
+    private var changes: [String: GitChange.Status]?
+    private var allChanges: [String: GitChange.Status] = [:]
     private var changeStatus: String?
     private let table = NotesTableView()
     private let scroll = NSScrollView()
@@ -143,6 +145,7 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
             self?.revealedFolder = nil
             self?.onOpenFile?(url)
         }
+        files.onPreviewDiagram = { [weak self] url in self?.onPreviewDiagram?(url) }
         files.onSelectFolder = { [weak self] url in
             if self?.revealedFolder != url { self?.revealedFolder = nil }
         }
@@ -411,16 +414,17 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
     }
 
     func setChangedFiles(
-        _ files: [(url: URL, label: String)]?, root: URL? = nil,
+        _ files: [(url: URL, status: GitChange.Status)]?, root: URL? = nil, other: [String: GitChange.Status] = [:],
         showChanges: Bool = false, loading: Bool = false
     ) {
         _ = view
         changeRoot = root
         changes = files.map {
             Dictionary(
-                $0.map { ($0.url.standardizedFileURL.path, $0.label) },
+                $0.map { ($0.url.standardizedFileURL.path, $0.status) },
                 uniquingKeysWith: { _, latest in latest })
         }
+        allChanges = other.merging(changes ?? [:]) { _, markdown in markdown }
         changeStatus =
             loading
             ? localized("comparison.loading")
@@ -555,6 +559,13 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
         return ReaderWindow.isReadableOriginal(url)
     }
 
+    private func hasProjectFile(_ url: URL) -> Bool {
+        guard url.isFileURL, let root = repositoryRoot,
+            url.pathComponents.starts(with: root.pathComponents)
+        else { return false }
+        return ReaderWindow.isReadableOriginal(url)
+    }
+
     private func canMoveFile(_ url: URL) -> Bool {
         workspace?.relativePath(for: url) != nil
             && FileManager.default.isWritableFile(atPath: url.deletingLastPathComponent().path)
@@ -586,6 +597,9 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
                 .representedObject = folder
         }
         if isFolder { return menu.numberOfItems == 0 ? nil : menu }
+        if ReaderMedia.isMermaidFile(url), hasProjectFile(url), onPreviewDiagram != nil {
+            add(sidebarString("previewDiagram"), "eye", #selector(previewDiagram(_:)))
+        }
         if local, onOpenSeparately != nil {
             add(
                 sidebarString("Open in New Tab"), "plus.square.on.square", #selector(openSeparately(_:)),
@@ -595,7 +609,7 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
                 tag: ReaderOpenDestination.window.rawValue)
         }
         let movable = local && canMoveFile(url)
-        if local {
+        if local || (!ReaderView.isMarkdownFile(url) && hasProjectFile(url)) {
             if menu.numberOfItems > 0 { menu.addItem(.separator()) }
             command(.reveal, localized("Show in Finder"), "folder")
             command(
@@ -625,6 +639,13 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
         return menu.numberOfItems == 0 ? nil : menu
     }
 
+    @objc private func previewDiagram(_ item: NSMenuItem) {
+        guard let url = item.representedObject as? URL, ReaderMedia.isMermaidFile(url), hasProjectFile(url) else {
+            return
+        }
+        onPreviewDiagram?(url)
+    }
+
     @objc private func proposeFile(_ item: NSMenuItem) {
         guard let url = item.representedObject as? URL, hasLocalFile(url), repositoryNavigation.isPresent,
             workspace?.relativePath(for: url) != nil
@@ -641,7 +662,11 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
 
     @discardableResult
     private func perform(_ command: SidebarFileCommand, on url: URL) -> Bool {
-        guard view.window?.attachedSheet == nil, hasLocalFile(url) else { return false }
+        guard view.window?.attachedSheet == nil,
+            hasLocalFile(url)
+                || ((command == .copyPath || command == .reveal) && !ReaderView.isMarkdownFile(url)
+                    && hasProjectFile(url))
+        else { return false }
         switch command {
         case .rename, .trash:
             guard let callback = command == .rename ? onRenameFile : onTrashFile, canMoveFile(url) else { return false }
@@ -703,7 +728,7 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
             return true
         }
         if files.setRoot(
-            root, changes: changes ?? [:], changedOnly: changedOnly,
+            root, changes: changedOnly ? (changes ?? [:]) : allChanges, changedOnly: changedOnly,
             status: changeStatus, forceReload: forceReload)
         {
             revealSelection(preservingCollapse: preservingCollapse)

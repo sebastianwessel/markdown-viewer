@@ -124,6 +124,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
     private(set) var editor: EditorMenu?
     private(set) var sharingPicker: NSSharingServicePicker?
     private var mediaWindows: [ObjectIdentifier: MediaWindow] = [:]
+    private var diagramPreview: Task<Void, Never>?
     var documentChanged: ((URL) -> Void)?
     var didClose: (() -> Void)?
 
@@ -210,6 +211,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         }
         reviewSidebar.onNewDocument = { [weak self] folder in self?.onNewMarkdown?(folder) }
         reviewSidebar.onOpenFile = { [weak self] url in self?.openSidebarFile(url) }
+        reviewSidebar.onPreviewDiagram = { [weak self] url in self?.previewDiagram(url) }
         comparison.onLoadingFiles = { [weak self] in
             guard let self else { return }
             // Opening an already marked file uses the same range as its badge.
@@ -604,15 +606,6 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         if let documentURL { navigate(to: documentURL, fragment: fragment) }
     }
 
-    private static func label(for status: GitChange.Status) -> String {
-        switch status {
-        case .added, .untracked: return localized("comparison.added")
-        case .deleted: return localized("comparison.removed")
-        case .renamed: return localized("comparison.renamed")
-        default: return localized("comparison.modified")
-        }
-    }
-
     private static func repository(containing file: URL) -> URL? {
         guard ReaderDistribution.current.supportsExternalTools else { return nil }
         let candidate = inferredRoot(for: file)
@@ -629,13 +622,15 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
 
     private var isInRepository: Bool { documentURL != nil && repositoryRoot != nil }
 
-    private func setStatuses(_ files: [GitChange]?, root: URL?, loading: Bool = false) {
+    private func setStatuses(_ project: ProjectChanges?, root: URL?, loading: Bool = false) {
+        let files = project?.markdown
         statusRoot = root
         statusBaseline = comparison.isActive ? comparison.baseline : .workingTree
         loadingStatuses = loading && root != nil
         statusUnavailable = !loadingStatuses && files == nil && root != nil
         changedFiles = Dictionary((files ?? []).map { ($0.url.path, $0) }, uniquingKeysWith: { _, latest in latest })
-        reviewSidebar.setChangedFiles(files?.map { ($0.url, Self.label(for: $0.status)) }, root: root, loading: loadingStatuses)
+        reviewSidebar.setChangedFiles(
+            files?.map { ($0.url, $0.status) }, root: root, other: project?.other ?? [:], loading: loadingStatuses)
 
         updateGuidance()
         if !loadingStatuses, let original = pendingFileReview {
@@ -683,7 +678,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         return statusRevision
     }
 
-    func applySharedPullStatus(_ files: [GitChange]?, in root: URL, revision: Int) {
+    func applySharedPullStatus(_ files: ProjectChanges?, in root: URL, revision: Int) {
         guard repositoryRoot == root, !comparison.isActive, !reviewingFiles,
             pendingFileReview == nil, statusRevision == revision
         else { return }
@@ -697,7 +692,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         if statusRoot != repo { setStatuses(nil, root: repo, loading: repo != nil) }
         guard let repo else { return }
         statusRequest = Task { [weak self] in
-            let files = try? await GitInspection().changes(in: repo)
+            let files = try? await GitInspection().projectChanges(in: repo)
             guard !Task.isCancelled, let self, !comparison.isActive, repositoryRoot == repo else { return }
             statusRequest = nil
             setStatuses(files, root: repo)
@@ -2067,8 +2062,31 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         }
     }
 
+    private func previewDiagram(_ url: URL) {
+        let file = url.standardizedFileURL
+        guard let window, window.attachedSheet == nil, let root = treeRoot,
+            file.isFileURL, ReaderMedia.isMermaidFile(file),
+            file.pathComponents.starts(with: root.pathComponents), file.pathComponents.count > root.pathComponents.count
+        else { return }
+        diagramPreview?.cancel()
+        diagramPreview = Task { [weak self, weak window] in
+            let read = Task.detached(priority: .userInitiated) { try ReaderFileData.text(file) }
+            let result = await withTaskCancellationHandler(
+                operation: { await read.result }, onCancel: { read.cancel() })
+            guard !Task.isCancelled, let self, let window, treeRoot == root, window.attachedSheet == nil else { return }
+            do {
+                let media = try ReaderMedia.mermaid(
+                    result.get(), filename: file.lastPathComponent, appearance: window.effectiveAppearance)
+                present(media)
+            } catch {
+                ProblemReporter.shared.present(error, during: .opening, in: window)
+            }
+        }
+    }
+
     private func present(_ media: ReaderMedia, fullScreen: Bool = false) {
         let controller = MediaWindow(media, closeAfterFullScreen: fullScreen)
+        if let warning = media.diagramWarning { controller.window?.subtitle = warning }
         let key = ObjectIdentifier(controller)
         controller.didClose = { [weak self] in self?.mediaWindows.removeValue(forKey: key) }
         mediaWindows[key] = controller
@@ -2094,6 +2112,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         chatDrafts.removeAll()
         reviewFlow.close()
         cancelStatusRequest()
+        diagramPreview?.cancel()
         for controller in Array(mediaWindows.values) { controller.close() }
         didClose?()
     }

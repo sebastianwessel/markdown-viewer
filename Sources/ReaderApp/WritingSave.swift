@@ -264,7 +264,7 @@ final class WritingSessions {
         }
         if !tickets.isEmpty {
             Task {
-                let files = try? await GitInspection().changes(in: root)
+                let files = try? await GitInspection().projectChanges(in: root)
                 for (reader, revision) in tickets {
                     reader.applySharedPullStatus(files, in: root, revision: revision)
                 }

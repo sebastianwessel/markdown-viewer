@@ -24,7 +24,7 @@ final class ReviewWorkspaceSidebarTests: XCTestCase {
         window.setContentSize(NSSize(width: 520, height: 525))
         sidebar.setRepositoryRoot(root)
         sidebar.revealFile(file)
-        sidebar.setChangedFiles([(file, "Modified")], root: root)
+        sidebar.setChangedFiles([(file, .modified)], root: root)
         sidebar.isComparisonActive = true
         sidebar.addDocumentComment = {}
         sidebar.attachSelected = {}

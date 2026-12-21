@@ -46,3 +46,7 @@
 "Home" = "Home";
 "Desktop" = "Desktop";
 "Downloads" = "Downloads";
+"containsDocuments" = "Contains Markdown or Mermaid files";
+"containsChanges" = "Contains changes";
+"untrackedFile" = "Untracked";
+"previewDiagram" = "Preview Diagram";

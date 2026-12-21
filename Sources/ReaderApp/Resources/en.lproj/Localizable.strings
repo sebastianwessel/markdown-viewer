@@ -82,7 +82,7 @@
 "repository.noFolder" = "No folder is open.";
 "repository.loading" = "Loading files…";
 "repository.unreadable" = "This folder could not be read.";
-"repository.empty" = "This folder has no Markdown files or subfolders.";
+"repository.empty" = "This folder has no visible files or subfolders.";
 "Go" = "Go";
 "Open Folder…" = "Open Folder…";
 "Open Folder" = "Open Folder";
