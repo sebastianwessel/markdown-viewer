@@ -99,13 +99,15 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
     private var priorDraftFindings = [AssistantModel: String]()
     private var memoryKey: AssistantMemory.Key?
     private var revision = ""
-    private let sourceURL: URL
+    let sourceURL: URL
+    var questionRevisions: String? { summary == nil ? nil : revision }
     private var analyzing = false
     private var isPull = false
     private var checkpoint: String?
     private var stale = false
     private var isWriter = false
     private(set) var project: AssistantProject?
+    var hasFileHistory = false
     var onAction: ((Scope, AssistantOverview.Action, String) -> Void)?
     var currentSource: ((Scope) -> String?)?
     var onRefreshSelection: (() -> Void)?
@@ -285,7 +287,7 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         useContext(collection.source, for: .project)
         self.replying = replying
         quotedDraft = true
-        page = .local
+        page = .chat
         previewing = false
         setDraft(answer)
         resetNotice()
@@ -321,7 +323,7 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         // to this source and provider, including after closing the banner.
         quotedDraft = !draft.isEmpty
         previewing = false
-        page = analysis.isAnalysis ? .analysis : .local
+        page = analysis.isAnalysis ? .analysis : (localView == nil ? .chat : .local)
         resetNotice()
     }
 
@@ -370,7 +372,7 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         analyzing = false
         memoryKey = nil
         page = .local
-        previewing = copyOnly
+        previewing = false
         changeSource()
     }
 
@@ -419,7 +421,15 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         finish("Source changed. Refresh Context before continuing.")
     }
 
+    @objc private func browseHighlights() {
+        guard request == nil else { return }
+        page = .local
+        previewing = false
+        render()
+    }
+
     func showLocal() {
+        guard request == nil else { return }
         if let summary, !comparing {
             let view = SummaryHost(rootView: ReviewSummaryPane(model: summary))
             view.sizingOptions = []
@@ -434,7 +444,7 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
     @objc private func changePage() {
         guard pages.indices.contains(panel.modes.indexOfSelectedItem) else { return }
         page = pages[panel.modes.indexOfSelectedItem]
-        previewing = copyOnly && page == .chat
+        previewing = false
         render()
     }
 
@@ -443,6 +453,7 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         view.sizingOptions = []
         model.allowCurrentReply = scope == .current
         model.canEdit = [.draft, .document, .project].contains(scope)
+        model.canShowHistory = hasFileHistory && scope == .document
         model.canComment = [.document, .current, .previous, .diff, .diffExcerpts, .project].contains(scope)
         model.onChange = { [weak self] in self?.updateProgress() }
         model.onAction = { [weak self, weak model] action in
@@ -490,6 +501,7 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
             document: sourceURL, revision: revision, scope: scope, provider: provider,
             digest: digest.finalize())
 
+        let keepHighlights = page == .local && memoryKey?.scope == scope && localView != nil
         memoryKey = key
         analysis = session.overview(key) { AssistantOverview() }
         stale = !isCurrent
@@ -509,26 +521,37 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
                 summary.load()
             }
         }
-        if let summary, comparing || scope == .selection {
+        if let summary, comparing {
             let view = SummaryHost(rootView: ReviewSummaryPane(model: summary))
             view.sizingOptions = []
             localView = view
             summary.load()
         } else {
-            let localKey = AssistantMemory.Key(
-                document: sourceURL, revision: revision + "/local", scope: scope, provider: nil, digest: key.digest)
-            local = session.overview(localKey) {
-                let content = AssistantOverview()
-                content.load(
-                    source: selectedSource, partial: scope == .excerpt,
-                    markdown: [.document, .draft, .project, .excerpt, .current, .previous].contains(scope),
-                    project: scope == .project ? project : nil, background: true)
-                return content
-            }
-            local.stale = stale
-            localView = host(local)
+            localView = nil
+            local = AssistantOverview()
         }
-        if page != .chat { page = analysis.isAnalysis ? .analysis : .local }
+        if analysis.isAnalysis {
+            page = .analysis
+        } else {
+            page = keepHighlights || localView is SummaryHost ? .local : .chat
+        }
+    }
+
+    /// The document's structure is a navigation aid, never the default AI review.
+    private func loadHighlights() {
+        guard localView == nil, let key = memoryKey else { return }
+        let localKey = AssistantMemory.Key(
+            document: sourceURL, revision: revision + "/local", scope: scope, provider: nil, digest: key.digest)
+        local = session.overview(localKey) {
+            let content = AssistantOverview()
+            content.load(
+                source: selectedSource, partial: scope == .excerpt,
+                markdown: [.document, .draft, .project, .excerpt, .current, .previous].contains(scope),
+                project: scope == .project ? project : nil, background: true)
+            return content
+        }
+        local.stale = stale
+        localView = host(local)
     }
 
     private var visibleOverview: AssistantOverview? {
@@ -583,13 +606,11 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         }
         control.selectItem(at: pages.firstIndex(of: active) ?? 0)
         control.isEnabled = pending == nil
-        control.isHidden =
-            pages.count == 2 && active == .local && provider != nil
-            && conversation.turns(scope: scope, provider: provider).isEmpty
-        panel.progressLabel.setContentHuggingPriority(
-            control.isHidden ? NSLayoutConstraint.Priority(1) : .defaultHigh, for: .horizontal)
+        control.isHidden = active == .chat && !panel.welcome.isHidden && pages.count == 2
         switch active {
-        case .local: panel.display(localView)
+        case .local:
+            loadHighlights()
+            panel.display(localView)
         case .analysis: panel.display(analysisView)
         case .clarity: panel.display(qualityView)
         case .chat: panel.display(nil)
@@ -670,6 +691,7 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         connect(panel.replyFiles, #selector(includeReplyFiles))
         connect(panel.replyCancel, #selector(cancelReply))
         panel.source.addItems(withTitles: conversation.scopes.map { assistantString($0.rawValue) })
+        connect(panel.highlights, #selector(browseHighlights))
         connect(panel.modes, #selector(changePage))
         connect(panel.previousFinding, #selector(stepFinding(_:)))
         connect(panel.nextFinding, #selector(stepFinding(_:)))
@@ -994,7 +1016,7 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         } else {
             panel.transcript.show(turns, provider: provider?.title ?? "", pending: pending)
         }
-        panel.welcome.isHidden = previewing || pending != nil || !turns.isEmpty
+        panel.welcome.isHidden = previewing || pending != nil || !turns.isEmpty || replying != nil
         panel.transcript.isHidden = !panel.welcome.isHidden
         let heading: String
         let detail: String
@@ -1033,7 +1055,7 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         #if !APP_STORE
             updateSharingControl()
         #endif
-        panel.preview.isHidden = copyOnly
+        panel.preview.isHidden = false
         panel.reset.isHidden = copyOnly
         panel.preview.state = previewing ? .on : .off
         panel.preview.isEnabled = !busy
@@ -1152,7 +1174,7 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
                 preferredModel = provider?.preference
             }
             #if APP_STORE
-                if copyOnly != models.isEmpty { previewing = models.isEmpty }
+                if copyOnly != models.isEmpty { previewing = false }
                 copyOnly = models.isEmpty
             #endif
             let menu = panel.providers
@@ -1327,6 +1349,8 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         }
         #if APP_STORE
             if copyOnly {
+                previewing = true
+                render()
                 notice = assistantString(
                     writeClipboard(prompt) ? "Copied to the clipboard." : "Could not copy the text.")
                 updateControls()
@@ -1459,9 +1483,7 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
                 analysis.load(
                     source: fullSource, turn: turn,
                     partial: scope == .diffExcerpts || scope == .excerpt || scope == .checkpoint,
-                    markdown: [.document, .draft, .current, .previous, .excerpt, .project].contains(scope),
-                    project: scope == .project ? project : nil,
-                    qualitySource: scope == .diff ? conversation.contexts[.current] : nil, background: true)
+                    project: scope == .project ? project : nil, background: true)
                 page = .analysis
             }
             analyzing = false

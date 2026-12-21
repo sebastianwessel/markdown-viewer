@@ -291,13 +291,25 @@ Choose **Compare** in the toolbar or press **⇧⌘D** to compare the current fi
 
 In inline view, select current text only. Switch to **Side by Side** for deleted text or a selection that mixes versions. If the comment button is missing, try selecting a smaller passage or switching to raw Markdown. Saving a comment leaves both files untouched. You choose what to include in a review before sharing it.
 
-Files in a Git checkout show their change state directly in the tree. By default, choosing a marked Markdown file opens its comparison. After you explicitly choose **Read**, ordinary file lists keep readable documents in Read. Choose **Changed files** in the menu beside the star and select a file to compare it. Selecting an unchanged document in **All files**, **Recents** or **Favorites** returns you to reading. Compare keeps hidden sidebars and Notes in place. If the left sidebar is visible, Compare selects **Changed files**.
+Files in a Git checkout show their change state directly in the tree. By default, choosing a marked Markdown file opens its comparison. After you explicitly choose **Read**, ordinary file lists keep readable documents in Read. Choose **Changed files** in the menu beside the star and select a file to compare it. Selecting an unchanged document in **All files**, **Recents** or **Favorites** returns you to reading. Compare opens **Assistant** on the right when it fits. Local highlights appear without sending anything to a model. Choose **Analyze Changes** or ask a question when you want an interpretation. You can still switch to Outline or Notes. **Read** restores your previous inspector. The left sidebar stays closed if you hid it.
+
+### Trace a change through time
+
+Choose **Review → File History** in a Git checkout. The timeline also appears along the bottom of a local comparison. A saved edit on disk is the newest change, including staged and unstaged edits together. With no local edits, you see the last change to this file, even if other files have changed since.
+
+- Scroll over the ruler, drag its thumb or focus it and use the arrow keys. Each stop compares the version you chose with the one just before that change. **Last change** jumps to the newest stop. Expand the bar to see the date, author and commit title.
+- To follow one paragraph, select text in **Read** and choose **Paragraph History** from the context menu or Review menu. For a question with one verified document passage, choose **… → Question History** on the finding in Assistant. Switch back to **File** in the expanded bar to see unrelated edits too.
+- Use **Show** or add a comment on the displayed revision. Finish any pending question or comment before moving to another change. Close the timeline to return to Read and edit your working copy.
+
+![Six changes to a fictional Atlas runbook, with the copy timeout changing from 15 to 30](../site/assets/timeline.webp)
+
+History comes from the current branch’s first-parent path and the file on disk. It skips unrelated edits and follows recognized renames. **Partial** means the available history was limited or a passage could no longer be identified reliably. If no match is reliable, check the file history. Unsaved drafts and macOS backups are outside this timeline. Branch and pull request comparisons keep their selected revisions.
 
 The two selectors below Files answer different questions.
 
 - **Previous** is the target, such as `origin/main`. The left page starts at the last commit shared by both branches.
 - **Current** is the source you want to review, such as `origin/feature/rollout`. The right page shows the committed version on that branch.
-- **Working Copy** returns to the staged and unstaged changes on your own branch, compared with **Last Commit**.
+- **Working Copy** returns to your own branch and its **Last Change** comparison. Historical revisions show their dates in the selectors.
 
 Choose either branch first. The other side starts with your checked-out branch. Both selectors list local and fetched remote branches. If you choose the opposite side’s branch, the sides swap. If Files is hidden, use **View → Comparison baseline**. For newer branches, fetch in your Git client, then choose **View → Refresh Changes**.
 
@@ -411,11 +423,13 @@ Open **Assistant** beside **Outline** and **Notes**, click the sparkles button o
 
 ### Start with the text
 
-**Highlights** shows what Markdown Viewer can find locally, including headings, tasks, diagrams and [changes](#review-the-important-changes-first). Use **Show** to inspect a passage. Open the **…** menu beside a finding for **Mark reviewed**, **Dismiss** and any additional comment actions. **Reopen** restores an item. **Complete task…** and **Reopen task…** propose a change to an actual Markdown checkbox. Check the replacement, choose **Apply Edit**, then use **⌘Z** to undo or **⌘S** to save.
+For a new document, ask a question or choose **Analyze Document**. The assistant considers the text in its original language and quotes the original wording. The review count includes risks, conflicts, tasks, questions and proposed edits. Headings and sample questions don’t automatically become work to review.
+
+Choose **Browse offline highlights** to navigate headings, tasks and diagrams without a model. In Compare, [change highlights](#review-the-important-changes-first) open directly. Use **Show** to inspect a passage. Open the **…** menu beside a finding for **Mark reviewed**, **Dismiss** and any additional comment actions. **Reopen** restores an item. **Complete task…** and **Reopen task…** propose a change to an actual Markdown checkbox. Check the replacement, choose **Apply Edit**, then use **⌘Z** to undo or **⌘S** to save.
 
 ### Find instructions that leave room for guessing
 
-Open the fictional [East Quay pilot](../Examples/Atlas/product/clarity.md) in Read. In **Assistant → Highlights**, find **Timeout unit missing** and choose **Show**. “Set the request timeout to 30.” could mean 30 seconds or 30 milliseconds, a thousandfold difference. The finding’s **… → Ask author…** prepares a local question. Check it before saving. No message goes to the author until you share it.
+Open the fictional [East Quay pilot](../Examples/Atlas/product/clarity.md) in Read. In **Assistant → Browse offline highlights**, find **Timeout unit missing** and choose **Show**. “Set the request timeout to 30.” could mean 30 seconds or 30 milliseconds, a thousandfold difference. The finding’s **… → Ask author…** prepares a local question. Check it before saving. No message goes to the author until you share it.
 
 With **On This Mac**, ask “Does the instruction specify a unit for the request timeout?” When one instruction matches, a **Local check** can answer directly from the selected text. Follow the number to verify the wording. If the text is ambiguous, check the source before acting on a model’s suggestion.
 
@@ -473,7 +487,7 @@ You can also check **Always allow Codex for all documents** in the confirmation 
 
 **Resume an unfinished question.** Switching files or changing the comparison ends the conversation. Return to the file in the same tab and open **Ask Assistant**. The app can restore an unsent question after navigation or **Edit → Save → Read**. Check the current context and provider before sending. Restoring a question does not send it or restore temporary approvals.
 
-Each tab keeps up to eight unsent questions of up to 2 MiB each in memory. Recovery needs a matching local file version. If you rename the file in Markdown Viewer, the question follows it. Moving the file to Trash clears it. Closing the tab forgets its questions.
+Each tab keeps up to eight unsent questions of up to 2 MiB each in memory. Recovery needs a matching local file version. A question about a comparison also needs the same pair of Git revisions. If you rename the file in Markdown Viewer, the question follows it. Moving the file to Trash clears it. Closing the tab forgets its questions.
 
 **Start over.** Each provider and context has a separate conversation. Follow-ups can include up to six recent exchanges. **New Chat** clears the current conversation and draft and keeps saved sharing settings. Closing Assistant ends the session. **Stop** ends the wait but can’t recall a sent request.
 

@@ -44,13 +44,15 @@ nonisolated enum AppleAssistant {
     @available(macOS 26, *)
     @Generable
     struct Finding {
-        @Guide(description: "One of fact, task, risk, decision, conflict, question or diagram")
+        @Guide(description: "Finding category", .anyOf(AssistantFindings.Kind.tags.map(\.rawValue)))
         var kind: String
-        @Guide(description: "One short claim supported by the source. Preserve numbers and units.")
+        @Guide(
+            description: "One supported claim or actionable question in the requested language. Keep numbers and units."
+        )
         var claim: String
         @Guide(
             description:
-                "A unique verbatim substring copied from ONE source line, including original punctuation. No surrounding quotes or code fencing."
+                "A unique verbatim passage from one source line in its original language, including Markdown. No added quotes."
         )
         var excerpt: String
         @Guide(description: "Only for a conflict, the verbatim excerpt that contradicts the first.")
@@ -64,7 +66,7 @@ nonisolated enum AppleAssistant {
         var overview: String
         @Guide(
             description:
-                "Important supported findings in descending importance. Include unanswered questions only if stated.",
+                "Highest impact first. Include genuine unresolved decisions or gaps, never sample questions. May be empty.",
             .maximumCount(6))
         var findings: [Finding]
 

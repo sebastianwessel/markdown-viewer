@@ -40,7 +40,7 @@
 "Ask about this passage" = "Fragen zur Auswahl";
 "Ask about this document" = "Fragen zum Dokument";
 "Ask about these changes" = "Fragen zu den Änderungen";
-"welcome.question" = "Stelle unten eine Frage. Unter „Mehr“ siehst du vorab, was du teilst.";
+"welcome.question" = "Stelle eine Frage oder prüfe den Text auf Risiken, unklare Anweisungen und offene Entscheidungen.";
 "Copy the preview to use it in another app." = "Kopiere die Vorschau, um sie in einer anderen App zu verwenden.";
 "Send" = "Senden";
 "Send to %@" = "An %@ senden";
@@ -131,7 +131,8 @@
 "Review the replacement. You can undo it before saving." = "Prüfe die Änderung. Du kannst sie vor dem Speichern rückgängig machen.";
 "Apply Edit" = "Änderung anwenden";
 "Open in New Tab" = "In neuem Tab öffnen";
-"local.analysis" = "Gib einen Satz als Überblick und bis zu sechs Befunde mit genauen Textstellen aus. Priorisiere Entscheidungen, geänderte Grenzwerte, Risiken, Widersprüche und offene Aufgaben. Erfinde keine Probleme. Behalte in Zitaten Einheiten und Markdown bei.";
+"analysis.language" = "Prüfe die Bedeutung in allen vorliegenden Sprachen, auch bei Sprachwechseln. Formuliere Befunde auf Deutsch. Zitiere wörtlich und ändere jede Passage in ihrer Originalsprache. Gleichwertige Übersetzungen stimmen überein. Stelle zu jeder offenen Entscheidung oder Lücke eine konkrete Frage, auch wenn sie nur angedeutet ist. Lass Beispielfragen, rhetorische und bereits beantwortete Fragen aus. Überschriften und Satzzeichen allein sind kein Beleg. Benenne Sprachen, die du nicht beurteilen kannst.";
+"local.analysis" = "Gib einen Satz als Überblick und bis zu sechs Befunde mit genauen Textstellen aus. Priorisiere relevante Risiken, Widersprüche, geänderte Grenzwerte, Entscheidungen und offene Aufgaben. Fehlen belegbare Befunde, gib nur den Überblick aus.";
 "Edit applied. Review Since Checkpoint to recheck." = "Änderung übernommen. Wähle „Seit Prüfpunkt prüfen“.";
 "Last approved edit in this draft:" = "Letzte bestätigte Änderung in diesem Entwurf:";
 "Current file" = "Aktuelle Datei";
@@ -149,3 +150,4 @@
 "analysis.excerpt" = "Fasse nur diesen Auszug zusammen. Die Prüfung ist unvollständig.";
 "analysis.checkpoint" = "Prüfe die seit dem Prüfpunkt geänderten Zeilen und erkläre ihre Auswirkungen.";
 "Send Once" = "Einmal senden";
+"Browse offline highlights" = "Lokalen Überblick öffnen";

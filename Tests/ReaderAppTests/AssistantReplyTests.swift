@@ -123,6 +123,7 @@ final class AssistantReplyTests: XCTestCase {
     }
 
     private func start(_ chat: ReviewAssistant) throws {
+        chat.panel.highlights.performClick(nil)
         let local = chat.local
         let index = try XCTUnwrap(local.findings.items.firstIndex { $0.check != nil })
         local.perform(.reply, at: index, revision: local.revision)

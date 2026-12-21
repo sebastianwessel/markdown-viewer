@@ -40,7 +40,7 @@
 "Ask about this passage" = "Ask about this passage";
 "Ask about this document" = "Ask about this document";
 "Ask about these changes" = "Ask about these changes";
-"welcome.question" = "Ask a question below. Use More to preview what will be shared.";
+"welcome.question" = "Ask a question or analyze the text for risks, unclear instructions and open decisions.";
 "Copy the preview to use it in another app." = "Copy the preview to use it in another app.";
 "Send" = "Send";
 "Send to %@" = "Send to %@";
@@ -131,7 +131,8 @@
 "Review the replacement. You can undo it before saving." = "Review the replacement. You can undo it before saving.";
 "Apply Edit" = "Apply Edit";
 "Open in New Tab" = "Open in New Tab";
-"local.analysis" = "Give a one-sentence overview and up to six findings with exact source excerpts. Prioritize decisions, changed limits, risks, contradictions and unfinished tasks. Do not invent issues. Preserve units and Markdown in excerpts.";
+"analysis.language" = "Review meaning across all supplied languages, including mixed passages. Write findings in English. Quote exactly and edit in each passage’s original language. Equivalent translations agree. Ask one clear question per unresolved decision or gap, even if implicit. Exclude sample prompts, rhetorical and answered questions. Headings and punctuation alone prove nothing. Disclose any language you cannot assess.";
+"local.analysis" = "Give a one-sentence overview and up to six findings with exact excerpts. Prioritize material risks, conflicts, changed limits, decisions and open tasks. If none are supported, give only the overview.";
 "Edit applied. Review Since Checkpoint to recheck." = "Edit applied. Review Since Checkpoint to recheck.";
 "Last approved edit in this draft:" = "Last approved edit in this draft:";
 "Current file" = "Current file";
@@ -149,3 +150,4 @@
 "analysis.excerpt" = "Summarize only this excerpt. This is a partial review.";
 "analysis.checkpoint" = "Review the changed lines since the checkpoint and explain their impact.";
 "Send Once" = "Send Once";
+"Browse offline highlights" = "Browse offline highlights";

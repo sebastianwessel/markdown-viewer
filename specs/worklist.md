@@ -24,6 +24,8 @@ See [verification](verification.md) for results from all eight checks. Keep rele
 
 | Feedback | Outcome | Checks |
 | --- | --- | --- |
+| See the last relevant change and ask about it immediately. | Compare opens Assistant without model use. File, paragraph and cited question history share a compact timeline. | MD-GIT-CHANGES, MD-GIT-COMPARISON-LAYOUT |
+| Review documents in different languages. | Explicit AI analysis preserves original quotations. Offline navigation is optional and separate from the review count. | MD-REVIEW-ASSISTANT |
 | Reduce inspector controls and answer questions in place. | One primary analysis action, optional preview, accessible native composer and per-file edit review from replies. | MD-REVIEW-ASSISTANT, MD-WRITE |
 | Review a document without guessing at missing details. | Assistant unifies offline highlights, explicit analysis, source checks, review questions and undoable corrections. The fictional `Examples/Atlas` project includes reproducible checks in `Tests/AtlasEvaluation`. | MD-REVIEW-ASSISTANT, MD-WRITE |
 | Find changes in collapsed folders without a second line on each file. | Compact symbols mark changes up the tree. Type icons and filled folders distinguish Markdown and Mermaid. Open a diagram without leaving a draft. | MD-GIT-TREE-NAVIGATION |
@@ -43,7 +45,7 @@ See [verification](verification.md) for results from all eight checks. Keep rele
 | Launch forces a file choice. | Start in the last accessible folder or show Locations. Open a file, folder or PR directly. | MD-OPEN, MD-PROJECT-README |
 | The Documents block duplicates navigation and Git crowds out files. | One scrolling outline, a folder menu and a compact filter. Keep file selection separate from comparison checkmarks. | MD-GIT-TREE-NAVIGATION, MD-FILE-SHORTCUTS |
 | Expanding Git sections can leave blank groups and repeated errors. | Load on demand, omit empty groups, provide inline status and explicit retry. | MD-GIT-TREE-NAVIGATION |
-| The left pane mixes notes with navigation. | Keep Notes, Outline, Summary and Assistant on the right. | MD-WINDOW-DESIGN, MD-INTERACTION-CONTINUITY |
+| The left pane mixes notes with navigation. | Keep Outline, Notes and Assistant on the right. Assistant includes change highlights. | MD-WINDOW-DESIGN, MD-INTERACTION-CONTINUITY |
 | A PR should compare its branches even with local edits. | Pin both PR revisions and allow changing either side independently. | MD-GIT-BRANCH-REVIEW, MD-REVIEW-PULL |
 | Raw Markdown is hard to scan. | Preserve source text while styling emphasis, strike and underline. | MD-GIT-MIXED-RENDERING |
 

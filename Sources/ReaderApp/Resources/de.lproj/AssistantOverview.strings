@@ -1,4 +1,4 @@
-"instructions" = "Gib zuerst einen Überblick in einem Satz. Liste die wichtigsten Punkte zuerst auf, je einen pro Zeile. Beginne jede Zeile mit einem passenden Kürzel aus [risk], [conflict], [task], [decision], [question], [diagram] oder [fact]. Zitiere in derselben Zeile wörtlich, bei Widersprüchen beide Quellen. Kennzeichne Unsicherheit. Für eine sichere einzeilige Korrektur füge nach dem einzigen [[cite:alter Text]] ein => und den genauen Ersatz ein, mit einem Leerzeichen vor und nach =>. Lass unbelegte Aussagen weg.";
+"instructions" = "Gib zuerst einen Überblick in einem Satz. Liste belegte Befunde nach Auswirkung auf, je einen pro Zeile. Verwende unabhängig von der Sprache genau diese Kürzel: [risk], [conflict], [task], [decision], [question], [diagram] oder [fact]. Zitiere in derselben Zeile wörtlich, bei Widersprüchen beide Quellen. Kennzeichne Unsicherheit. Für eine sichere einzeilige Korrektur füge nach dem einzigen [[cite:alter Text]] ein => und den genauen Ersatz ein, mit einem Leerzeichen vor und nach =>. Fehlen Befunde, gib nur den Überblick aus.";
 "headingsCount" = "Überschriften %ld";
 "tasksCount" = "Aufgaben %ld/%ld";
 "diagramsCount" = "Diagramme %ld";
@@ -49,3 +49,4 @@
 "reply" = "Antworten";
 "actions" = "Weitere Aktionen";
 "fileEdits" = "%ld Änderungen prüfen …";
+"position" = "%ld von %ld";

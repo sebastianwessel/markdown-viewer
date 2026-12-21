@@ -95,7 +95,7 @@ enum AssistantClarity {
                     NSIntersectionRange($0.sourceRange, target.sourceRange).length > 0
                 }
                 guard cited || timer?.passage.start == target.sourceRange.location else { continue }
-                let question = "[question] " + label + " · " + issue.question
+                let question = "[question] " + label + " · " + issue.explanation + " " + issue.question
                 let result = question + " [[cite:" + target.quote + "]]"
                 let refs = AssistantEvidence.parse(result, in: source).evidence
                 return refs.map(\.sourceRange) == [target.sourceRange] ? result : question

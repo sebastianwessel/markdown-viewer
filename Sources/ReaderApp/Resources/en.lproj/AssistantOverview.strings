@@ -1,4 +1,4 @@
-"instructions" = "Start with a one-sentence overview. List the most important findings first, one per line. Start each line with one applicable tag, [risk], [conflict], [task], [decision], [question], [diagram] or [fact]. Include exact citations on that line, both sources for a conflict. Flag uncertainty. For a safe one-line fix append => and the exact replacement after the sole [[cite:old text]], with one space on each side of =>. Omit unsupported claims.";
+"instructions" = "Start with a one-sentence overview. List supported findings by impact, one per line. Use these exact tags even across languages: [risk], [conflict], [task], [decision], [question], [diagram] or [fact]. Cite on the same line, both sources for a conflict. Flag uncertainty. For a safe one-line fix append => and the exact replacement after the sole [[cite:old text]], with one space on each side of =>. With no findings, give only the overview.";
 "headingsCount" = "Headings %ld";
 "tasksCount" = "Tasks %ld/%ld";
 "diagramsCount" = "Diagrams %ld";
@@ -49,3 +49,4 @@
 "reply" = "Reply";
 "actions" = "More actions";
 "fileEdits" = "Review %ld edits…";
+"position" = "%ld of %ld";

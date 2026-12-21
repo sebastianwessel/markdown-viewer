@@ -145,6 +145,13 @@ extension ReaderView {
                 range: range, perform: index == 0 ? actions.comment : actions.highlight)
             result.insertItem(item, at: index)
         }
+        if let history = selectionHistory?() {
+            let item = NSMenuItem(title: history.title, action: #selector(useSelectionMenu(_:)), keyEquivalent: "")
+            item.image = NSImage(systemSymbolName: "clock.arrow.circlepath", accessibilityDescription: nil)
+            item.target = self
+            item.representedObject = MenuSelection(range: range, perform: history.perform)
+            result.insertItem(item, at: 2)
+        }
         return result
     }
 

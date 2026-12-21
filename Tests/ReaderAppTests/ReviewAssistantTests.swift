@@ -37,7 +37,7 @@ final class ReviewAssistantTests: XCTestCase {
         var prompts = [String]()
         chat.services.localAnswer = { text in
             prompts.append(text)
-            return "[decision] Ship [[cite:Deploy Friday.]]"
+            return "[task] Ship [[cite:Deploy Friday.]]"
         }
         let panel = chat.panel
         type("Which day?", in: chat)
@@ -66,6 +66,53 @@ final class ReviewAssistantTests: XCTestCase {
             prompts.last?.contains(String(format: assistantString("Remaining findings: %ld of %ld."), 0, 1)) == true)
         XCTAssertTrue(chat.analysis.isAnalysis)
         XCTAssertEqual(chat.analysis.remaining, 0)
+    }
+
+    func testNewAssistantWaitsForExplicitAnalysisAndKeepsNavigationSeparate() async throws {
+        let source = """
+            # 運用手順
+            ## Déploiement
+            Decision: approved
+            ¿Cómo empezar?
+            Wann starten wir?
+            誰が担当しますか？
+            المسؤول غير محدد
+            """
+        let chat = try await localChat(markdown: source)
+        defer { chat.close() }
+        var count = 0
+        chat.services.localAnalysis = { text in
+            count += 1
+            XCTAssertTrue(text.contains(assistantString("analysis.language")))
+            return """
+                The owner is missing.
+                [question] Who owns this? [[cite:المسؤول غير محدد]]
+                [fact] Approved [[cite:Decision: approved]]
+                """
+        }
+        let panel = chat.panel
+        panel.source.selectItem(withTitle: assistantString("Document"))
+        try press(panel.source)
+        XCTAssertFalse(panel.welcome.isHidden)
+        XCTAssertTrue(panel.progressLabel.isHidden)
+        XCTAssertTrue(panel.transcript.isHidden)
+        XCTAssertEqual(chat.local.total, 0)
+        try press(panel.highlights)
+        XCTAssertEqual(chat.local.findings.items.map(\.kind), [.section, .section])
+        XCTAssertEqual(count, 0)
+        try press(try XCTUnwrap(panel.suggestions.arrangedSubviews.first as? NSButton))
+        try await wait { panel.refresh.isEnabled }
+        XCTAssertEqual(count, 1)
+        XCTAssertEqual(chat.analysis.findings.items.map(\.kind), [.question, .fact])
+        XCTAssertEqual(chat.analysis.aiTotal, 1)
+        XCTAssertEqual(chat.analysis.aiRemaining, 1)
+        XCTAssertEqual(chat.analysis.findings.items.first?.evidence.first?.quote, "المسؤول غير محدد")
+        chat.analysis.mark(0, .reviewed, revision: chat.analysis.revision)
+        XCTAssertEqual(chat.analysis.aiRemaining, 0)
+        try press(panel.reset)
+        XCTAssertFalse(panel.welcome.isHidden)
+        XCTAssertTrue(panel.progressLabel.isHidden)
+        XCTAssertEqual(count, 1)
     }
 
     func testPrimaryCommandPreviewsOnlyTheExcerptUsedByLocalAnalysis() async throws {

@@ -491,6 +491,17 @@ struct GitInspection: Sendable {
         try readIfPresent(url).flatMap { String(data: $0, encoding: .utf8) }
     }
 
+    /// Pin exactly one working document without walking the whole change list.
+    func timelineSource(_ url: URL) throws -> (root: URL, head: String?, branch: String?, path: String, data: Data?) {
+        guard url.isFileURL, ReaderView.isMarkdownFile(url) else { throw GitInspectionError.unsupported }
+        let file = url.standardizedFileURL
+        let repo = try checkout(in: containingDirectory(for: file))
+        let prefix = repo.root.path + "/"
+        guard file.path.hasPrefix(prefix), !file.path.contains("\0") else { throw GitInspectionError.unsupported }
+        let path = String(file.path.dropFirst(prefix.count))
+        return (repo.root, repo.commit, repo.sourceRef, path, try readIfPresent(file))
+    }
+
     func reviewText(path: String, commit: String, root: URL) throws -> String? {
         guard Self.isCommitID(commit),
             !path.isEmpty, !path.hasPrefix("/"), !path.contains("\0"),
@@ -535,7 +546,7 @@ struct GitInspection: Sendable {
     }
 
     // Diff exactly the captured bytes, even if an editor saves again during the comparison.
-    private func patch(_ change: GitChange, old: Data?, new: Data?) throws -> String {
+    func patch(_ change: GitChange, old: Data?, new: Data?) throws -> String {
         guard change.status != .clean else { return "" }
         let manager = FileManager.default
         let folder = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString)

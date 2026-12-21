@@ -27,11 +27,13 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         window?.toolbar?.items.first { $0.itemIdentifier == Self.compareID } as? NSToolbarItemGroup
     }
     private(set) var writer: WritingWindow?
+    private var compareInspector: InspectorState?
+    private var followComparison = false
     private var readingInspector: InspectorState?
     private var restoreOutlineAfterPreview = false
     private var restoreFiles = false
     var writingChanged: (() -> Void)?
-    private var changedFiles: [String: GitChange] = [:]
+    private(set) var changedFiles: [String: GitChange] = [:]
     private var statusRequest: Task<Void, Never>?
     private var statusRevision = 0
     private var statusRoot: URL?
@@ -44,7 +46,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
     private typealias FileVersion = WorkspaceFile.Version
 
     private var chat: (assistant: ReviewAssistant, revision: UUID?, selection: String?, version: FileVersion?)?
-    private var chatDrafts: [(url: URL, version: FileVersion, question: String)] = []
+    private var chatDrafts: [(url: URL, version: FileVersion, revisions: String?, question: String)] = []
     var activeAssistant: ReviewAssistant? { chat?.assistant }
     private weak var chatSelectionReader: ReaderView?
     private var chatSelectionRange = NSRange()
@@ -191,7 +193,10 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         sidebar.summary.onShow = { [weak comparison] id, item, comment in
             comparison?.revealSummary(id, item: item, comment: comment) == true
         }
-        sidebar.onEndChat = { [weak self] in self?.activeAssistant?.close() }
+        sidebar.onEndChat = { [weak self] in
+            self?.followComparison = false
+            self?.activeAssistant?.close()
+        }
         sidebar.onChatVisibility = { [weak self] visible in
             guard let self else { return }
             resizeInspector(forChat: visible)
@@ -229,6 +234,9 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
             guard let self else { return }
             if comparison.isActive {
                 setStatuses(files, root: repositoryRoot)
+                if comparison.isHistorical && files?.markdown.isEmpty == true && !reviewingFiles {
+                    reviewSidebar.leaveChangedFiles()
+                }
             } else {
                 // Branch badges must never activate working-copy comparisons.
                 if statusBaseline != .workingTree { setStatuses(nil, root: repositoryRoot, loading: true) }
@@ -238,12 +246,42 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         comparison.onShowProperties = { [weak self] in self?.properties.show() }
         comparison.onModeChanged = { [weak self] in
             guard let self else { return }
+            if comparison.isActive && compareInspector == nil {
+                compareInspector = inspectorState
+                followComparison = true
+            }
             self.review?.comparisonContexts = comparison.reviewContexts
             history.setReview(comparison.isActive ? comparison.baseline : nil,
                               readingViewport: reader.contentView.bounds.origin)
             updateDocumentPresentation()
+            syncCompareInspector()
             activeAssistant?.refreshHighlights()
             updateReviewActions()
+        }
+        comparison.canAdaptLayout = { [weak self] in
+            self?.review?.isComposing != true && self?.window?.attachedSheet == nil
+        }
+        comparison.timeline.canChange = { [weak self] in
+            guard let self else { return false }
+            return canReviewRepository && activeAssistant?.canReplaceDraft != false && activeCommentIntent == nil
+        }
+        comparison.timeline.onClose = { [weak self] in
+            guard let self, comparison.timeline.canChange?() == true else {
+                NSSound.beep()
+                return
+            }
+            toggleChanges(nil)
+        }
+        reader.selectionHistory = { [weak self] in
+            guard let self, let focus = paragraphFocus else { return nil }
+            let url = documentURL
+            return (
+                timelineString("passageHistory"),
+                { [weak self] in
+                    guard let self, url == documentURL, !comparison.isActive else { return }
+                    openTimeline(focus)
+                }
+            )
         }
         reader.onMedia = { [weak self] media in self?.present(media) }
         reader.onFullScreenMedia = { [weak self] media in self?.present(media, fullScreen: true) }
@@ -370,7 +408,8 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
             window?.attachedSheet == nil, availableOriginalURL != nil
         else { return false }
         // Only a local working-copy comparison has an unambiguous edit destination.
-        return !comparison.isActive || (comparison.baseline == .workingTree && comparison.summaryInput != nil)
+        return !comparison.isActive
+            || (comparison.baseline == .workingTree && !comparison.isHistorical && comparison.summaryInput != nil)
     }
 
     func canBeginEditing(_ url: URL) -> Bool {
@@ -548,7 +587,8 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
     func markdownSaved(at url: URL) {
         if documentURL?.path == url.path {
             // Only our own atomic save may carry a pending question across a file-number change.
-            if let index = chatDrafts.firstIndex(where: { $0.url == url }), chatDrafts[index].version == readingVersion,
+            if let index = chatDrafts.firstIndex(where: { $0.url == url && $0.revisions == nil }),
+                chatDrafts[index].version == readingVersion,
                 let saved = FileVersion(url)
             {
                 chatDrafts[index].version = saved
@@ -754,7 +794,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
     func fileMoved(from source: URL, to destination: URL?) {
         if let destination {
             forgetChatDraft(for: destination)
-            if let index = chatDrafts.firstIndex(where: { $0.url == source }) {
+            for index in chatDrafts.indices where chatDrafts[index].url == source {
                 chatDrafts[index].url = destination
             }
         } else {
@@ -900,6 +940,41 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         }
         review?.isComparisonActive = comparison.isActive
         updateGuidance()
+    }
+
+    private var paragraphFocus: TimelineController.Focus? {
+        guard isInRepository, !comparison.isActive, writer == nil, reader.textView.selectedRange().length > 0,
+            let source = readingSource,
+            let range = reader.sourceRange(for: reader.textView.selectedRange()), range.length > 0
+        else { return nil }
+        return .init(source: source, range: range, question: false)
+    }
+
+    @objc func showParagraphHistory() {
+        guard let focus = paragraphFocus else { return }
+        openTimeline(focus)
+    }
+
+    @objc func showFileHistory() { openTimeline(nil) }
+
+    private func openTimeline(_ focus: TimelineController.Focus?) {
+        guard canReviewRepository, let documentURL, activeAssistant?.canReplaceDraft != false, canLeaveDocument(),
+            refreshReadingCopy(), focus == nil || Self.sameSource(focus?.source, readingSource)
+        else {
+            NSSound.beep()
+            return
+        }
+        cancelStatusRequest()
+        pendingSidebarSelection = nil
+        pendingFileReview = nil
+        prefersReading = false
+        comparison.nextFocus = focus
+        followComparison = true
+        if comparison.isActive {
+            comparison.refresh(for: documentURL, baseline: .workingTree, root: repositoryRoot)
+        } else {
+            comparison.toggle(for: documentURL, baseline: .workingTree, root: repositoryRoot)
+        }
     }
 
     @objc func toggleChanges(_ sender: Any?) {
@@ -1219,6 +1294,15 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
             if !menu.items.isEmpty { menu.addItem(.separator()) }
             if documentURL != nil, repositoryRoot != nil {
                 menu.addItem(
+                    withTitle: timelineString("history"), action: #selector(showFileHistory), keyEquivalent: ""
+                ).target = self
+                if paragraphFocus != nil {
+                    menu.addItem(
+                        withTitle: timelineString("passageHistory"), action: #selector(showParagraphHistory),
+                        keyEquivalent: ""
+                    ).target = self
+                }
+                menu.addItem(
                     withTitle: guidanceString("Review Changed Files"), action: #selector(reviewChangedFiles),
                     keyEquivalent: ""
                 ).target = self
@@ -1363,6 +1447,11 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
     private func assistantAction(_ scope: ReviewAssistant.Scope, action: AssistantOverview.Action, source: String) {
         guard let window, window.attachedSheet == nil, let assistant = activeAssistant else { return }
         switch action {
+        case .history(let item, let question):
+            guard scope == .document, Self.sameSource(assistantSource(scope), source),
+                let range = Range(item.sourceRange, in: source), source[range].utf8.elementsEqual(item.quote.utf8)
+            else { return }
+            openTimeline(.init(source: source, range: item.sourceRange, question: question))
         case .compare(let items):
             guard items.count >= 2 else { return }
             let alert = NSAlert()
@@ -1538,12 +1627,35 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
     private let draftIdentity = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent(UUID().uuidString)
         .appendingPathComponent("Untitled.md")
 
-    @objc private func askAssistant() {
+    private var canDockAssistant: Bool {
+        guard let size = window?.contentLayoutRect.size else { return false }
+        return (comparison.isActive || size.width >= (contents.isCollapsed ? 790 : 960)) && size.height >= 480
+            && availableInspectorWidth >= Self.minimumChatWidth
+    }
+
+    private func syncCompareInspector() {
+        if comparison.isActive {
+            guard followComparison, comparison.isReady, writer == nil, activeAssistant == nil,
+                activeCommentIntent == nil, canDockAssistant
+            else { return }
+            openAssistant(automatic: true)
+        } else if let prior = compareInspector {
+            compareInspector = nil
+            followComparison = false
+            guard writer == nil, activeCommentIntent == nil, review?.isComposing != true else { return }
+            if prior.tab == .chat && !prior.collapsed && canDockAssistant { openAssistant(automatic: true) }
+            restoreInspector(prior)
+        }
+    }
+
+    @objc private func askAssistant() { openAssistant(automatic: false) }
+
+    private func openAssistant(automatic: Bool) {
         guard canAsk, let window else { return }
         let documentURL = self.documentURL ?? draftIdentity
         let input = comparison.summaryInput
         let snapshot = input?.snapshot
-        let target = writer?.editor ?? findTarget
+        let target = automatic ? nil : (writer?.editor ?? findTarget)
         let surface = target?.enclosingScrollView as? ReaderView
         let range = target?.selectedRange() ?? NSRange()
         let selected = target.flatMap { view -> String? in
@@ -1595,7 +1707,8 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         assistant.onAction = { [weak self] scope, action, source in
             self?.assistantAction(scope, action: action, source: source)
         }
-        if isInRepository {
+        assistant.hasFileHistory = isInRepository && !comparison.isActive && writer == nil
+        if isInRepository && !comparison.isHistorical {
             if writer == nil { assistant.onFeedback = { [weak self] in self?.pullComments() } }
             let updating = activePull != nil || writer?.reviewPull != nil
             assistant.publishTitle = updating ? "Review PR Changes…" : "Create Pull Request…"
@@ -1607,30 +1720,35 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
             writer: writer != nil)
         if let before = writer?.assistantCheckpoint { assistant.restoreCheckpoint(before) }
         assistant.onClose = { [weak self] in self?.endChat() }
-        let size = window.contentLayoutRect.size
-        if size.width >= (contents.isCollapsed ? 790 : 960), size.height >= 480,
-            availableInspectorWidth >= Self.minimumChatWidth
-        {
+        if canDockAssistant {
             inspectorWasCollapsed = outline.isCollapsed
             outline.isCollapsed = false
             assistant.dock(in: sidebar)
         } else {
             assistant.present(in: window)
         }
-        if writer == nil, let index = chatDrafts.firstIndex(where: { $0.url == documentURL }) {
+        if writer == nil,
+            let index = chatDrafts.firstIndex(where: {
+                $0.url == documentURL && $0.revisions == assistant.questionRevisions
+            })
+        {
             let saved = chatDrafts.remove(at: index)
             if saved.version == readingVersion { assistant.restoreQuestion(saved.question) }
         }
     }
 
-    // Keep only unsent text for the last eight files in this tab. The next
+    // Keep only unsent text for the last eight contexts in this tab. The next
     // session rebuilds its context, history and permissions from scratch.
     private func retireChat() {
         guard let chat else { return }
-        if writer == nil, let documentURL, let version = chat.version, let question = chat.assistant.unsentQuestion {
-            forgetChatDraft(for: documentURL)
+        if writer == nil, let version = chat.version,
+            let question = chat.assistant.unsentQuestion
+        {
+            let url = chat.assistant.sourceURL
+            let revisions = chat.assistant.questionRevisions
+            chatDrafts.removeAll { $0.url == url && $0.revisions == revisions }
             if chatDrafts.count == 8 { chatDrafts.removeFirst() }
-            chatDrafts.append((documentURL, version, question))
+            chatDrafts.append((url, version, revisions, question))
         }
         chat.assistant.close()
     }
@@ -1661,7 +1779,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
             outline.automaticMaximumThickness = 580
             outline.minimumThickness = Self.minimumChatWidth
             outline.preferredThicknessFraction = 0.37
-            target = chatWidth ?? max(410, min(480, panes.bounds.width * 0.37))
+            target = chatWidth ?? max(Self.minimumChatWidth, min(480, panes.bounds.width * 0.34))
         } else {
             guard let navigationWidth else { return }
             self.navigationWidth = nil
@@ -2136,6 +2254,9 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         case #selector(createDecisionRecord): return decisionCandidate != nil
         case #selector(showSummary): return comparison.summaryInput != nil && review?.isComposing != true
         case #selector(summarizeFile): return canAsk && comparison.summaryInput?.hasPatch == true
+        case #selector(showFileHistory): return canReviewRepository && activeAssistant?.canReplaceDraft != false
+        case #selector(showParagraphHistory):
+            return paragraphFocus != nil && canReviewRepository && activeAssistant?.canReplaceDraft != false
         case #selector(askAssistant): return canAsk
         case #selector(reviewChangedFiles): return documentURL != nil && canReviewRepository
         case #selector(reviewPullRequest): return canReviewRepository || canChoosePullRepository
@@ -2515,6 +2636,7 @@ extension ReaderWindow {
     }
 
     private func inspectorChanged() {
+        if comparison.isActive { followComparison = sidebar.showsChat }
         previousInspector = nil
         if agentReturn != nil { agentReturn?.inspector = inspectorState }
         if inspectorWasCollapsed != nil { inspectorWasCollapsed = false }

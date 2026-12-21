@@ -35,6 +35,7 @@ final class AssistantClarityTests: XCTestCase {
             "[decision] Set the request timeout to 30 seconds during gateway preparation. [[cite:\(instruction)]]"
         let reply = await AssistantClarity.checkedAnalysis(guessed + "\n" + correct, source: source, project: nil)
         XCTAssertFalse(reply.contains("30 seconds"))
+        XCTAssertTrue(reply.contains(localized("unit.detail", table: "AssistantClarity")))
         XCTAssertTrue(reply.contains(localized("unit.question", table: "AssistantClarity")))
         XCTAssertTrue(reply.contains(correct))
         XCTAssertEqual(AssistantEvidence.parse(reply, in: source).evidence.map(\.quote), [instruction, export])

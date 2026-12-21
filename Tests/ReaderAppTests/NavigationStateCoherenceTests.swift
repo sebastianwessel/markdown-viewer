@@ -1,6 +1,7 @@
 import AppKit
 import ReaderRendering
 import XCTest
+
 @testable import ReaderApp
 
 @MainActor
@@ -35,7 +36,9 @@ final class NavigationStateCoherenceTests: XCTestCase {
             process.executableURL = URL(fileURLWithPath: "/usr/bin/git")
             process.currentDirectoryURL = root
             process.arguments = ["-c", "user.name=Test", "-c", "user.email=test@example.invalid"] + arguments
-            process.environment = ["PATH": "/usr/bin:/bin", "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1"]
+            process.environment = [
+                "PATH": "/usr/bin:/bin", "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1",
+            ]
             try process.run()
             process.waitUntilExit()
             XCTAssertEqual(process.terminationStatus, 0)
@@ -306,8 +309,10 @@ final class NavigationStateCoherenceTests: XCTestCase {
         writers.refreshPullStatuses(in: files.root, submitting: nil, branchesChanged: false)
         XCTAssertEqual(session.summaryInput?.id, before.id)
         window.endSheet(panel)
-        try await waitUntil { session.summaryInput?.snapshot.change.status == .clean }
-        XCTAssertEqual(session.summaryInput?.snapshot.changes.map(\.path), ["Removed.md"])
+        try await waitUntil { session.isHistorical && session.summaryInput?.id != before.id }
+        XCTAssertEqual(session.summaryInput?.snapshot.old, before.snapshot.old)
+        XCTAssertEqual(session.summaryInput?.snapshot.new, before.snapshot.new)
+        XCTAssertEqual(controller.changedFiles.values.map(\.path), ["Removed.md"])
         XCTAssertEqual(session.baseline, .workingTree)
         XCTAssertEqual(controller.documentURL, files.edited)
     }
@@ -465,51 +470,169 @@ final class NavigationStateCoherenceTests: XCTestCase {
         XCTAssertEqual(controller.availableOriginalURL, files.edited)
     }
 
-    func testToggleKeepsHiddenSidebarAndNotesAndRefreshRebindsOriginal() async throws {
-        _ = NSApplication.shared
-        let files = try Fixture()
-        defer { try? FileManager.default.removeItem(at: files.root) }
-        let controller = try ReaderWindow(url: files.edited)
-        defer { controller.close() }
-        let split = try XCTUnwrap(controller.window?.contentViewController as? NSSplitViewController)
-        let sidebar = try XCTUnwrap(split.splitViewItems.first?.viewController as? ReviewSidebar)
-        let session = try XCTUnwrap(split.splitViewItems[1].viewController as? DocumentReviewSession)
-        let inspector = try XCTUnwrap(split.splitViewItems.last?.viewController as? ContentsSidebar)
-        XCTAssertTrue(sidebar.notesView.isDescendant(of: inspector.view))
-        XCTAssertFalse(sidebar.notesView.isDescendant(of: sidebar.view))
-        let tabs = try XCTUnwrap(inspector.view.subviews.compactMap { $0 as? NSSegmentedControl }.first)
-        tabs.selectedSegment = 1
-        XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(tabs.action), to: tabs.target, from: tabs))
-        split.splitViewItems[0].isCollapsed = true
-        let change = menuItem(#selector(ReaderWindow.toggleChanges(_:)))
-        let finder = menuItem(#selector(ReaderWindow.showInFinder(_:)))
-        let printItem = menuItem(#selector(ReaderWindow.printMarkdown(_:)))
-        controller.toggleChanges(nil)
-        try await waitUntil { session.isReady }
-        XCTAssertEqual(tabs.selectedSegment, 1)
-        XCTAssertTrue(split.splitViewItems[0].isCollapsed)
-        XCTAssertTrue(controller.validateMenuItem(change))
-        XCTAssertEqual(change.state, .on)
-        XCTAssertEqual(change.title, localized("toolbar.hideChanges"))
-        try FileManager.default.removeItem(at: files.edited)
-        controller.refreshChanges(nil)
-        try await waitUntil { session.isReady && session.showsBefore }
-        XCTAssertNil(controller.editor)
-        XCTAssertNil(controller.sharingPicker)
-        XCTAssertFalse(controller.validateMenuItem(finder))
-        XCTAssertTrue(controller.validateMenuItem(printItem))
-        XCTAssertEqual(session.focusedReader.headings.first?.title, "Before")
-        try Data("# Restored\n".utf8).write(to: files.edited)
-        controller.refreshChanges(nil)
-        try await waitUntil { session.isReady && !session.showsBefore }
-        XCTAssertTrue(controller.validateMenuItem(finder))
-        XCTAssertNotNil(controller.editor)
-        XCTAssertNotNil(controller.sharingPicker)
-        controller.toggleChanges(nil)
-        XCTAssertEqual(controller.reader.headings.first?.title, "Restored")
-        XCTAssertTrue(controller.validateMenuItem(change))
-        XCTAssertEqual(change.state, .off)
-        XCTAssertEqual(tabs.selectedSegment, 1)
-        XCTAssertTrue(split.splitViewItems[0].isCollapsed)
-    }
+    #if !APP_STORE
+        func testTimelineFollowsOnlyTheSelectedParagraphAndRebindsAssistantToEachRevision() async throws {
+            _ = NSApplication.shared
+            let files = try Fixture()
+            defer { try? FileManager.default.removeItem(at: files.root) }
+            let older =
+                try String(contentsOf: files.clean, encoding: .utf8)
+                + "\n# Pilot\n\nSet the request timeout to 20 seconds.\n\n## End\n"
+            let current = older.replacingOccurrences(of: "20 seconds", with: "30 seconds")
+            for (index, version) in [older, current, current + "\nOther edits.\n"].enumerated() {
+                try Data(version.utf8).write(to: files.clean)
+                try files.git("commit", "-qm", "Step \(index)", "--", "Clean.md")
+            }
+            try files.git("commit", "-qm", "Unrelated", "--", "Edited.md")
+            let controller = try ReaderWindow(url: files.clean)
+            defer { controller.close() }
+            let window = try XCTUnwrap(controller.window)
+            window.setContentSize(NSSize(width: 1280, height: 735))
+            let split = try XCTUnwrap(window.contentViewController as? NSSplitViewController)
+            split.view.layoutSubtreeIfNeeded()
+            let session = try XCTUnwrap(split.splitViewItems[1].viewController as? DocumentReviewSession)
+            let inspector = try XCTUnwrap(split.splitViewItems[2].viewController as? ContentsSidebar)
+            split.splitViewItems[2].isCollapsed = true
+            let text = controller.reader.textView
+            text.setSelectedRange((text.string as NSString).range(of: "request timeout"))
+            controller.showParagraphHistory()
+            try await waitUntil { session.isReady }
+            XCTAssertTrue(session.timeline.focused)
+            XCTAssertEqual(session.timeline.count, 2)
+            XCTAssertEqual(session.timeline.selectedIndex, 1)
+            XCTAssertTrue(session.isHistorical)
+            XCTAssertEqual(session.summaryInput?.snapshot.old, Data(older.utf8))
+            XCTAssertEqual(session.summaryInput?.snapshot.new, Data(current.utf8))
+            XCTAssertTrue(inspector.showsChat)
+            XCTAssertFalse(split.splitViewItems[2].isCollapsed)
+            let id = try XCTUnwrap(session.summaryInput?.id)
+            let first = try XCTUnwrap(controller.activeAssistant)
+            XCTAssertTrue(first.isDocked)
+            XCTAssertTrue(first.canReplaceDraft)
+            XCTAssertFalse(controller.validateMenuItem(menuItem(#selector(ReaderWindow.editMarkdown(_:)))))
+            session.timeline.bar.onSelect?(0)
+            try await waitUntil { session.summaryInput?.id != id }
+            XCTAssertEqual(session.summaryInput?.snapshot.new, Data(older.utf8))
+            XCTAssertTrue(inspector.showsChat)
+            XCTAssertFalse(controller.activeAssistant === first)
+            session.timeline.bar.onFocus?(false)
+            try await waitUntil { !session.timeline.focused }
+            XCTAssertEqual(session.timeline.count, 4)
+            XCTAssertEqual(session.timeline.selectedIndex, 3)
+            XCTAssertEqual(session.summaryInput?.snapshot.old, Data(current.utf8))
+            XCTAssertEqual(session.summaryInput?.snapshot.new, try Data(contentsOf: files.clean))
+            session.timeline.bar.onClose?()
+            XCTAssertFalse(session.isActive)
+            XCTAssertTrue(split.splitViewItems[2].isCollapsed)
+            XCTAssertNil(controller.activeAssistant)
+            XCTAssertNil(session.timeline.bar.superview)
+            controller.toggleChanges(nil)
+            try await waitUntil { session.isReady }
+            let question = "Who changed the timeout?"
+            XCTAssertTrue(try XCTUnwrap(controller.activeAssistant).prepareDraft(question))
+            XCTAssertEqual(session.timeline.canChange?(), false)
+            controller.toggleChanges(nil)
+            inspector.onOpenAssistant?()
+            XCTAssertNil(controller.activeAssistant?.unsentQuestion)
+            controller.toggleChanges(nil)
+            try await waitUntil { session.isReady }
+            XCTAssertEqual(controller.activeAssistant?.unsentQuestion, question)
+            let menu = try XCTUnwrap(controller.comparisonBaselineMenu())
+            XCTAssertTrue(menu.items.contains { $0.state == .on && $0.representedObject == nil })
+            XCTAssertFalse(
+                menu.items.contains {
+                    $0.state == .on && $0.representedObject as? GitComparisonBaseline == .workingTree
+                })
+        }
+
+        func testTimelineFromCitedQuestionAndDirtyComparisonWithManualInspectorChoice() async throws {
+            _ = NSApplication.shared
+            let files = try Fixture()
+            defer { try? FileManager.default.removeItem(at: files.root) }
+            let question = "Set the request timeout to 30."
+            let source = try String(contentsOf: files.clean, encoding: .utf8) + "\n# Pilot\n\n" + question + "\n"
+            try Data(source.utf8).write(to: files.clean)
+            let controller = try ReaderWindow(url: files.clean)
+            defer { controller.close() }
+            let window = try XCTUnwrap(controller.window)
+            window.setContentSize(NSSize(width: 1280, height: 735))
+            let split = try XCTUnwrap(window.contentViewController as? NSSplitViewController)
+            split.view.layoutSubtreeIfNeeded()
+            let session = try XCTUnwrap(split.splitViewItems[1].viewController as? DocumentReviewSession)
+            let inspector = try XCTUnwrap(split.splitViewItems[2].viewController as? ContentsSidebar)
+            inspector.onOpenAssistant?()
+            let model = try XCTUnwrap(controller.activeAssistant?.analysis)
+            let answer = AssistantEvidence.parse("[question] Which unit? [[cite:\(question)]]", in: source)
+            model.load(
+                source: source, turn: .init(question: "Review", answer: answer.answer, evidence: answer.evidence))
+            XCTAssertTrue(model.canShowHistory)
+            model.perform(.history, at: 0, revision: UUID())
+            XCTAssertFalse(session.isActive)
+            model.perform(.history, at: 0, revision: model.revision)
+            try await waitUntil { session.isReady }
+            XCTAssertTrue(session.timeline.focused)
+            XCTAssertFalse(session.isHistorical)
+            XCTAssertTrue(inspector.showsChat)
+            let tabs = try XCTUnwrap(inspector.view.subviews.compactMap { $0 as? NSSegmentedControl }.first)
+            tabs.selectedSegment = 0
+            XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(tabs.action), to: tabs.target, from: tabs))
+            session.timeline.bar.onFocus?(false)
+            try await waitUntil { !session.timeline.focused }
+            session.timeline.bar.onSelect?(0)
+            try await waitUntil { session.isHistorical }
+            XCTAssertFalse(inspector.showsChat)
+            controller.toggleChanges(nil)
+            XCTAssertTrue(inspector.showsChat)
+            XCTAssertFalse(session.isActive)
+        }
+
+        func testCompareOpensAssistantAndRestoresNotesAndHiddenFileSidebar() async throws {
+            _ = NSApplication.shared
+            let files = try Fixture()
+            defer { try? FileManager.default.removeItem(at: files.root) }
+            let controller = try ReaderWindow(url: files.edited)
+            defer { controller.close() }
+            let split = try XCTUnwrap(controller.window?.contentViewController as? NSSplitViewController)
+            let sidebar = try XCTUnwrap(split.splitViewItems.first?.viewController as? ReviewSidebar)
+            let session = try XCTUnwrap(split.splitViewItems[1].viewController as? DocumentReviewSession)
+            let inspector = try XCTUnwrap(split.splitViewItems.last?.viewController as? ContentsSidebar)
+            XCTAssertTrue(sidebar.notesView.isDescendant(of: inspector.view))
+            XCTAssertFalse(sidebar.notesView.isDescendant(of: sidebar.view))
+            let tabs = try XCTUnwrap(inspector.view.subviews.compactMap { $0 as? NSSegmentedControl }.first)
+            tabs.selectedSegment = 1
+            XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(tabs.action), to: tabs.target, from: tabs))
+            split.splitViewItems[0].isCollapsed = true
+            let change = menuItem(#selector(ReaderWindow.toggleChanges(_:)))
+            let finder = menuItem(#selector(ReaderWindow.showInFinder(_:)))
+            let printItem = menuItem(#selector(ReaderWindow.printMarkdown(_:)))
+            controller.toggleChanges(nil)
+            try await waitUntil { session.isReady }
+            XCTAssertEqual(tabs.selectedSegment, 2)
+            XCTAssertTrue(inspector.showsChat)
+            XCTAssertTrue(split.splitViewItems[0].isCollapsed)
+            XCTAssertTrue(controller.validateMenuItem(change))
+            XCTAssertEqual(change.state, .on)
+            XCTAssertEqual(change.title, localized("toolbar.hideChanges"))
+            try FileManager.default.removeItem(at: files.edited)
+            controller.refreshChanges(nil)
+            try await waitUntil { session.isReady && session.showsBefore }
+            XCTAssertNil(controller.editor)
+            XCTAssertNil(controller.sharingPicker)
+            XCTAssertFalse(controller.validateMenuItem(finder))
+            XCTAssertTrue(controller.validateMenuItem(printItem))
+            XCTAssertEqual(session.focusedReader.headings.first?.title, "Before")
+            try Data("# Restored\n".utf8).write(to: files.edited)
+            controller.refreshChanges(nil)
+            try await waitUntil { session.isReady && !session.showsBefore }
+            XCTAssertTrue(controller.validateMenuItem(finder))
+            XCTAssertNotNil(controller.editor)
+            XCTAssertNotNil(controller.sharingPicker)
+            controller.toggleChanges(nil)
+            XCTAssertEqual(controller.reader.headings.first?.title, "Restored")
+            XCTAssertTrue(controller.validateMenuItem(change))
+            XCTAssertEqual(change.state, .off)
+            XCTAssertEqual(tabs.selectedSegment, 1)
+            XCTAssertTrue(split.splitViewItems[0].isCollapsed)
+        }
+    #endif
 }

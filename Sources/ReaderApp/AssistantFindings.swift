@@ -30,6 +30,9 @@ struct AssistantFindings: Sendable {
         var check: LocalCheck?
         var proposalBatch: UUID?
         var isProposal: Bool { proposalBatch != nil }
+        var needsReview: Bool {
+            replacement != nil || [.risk, .conflict, .task, .question].contains(kind)
+        }
         var canCompare: Bool { kind == .conflict && evidence.count >= 2 }
     }
 
@@ -143,22 +146,6 @@ struct AssistantFindings: Sendable {
                 Item(
                     kind: issue.kind == .conflict ? .conflict : .risk, text: issue.message, evidence: citations,
                     replacement: issue.replacement, check: check))
-        }
-        // A patch and its Current file have independent coordinate systems.
-        // Match an exact quoted line there, and overlapping validated ranges
-        // in a single document. Keep unrelated tasks and decisions actionable.
-        items.removeAll { item in
-            guard
-                item.kind == .risk || item.kind == .conflict || item.kind == .question
-                    || item.replacement != nil && item.evidence.first?.markerRange.location != NSNotFound
-            else { return false }
-            return checks.contains { check in
-                guard let target = check.evidence.first else { return false }
-                return item.evidence.contains { reference in
-                    if usesCurrent { return target.quote == reference.quote || "+" + target.quote == reference.quote }
-                    return NSIntersectionRange(target.sourceRange, reference.sourceRange).length > 0
-                }
-            }
         }
         items.insert(contentsOf: checks, at: 0)
     }
@@ -278,12 +265,8 @@ struct AssistantFindings: Sendable {
             if let heading = trimmed.prefixMatch(of: #/^#{1,6}\h+(.+)/#) {
                 title = String(heading.1)
                 add(.section, title)
-            } else if trimmed.hasSuffix("?") {
-                add(.question, trimmed)
             } else if trimmed == "> [!WARNING]" || trimmed == "> [!CAUTION]" {
                 warning = true
-            } else if trimmed.hasPrefix("Decision:") || trimmed.hasPrefix("Entscheidung:") {
-                add(.decision, trimmed)
             }
             return true
         }
@@ -371,6 +354,19 @@ struct AssistantFindings: Sendable {
                     kind: verifiedKind, text: body, evidence: citations,
                     replacement: kind == .conflict ? nil : replacement))
             return true
+        }
+        // A model can propose a plausible-looking edit without a verified unit.
+        // Veto that action without inserting unrelated local checks into the review.
+        if turn.proposals.isEmpty, result.items.contains(where: { $0.replacement != nil }) {
+            let unresolved = AssistantClarity.scan(source, project: project).issues.compactMap { issue in
+                issue.kind == .unit && issue.replacement == nil ? issue.evidence.first?.sourceRange : nil
+            }
+            for index in result.items.indices {
+                guard let range = result.items[index].evidence.first?.sourceRange,
+                    unresolved.contains(where: { NSIntersectionRange($0, range).length > 0 })
+                else { continue }
+                result.items[index].replacement = nil
+            }
         }
         return result
     }

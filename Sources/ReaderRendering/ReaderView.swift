@@ -6,6 +6,7 @@ public final class ReaderView: NSScrollView, NSTextViewDelegate {
     public let textView: NSTextView = MediaTextView(usingTextLayoutManager: true)
     public var onCommentMarker: ((UUID) -> Void)?
     /// Only interactive readers opt in. Resolve availability for the active revision at invocation time.
+    public var selectionHistory: (() -> (title: String, perform: () -> Void)?)?
     public var selectionActions: (() -> ReaderSelectionActions?)? {
         didSet {
             dismissSelectionActions()

@@ -41,6 +41,7 @@ final class AssistantActionTests: XCTestCase {
         let assistant = try XCTUnwrap(reader.activeAssistant)
         XCTAssertTrue(assistant.isDocked)
         try await wait { assistant.panel.refresh.isEnabled }
+        assistant.panel.highlights.performClick(nil)
         let model = assistant.local
         XCTAssertFalse(model.isAnalysis)
         XCTAssertFalse(model.stale)
@@ -151,6 +152,7 @@ final class AssistantActionTests: XCTestCase {
         let url = try XCTUnwrap(owner.documentURL)
         let assistant = try XCTUnwrap(owner.activeAssistant)
         try await wait { assistant.panel.refresh.isEnabled }
+        assistant.panel.highlights.performClick(nil)
         let overview = assistant.local
         let question = localized("unit.question", table: "AssistantClarity")
         XCTAssertEqual(overview.findings.items.first?.check?.question, question)
@@ -181,6 +183,7 @@ final class AssistantActionTests: XCTestCase {
         let url = try XCTUnwrap(owner.documentURL)
         let assistant = try XCTUnwrap(owner.activeAssistant)
         try await wait { assistant.panel.refresh.isEnabled }
+        assistant.panel.highlights.performClick(nil)
         let model = assistant.local
         let issue = try XCTUnwrap(model.findings.items.first)
         XCTAssertEqual(issue.evidence.map(\.quote), [instruction, definition])

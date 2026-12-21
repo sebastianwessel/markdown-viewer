@@ -237,6 +237,8 @@ struct AssistantConversation: Sendable {
             parts.append(assistantString("change.summary.evidence"))
             if scope == .diffExcerpts { parts.append(assistantString("change.summary.limits")) }
         }
+        // The interface language applies to analysis, not to ordinary follow-ups.
+        if instructions != nil || freshSummary { parts.append(assistantString("analysis.language")) }
         if let instructions { parts.append(instructions) }
         if let state { parts.append(state) }
         if freshSummary && instructions == nil {

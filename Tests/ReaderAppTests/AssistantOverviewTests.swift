@@ -242,12 +242,12 @@ final class AssistantOverviewTests: XCTestCase {
     }
 
     @MainActor
-    func testAnalysisDeduplicatesRiskAndDoesNotRecycleLocalChecksAsApprovedChatContext() throws {
+    func testAnalysisKeepsOfflineChecksSeparateAndVetoesGuessedUnit() throws {
         let source = "Set the request timeout to 30.\n\nDeploy Friday."
         let turn = answer(
             """
             Deployment settings.
-            [risk] Assume seconds [[cite:Set the request timeout to 30.]] => Set the request timeout to 30 seconds.
+            [risk] Clarify [[cite:Set the request timeout to 30.]] => Set the request timeout to thirty seconds.
             [fact] Release day [[cite:Deploy Friday.]]
             """, in: source)
         let model = AssistantOverview()
@@ -255,35 +255,37 @@ final class AssistantOverviewTests: XCTestCase {
         XCTAssertEqual(model.findings.summary, "Deployment settings.")
         XCTAssertEqual(model.total, 2)
         XCTAssertEqual(model.aiTotal, 1)
-        XCTAssertEqual(model.openInterpretations, ["Release day"])
+        XCTAssertEqual(model.openInterpretations, ["Clarify"])
         let first = try XCTUnwrap(model.findings.items.first)
-        XCTAssertNotNil(first.check)
+        XCTAssertNil(first.check)
         XCTAssertNil(first.replacement)
         model.mark(0, .dismissed, revision: model.revision)
-        XCTAssertEqual(model.aiRemaining, 1)
-        model.mark(1, .reviewed, revision: model.revision)
         XCTAssertEqual(model.aiRemaining, 0)
+        model.load(source: source, turn: answer("No further concerns.", in: source))
+        XCTAssertEqual(model.total, 0)
+        XCTAssertFalse(model.hasChecks)
     }
 
     @MainActor
     func testDiffChecksTargetTheCurrentRevisionAndKeepPatchOffsetsSeparate() throws {
         let current = "Request timeout: 15 seconds.\nRequest timeout: 30 seconds."
         let patch = "@@ -1 +1 @@\n-Install Thursday.\n+Install Friday."
-        let turn = answer("[fact] Delivery [[cite:+Install Friday.]]", in: patch)
+        let turn = answer("[task] Delivery [[cite:+Install Friday.]]", in: patch)
         let model = AssistantOverview()
         model.load(source: patch, turn: turn, markdown: false, qualitySource: current)
+        XCTAssertEqual(model.openInterpretations, ["Delivery"])
+        XCTAssertFalse(model.usesCurrent)
+        XCTAssertFalse(model.hasChecks)
+        model.load(source: "", markdown: false, qualitySource: current)
         let issue = try XCTUnwrap(model.findings.items.first)
         XCTAssertTrue(issue.canCompare)
         XCTAssertEqual(issue.evidence.count, 2)
-        XCTAssertEqual(model.openInterpretations, ["Delivery"])
         XCTAssertTrue(model.usesCurrent)
         model.canComment = true
         var requests: [AssistantOverview.Action] = []
         model.onAction = { requests.append($0) }
         model.perform(.compare, at: 0, revision: model.revision)
         XCTAssertEqual(requests, [.compare(issue.evidence)])
-        model.go(to: 1)
-        XCTAssertFalse(model.usesCurrent)
         model.load(source: "", markdown: false, qualitySource: current, useCurrent: false)
         XCTAssertFalse(model.usesCurrent)
         XCTAssertEqual(model.aiTotal, 0)

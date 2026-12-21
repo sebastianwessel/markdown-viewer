@@ -14,6 +14,8 @@ final class ComparisonFooter: NSViewController {
     private var options: GitComparisonOptions?
     private var baseline = GitComparisonBaseline.workingTree
     private var status: String?
+    private var historical = false
+    private var dates: (before: Date?, after: Date)?
     private var menuGeneration = 0
 
     override func loadView() {
@@ -66,11 +68,12 @@ final class ComparisonFooter: NSViewController {
 
     func setComparisonContext(
         _ options: GitComparisonOptions?, baseline: GitComparisonBaseline,
-        snapshot: GitSnapshot? = nil, status: String? = nil
+        snapshot: GitSnapshot? = nil, status: String? = nil, dates: (before: Date?, after: Date)? = nil
     ) {
         _ = view
         let reloadChoices =
             self.options != options || self.baseline != baseline || (options == nil && self.status != status)
+        self.dates = dates
         self.options = options
         self.baseline = baseline
         self.status = status
@@ -137,7 +140,7 @@ final class ComparisonFooter: NSViewController {
                 picker.addItem(withTitle: status ?? localized("comparison.loading"))
                 continue
             }
-            let title = footerString(picker === previous ? "lastCommit" : "workingCopy")
+            let title = footerString(picker === previous ? "lastChange" : "workingCopy")
             picker.addItem(withTitle: title)
             picker.lastItem?.tag = menuGeneration
             picker.lastItem?.representedObject = GitComparisonBaseline.workingTree
@@ -187,10 +190,28 @@ final class ComparisonFooter: NSViewController {
     }
 
     private func updateContext(snapshot: GitSnapshot?, reloadChoices: Bool) {
-        if reloadChoices { rebuildMenus() }
+        let wasHistorical = historical
+        historical = baseline == .workingTree && snapshot?.currentCommit != nil
+        if reloadChoices || historical || wasHistorical {
+            rebuildMenus()
+        }
         for picker in [previous, current] {
             let item = picker.itemArray.first { $0.representedObject as? GitComparisonBaseline == baseline }
-            picker.select(item ?? picker.item(at: 0))
+            if historical {
+                let id = picker === current ? snapshot?.currentCommit : snapshot?.baseCommit
+                let date = picker === current ? dates?.after : dates?.before
+                let label =
+                    date?.formatted(date: .abbreviated, time: .omitted) ?? id.map {
+                        timelineString("revision") + " · " + $0.prefix(8)
+                    } ?? timelineString("created")
+                let revision = NSMenuItem(title: label, action: nil, keyEquivalent: "")
+                revision.state = .on
+                revision.toolTip = id
+                picker.menu?.insertItem(revision, at: 0)
+                picker.select(revision)
+            } else {
+                picker.select(item ?? picker.item(at: 0))
+            }
             picker.isEnabled = options != nil
         }
 
@@ -200,6 +221,7 @@ final class ComparisonFooter: NSViewController {
             format: localized(baseline == .workingTree ? "branchPicker.workingCopy" : "branchPicker.source"), name)
         if let ref = source?.ref { sourceDetail += "\n" + ref }
         let head = snapshot?.currentCommit ?? source?.pinnedCommit ?? (source == checkout ? options?.sourceCommit : nil)
+        if historical { sourceDetail = current.titleOfSelectedItem ?? "" }
         if let head { sourceDetail += "\n" + head }
         var baseDetail = previous.titleOfSelectedItem ?? localized("comparison.loading")
         if let target {
@@ -251,10 +273,13 @@ final class ComparisonFooter: NSViewController {
                     if picker === previous {
                         item.title = String(format: localized("branchPicker.compareWith"), entry.title)
                     }
-                    if entry.representedObject as? GitComparisonBaseline == baseline {
-                        item.state = .on
-                        item.toolTip = picker.toolTip
-                    }
+                }
+                let active =
+                    historical
+                    ? entry === picker.item(at: 0) : entry.representedObject as? GitComparisonBaseline == baseline
+                if active {
+                    item.state = .on
+                    item.toolTip = picker.toolTip
                 }
                 destination?.addItem(entry.isSeparatorItem ? .separator() : item)
             }

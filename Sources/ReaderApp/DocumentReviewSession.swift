@@ -88,6 +88,10 @@ extension GitSnapshot {
 final class DocumentReviewSession: NSViewController {
     private let reader: ReaderView
     private let headerView: NSView?
+    let timeline = TimelineController()
+    var nextFocus: TimelineController.Focus?
+    var isHistorical: Bool { baseline == .workingTree && snapshot?.currentCommit != nil && !isCheckpoint }
+
     private let footer: ComparisonFooter?
     private let comparison = ReaderView()
     private let previous = ReaderView()
@@ -233,6 +237,8 @@ final class DocumentReviewSession: NSViewController {
             && previousMode != currentMode
     }
     private(set) var displayMode: DocumentChangesView.DisplayMode = .sideBySide
+    private var automaticLayout = true
+    private var layoutRequest: Task<Void, Never>?
     private var selected = 0
     private var beforeProperties: ReaderDocumentProperties?
     private var afterProperties: ReaderDocumentProperties?
@@ -448,11 +454,12 @@ final class DocumentReviewSession: NSViewController {
         changesView.onRenderModeChange = { [weak self] in self?.setRenderMode($0) }
         changesView.onDisplayModeChange = { [weak self] in self?.setDisplayMode($0) }
         footer?.onBaselineChange = { [weak self] baseline in
-            guard let self, isActive, let documentURL, baseline != self.baseline else { return }
+            guard let self, isActive, let documentURL, baseline != self.baseline || isHistorical else { return }
             guard canLeaveRevision?() != false else {
                 // NSPopUpButton selects first, before invoking its action.
                 // Keep its displayed value on the still-visible comparison.
-                footer?.setComparisonContext(options, baseline: self.baseline, snapshot: snapshot)
+                footer?.setComparisonContext(
+                    options, baseline: self.baseline, snapshot: snapshot, dates: timeline.dates)
                 return
             }
             refresh(for: documentURL, baseline: baseline, root: options?.root)
@@ -469,6 +476,20 @@ final class DocumentReviewSession: NSViewController {
         // readers, labels and gutter mounted with a stable common coordinate
         // system, including while switching files or reflowing an inline view.
         let container = NSView()
+        timeline.mount(in: container)
+        timeline.onDisplay = { [weak self] snapshot, range in
+            guard let self, isReady, baseline == .workingTree else { return }
+            snapshotID = UUID()
+            self.snapshot = snapshot
+            selected = 0
+            footer?.setComparisonContext(options, baseline: baseline, snapshot: snapshot, dates: timeline.dates)
+            renderComparison(preserveViewport: false)
+            if let range {
+                let responder = view.window?.firstResponder
+                _ = revealSource(snapshotID, range: range, earlier: false, comment: false)
+                if let slider = responder as? NSSlider { view.window?.makeFirstResponder(slider) }
+            }
+        }
         for surface in [reader, reviewSurface, header, guidance] {
             surface.translatesAutoresizingMaskIntoConstraints = false
             container.addSubview(surface)
@@ -481,7 +502,7 @@ final class DocumentReviewSession: NSViewController {
         guidance.topAnchor.constraint(equalTo: header.bottomAnchor).isActive = true
         for surface in [reader, reviewSurface] {
             surface.topAnchor.constraint(equalTo: guidance.bottomAnchor).isActive = true
-            surface.bottomAnchor.constraint(equalTo: container.bottomAnchor).isActive = true
+            surface.bottomAnchor.constraint(equalTo: timeline.container.topAnchor).isActive = true
         }
 
         for surface in [
@@ -553,6 +574,24 @@ final class DocumentReviewSession: NSViewController {
         header.updateLayout(for: view.bounds.width, split: displayMode == .sideBySide)
     }
 
+    override func viewDidLayout() {
+        super.viewDidLayout()
+        guard footer != nil, automaticLayout, isReady else { return }
+        layoutRequest?.cancel()
+        let next: DocumentChangesView.DisplayMode = view.bounds.width < 500 ? .inline : .sideBySide
+        guard next != displayMode else { return }
+        layoutRequest = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(150))
+            guard let self, !Task.isCancelled, automaticLayout, isReady, displayMode != next,
+                canAdaptLayout?() != false
+            else { return }
+            displayMode = next
+            renderComparison(preserveViewport: true)
+        }
+    }
+
+    var canAdaptLayout: (() -> Bool)?
+
     private func setSplit(_ split: Bool) {
         NSLayoutConstraint.deactivate(split ? inlineConstraints : splitConstraints)
         NSLayoutConstraint.activate(split ? splitConstraints : inlineConstraints)
@@ -613,6 +652,8 @@ final class DocumentReviewSession: NSViewController {
     ) {
         guard isActive else { return }
         request?.cancel()
+        let focus = nextFocus
+        nextFocus = nil
         let entering = !isLoading && !isReady
         let changedRoot = root != nil && repositoryRoot != nil && repositoryRoot?.path != root?.path
         if let root { repositoryRoot = root }
@@ -640,16 +681,27 @@ final class DocumentReviewSession: NSViewController {
                 try Task.checkCancellation()
                 guard let baseline = self?.apply(context, override: override) else { return }
                 loadedOptions = true
-                let snapshot = try await git.snapshot(for: url, baseline: baseline, context: context)
+                let working = try await git.snapshot(for: url, baseline: baseline, context: context)
                 try Task.checkCancellation()
                 guard let self else { return }
+                var (snapshot, passage): (GitSnapshot, NSRange?) = (working, nil)
+                // Local edits are ready immediately. Only clean files and
+                // explicit passage requests need history to pick their first diff.
+                let withHistory = footer != nil && baseline == .workingTree
+                let deferred = focus == nil && working.old != working.new
+                if withHistory && !deferred {
+                    (snapshot, passage) = await timeline.load(url, working: working, focus: focus)
+                    try Task.checkCancellation()
+                }
                 isLoading = false
                 self.snapshot = snapshot
-                footer?.setComparisonContext(context, baseline: baseline, snapshot: snapshot)
+                footer?.setComparisonContext(context, baseline: baseline, snapshot: snapshot, dates: timeline.dates)
                 let destination = pendingDestination
                 pendingDestination = nil
                 renderComparison(preserveViewport: false)
-                if let viewport = destination?.viewport {
+                if let passage {
+                    _ = revealSource(snapshotID, range: passage, earlier: false, comment: false)
+                } else if let viewport = destination?.viewport {
                     focusedReader.restoreScrollPosition(viewport)
                 } else if let fragment = destination?.fragment {
                     focusedReader.scrollToHeading(id: fragment)
@@ -657,7 +709,10 @@ final class DocumentReviewSession: NSViewController {
                 if displayMode == .sideBySide, destination?.viewport != nil || destination?.fragment != nil {
                     scrollLink.synchronize(from: focusedReader)
                 }
-                onChangedFiles?(ProjectChanges(markdown: snapshot.changes, other: snapshot.otherChanges))
+                onChangedFiles?(ProjectChanges(markdown: working.changes, other: working.otherChanges))
+                if withHistory && deferred && !Task.isCancelled && isReady {
+                    _ = await timeline.load(url, working: working, focus: nil)
+                }
             } catch {
                 guard !Task.isCancelled, let self else { return }
                 isLoading = false
@@ -686,6 +741,8 @@ final class DocumentReviewSession: NSViewController {
     }
 
     private func reset() {
+        layoutRequest?.cancel()
+        timeline.reset()
         snapshotID = UUID()
         snapshot = nil
         revisions = []
@@ -736,6 +793,7 @@ final class DocumentReviewSession: NSViewController {
     func setDisplayMode(_ next: DocumentChangesView.DisplayMode) {
         guard isReady, displayMode != next else { return }
         guard canLeaveRevision?() != false else { return updateControls() }
+        automaticLayout = false
         displayMode = next
         renderComparison(preserveViewport: true)
     }
@@ -860,8 +918,6 @@ final class DocumentReviewSession: NSViewController {
                 primary.restoreScrollPosition(.zero)
                 primary.restoreScrollPosition(CGPoint(x: 0, y: fraction * ComparisonScrollLink.maximumOffset(primary)))
                 if displayMode == .sideBySide { scrollLink.synchronize(from: primary) }
-            } else if changeCount > 0 {
-                select(selected, showProperties: false)
             }
         } catch {
             revisions = []
@@ -889,6 +945,12 @@ final class DocumentReviewSession: NSViewController {
             changesView.setStatus(localized("comparison.sourceOnly"))
         }
         onModeChanged?()
+        // Docking Assistant changes both TextKit widths. Reveal the change
+        // against the final geometry, after the inspector has taken its space.
+        if !preserveViewport && changeCount > 0 {
+            view.window?.contentView?.layoutSubtreeIfNeeded()
+            select(selected, showProperties: false)
+        }
     }
 
     private func baselineURL(for snapshot: GitSnapshot) -> URL {
@@ -897,6 +959,7 @@ final class DocumentReviewSession: NSViewController {
 
     private var currentVersionTitle: String {
         if let checkpointLabels { return checkpointLabels.current }
+        if isHistorical { return timelineString("revision") + " · " + (snapshot?.currentCommit ?? "") }
         let branch: String
         if case .pair(let source, _) = baseline {
             branch = source.name
@@ -910,6 +973,7 @@ final class DocumentReviewSession: NSViewController {
 
     private var previousVersionTitle: String {
         if let checkpointLabels { return checkpointLabels.previous }
+        if isHistorical { return snapshot?.baseCommit ?? timelineString("created") }
         let name: String
         switch baseline {
         case .workingTree: name = localized("comparison.baseline")
@@ -1069,8 +1133,8 @@ private final class ReviewHeader: NSView {
     func updateLayout(for width: CGFloat, split: Bool) {
         // The split layout moves a segmented control to each pane. Return
         // that space to the breadcrumb before wrapping onto a second row.
-        let controlsWidth: CGFloat = split ? 232 : 288
-        let share = path != nil && width >= 392 + controlsWidth
+        let controlsWidth: CGFloat = split ? 208 : 288
+        let share = path != nil && width >= 304 + controlsWidth
         let mode: Layout = controls.isHidden ? .reading : (share ? .shared(controlsWidth) : .stacked)
         guard layoutMode != mode else { return }
         layoutMode = mode

@@ -37,6 +37,7 @@ final class AssistantPanel: NSPanel {
     }
 
     let welcome = NSStackView()
+    let highlights = NSButton(title: assistantString("Browse offline highlights"), target: nil, action: nil)
     let heading = NSTextField(labelWithString: "")
     let detail = NSTextField(wrappingLabelWithString: "")
 
@@ -84,7 +85,11 @@ final class AssistantPanel: NSPanel {
         detail.alignment = .center
         detail.textColor = .secondaryLabelColor
         detail.preferredMaxLayoutWidth = 308
-        for view in [icon, heading, detail] { welcome.addArrangedSubview(view) }
+        highlights.bezelStyle = .accessoryBarAction
+        highlights.isBordered = false
+        highlights.contentTintColor = .controlAccentColor
+        highlights.heightAnchor.constraint(greaterThanOrEqualToConstant: 28).isActive = true
+        for view in [icon, heading, detail, highlights] { welcome.addArrangedSubview(view) }
         welcome.translatesAutoresizingMaskIntoConstraints = false
         body.addSubview(welcome)
         NSLayoutConstraint.activate([

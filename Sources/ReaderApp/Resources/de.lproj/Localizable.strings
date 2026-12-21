@@ -112,7 +112,7 @@
 "comparison.modified" = "Geändert";
 "comparison.renamed" = "Umbenannt";
 "comparison.sourceHunk" = "Abschnitt %d";
-"comparison.baseline" = "Seit dem letzten Commit";
+"comparison.baseline" = "Letzte Änderung dieser Datei";
 "comparison.position" = "Änderung %d von %d";
 "properties.yamlSource" = "YAML-Quelltext";
 "reader.unavailableFile" = "Diese Datei ist nicht verfügbar. Prüfe den Speicherort und die Zugriffsrechte oder wähle unter Ablage → Öffnen eine andere Datei.";

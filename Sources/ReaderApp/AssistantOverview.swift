@@ -6,6 +6,7 @@ import SwiftUI
 final class AssistantOverview: ObservableObject {
     enum Action: Equatable {
         case show(AssistantEvidence)
+        case history(AssistantEvidence, Bool)
         case compare([AssistantEvidence])
         case comment(AssistantEvidence, String)
         case replace(AssistantEvidence, String)
@@ -35,6 +36,7 @@ final class AssistantOverview: ObservableObject {
     var allowCurrentReply = false
     @Published var dark = false
     @Published var canEdit = false
+    @Published var canShowHistory = false
     @Published var canComment = false
     @Published private(set) var findings = AssistantFindings()
     @Published private(set) var selection = 0
@@ -65,18 +67,25 @@ final class AssistantOverview: ObservableObject {
     var usesCurrent: Bool {
         findings.items.indices.contains(selection) && findings.items[selection].check?.usesCurrent == true
     }
-    var aiTotal: Int { isAnalysis ? findings.items.count { $0.check == nil } : 0 }
+    var aiTotal: Int { isAnalysis ? findings.items.count { $0.needsReview } : 0 }
     var openInterpretations: [String] {
         guard isAnalysis else { return [] }
         return findings.items.enumerated().compactMap { index, item in
-            item.check == nil && status[index] == nil ? item.text : nil
+            item.needsReview && status[index] == nil ? item.text : nil
         }
     }
     var aiRemaining: Int { openInterpretations.count }
     var progress: String {
         if stale { return overviewString("stale") }
         if loading { return overviewString("loading") }
-        let label = String(format: overviewString("progress"), remaining, total)
+        let label: String
+        if isAnalysis && aiTotal > 0 {
+            label = String(format: overviewString("progress"), aiRemaining, aiTotal)
+        } else if total > 1 {
+            label = String(format: overviewString("position"), selection + 1, total)
+        } else {
+            return findings.partial ? overviewString("partial") : ""
+        }
         return findings.partial ? label + " · " + overviewString("partial") : label
     }
 
@@ -150,10 +159,8 @@ final class AssistantOverview: ObservableObject {
                 turn.map { AssistantFindings.analysis($0, source: source, project: project) }
                 ?? (markdown || project != nil
                     ? AssistantFindings.local(source, project: project) : AssistantFindings.passages(source))
-            if let qualitySource {
+            if turn == nil, let qualitySource {
                 next.includeChecks(qualitySource, usesCurrent: useCurrent)
-            } else if turn != nil, markdown || project != nil {
-                next.includeChecks(source, project: project)
             }
             next.partial = next.partial || partial
             return next
@@ -206,7 +213,7 @@ final class AssistantOverview: ObservableObject {
 
     /// Reconstruct the action from the current card, even if a menu or
     /// disclosure was open across a context switch.
-    enum Intent { case show, comment, compare, explain, propose, reply }
+    enum Intent { case history, show, comment, compare, explain, propose, reply }
     func perform(_ intent: Intent, at index: Int, citation: Int = 0, revision: UUID) {
         guard !stale, revision == self.revision, findings.items.indices.contains(index) else { return }
         let item = findings.items[index]
@@ -221,6 +228,9 @@ final class AssistantOverview: ObservableObject {
         let action: Action
         switch intent {
         case .reply: return
+        case .history:
+            guard canShowHistory else { return }
+            action = .history(passage, item.kind == .question || item.check != nil)
         case .show: action = .show(passage)
         case .comment:
             guard canComment else { return }
@@ -327,6 +337,15 @@ struct AssistantOverviewPane: InspectorAppearance {
                         }
                         Button(overviewString("dismiss"), systemImage: "minus.circle") {
                             model.mark(index, .dismissed, revision: revision)
+                        }
+                        if model.canShowHistory && item.evidence.count == 1 {
+                            Button(
+                                timelineString(
+                                    item.kind == .question || item.check != nil ? "questionHistory" : "passageHistory"),
+                                systemImage: "clock.arrow.circlepath"
+                            ) {
+                                model.perform(.history, at: index, revision: revision)
+                            }
                         }
                         if model.canComment && !item.evidence.isEmpty,
                             item.check != nil

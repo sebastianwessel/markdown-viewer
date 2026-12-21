@@ -1,5 +1,15 @@
 # Verification
 
+## File and passage history, December 21, 2026
+
+**MD-GIT-CHANGES, MD-GIT-COMPARISON-LAYOUT, MD-INTERACTION-CONTINUITY and MD-REVIEW-ASSISTANT.** On this Apple silicon Mac the full direct suite passed with 584 application, 175 rendering and 7 CLI tests. The signed local build passed strict signature and ZIP checks. Launch Services opened Field Notes. After correcting branch menu selection, draft recovery and resize behavior, all 37 focused tests passed. The Store rehearsal passed packaging checks and 326 selected tests. The workflow, website, Atlas, Swift formatting and localization checks passed.
+
+Mounted a window with six local revisions of the fictional Atlas rollout. Verified the 15 to 30 change in the comparison, the same values in Assistant and six timeline stops. Inspected English and German at 1440 × 820 points and a narrower dark window at 1030 × 640. After fixing the initial scroll offset the change stayed in view when Assistant opened. Narrow automatic layout used inline. Chrome followed the landing link to the guide, enlarged the 2880-pixel screenshot, closed it with Escape and fitted the page at 1280 and 390 CSS pixels.
+
+Fixtures exercised actual Git renames, first-parent merges, a shallow boundary, 55 revisions, stale bytes, unrelated edits and deleted files. Mounted tests followed a selected paragraph and a cited question, changed scopes and restored the prior inspector. Slider tests exercised pointer, wheel, keyboard and accessibility actions. Local provider fixtures checked mixed-language instructions, untranslated source citations and the absence of a generated queue on opening Assistant.
+
+No live model or remote publication was used for these fixtures. Full VoiceOver operation, physical trackpad feel, an older macOS installation and multilingual output quality on live providers remain manual checks.
+
 ## Assistant actions and replies, December 21, 2026
 
 **MD-REVIEW-ASSISTANT, MD-REVIEW-LOCAL-CHAT and MD-WRITE.** Ran a clean Swift package build and the complete direct suite. All 741 tests passed (559 app, 175 rendering and 7 CLI). Checked the packaged reader, ad hoc signature, ZIP and Launch Services window, and opened the Atlas folder at its README. Verified the sandboxed build and extension and passed all 309 selected Store tests. Workflow and changed-line formatting checks passed.
