@@ -73,10 +73,11 @@ final class AssistantChangeSummaryTests: XCTestCase {
 
     private func settle(_ chat: ReviewAssistant) async throws {
         for _ in 0..<200 {
-            if chat.panel.ready { return }
+            // A large diff can still be matching citations after the composer becomes ready.
+            if chat.panel.ready && !chat.analysis.loading { return }
             try await Task.sleep(for: .milliseconds(10))
         }
-        XCTFail("Summary did not settle")
+        XCTFail("Summary did not settle (ready: \(chat.panel.ready), loading: \(chat.analysis.loading))")
     }
 
     func testExplicitReviewActionSelectsDiffAndRunsLocallyAfterDiscovery() async throws {
@@ -127,6 +128,9 @@ final class AssistantChangeSummaryTests: XCTestCase {
         XCTAssertEqual(chat.panel.source.titleOfSelectedItem, assistantString("Diff excerpts"))
         XCTAssertTrue(chat.analysis.findings.partial)
         XCTAssertTrue(chat.analysis.progress.contains(overviewString("partial")))
+        XCTAssertEqual(
+            chat.analysis.findings.items.first?.evidence.first?.sourceRange,
+            (patch as NSString).range(of: "+Timeout 60 s"))
         XCTAssertFalse(try XCTUnwrap(prompts.first).contains("Excluded limit"))
         XCTAssertTrue(chat.prepareDraft("Why?"))
         let button = chat.panel.submit

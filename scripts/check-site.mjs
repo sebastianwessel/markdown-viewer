@@ -101,6 +101,14 @@ for (const [name, {html}] of pages) {
 const release = 'https://github.com/sebastianwessel/markdown-viewer/releases/latest';
 const landing = pages.get('index.html').html;
 const guide = pages.get('guide.html').html;
+const editor = landing.match(/<section id="write"[\s\S]*?<\/section>/)?.[0];
+assert(editor, 'Show the editor on the landing page');
+assert.deepEqual([...editor.matchAll(/<button data-view="([^"]+)"[^>]*>([^<]+)<\/button>/g)]
+  .map(([, image, label]) => [image, label]), [['editor', 'Live'], ['source', 'Source']],
+  'Match the two editing modes in the app');
+const writingGuide = guide.match(/<section id="write"[\s\S]*?<\/section>/)?.[0];
+assert.match(writingGuide, /<strong>Save<\/strong>.*?<kbd>⌘S<\/kbd>/);
+assert.doesNotMatch(writingGuide, /⇧⌘P/, 'The pull request shortcut does not preview an edit');
 const download = release + '/download/MarkdownViewer-macOS-arm64.zip';
 assert(landing.includes('href="' + download + '"'), 'Offer a direct download of the latest Apple silicon ZIP');
 for (const [name, {html}] of pages) {

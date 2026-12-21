@@ -479,7 +479,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
         reviewItem.isEnabled = reviewMenu.numberOfItems > 0
     }
 
-    // Keep document history available from the preview and sidebars. Search,
+    // Keep document history available from the sidebars. Search,
     // chat and other text fields must retain their own responder-chain history.
     private func updateHistoryMenus(for writer: WritingWindow?) {
         let focusedText = writer?.host?.firstResponder as? NSTextView
@@ -675,18 +675,13 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
             withTitle: writingString("sourceMode"), action: #selector(WritingWindow.toggleSource(_:)),
             keyEquivalent: "r"
         )
-        let previewItem = view.addItem(
-            withTitle: writingString("preview"), action: #selector(WritingWindow.togglePreview(_:)),
-            keyEquivalent: "p"
-        )
         sourceItem.keyEquivalentModifierMask = [.command, .shift]
-        previewItem.keyEquivalentModifierMask = [.command, .shift]
         let writingSeparator = NSMenuItem.separator()
         view.addItem(writingSeparator)
-        writingItems += [sourceItem, previewItem, writingSeparator]
+        writingItems += [sourceItem, writingSeparator]
         writerCommands =
             format.items.filter { !$0.isSeparatorItem }.flatMap { $0.submenu?.items ?? [$0] } + [
-                sourceItem, previewItem, save, saveAs, revert,
+                sourceItem, save, saveAs, revert,
             ]
         for item in writingItems { item.isHidden = true }
         #if !APP_STORE

@@ -66,13 +66,12 @@ final class EmbeddedWritingTests: XCTestCase {
         XCTAssertEqual(writer.editor.selectedRange(), selection)
         let host = try XCTUnwrap(owner.window)
         host.setContentSize(NSSize(width: 520, height: 480))
-        writer.togglePreview(nil)
+        writer.toggleSource(nil)
         host.contentView?.layoutSubtreeIfNeeded()
-        XCTAssertTrue(writer.showsPreview)
-        XCTAssertGreaterThan(writer.preview.visibleRect.width, 200)
         XCTAssertGreaterThan(writer.editor.visibleRect.width, 200)
+        XCTAssertEqual(writer.editor.enclosingScrollView?.frame.width, owner.reader.frame.width)
         XCTAssertEqual(writer.editor.selectedRange(), selection)
-        writer.togglePreview(nil)
+        writer.toggleSource(nil)
         writer.editor.insertText("East", replacementRange: selection)
         let saved = await withCheckedContinuation { result in
             writer.write(to: file) { result.resume(returning: $0) }

@@ -353,7 +353,12 @@ final class DocumentReviewSessionTests: XCTestCase {
         XCTAssertTrue(session.canPrint)
         XCTAssertEqual(outline, ["Removed heading"])
         XCTAssertTrue(session.focusedReader.textView.string.contains("Removed heading"))
-        XCTAssertNotNil(visibleLabel("changes.current", absent: true, in: session.view))
+        XCTAssertNotNil(visibleLabel("changes.current", in: session.view))
+        let missing = " · " + localized("comparison.fileAbsent")
+        XCTAssertTrue(
+            descendants(session.view).compactMap { $0 as? ReaderView }.contains {
+                $0.accessibilityLabel() == localized("changes.current") + missing
+            })
         XCTAssertFalse(try revisionChoice("changes.current", in: session.view).isEnabled)
         XCTAssertTrue(try revisionChoice("changes.before", in: session.view).isEnabled)
         XCTAssertNotNil(visibleLabel("comparison.fileAbsent", in: session.view))
@@ -364,11 +369,15 @@ final class DocumentReviewSessionTests: XCTestCase {
         try await waitForLoad(session)
         XCTAssertEqual(outline, ["Added heading"])
         XCTAssertTrue(session.focusedReader.textView.string.contains("Added heading"))
-        XCTAssertNotNil(visibleLabel("changes.before", absent: true, in: session.view))
+        XCTAssertNotNil(visibleLabel("changes.before", in: session.view))
+        XCTAssertTrue(
+            descendants(session.view).compactMap { $0 as? ReaderView }.contains {
+                $0.accessibilityLabel() == localized("changes.before") + missing
+            })
         XCTAssertTrue(try revisionChoice("changes.current", in: session.view).isEnabled)
         XCTAssertFalse(try revisionChoice("changes.before", in: session.view).isEnabled)
         XCTAssertNotNil(visibleLabel("comparison.fileAbsent", in: session.view))
-        XCTAssertNil(visibleLabel("changes.current", absent: true, in: session.view))
+        XCTAssertEqual(session.focusedReader.accessibilityLabel(), localized("changes.current"))
         session.refresh(for: removed)
         session.toggle(for: removed)
         XCTAssertFalse(session.isActive)
@@ -404,6 +413,89 @@ final class DocumentReviewSessionTests: XCTestCase {
         XCTAssertEqual(
             current.contentView.bounds.minY,
             try XCTUnwrap(current.verticalPosition(forHeading: "finish")), accuracy: 3)
+    }
+
+    func testReadingPassageStaysOnSecondOccurrenceAcrossComparisonReflows() async throws {
+        _ = NSApplication.shared
+        let root = try makeRepository()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let url = root.appendingPathComponent("Long.md")
+        let source = try String(contentsOf: url, encoding: .utf8)
+        let reader = ReaderView()
+        let session = DocumentReviewSession(reader: reader)
+        let window = ReaderHostWindow(contentViewController: session)
+        defer { window.close() }
+        window.setContentSize(NSSize(width: 720, height: 410))
+        try reader.showDocument(source, at: url)
+        session.view.layoutSubtreeIfNeeded()
+        let quote = "Step 11"
+        let range = (reader.textView.string as NSString).range(of: quote, options: .backwards)
+        reader.textView.setSelectedRange(range)
+        let y = try XCTUnwrap(reader.verticalPosition(for: range))
+        reader.restoreScrollPosition(CGPoint(x: 0, y: y - 70))
+        let position = PassagePosition.capture(reader)
+        XCTAssertEqual(position.selection, (source as NSString).range(of: quote, options: .backwards))
+        session.restorePassageOnEntry(position, source: source)
+        session.toggle(for: url, root: root)
+        try await waitForLoad(session)
+        let current = session.focusedReader
+        func checkPassage(file: StaticString = #filePath, line: UInt = #line) throws {
+            let displayed = current.textView.selectedRange()
+            XCTAssertEqual(current.sourceRange(for: displayed), position.selection, file: file, line: line)
+            let top = current.contentView.bounds.minY + current.contentInsets.top
+            XCTAssertEqual(
+                try XCTUnwrap(current.verticalPosition(for: displayed)) - top, 70, accuracy: 3,
+                file: file, line: line)
+        }
+        try checkPassage()
+        session.setRenderMode(.raw)
+        try checkPassage()
+        session.setDisplayMode(.inline)
+        try checkPassage()
+        session.setRenderMode(.rendered)
+        session.setDisplayMode(.sideBySide)
+        try await Task.sleep(for: .milliseconds(200))
+        try checkPassage()
+        XCTAssertTrue(window.makeFirstResponder(current.textView))
+        XCTAssertEqual(session.capturePassage(source: source)?.selection, position.selection)
+        XCTAssertNil(session.capturePassage(source: "External edit\n" + source))
+        let previous = try XCTUnwrap(session.reviewContexts.first?.reader)
+        XCTAssertGreaterThan(previous.contentView.bounds.minY, 500)
+        XCTAssertTrue(window.makeFirstResponder(previous.textView))
+        let old = previous.textView.string as NSString
+        previous.textView.setSelectedRange(old.range(of: "Finish"))
+        XCTAssertEqual(session.capturePassage(source: source)?.selection, (source as NSString).range(of: "Finish"))
+        // A duplicate in Previous must neither guess an occurrence nor revive
+        // Current's stale selection. The linked viewport still carries over.
+        previous.textView.setSelectedRange(old.range(of: quote))
+        let mapped = try XCTUnwrap(session.capturePassage(source: source))
+        XCTAssertNil(mapped.selection)
+        XCTAssertNotNil(mapped.anchor)
+    }
+
+    func testStaleAndCancelledComparisonEntriesNeverReplaySelections() async throws {
+        _ = NSApplication.shared
+        let root = try makeRepository()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let url = root.appendingPathComponent("First.md")
+        let source = try String(contentsOf: url, encoding: .utf8)
+        let reader = ReaderView()
+        let session = DocumentReviewSession(reader: reader)
+        let window = NSWindow(contentViewController: session)
+        defer { window.close() }
+        try reader.showDocument(source, at: url)
+        reader.textView.setSelectedRange((reader.textView.string as NSString).range(of: "Updated"))
+        let position = PassagePosition.capture(reader)
+        session.restorePassageOnEntry(position, source: source + " stale")
+        session.toggle(for: url, root: root)
+        try await waitForLoad(session)
+        XCTAssertNil(session.focusedReader.selectedPassageRange)
+        session.toggle(for: url)
+        session.restorePassageOnEntry(position, source: source)
+        session.toggle(for: url, root: root)
+        session.refresh(for: url, root: root)
+        try await waitForLoad(session)
+        XCTAssertNil(session.focusedReader.selectedPassageRange)
     }
 
     func testMixedRenderingKeepsPartnerInPlaceAndFollowsTheWindowAcrossFiles() async throws {
@@ -521,8 +613,8 @@ final class DocumentReviewSessionTests: XCTestCase {
         XCTAssertFalse(session.isLoading)
     }
 
-    private func visibleLabel(_ key: String, absent: Bool = false, in view: NSView) -> NSTextField? {
-        let title = localized(key) + (absent ? " · " + localized("comparison.fileAbsent") : "")
+    private func visibleLabel(_ key: String, in view: NSView) -> NSTextField? {
+        let title = localized(key)
         return descendants(view).compactMap { $0 as? NSTextField }.first {
             $0.stringValue == title && !$0.isHiddenOrHasHiddenAncestor
         }

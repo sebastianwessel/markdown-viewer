@@ -22,7 +22,7 @@ final class ThreePaneReaderTests: XCTestCase {
             let history = try XCTUnwrap(document.bottomAlignedAccessoryViewControllers.first)
             XCTAssertEqual(history.preferredScrollEdgeEffectStyle, .soft)
             XCTAssertEqual(
-                document.topAlignedAccessoryViewControllers.first?.preferredScrollEdgeEffectStyle, .automatic)
+                document.topAlignedAccessoryViewControllers.first?.preferredScrollEdgeEffectStyle, .soft)
         }
         let path = try XCTUnwrap(window.toolbar?.items.compactMap { $0.view as? ReaderBreadcrumb }.first)
 

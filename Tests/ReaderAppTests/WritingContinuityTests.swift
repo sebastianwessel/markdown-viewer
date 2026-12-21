@@ -24,14 +24,13 @@ final class WritingContinuityTests: XCTestCase {
         XCTFail("Writer did not reach expected state", file: file, line: line)
     }
 
-    func testCommittingMarkedTextWithoutInsertingAgainTracksChangesAndPreview() async throws {
+    func testCommittingMarkedTextWithoutInsertingAgainTracksChanges() async throws {
         let url = try fixture("# 🐈 Café\r\n\r\n**plan**")
         let owner = try ReaderWindow(url: url)
         defer { owner.close() }
         let sessions = WritingSessions()
         let writer = sessions.show(try MarkdownDraft(contentsOf: url), owner: owner)
         let editor = writer.editor
-        writer.togglePreview(nil)
         let selection = (editor.string as NSString).range(of: "plan")
         editor.setSelectedRange(selection)
         let automatic = NSRange(location: NSNotFound, length: 0)
@@ -40,14 +39,11 @@ final class WritingContinuityTests: XCTestCase {
         XCTAssertTrue(editor.hasMarkedText())
         XCTAssertFalse(writer.canPerformCommands)
         editor.format(.italic)
-        writer.renderPreview()
-        XCTAssertEqual(writer.preview.rawMarkdown, writer.draft.text)
         editor.unmarkText()
         let expected = "# 🐈 Café\n\n**東京**"
         XCTAssertTrue(writer.canPerformCommands)
         XCTAssertTrue(writer.hasChanges)
         XCTAssertEqual(editor.string, expected)
-        try await waitUntil { writer.preview.rawMarkdown == expected }
         let undo = try XCTUnwrap(editor.undoManager)
         undo.undo()
         XCTAssertEqual(editor.string, writer.draft.text)

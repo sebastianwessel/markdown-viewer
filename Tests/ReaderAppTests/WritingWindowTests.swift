@@ -107,9 +107,7 @@ final class WritingWindowTests: XCTestCase {
         XCTAssertFalse(writer.validateMenuItem(command))
         editor.setSelectedRange((editor.string as NSString).range(of: "Real"))
         XCTAssertTrue(writer.validateMenuItem(command))
-        writer.togglePreview(nil)
-        XCTAssertEqual(writer.preview.rawMarkdown, editor.string)
-        XCTAssertTrue(owner.window?.makeFirstResponder(writer.preview.textView) == true)
+        XCTAssertTrue(owner.window?.makeFirstResponder(nil) == true)
         XCTAssertFalse(writer.validateMenuItem(command))
     }
 
@@ -140,7 +138,7 @@ final class WritingWindowTests: XCTestCase {
         }
     }
 
-    func testLiveSourceUndoAndRenderedPreviewShareOneText() throws {
+    func testLiveSourceAndUndoShareOneText() throws {
         _ = NSApplication.shared
         let owner = try ReaderWindow()
         defer { owner.close() }
@@ -149,7 +147,6 @@ final class WritingWindowTests: XCTestCase {
         let editor = writer.editor
         XCTAssertTrue(window.makeFirstResponder(editor))
         XCTAssertTrue(writer.live)
-        XCTAssertFalse(writer.showsPreview)
         let source = "# Atlas\n\nMove **west** 🗺️.\n\nKeep this."
         editor.insertText(source, replacementRange: NSRange())
         // The keystroke and menu command arrive in separate AppKit event groups.
@@ -172,15 +169,7 @@ final class WritingWindowTests: XCTestCase {
             XCTAssertEqual(editor.selectedRange(), after)
             XCTAssertEqual(editor.string, formatted)
         }
-        writer.togglePreview(nil)
-        XCTAssertTrue(writer.showsPreview)
-        XCTAssertFalse(writer.preview.allowsRemoteImages)
-        XCTAssertEqual(writer.preview.rawMarkdown, formatted)
-        XCTAssertTrue(writer.preview.textView.string.contains("Move west"))
-        XCTAssertTrue(window.makeFirstResponder(writer.preview.textView))
-        XCTAssertFalse(writer.validateMenuItem(bold))
-        writer.togglePreview(nil)
-        XCTAssertFalse(writer.showsPreview)
+        XCTAssertTrue(window.firstResponder === editor)
         editor.undoManager?.undo()
         XCTAssertEqual(editor.string, source)
         editor.undoManager?.redo()
@@ -246,8 +235,8 @@ final class WritingWindowTests: XCTestCase {
         writer.editor.insertText(String(repeating: "A short line.\n", count: 21_000), replacementRange: NSRange())
         XCTAssertTrue(writer.largeDocument)
         XCTAssertFalse(writer.live)
-        writer.togglePreview(nil)
-        XCTAssertTrue(writer.preview.isHidden)
+        writer.toggleSource(nil)
+        XCTAssertFalse(writer.live)
         writer.editor.undoManager?.undo()
         XCTAssertTrue(writer.live)
         XCTAssertTrue(writer.editor.string.isEmpty)

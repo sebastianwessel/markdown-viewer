@@ -24,6 +24,7 @@ See [verification](verification.md) for results from all eight checks. Keep rele
 
 | Feedback | Outcome | Checks |
 | --- | --- | --- |
+| Keep the same passage across modes. | Track scroll and selection separately. Restore Live / Source in a single editor, separate Save and group each revision label with its rendering controls. | [Passage and toolbar checks](verification.md#passage-and-toolbar-checks) |
 | Keep navigation stable while editing and show unsaved changes. | Retain the path and centered modes. Use the toolbar and menus for Undo, Redo, Save, Save As and a confirmed, undoable revert. Refresh glyphs after edits that change the font of following lines. | MD-WRITE, MD-WINDOW-DESIGN |
 | Suggest affected files after analyzing a document. | Rank linked and unlinked Markdown locally in the eligible project. Let the reader choose either file or both without sending a message. | MD-REVIEW-ASSISTANT |
 | Keep history navigation distinct from leaving Compare. | Remove the timeline close button. Keep the latest version and compact or expanded details accessible. | MD-GIT-COMPARISON-LAYOUT |

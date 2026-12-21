@@ -97,9 +97,12 @@ final class DocumentReviewSession: NSViewController {
             accessory.automaticallyAppliesContentInsets = false
             accessory.view = NSView()
         }
-        // The floating ruler owns its glass. Let text fade beneath it, while
-        // keeping a distinct edge at the revision labels above the document.
-        if #available(macOS 26.1, *) { bottom.preferredScrollEdgeEffectStyle = .soft }
+        // Each group protects its own labels. Let the document fade through
+        // the spaces between groups instead of painting a full-width strip.
+        if #available(macOS 26.1, *) {
+            top.preferredScrollEdgeEffectStyle = .soft
+            bottom.preferredScrollEdgeEffectStyle = .soft
+        }
         accessories = (top.view, bottom.view)
         pane.addTopAlignedAccessoryViewController(top)
         pane.addBottomAlignedAccessoryViewController(bottom)
@@ -130,6 +133,7 @@ final class DocumentReviewSession: NSViewController {
     private var documentURL: URL?
     private var repositoryRoot: URL?
     private var pendingDestination: ReaderHistory.Entry?
+    private var nextPassage: (position: PassagePosition, source: String)?
     private(set) var isLoading = false
     private var options: GitComparisonOptions?
     private(set) var baseline = GitComparisonBaseline.workingTree
@@ -400,7 +404,7 @@ final class DocumentReviewSession: NSViewController {
             currentMode = rendering
         }
         selected = 0
-        header.showControls(true, split: displayMode == .sideBySide)
+        header.showControls(true, split: !previous.isHidden)
         renderComparison(preserveViewport: false)
         if !excerpt.isEmpty {
             let location = (comparison.textView.string as NSString).range(of: excerpt, options: .literal)
@@ -504,6 +508,46 @@ final class DocumentReviewSession: NSViewController {
         // its earlier version is the only meaningful reading destination.
         if displayMode == .sideBySide, showsBefore { return previous }
         return comparison
+    }
+
+    /// Only the next Git request may consume this position. A later sidebar
+    /// navigation, even to another file with identical text, starts afresh.
+    func restorePassageOnEntry(_ position: PassagePosition, source: String) {
+        nextPassage = (position, source)
+    }
+
+    func capturePassage(source: String) -> PassagePosition? {
+        guard isReady, !isCheckpoint, !revisions.isEmpty, let snapshot,
+            MarkdownDraft.matches(snapshot.new, source: source)
+        else { return nil }
+        // Current already follows Previous's scroll through the change landmarks.
+        // The active selection, however, may belong to a different revision.
+        var position = PassagePosition.capture(comparison)
+        let host = view.window as? ReaderHostWindow
+        if displayMode == .sideBySide,
+            host?.lastFocusedReader === previous || view.window?.firstResponder === previous.textView,
+            let old = snapshot.old, let before = String(data: old, encoding: .utf8)
+        {
+            position.selection = PassagePosition.capture(previous).selection.flatMap {
+                Self.currentRange($0, from: before, to: source)
+            }
+        }
+        return position
+    }
+
+    /// Require the surrounding source line(s) to survive uniquely on both
+    /// sides. A deleted number must never jump to an unrelated matching value.
+    private static func currentRange(_ range: NSRange, from before: String, to current: String) -> NSRange? {
+        guard Range(range, in: before) != nil else { return nil }
+        if before.utf8.elementsEqual(current.utf8) { return range }
+        let text = before as NSString
+        let paragraph = text.paragraphRange(for: range)
+        let quote = text.substring(with: paragraph)
+        guard !quote.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+            text.uniqueRange(of: quote) == paragraph, let match = (current as NSString).uniqueRange(of: quote),
+            (current as NSString).paragraphRange(for: match) == match
+        else { return nil }
+        return NSRange(location: match.location + range.location - paragraph.location, length: range.length)
     }
 
     init(reader: ReaderView, headerView: NSView? = nil, footer: ComparisonFooter? = nil) {
@@ -683,8 +727,9 @@ final class DocumentReviewSession: NSViewController {
 
     override func viewWillLayout() {
         super.viewWillLayout()
-        // Resolve the header row before AppKit distributes height to the body.
-        header.updateLayout(for: view.bounds.width, split: displayMode == .sideBySide)
+        // Follow the mounted panes. A pending comparison may request a
+        // split before either revision has loaded its label and controls.
+        header.updateLayout(for: view.bounds.width, split: !previous.isHidden)
     }
 
     override func viewDidLayout() {
@@ -742,13 +787,14 @@ final class DocumentReviewSession: NSViewController {
     ) {
         _ = view
         isActive.toggle()
-        header.showControls(isActive, split: displayMode == .sideBySide)
+        header.showControls(isActive, split: !previous.isHidden)
         if isActive {
             refresh(for: url, restore: entry, baseline: override, root: root)
         } else {
             request?.cancel()
             isLoading = false
             pendingDestination = nil
+            nextPassage = nil
             reset()
             onChangedFiles?(nil)
             onModeChanged?()
@@ -769,6 +815,8 @@ final class DocumentReviewSession: NSViewController {
         let desiredCommit = timeline.readingURL == url ? timeline.readingCommit : nil
         let focus = nextFocus
         nextFocus = nil
+        let entryPassage = nextPassage
+        nextPassage = nil
         let entering = !isLoading && !isReady
         let changedRoot = root != nil && repositoryRoot != nil && repositoryRoot?.path != root?.path
         if let root { repositoryRoot = root }
@@ -815,7 +863,12 @@ final class DocumentReviewSession: NSViewController {
                 let destination = pendingDestination
                 pendingDestination = nil
                 renderComparison(preserveViewport: false)
-                if let passage {
+                if let entryPassage, destination == nil, isReady, !revisions.isEmpty,
+                    MarkdownDraft.matches(snapshot.new, source: entryPassage.source)
+                {
+                    scrollLink.withoutLink { entryPassage.position.restore(in: self.comparison) }
+                    followPassage(comparison, range: comparison.textView.selectedRange())
+                } else if let passage {
                     _ = revealSource(snapshotID, range: passage, earlier: false, comment: false)
                 } else if let viewport = destination?.viewport {
                     focusedReader.restoreScrollPosition(viewport)
@@ -919,14 +972,12 @@ final class DocumentReviewSession: NSViewController {
     private func renderComparison(preserveViewport: Bool, anchor: ReaderView? = nil) {
         guard let snapshot else { return }
         let url = snapshot.change.url
-        // A presentation change reinstalls both TextKit documents. Restore
-        // selections only on their own revision through exact Markdown ranges.
-        var selections: [String: NSRange] = [:]
+        // A presentation change reinstalls both TextKit documents. Preserve
+        // each visible revision's own source anchor and selection.
+        var positions: [String: PassagePosition] = [:]
         if preserveViewport {
             for context in revisions where !context.reader.isHidden {
-                if let range = context.selection {
-                    selections[context.side] = context.reader.sourceRange(for: range)
-                }
+                positions[context.side] = .capture(context.reader)
             }
         }
         let priorChange = changeList.indices.contains(selected) ? changeList[selected] : nil
@@ -961,14 +1012,13 @@ final class DocumentReviewSession: NSViewController {
                 changeList = try comparison.showComparedSnapshot(
                     current, at: url, against: before,
                     otherURL: baselineURL, isCurrent: true, raw: rightRaw, otherRaw: leftRaw)
-                leftLabel.stringValue =
-                    (checkpointLabels?.previous ?? localized("changes.before"))
-                    + (snapshot.old == nil ? " · " + localized("comparison.fileAbsent") : "")
-                rightLabel.stringValue =
-                    (checkpointLabels?.current ?? localized("changes.current"))
-                    + (snapshot.new == nil ? " · " + localized("comparison.fileAbsent") : "")
-                previous.setAccessibilityLabel(leftLabel.stringValue)
-                comparison.setAccessibilityLabel(rightLabel.stringValue)
+                // The empty pane already shows the missing-file notice. Keep
+                // its heading short, with the full status available to VoiceOver.
+                leftLabel.stringValue = checkpointLabels?.previous ?? localized("changes.before")
+                rightLabel.stringValue = checkpointLabels?.current ?? localized("changes.current")
+                let missing = " · " + localized("comparison.fileAbsent")
+                previous.setAccessibilityLabel(leftLabel.stringValue + (snapshot.old == nil ? missing : ""))
+                comparison.setAccessibilityLabel(rightLabel.stringValue + (snapshot.new == nil ? missing : ""))
                 leftLabel.toolTip = previousVersionTitle
                 rightLabel.toolTip = currentVersionTitle
                 leftLabel.setAccessibilityHelp(previousVersionTitle)
@@ -989,13 +1039,6 @@ final class DocumentReviewSession: NSViewController {
                     current, at: url, comparedWith: before, baselineURL: baselineURL)
             }
             registerRevisions(snapshot, before: before, current: current)
-            for context in reviewContexts {
-                if let source = selections[context.side],
-                    let range = context.reader.displayRange(forSourceRange: source)
-                {
-                    context.reader.textView.setSelectedRange(range)
-                }
-            }
             // Resolve the final header height before computing the scroll range.
             if preserveViewport { restoreChangeSelection(priorChange) }
             updateControls()
@@ -1029,10 +1072,19 @@ final class DocumentReviewSession: NSViewController {
                 gutter.setChanges(earlier: earlierChanges, current: changeList)
             }
             if preserveViewport {
-                // Force current layout before restoring the corresponding reading position.
                 let primary = anchor ?? focusedReader
-                primary.restoreScrollPosition(ComparisonScrollLink.position(primary))
-                primary.restoreScrollPosition(ComparisonScrollLink.position(primary, fraction: fraction))
+                scrollLink.withoutLink {
+                    for context in reviewContexts {
+                        positions[context.side]?.restore(in: context.reader)
+                    }
+                    // A single-pane rendering change holds the unchanged
+                    // partner exactly still. Use progress only as a fallback
+                    // when the viewport contains no source-backed text.
+                    let side = primary === previous || showsBefore ? "previous" : "current"
+                    if anchor != nil || positions[side]?.anchor == nil {
+                        primary.restoreScrollPosition(ComparisonScrollLink.position(primary, fraction: fraction))
+                    }
+                }
                 if displayMode == .sideBySide { scrollLink.synchronize(from: primary) }
             }
         } catch {
@@ -1164,7 +1216,7 @@ final class DocumentReviewSession: NSViewController {
         changesView.update(
             renderMode: renderMode, displayMode: displayMode,
             current: titles.isEmpty ? nil : selected, changes: titles)
-        header.updateLayout(for: view.bounds.width, split: displayMode == .sideBySide)
+        header.updateLayout(for: view.bounds.width, split: !previous.isHidden)
     }
 
     private func select(_ index: Int, showProperties: Bool = true) {
@@ -1238,25 +1290,59 @@ private final class ReviewHeader: NSView {
 
     required init?(coder: NSCoder) { nil }
 
-    override func draw(_ dirtyRect: NSRect) {
-        // Keep text moving underneath the accessory out of the revision labels.
-        guard !revisions.isEmpty else { return }
-        NSColor.windowBackgroundColor.setFill()
-        dirtyRect.fill()
-    }
-
     func installRevisions(
         _ left: NSTextField, _ first: NSSegmentedControl, _ right: NSTextField, _ second: NSSegmentedControl
     ) {
-        revisions = [left, first, right, second]
+        // A split accessory sits over two different scroll views. The
+        // system's window edge alone can leave lines sharp between groups.
+        // Fade the in-window material to clear before the first visible line.
+        let fade = NSVisualEffectView()
+        fade.material = .contentBackground
+        fade.blendingMode = .withinWindow
+        fade.state = .active
+        fade.maskImage = NSImage(size: NSSize(width: 2, height: 44), flipped: false) { rect in
+            NSGradient(colors: [.clear, .black.withAlphaComponent(0.7), .black])?.draw(in: rect, angle: 90)
+            return true
+        }
+        fade.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(fade, positioned: .below, relativeTo: nil)
         NSLayoutConstraint.activate([
-            left.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
-            first.leadingAnchor.constraint(equalTo: left.trailingAnchor, constant: 6),
-            second.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
-            right.trailingAnchor.constraint(equalTo: second.leadingAnchor, constant: -6),
-            left.centerYAnchor.constraint(equalTo: first.centerYAnchor),
-            right.centerYAnchor.constraint(equalTo: second.centerYAnchor),
-            first.centerYAnchor.constraint(equalTo: second.centerYAnchor),
+            fade.leadingAnchor.constraint(equalTo: leadingAnchor),
+            fade.trailingAnchor.constraint(equalTo: trailingAnchor),
+            fade.topAnchor.constraint(equalTo: topAnchor),
+            fade.bottomAnchor.constraint(equalTo: bottomAnchor),
+        ])
+        for (label, choice) in [(left, first), (right, second)] {
+            let width = 12 + 6 + 2 * ReaderChrome.actionSize + 5 + ceil(label.intrinsicContentSize.width)
+            let group = NSView(frame: NSRect(x: 0, y: 0, width: width, height: 32))
+            label.textColor = .labelColor
+            group.addSubview(label)
+            group.addSubview(choice)
+            let surface = ReaderChrome.glass(around: group, radius: 16)
+            surface.translatesAutoresizingMaskIntoConstraints = false
+            surface.isHidden = true
+            addSubview(surface)
+            revisions.append(surface)
+            // AppKit can measure the segmented control as zero while the
+            // accessory is hidden. Reserve both hit targets before showing it.
+            let preferredWidth = surface.widthAnchor.constraint(equalToConstant: width)
+            preferredWidth.priority = .init(999)
+            NSLayoutConstraint.activate([
+                preferredWidth,
+                choice.widthAnchor.constraint(equalToConstant: 2 * ReaderChrome.actionSize),
+                surface.heightAnchor.constraint(equalToConstant: 32),
+                label.leadingAnchor.constraint(equalTo: group.leadingAnchor, constant: 12),
+                label.centerYAnchor.constraint(equalTo: group.centerYAnchor),
+                choice.leadingAnchor.constraint(equalTo: label.trailingAnchor, constant: 6),
+                choice.centerYAnchor.constraint(equalTo: group.centerYAnchor),
+                choice.trailingAnchor.constraint(equalTo: group.trailingAnchor, constant: -5),
+            ])
+        }
+        NSLayoutConstraint.activate([
+            revisions[0].leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
+            revisions[1].trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
+            revisions[0].centerYAnchor.constraint(equalTo: revisions[1].centerYAnchor),
+            revisions[0].trailingAnchor.constraint(lessThanOrEqualTo: revisions[1].leadingAnchor, constant: -6),
         ])
     }
 
@@ -1281,12 +1367,13 @@ private final class ReviewHeader: NSView {
         if controls.superview == nil {
             mode = .reading
         } else if !revisions.isEmpty {
-            mode = .accessory(split, split && width < 540)
+            mode = .accessory(split, split && width < 548)
         } else {
             mode = share ? .shared(controlsWidth) : .stacked
         }
         guard layoutMode != mode else { return }
         layoutMode = mode
+        for revision in revisions { revision.isHidden = !split || controls.superview == nil }
         NSLayoutConstraint.deactivate(modeConstraints)
         let pathBottom = path?.bottomAnchor ?? topAnchor
         if case .accessory(let paired, let wrap) = mode {
@@ -1296,12 +1383,12 @@ private final class ReviewHeader: NSView {
                 controls.centerYAnchor.constraint(equalTo: topAnchor, constant: 22),
                 controls.heightAnchor.constraint(equalToConstant: 32),
                 controls.widthAnchor.constraint(equalToConstant: controlsWidth),
-                revisions[1].centerYAnchor.constraint(equalTo: bottomAnchor, constant: -20),
+                revisions[0].centerYAnchor.constraint(equalTo: bottomAnchor, constant: wrap ? -18 : -22),
             ]
             if paired && !wrap {
                 modeConstraints += [
-                    revisions[1].trailingAnchor.constraint(lessThanOrEqualTo: controls.leadingAnchor, constant: -6),
-                    revisions[2].leadingAnchor.constraint(greaterThanOrEqualTo: controls.trailingAnchor, constant: 6),
+                    revisions[0].trailingAnchor.constraint(lessThanOrEqualTo: controls.leadingAnchor, constant: -6),
+                    revisions[1].leadingAnchor.constraint(greaterThanOrEqualTo: controls.trailingAnchor, constant: 6),
                 ]
             }
         } else if case .shared(let width) = mode, let path {

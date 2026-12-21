@@ -23,9 +23,7 @@ document.addEventListener('keydown', event => {
 
 const views = {
   source: ['Markdown source with numbered steps and a task list', 'write', 'Explore the editor',
-    'See every Markdown character in the same draft.'],
-  split: ['Editable Markdown source beside the rendered steps and checklist', 'write', 'Explore the editor',
-    'Check the finished page alongside your draft.'],
+    'Press ⇧⌘R to switch between Source and Live without losing your edits.'],
   review: ['The seventh Atlas revision adds an instruction to keep the previous index until the next handover.', 'timeline', 'Explore the timeline',
     'Follow a file or select a passage to trace just those lines.'],
   mixed: ['The previous Markdown source beside the current rendered page', 'review', 'Compare source with rendered Markdown',

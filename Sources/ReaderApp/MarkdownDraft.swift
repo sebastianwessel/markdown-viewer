@@ -43,24 +43,36 @@ struct MarkdownDraft: Sendable {
         return sensitive?.volumeSupportsCaseSensitiveNames == false ? path.lowercased() : path
     }
 
+    // Foundation's UTF-8 decoder consumes a leading BOM. Reader positions
+    // are relative to that decoded string, while a draft retains the bytes.
+    static func matches(_ bytes: Data?, source: String) -> Bool {
+        guard let bytes else { return false }
+        if bytes.count == source.utf8.count { return bytes.elementsEqual(source.utf8) }
+        return bytes.starts(with: bom) && bytes.dropFirst(bom.count).elementsEqual(source.utf8)
+    }
+
+    private func sourcePrefix(_ source: String) -> Int {
+        hasBOM && savedBytes?.count == source.utf8.count ? 1 : 0
+    }
+
     // Only reuse a passage selected in the same version of the file.
     func selection(_ range: NSRange?, in source: String?) -> NSRange? {
-        guard let source, let range, let savedBytes, savedBytes.elementsEqual(source.utf8),
+        guard let source, let range, Self.matches(savedBytes, source: source),
             let selected = Range(range, in: source)
         else { return nil }
-        let prefix = source[..<selected.lowerBound].dropFirst(hasBOM ? 1 : 0)
+        let prefix = source[..<selected.lowerBound].dropFirst(sourcePrefix(source))
         return NSRange(
             location: Self.normalized(String(prefix)).utf16.count,
             length: Self.normalized(String(source[selected])).utf16.count)
     }
 
     func sourceSelection(_ range: NSRange, in source: String) -> NSRange? {
-        guard let savedBytes, savedBytes.elementsEqual(source.utf8), let selected = Range(range, in: text) else {
+        guard Self.matches(savedBytes, source: source), let selected = Range(range, in: text) else {
             return nil
         }
         // CRLF and LF each form a single Character. Map both endpoints back to
         // the original UTF-16 offsets, including a possible byte-order mark.
-        let body = source.dropFirst(hasBOM ? 1 : 0)
+        let body = source.dropFirst(sourcePrefix(source))
         let start = body.index(body.startIndex, offsetBy: text[..<selected.lowerBound].count)
         let end = body.index(start, offsetBy: text[selected].count)
         return NSRange(start..<end, in: source)

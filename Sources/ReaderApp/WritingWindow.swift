@@ -5,8 +5,7 @@ func writingString(_ key: String) -> String {
     localized(key, table: "Writing")
 }
 
-/// Live and Source are two presentations of the same NSTextStorage. The
-/// preview is a one-way projection and is never serialized back to Markdown.
+/// Live and Source are two presentations of the same NSTextStorage.
 @MainActor
 final class WritingWindow: NSObject, NSTextViewDelegate {
     private(set) weak var readerOwner: ReaderWindow?
@@ -14,20 +13,13 @@ final class WritingWindow: NSObject, NSTextViewDelegate {
     let draftOutline = DraftOutline()
     private let edits = UndoManager()
     let editor = MarkdownWritingTextView(frame: .zero)
-    let preview = ReaderView()
     private lazy var scroll = editor.makeDraftScrollView()
-    private let split = NSSplitViewController()
-    private let previewHint = NSTextField(wrappingLabelWithString: "")
     private var style = MarkdownWritingStyle()
-    private var previewWasVisible = false
     private(set) var largeDocument = false
     private var preferredLive = true
     private var savedLength: Int
-    private var rendering: Task<Void, Never>?
     private var styling = false
-    private var previewItem: NSSplitViewItem!
     private(set) var live = true
-    var showsPreview: Bool { !previewItem.isCollapsed }
     private(set) var draft: MarkdownDraft
     weak var reviewOrigin: ReaderWindow?
     var reviewPull: GitHubReviewClient.Pull?
@@ -64,7 +56,6 @@ final class WritingWindow: NSObject, NSTextViewDelegate {
     var canPerformCommands: Bool { !isSaving && host?.attachedSheet == nil && !editor.hasMarkedText() }
     var textSize: ReaderTextSize {
         didSet {
-            preview.textSize = textSize
             applyStyle()
             updateMargins()
         }
@@ -81,9 +72,8 @@ final class WritingWindow: NSObject, NSTextViewDelegate {
         self.textSize = textSize
         super.init()
         configureEditor()
-        configurePreview()
         let reader = owner.reader
-        let surface = split.view
+        let surface = scroll
         surface.translatesAutoresizingMaskIntoConstraints = false
         reader.superview?.addSubview(surface, positioned: .above, relativeTo: reader)
         NSLayoutConstraint.activate([
@@ -93,14 +83,11 @@ final class WritingWindow: NSObject, NSTextViewDelegate {
             surface.bottomAnchor.constraint(equalTo: reader.bottomAnchor),
         ])
         reader.isHidden = true
-        NotificationCenter.default.addObserver(
-            self, selector: #selector(splitResized),
-            name: NSSplitView.didResizeSubviewsNotification, object: split.splitView)
         host?.contentView?.layoutSubtreeIfNeeded()
         editor.string = draft.text
         editor.delegate = self
         // TextKit can defer its change notification beyond the undo group.
-        // Reconcile before Close, Save or Preview can act on the old buffer.
+        // Reconcile before Close or Save can act on the old buffer.
         for event in [Notification.Name.NSUndoManagerDidUndoChange, Notification.Name.NSUndoManagerDidRedoChange] {
             NotificationCenter.default.addObserver(
                 self, selector: #selector(textDidChange(_:)), name: event, object: edits)
@@ -140,61 +127,12 @@ final class WritingWindow: NSObject, NSTextViewDelegate {
         NotificationCenter.default.addObserver(
             self, selector: #selector(updateMargins), name: NSView.frameDidChangeNotification,
             object: scroll.contentView)
-        let controller = NSViewController()
-        controller.view = scroll
-        split.splitView.isVertical = true
-        split.splitView.dividerStyle = .thin
-        let pane = NSSplitViewItem(viewController: controller)
-        pane.minimumThickness = 270
-        split.addSplitViewItem(pane)
-    }
-
-    private func configurePreview() {
-        preview.textSize = textSize
-        preview.allowsRemoteImages = false
-        preview.allowsMediaInspection = false
-        preview.textView.setAccessibilityLabel(writingString("preview"))
-        let controller = NSViewController()
-        let surface = NSView()
-        controller.view = surface
-        previewHint.font = .preferredFont(forTextStyle: .body)
-        previewHint.textColor = .secondaryLabelColor
-        previewHint.alignment = .center
-        previewHint.isHidden = true
-        for child in [preview, previewHint] as [NSView] {
-            child.translatesAutoresizingMaskIntoConstraints = false
-            surface.addSubview(child)
-        }
-        NSLayoutConstraint.activate([
-            preview.leadingAnchor.constraint(equalTo: surface.leadingAnchor),
-            preview.trailingAnchor.constraint(equalTo: surface.trailingAnchor),
-            preview.topAnchor.constraint(equalTo: surface.topAnchor),
-            preview.bottomAnchor.constraint(equalTo: surface.bottomAnchor),
-            previewHint.centerXAnchor.constraint(equalTo: surface.centerXAnchor),
-            previewHint.centerYAnchor.constraint(equalTo: surface.centerYAnchor),
-            previewHint.widthAnchor.constraint(lessThanOrEqualTo: surface.widthAnchor, constant: -44),
-        ])
-        previewItem = NSSplitViewItem(viewController: controller)
-        previewItem.minimumThickness = 240
-        previewItem.canCollapse = true
-        previewItem.isCollapsed = true
-        split.addSplitViewItem(previewItem)
     }
 
     @objc private func updateMargins() {
         let inset = textSize.columnInsets(for: scroll.contentSize.width)
         if editor.textContainerInset != inset { editor.textContainerInset = inset }
         style.resizeTables(in: editor)
-    }
-
-    @objc private func splitResized() {
-        updateMargins()
-        if showsPreview != previewWasVisible {
-            previewWasVisible = showsPreview
-            if !showsPreview { readerOwner?.previewDidClose() }
-            updateWritingToolbar()
-            schedulePreview()
-        }
     }
 
     func textDidChange(_ notification: Notification) {
@@ -207,7 +145,6 @@ final class WritingWindow: NSObject, NSTextViewDelegate {
         updateDraftControls()
         readerOwner?.activeAssistant?.sourceChanged()
         draftOutline.textChanged(large: largeDocument)
-        schedulePreview()
     }
 
     func textViewDidChangeSelection(_ notification: Notification) {
@@ -220,7 +157,7 @@ final class WritingWindow: NSObject, NSTextViewDelegate {
         guard !editor.hasMarkedText(), !styling else { return }
         styling = true
         defer { styling = false }
-        // Avoid reparsing book-sized documents or rebuilding large previews on a keystroke.
+        // Avoid reparsing book-sized documents on a keystroke.
         let large = (editor.textStorage?.length ?? 0) > 262_144
         let changingMode = large != largeDocument
         if changingMode {
@@ -254,73 +191,13 @@ final class WritingWindow: NSObject, NSTextViewDelegate {
             updateWritingToolbar()
             return
         }
+        let position = PassagePosition.captureEditor(editor)
         preferredLive = enabled
         live = enabled
         applyStyle()
         updateWritingToolbar()
         host?.makeFirstResponder(editor)
-        editor.scrollRangeToVisible(editor.selectedRange())
-    }
-
-    @objc func togglePreview(_ sender: Any?) {
-        if !showsPreview { readerOwner?.prepareForPreview() }
-        previewItem.isCollapsed.toggle()
-        host?.contentView?.layoutSubtreeIfNeeded()
-        if showsPreview {
-            let panes = split.splitView
-            panes.setPosition(panes.bounds.midX, ofDividerAt: 0)
-        }
-        splitResized()
-        host?.makeFirstResponder(editor)
-        editor.scrollRangeToVisible(editor.selectedRange())
-        schedulePreview(immediate: true)
-    }
-
-    private func schedulePreview(immediate: Bool = false) {
-        rendering?.cancel()
-        guard showsPreview else { return }
-        if immediate {
-            renderPreview()
-            return
-        }
-        rendering = Task { [weak self] in
-            do { try await Task.sleep(for: .milliseconds(260)) } catch { return }
-            self?.renderPreview()
-        }
-    }
-
-    func renderPreview() {
-        guard showsPreview, !editor.hasMarkedText() else { return }
-        guard !largeDocument else {
-            preview.isHidden = true
-            previewHint.stringValue = writingString("largePreview")
-            previewHint.isHidden = false
-            return
-        }
-        let source = editor.string
-        let url =
-            draft.fileURL
-            ?? (directory ?? FileManager.default.temporaryDirectory)
-            .appendingPathComponent("Untitled.md")
-        do {
-            try preview.showDocument(source, at: url)
-            preview.isHidden = false
-            previewHint.isHidden = !source.isEmpty
-            previewHint.stringValue = writingString("emptyPreview")
-            let cursor = editor.selectedRange().location
-            if cursor > 0, cursor <= (source as NSString).length {
-                let paragraph = (source as NSString).paragraphRange(for: NSRange(location: cursor - 1, length: 1))
-                if let range = preview.assistantDisplayRange(forSourceRange: paragraph) {
-                    preview.textView.scrollRangeToVisible(range)
-                } else if cursor == (source as NSString).length {
-                    preview.textView.scrollToEndOfDocument(nil)
-                }
-            }
-        } catch {
-            preview.isHidden = true
-            previewHint.stringValue = writingString("previewFailure")
-            previewHint.isHidden = false
-        }
+        position?.restoreEditor(editor)
     }
 
     func insert(_ kind: MarkdownInsertController.Kind, replacing trigger: NSRange? = nil) {
@@ -370,7 +247,6 @@ final class WritingWindow: NSObject, NSTextViewDelegate {
         host?.title = saved.fileURL?.lastPathComponent ?? writingString("untitled")
         host?.isDocumentEdited = !editor.string.utf8.elementsEqual(saved.text.utf8)
         updateDraftControls()
-        schedulePreview(immediate: true)
         if let url = saved.fileURL {
             onSave?(url)
             readerOwner?.writerDidSave(url)
@@ -381,12 +257,11 @@ final class WritingWindow: NSObject, NSTextViewDelegate {
         detachNotes()
         reviewComment = nil
         NotificationCenter.default.removeObserver(self)
-        rendering?.cancel()
         draftOutline.disconnect()
         editor.delegate = nil
         edits.removeAllActions()
         if let owner = readerOwner {
-            split.view.removeFromSuperview()
+            scroll.removeFromSuperview()
             owner.reader.isHidden = false
             owner.window?.isDocumentEdited = false
             owner.window?.subtitle = ""

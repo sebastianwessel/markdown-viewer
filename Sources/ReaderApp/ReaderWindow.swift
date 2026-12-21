@@ -31,8 +31,6 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
     private var compareInspector: InspectorState?
     private var followComparison = false
     private var readingInspector: InspectorState?
-    private var restoreOutlineAfterPreview = false
-    private var restoreFiles = false
     var writingChanged: (() -> Void)?
     private(set) var changedFiles: [String: GitChange] = [:]
     private var statusRequest: Task<Void, Never>?
@@ -484,56 +482,27 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
             return
         }
         guard canEditMarkdown, let url = availableOriginalURL else { return }
-        var selection = editingSelection(in: reader)
+        let source = readingSource
+        let position =
+            comparison.isActive
+            ? source.flatMap { comparison.capturePassage(source: $0) }
+            : PassagePosition.capture(reader)
         if comparison.isActive {
-            let current = comparison.focusedReader
-            let snapshot = comparison.summaryInput?.snapshot.new
-            if findTarget === current.textView { selection = editingSelection(in: current) ?? selection }
             toggleChanges(nil)
-            // Leaving Compare reloads the file. An external save must not
-            // carry offsets from the old version into the new editor.
-            guard let source = readingSource else { return }
-            if snapshot != Data(source.utf8) { selection = nil }
+            guard Self.sameSource(source, readingSource) else {
+                // A concurrent save invalidates both source offsets.
+                if canBeginEditing(url) { onEditMarkdown?(url, nil, readingSource) }
+                return
+            }
         }
         guard canBeginEditing(url) else { return }
         pendingSidebarSelection = nil
         pendingFileReview = nil
-        onEditMarkdown?(url, selection, readingSource)
+        pendingEditorPosition = position.map { (url, source, $0) }
+        onEditMarkdown?(url, position?.selection, source)
     }
 
-    private func editingSelection(in reader: ReaderView) -> NSRange? {
-        let text = reader.textView
-        var selection = Self.mapSelection(text.selectedRange(), in: text.string, using: reader.sourceRange(for:))
-        if text.selectedRange().length == 0, text.selectedRange().location == 0, reader.contentView.bounds.minY > 0 {
-            let first = text.characterIndexForInsertion(
-                at: NSPoint(
-                    x: text.textContainerInset.width, y: text.visibleRect.minY + 12))
-            if first < (text.string as NSString).length,
-                let anchor = reader.sourceRange(
-                    for: (text.string as NSString).rangeOfComposedCharacterSequence(at: first))
-            {
-                selection = NSRange(location: anchor.location, length: 0)
-            }
-        }
-        return selection
-    }
-
-    // Empty carets have no source span. Project an adjacent grapheme instead.
-    private static func mapSelection(
-        _ range: NSRange, in string: String, using map: (NSRange) -> NSRange?
-    ) -> NSRange? {
-        if range.length > 0 { return map(range) }
-        let text = string as NSString
-        let cursor = range.location
-        guard cursor <= text.length else { return nil }
-        if cursor < text.length, let next = map(text.rangeOfComposedCharacterSequence(at: cursor)) {
-            return NSRange(location: next.location, length: 0)
-        }
-        if cursor > 0, let previous = map(text.rangeOfComposedCharacterSequence(at: cursor - 1)) {
-            return NSRange(location: previous.upperBound, length: 0)
-        }
-        return nil
-    }
+    private var pendingEditorPosition: (url: URL, source: String?, position: PassagePosition)?
 
     func didBeginEditing(_ editor: WritingWindow) {
         retireChat()
@@ -568,27 +537,15 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         }
         updateModeToolbar()
         window?.makeFirstResponder(editor.editor)
-        editor.editor.scrollRangeToVisible(editor.editor.selectedRange())
-    }
-
-    func prepareForPreview() {
-        guard let window else { return }
-        if reader.bounds.width < 525, !outline.isCollapsed {
-            restoreOutlineAfterPreview = true
-            outline.isCollapsed = true
-            window.contentView?.layoutSubtreeIfNeeded()
+        defer { pendingEditorPosition = nil }
+        if let pending = pendingEditorPosition, pending.url == editor.draft.fileURL,
+            let source = pending.source, MarkdownDraft.matches(editor.draft.savedBytes, source: source)
+        {
+            let position = pending.position.map { editor.draft.selection($0, in: source) }
+            position.restoreEditor(editor.editor)
+        } else {
+            editor.editor.scrollRangeToVisible(editor.editor.selectedRange())
         }
-        if reader.bounds.width < 525, !contents.isCollapsed {
-            restoreFiles = true
-            contents.isCollapsed = true
-        }
-    }
-
-    func previewDidClose() {
-        if restoreFiles { contents.isCollapsed = false }
-        if restoreOutlineAfterPreview { outline.isCollapsed = false }
-        restoreFiles = false
-        restoreOutlineAfterPreview = false
     }
 
     func detachWritingNotes() {
@@ -616,12 +573,12 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
                 window?.makeFirstResponder(writer.editor)
                 return
             }
-            let selection = writer.editor.selectedRange()
-            let mapSelection = !writer.hasChanges && writer.draft.fileURL == documentURL
+            let position =
+                !writer.hasChanges && writer.draft.fileURL == documentURL
+                ? PassagePosition.captureEditor(writer.editor) : nil
             self.retireChat()
             self.writer = nil
             writer.detach()
-            previewDidClose()
             sidebar.isEditingDocument = false
             if let readingInspector { restoreInspector(readingInspector) }
             readingInspector = nil
@@ -629,12 +586,9 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
             window?.makeFirstResponder(reader.textView)
             pendingSaveRefresh = nil
             refreshAfterReview()
-            if mapSelection, let source = readingSource,
-                let sourceSelection = writer.draft.sourceSelection(selection, in: source),
-                let range = Self.mapSelection(sourceSelection, in: source, using: reader.displayRange(forSourceRange:))
+            if let position, let source = readingSource, MarkdownDraft.matches(writer.draft.savedBytes, source: source)
             {
-                reader.textView.setSelectedRange(range)
-                reader.textView.scrollRangeToVisible(range)
+                position.map { writer.draft.sourceSelection($0, in: source) }.restore(in: reader)
             }
             then()
         }
@@ -1160,6 +1114,11 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         }
         guard window?.attachedSheet == nil, let documentURL, isInRepository || comparison.isActive, canLeaveDocument()
         else { return }
+        let source = readingSource
+        let position =
+            comparison.isActive
+            ? source.flatMap { comparison.capturePassage(source: $0) }
+            : (comparison.isPreviewingHistory ? nil : PassagePosition.capture(reader))
         guard refreshReadingCopy() else { return }
         cancelStatusRequest()
         pendingSidebarSelection = nil
@@ -1177,7 +1136,12 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         }
         let browsing = comparison.timeline.readingPast || comparison.timeline.readFocus != nil
         comparison.nextFocus = comparison.timeline.readFocus
+        let valid = Self.sameSource(source, readingSource)
+        if !prefersReading, valid, let position, let source {
+            comparison.restorePassageOnEntry(position, source: source)
+        }
         comparison.toggle(for: documentURL, baseline: browsing ? .workingTree : nil, root: repositoryRoot)
+        if !comparison.isActive, valid { position?.restore(in: reader) }
     }
 
     func refreshAfterReview() {
@@ -1392,6 +1356,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
     }
 
     private func finishNavigation(_ next: ReaderHistory) {
+        pendingEditorPosition = nil
         guard let entry = next.current else { return }
         if documentURL == nil, writer == nil, let window, window.contentLayoutRect.width >= 750 {
             outline.isCollapsed = false
@@ -2013,9 +1978,15 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         let available = window.frame.width - sidebar
         let representation: NSToolbarItemGroup.ControlRepresentation = available >= 820 ? .expanded : .collapsed
         if group.controlRepresentation != representation { group.controlRepresentation = representation }
-        // Give the breadcrumb the same room in each toolbar. A real path
-        // can use the space that would otherwise become a variable spacer.
-        let width: CGFloat = available < 605 ? 106 : available >= 920 ? 220 : 188
+        // Reserve room for both Live and Source, including longer localized
+        // labels. Use the same path width when returning to Read or Compare.
+        let width: CGFloat
+        switch available {
+        case ..<605: width = 82
+        case ..<770: width = 150
+        case ..<920: width = 188
+        default: width = 220
+        }
         (editingNavigator ?? navigator).setPathWidth(width)
     }
 

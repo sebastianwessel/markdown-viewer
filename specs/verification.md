@@ -1,5 +1,19 @@
 # Verification
 
+## Passage and toolbar checks
+
+December 21, 2026 · Apple silicon · macOS 27.2.1
+
+**MD-WRITE and MD-GIT-COMPARISON-LAYOUT.** Mounted a long test document with 90 repeated phrases, accented text, a multi-scalar emoji, a UTF-8 byte-order mark and CRLF. Checked the exact occurrence at step 53 through Read, Edit, Live, Source, Compare and back. A separate test selected step 6 while looking at step 53. It checked the visible passage independently of the selection. These checks exposed an offset mismatch when decoding consumed the byte-order mark and a jump when TextKit finished laying out styled text. Comparison tests cover an unchanged unique line in Previous, repeated text in Current, stale snapshots and cancelled loads. An ambiguous or deleted source span cannot reliably restore the same selection.
+
+**MD-WINDOW-DESIGN.** Inspected Atlas in English and German at 520, 940, 1,200 and 1,400 points. Live and Source share one editor. Save has separate spacing. At 520 points with Files open, Live and Source move to overflow. Hiding Files can exchange Back and Forward for the expanded switch and shift the main control. Checked the shortcut and German toolbar tests. In the first split comparison captures an opaque strip clipped scrolling text. The initial glass layout could also compress a revision label or switch. Inspected new light and dark captures with both revision groups visible and a soft edge over the scrolled page.
+
+**Site and walkthrough.** Updated 19 screenshots, removed both obsolete split editor images and revised the guide, film, narration, captions and transcript. The 1920 × 1080 movie decoded through 180.083 seconds. Chrome checked the landing page, guide and privacy page at 320, 390, 768 and 1,440 CSS pixels. All 56 image references decoded at each width with no page overflow. Switched gallery views and appearance, enlarged example captures, closed them with Escape and played the film with audio decoding and 65 caption cues.
+
+**Local checks.** All 849 tests in the full run passed across the CLI, renderer and application targets. First-party line coverage was 89.83%. After the final changes to first-page selection, loading and missing-file labels, 104 focused direct checks and 224 supported Store checks passed. These included a saved insertion above the selected line and a first-page selection moving from Source to Live. The mounted comparison checks also cover hiding empty revision groups until Git responds and preserving the missing-file status for assistive technology. The five earlier passage checks passed in German. An initial Store run mistakenly included direct-only Git comparison tests. Those tests ran successfully in the direct build.
+
+The previous PR run exposed a race in the large-diff test. The composer can be ready before background citation matching finishes. The test now waits for both and verifies the exact cited range. Five repeated runs passed. Built both distribution variants with the macOS 27.3 SDK and 26.0 deployment target. Verified the direct app signature, ZIP and launch, the sandbox rehearsal and the workflow script. Opened the packaged app with the history-enabled Atlas rollback runbook. Live VoiceOver narration, a second Mac and a clean signed Store installation remain unverified in this pass.
+
 ## Stable document controls and automatic file suggestions
 
 December 21, 2026 · Apple silicon · macOS 27.2.1

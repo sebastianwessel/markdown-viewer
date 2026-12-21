@@ -165,7 +165,7 @@ brew upgrade --cask sebastianwessel/markdown-viewer/markdown-viewer</code></pre>
       <p>In a Git checkout, expand <strong>Branches</strong> above the tree to compare your current branch with another local or fetched branch. If a branch is missing, fetch it in your Git client and reopen the section. Expand <strong>Pull Requests</strong> to load open requests from GitHub. Click a title to review the listed revisions without switching branches. The open list refreshes after you commit in the app. After an external push, collapse and reopen the section. Browsing files alone doesn’t request the PR list.</p>
       <p>With more than 12 branches, type part of a name in <strong>Filter branches</strong>. Filtering keeps your current file selected. Use ↑ or ↓ and press <kbd>Return</kbd> to compare. For your last open review, look for <strong>Resume #…</strong> under Pull Requests. This checks the current revisions again.</p>
       <h3>Find a phrase again</h3>
-      <p>Select a phrase and press <kbd>⌘E</kbd>, then <kbd>⌘G</kbd> to step through matches. The search field shows your position when there’s room. To search just a draft, Preview, Assistant reply, review preview or GitHub review, click inside it and press <kbd>⌘F</kbd>. In a draft, use <kbd>⌥⌘F</kbd> to replace text.</p>
+      <p>Select a phrase and press <kbd>⌘E</kbd>, then <kbd>⌘G</kbd> to step through matches. The search field shows your position when there’s room. To search just a draft, Assistant reply, review preview or GitHub review, click inside it and press <kbd>⌘F</kbd>. In a draft, use <kbd>⌥⌘F</kbd> to replace text.</p>
       <h3 id="files">Manage local files</h3>
       <p>Drag a local file from <strong>Files</strong> to Finder to copy it. To open another document beside your work, drop one Markdown file on the page in <strong>Read</strong> or <strong>Compare</strong>. Release it when <strong>Open in New Tab</strong> appears.</p>
       <p>Control-click a local file in <strong>Files</strong>. Choose <strong>Show in Finder</strong> to reveal it or <strong>Copy Pathname</strong> (<kbd>⌥⌘C</kbd>) to copy its full path. The row menu acts on the file you click. The <strong>File</strong> menu acts on the open document. For local Markdown files you can also rename the file or move it to the Trash.</p>
@@ -223,6 +223,8 @@ ATLAS_DEBUG=true
     <section id="write">
       <h2>Write Markdown</h2>
       <p>Choose <strong>Edit</strong> (<kbd>⇧⌘E</kbd>) to revise a local file in the same tab. Select a passage first to start there. If the file is already open for editing, its draft comes forward.</p>
+      <p>In the toolbar, choose <strong>Live</strong> to write with formatting or <strong>Source</strong> to see every Markdown character. Press <kbd>⇧⌘R</kbd> to switch. Both modes keep your selection and undo history. Click <strong>Save</strong> or press <kbd>⌘S</kbd> when you’re ready.</p>
+      <p>Switch between <strong>Read</strong>, <strong>Edit</strong> and <strong>Compare</strong> to follow the same passage. If you select text and then scroll away, the app remembers both your selection and where you stopped reading. Select text in <strong>Current</strong> for the closest match. A deleted or repeated phrase in <strong>Previous</strong> may have no clear match.</p>
       <p>Choose <strong>File → New</strong> (<kbd>⌘N</kbd>) or <strong>New Document</strong> on the welcome screen. An empty reader becomes your editor. With a project file open, the draft starts in another tab.</p>
       <p>In <strong>Files</strong>, click <strong>New Document</strong> beside the star. To suggest a save location, Control-click a folder or a Markdown file inside it and choose <strong>New Document</strong>. You can change the name and folder when you save.</p>
       <p>Choose <strong>Edit</strong> directly from a working-copy comparison or the latest local change, even when the file is clean. Branch and pull request snapshots stay read-only. Switch to <strong>Read</strong> to check the local file first.</p>
@@ -239,12 +241,12 @@ ATLAS_DEBUG=true
       <ol>
         <li>In <strong>Live</strong>, type <code># Release checklist</code> and press <kbd>Return</kbd>. The heading stays formatted. Move the caret back to the heading marker to edit its syntax.</li>
         <li>On a new line, type <code>/task</code> and press <kbd>Return</kbd>. Type a task and press <kbd>Return</kbd> for the next checkbox. Press <kbd>Return</kbd> on an empty item to end the list.</li>
-        <li>Put the cursor on a task and press <kbd>⌘Return</kbd> to check or reopen it, even inside a nested list. Undo with <kbd>⌘Z</kbd> and save with <kbd>⌘S</kbd>. Switch to <strong>Source</strong> (<kbd>⇧⌘R</kbd>) to see the Markdown.</li>
-        <li>Choose <strong>Preview</strong> (<kbd>⇧⌘P</kbd>) to see the rendered page beside your draft. It updates without saving or downloading remote images. In <strong>Read</strong> and <strong>Compare</strong>, the same shortcut opens a pull request.</li>
+        <li>Put the cursor on a task and press <kbd>⌘Return</kbd> to check or reopen it, even inside a nested list.</li>
+        <li>Switch to <strong>Source</strong> to see how a checked task starts with <code>- [x]</code>. Choose <strong>Save</strong>, then <strong>Read</strong> to check the finished page.</li>
       </ol>
-      <p><strong>Outline</strong> follows your unsaved headings in both <strong>Live</strong> and <strong>Source</strong>. Click a heading to put the caret there. If you don’t see the outline, choose <strong>View → Show Inspector</strong>. In a narrow window, Preview may temporarily hide Outline or Files. Close Preview to bring those panes back.</p>
+      <p><strong>Outline</strong> follows your unsaved headings in both <strong>Live</strong> and <strong>Source</strong>. Click a heading to put the caret there. If you don’t see the outline, choose <strong>View → Show Inspector</strong>.</p>
       <h3>Format text and insert content</h3>
-      <p>Type <code>**</code> and a phrase. Live shows bold as you type. Press <kbd>Tab</kbd> or type the closing marks to continue in plain text. Use <strong>Preview</strong> to check the final layout of tables, images and diagrams.</p>
+      <p>Type <code>**</code> and a phrase. Live shows bold as you type. Press <kbd>Tab</kbd> or type the closing marks to continue in plain text.</p>
       <p>Both Live and Source complete paired markers in prose. Press <kbd>Delete</kbd> inside an empty pair to remove it. In code, type characters literally. Pasting or dropping text leaves <code>/</code> and brackets as written.</p>
       <p>Select text and press <kbd>⌘B</kbd> for bold or <kbd>⌘I</kbd> for italic. Extra spaces stay outside the marks. Choose <strong>Format → Heading</strong> or press <kbd>⌥⌘1</kbd> through <kbd>⌥⌘6</kbd> to set a heading level. <strong>Format</strong> also offers lists, quotes and code blocks.</p>
       <p>Type <code>/</code> on a new line or after a space to browse commands. Type a few letters to filter, choose with the arrow keys and press <kbd>Return</kbd> or <kbd>Tab</kbd>. Press <kbd>Escape</kbd> to keep the literal text.</p>
@@ -257,7 +259,7 @@ ATLAS_DEBUG=true
       </ul>
       <p>To revise an item, click inside it and choose the same <strong>Insert</strong> command again. For example, click a table cell and choose <strong>Table</strong> to reopen the grid. Check the fields and click <strong>Apply</strong>. If the editor can’t identify an item, switch to <strong>Source</strong> and select it with its Markdown markers. For a diagram, include both lines of backticks.</p>
       <figure>
-        <button type="button" data-zoom disabled><img src="./assets/link.webp" width="2240" height="1512" loading="lazy" decoding="async" alt="Editing the label, destination and optional title of a local Markdown link"></button>
+        <button type="button" data-zoom disabled><img src="./assets/link.webp" width="2800" height="1760" loading="lazy" decoding="async" alt="Editing the label, destination and optional title of a local Markdown link"></button>
         <figcaption>Click a link’s text and press <kbd>⌘K</kbd> to change its label, destination or title.</figcaption>
       </figure>
       <h3>Code colors</h3>
@@ -270,16 +272,16 @@ ATLAS_DEBUG=true
       </details>
       <details><summary>Which languages get syntax colors?</summary><p>Swift, JavaScript and JSX, TypeScript and TSX, Python, Bash and other shells, PowerShell, dotenv, JSON and JSONL, JSON5 and JSONC, YAML, SQL, C, C++, C#, Objective-C, Kotlin, Scala, Dart, PHP, Ruby, Lua and Luau, R, GraphQL, Terraform and HCL, Java, Rust, Go, HTML, XML, SVG, unified diffs, CSS, SCSS, TOML, INI and Dockerfiles.</p></details>
       <figure>
-        <button type="button" data-zoom disabled><img src="./assets/live-table.webp" width="2240" height="1512" loading="lazy" decoding="async" alt="Live editor with aligned rollback rules, a link and a highlighted TSX example"></button>
+        <button type="button" data-zoom disabled><img src="./assets/live-table.webp" width="2800" height="1760" loading="lazy" decoding="async" alt="Live editor with aligned rollback rules, a link and a highlighted TSX example"></button>
         <figcaption>Press <kbd>Tab</kbd> or <kbd>⇧Tab</kbd> to move between cells. Switch to Source to see every delimiter.</figcaption>
-        <details class="variant"><summary>Dark appearance</summary><img src="./assets/live-table-dark.webp" width="2240" height="1512" loading="lazy" decoding="async" alt="Live editor with aligned rollback rules, a link and a highlighted TSX example in dark appearance"></details>
+        <details class="variant"><summary>Dark appearance</summary><img src="./assets/live-table-dark.webp" width="2800" height="1760" loading="lazy" decoding="async" alt="Live editor with aligned rollback rules, a link and a highlighted TSX example in dark appearance"></details>
       </figure>
       <h3>Save your work</h3>
       <p><strong>Edited</strong> beside the filename marks unsaved changes. In narrow windows look for a colored dot beside the name. Use the toolbar arrows or <strong>Edit → Undo</strong> (<kbd>⌘Z</kbd>) and <strong>Redo</strong> (<kbd>⇧⌘Z</kbd>). The folder path stays available when you switch modes.</p>
-      <p>Choose <strong>File → Save</strong> (<kbd>⌘S</kbd>) or use the toolbar. If the Save dialog already shows <code>.md</code>, type just the name in the selected part. Choosing <strong>Read</strong> on an untitled draft also opens the Save dialog. Cancel to keep writing, or choose <strong>Preview</strong> to check it before saving. <strong>Save As</strong> (<kbd>⇧⌘S</kbd>) lets you continue editing a separate copy. If another app changed the original, save under a different name to keep both versions.</p>
-      <p>To start over in Edit, open the Save menu or <strong>File</strong>. Choose <strong>Revert to Saved…</strong> to reload the file from disk or <strong>Discard Changes…</strong> to clear an untitled draft. Confirm the choice. You can undo either action.</p>
+      <p>Click the <strong>Save</strong> icon in the toolbar or choose <strong>File → Save</strong> (<kbd>⌘S</kbd>). The arrow beside Save opens more options. If the Save dialog already shows <code>.md</code>, type just the name in the selected part. Choosing <strong>Read</strong> on an untitled draft also opens the Save dialog. Cancel to keep writing. <strong>Save As</strong> (<kbd>⇧⌘S</kbd>) lets you continue editing a separate copy. If another app changed the original, save under a different name to keep both versions.</p>
+      <p>To start over in Edit, open <strong>File</strong> and choose <strong>Revert to Saved…</strong> to reload the file from disk or <strong>Discard Changes…</strong> to clear an untitled draft. Confirm the choice. You can undo either action.</p>
       <p>For a saved file, choose <strong>Read</strong> or <strong>Compare</strong> to leave Edit. If you have unsaved changes, save, discard or cancel to keep editing. Compare uses saved content.</p>
-      <p>Use UTF-8 Markdown files up to 32 MiB with the extension <code>.md</code>, <code>.markdown</code>, <code>.mdown</code> or <code>.mkd</code>. If a file mixes line endings, saving edits uses the first line’s ending throughout. For large documents (over 262,144 UTF-16 units), the editor switches to plain source and pauses Preview. Save and open the file in <strong>Read</strong> for a formatted view.</p>
+      <p>Use UTF-8 Markdown files up to 32 MiB with the extension <code>.md</code>, <code>.markdown</code>, <code>.mdown</code> or <code>.mkd</code>. If a file mixes line endings, saving edits uses the first line’s ending throughout. For large documents (over 262,144 UTF-16 units), the editor switches to plain source. Save and open the file in <strong>Read</strong> for a formatted view.</p>
     </section>
 
     <section id="review">
@@ -320,8 +322,8 @@ ATLAS_DEBUG=true
       <p>Raw Markdown preserves punctuation and shows emphasis, strikethrough, underlines and inline code. Copy a passage and its Markdown comes with it. A raw pane shows image links and diagram source without loading that media.</p>
       <p>In <strong>Side-by-side comparison</strong>, switch <strong>Previous</strong> to <strong>Raw Markdown</strong> and leave <strong>Current</strong> rendered. You can inspect a link’s destination or table syntax on one side while reading the result on the other. The <strong>View</strong> menu changes both sides together.</p>
       <figure>
-        <button type="button" data-zoom disabled><img src="./assets/mixed-dark.webp" width="2320" height="1400" alt="Previous Markdown source on the left and the rendered current revision on the right, in dark appearance" loading="lazy" decoding="async"></button>
-        <figcaption>Each version has its own display switch. The connecting bands follow the same edits.</figcaption>
+        <button type="button" data-zoom disabled><img src="./assets/mixed-dark.webp" width="2800" height="1690" alt="Previous Markdown source on the left and the rendered current revision on the right, in dark appearance" loading="lazy" decoding="async"></button>
+        <figcaption>Use the controls beside Previous or Current to change just that pane. The connecting bands follow the same edits.</figcaption>
       </figure>
       <p>Choose <strong>Inline comparison</strong> to see additions underlined and removals struck through on one page. It uses the current version’s display setting, or the previous one for a deleted file.</p>
       <p>Have a question about an edit? <a href="#compare-notes">Comment on either version</a> without leaving the comparison.</p>
@@ -373,9 +375,9 @@ ATLAS_DEBUG=true
         <li>Open <strong>Notes</strong> to see both versions’ comments together. Select a note to revisit the passage. Click its margin bubble to edit or resolve it.</li>
       </ol>
       <figure>
-        <button type="button" data-zoom disabled><img src="./assets/notes.webp" width="2320" height="1400" loading="lazy" decoding="async" alt="A note on the original 2% rollback limit in Previous and a question about the proposed 5% in Current"></button>
+        <button type="button" data-zoom disabled><img src="./assets/notes.webp" width="2800" height="1690" loading="lazy" decoding="async" alt="A note on the original 2% rollback limit in Previous and a question about the proposed 5% in Current"></button>
         <figcaption>Select a note to find the passage in the revision you commented on.
-          <details class="variant"><summary>View in dark mode</summary><img src="./assets/notes-dark.webp" width="2320" height="1400" alt="Dark comparison with a comment on each version" loading="lazy" decoding="async"></details>
+          <details class="variant"><summary>View in dark mode</summary><img src="./assets/notes-dark.webp" width="2800" height="1690" alt="Dark comparison with a comment on each version" loading="lazy" decoding="async"></details>
         </figcaption>
       </figure>
       <h3>Edit, resolve or delete</h3>
@@ -517,7 +519,7 @@ ATLAS_DEBUG=true
       <h2>Propose a new file on GitHub</h2>
       <p>Use this when you’ve written a new Markdown file in a GitHub checkout. The file must contain text, be untracked and unstaged, and be visible to Git. Sign in with GitHub CLI and fetch the default branch. For tracked files, <a href="#create-pull">create a branch from saved changes</a>.</p>
       <ol>
-        <li>In <strong>Files</strong>, Control-click the destination folder and choose <strong>New Document</strong>. Write your page and use <strong>Preview</strong> (<kbd>⇧⌘P</kbd>) to check it.</li>
+        <li>In <strong>Files</strong>, Control-click the destination folder and choose <strong>New Document</strong>. Write your page in <strong>Live</strong> or <strong>Source</strong>.</li>
         <li>Press <kbd>⌘S</kbd> to save in the project. Return to <strong>Read</strong> and choose <strong>File → Propose File on GitHub…</strong>. You can also Control-click the saved file in Files.</li>
         <li>Check the repository, branch, path and saved text. The suggested branch comes from the default recorded for <code>origin</code>, or your local branch if that default is unavailable.</li>
         <li>Choose <strong>Create Pull Request</strong> to create a branch, add the saved file and open a pull request. If creation cannot be confirmed, check GitHub before trying again.</li>
@@ -726,7 +728,7 @@ When the error rate exceeds **2% for five minutes**, route traffic back to **us-
         <p><strong>1:57 · <a href="#github-review">Suggest an edit</a></strong><br>For the rollback instructions, suggest the exact wording. How long should the error rate stay above two percent? Check the account and the lines you're commenting on. Submit the review, or save it as pending.</p>
         <p><strong>2:09 · <a href="#checkout">Address feedback</a></strong><br>Now imagine you're the author. Open the comments, find the question, and choose Edit Locally to go straight to the line.</p>
         <p><strong>2:16 · <a href="#update-pull">Review saved changes</a></strong><br>Save your edits. Compare the files together, and check just the ones that belong in this update. Commit and push once. The existing pull request now includes both fixes.</p>
-        <p><strong>2:27 · <a href="#write">Write a guide</a></strong><br>What if the team needs a new guide? Create a Markdown file. In Live, type the steps and add a checklist. A table makes the limits easy to scan. Code examples keep their syntax highlighting. Switch to Source to see the Markdown beside the rendered page.</p>
+        <p><strong>2:27 · <a href="#write">Write a guide</a></strong><br>What if the team needs a new guide? Create a Markdown file. In Live, type the steps and add a checklist. A table makes the limits easy to scan. Code examples keep their syntax highlighting. Choose Source to check the Markdown. Then click Save.</p>
         <p><strong>2:42 · <a href="#create-pull">Start a pull request</a></strong><br>From Review, choose Create Pull Request. Select the new guide and the existing plan you updated. Name the new branch, check the title, and preview the description. Create the pull request when you're ready. Your teammates can review the two files together. Markdown Viewer for Mac.</p>
       </details>
     </section>
@@ -769,7 +771,6 @@ When the error rate exceeds **2% for five minutes**, route traffic back to **us-
         <dt>Toggle Live and Source</dt><dd><kbd>⇧⌘R</kbd></dd>
         <dt>Complete or reopen a task</dt><dd><kbd>⌘Return</kbd></dd>
         <dt>Move past an automatic closing mark</dt><dd><kbd>Tab</kbd></dd>
-        <dt>Toggle Preview in Edit</dt><dd><kbd>⇧⌘P</kbd></dd>
         <dt>Save or Save As</dt><dd><kbd>⌘S</kbd> / <kbd>⇧⌘S</kbd></dd>
       </dl>
     </section>
@@ -778,7 +779,7 @@ When the error rate exceeds **2% for five minutes**, route traffic back to **us-
       <h2>Privacy and files</h2>
       <p>Choose <strong>File → Open Recent → Clear Menu</strong> to clear the sidebar and system recents and forget the startup folder. See the <a href="./privacy.html">privacy policy</a> for network requests, sharing and how to remove local review data.</p>
       <p>Mermaid diagrams render locally. Git comparisons use the history on your Mac. Relative images in earlier versions come from your current working folder, so an image may differ from the one originally committed.</p>
-      <p>The reader and Quick Look automatically request remote HTTPS images referenced by a document. The image host can see the request and your IP address. Preview in Edit skips these downloads. Remote images must use HTTPS and stay within 10 MiB. Avoid embedded credentials, IP addresses and local hostnames. These checks also apply to redirects. The reader accepts Markdown files up to 32 MiB and local images up to 64 MiB.</p>
+      <p>The reader and Quick Look automatically request remote HTTPS images referenced by a document. The image host can see the request and your IP address. The editor skips these downloads. Remote images must use HTTPS and stay within 10 MiB. Avoid embedded credentials, IP addresses and local hostnames. These checks also apply to redirects. The reader accepts Markdown files up to 32 MiB and local images up to 64 MiB.</p>
       <p>The app stores the last local folder path in preferences on your Mac. Recents and Favorites are saved separately for each folder.</p>
       <p><a href="#updates">Update checks</a> contact GitHub for public release information. GitHub can see your IP address. The app compares versions on your Mac. <a href="#report">Problem reports</a> stay on your Mac until you choose to open GitHub.</p>
       <p>Notes and review history live in Application Support on your Mac. Snapshots include the full available text of reviewed working files. In <strong>Check Changes</strong>, choose <strong>Delete Review…</strong> to remove a review’s snapshots, replies and decisions. Your documents, notes and shared copies remain. Check for older <code>*.review.json</code> files before committing or sharing a folder.</p>

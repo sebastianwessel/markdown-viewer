@@ -80,6 +80,10 @@ In **Files**, click **New Document** beside the star. To suggest a save location
 
 Choose **Edit** directly from a working-copy comparison or the latest local change, even if the file is clean. For an older version, go to **Last change** first. Branch and pull request snapshots stay read-only.
 
+Switch between **Read**, **Edit** and **Compare** to follow the same passage in the current file. If you select a phrase and then scroll away, the selection and the place you’re reading travel separately. In a comparison, use **Current** for the most precise match. A deleted or ambiguous passage in **Previous** may have no matching selection.
+
+In **Edit**, choose **Live** for formatted text or **Source** for every Markdown character. Press **⇧⌘R** or use **View → Show Markdown Source** or **Show Live Formatting**. Both share the same selection and undo history. In a narrow window, look in the toolbar overflow menu.
+
 ### Follow comments while writing
 
 If the file has open notes, select **Notes** in Edit. Click a comment to select its passage. Turn off **Show highlights** for a clear page. Comments keep following the draft even while hidden. Add lines above a passage and its highlight moves with it. Edit the passage itself and the note shows **Passage changed** beside the original quote. Undo restores the previous state. If the passage disappears or its location is unclear, the note stays in the list without a jump.
@@ -91,9 +95,9 @@ These indicators describe the current editing session. Saving keeps the original
 1. In **Live**, type `# Release checklist` and press **Return**. The heading stays formatted. Move the caret back to the heading marker to edit its syntax.
 2. On a new line, type `/task` and press **Return**. Type a task, then press **Return** for the next checkbox. Press **Return** on an empty item to end the list.
 3. Put the cursor on a task, including a nested one, and press **⌘Return** to check or reopen it. You can also use **Format → Mark Task as Complete** or **Mark Task as Incomplete**. Undo with **⌘Z** and save with **⌘S**. Switch to **Source** (⇧⌘R) to see the Markdown.
-4. Choose **Preview** (⇧⌘P) to check the rendered page beside your draft, including tables, local images and diagrams. Preview updates without saving or downloading remote images. In **Read** and **Compare**, ⇧⌘P opens a pull request.
+4. Save with **⌘S** and choose **Read** to check the full layout, including tables, images and diagrams. Choose **Edit** to continue at that passage.
 
-**Outline** follows the headings in your unsaved draft in both **Live** and **Source**. Click a heading to put the caret there. Use **View → Show Inspector** if the outline is hidden. In a narrow window, Preview can temporarily hide Outline or Files. Close Preview to bring those panes back.
+**Outline** follows the headings in your unsaved draft in both **Live** and **Source**. Click a heading to put the caret there. Use **View → Show Inspector** if the outline is hidden.
 
 ### Format text and insert content
 
@@ -118,7 +122,7 @@ To revise an item, click inside it and choose the same **Insert** command again.
 
 While you type, **Edited** beside the filename marks unsaved work. In narrow windows a colored dot beside the filename marks the same state. Use the toolbar arrows or **Edit → Undo** (⌘Z) and **Redo** (⇧⌘Z). The folder path stays available when you switch modes.
 
-Choose **File → Save** (⌘S) or click Save in the toolbar. If the Save dialog already shows `.md`, type just the name in the selected part. Choosing **Read** on an untitled draft also opens the Save dialog. Cancel to keep writing, or use **Preview** to check the draft before saving.
+Choose **File → Save** (⌘S) or click Save in the toolbar. If the Save dialog already shows `.md`, type just the name in the selected part. Choosing **Read** on an untitled draft also opens the Save dialog. Cancel to keep writing.
 
 Use **File → Save As…** (⇧⌘S) to continue editing a separate copy. If another app changed the original, save under a different name to keep both versions. Once back in **Read**, use **Back** to return to the original.
 
@@ -126,7 +130,7 @@ To start over without leaving Edit, open the Save menu or **File**. Choose **Rev
 
 For a saved file, choose **Read** (⇧⌘E) or **Compare** (⇧⌘D in a repository) to leave the editor. If you have unsaved changes, save them, discard them or choose **Cancel** to keep editing. Closing the tab or window also protects unsaved work. **Compare** uses saved content. You can [review the draft in Assistant](#ask-an-assistant) while you edit. Return to **Read** or **Compare** to comment, print or share.
 
-Use UTF-8 Markdown files up to 32 MiB with the extension `.md`, `.markdown`, `.mdown` or `.mkd`. If a file mixes line endings, saving edits uses the first line’s ending throughout. For large documents (over 262,144 UTF-16 units), the editor switches to plain source and pauses Preview. Save and open the file in **Read** for a formatted view.
+Use UTF-8 Markdown files up to 32 MiB with the extension `.md`, `.markdown`, `.mdown` or `.mkd`. If a file mixes line endings, saving edits uses the first line’s ending throughout. For large documents (over 262,144 UTF-16 units), the editor switches to plain source. Save and open the file in **Read** for a formatted view.
 
 ## Reading appearance
 
@@ -207,7 +211,7 @@ Press **⌘F** and type a phrase, or select text and press **⌘E** to use it fo
 
 Find ignores case and accents, so `cafe` also finds `Café`. Press **Return** or **⌘G** for the next match and **Shift-Return** or **⇧⌘G** for the previous one. Search wraps. If a long search leaves no room for the count, pause over the search field to see it. A count of **999+** means you can keep searching or narrow the query. Press **Escape** to clear the search and return to the text.
 
-Click the draft, Preview, an Assistant reply, a review preview or a GitHub review before pressing **⌘F** to search just that view. In the draft, use **Edit → Find and Replace…** (⌥⌘F) to change matches.
+Click the draft, an Assistant reply, a review preview or a GitHub review before pressing **⌘F** to search just that view. In the draft, use **Edit → Find and Replace…** (⌥⌘F) to change matches.
 
 ## Inspect images and diagrams
 
@@ -433,7 +437,7 @@ Use your Git client for forks, other unpushed commits, staged files, renames, de
 
 Use this when you’ve written a new Markdown file in a GitHub checkout and want the team to review just that file. The file must contain text, be untracked and unstaged, and be visible to Git. For a file already in the repository, use the [branch workflow](#create-a-pull-request-from-saved-files).
 
-1. In **Files**, Control-click the destination folder and choose **New Document**. Write your page and use **Preview** (⇧⌘P) to check it.
+1. In **Files**, Control-click the destination folder and choose **New Document**. Write your page and use **⇧⌘R** to check the Markdown.
 2. Press **⌘S** to save in the project. Return to **Read**, then choose **File → Propose File on GitHub…**. You can also Control-click the saved file in **Files**.
 3. Check the account, repository, branch, path, rendered page and saved Markdown. The base is the default branch recorded for `origin`, or your local branch if that default is unavailable.
 4. Choose **Create Pull Request**. Markdown Viewer adds just this file to a new branch on GitHub and opens the PR. Your checkout stays on the same branch and the file stays untracked. If creation wasn’t confirmed, check GitHub for the displayed branch and PR before retrying.

@@ -7,7 +7,6 @@ extension WritingWindow: NSMenuItemValidation, NSToolbarItemValidation {
         static let modes = NSToolbarItem.Identifier("writingStyle")
         static let format = NSToolbarItem.Identifier("formatMarkdown")
         static let insert = NSToolbarItem.Identifier("insertMarkdown")
-        static let preview = NSToolbarItem.Identifier("previewMarkdown")
         static let save = NSToolbarItem.Identifier("saveMarkdown")
     }
 
@@ -84,31 +83,19 @@ extension WritingWindow: NSMenuItemValidation, NSToolbarItemValidation {
         setLive(sender.selectedIndex == 0)
     }
 
-    // The find bar's field editor becomes first responder during a search.
-    // Keep subsequent commands in the same scroll view, including the read-only preview.
-    private var findTarget: NSTextView {
-        guard showsPreview, !preview.isHidden, let focus = host?.firstResponder as? NSView,
-            focus.isDescendant(of: preview)
-        else { return editor }
-        return preview.textView
-    }
-
     @objc func findInDocument(_ sender: NSMenuItem) {
         guard validateMenuItem(sender) else { return }
-        findTarget.performTextFinderAction(sender)
+        editor.performTextFinderAction(sender)
     }
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        // Adjacent commands share AppKit's glass and retain independent
-        // validation and overflow actions at small window widths.
+        // Keep Save at the trailing edge, apart from the editing controls.
+        // AppKit reclaims the gap before moving commands into overflow.
         [
-            .flexibleSpace, Tool.undo, Tool.redo, .space, Tool.modes, .space,
-            Tool.format, Tool.insert, Tool.preview, .space, Tool.save,
+            .flexibleSpace, Tool.modes, .space, Tool.undo, Tool.redo,
+            Tool.format, Tool.insert, .flexibleSpace, Tool.save,
         ]
     }
-
-    private var previewTitle: String { writingString(showsPreview ? "hidePreview" : "preview") }
-    private var previewSymbol: String { showsPreview ? "rectangle.split.2x1.fill" : "rectangle.split.2x1" }
 
     func toolbar(
         _ toolbar: NSToolbar, itemForItemIdentifier id: NSToolbarItem.Identifier,
@@ -125,7 +112,8 @@ extension WritingWindow: NSMenuItemValidation, NSToolbarItemValidation {
                 if #available(macOS 27, *) { item.role = .valueSelection }
             #endif
             item.selectedIndex = live ? 0 : 1
-            item.visibilityPriority = .high
+            item.controlRepresentation = .expanded
+            item.visibilityPriority = .init(rawValue: 1800)
             for (i, button) in item.subitems.enumerated() {
                 button.toolTip = writingString(i == 0 ? "liveHelp" : "sourceHelp") + " (⇧⌘R)"
             }
@@ -153,13 +141,6 @@ extension WritingWindow: NSMenuItemValidation, NSToolbarItemValidation {
             menu.menu = commands
             symbol = insert ? "plus.circle" : "textformat"
             item = menu
-        case Tool.preview:
-            item = NSToolbarItem(itemIdentifier: id)
-            title = previewTitle
-            symbol = previewSymbol
-            item.visibilityPriority = .high
-            item.action = #selector(togglePreview(_:))
-            item.target = self
         case Tool.save:
             let save = NSMenuToolbarItem(itemIdentifier: id)
             save.visibilityPriority = .init(rawValue: 1400)
@@ -175,7 +156,6 @@ extension WritingWindow: NSMenuItemValidation, NSToolbarItemValidation {
         switch id {
         case Tool.undo: item.toolTip = title + " (⌘Z)"
         case Tool.redo: item.toolTip = title + " (⇧⌘Z)"
-        case Tool.preview: item.toolTip = title + " (⇧⌘P)"
         case Tool.save: break
         default: item.toolTip = title
         }
@@ -239,13 +219,6 @@ extension WritingWindow: NSMenuItemValidation, NSToolbarItemValidation {
         updateDraftControls()
         for item in host?.toolbar?.items ?? [] {
             if item.itemIdentifier == Tool.modes { (item as? NSToolbarItemGroup)?.selectedIndex = live ? 0 : 1 }
-            if item.itemIdentifier == Tool.preview {
-                let title = previewTitle
-                item.label = title
-                item.paletteLabel = title
-                item.toolTip = title + " (⇧⌘P)"
-                item.image = NSImage(systemSymbolName: previewSymbol, accessibilityDescription: title)
-            }
         }
     }
 
@@ -275,13 +248,10 @@ extension WritingWindow: NSMenuItemValidation, NSToolbarItemValidation {
             item.title = writingString(task?.checked == true ? "reopenTask" : "completeTask")
             return task != nil
         case #selector(findInDocument(_:)):
-            return canPerformCommands && findTarget.allowsFindAction(item)
+            return canPerformCommands && editor.allowsFindAction(item)
         case #selector(toggleSource(_:)):
-            item.state = live ? .off : .on
+            item.title = writingString(live ? "sourceMode" : "liveMode")
             return canPerformCommands && !largeDocument
-        case #selector(togglePreview(_:)):
-            item.title = previewTitle
-            item.state = showsPreview ? .on : .off
         case #selector(saveMarkdown(_:)): return canPerformCommands && (hasChanges || draft.fileURL == nil)
         default: break
         }

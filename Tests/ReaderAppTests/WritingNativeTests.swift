@@ -47,11 +47,18 @@ final class WritingNativeTests: XCTestCase {
         let format = try XCTUnwrap(menus.first?.menu)
         XCTAssertEqual(format.items.first?.keyEquivalent, "b")
         XCTAssertEqual(menus.last?.menu.items.first?.keyEquivalent, "k")
-        let preview = try XCTUnwrap(toolbar.items.first { $0.itemIdentifier.rawValue == "previewMarkdown" })
-        XCTAssertTrue(preview.toolTip?.contains("⇧⌘P") == true)
-        writer.togglePreview(nil)
-        XCTAssertEqual(preview.label, writingString("hidePreview"))
-        XCTAssertNotNil(preview.image)
+        XCTAssertEqual(mode.controlRepresentation, .expanded)
+        XCTAssertEqual(mode.subitems.map(\.label), [writingString("live"), writingString("source")])
+        XCTAssertEqual(mode.menuFormRepresentation?.submenu?.items.map(\.title), mode.subitems.map(\.label))
+        mode.selectedIndex = 0
+        XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(mode.action), to: mode.target, from: mode))
+        XCTAssertTrue(writer.live)
+        let save = try XCTUnwrap(toolbar.items.first { $0.itemIdentifier.rawValue == "saveMarkdown" })
+        XCTAssertGreaterThan(mode.visibilityPriority.rawValue, save.visibilityPriority.rawValue)
+        let items = writer.toolbarDefaultItemIdentifiers(toolbar)
+        let saveIndex = try XCTUnwrap(items.firstIndex(of: save.itemIdentifier))
+        XCTAssertEqual(items[saveIndex - 1], .flexibleSpace)
+        XCTAssertFalse(items.contains(.init("previewMarkdown")))
     }
 
     func testNativeEditingAndDiagramUsePlainText() throws {
@@ -138,7 +145,7 @@ final class WritingNativeTests: XCTestCase {
         XCTAssertEqual(writer.editor.string, "未")
     }
 
-    func testSameReadingMeasureInPreviewAndWriter() throws {
+    func testSameReadingMeasureInReaderAndWriter() throws {
         _ = NSApplication.shared
         let example = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Examples/Field-Notes.md")
@@ -166,15 +173,11 @@ final class WritingNativeTests: XCTestCase {
                 XCTAssertGreaterThan(writer.editor.visibleRect.width, 250)
             }
         }
-        writer.togglePreview(nil)
-        window.contentView?.layoutSubtreeIfNeeded()
-        XCTAssertEqual(writer.editor.textContainerInset, writer.preview.textView.textContainerInset)
-        XCTAssertEqual(writer.preview.rawMarkdown, writer.editor.string)
-        XCTAssertTrue(writer.preview.textView.string.contains("Field notes"))
+        XCTAssertTrue(writer.editor.string.contains("Field notes"))
         XCTAssertFalse(writer.hasChanges)
     }
 
-    func testFindAndReplaceFollowsFocusedPane() throws {
+    func testFindAndReplaceUsesTheSameEditorAcrossModes() throws {
         _ = NSApplication.shared
         let owner = try ReaderWindow()
         defer { owner.close() }
@@ -188,16 +191,12 @@ final class WritingNativeTests: XCTestCase {
         writer.editor.insertText("One **two**", replacementRange: NSRange())
         writer.editor.setSelectedRange(NSRange(location: 0, length: 3))
         XCTAssertTrue(writer.validateMenuItem(item))
-        writer.togglePreview(nil)
-        XCTAssertTrue(window.makeFirstResponder(writer.preview.textView))
-        item.tag = NSTextFinder.Action.showReplaceInterface.rawValue
-        XCTAssertFalse(writer.validateMenuItem(item))
         item.tag = NSTextFinder.Action.showFindInterface.rawValue
         writer.findInDocument(item)
-        XCTAssertTrue(writer.preview.isFindBarVisible)
-        XCTAssertFalse(scroll.isFindBarVisible)
+        XCTAssertTrue(scroll.isFindBarVisible)
+        writer.toggleSource(nil)
+        XCTAssertIdentical(writer.editor.enclosingScrollView, scroll)
         item.tag = NSTextFinder.Action.showReplaceInterface.rawValue
-        XCTAssertFalse(writer.validateMenuItem(item))
         XCTAssertTrue(window.makeFirstResponder(writer.editor))
         XCTAssertTrue(writer.validateMenuItem(item))
         writer.findInDocument(item)

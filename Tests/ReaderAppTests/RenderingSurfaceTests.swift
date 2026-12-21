@@ -57,7 +57,7 @@ final class RenderingSurfaceTests: XCTestCase {
             try XCTUnwrap(reader.verticalPosition(for: later)), try XCTUnwrap(reader.verticalPosition(for: displayed)))
     }
 
-    func testUnsavedPreviewRendersDraftAndLeavesFileIntact() async throws {
+    func testLiveAndSourceShareOneDraftAndLeaveFileIntact() async throws {
         try await fixtures { url, source, ending, appearance in
             let owner = try ReaderWindow()
             defer { owner.close() }
@@ -69,12 +69,16 @@ final class RenderingSurfaceTests: XCTestCase {
             let range = (source as NSString).range(of: sentence)
             let replacement = "**Draft 🖊️** " + sentence
             writer.editor.insertText(replacement, replacementRange: range)
-            writer.togglePreview(nil)
             XCTAssertTrue(writer.hasChanges)
-            XCTAssertFalse(writer.preview.allowsRemoteImages)
-            XCTAssertTrue(writer.preview.textView.string.contains("Draft 🖊️ " + sentence))
             let draft = (source as NSString).replacingCharacters(in: range, with: replacement)
-            try checkPage(writer.preview, source: draft, ending: ending, appearance: appearance)
+            for live in [true, false, true] {
+                writer.setLive(live)
+                XCTAssertEqual(writer.live, live)
+                XCTAssertEqual(writer.editor.string, draft)
+                XCTAssertEqual(writer.editor.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]), appearance.name)
+                XCTAssertTrue(writer.editor.string.contains(ending))
+                XCTAssertTrue(owner.reader.isHidden)
+            }
             XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), source)
         }
     }

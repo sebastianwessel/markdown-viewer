@@ -5,7 +5,7 @@ import XCTest
 
 @MainActor
 final class DocumentToolbarTests: XCTestCase {
-    func testMainMenuFollowsTheWriterAndUsesTheToolbarPreviewAction() throws {
+    func testMainMenuFollowsTheWriterAndUpdatesLiveSourceControls() throws {
         _ = NSApplication.shared
         let services = NSApp.servicesMenu
         let windows = NSApp.windowsMenu
@@ -20,7 +20,7 @@ final class DocumentToolbarTests: XCTestCase {
         let file = try XCTUnwrap(menu.item(withTitle: localized("File"))?.submenu)
         let view = try XCTUnwrap(menu.item(withTitle: localized("View"))?.submenu)
         let save = try XCTUnwrap(file.items.first { $0.action == #selector(WritingWindow.saveMarkdown(_:)) })
-        let preview = try XCTUnwrap(view.items.first { $0.action == #selector(WritingWindow.togglePreview(_:)) })
+        let source = try XCTUnwrap(view.items.first { $0.action == #selector(WritingWindow.toggleSource(_:)) })
         let format = try XCTUnwrap(menu.item(withTitle: writingString("format")))
         let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Examples/Field-Notes.md")
@@ -28,10 +28,10 @@ final class DocumentToolbarTests: XCTestCase {
         defer { owner.close() }
         let window = try XCTUnwrap(owner.window)
         app.updateDocumentMenus(for: owner)
-        XCTAssertTrue(save.isHidden && preview.isHidden && format.isHidden)
+        XCTAssertTrue(save.isHidden && source.isHidden && format.isHidden)
         XCTAssertEqual(save.keyEquivalent, "s")
-        XCTAssertEqual(preview.keyEquivalent, "p")
-        XCTAssertEqual(preview.keyEquivalentModifierMask, [.shift, .command])
+        XCTAssertEqual(source.keyEquivalent, "r")
+        XCTAssertEqual(source.keyEquivalentModifierMask, [.shift, .command])
         #if !APP_STORE
             let raw = try XCTUnwrap(view.items.first { $0.action == #selector(ReaderWindow.showRawComparison(_:)) })
             XCTAssertTrue(raw.isHidden)
@@ -41,22 +41,22 @@ final class DocumentToolbarTests: XCTestCase {
         let sessions = WritingSessions()
         let writer = sessions.show(try MarkdownDraft(contentsOf: url), owner: owner)
         app.updateDocumentMenus(for: owner)
-        XCTAssertFalse(save.isHidden || preview.isHidden || format.isHidden)
+        XCTAssertFalse(save.isHidden || source.isHidden || format.isHidden)
         XCTAssertTrue(save.target === writer)
-        XCTAssertTrue(preview.target === writer)
-        let button = try XCTUnwrap(window.toolbar?.items.first { $0.itemIdentifier.rawValue == "previewMarkdown" })
-        for opened in [false, true, false] {
-            if opened != writer.showsPreview {
-                XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(preview.action), to: preview.target, from: preview))
+        XCTAssertTrue(source.target === writer)
+        let mode = try XCTUnwrap(
+            window.toolbar?.items.first { $0.itemIdentifier.rawValue == "writingStyle" } as? NSToolbarItemGroup)
+        for live in [true, false, true] {
+            if live != writer.live {
+                XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(source.action), to: source.target, from: source))
             }
-            XCTAssertTrue(writer.validateMenuItem(preview))
-            XCTAssertEqual(preview.title, writingString(opened ? "hidePreview" : "preview"))
-            XCTAssertEqual(button.label, preview.title)
-            XCTAssertEqual(button.toolTip, preview.title + " (⇧⌘P)")
+            XCTAssertTrue(writer.validateMenuItem(source))
+            XCTAssertEqual(source.title, writingString(live ? "sourceMode" : "liveMode"))
+            XCTAssertEqual(mode.selectedIndex, live ? 0 : 1)
         }
         owner.editMarkdown(nil)
         app.updateDocumentMenus(for: owner)
-        XCTAssertTrue(save.isHidden && preview.isHidden && format.isHidden)
+        XCTAssertTrue(save.isHidden && source.isHidden && format.isHidden)
         XCTAssertNil(save.target)
     }
 

@@ -164,8 +164,8 @@ final class IntegratedEditingTests: XCTestCase {
             XCTAssertEqual(other.window?.toolbar?.items.map(\.itemIdentifier), initialItems)
             let save = window.toolbar?.items.first { $0.itemIdentifier.rawValue == "saveMarkdown" }
             XCTAssertIdentical(save?.target, writer)
-            writer.togglePreview(nil)
-            writer.togglePreview(nil)
+            writer.toggleSource(nil)
+            writer.toggleSource(nil)
             reader.editMarkdown(nil)
             XCTAssertIdentical(window.toolbar, toolbar)
             XCTAssertEqual(try modes(in: reader).selectedIndex, 0)
