@@ -83,6 +83,37 @@ final class RepositoryNavigationTests: XCTestCase {
     }
 
     @MainActor
+    func testOpeningBranchesWhileTheDocumentDirectoryLoadsKeepsTheFilterVisible() async throws {
+        _ = NSApplication.shared
+        let directory = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = directory.appendingPathComponent("README.md")
+        try Data().write(to: file)
+        let files = RepoFilesSidebar()
+        let host = NSView(frame: NSRect(x: 0, y: 0, width: 205, height: 360))
+        files.view.frame = host.bounds
+        host.addSubview(files.view)
+        defer { withExtendedLifetime((host, files)) {} }
+        let navigation = files.repositoryNavigation
+        let choices = Array(repeating: remote, count: 40)
+        navigation.readBranches = { root in
+            GitComparisonOptions(root: root, source: "work", branches: choices)
+        }
+        files.setRoot(directory, changes: [:], changedOnly: false)
+        navigation.update(root: directory, gitHubOrigin: nil, baseline: .workingTree, pullNumber: nil)
+        let outline = files.keyboardTarget
+        host.layoutSubtreeIfNeeded()
+        files.reveal(file)
+        outline.expandItem(try XCTUnwrap(outline.item(atRow: 0)))
+        for _ in 0..<100 where outline.selectedRow != 43 { try await Task.sleep(for: .milliseconds(5)) }
+        host.layoutSubtreeIfNeeded()
+        XCTAssertEqual(outline.selectedRow, 43)
+        XCTAssertTrue(outline.visibleRect.intersects(outline.rect(ofRow: 1)))
+    }
+
+    @MainActor
     func testDeferredFileRevealRespectsScrollingBackToTheBranchFilter() async throws {
         let (files, outline) = try mount()
         let host = NSView(frame: files.view.frame)

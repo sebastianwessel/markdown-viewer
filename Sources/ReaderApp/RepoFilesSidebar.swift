@@ -55,6 +55,7 @@ final class RepoFilesSidebar: NSViewController, NSOutlineViewDataSource, NSOutli
     private var collapsedChangedFolders = Set<String>()
     private var restoringExpansion = false
     private var revealTask: Task<Void, Never>?
+    private var scrollToPendingFile = true
     private struct Shortcuts: Equatable {
         let title: String
         let urls: [URL]
@@ -201,6 +202,7 @@ final class RepoFilesSidebar: NSViewController, NSOutlineViewDataSource, NSOutli
         if rootChanged || replacingShortcuts || self.changedOnly != changedOnly {
             filesCollapsed = false
             lastRevealedPath = nil
+            scrollToPendingFile = true
         }
         if rootChanged && self.changedOnly == changedOnly {
             expandedFolders.removeAll()
@@ -404,6 +406,7 @@ final class RepoFilesSidebar: NSViewController, NSOutlineViewDataSource, NSOutli
 
     func reveal(_ url: URL, expandFolder: Bool = false, preservingCollapse: Bool = false) {
         revealTask?.cancel()
+        if !preservingCollapse { scrollToPendingFile = true }
         guard let root else { return }
         if repositoryNavigation.isPresent, filesCollapsed {
             guard !preservingCollapse else { return }
@@ -489,7 +492,7 @@ final class RepoFilesSidebar: NSViewController, NSOutlineViewDataSource, NSOutli
         guard row != outline.selectedRow else { return }
         if row >= 0 {
             outline.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
-            if reveal, lastRevealedPath != item.url.path { revealSelectedRow() }
+            if reveal, scrollToPendingFile, lastRevealedPath != item.url.path { revealSelectedRow() }
             lastRevealedPath = item.url.path
         } else {
             outline.deselectAll(nil)
@@ -643,6 +646,9 @@ final class RepoFilesSidebar: NSViewController, NSOutlineViewDataSource, NSOutli
                 filesCollapsed = false
                 onFilesExpanded?()
             } else {
+                // Opening Branches or Pull Requests takes precedence over an
+                // earlier file lookup. Finish selecting it without moving the filter.
+                if row.isSection { scrollToPendingFile = false }
                 repositoryNavigation.disclosureChanged(row, expanded: true)
             }
             return
