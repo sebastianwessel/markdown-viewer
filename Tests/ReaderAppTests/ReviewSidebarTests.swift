@@ -102,12 +102,24 @@ final class ReviewSidebarTests: XCTestCase {
         XCTAssertFalse(try row(0, in: outline).toolTip?.contains(changes) == true)
         XCTAssertFalse(try row(1, in: outline).toolTip?.contains(changes) == true)
         XCTAssertTrue(try row(1, in: outline).toolTip?.contains(documents) == true)
+        sidebar.setHistoricalFile(notes)
+        let history = sidebarString("containsHistoricalFile")
+        XCTAssertTrue(try row(1, in: outline).toolTip?.contains(history) == true)
+        XCTAssertFalse(try row(1, in: outline).toolTip?.contains(changes) == true)
+        XCTAssertFalse(try row(2, in: outline).toolTip?.contains(history) == true)
+        sidebar.showChangedFiles()
+        XCTAssertEqual(outline.numberOfRows, 0)
         sidebar.setChangedFiles([(notes, .deleted)], root: root, other: [script.path: .modified], showChanges: true)
         XCTAssertEqual(scope.selectedItem?.title, sidebarString("Changed files"))
         XCTAssertEqual(outline.numberOfRows, 3)
         for i in [0, 1] {
             XCTAssertTrue(try row(i, in: outline).toolTip?.contains(changes) == true)
+            XCTAssertTrue(try row(i, in: outline).toolTip?.contains(history) == true)
         }
+        XCTAssertTrue(try row(2, in: outline).accessibilityLabel()?.contains(sidebarString("historicalFile")) == true)
+        sidebar.setHistoricalFile(nil)
+        XCTAssertFalse(try row(1, in: outline).toolTip?.contains(history) == true)
+        XCTAssertTrue(try row(1, in: outline).toolTip?.contains(changes) == true)
         XCTAssertEqual(try row(2, in: outline).textField?.stringValue, "Notes.md")
         XCTAssertTrue(try row(2, in: outline).toolTip?.contains(localized("comparison.removed")) == true)
         XCTAssertEqual(outline.rect(ofRow: 2).height, outline.rect(ofRow: 0).height)
@@ -118,12 +130,16 @@ final class ReviewSidebarTests: XCTestCase {
         let cell = FileCell()
         cell.frame = NSRect(x: 0, y: 0, width: 124, height: 28)
         let url = URL(fileURLWithPath: "/sample-docs/An exceptionally long name.md")
-        func find(_ view: NSView) -> NSImageView? {
-            if view.identifier?.rawValue == "fileChange" { return view as? NSImageView }
-            return view.subviews.lazy.compactMap(find).first
+        func find(_ view: NSView, id: String = "fileChange") -> NSImageView? {
+            if view.identifier?.rawValue == id { return view as? NSImageView }
+            return view.subviews.lazy.compactMap { find($0, id: id) }.first
         }
         var shapes = Set<Data>()
-        for status: GitChange.Status in [.modified, .added, .untracked, .deleted, .renamed] {
+        let colors: [(GitChange.Status, NSColor)] = [
+            (.modified, .systemOrange), (.added, .systemGreen), (.untracked, .systemGreen),
+            (.deleted, .systemRed), (.renamed, .systemPurple),
+        ]
+        for (status, color) in colors {
             cell.configure(
                 url: url, folder: false, document: true, subdued: false,
                 favorite: false, status: status, subtitle: nil)
@@ -137,13 +153,30 @@ final class ReviewSidebarTests: XCTestCase {
             XCTAssertEqual(cell.textField?.stringValue, url.lastPathComponent)
             shapes.insert(try XCTUnwrap(badge.image?.tiffRepresentation))
             cell.backgroundStyle = .emphasized
-            XCTAssertEqual(badge.contentTintColor, .alternateSelectedControlTextColor)
+            XCTAssertEqual(cell.textField?.textColor, .alternateSelectedControlTextColor)
+            XCTAssertEqual(badge.contentTintColor, color)
+            XCTAssertEqual(badge.cell?.backgroundStyle, .normal)
             cell.backgroundStyle = .normal
+            XCTAssertEqual(badge.contentTintColor, color)
         }
         XCTAssertEqual(shapes.count, 5)
         cell.configure(
+            url: url, folder: false, document: true, subdued: false,
+            favorite: false, status: .modified, subtitle: nil, historical: true)
+        cell.layoutSubtreeIfNeeded()
+        let clock = try XCTUnwrap(find(cell, id: "fileHistory"))
+        let badge = try XCTUnwrap(find(cell))
+        XCTAssertNotNil(clock.image)
+        XCTAssertEqual(clock.contentTintColor, .systemTeal)
+        XCTAssertEqual(badge.contentTintColor, .systemOrange)
+        XCTAssertFalse(clock.convert(clock.bounds, to: cell).intersects(badge.convert(badge.bounds, to: cell)))
+        XCTAssertTrue(cell.accessibilityLabel()?.contains(sidebarString("historicalFile")) == true)
+        XCTAssertTrue(cell.accessibilityLabel()?.contains(localized("comparison.modified")) == true)
+        cell.configure(
             url: url, folder: false, document: true, subdued: false, favorite: true, status: nil, subtitle: nil)
         XCTAssertTrue(find(cell)?.image == nil)
+        XCTAssertTrue(find(cell, id: "fileHistory")?.isHidden ?? true)
+        XCTAssertFalse(cell.accessibilityLabel()?.contains(sidebarString("historicalFile")) == true)
         XCTAssertTrue(cell.toolTip?.contains(sidebarString("Favorite")) == true)
         XCTAssertFalse(cell.toolTip?.contains(localized("comparison.renamed")) == true)
     }

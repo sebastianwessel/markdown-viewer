@@ -1,6 +1,6 @@
 import AppKit
 
-/// Owns the bottom strip for a single working-tree comparison. History is
+/// Owns the bottom strip shared by Read and a working-tree comparison. History is
 /// read-only. File badges, branch selection and publication stay on the checkout.
 @MainActor
 final class TimelineController {
@@ -12,7 +12,7 @@ final class TimelineController {
 
     private struct History: Sendable {
         let document: DocumentTimeline
-        let working: GitSnapshot
+        let working: GitSnapshot?
         let passage: TimelinePassage?
         let question: Bool
 
@@ -22,6 +22,7 @@ final class TimelineController {
         }
 
         func snapshot(at index: Int) throws -> GitSnapshot {
+            guard let working else { throw GitInspectionError.failed }
             let item = document.entries[index]
             guard item.commit != nil else {
                 guard document.isCurrent() else { throw GitInspectionError.failed }
@@ -40,12 +41,36 @@ final class TimelineController {
 
     let container = NSView()
     let bar = TimelineBar()
+    var onPreview: ((DocumentTimeline.Entry?, NSRange?) -> Void)?
+    var onAvailability: (() -> Void)?
+    var onStale: (() -> Void)?
     var onDisplay: ((GitSnapshot, NSRange?) -> Void)?
     var canChange: (() -> Bool)?
     var onClose: (() -> Void)?
     private var collapsed: NSLayoutConstraint!
     private var history: History?
     private var request: Task<Void, Never>?
+    private(set) var discovery: Task<Void, Never>?
+    private var tracking: Task<Void, Never>?
+    private(set) var readingURL: URL?
+    private(set) var selection: NSRange?
+    private var hiddenByReader = false
+    var available: Bool { (history?.document.entries.count ?? 0) > 1 }
+    var hasPassage: Bool { (history?.passage?.matches.count ?? 0) > 1 }
+    var readFocus: Focus? {
+        guard !hiddenByReader, readingURL != nil, focused, let history, let selection else { return nil }
+        return Focus(source: history.document.current, range: selection, question: history.question)
+    }
+    var previewURL: URL? {
+        guard readingPast, let history else { return nil }
+        let index = history.indices(focused: focused)[selectedIndex]
+        return history.document.root.appendingPathComponent(history.document.entries[index].path)
+    }
+    var readingPast: Bool { readingURL != nil && selectedIndex < count - 1 }
+    var readingCommit: String? {
+        guard readingPast, let history else { return nil }
+        return history.document.entries[history.indices(focused: focused)[selectedIndex]].commit
+    }
     private(set) var focused = false
     private(set) var selectedIndex = 0
     var count: Int { history?.indices(focused: focused).count ?? 0 }
@@ -69,7 +94,19 @@ final class TimelineController {
             container.leadingAnchor.constraint(equalTo: parent.leadingAnchor),
             container.trailingAnchor.constraint(equalTo: parent.trailingAnchor), collapsed,
         ])
-        bar.onClose = { [weak self] in self?.onClose?() }
+        bar.onClose = { [weak self] in
+            guard let self else { return }
+            if readingURL == nil {
+                onClose?()
+                return
+            }
+            tracking?.cancel()
+            request?.cancel()
+            selectedIndex = count - 1
+            hiddenByReader = true
+            detach()
+            onPreview?(nil, nil)
+        }
         bar.onSelect = { [weak self] index in self?.select(index) }
         bar.onFocus = { [weak self] focus in
             guard let self, let indices = history?.indices(focused: focus) else { return }
@@ -78,22 +115,33 @@ final class TimelineController {
     }
 
     func reset() {
+        discovery?.cancel()
+        discovery = nil
+        tracking?.cancel()
         request?.cancel()
         request = nil
+        readingURL = nil
+        hiddenByReader = false
+        selection = nil
+        bar.reading = false
         history = nil
         focused = false
         selectedIndex = 0
+        detach()
+    }
+
+    private func detach() {
         bar.removeFromSuperview()
         collapsed?.isActive = true
     }
 
     private func show() {
-        guard let history else { return }
+        guard let history, available, !hiddenByReader else { return }
         let items = history.indices(focused: focused).map { index in
             let entry = history.document.entries[index]
             return TimelineBar.Item(date: entry.date, title: entry.title, author: entry.author, commit: entry.commit)
         }
-        let scope = history.passage == nil ? nil : timelineString(history.question ? "question" : "paragraph")
+        let scope = !hasPassage ? nil : timelineString(history.question ? "question" : "paragraph")
         bar.update(
             items: items, selected: selectedIndex, scope: scope, focused: focused,
             partial: history.document.partial || (focused && history.passage?.partial == true))
@@ -101,12 +149,101 @@ final class TimelineController {
         collapsed.isActive = false
         bar.translatesAutoresizingMaskIntoConstraints = false
         container.addSubview(bar)
+        let vertical: CGFloat = bar.reading ? 4 : 8
         NSLayoutConstraint.activate([
             bar.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 12),
             bar.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -12),
-            bar.topAnchor.constraint(equalTo: container.topAnchor, constant: 8),
-            bar.bottomAnchor.constraint(equalTo: container.bottomAnchor, constant: -8),
+            bar.topAnchor.constraint(equalTo: container.topAnchor, constant: vertical),
+            bar.bottomAnchor.constraint(equalTo: container.bottomAnchor, constant: -vertical),
         ])
+    }
+
+    /// Discovery is independent of working-tree badges. A folder, an
+    /// untracked addition or a single initial revision has nothing to scrub.
+    func read(_ url: URL, source: String) {
+        reset()
+        readingURL = url
+        bar.reading = true
+        discovery = Task { [weak self] in
+            let worker = Task.detached(priority: .utility) { () -> DocumentTimeline? in
+                guard !Task.isCancelled, let document = try? DocumentTimeline.load(url),
+                    document.entries.count > 1, let latest = document.entries.last,
+                    !latest.isDeletion, latest.after.utf8.elementsEqual(source.utf8),
+                    document.current.utf8.elementsEqual(source.utf8)
+                else { return nil }
+                return document
+            }
+            let document = await withTaskCancellationHandler {
+                await worker.value
+            } onCancel: {
+                worker.cancel()
+            }
+            guard let self, !Task.isCancelled, readingURL == url, let document else { return }
+            history = History(document: document, working: nil, passage: nil, question: false)
+            selectedIndex = count - 1
+            show()
+            onAvailability?()
+        }
+    }
+
+    private nonisolated static func trace(_ range: NSRange, in document: DocumentTimeline) async -> TimelinePassage {
+        let worker = Task.detached(priority: .userInitiated) {
+            TimelinePassage.track(document.entries.map { ($0.before, $0.after) }, selection: range)
+        }
+        return await withTaskCancellationHandler {
+            await worker.value
+        } onCancel: {
+            worker.cancel()
+        }
+    }
+
+    func canTrace(_ range: NSRange) async -> Bool {
+        guard readingURL != nil, let history else { return false }
+        return await Self.trace(range, in: history.document).matches.count > 1
+    }
+
+    /// Keep the current, unmodified reader mounted. A selection narrows the
+    /// ruler only when a second, reliable version of that paragraph exists.
+    func follow(_ range: NSRange?, question: Bool = false, expand: Bool = false) {
+        guard let history, readingURL != nil, !readingPast else { return }
+        if expand { hiddenByReader = false }
+        guard range != selection || expand else { return }
+        request?.cancel()
+        tracking?.cancel()
+        selection = range
+        self.history = History(document: history.document, working: nil, passage: nil, question: false)
+        focused = false
+        selectedIndex = count - 1
+        show()
+        guard let range else {
+            if expand { bar.setExpanded(true) }
+            return
+        }
+        tracking = Task { [weak self, document = history.document] in
+            if !expand { try? await Task.sleep(for: .milliseconds(130)) }
+            guard !Task.isCancelled else { return }
+            let passage = await Self.trace(range, in: document)
+            guard let self, !Task.isCancelled, !readingPast else { return }
+            if passage.matches.count > 1 {
+                self.history = History(document: document, working: nil, passage: passage, question: question)
+                focused = true
+                selectedIndex = count - 1
+                show()
+                if expand { bar.setExpanded(true) }
+            } else if expand {
+                notice("unmatched")
+            }
+        }
+    }
+
+    func revealFile() {
+        hiddenByReader = false
+        if readingPast, let history {
+            select(history.document.entries.count - 1, focus: false)
+        } else {
+            follow(nil, expand: true)
+        }
+        bar.setExpanded(true)
     }
 
     private func notifyAfterPresentation(_ key: String) {
@@ -123,9 +260,9 @@ final class TimelineController {
         alert.beginSheetModal(for: window)
     }
 
-    func load(_ url: URL, working: GitSnapshot, focus: Focus?) async -> (GitSnapshot, NSRange?) {
+    func load(_ url: URL, working: GitSnapshot, focus: Focus?, commit: String? = nil) async -> (GitSnapshot, NSRange?) {
         let original: (GitSnapshot, NSRange?) = (working, nil)
-        let task = Task.detached(priority: .userInitiated) { () throws -> (History, GitSnapshot, NSRange?) in
+        let task = Task.detached(priority: .userInitiated) { () throws -> (History, GitSnapshot, NSRange?, Int) in
             let document = try DocumentTimeline.load(url)
             guard document.matches(working), let last = document.entries.indices.last else {
                 throw GitInspectionError.failed
@@ -136,18 +273,20 @@ final class TimelineController {
             {
                 let tracked = TimelinePassage.track(
                     document.entries.map { ($0.before, $0.after) }, selection: focus.range)
-                if !tracked.matches.isEmpty { passage = tracked }
+                if tracked.matches.count > 1 { passage = tracked }
             }
             try Task.checkCancellation()
             let data = History(
                 document: document, working: working, passage: passage, question: focus?.question == true)
-            let match = passage?.matches.last
-            let selected = match?.index ?? last
+            let indices = data.indices(focused: passage != nil)
+            let slot =
+                commit.flatMap { sha in indices.firstIndex { document.entries[$0].commit == sha } } ?? indices.count - 1
+            let selected = indices[slot]
             let snapshot = document.entries[selected].commit == nil ? working : try data.snapshot(at: selected)
-            return (data, snapshot, match?.after)
+            return (data, snapshot, passage?.matches[slot].after, slot)
         }
         do {
-            let (data, snapshot, range) = try await withTaskCancellationHandler {
+            let (data, snapshot, range, slot) = try await withTaskCancellationHandler {
                 try await task.value
             } onCancel: {
                 task.cancel()
@@ -156,12 +295,16 @@ final class TimelineController {
             history = data
             focused = data.passage != nil
             if focused { bar.setExpanded(true) }
-            selectedIndex = count - 1
+            selectedIndex = slot
             show()
-            if focus != nil && !focused { notifyAfterPresentation("unmatched") }
+            if let commit, commit != snapshot.currentCommit {
+                notifyAfterPresentation("unavailable")
+            } else if focus != nil && !focused {
+                notifyAfterPresentation("unmatched")
+            }
             return (snapshot, range)
         } catch {
-            if focus != nil && !Task.isCancelled { notifyAfterPresentation("unavailable") }
+            if (focus != nil || commit != nil) && !Task.isCancelled { notifyAfterPresentation("unavailable") }
             return original
         }
     }
@@ -176,9 +319,34 @@ final class TimelineController {
             NSSound.beep()
             return
         }
+        tracking?.cancel()
         request = Task { [weak self] in
             do {
                 try await Task.sleep(for: .milliseconds(90))
+                if history.working == nil {
+                    let check = Task.detached(priority: .userInitiated) { history.document.isCurrent() }
+                    let valid = await withTaskCancellationHandler {
+                        await check.value
+                    } onCancel: {
+                        check.cancel()
+                    }
+                    guard let self, !Task.isCancelled else { return }
+                    // A callback can reset the timeline synchronously. Do not
+                    // cancel the reader's reload along with this completed request.
+                    request = nil
+                    guard valid else {
+                        onStale?()
+                        return
+                    }
+                    guard canChange?() != false else { return show() }
+                    focused = next
+                    selectedIndex = index
+                    show()
+                    let entry = readingPast ? history.document.entries[indices[index]] : nil
+                    let range = next ? (entry == nil ? selection : history.passage?.matches[index].after) : nil
+                    onPreview?(entry, range)
+                    return
+                }
                 let task = Task.detached(priority: .userInitiated) { try history.snapshot(at: indices[index]) }
                 let snapshot = try await withTaskCancellationHandler {
                     try await task.value

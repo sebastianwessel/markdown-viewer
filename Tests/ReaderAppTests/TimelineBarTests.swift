@@ -23,6 +23,31 @@ final class TimelineBarTests: XCTestCase {
         return try XCTUnwrap(controls(bar).compactMap { $0 as? NSButton }.first { $0.accessibilityLabel() == label })
     }
 
+    func testReadingRulerLeavesRoomForButtonsAndHidesOnlyTheCompactScopePicker() throws {
+        _ = NSApplication.shared
+        for width: CGFloat in [350, 520, 800] {
+            let bar = TimelineBar(frame: NSRect(x: 0, y: 0, width: width, height: 42))
+            bar.reading = true
+            bar.update(items: items, selected: 1, scope: "Frage", focused: true, partial: false)
+            bar.layoutSubtreeIfNeeded()
+            XCTAssertEqual(bar.intrinsicContentSize.height, 42)
+            let picker = try XCTUnwrap(controls(bar).compactMap { $0 as? NSSegmentedControl }.first)
+            XCTAssertEqual(picker.isHidden, width < 490)
+            let slider = try XCTUnwrap(controls(bar).compactMap { $0 as? NSSlider }.first)
+            XCTAssertGreaterThan(slider.frame.width, 90)
+            let visible = controls(bar).filter { !$0.isHiddenOrHasHiddenAncestor }
+            for (index, control) in visible.enumerated() {
+                let frame = control.convert(control.bounds, to: bar)
+                XCTAssertTrue(bar.bounds.contains(frame))
+                for other in visible.dropFirst(index + 1) {
+                    XCTAssertFalse(frame.intersects(other.convert(other.bounds, to: bar)))
+                }
+            }
+            try button("latest", in: bar).performClick(nil)
+            XCTAssertEqual(slider.integerValue, items.count - 1)
+        }
+    }
+
     func testCompactAndExpandedTimelineKeepNavigationAndScopeVisible() throws {
         _ = NSApplication.shared
         let view = NSView(frame: NSRect(x: 0, y: 0, width: 400, height: 150))

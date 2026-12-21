@@ -21,3 +21,5 @@
 "unavailable" = "History unavailable. Refresh the comparison and try again.";
 "revision" = "Revision";
 "created" = "New file";
+"latest" = "Return to latest version";
+"earlier" = "Earlier version";

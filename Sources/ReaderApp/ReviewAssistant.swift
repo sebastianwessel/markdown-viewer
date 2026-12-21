@@ -107,7 +107,14 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
     private var stale = false
     private var isWriter = false
     private(set) var project: AssistantProject?
-    var hasFileHistory = false
+    weak var timeline: TimelineController? {
+        didSet {
+            guard oldValue !== timeline else { return }
+            for model in [local, analysis, quality].compactMap({ $0 }) {
+                model.timeline = scope == .document ? timeline : nil
+            }
+        }
+    }
     var onAction: ((Scope, AssistantOverview.Action, String) -> Void)?
     var currentSource: ((Scope) -> String?)?
     var onRefreshSelection: (() -> Void)?
@@ -453,7 +460,7 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         view.sizingOptions = []
         model.allowCurrentReply = scope == .current
         model.canEdit = [.draft, .document, .project].contains(scope)
-        model.canShowHistory = hasFileHistory && scope == .document
+        model.timeline = scope == .document ? timeline : nil
         model.canComment = [.document, .current, .previous, .diff, .diffExcerpts, .project].contains(scope)
         model.onChange = { [weak self] in self?.updateProgress() }
         model.onAction = { [weak self, weak model] action in

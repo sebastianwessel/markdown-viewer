@@ -21,3 +21,5 @@
 "unavailable" = "Verlauf nicht verfügbar. Aktualisiere den Vergleich und versuche es erneut.";
 "revision" = "Version";
 "created" = "Neue Datei";
+"latest" = "Zur aktuellen Version";
+"earlier" = "Frühere Version";

@@ -15,6 +15,9 @@ final class ReviewController: NSObject, NSMenuItemValidation {
     private weak var window: NSWindow?
     weak var sidebar: ReviewSidebar?
     var readingCopyAvailable = true
+    var isHistoryPreview = false {
+        didSet { if oldValue != isHistoryPreview { refresh(notes) } }
+    }
     var isComparisonActive = false {
         didSet {
             sidebar?.isComparisonActive = isComparisonActive
@@ -233,11 +236,12 @@ final class ReviewController: NSObject, NSMenuItemValidation {
     }
 
     private var contexts: [ReviewCaptureContext] {
+        if isHistoryPreview { return [] }
         if isComparisonActive { return comparisonContexts }
         return readingContext.map { [$0] } ?? []
     }
 
-    private var canPresent: Bool { composer == nil && window?.attachedSheet == nil }
+    private var canPresent: Bool { !isHistoryPreview && composer == nil && window?.attachedSheet == nil }
     var canEditNotes: Bool { store != nil && !contexts.isEmpty && canPresent }
 
     private var focusedContext: ReviewCaptureContext? {

@@ -134,7 +134,9 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
     var documentURL: URL? { history.current?.url }
 
     var availableOriginalURL: URL? {
-        guard readingSource != nil, let documentURL, Self.isReadableOriginal(documentURL) else { return nil }
+        guard !comparison.isPreviewingHistory, readingSource != nil, let documentURL,
+            Self.isReadableOriginal(documentURL)
+        else { return nil }
         return documentURL
     }
 
@@ -272,8 +274,28 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
             }
             toggleChanges(nil)
         }
+        comparison.timeline.onAvailability = { [weak self] in
+            self?.activeAssistant?.timeline = self?.comparison.timeline
+            self?.readSelectionChanged()
+        }
+        comparison.timeline.onPreview = { [weak self] entry, range in
+            guard let self, writer == nil, !comparison.isActive, let url = documentURL else { return }
+            do {
+                try comparison.preview(entry, range: range, url: comparison.timeline.previewURL ?? url)
+                updateDocumentPresentation()
+                updateReviewActions()
+                self.window?.toolbar?.validateVisibleItems()
+            } catch {
+                refreshChanges(nil)
+                if let window = self.window { ProblemReporter.shared.present(error, during: .opening, in: window) }
+            }
+        }
+        comparison.timeline.onStale = { [weak self] in self?.refreshChanges(nil) }
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(readSelectionChanged),
+            name: NSTextView.didChangeSelectionNotification, object: reader.textView)
         reader.selectionHistory = { [weak self] in
-            guard let self, let focus = paragraphFocus else { return nil }
+            guard let self, let focus = trackedParagraph else { return nil }
             let url = documentURL
             return (
                 timelineString("passageHistory"),
@@ -478,6 +500,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
 
     func didBeginEditing(_ editor: WritingWindow) {
         retireChat()
+        comparison.stopReadingHistory()
         writer = editor
         pendingSidebarSelection = nil
         pendingFileReview = nil
@@ -626,6 +649,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
                     if let documentURL, !FileManager.default.fileExists(atPath: documentURL.path) {
                         fileMoved(from: documentURL, to: nil)
                     } else {
+                        comparison.stopReadingHistory()
                         if documentURL != nil { _ = refreshReadingCopy(reloadResources: true) }
                         refreshFileStatuses()
                     }
@@ -655,6 +679,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
     }
 
     private func openHeading(_ fragment: String) {
+        if comparison.isPreviewingHistory { return comparison.focusedReader.scrollToHeading(id: fragment) }
         if let documentURL { navigate(to: documentURL, fragment: fragment) }
     }
 
@@ -725,6 +750,9 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
             }
             return nil
         }
+        comparison.stopReadingHistory()
+        updateDocumentPresentation()
+        updateReviewActions()
         guard !reviewingFiles, pendingFileReview == nil else { return nil }
         cancelStatusRequest()
         return statusRevision
@@ -741,6 +769,11 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         cancelStatusRequest()
         guard !comparison.isActive else { return }
         let repo = repositoryRoot
+        let shouldDiscover = writer == nil && documentURL != nil && readingSource != nil && repo != nil
+        if shouldDiscover != (comparison.timeline.readingURL != nil) {
+            updateDocumentPresentation()
+            updateReviewActions()
+        }
         if statusRoot != repo { setStatuses(nil, root: repo, loading: repo != nil) }
         guard let repo else { return }
         statusRequest = Task { [weak self] in
@@ -759,7 +792,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
 
     private func allowsMoving(_ url: URL) -> Bool {
         guard documentURL?.path == url.path else { return true }
-        return writer == nil && !comparison.isActive && !reviewFlow.isWaiting
+        return writer == nil && !comparison.isActive && !comparison.isPreviewingHistory && !reviewFlow.isWaiting
             && review?.isComposing != true && activeAssistant?.canReplaceDraft != false
             && window?.attachedSheet == nil
     }
@@ -827,6 +860,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
             // Return to the project without leaving a stale page behind.
             chat?.assistant.close()
             review?.closeDocument()
+            comparison.stopReadingHistory()
             readingSource = nil
             readingVersion = nil
             editor = nil
@@ -896,7 +930,29 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         }
     }
 
+    private var showingEarlierTitle = false
+
+    private func updateReadHistory() {
+        let timeline = comparison.timeline
+        if writer == nil, !comparison.isActive, let url = documentURL, let readingSource, isInRepository {
+            if timeline.readingURL != url { timeline.read(url, source: readingSource) }
+        } else {
+            comparison.stopReadingHistory()
+        }
+        let preview = comparison.isPreviewingHistory
+        review?.isHistoryPreview = preview
+        reviewSidebar.setHistoricalFile(preview || comparison.isHistorical ? documentURL : nil)
+        activeAssistant?.timeline = timeline.readingURL != nil && timeline.available ? timeline : nil
+        if preview || showingEarlierTitle, let url = documentURL {
+            let name = FileManager.default.displayName(atPath: url.path)
+            window?.title = preview ? name + " — " + timelineString("earlier") : name
+            window?.representedURL = preview || readingSource == nil ? nil : url
+        }
+        showingEarlierTitle = preview
+    }
+
     private func updateDocumentPresentation() {
+        updateReadHistory()
         if let chat, chat.revision != comparison.summaryInput?.id || !canAskAboutSnapshot {
             retireChat()
         }
@@ -942,8 +998,23 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         updateGuidance()
     }
 
+    @objc private func readSelectionChanged() {
+        guard comparison.timeline.available, writer == nil, !comparison.isActive,
+            !comparison.isPreviewingHistory
+        else { return }
+        comparison.timeline.follow(paragraphFocus?.range)
+    }
+
+    private var trackedParagraph: TimelineController.Focus? {
+        guard comparison.timeline.hasPassage, let focus = paragraphFocus,
+            focus.range == comparison.timeline.selection
+        else { return nil }
+        return focus
+    }
+
     private var paragraphFocus: TimelineController.Focus? {
-        guard isInRepository, !comparison.isActive, writer == nil, reader.textView.selectedRange().length > 0,
+        guard isInRepository, !comparison.isActive, !comparison.isPreviewingHistory, writer == nil,
+            reader.textView.selectedRange().length > 0,
             let source = readingSource,
             let range = reader.sourceRange(for: reader.textView.selectedRange()), range.length > 0
         else { return nil }
@@ -951,29 +1022,23 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
     }
 
     @objc func showParagraphHistory() {
-        guard let focus = paragraphFocus else { return }
+        guard let focus = trackedParagraph else { return }
         openTimeline(focus)
     }
 
     @objc func showFileHistory() { openTimeline(nil) }
 
     private func openTimeline(_ focus: TimelineController.Focus?) {
-        guard canReviewRepository, let documentURL, activeAssistant?.canReplaceDraft != false, canLeaveDocument(),
-            refreshReadingCopy(), focus == nil || Self.sameSource(focus?.source, readingSource)
-        else {
-            NSSound.beep()
-            return
-        }
-        cancelStatusRequest()
-        pendingSidebarSelection = nil
-        pendingFileReview = nil
-        prefersReading = false
-        comparison.nextFocus = focus
-        followComparison = true
+        guard canReviewRepository, activeAssistant?.canReplaceDraft != false, canLeaveDocument(),
+            refreshReadingCopy(), comparison.timeline.available,
+            focus == nil || Self.sameSource(focus?.source, readingSource)
+        else { return }
         if comparison.isActive {
-            comparison.refresh(for: documentURL, baseline: .workingTree, root: repositoryRoot)
+            comparison.timeline.bar.setExpanded(true)
+        } else if let focus {
+            comparison.timeline.follow(focus.range, question: focus.question, expand: true)
         } else {
-            comparison.toggle(for: documentURL, baseline: .workingTree, root: repositoryRoot)
+            comparison.timeline.revealFile()
         }
     }
 
@@ -1004,7 +1069,9 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         } else if !contents.isCollapsed {
             reviewSidebar.showChangedFiles()
         }
-        comparison.toggle(for: documentURL, root: repositoryRoot)
+        let browsing = comparison.timeline.readingPast || comparison.timeline.readFocus != nil
+        comparison.nextFocus = comparison.timeline.readFocus
+        comparison.toggle(for: documentURL, baseline: browsing ? .workingTree : nil, root: repositoryRoot)
     }
 
     func refreshAfterReview() {
@@ -1030,7 +1097,9 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
     }
 
     @objc func refreshChanges(_ sender: Any?) {
-        guard window?.attachedSheet == nil, canLeaveDocument(), refreshReadingCopy() else { return }
+        guard window?.attachedSheet == nil, canLeaveDocument() else { return }
+        comparison.stopReadingHistory()
+        guard refreshReadingCopy() else { return }
         reviewSidebar.refreshFiles()
         if comparison.isActive, let documentURL {
             reloadComparison(documentURL)
@@ -1049,7 +1118,8 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
     @objc func showSideBySideComparison(_ sender: Any?) { comparison.setDisplayMode(.sideBySide) }
 
     private var currentViewport: CGPoint? {
-        comparison.isLoading ? history.current?.viewport : comparison.focusedReader.contentView.bounds.origin
+        if comparison.isPreviewingHistory { return reader.contentView.bounds.origin }
+        return comparison.isLoading ? history.current?.viewport : comparison.focusedReader.contentView.bounds.origin
     }
 
     func navigate(to url: URL, fragment: String? = nil, fromSidebar: Bool = false) {
@@ -1152,6 +1222,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
             : (entry.snapshotRoot != nil || Self.repository(containing: entry.url) != nil
                 ? "comparison.deletedDocument" : "reader.unavailableFile")
         try reader.showDocument(original ?? localized(fallback), at: entry.url)
+        comparison.stopReadingHistory()
         retireChat()
         readingVersion = version
         readingSource = original
@@ -1293,10 +1364,12 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         if repositoryRoot != nil || canChoosePullRepository {
             if !menu.items.isEmpty { menu.addItem(.separator()) }
             if documentURL != nil, repositoryRoot != nil {
-                menu.addItem(
-                    withTitle: timelineString("history"), action: #selector(showFileHistory), keyEquivalent: ""
-                ).target = self
-                if paragraphFocus != nil {
+                if comparison.timeline.available {
+                    menu.addItem(
+                        withTitle: timelineString("history"), action: #selector(showFileHistory), keyEquivalent: ""
+                    ).target = self
+                }
+                if trackedParagraph != nil {
                     menu.addItem(
                         withTitle: timelineString("passageHistory"), action: #selector(showParagraphHistory),
                         keyEquivalent: ""
@@ -1361,7 +1434,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
     }
 
     private var canAskAboutSnapshot: Bool {
-        guard documentURL != nil else { return false }
+        guard !comparison.isPreviewingHistory, documentURL != nil else { return false }
         if comparison.isActive { return comparison.summaryInput != nil }
         return readingSource?.unicodeScalars.contains { !$0.properties.isWhitespace } == true
     }
@@ -1415,6 +1488,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
     }
 
     private func assistantSource(_ scope: ReviewAssistant.Scope) -> String? {
+        guard !comparison.isPreviewingHistory else { return nil }
         switch scope {
         case .document:
             guard writer == nil, !comparison.isActive, let url = documentURL,
@@ -1707,7 +1781,8 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         assistant.onAction = { [weak self] scope, action, source in
             self?.assistantAction(scope, action: action, source: source)
         }
-        assistant.hasFileHistory = isInRepository && !comparison.isActive && writer == nil
+        assistant.timeline =
+            comparison.timeline.available && !comparison.isActive && writer == nil ? comparison.timeline : nil
         if isInRepository && !comparison.isHistorical {
             if writer == nil { assistant.onFeedback = { [weak self] in self?.pullComments() } }
             let updating = activePull != nil || writer?.reviewPull != nil
@@ -2254,9 +2329,10 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         case #selector(createDecisionRecord): return decisionCandidate != nil
         case #selector(showSummary): return comparison.summaryInput != nil && review?.isComposing != true
         case #selector(summarizeFile): return canAsk && comparison.summaryInput?.hasPatch == true
-        case #selector(showFileHistory): return canReviewRepository && activeAssistant?.canReplaceDraft != false
+        case #selector(showFileHistory):
+            return comparison.timeline.available && canReviewRepository && activeAssistant?.canReplaceDraft != false
         case #selector(showParagraphHistory):
-            return paragraphFocus != nil && canReviewRepository && activeAssistant?.canReplaceDraft != false
+            return trackedParagraph != nil && canReviewRepository && activeAssistant?.canReplaceDraft != false
         case #selector(askAssistant): return canAsk
         case #selector(reviewChangedFiles): return documentURL != nil && canReviewRepository
         case #selector(reviewPullRequest): return canReviewRepository || canChoosePullRepository
@@ -2326,7 +2402,8 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
 
     @objc func printMarkdown(_ sender: Any?) {
         guard let window, window.attachedSheet == nil, canPrint,
-              let operation = comparison.isReady ? comparison.printOperation() : reader.printOperation() else { return }
+            let operation = comparison.isReady ? comparison.printOperation() : comparison.focusedReader.printOperation()
+        else { return }
         operation.runModal(for: window, delegate: nil, didRun: nil, contextInfo: nil)
     }
 
@@ -2514,6 +2591,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
     }
 
     func windowWillClose(_ notification: Notification) {
+        comparison.stopReadingHistory()
         writer?.detach()
         writer = nil
         onEditMarkdown = nil

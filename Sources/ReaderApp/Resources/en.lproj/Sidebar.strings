@@ -51,3 +51,5 @@
 "untrackedFile" = "Untracked";
 "previewDiagram" = "Preview Diagram";
 "Close Assistant" = "Close Assistant";
+"historicalFile" = "Viewing a Git revision";
+"containsHistoricalFile" = "Contains the file being viewed in Git history";

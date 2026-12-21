@@ -36,9 +36,40 @@ final class AssistantOverview: ObservableObject {
     var allowCurrentReply = false
     @Published var dark = false
     @Published var canEdit = false
-    @Published var canShowHistory = false
+    weak var timeline: TimelineController? {
+        didSet { if oldValue !== timeline { checkHistory() } }
+    }
+    private var historyTask: Task<Void, Never>?
+    @Published private var traceable = Set<NSRange>()
+
+    func hasHistory(_ item: AssistantFindings.Item) -> Bool {
+        guard !stale, item.evidence.count == 1, let passage = item.evidence.first else { return false }
+        return traceable.contains(passage.sourceRange)
+    }
+
+    /// Check just the visible citations, sequentially, against this document's
+    /// immutable history. An unrelated change cannot enable Question History.
+    private func checkHistory() {
+        historyTask?.cancel()
+        if !traceable.isEmpty { traceable = [] }
+        guard let timeline else { return }
+        let ranges = visible.compactMap { index -> NSRange? in
+            let evidence = findings.items[index].evidence
+            return evidence.count == 1 ? evidence.first?.sourceRange : nil
+        }
+        historyTask = Task { [weak self, weak timeline] in
+            for range in Set(ranges) {
+                guard !Task.isCancelled, let timeline else { return }
+                if await timeline.canTrace(range), !Task.isCancelled {
+                    self?.traceable.insert(range)
+                }
+            }
+        }
+    }
     @Published var canComment = false
-    @Published private(set) var findings = AssistantFindings()
+    @Published private(set) var findings = AssistantFindings() {
+        didSet { checkHistory() }
+    }
     @Published private(set) var selection = 0
     @Published private(set) var status = [Int: Status]()
     @Published private(set) var expanded = false
@@ -192,7 +223,10 @@ final class AssistantOverview: ObservableObject {
 
     var visible: Range<Int> { 0..<(expanded ? total : min(3, total)) }
 
-    func showMore() { expanded = true }
+    func showMore() {
+        expanded = true
+        checkHistory()
+    }
 
     func go(to index: Int) {
         guard findings.items.indices.contains(index) else { return }
@@ -229,7 +263,7 @@ final class AssistantOverview: ObservableObject {
         switch intent {
         case .reply: return
         case .history:
-            guard canShowHistory else { return }
+            guard hasHistory(item) else { return }
             action = .history(passage, item.kind == .question || item.check != nil)
         case .show: action = .show(passage)
         case .comment:
@@ -338,7 +372,7 @@ struct AssistantOverviewPane: InspectorAppearance {
                         Button(overviewString("dismiss"), systemImage: "minus.circle") {
                             model.mark(index, .dismissed, revision: revision)
                         }
-                        if model.canShowHistory && item.evidence.count == 1 {
+                        if model.hasHistory(item) {
                             Button(
                                 timelineString(
                                     item.kind == .question || item.check != nil ? "questionHistory" : "passageHistory"),

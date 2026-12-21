@@ -470,7 +470,77 @@ final class NavigationStateCoherenceTests: XCTestCase {
         XCTAssertEqual(controller.availableOriginalURL, files.edited)
     }
 
+    func testReadTimelineIsAbsentOutsideGit() throws {
+        _ = NSApplication.shared
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".md")
+        try Data("# Outside".utf8).write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let controller = try ReaderWindow(url: file)
+        defer { controller.close() }
+        let split = try XCTUnwrap(controller.window?.contentViewController as? NSSplitViewController)
+        let session = try XCTUnwrap(split.splitViewItems[1].viewController as? DocumentReviewSession)
+        XCTAssertNil(session.timeline.discovery)
+        XCTAssertNil(session.timeline.bar.superview)
+        XCTAssertFalse(controller.validateMenuItem(menuItem(#selector(ReaderWindow.showFileHistory))))
+        let text = controller.reader.textView
+        text.setSelectedRange(NSRange(location: 0, length: 1))
+        XCTAssertNil(controller.reader.selectionHistory?())
+        XCTAssertFalse(controller.validateMenuItem(menuItem(#selector(ReaderWindow.showParagraphHistory))))
+    }
+
     #if !APP_STORE
+        func testReadTimelineOnlyOffersDistinctVersionsAndDiscardsStaleHistory() async throws {
+            _ = NSApplication.shared
+            let files = try Fixture()
+            defer { try? FileManager.default.removeItem(at: files.root) }
+            let controller = try ReaderWindow(url: files.clean)
+            defer { controller.close() }
+            let split = try XCTUnwrap(controller.window?.contentViewController as? NSSplitViewController)
+            let session = try XCTUnwrap(split.splitViewItems[1].viewController as? DocumentReviewSession)
+            let timeline = session.timeline
+            let command = menuItem(#selector(ReaderWindow.showFileHistory))
+            await timeline.discovery?.value
+            XCTAssertFalse(controller.validateMenuItem(command))
+            XCTAssertNil(timeline.bar.superview)
+            let untracked = files.root.appendingPathComponent("New.md")
+            try Data("Untracked".utf8).write(to: untracked)
+            controller.navigate(to: files.edited)
+            controller.navigate(to: untracked)
+            await timeline.discovery?.value
+            XCTAssertFalse(timeline.available)
+            XCTAssertNil(timeline.bar.superview)
+            controller.navigate(to: files.edited)
+            await timeline.discovery?.value
+            XCTAssertTrue(controller.validateMenuItem(command))
+            XCTAssertEqual(timeline.count, 2)
+            timeline.bar.onSelect?(0)
+            try await waitUntil { session.isPreviewingHistory }
+            XCTAssertTrue(session.focusedReader.textView.string.contains("Before"))
+            timeline.bar.onClose?()
+            XCTAssertFalse(session.isPreviewingHistory)
+            XCTAssertNil(timeline.bar.superview)
+            controller.showFileHistory()
+            XCTAssertNotNil(timeline.bar.superview)
+            try Data("# Replacement".utf8).write(to: files.edited)
+            timeline.bar.onSelect?(0)
+            try await waitUntil { controller.reader.textView.string.contains("Replacement") }
+            XCTAssertFalse(session.isPreviewingHistory)
+            await timeline.discovery?.value
+            XCTAssertTrue(timeline.available)
+            XCTAssertTrue(timeline.canChange?() == true)
+            XCTAssertFalse(session.isActive)
+            XCTAssertNil(controller.window?.attachedSheet)
+            XCTAssertNotNil(timeline.bar.superview)
+            timeline.bar.onSelect?(0)
+            try await waitUntil { session.isPreviewingHistory }
+            controller.toggleChanges(nil)
+            try await waitUntil { session.isReady }
+            XCTAssertTrue(session.isHistorical)
+            XCTAssertFalse(session.isPreviewingHistory)
+            XCTAssertEqual(session.summaryInput?.snapshot.new, Data("# Before\n\n[Old link](Removed.md)\n".utf8))
+            XCTAssertEqual(try Data(contentsOf: files.edited), Data("# Replacement".utf8))
+        }
+
         func testTimelineFollowsOnlyTheSelectedParagraphAndRebindsAssistantToEachRevision() async throws {
             _ = NSApplication.shared
             let files = try Fixture()
@@ -495,7 +565,41 @@ final class NavigationStateCoherenceTests: XCTestCase {
             split.splitViewItems[2].isCollapsed = true
             let text = controller.reader.textView
             text.setSelectedRange((text.string as NSString).range(of: "request timeout"))
+            let originalSelection = text.selectedRange()
+            try await waitUntil { session.timeline.focused }
+            XCTAssertFalse(session.isActive)
+            XCTAssertTrue(session.timeline.available)
+            XCTAssertTrue(session.timeline.hasPassage)
+            XCTAssertEqual(session.timeline.bar.intrinsicContentSize.height, 42)
+            XCTAssertNotNil(session.timeline.bar.superview)
+            XCTAssertEqual(session.timeline.count, 2)
             controller.showParagraphHistory()
+            try await waitUntil { session.timeline.focused && session.timeline.bar.intrinsicContentSize.height > 42 }
+            session.timeline.bar.onSelect?(0)
+            try await waitUntil { session.isPreviewingHistory }
+            XCTAssertFalse(session.isActive)
+            XCTAssertTrue(session.focusedReader.textView.string.contains("20 seconds"))
+            XCTAssertTrue(text.string.contains("30 seconds"))
+            XCTAssertTrue(window.title.contains(timelineString("earlier")))
+            XCTAssertNil(window.representedURL)
+            XCTAssertNil(controller.availableOriginalURL)
+            XCTAssertFalse(controller.validateMenuItem(menuItem(#selector(ReaderWindow.editMarkdown(_:)))))
+            XCTAssertFalse(controller.validateMenuItem(menuItem(NSSelectorFromString("askAssistant"))))
+            session.timeline.bar.onSelect?(1)
+            try await waitUntil { !session.isPreviewingHistory }
+            XCTAssertEqual(text.selectedRange(), originalSelection)
+            XCTAssertEqual(controller.availableOriginalURL, files.clean)
+            XCTAssertEqual(window.representedURL, files.clean)
+            XCTAssertTrue(text.string.contains("Other edits."))
+            session.timeline.bar.onFocus?(false)
+            try await waitUntil { !session.timeline.focused }
+            session.timeline.bar.onSelect?(2)
+            try await waitUntil { session.isPreviewingHistory }
+            XCTAssertTrue(session.focusedReader.textView.string.contains("30 seconds"))
+            XCTAssertFalse(session.focusedReader.textView.string.contains("Other edits."))
+            session.timeline.bar.onFocus?(true)
+            try await waitUntil { session.timeline.focused && !session.isPreviewingHistory }
+            controller.toggleChanges(nil)
             try await waitUntil { session.isReady }
             XCTAssertTrue(session.timeline.focused)
             XCTAssertEqual(session.timeline.count, 2)
@@ -551,6 +655,8 @@ final class NavigationStateCoherenceTests: XCTestCase {
             defer { try? FileManager.default.removeItem(at: files.root) }
             let question = "Set the request timeout to 30."
             let source = try String(contentsOf: files.clean, encoding: .utf8) + "\n# Pilot\n\n" + question + "\n"
+            try Data(source.replacingOccurrences(of: "30.", with: "20.").utf8).write(to: files.clean)
+            try files.git("commit", "-qm", "Old timeout", "--", "Clean.md")
             try Data(source.utf8).write(to: files.clean)
             let controller = try ReaderWindow(url: files.clean)
             defer { controller.close() }
@@ -565,10 +671,18 @@ final class NavigationStateCoherenceTests: XCTestCase {
             let answer = AssistantEvidence.parse("[question] Which unit? [[cite:\(question)]]", in: source)
             model.load(
                 source: source, turn: .init(question: "Review", answer: answer.answer, evidence: answer.evidence))
-            XCTAssertTrue(model.canShowHistory)
+            let finding = try XCTUnwrap(model.findings.items.first)
+            try await waitUntil { model.hasHistory(finding) }
+            let other = (source as NSString).range(of: "Original guide")
+            let canTraceUnchanged = await session.timeline.canTrace(other)
+            XCTAssertFalse(canTraceUnchanged)
             model.perform(.history, at: 0, revision: UUID())
             XCTAssertFalse(session.isActive)
             model.perform(.history, at: 0, revision: model.revision)
+            try await waitUntil { session.timeline.focused }
+            XCTAssertFalse(session.isActive)
+            XCTAssertTrue(session.timeline.readFocus?.question == true)
+            controller.toggleChanges(nil)
             try await waitUntil { session.isReady }
             XCTAssertTrue(session.timeline.focused)
             XCTAssertFalse(session.isHistorical)

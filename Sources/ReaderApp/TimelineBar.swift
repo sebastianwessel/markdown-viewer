@@ -33,9 +33,19 @@ final class TimelineBar: NSView {
     private var partial = false
     private var expanded = false
     private var hasScope = false
+    private var focused = false
+    var reading = false {
+        didSet {
+            guard reading != oldValue else { return }
+            setExpanded(false)
+            invalidateIntrinsicContentSize()
+            needsLayout = true
+        }
+    }
+    private var slim: Bool { reading && !expanded }
 
     override var intrinsicContentSize: NSSize {
-        NSSize(width: NSView.noIntrinsicMetric, height: expanded ? 112 : 60)
+        NSSize(width: NSView.noIntrinsicMetric, height: expanded ? 112 : slim ? 42 : 60)
     }
 
     override init(frame: NSRect) {
@@ -109,6 +119,7 @@ final class TimelineBar: NSView {
 
     func update(items: [Item], selected: Int, scope: String?, focused: Bool, partial: Bool) {
         self.partial = partial
+        self.focused = focused
         hasScope = scope != nil
         scopePicker.setLabel(scope ?? "", forSegment: 1)
         scopePicker.selectedSegment = scope != nil && focused ? 1 : 0
@@ -125,6 +136,11 @@ final class TimelineBar: NSView {
         older.isEnabled = index > 0
         newer.isEnabled = index + 1 < items.count
         last.isEnabled = newer.isEnabled
+        if reading {
+            button(last, "arrow.right.to.line", "latest", #selector(step(_:)))
+        } else {
+            button(last, "clock.arrow.circlepath", "last", #selector(step(_:)))
+        }
         let item = items.isEmpty ? nil : items[index]
         let ordinal = items.isEmpty ? 0 : index + 1
         let count = String(format: timelineString("position"), ordinal, items.count)
@@ -153,6 +169,12 @@ final class TimelineBar: NSView {
     override func layout() {
         super.layout()
         let width = bounds.width
+        ruler.slim = slim
+        if slim {
+            layoutRead(width)
+            return
+        }
+        position.stringValue = "\(selected + 1) / \(ruler.items.count)"
         let compact = width < 560
         last.imagePosition = compact ? .imageOnly : .imageLeading
         let lastWidth = compact ? 32 : ceil(last.intrinsicContentSize.width) + 10
@@ -176,6 +198,30 @@ final class TimelineBar: NSView {
         let textWidth = max(0, width - 32 - picker.width)
         subject.frame = NSRect(x: 14, y: 84, width: textWidth, height: 18)
         metadata.frame = NSRect(x: 14, y: 58, width: max(0, width - 28), height: 16)
+    }
+
+    /// Keep a full-size pointer target even when the reader has little vertical space.
+    private func layoutRead(_ width: CGFloat) {
+        subject.isHidden = true
+        metadata.isHidden = true
+        close.frame = NSRect(x: width - 36, y: 5, width: 32, height: 32)
+        details.frame = close.frame.offsetBy(dx: -32, dy: 0)
+        last.imagePosition = .imageOnly
+        last.frame = details.frame.offsetBy(dx: -32, dy: 0)
+        position.frame = NSRect(x: last.frame.minX - 60, y: 21, width: 60, height: 17)
+        date.frame = NSRect(x: position.frame.minX, y: 5, width: 60, height: 16)
+        scopePicker.isHidden = !hasScope || width < 490
+        let picker = scopePicker.isHidden ? NSSize.zero : scopePicker.intrinsicContentSize
+        scopePicker.frame = NSRect(x: 10, y: 21 - picker.height / 2, width: picker.width, height: picker.height)
+        older.frame = NSRect(x: 4 + (scopePicker.isHidden ? 0 : picker.width + 12), y: 5, width: 32, height: 32)
+        newer.frame = NSRect(x: position.frame.minX - 32, y: 5, width: 32, height: 32)
+        ruler.frame = NSRect(x: older.frame.maxX, y: 1, width: max(0, newer.frame.minX - older.frame.maxX), height: 40)
+        let narrowScope = hasScope && scopePicker.isHidden
+        if narrowScope {
+            position.stringValue = scopePicker.label(forSegment: focused ? 1 : 0) ?? ""
+        } else {
+            position.stringValue = "\(selected + 1) / \(ruler.items.count)"
+        }
     }
 
     @objc private func changeScope() { onFocus?(scopePicker.selectedSegment == 1) }
@@ -214,6 +260,7 @@ final class TimelineBar: NSView {
 @MainActor
 private final class TimelineRuler: NSSlider {
     var items: [TimelineBar.Item] = [] { didSet { needsDisplay = true } }
+    var slim = false { didSet { if oldValue != slim { needsDisplay = true } } }
     private var travel: CGFloat = 0
     private var lastScroll: TimeInterval = 0
 
@@ -236,7 +283,7 @@ private final class TimelineRuler: NSSlider {
         let steps = max(1, items.count - 1)
         let majors = min(steps, max(1, Int(length / 10)))
         let subdivisions = max(1, min(8, Int(length / CGFloat(majors) / 5)))
-        let center = bounds.midY - 7
+        let center = bounds.midY - (slim ? 0 : 7)
         func tick(_ fraction: CGFloat, width: CGFloat, height: CGFloat, color: NSColor) {
             let x = 12 + length * fraction
             let rect = NSRect(x: x - width / 2, y: center - height / 2, width: width, height: height)
@@ -254,6 +301,7 @@ private final class TimelineRuler: NSSlider {
         let current = items.count > 1 ? doubleValue / Double(steps) : 0.5
         tick(current, width: 12, height: 34, color: .controlAccentColor.withAlphaComponent(0.15))
         tick(current, width: 4, height: 28, color: .controlAccentColor)
+        guard !slim else { return }
         let attributes: [NSAttributedString.Key: Any] = [
             .font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize),
             .foregroundColor: NSColor.secondaryLabelColor,

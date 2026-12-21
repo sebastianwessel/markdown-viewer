@@ -4,8 +4,8 @@ import AppKit
 final class FileCell: NSTableCellView {
     private let subtitle = NSTextField(labelWithString: "")
     private let indicator = NSImageView()
+    private let history = NSImageView()
     private var tint: NSColor = .labelColor
-    private var markerColor: NSColor = .labelColor
     private var subdued = false
 
     override var backgroundStyle: NSView.BackgroundStyle {
@@ -17,14 +17,17 @@ final class FileCell: NSTableCellView {
         let foreground = NSColor.alternateSelectedControlTextColor
         textField?.textColor = selected ? foreground : subdued ? .secondaryLabelColor : .labelColor
         subtitle.textColor = selected ? foreground : .secondaryLabelColor
-        indicator.contentTintColor = selected ? foreground : markerColor
+        for marker in [indicator, history] {
+            (marker.cell as? MarkerImageCell)?.selected = selected
+            marker.needsDisplay = true
+        }
         imageView?.contentTintColor = imageView?.image?.isTemplate == true ? (selected ? foreground : tint) : nil
         imageView?.alphaValue = !selected && subdued && imageView?.image?.isTemplate == false ? 0.65 : 1
     }
 
     func configure(
         url: URL, folder: Bool, document: Bool, subdued: Bool,
-        favorite: Bool, status: GitChange.Status?, subtitle path: String?
+        favorite: Bool, status: GitChange.Status?, subtitle path: String?, historical: Bool = false
     ) {
         self.subdued = subdued
         let name = url.lastPathComponent
@@ -40,14 +43,17 @@ final class FileCell: NSTableCellView {
             imageView?.image = ProjectFileIcon.image(for: url)
         }
         let marker = status.flatMap { FileMarker($0, folder: folder) }
+        history.isHidden = !historical
         indicator.isHidden = marker == nil
         indicator.image = marker.flatMap { NSImage(systemSymbolName: $0.symbol, accessibilityDescription: nil) }
-        markerColor = marker?.color ?? .secondaryLabelColor
-        tint = favorite ? .systemOrange : marker?.color ?? (document ? .controlAccentColor : .secondaryLabelColor)
+        indicator.contentTintColor = marker?.color
+        let ordinaryTint: NSColor = document ? .controlAccentColor : .secondaryLabelColor
+        tint = favorite ? .systemOrange : marker?.color ?? (historical ? .systemTeal : ordinaryTint)
         applyColors()
         let kind = folder && document ? sidebarString("containsDocuments") : nil
         let favoriteLabel = favorite ? sidebarString("Favorite") : nil
-        let details = [marker?.description, kind, favoriteLabel].compactMap { $0 }
+        let revision = historical ? sidebarString(folder ? "containsHistoricalFile" : "historicalFile") : nil
+        let details = [marker?.description, revision, kind, favoriteLabel].compactMap { $0 }
         toolTip = ([url.path] + details).joined(separator: "\n")
         let label = ([name] + details + [path].compactMap { $0 }).joined(separator: ", ")
         setAccessibilityLabel(label)
@@ -74,12 +80,19 @@ final class FileCell: NSTableCellView {
             field.widthAnchor.constraint(lessThanOrEqualTo: labels.widthAnchor).isActive = true
         }
         indicator.identifier = .init("fileChange")
-        indicator.setAccessibilityElement(false)
-        indicator.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 11, weight: .semibold)
-        let content = NSStackView(views: [labels, indicator])
+        history.identifier = .init("fileHistory")
+        for marker in [history, indicator] {
+            marker.cell = MarkerImageCell()
+            marker.setAccessibilityElement(false)
+            marker.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 11, weight: .semibold)
+            marker.widthAnchor.constraint(equalToConstant: 18).isActive = true
+            marker.heightAnchor.constraint(equalToConstant: 18).isActive = true
+        }
+        history.image = NSImage(systemSymbolName: "clock.arrow.circlepath", accessibilityDescription: nil)
+        history.contentTintColor = .systemTeal
+        let content = NSStackView(views: [labels, history, indicator])
         content.spacing = 4
         content.alignment = .centerY
-        indicator.setContentCompressionResistancePriority(.required, for: .horizontal)
         for child in [icon, content] as [NSView] {
             child.translatesAutoresizingMaskIntoConstraints = false
             addSubview(child)
@@ -106,6 +119,7 @@ private struct FileMarker {
     let color: NSColor
 
     init?(_ status: GitChange.Status, folder: Bool) {
+        guard status != .clean else { return nil }
         switch folder ? .modified : status {
         case .modified:
             description = folder ? sidebarString("containsChanges") : localized("comparison.modified")
@@ -125,5 +139,25 @@ private struct FileMarker {
             color = .systemPurple
         case .clean: return nil
         }
+    }
+}
+
+// AppKit turns template symbols white on selected rows. Preserve the status
+// color and give it a neutral backing even if the user's accent matches it.
+@MainActor
+private final class MarkerImageCell: NSImageCell {
+    var selected = false
+
+    override var backgroundStyle: NSView.BackgroundStyle {
+        get { .normal }
+        set {}
+    }
+
+    override func draw(withFrame cellFrame: NSRect, in controlView: NSView) {
+        if selected {
+            NSColor.black.withAlphaComponent(0.65).setFill()
+            NSBezierPath(ovalIn: NSRect(x: cellFrame.midX - 8, y: cellFrame.midY - 8, width: 16, height: 16)).fill()
+        }
+        super.draw(withFrame: cellFrame, in: controlView)
     }
 }

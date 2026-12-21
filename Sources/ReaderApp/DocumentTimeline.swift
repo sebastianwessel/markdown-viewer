@@ -25,7 +25,7 @@ struct DocumentTimeline: Sendable {
     private let file: URL
     private let head: String?
     private let branch: String?
-    private let root: URL
+    let root: URL
     private let exists: Bool
 
     private static let recordLimit = 48

@@ -264,13 +264,18 @@ ATLAS_DEBUG=true
       <p>Open a local Git repository and select a changed Markdown file in <strong>Files</strong>. Choose <strong>Read</strong> to browse files without automatically reopening comparisons. To compare the document you’re reading, click <strong>Compare</strong> or press <kbd>⇧⌘D</kbd>.</p>
       <p>When there’s room, Compare opens Assistant beside the diff. Local highlights appear immediately. Choose <strong>Analyze Changes</strong> to ask your selected model. Return to <strong>Read</strong> to restore your previous inspector.</p>
       <h3 id="timeline">Follow a change through time</h3>
-      <p>Choose <strong>Review → File History</strong>. The timeline starts at your saved edits or, for a clean file, the last change to that file. Drag the slider, scroll over it or use the arrow keys. Expand it to see who made the change and when. Choose <strong>Last change</strong> to return to the newest version.</p>
+      <p>Look below the document in <strong>Read</strong>. The timeline appears when your local Git checkout has at least two versions of the file. Saved edits count as the newest version. Scroll over the ruler, drag the blue marker or use the arrow keys. Expand it for the author and date.</p>
+      <figure>
+        <button type="button" data-zoom disabled><img src="./assets/read-history.webp" width="2880" height="1744" loading="lazy" decoding="async" alt="Read shows an earlier Atlas rollout with a 15-second timeout. The timeline is at five of seven. A clock and orange dot appear beside rollout.md and its folder."></button>
+        <figcaption>In this fictional Atlas project, the teal clock marks the revision you’re reading. The orange dots mark actual edits in the checkout.</figcaption>
+      </figure>
+      <p>Select text in the latest version to follow a paragraph. The ruler narrows to that paragraph when it can identify at least two versions. Choose <strong>File</strong> to see every change again. For a question with a traceable source, use <strong>… → Question History</strong> in Assistant.</p>
+      <p>Choose <strong>Compare</strong> on an earlier version to see what changed then. In the example below, the next change increased the timeout from 15 to 30 seconds.</p>
       <figure>
         <button type="button" data-zoom disabled><img src="./assets/timeline.webp" width="2880" height="1744" loading="lazy" decoding="async" alt="The Atlas timeline at the sixth change. Assistant shows the copy timeout increasing from 15 to 30."></button>
-        <figcaption>In this fictional Atlas history, the copy worker gained 15 seconds. The diff and Assistant follow the selected date.</figcaption>
+        <figcaption>In Compare, the diff and Assistant follow the selected date.</figcaption>
       </figure>
-      <p>In Read, select a passage and choose <strong>Review → Paragraph History</strong>. For a question linked to a single document passage, use <strong>… → Question History</strong> in Assistant. Switch to <strong>File</strong> in the expanded bar for the full file timeline.</p>
-      <p>History uses local Git revisions and the saved working copy. <strong>Partial</strong> marks limited history or uncertain matches. Close the timeline to return to Read. Your checkout stays in place.</p>
+      <p><strong>Partial</strong> marks limited history or uncertain matches. In Read, choose <strong>Return to latest version</strong> to pick up where you left off. Close the timeline to hide it and use <strong>Review → File History</strong> to reopen it. Browsing leaves your checkout untouched.</p>
       <h3>Check your local edits</h3>
       <p>At the bottom of Files, set <strong>Current</strong> to <strong>Working Copy</strong>. The comparison includes staged and unstaged edits together. In the menu beside the star, choose <strong>Changed files</strong> to see only affected documents, including deleted ones. Choose <strong>All files</strong> to see the full tree again.</p>
       <h3>Compare branches locally</h3>

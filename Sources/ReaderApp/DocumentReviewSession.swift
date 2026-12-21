@@ -393,7 +393,7 @@ final class DocumentReviewSession: NSViewController {
     }
 
     var displayedProperties: ReaderDocumentProperties? {
-        isActive && snapshot != nil ? afterProperties : reader.documentProperties
+        isActive && snapshot != nil ? afterProperties : focusedReader.documentProperties
     }
     var propertyBaseline: ReaderDocumentProperties? { isActive ? beforeProperties : nil }
     var hasPropertyChanges: Bool {
@@ -420,7 +420,69 @@ final class DocumentReviewSession: NSViewController {
         } catch { return nil }
     }
 
+    private var historyReader: ReaderView?
+    var isPreviewingHistory: Bool { historyReader != nil }
+
+    func stopReadingHistory() {
+        guard timeline.readingURL != nil || historyReader != nil else { return }
+        dismissHistory()
+        timeline.reset()
+    }
+
+    private func dismissHistory() {
+        guard let surface = historyReader else { return }
+        let restoreFocus = view.window?.firstResponder === surface.textView
+        surface.removeFromSuperview()
+        historyReader = nil
+        reader.isHidden = false
+        if restoreFocus { view.window?.makeFirstResponder(reader.textView) }
+    }
+
+    /// Keep the working document, its source mapping and scroll position intact.
+    func preview(_ entry: DocumentTimeline.Entry?, range: NSRange?, url: URL) throws {
+        guard let entry else {
+            dismissHistory()
+            if let range, let display = reader.displayRange(forSourceRange: range) {
+                reader.revealRange(display)
+            }
+            return
+        }
+        let prior = focusedReader
+        let fraction = prior.contentView.bounds.minY / max(1, ComparisonScrollLink.maximumOffset(prior))
+        let surface = historyReader ?? ReaderView()
+        surface.textSize = reader.textSize
+        surface.allowsMediaInspection = false
+        surface.allowsRemoteImages = false
+        surface.showsInlineDocumentProperties = reader.showsInlineDocumentProperties
+        surface.onExternalLink = reader.onExternalLink
+        surface.onOpenDocument = reader.onOpenDocument
+        surface.onHeadingLink = { [weak surface] id in surface?.scrollToHeading(id: id) }
+        try surface.showDocument(entry.after, at: url)
+        if historyReader == nil {
+            historyReader = surface
+            surface.translatesAutoresizingMaskIntoConstraints = false
+            view.addSubview(surface)
+            NSLayoutConstraint.activate([
+                surface.topAnchor.constraint(equalTo: reader.topAnchor),
+                surface.bottomAnchor.constraint(equalTo: reader.bottomAnchor),
+                surface.leadingAnchor.constraint(equalTo: reader.leadingAnchor),
+                surface.trailingAnchor.constraint(equalTo: reader.trailingAnchor),
+            ])
+            let transfer = view.window?.firstResponder === reader.textView
+            reader.isHidden = true
+            if transfer { view.window?.makeFirstResponder(surface.textView) }
+        }
+        view.layoutSubtreeIfNeeded()
+        if let range, let display = surface.displayRange(forSourceRange: range) {
+            surface.textView.setSelectedRange(display)
+            surface.revealRange(display)
+        } else {
+            surface.restoreScrollPosition(CGPoint(x: 0, y: fraction * ComparisonScrollLink.maximumOffset(surface)))
+        }
+    }
+
     var focusedReader: ReaderView {
+        if let historyReader { return historyReader }
         guard isReady else { return reader }
         // The current document drives Outline and history. For a removed file,
         // its earlier version is the only meaningful reading destination.
@@ -609,6 +671,7 @@ final class DocumentReviewSession: NSViewController {
     }
 
     func setTextSize(_ size: ReaderTextSize) {
+        historyReader?.textSize = size
         scrollLink.withoutLink {
             comparison.textSize = size
             previous.textSize = size
@@ -652,6 +715,7 @@ final class DocumentReviewSession: NSViewController {
     ) {
         guard isActive else { return }
         request?.cancel()
+        let desiredCommit = timeline.readingURL == url ? timeline.readingCommit : nil
         let focus = nextFocus
         nextFocus = nil
         let entering = !isLoading && !isReady
@@ -688,9 +752,10 @@ final class DocumentReviewSession: NSViewController {
                 // Local edits are ready immediately. Only clean files and
                 // explicit passage requests need history to pick their first diff.
                 let withHistory = footer != nil && baseline == .workingTree
-                let deferred = focus == nil && working.old != working.new
+                let deferred = focus == nil && desiredCommit == nil && working.old != working.new
                 if withHistory && !deferred {
-                    (snapshot, passage) = await timeline.load(url, working: working, focus: focus)
+                    (snapshot, passage) = await timeline.load(
+                        url, working: working, focus: focus, commit: desiredCommit)
                     try Task.checkCancellation()
                 }
                 isLoading = false
@@ -742,6 +807,7 @@ final class DocumentReviewSession: NSViewController {
 
     private func reset() {
         layoutRequest?.cancel()
+        dismissHistory()
         timeline.reset()
         snapshotID = UUID()
         snapshot = nil

@@ -1,5 +1,13 @@
 # Verification
 
+## Browsing Git history in Read, December 21, 2026
+
+**MD-GIT-CHANGES, MD-GIT-COMPARISON-LAYOUT and MD-REVIEW-ASSISTANT.** The 46 focused tests passed. Mounted windows covered absent Git, untracked and single-version files, quick file switches, changed and unchanged passages, citation eligibility, switching between a short paragraph history and a longer file history, and Compare at the exact earlier commit. Replacing the file during a scrub reloaded the new bytes without an error sheet. The original selection returned, the historical page had no editable URL and the working bytes stayed unchanged. Tested compact ruler geometry at 350, 520 and 800 points. File-tree tests covered status colors on selection, clock removal, collapsed ancestors, accessibility text and cell reuse.
+
+The Read screenshot in `site/assets/read-history.webp` uses the six-commit Atlas example below with an extra saved handover instruction in the rollout and a change to the rollback runbook. In the mounted AppKit window at stop five of seven the timeout was 15. The selected file and operations folder had both the history clock and an orange dot. The other modified file had only a dot. Inspected English and German window renders including a narrow dark layout. Launch Services opened the packaged app separately on the rollout. Chrome followed the home page link to the guide, decoded and enlarged the 2880 × 1744 image, and fit the guide at 390 CSS pixels without horizontal overflow. A muted film playback check advanced the video and decoded audio.
+
+The complete direct suite passed with 587 application, 175 rendering and 7 CLI tests. Strict signature verification, archive integrity, packaged launch, changed-line Swift formatting and workflow checks passed. Physical trackpad feel, a full VoiceOver pass and a second Mac remain manual checks.
+
 ## File and passage history, December 21, 2026
 
 **MD-GIT-CHANGES, MD-GIT-COMPARISON-LAYOUT, MD-INTERACTION-CONTINUITY and MD-REVIEW-ASSISTANT.** On this Apple silicon Mac the full direct suite passed with 584 application, 175 rendering and 7 CLI tests. The signed local build passed strict signature and ZIP checks. Launch Services opened Field Notes. After correcting branch menu selection, draft recovery and resize behavior, all 37 focused tests passed. The Store rehearsal passed packaging checks and 326 selected tests. The workflow, website, Atlas, Swift formatting and localization checks passed.

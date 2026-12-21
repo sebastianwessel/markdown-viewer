@@ -295,11 +295,14 @@ Files in a Git checkout show their change state directly in the tree. By default
 
 ### Trace a change through time
 
-Choose **Review → File History** in a Git checkout. The timeline also appears along the bottom of a local comparison. A saved edit on disk is the newest change, including staged and unstaged edits together. With no local edits, you see the last change to this file, even if other files have changed since.
+In **Read**, look below the document. The timeline appears when the file has at least two versions in your local Git checkout. Saved edits count as the newest version. A new, untracked file or a file with only its first commit has no earlier version to show.
 
-- Scroll over the ruler, drag its thumb or focus it and use the arrow keys. Each stop compares the version you chose with the one just before that change. **Last change** jumps to the newest stop. Expand the bar to see the date, author and commit title.
-- To follow one paragraph, select text in **Read** and choose **Paragraph History** from the context menu or Review menu. For a question with one verified document passage, choose **… → Question History** on the finding in Assistant. Switch back to **File** in the expanded bar to see unrelated edits too.
-- Use **Show** or add a comment on the displayed revision. Finish any pending question or comment before moving to another change. Close the timeline to return to Read and edit your working copy.
+![Read shows the fifth of seven versions of the fictional Atlas rollout alongside Git change markers](../site/assets/read-history.webp)
+
+- Scroll over the ruler, drag the blue marker or focus it and use the arrow keys. Expand it to see the date, author and change description. A teal clock marks the file and its folders while you view a revision. The colored Git markers still show actual changes.
+- Select text in the latest version to follow just that paragraph. The ruler switches automatically if it can trace at least two versions. Choose **File** to see all changes again. For a question with a traceable source, choose **… → Question History** in Assistant.
+- **Return to latest version** brings back your selection. Close the timeline to hide it. Reopen it with **Review → File History**. Browsing leaves the files on disk untouched. Links and local images use files in your checkout relative to the historical path.
+- Choose **Compare** at an earlier version to see what changed then, ask Assistant or comment. Finish any pending question or comment before switching revisions. **Last change** jumps to the latest change to this file. Return to **Read** to edit the working copy.
 
 ![Six changes to a fictional Atlas runbook, with the copy timeout changing from 15 to 30](../site/assets/timeline.webp)
 

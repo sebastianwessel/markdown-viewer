@@ -413,6 +413,11 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
         updateFiles()
     }
 
+    /// Overlay the visible revision without changing repository status or membership in Changed Files.
+    func setHistoricalFile(_ url: URL?) {
+        files.setHistoricalFile(url)
+    }
+
     func setChangedFiles(
         _ files: [(url: URL, status: GitChange.Status)]?, root: URL? = nil, other: [String: GitChange.Status] = [:],
         showChanges: Bool = false, loading: Bool = false

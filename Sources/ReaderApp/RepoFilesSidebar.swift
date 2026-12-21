@@ -49,6 +49,7 @@ final class RepoFilesSidebar: NSViewController, NSOutlineViewDataSource, NSOutli
     private var scrollAtTop: NSLayoutConstraint!
     private var root: Item?
     private var changes: [String: GitChange.Status] = [:]
+    private var historyPaths = Set<String>()
     private var changedOnly = false
     private var expandedFolders = Set<String>()
     private var collapsedChangedFolders = Set<String>()
@@ -238,6 +239,29 @@ final class RepoFilesSidebar: NSViewController, NSOutlineViewDataSource, NSOutli
         }
         restoringExpansion = false
         return true
+    }
+
+    func setHistoricalFile(_ url: URL?) {
+        var paths = Set<String>()
+        if let file = url?.standardizedFileURL, file.isFileURL {
+            var path = ""
+            for component in file.pathComponents.dropFirst() {
+                path += "/" + component
+                paths.insert(path)
+            }
+        }
+        let affected = paths.symmetricDifference(historyPaths)
+        guard !affected.isEmpty else { return }
+        historyPaths = paths
+        // New and collapsed rows pick up this state when configured. Refresh
+        // only mounted rows so scrubbing never reloads the tree or moves focus.
+        var rows = IndexSet()
+        outline.enumerateAvailableRowViews { [self] _, index in
+            if let item = outline.item(atRow: index) as? Item, affected.contains(item.url.path) {
+                rows.insert(index)
+            }
+        }
+        if !rows.isEmpty { outline.reloadData(forRowIndexes: rows, columnIndexes: IndexSet(integer: 0)) }
     }
 
     func setFavorites(_ urls: [URL]) {
@@ -658,7 +682,7 @@ final class RepoFilesSidebar: NSViewController, NSOutlineViewDataSource, NSOutli
             url: item.url, folder: item.isDirectory, document: document,
             subdued: !document && (!item.isDirectory || item.presence == .absent),
             favorite: !item.isDirectory && favorites.contains(item.url.path),
-            status: item.status, subtitle: item.subtitle)
+            status: item.status, subtitle: item.subtitle, historical: historyPaths.contains(item.url.path))
         return cell
     }
 
