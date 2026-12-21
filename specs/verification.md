@@ -1,5 +1,21 @@
 # Verification
 
+## Dialog and film walkthrough
+
+December 21, 2026 · Apple silicon · macOS 27.2.1
+
+**MD-INTERACTION-CONTINUITY, MD-WRITE and MD-UPDATE.** Inspected native captures of Settings, the detached Assistant, sharing disclosure and confirmation, update and problem alerts, file operations, link, table, image and Mermaid insertion, draft handling and separate media windows. Checked spacing below the table grid, placement of column controls, the single link destination, folder context in Rename, media margins and selectable Homebrew command. Opened and cancelled system Open and Save panels. Kept private system locations and test-host alerts out of public media.
+
+**MD-REVIEW-HANDOFF, MD-REVIEW-VERIFY and MD-REVIEW-DECISIONS.** Captured comments, deletion confirmation, linked requests, overview, Markdown export preview, prior handoffs, Check Changes, file comparison and decision rationale and preview. Rechecked narrow and full-size sheets in English and German, including dark examples. The 520 pt sheet now wraps its privacy message and the correction from “30” to “30 seconds” wraps at word boundaries. The selection list no longer repeats the passage shown in the preview.
+
+**MD-REVIEW-ASSISTANT and MD-REVIEW-PULL.** Captured Reply through file selection and proposed wording with controlled Assistant answers. The draft stays visible alongside the selected filenames. Followed simulated GitHub selection, checkout confirmation, thread reply, suggestion, pending and outgoing review, two-file update and new pull request. Confirmed the empty reply stays visible after moving focus, short paths fit and committed details are selectable. No external messages or live publication were required for these fixtures.
+
+**Build and language checks.** All 799 tests passed (616 app, 176 rendering, 7 CLI). First-party line coverage was 39,155 of 43,689 lines (89.62%). A separate German run passed 123 tests across 18 suites. Built the direct package, launched its sample window and checked the sandboxed build and Quick Look extension. The Store configuration passed 381 tests (204 app and 177 rendering).
+
+**Site and film.** Refreshed the screenshots, social previews, help, sharing guidance and walkthrough. The 2:26 film uses native captures of fictional Atlas data, sample responses, simulated GitHub activity and locally synthesized English narration. Inspected frames and decoded the full 1080p H.264/AAC file. Chrome played the video locally, decoded audio and loaded 54 caption cues. The site check compares the transcript with the captions, the displayed time with the movie and image dimensions with the WebP files. In Chrome at 320, 390, 768 and 1440 px, all three pages fit the viewport and all inline images decoded. Switched comparison and editor previews, checked dark mode, enlarged a proposal and closed it with Escape.
+
+**Remaining manual evidence.** The visual review sampled appearances and locales. VoiceOver navigation, increased contrast, reduced transparency, earlier macOS versions, a clean Store installation, live external sign-in, a real remote publication and installing an offered update were outside this pass.
+
 ## Review cards and secondary surfaces
 
 December 21, 2026 · Apple silicon · macOS 27.2

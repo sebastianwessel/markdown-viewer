@@ -4,6 +4,23 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
 const base = new URL('https://sebastianwessel.github.io/markdown-viewer/');
+// Check the intrinsic size reserved while each screenshot loads.
+function screenshotSize(source) {
+  const bytes = readFileSync(join('site', source));
+  assert.equal(bytes.toString('ascii', 8, 12), 'WEBP', source);
+  switch (bytes.toString('ascii', 12, 16)) {
+    case 'VP8X':
+      return [bytes.readUIntLE(24, 3) + 1, bytes.readUIntLE(27, 3) + 1];
+    case 'VP8 ':
+      return [bytes.readUInt16LE(26) & 0x3fff, bytes.readUInt16LE(28) & 0x3fff];
+    case 'VP8L': {
+      const size = bytes.readUInt32LE(21);
+      return [(size & 0x3fff) + 1, ((size >>> 14) & 0x3fff) + 1];
+    }
+    default: assert.fail('Unexpected WebP format in ' + source);
+  }
+}
+
 const pages = new Map();
 for (const name of readdirSync('site').filter(name => name.endsWith('.html'))) {
   const html = readFileSync(join('site', name), 'utf8');
@@ -73,6 +90,8 @@ for (const [name, {html}] of pages) {
     name + ' navigates away to an image');
   for (const match of html.matchAll(/<img\b[^>]*\bsrc="([^"]+\.webp)"[^>]*>/g)) {
     const [tag, source] = match;
+    const dimensions = ['width', 'height'].map(key => Number(tag.match(new RegExp(key + '="([0-9]+)"'))?.[1]));
+    assert.deepEqual(dimensions, screenshotSize(source), name + ' needs current dimensions for ' + source);
     assert.match(tag, /\balt="[^"]+"/, source + ' needs descriptive alt text');
     const start = html.slice(0, match.index).trimEnd();
     assert.match(start, /(?:<button\b(?=[^>]*\bdata-zoom\b)(?=[^>]*\bdisabled\b)[^>]*>|<details class="variant">\s*<summary>[^<]+<\/summary>)$/,

@@ -363,14 +363,29 @@ private struct ReplyButton: View {
                         PassiveCommentText(bodyText: bodyText.wrappedValue)
                     } else {
                         TextEditor(text: bodyText)
+                            .overlay(alignment: .topLeading) {
+                                if bodyText.wrappedValue.isEmpty {
+                                    Text(pullRequestString("reply"))
+                                        .foregroundStyle(.secondary)
+                                        .padding(.leading, 5)
+                                        .allowsHitTesting(false)
+                                        .accessibilityHidden(true)
+                                }
+                            }
                             .focused($composing)
                             .onAppear { composing = enabled }
                             .accessibilityLabel(pullRequestString("replyPrompt"))
                             .disabled(!enabled)
                     }
-                }.frame(width: 360, height: 156)
+                }.padding(8)
+                    .frame(width: 360, height: 156)
                     .background(Color(nsColor: .textBackgroundColor))
                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .strokeBorder(Color(nsColor: .separatorColor))
+                            .allowsHitTesting(false)
+                    }
                 HStack(spacing: ReaderChrome.gap) {
                     Spacer()
                     Button(pullRequestString("cancelReply")) { showing = false }

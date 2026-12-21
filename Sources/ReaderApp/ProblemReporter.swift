@@ -76,7 +76,7 @@ struct ProblemReport {
 
     var preview: String {
         "Markdown Viewer \(version)\n\(system)\n\(reportString(area.rawValue))"
-            + (diagnosticID.map { " · \($0)" } ?? "")
+            + (diagnosticID.map { "\n\($0)" } ?? "")
     }
 
     var issueURL: URL {

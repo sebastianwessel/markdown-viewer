@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>User guide — Markdown Viewer for Mac</title>
-  <meta name="description" content="Open files and folders on your Mac, write Markdown with live formatting, compare revisions and share feedback on a GitHub pull request.">
+  <meta name="description" content="Learn to write Markdown, trace edits with the timeline, answer Assistant findings and review, update or create a GitHub pull request.">
   <link rel="canonical" href="https://sebastianwessel.github.io/markdown-viewer/guide.html">
   <meta name="robots" content="max-image-preview:large">
   <meta property="og:type" content="website">
@@ -12,7 +12,7 @@
   <meta property="og:locale" content="en_US">
   <meta property="og:url" content="https://sebastianwessel.github.io/markdown-viewer/guide.html">
   <meta property="og:title" content="User guide — Markdown Viewer for Mac">
-  <meta property="og:description" content="Open files and folders on your Mac, write Markdown with live formatting, compare revisions and share feedback on a GitHub pull request.">
+  <meta property="og:description" content="Learn to write Markdown, trace edits with the timeline, answer Assistant findings and review, update or create a GitHub pull request.">
   <meta property="og:image" content="https://sebastianwessel.github.io/markdown-viewer/assets/social-guide.jpg">
   <meta property="og:image:type" content="image/jpeg">
   <meta property="og:image:width" content="1200">
@@ -20,7 +20,7 @@
   <meta property="og:image:alt" content="Markdown Viewer Guide. A project folder, rendered Markdown and a clickable outline shown together in light mode.">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="User guide — Markdown Viewer for Mac">
-  <meta name="twitter:description" content="Open files and folders on your Mac, write Markdown with live formatting, compare revisions and share feedback on a GitHub pull request.">
+  <meta name="twitter:description" content="Learn to write Markdown, trace edits with the timeline, answer Assistant findings and review, update or create a GitHub pull request.">
   <meta name="twitter:image" content="https://sebastianwessel.github.io/markdown-viewer/assets/social-guide.jpg">
   <meta name="twitter:image:alt" content="Markdown Viewer Guide. A project folder, rendered Markdown and a clickable outline shown together in light mode.">
   <link rel="apple-touch-icon" href="./assets/icon.png">
@@ -134,6 +134,7 @@ open build</code></pre>
       <p>If there’s no compatible download with a checksum, check the <a href="https://github.com/sebastianwessel/markdown-viewer/releases">release notes</a> or <a href="#build">build from source</a>. macOS may block an app that hasn’t been notarized.</p>
       <details id="brew-update">
         <summary>Upgrade with Homebrew</summary>
+        <p>You can select and copy the upgrade command directly from the update alert.</p>
         <p>Quit Markdown Viewer. Run these commands in Terminal, then reopen the app.</p>
         <div class="terminal">
           <div><span>Terminal</span><button aria-live="polite" hidden>Copy commands</button></div>
@@ -147,9 +148,9 @@ brew upgrade --cask sebastianwessel/markdown-viewer/markdown-viewer</code></pre>
       <h2>Browse a project</h2>
       <p>Open a folder and the reader looks for a README or index at the top level. If there isn’t one, choose a document in <strong>Files</strong>. Opening a single file inside a Git repository starts the tree at the repository root.</p>
       <figure>
-        <button type="button" data-zoom disabled><img src="./assets/reader.webp" width="2240" height="1524" alt="Atlas release guide with change markers on Guides, its collapsed Operations folder and individual files" loading="lazy" decoding="async"></button>
-        <figcaption>Follow the orange dots from Guides to Operations to find changes inside a closed folder.</figcaption>
-        <details class="variant"><summary>Dark appearance</summary><img src="./assets/reader-dark.webp" width="2240" height="1524" loading="lazy" decoding="async" alt="Dark appearance with distinct symbols for modified, deleted, added and renamed files"></details>
+        <button type="button" data-zoom disabled><img src="./assets/reader.webp" width="2340" height="1614" alt="The Atlas project with an orange dot beside the collapsed operations folder" loading="lazy" decoding="async"></button>
+        <figcaption>The orange dot on the closed operations folder marks changes inside.</figcaption>
+        <details class="variant"><summary>Dark appearance</summary><img src="./assets/reader-dark.webp" width="2340" height="1614" loading="lazy" decoding="async" alt="The Atlas project and its folder change indicator in dark appearance"></details>
       </figure>
       <p>Filled folders lead to Markdown pages and Mermaid diagrams. Other files use quieter icons. Click a local <code>.mmd</code> or <code>.mermaid</code> file or select it and press <kbd>Return</kbd> to preview the diagram without leaving your draft.</p>
       <p>In Git projects, an orange dot marks a modified file. A green plus means added, an outlined plus means untracked, a red minus means deleted and a purple arrow means renamed. Hover over a row for the full path and status. Choose <strong>Changed files</strong> to focus on Markdown.</p>
@@ -181,7 +182,7 @@ brew upgrade --cask sebastianwessel/markdown-viewer/markdown-viewer</code></pre>
       <h3 id="settings">Settings</h3>
       <p>Choose <strong>Markdown Viewer → Settings…</strong> (<kbd>⌘,</kbd>) and select <strong>Reading</strong>. Check <strong>Appearance</strong> and <strong>Text Size</strong> against the live sample. Use <kbd>⌘[</kbd> and <kbd>⌘]</kbd> to revisit Settings pages. The GitHub build also lets you manage <a href="#assistant-sharing">assistant sharing</a> and <a href="#updates">update checks</a> without opening a file.</p>
       <figure>
-        <button type="button" data-zoom disabled><img src="./assets/reading-settings.webp" width="1324" height="964" loading="lazy" decoding="async" alt="Reading settings with an appearance menu, text size and a sample paragraph"></button>
+        <button type="button" data-zoom disabled><img src="./assets/reading-settings.webp" width="1448" height="1040" loading="lazy" decoding="async" alt="Reading settings with an appearance menu, text size and a sample paragraph"></button>
         <figcaption>Try a text size here before returning to a long document.</figcaption>
       </figure>
       <p><strong>Auto</strong> follows your Mac. Choose <strong>Light</strong> or <strong>Dark</strong> to keep one appearance. You can also use <strong>More → Appearance</strong> or the <strong>View</strong> menu. Appearance and text size apply to all open documents and persist across launches.</p>
@@ -206,9 +207,9 @@ ATLAS_DEBUG=true
         </div>
       </details>
       <figure>
-        <button type="button" data-zoom disabled><img src="./assets/config.webp" alt="Bash commands and .env settings in two code blocks with colored flags, variables, strings and numbers" loading="lazy" decoding="async"></button>
+        <button type="button" data-zoom disabled><img src="./assets/config.webp" width="2340" height="1614" alt="The rollout plan with highlighted Bash commands for the timeout and region" loading="lazy" decoding="async"></button>
         <figcaption>Syntax colors adapt to light and dark appearance.
-          <details class="variant"><summary>View in dark mode</summary><img src="./assets/config-dark.webp" alt="Dark mode with syntax highlighting for Bash and environment variables" loading="lazy" decoding="async"></details>
+          <details class="variant"><summary>View in dark mode</summary><img src="./assets/config-dark.webp" width="2340" height="1614" alt="Shell variables and commands in the rollout plan in dark appearance" loading="lazy" decoding="async"></details>
         </figcaption>
       </figure>
       <p>Click <strong>Copy</strong> in a code block’s header to keep its indentation and line breaks. A checkmark confirms the copy. To copy just a few lines, select them and press <kbd>⌘C</kbd>.</p>
@@ -246,11 +247,17 @@ ATLAS_DEBUG=true
       </ul>
       <p>To revise an item, click inside it and choose the same <strong>Insert</strong> command again. For example, click a table cell and choose <strong>Table</strong> to reopen the grid. Check the fields and click <strong>Apply</strong>. If the editor can’t identify an item, switch to <strong>Source</strong> and select it with its Markdown markers. For a diagram, include both lines of backticks.</p>
       <figure>
-        <button type="button" data-zoom disabled><img src="./assets/link.webp" width="1096" height="428" loading="lazy" decoding="async" alt="Link editor with the label rollback plan, a relative file path and an optional title"></button>
+        <button type="button" data-zoom disabled><img src="./assets/link.webp" width="2240" height="1444" loading="lazy" decoding="async" alt="Editing the label, destination and optional title of a local Markdown link"></button>
         <figcaption>Click a link’s text and press <kbd>⌘K</kbd> to change its label, destination or title.</figcaption>
       </figure>
       <h3>Code colors</h3>
       <p>Add a language name after the opening backticks. Try <code>ts</code> or <code>typescript</code> for TypeScript and <code>tsx</code> for TypeScript with JSX. Live, Source and Read use the same language names. Unknown languages stay in plain monospace.</p>
+      <details>
+        <summary>See the table editor</summary>
+        <figure>
+          <button type="button" data-zoom disabled><img src="./assets/table-editor.webp" width="2240" height="1444" loading="lazy" decoding="async" alt="A three-column table with a separate alignment control above each column"></button>
+        </figure>
+      </details>
       <details><summary>Which languages get syntax colors?</summary><p>Swift, JavaScript and JSX, TypeScript and TSX, Python, Bash and other shells, PowerShell, dotenv, JSON and JSONL, JSON5 and JSONC, YAML, SQL, C, C++, C#, Objective-C, Kotlin, Scala, Dart, PHP, Ruby, Lua and Luau, R, GraphQL, Terraform and HCL, Java, Rust, Go, HTML, XML, SVG, unified diffs, CSS, SCSS, TOML, INI and Dockerfiles.</p></details>
       <figure>
         <button type="button" data-zoom disabled><img src="./assets/live-table.webp" width="2240" height="1512" loading="lazy" decoding="async" alt="Live editor with aligned rollback rules, a link and a highlighted TSX example"></button>
@@ -276,7 +283,7 @@ ATLAS_DEBUG=true
       <p>Hover over a tick to read its date, author and description without changing versions. Select text in the latest version to follow a paragraph. The ruler narrows to that paragraph when it can identify at least two versions. Choose <strong>File</strong> to see every change again. For a question with a traceable source, use <strong>… → Question History</strong> in Assistant.</p>
       <p>Choose <strong>Compare</strong> on an earlier version to see what changed then. In the example below, the next change increased the timeout from 15 to 30 seconds.</p>
       <figure>
-        <button type="button" data-zoom disabled><img src="./assets/timeline.webp" width="2880" height="1744" loading="lazy" decoding="async" alt="The Atlas timeline at the sixth change. Assistant shows the copy timeout increasing from 15 to 30."></button>
+        <button type="button" data-zoom disabled><img src="./assets/timeline.webp" width="2880" height="1744" loading="lazy" decoding="async" alt="The open change card shows the original 15-second timeout and the new 30-second timeout"></button>
         <figcaption>In Compare, the diff and Assistant follow the selected date.</figcaption>
       </figure>
       <p><strong>Partial</strong> marks limited history or uncertain matches. In Read, choose <strong>Return to latest version</strong> to pick up where you left off. Close the timeline to hide it and use <strong>Review → File History</strong> to reopen it. Browsing leaves your checkout untouched.</p>
@@ -291,7 +298,7 @@ ATLAS_DEBUG=true
       <p><strong>Previous</strong> shows the last commit the branches shared. <strong>Current</strong> shows the latest commit on your selected source branch. Choose <strong>Working Copy</strong> to see your own uncommitted edits.</p>
       <p>For a GitHub pull request, you can also <a href="#github-review">compare the branches and submit a review</a>.</p>
       <figure>
-        <button type="button" data-zoom disabled><img src="./assets/review.webp" alt="A side-by-side comparison with connected changes between the two versions" loading="lazy" decoding="async"></button>
+        <button type="button" data-zoom disabled><img src="./assets/review.webp" width="2880" height="1744" alt="The timeline and the 15 to 30 change in Assistant beside the two versions" loading="lazy" decoding="async"></button>
         <figcaption>The two pages scroll together. Click a connecting band to jump to that change.</figcaption>
       </figure>
       <h3>Follow the changes</h3>
@@ -300,7 +307,7 @@ ATLAS_DEBUG=true
       <p>Raw Markdown preserves punctuation and shows emphasis, strikethrough, underlines and inline code. Copy a passage and its Markdown comes with it. A raw pane shows image links and diagram source without loading that media.</p>
       <p>In <strong>Side-by-side comparison</strong>, switch <strong>Previous</strong> to <strong>Raw Markdown</strong> and leave <strong>Current</strong> rendered. You can inspect a link’s destination or table syntax on one side while reading the result on the other. The <strong>View</strong> menu changes both sides together.</p>
       <figure>
-        <button type="button" data-zoom disabled><img src="./assets/mixed-dark.webp" alt="Previous Markdown source on the left and the rendered current revision on the right, in dark appearance" loading="lazy" decoding="async"></button>
+        <button type="button" data-zoom disabled><img src="./assets/mixed-dark.webp" width="2320" height="1504" alt="Previous Markdown source on the left and the rendered current revision on the right, in dark appearance" loading="lazy" decoding="async"></button>
         <figcaption>Each version has its own display switch. The connecting bands follow the same edits.</figcaption>
       </figure>
       <p>Choose <strong>Inline comparison</strong> to see additions underlined and removals struck through on one page. It uses the current version’s display setting, or the previous one for a deleted file.</p>
@@ -334,9 +341,9 @@ ATLAS_DEBUG=true
         <li>Press <kbd>Return</kbd> for a new line. Choose <strong>Save</strong> or press <kbd>⌘Return</kbd> to save on your Mac. Your sidebar stays in place. Nothing is sent.</li>
       </ol>
       <figure class="composer">
-        <button type="button" data-zoom disabled><img src="./assets/composer.webp" width="796" height="556" loading="lazy" decoding="async" alt="Add Comment with the phrase local server selected on Current and Change chosen as the comment type"></button>
+        <button type="button" data-zoom disabled><img src="./assets/composer.webp" width="832" height="520" loading="lazy" decoding="async" alt="A question about the missing timeout unit with the original passage above it"></button>
         <figcaption>Check the passage and version before saving.
-          <details class="variant"><summary>View in dark mode</summary><img src="./assets/composer-dark.webp" alt="Change request for a setup link in dark mode" loading="lazy" decoding="async"></details>
+          <details class="variant"><summary>View in dark mode</summary><img src="./assets/composer-dark.webp" width="832" height="520" alt="The same question about seconds or milliseconds in dark appearance" loading="lazy" decoding="async"></details>
         </figcaption>
       </figure>
       <p>For a comment about the whole file, choose <strong>Review → Add Document Comment…</strong>.</p>
@@ -353,9 +360,9 @@ ATLAS_DEBUG=true
         <li>Open <strong>Notes</strong> to see both versions’ comments together. Select a note to revisit the passage. Click its margin bubble to edit or resolve it.</li>
       </ol>
       <figure>
-        <button type="button" data-zoom disabled><img src="./assets/notes.webp" loading="lazy" decoding="async" alt="A note on the original 2% rollback limit in Previous and a question about the proposed 5% in Current"></button>
+        <button type="button" data-zoom disabled><img src="./assets/notes.webp" width="2320" height="1504" loading="lazy" decoding="async" alt="A note on the original 2% rollback limit in Previous and a question about the proposed 5% in Current"></button>
         <figcaption>Select a note to find the passage in the revision you commented on.
-          <details class="variant"><summary>View in dark mode</summary><img src="./assets/notes-dark.webp" alt="Dark comparison with a comment on each version" loading="lazy" decoding="async"></details>
+          <details class="variant"><summary>View in dark mode</summary><img src="./assets/notes-dark.webp" width="2320" height="1504" alt="Dark comparison with a comment on each version" loading="lazy" decoding="async"></details>
         </figcaption>
       </figure>
       <h3>Edit, resolve or delete</h3>
@@ -375,9 +382,9 @@ ATLAS_DEBUG=true
         <li>Read the <strong>Overview</strong> by file. Switch to <strong>Markdown</strong> to check paths, IDs and quoted passages. Choose <strong>Copy Markdown</strong> for the clipboard or <strong>Export…</strong> to save a separate file.</li>
       </ol>
       <figure>
-        <button type="button" data-zoom disabled><img src="./assets/handoff.webp" width="1800" height="1130" loading="lazy" decoding="async" alt="Prepare Review with a change request and a question selected for the same document"></button>
+        <button type="button" data-zoom disabled><img src="./assets/handoff.webp" width="1800" height="1130" loading="lazy" decoding="async" alt="Three selected questions grouped by Gateway, Rollback and Rollout"></button>
         <figcaption>Check the selected requests before copying, exporting or preparing a GitHub review.
-          <details class="variant"><summary>View in dark mode</summary><img src="./assets/handoff-dark.webp" alt="Selected review requests in dark mode" loading="lazy" decoding="async"></details>
+          <details class="variant"><summary>View in dark mode</summary><img src="./assets/handoff-dark.webp" width="1800" height="1130" alt="Selected review requests in dark mode" loading="lazy" decoding="async"></details>
         </figcaption>
       </figure>
       <p>If two requests belong together, you can link them before preparing a review. Select one in <strong>Notes</strong>, choose <strong>Review → Link to Another Request…</strong>, select the other and click <strong>Link</strong>. Choose <strong>Unlink Request</strong> on the first request to remove the link.</p>
@@ -392,6 +399,12 @@ ATLAS_DEBUG=true
         <li>Choose <strong>Submit Review</strong> to send the review. To submit later on GitHub, select <strong>Save as a pending review instead</strong> and choose <strong>Create Pending Review</strong>. Press <kbd>Escape</kbd> to cancel during checks. Once sending starts, wait for GitHub’s response. If the preview is out of date, reopen the review to check the latest version.</li>
         <li>Choose <strong>Open on GitHub</strong> to inspect the review and submit it if pending. If delivery wasn’t confirmed, check GitHub before retrying. Delivered requests are unchecked and the local notes stay open.</li>
       </ol>
+      <details>
+        <summary>See a suggested change</summary>
+        <figure class="composer">
+          <button type="button" data-zoom disabled><img src="./assets/suggestion.webp" width="904" height="756" loading="lazy" decoding="async" alt="The proposed replacement for the rollback instructions with the affected lines above it"></button>
+        </figure>
+      </details>
     </section>
 
     <section id="check">
@@ -404,11 +417,19 @@ ATLAS_DEBUG=true
         <li>Choose <strong>Follow-up</strong> to preview outstanding requests and flagged edits. Use <strong>Copy Follow-up</strong> or <strong>Export…</strong> to share them. The original snapshot stays available.</li>
       </ol>
       <figure>
-        <button type="button" data-zoom disabled><img src="./assets/check.webp" width="1800" height="1130" loading="lazy" decoding="async" alt="Check Changes comparing the original passage with the new setup link added to the guide"></button>
-        <figcaption>The setup link is in place. Resolve this request, then check the next one.</figcaption>
+        <button type="button" data-zoom disabled><img src="./assets/check.webp" width="1800" height="1130" loading="lazy" decoding="async" alt="Check Changes shows the word seconds added after 30"></button>
+        <figcaption>The author added “seconds” to the timeout. Check the unit against the approved settings before resolving the question.
+          <details class="variant"><summary>View in dark mode</summary><img src="./assets/check-dark.webp" width="1800" height="1130" alt="The same added timeout unit in dark appearance" loading="lazy" decoding="async"></details>
+        </figcaption>
       </figure>
       <p>Follow-up leaves out changed or unavailable requests. Check those requests in <strong>Notes</strong>. If a review changes in another window, check the latest decisions before copying or exporting.</p>
-      <p>To record a decision, select a resolved request in Notes and choose <strong>Review → Create Decision Record…</strong>. Enter a title and rationale, verify the fix and use <strong>Save Proposal…</strong> to create a new Markdown file.</p>
+      <p>To record a decision, select a resolved request in Notes and choose <strong>Review → Create Decision Record…</strong>. Enter a title and rationale, inspect the Markdown preview, verify the fix and use <strong>Save Proposal…</strong> to create a new Markdown file.</p>
+      <details>
+        <summary>See a decision record before saving</summary>
+        <figure class="composer">
+          <button type="button" data-zoom disabled><img src="./assets/decision.webp" width="1000" height="790" loading="lazy" decoding="async" alt="A rationale for the gateway timeout with a separate verification checkbox"></button>
+        </figure>
+      </details>
     </section>
 
     <section id="pull-requests">
@@ -422,6 +443,12 @@ ATLAS_DEBUG=true
         <li>Choose <a href="#update-pull">Save &amp; Review…</a> to review and push the edit. Afterward, press <kbd>⌘W</kbd> to close the editing tab. If the comparison still shows the old commit, reopen the PR. Use <strong>Reply…</strong> in Comments to explain the change. If you have permission, open <strong>…</strong> on the first comment and choose <strong>Resolve on GitHub</strong> or <strong>Reopen on GitHub</strong>. If the controls are unavailable, open the thread in your browser.</li>
       </ol>
       <p>To <a href="#github-review">send feedback</a>, choose <strong>Review → Prepare Review…</strong>. In a branch comparison, this includes only open requests matched to the changed files and revisions. Leave comparison to prepare a folder review.</p>
+      <details>
+        <summary>Preview a reply before sending</summary>
+        <figure class="composer">
+          <button type="button" data-zoom disabled><img src="./assets/reply-draft.webp" width="836" height="684" loading="lazy" decoding="async" alt="The GitHub reply editor with Markdown and Preview tabs and the recipient above the draft"></button>
+        </figure>
+      </details>
       <h3 id="checkout">Check out a PR branch</h3>
       <p>If the branch and both revisions are already on your Mac and the PR head is checked out, choose <strong>Compare</strong>. Otherwise, choose <strong>Check Out Branch…</strong> beside the PR or <strong>Check Out &amp; Edit…</strong> on a current comment. Check the account, project, branch names and commit. Confirm to download missing revisions and switch the files on your Mac. Cancel keeps your current branch.</p>
       <p>Use a clean project with no active editors. Save your drafts, close the editing tabs and commit or set aside local changes first. The app can create the local branch, reuse it or advance it without a merge. Use your Git client for forks, diverged branches or an unfinished Git operation.</p>
@@ -451,7 +478,7 @@ ATLAS_DEBUG=true
       <p>These highlights work offline. Select a card to see its actions. Click a change such as <strong>15 → 30</strong> to read both passages. Use the arrows to step through changes or choose <strong>Show more</strong>. Select <strong>Show</strong> to jump to the original wording or <strong>Comment</strong> to ask about it. One excerpt can represent several edits. Check the full comparison for context.</p>
       <p>Click the circle to mark the item as reviewed. Choose <strong>… → Dismiss</strong> to set it aside. Select the card again and choose <strong>Reopen</strong> to bring it back. Progress stays private to this window and revision. Checking an item never approves the pull request.</p>
       <figure>
-        <button type="button" data-zoom disabled><img src="./assets/summary.webp" width="2880" height="1744" loading="lazy" decoding="async" alt="The Atlas rollout compared side by side, with the changed timeout in Assistant"></button>
+        <button type="button" data-zoom disabled><img src="./assets/review-dark.webp" width="2880" height="1744" loading="lazy" decoding="async" alt="Assistant shows the change in copy timeout beside both revisions in dark appearance"></button>
         <figcaption>Use Assistant to jump to a change, then read the surrounding text before marking it as reviewed.</figcaption>
       </figure>
     </section>
@@ -492,12 +519,18 @@ ATLAS_DEBUG=true
       <h3>Start with local highlights</h3>
       <p>Ask a question or choose <strong>Analyze Document</strong> for a review in context. Source quotes stay in the document’s language. Choose <strong>Browse offline highlights</strong> for headings, diagrams and tasks. Local <a href="#review">change highlights</a> open automatically in Compare when the inspector fits. Choose <strong>Show</strong> to inspect the passage. Click the circle to mark it reviewed, or choose <strong>… → Dismiss</strong> to set it aside.</p>
       <p>To change an actual Markdown checkbox, choose <strong>Complete task…</strong> or <strong>Reopen task…</strong>. Compare the two lines and choose <strong>Apply Edit</strong>. Use <kbd>⌘Z</kbd> to undo or <kbd>⌘S</kbd> to save.</p>
+      <details>
+        <summary>See offline highlights before analysis</summary>
+        <figure>
+          <button type="button" data-zoom disabled><img src="./assets/chat.webp" width="2880" height="1744" loading="lazy" decoding="async" alt="Assistant lists tasks in the Atlas rollout plan before any AI request"></button>
+        </figure>
+      </details>
       <h3 id="clarity">Find a missing detail</h3>
       <p>Open the fictional <a href="https://github.com/sebastianwessel/markdown-viewer/blob/main/Examples/Atlas/product/clarity.md">East Quay pilot</a>. In <strong>Assistant → Browse offline highlights</strong>, choose <strong>Show</strong> on <strong>Timeout unit missing</strong>. “Set the request timeout to 30.” could mean 30 seconds or 30 milliseconds, a thousandfold difference. Open the finding’s <strong>…</strong> menu and choose <strong>Ask author…</strong> to draft a local question. Review it before sharing.</p>
       <p>With <strong>On This Mac</strong>, ask “Does the instruction specify a unit for the request timeout?” When one instruction matches, a <strong>Local check</strong> can answer directly from the selected text. Follow the number to verify the wording. If the text is ambiguous, check the source before acting on a model’s suggestion.</p>
       <p>Check nearby definitions and table headings. If the definition lives elsewhere, use <strong>Add context (+) → Choose Markdown Files…</strong> and select both the draft and <a href="https://github.com/sebastianwessel/markdown-viewer/blob/main/Examples/Atlas/product/settings.md">console settings</a>. Check the exact passages. Use <strong>Compare…</strong> when the same setting has conflicting values. Verify that both refer to the same environment and version. In a selected-files review, <strong>Ask author…</strong> lets you edit and copy a question. Use <strong>Review edit…</strong> where available to check a proposed replacement in its original file.</p>
       <figure>
-        <button type="button" data-zoom disabled><img src="./assets/clarity.webp" width="2420" height="1600" loading="lazy" decoding="async" alt="The instruction Set the request timeout to 30 appears alongside a missing unit warning and Reply action."></button>
+        <button type="button" data-zoom disabled><img src="./assets/clarity.webp" width="2420" height="1600" loading="lazy" decoding="async" alt="Assistant highlights the missing unit in the instruction Set the request timeout to 30."></button>
         <figcaption>Choose Show to inspect the instruction, then Reply to answer in chat.
           <details class="variant"><summary>View in dark mode</summary><img src="./assets/clarity-dark.webp" width="2420" height="1600" loading="lazy" decoding="async" alt="The missing timeout unit in the East Quay pilot, in dark appearance"></details>
         </figcaption>
@@ -533,8 +566,20 @@ ATLAS_DEBUG=true
       <p>After analysis, <strong>Findings</strong> shows the model’s overview and up to three items first. Select one card to see its actions. “1 of 6 · 3 open” means three of the six entries need attention. <strong>Local check</strong> labels observations made on this Mac. Expand a source to inspect its wording. Show more or move through all findings with the arrows. <strong>Partial</strong> means only some content was covered. A clean result can still miss a problem.</p>
       <p>Choose <strong>Comment</strong> where available to draft a local comment. For a suggested change in a document or draft, choose <strong>Review edit…</strong> to compare the replacement before applying it. Review each edit before saving. To share comments with the author, <a href="#github-review">prepare a review</a>.</p>
       <h4 id="reply">Answer a question in chat</h4>
-      <p>In the <a href="#clarity">East Quay pilot</a>, choose <strong>Reply</strong> under the timeout question. After checking the approved settings, type “The approved unit is seconds.” To check other files too, choose <strong>Include Files…</strong> before sending. Hover over the count to see the list. Press <kbd>Return</kbd>.</p>
+      <p>In the <a href="#clarity">East Quay pilot</a>, choose <strong>Reply</strong> under the timeout question. After checking the approved settings, type “The approved unit is seconds.” To check other files too, choose <strong>Include Files…</strong> before sending. Check the first three filenames in Assistant. Hover over the count for the full list. Matching names show their paths. Press <kbd>Return</kbd>.</p>
       <p>For a document, draft or selected files, compare each proposal with the original passage in <strong>Findings</strong>. Use the finding’s <strong>…</strong> menu to dismiss unwanted changes. Review the remaining edits together for that file and choose <strong>Apply Edit</strong>. Use <kbd>⌘Z</kbd> to undo. Return to the review tab and apply the other files before saving. Once you save, refresh the review to use the new text.</p>
+      <details>
+        <summary>Check which files are included</summary>
+        <figure>
+          <button type="button" data-zoom disabled><img src="./assets/include.webp" width="2560" height="1614" loading="lazy" decoding="async" alt="The reply stays in the composer with clarity.md and settings.md listed above"></button>
+        </figure>
+      </details>
+      <details>
+        <summary>Compare the original and suggested wording</summary>
+        <figure>
+          <button type="button" data-zoom disabled><img src="./assets/proposal.webp" width="2560" height="1614" loading="lazy" decoding="async" alt="Assistant suggests changing 30 to 30 seconds in the East Quay pilot"></button>
+        </figure>
+      </details>
       <h4>Check edits since a checkpoint</h4>
       <p>In Edit, use <strong>Add context (+) → Set Checkpoint</strong> before making changes. Then choose <strong>Review Since Checkpoint</strong>. Check the scope and ask “Did I fix it?” Include the specific requirement if needed. If the source changed, choose <strong>Refresh Context</strong> or reopen the comparison and check again.</p>
       <h4>Review one file or several in a pull request</h4>
@@ -598,13 +643,13 @@ ATLAS_DEBUG=true
         <track kind="captions" label="English" srclang="en" src="./assets/rollout-review.en.vtt">
       </video>
       <p><a href="#tour-transcript">Read the transcript</a> · <a href="./assets/rollout-review.mp4" download>Download the film</a></p>
-      <p>The film uses Atlas, a fictional project, with simulated GitHub activity and an example assistant response. Try the reading steps with the <a href="https://github.com/sebastianwessel/markdown-viewer/blob/main/Examples/Atlas.md">sample plan</a>. For GitHub actions, use your own checkout and an open pull request.</p>
+      <p>The film uses Atlas, a fictional library project, with simulated GitHub activity and sample Assistant answers. Open the <a href="https://github.com/sebastianwessel/markdown-viewer/tree/main/Examples/Atlas">Atlas folder</a> in a local Git checkout to try the timeline. For GitHub actions, use a checkout with an open pull request.</p>
       <ol>
-        <li><strong>Read the plan.</strong> In Finder, select the file and press <kbd>Space</kbd> for Quick Look. Open it in Markdown Viewer and choose <strong>Rollback</strong> in Outline. The sample team switches back if errors exceed 2% for five minutes.</li>
-        <li><strong>Find the edit.</strong> In Read, press <kbd>⇧⌘P</kbd> to <a href="#pull-requests">open a pull request</a>. Choose <strong>Changes → Compare</strong>. In <strong>Assistant → Highlights</strong>, choose <strong>Show</strong> to compare the old and new wording. In the film the proposed limit is 5%.</li>
-        <li><strong>Ask the author.</strong> Select the changed words, choose <strong>Comment</strong>, then <strong>Question</strong>. Ask which rule the team should follow. Press <kbd>⌘Return</kbd> to save locally. <a href="#github-review">Prepare and submit a review</a>, or save a pending review for later.</li>
-        <li><strong>Answer the question.</strong> As the author, choose <a href="#checkout">Check Out &amp; Edit…</a>. Restore 2% in the plan and the on-call checklist. Save both, then <a href="#update-pull">review and push the two files</a>.</li>
-        <li><strong>Document the decision.</strong> Start from the updated base branch. The team keeps the original limit. Create a new document in the project’s <code>docs</code> folder, write the recovery steps and save it as <code>Rollback.md</code>. Link to it from the plan and <a href="#create-pull">create a pull request with both files</a>.</li>
+        <li><strong>Follow a change.</strong> Select the rollout plan in Finder and press <strong>Space</strong>. Open it in Markdown Viewer, scroll the <a href="#timeline">timeline</a> and select a paragraph to follow just those lines.</li>
+        <li><strong>Clarify an instruction.</strong> In the <a href="#clarity">East Quay pilot</a>, check what “30” means against the approved settings. Choose <strong>Reply</strong>, type “The approved unit is seconds” and include the files to check. <a href="#reply">Review the proposed wording</a> and recheck the draft.</li>
+        <li><strong>Review the pull request.</strong> <a href="#pull-requests">Open a pull request</a> and choose <strong>Compare</strong>. Click the change from 15 to 30 in Assistant. Select the passage, add a question and choose <strong>Prepare Review</strong>. <a href="#github-review">Check the lines and account</a> before submitting or saving a pending review.</li>
+        <li><strong>Address the feedback.</strong> As the author, choose <strong>Edit Locally</strong> on a comment. Save each fix and <a href="#update-pull">compare the files together</a>. Check the ones that belong together and choose <strong>Commit and Push</strong>.</li>
+        <li><strong>Publish a guide.</strong> Write the rollback steps in Live and link to them from the plan. <a href="#create-pull">Create a pull request</a>, select both files and name the branch. Check the title and preview the description before creating the pull request.</li>
       </ol>
       <details>
         <summary>Copy the example rollback guide</summary>
@@ -627,21 +672,21 @@ When the error rate exceeds **2% for five minutes**, route traffic back to **us-
         </div>
       </details>
       <details id="tour-transcript">
-        <summary>Film transcript · Markdown Viewer in action (2:18)</summary>
-        <p><strong>0:00 · <a href="#share">Preview in Finder</a></strong><br>Meet Atlas, a fictional library project. Its rollout plan just changed. In Finder, press Space to preview the file.</p>
-        <p><strong>0:06 · <a href="#assistant">Check the plan</a></strong><br>Open the plan in Markdown Viewer. Assistant shows tasks and headings offline. Choose Analyze Document. Review the findings right away.</p>
-        <p><strong>0:15 · <a href="#assistant">Get an answer on your Mac</a></strong><br>With On This Mac, the text stays on your Mac. Check each finding against the source, or ask your own question.</p>
-        <p><strong>0:22 · <a href="#clarity">Find a missing unit</a></strong><br>Set the request timeout to thirty. Thirty what? Seconds or milliseconds? That’s a thousand-fold difference. Choose Reply. Answer in chat and include the files that need updating. The approved unit is seconds. Review each proposed edit, then check the draft again.</p>
-        <p><strong>0:40 · <a href="#pull-requests">Compare both versions</a></strong><br>Open the GitHub pull request and choose Compare. See both versions, side by side.</p>
-        <p><strong>0:47 · <a href="#review">Find the exact change</a></strong><br>Open Assistant to spot changes offline, down to a single digit in a paragraph. Click Show to jump straight to that sentence. In our example, the limit went from two percent to five.</p>
-        <p><strong>0:59 · <a href="#compare-notes">Ask the author</a></strong><br>Select the new limit and leave a question for the author. Was that change intentional?</p>
-        <p><strong>1:05 · <a href="#github-review">Send the review</a></strong><br>Preview your comment, check the destination, then submit your review. You can also save a pending review for later.</p>
-        <p><strong>1:14 · <a href="#checkout">Check out the PR branch</a></strong><br>Now imagine you’re the author. Open the comments and choose Check Out and Edit. Confirm the branch. Markdown Viewer takes you to the exact line.</p>
-        <p><strong>1:24 · <a href="#update-pull">Update both files</a></strong><br>Keep the original two percent limit, and update the on-call checklist too. Choose Save and Review. Compare both files and check just the changes you want. Commit and push once to update the pull request.</p>
-        <p><strong>1:38 · <a href="#write">Document the decision</a></strong><br>Our team keeps the original limit. Let’s document that decision. In your project, create a new Markdown file.</p>
-        <p><strong>1:45 · <a href="#write">Write with live formatting</a></strong><br>Type two asterisks for bold. Press Tab to keep writing. See the formatting as you type. Add the steps and save.</p>
-        <p><strong>1:53 · <a href="#write">Edit a table and code</a></strong><br>Move between table cells with Tab. TypeScript examples keep their colors as you edit.</p>
-        <p><strong>1:59 · <a href="#create-pull">Create a pull request</a></strong><br>Choose Create Pull Request from the Review menu. Check the new guide and the link you added to the rollout plan. Name the branch, add a title and preview your description. Create the pull request. Your team can review both files together. Markdown Viewer for Mac.</p>
+        <summary>Film transcript · Markdown Viewer in action (2:26)</summary>
+        <p><strong>0:00 · <a href="#share">Read a plan</a></strong><br>Markdown Viewer brings your documents, diagrams, and reviews together on your Mac. Imagine you're working on Atlas, a fictional library project. In Finder, press Space to preview the rollout plan.</p>
+        <p><strong>0:12 · <a href="#timeline">Browse history</a></strong><br>Open the file. Scroll the timeline to see how the instructions changed, without switching branches. Select a paragraph to follow just those lines.</p>
+        <p><strong>0:21 · <a href="#assistant">Read offline</a></strong><br>In Assistant, browse tasks and headings offline. Nothing goes to a model when you open the panel. Choose Analyze Document. On This Mac keeps the text on your Mac. Open a finding to check its source.</p>
+        <p><strong>0:33 · <a href="#clarity">Check a detail</a></strong><br>Here, the pilot guide says, set the request timeout to thirty. Thirty seconds, or milliseconds? That's a thousand-fold difference.</p>
+        <p><strong>0:41 · <a href="#reply">Answer in context</a></strong><br>Choose Reply. After checking the approved settings, tell Assistant the unit is seconds. Include only the files you want it to check. Review the proposed wording before applying it. Now the instruction says thirty seconds. Check the draft again.</p>
+        <p><strong>0:57 · <a href="#pull-requests">Review a pull request</a></strong><br>Next, a teammate asks you to review a pull request. Open it in Markdown Viewer and choose Compare.</p>
+        <p><strong>1:03 · <a href="#review">Inspect the change</a></strong><br>Assistant opens beside the comparison. Click the value that changed to see both versions. One copy attempt used to time out after fifteen seconds. Now it's thirty.</p>
+        <p><strong>1:13 · <a href="#compare-notes">Ask a question</a></strong><br>Select the passage and ask a question. Your comment stays on your Mac until you share it.</p>
+        <p><strong>1:19 · <a href="#feedback">Prepare a review</a></strong><br>In Prepare Review, choose the requests to share. Private notes stay out.</p>
+        <p><strong>1:23 · <a href="#github-review">Suggest an edit</a></strong><br>For the rollback instructions, suggest the exact wording. How long should the error rate stay above two percent? Check the account and the lines you're commenting on. Submit the review, or save it as pending.</p>
+        <p><strong>1:35 · <a href="#checkout">Address feedback</a></strong><br>Now imagine you're the author. Open the comments, find the question, and choose Edit Locally to go straight to the line.</p>
+        <p><strong>1:42 · <a href="#update-pull">Review saved changes</a></strong><br>Save your edits. Compare the files together, and check just the ones that belong in this update. Commit and push once. The existing pull request now includes both fixes.</p>
+        <p><strong>1:53 · <a href="#write">Write a guide</a></strong><br>What if the team needs a new guide? Create a Markdown file. In Live, type the steps and add a checklist. A table makes the limits easy to scan. Code examples keep their syntax highlighting. Switch to Source to see the Markdown beside the rendered page.</p>
+        <p><strong>2:08 · <a href="#create-pull">Start a pull request</a></strong><br>From Review, choose Create Pull Request. Select the new guide and the existing plan you updated. Name the new branch, check the title, and preview the description. Create the pull request when you're ready. Your teammates can review the two files together. Markdown Viewer for Mac.</p>
       </details>
     </section>
 

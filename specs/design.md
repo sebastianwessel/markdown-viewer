@@ -4,6 +4,8 @@ The document is the largest and most legible surface. Readers can navigate to a 
 
 ## Controls and secondary surfaces
 
+Use the list to select a request. Reserve full quotations and the proposed result for the detail pane. A narrow sheet must still show who receives the work and what remains private. Prefer natural word wrapping, short relative paths and selectable read-only values. Keep a visible boundary around an empty reply field after focus moves to another control. Use the same margins for an image and a diagram opened in a separate window.
+
 Use the system’s toolbar, sidebar, menu, sheet and alert treatments. Reserve glass for floating controls over content. Keep one selected review card open on a quiet background. Use the same shape, spacing and check control in local highlights and model findings. A collapsed row has one keyboard target, a short title and a type or status symbol. Selecting a row reveals its actions without moving the document. Use signs and spoken labels for exact before and after text.
 
 Offer contextual commands where their targets exist. Keep standard shortcuts discoverable and validate again on activation. Present the reason for a failure alongside the action that can fix it. Keep a draft through recoverable failures. Never implicitly repeat a send, publication or write. In sheets with a long preview, keep selection through a mode change and keep the final decision in one place. Preserve explicit confirmation for sharing, file replacement, deletion and GitHub writes.

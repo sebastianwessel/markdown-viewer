@@ -42,7 +42,7 @@ final class ProblemReporterTests: XCTestCase {
         let failure = try XCTUnwrap(ProblemReport.Failure(known))
         let report = ProblemReport(area: .opening, failure: failure)
         XCTAssertEqual(report.diagnosticID, "open/cocoa-259")
-        XCTAssertTrue(report.preview.contains("open/cocoa-259"))
+        XCTAssertEqual(report.preview.split(separator: "\n").last, "open/cocoa-259")
         XCTAssertTrue(try XCTUnwrap(fields(report.issueURL)["context"]).contains("open/cocoa-259"))
         XCTAssertFalse(report.issueURL.absoluteString.contains("Secret"))
         XCTAssertNil(ProblemReport.Failure(NSError(domain: "private.example", code: known.code)))

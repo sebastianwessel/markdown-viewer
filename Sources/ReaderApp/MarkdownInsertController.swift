@@ -78,7 +78,8 @@ final class InsertSheet: NSObject, NSTextFieldDelegate, NSTextViewDelegate {
             let table = InsertTableGrid(table: source, selection: selected)
             grid = table
             heading.addArrangedSubview(table.controls)
-            table.scroll.heightAnchor.constraint(equalToConstant: min(216, bodyHeight)).isActive = true
+            table.scroll.heightAnchor.constraint(equalToConstant: min(table.preferredHeight, bodyHeight)).isActive =
+                true
             add(table.scroll)
             panel.initialFirstResponder = table.firstField
             editing = source != nil
@@ -96,9 +97,6 @@ final class InsertSheet: NSObject, NSTextFieldDelegate, NSTextViewDelegate {
         hint.textColor = .secondaryLabelColor
         hint.lineBreakMode = .byTruncatingTail
         hint.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        let feedback = NSStackView(views: [progress, hint])
-        feedback.heightAnchor.constraint(equalToConstant: 18).isActive = true
-        add(feedback)
 
         let cancel = NSButton(title: insertString("Cancel"), target: self, action: #selector(dismiss))
         cancel.keyEquivalent = "\u{1b}"
@@ -111,7 +109,7 @@ final class InsertSheet: NSObject, NSTextFieldDelegate, NSTextViewDelegate {
             confirm.keyEquivalentModifierMask = [.command]
             confirm.toolTip = confirm.title + " (⌘↩)"
         }
-        add(ReviewSheetLayout.footer(leading: [], cancel: cancel, primary: confirm))
+        add(ReviewSheetLayout.footer(leading: [progress, hint], cancel: cancel, primary: confirm))
         panel.contentView = form
         panel.setContentSize(form.fittingSize)
         update()
@@ -257,7 +255,7 @@ final class InsertSheet: NSObject, NSTextFieldDelegate, NSTextViewDelegate {
         hint.toolTip = nil
         confirm.isEnabled = source != nil
         if kind == .table {
-            hint.stringValue = insertString("Tab moves between cells. Press ⌘↩ to finish.")
+            hint.stringValue = insertString("Tab for next cell · ⌘↩ to finish")
             return
         }
         if kind == .mermaid {
@@ -276,7 +274,14 @@ final class InsertSheet: NSObject, NSTextFieldDelegate, NSTextViewDelegate {
             return
         }
         if kind == .link {
-            hint.stringValue = url.absoluteString
+            if url.absoluteString != address.stringValue {
+                hint.stringValue = url.absoluteString
+                hint.toolTip = url.absoluteString
+            } else if url.scheme == nil, !url.path.isEmpty {
+                hint.stringValue = insertString("Path relative to this document.")
+            } else {
+                hint.stringValue = ""
+            }
         } else if url.scheme != nil {
             hint.stringValue = insertString("Remote images aren’t downloaded for this preview.")
         } else if document != nil {

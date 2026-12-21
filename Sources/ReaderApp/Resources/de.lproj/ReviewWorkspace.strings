@@ -56,7 +56,7 @@
 "Close this sheet and add a question, change or preserve request from Review." = "Schließe dieses Fenster und füge über „Review“ eine Frage, einen Änderungswunsch oder einen Hinweis zum Beibehalten hinzu.";
 "Review preview" = "Review-Vorschau";
 "Select a request to preview the Markdown." = "Wähle für die Markdown-Vorschau eine Anfrage aus.";
-"%d selected · Private notes and highlights are excluded. Handoffs save local snapshots." = "%d ausgewählt · Ohne private Notizen und Markierungen. Lokale Kopie bei Übergabe.";
+"handoffPrivacy" = "Private Notizen und Markierungen bleiben hier. Bei der Übergabe wird eine lokale Kopie gesichert.";
 "Copied to the clipboard." = "In die Zwischenablage kopiert.";
 "Markdown saved." = "Markdown gesichert.";
 "Feedback returned." = "Feedback gesendet.";

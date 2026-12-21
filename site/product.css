@@ -450,6 +450,7 @@ summary:hover { color: var(--blue) }
   .top { gap: 7px }
   .brand { font-size: 15px }
   .actions .pill { padding-inline: 15px; font-size: 14px }
+  #compare .controls button[data-view] { padding-inline: clamp(5px, calc(10vw - 27px), 10px) }
   .controls button { padding-inline: clamp(5px, 2vw, 9px); font-size: 13px }
   .controls .appearance { width: 44px; height: 44px }
 }

@@ -70,6 +70,10 @@ Allow panning, zooming and fitting an unlinked image or rendered diagram directl
 
 ## Contextual review controls
 
+When the reader includes files in a reply, retain the question and draft. Show up to three filenames before sending, disambiguate matching names with their parent folders and show the complete list with paths for duplicates from the file count. Show the privacy notice at narrow widths. Hide delivery and selection controls when there are no requests to send. Separate selection from the full passage preview. Keep original words readable when comparing a short correction.
+
+In a GitHub reply, keep the input visible when empty and allow a preview before sending. In the commit and pull request sheets, show the selected paths and keep confirmed values selectable without suggesting they can still be edited.
+
 Keep edit, comparison and annotation actions with their active document, mode and selection. Offer Check Changes after a saved handoff and a decision proposal only for a resolved request. Keep the current request selected when moving between overview and Markdown. Limit branch analysis to checked files in a batch. Let the reader inspect a target, outgoing text and account before sending a GitHub review. Place thread actions with the comment they affect. A retry needs a failed operation, a visible explanation and a safe next action.
 
 In the inspector, show one expanded entry among the initial three and keep the rest accessible by keyboard and pointer. Show the position among all entries independently of unresolved questions, tasks, risks, conflicts and fixes. Let the reader reopen a dismissed finding and undo a check. Keep progress while awaiting a reply and suspend navigation when sources cannot be used. Hovering over the timeline previews a revision without changing the open text.
@@ -227,6 +231,8 @@ Ship an installable application registered as a Markdown viewer and a Quick Look
 Use native macOS text, graphics and windowing. Render Mermaid only when a diagram occurs. Opening a document or its media must not require a web engine, JavaScript runtime or external layout process.
 
 ## Interaction continuity
+
+In the table editor, keep each alignment control over its column and leave room below the final row. Show a link destination once unless the resolved address differs. Identify a file’s containing folder when renaming it. Make upgrade commands and diagnostic identifiers easy to select and copy separately from surrounding explanations.
 
 The [native interaction contract](design.md#state-consistency) defines the coordinated reading, editing and review states. Use the same command path from toolbar, menus and keyboard. Keep reading and review intent distinct from file filtering, baseline choice and comparison presentation. Choosing an item in Changed files opens a comparison. The other file lists respect an explicit choice to read a local file and return to reading for clean files. History retains the destination and relevant presentation context. Loading, error, absent and clean comparison states must stay visibly distinct. No obsolete async result may replace the active file, comparison, or tree. Keep all displayed context attached to the active destination and preserve an independent sidebar's visibility unless a command explicitly asks to reveal it.
 

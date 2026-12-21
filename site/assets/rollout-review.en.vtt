@@ -1,182 +1,191 @@
 WEBVTT
 
-00:00:00.030 --> 00:00:02.610
-Meet Atlas, a fictional library project.
+00:00:00.006 --> 00:00:02.102
+Markdown Viewer brings your documents,
 
-00:00:02.610 --> 00:00:04.100
-Its rollout plan just changed.
+00:00:02.102 --> 00:00:04.900
+diagrams, and reviews together on your Mac.
 
-00:00:04.280 --> 00:00:06.900
-In Finder, press Space
-to preview the file.
+00:00:05.223 --> 00:00:08.837
+Imagine you're working on Atlas, a
+fictional library project.
 
-00:00:06.990 --> 00:00:09.130 line:10%
-Open the plan in Markdown Viewer.
+00:00:08.837 --> 00:00:12.056
+In Finder, press Space to preview the
+rollout plan.
 
-00:00:09.130 --> 00:00:11.470 line:10%
-Assistant shows tasks
-and headings offline.
+00:00:12.390 --> 00:00:13.414 line:8%
+Open the file.
 
-00:00:11.640 --> 00:00:13.050
+00:00:13.414 --> 00:00:15.825 line:8%
+Scroll the timeline to see how the
+instructions
+
+00:00:15.825 --> 00:00:18.035 line:8%
+changed, without switching branches.
+
+00:00:18.348 --> 00:00:21.058 line:8%
+Select a paragraph to follow just those
+lines.
+
+00:00:21.390 --> 00:00:24.433
+In Assistant, browse tasks and headings
+offline.
+
+00:00:24.433 --> 00:00:27.258
+Nothing goes to a model when you open the
+panel.
+
+00:00:27.598 --> 00:00:29.170
 Choose Analyze Document.
 
-00:00:13.050 --> 00:00:14.810
-Review the findings right away.
+00:00:29.170 --> 00:00:31.457
+On This Mac keeps the text on your Mac.
 
-00:00:15.260 --> 00:00:17.810
-With On This Mac,
-the text stays on your Mac.
+00:00:31.457 --> 00:00:33.674
+Open a finding to check its source.
 
-00:00:18.350 --> 00:00:20.260
-Check each finding against the source,
+00:00:34.015 --> 00:00:37.485
+Here, the pilot guide says, set the request
+timeout to thirty.
 
-00:00:20.260 --> 00:00:21.930
-or ask your own question.
+00:00:37.485 --> 00:00:39.575
+Thirty seconds, or milliseconds?
 
-00:00:22.080 --> 00:00:24.200
-Set the request timeout to thirty.
+00:00:39.575 --> 00:00:41.713
+That's a thousand-fold difference.
 
-00:00:24.200 --> 00:00:25.450
-Thirty what?
-
-00:00:25.550 --> 00:00:27.390
-Seconds or milliseconds?
-
-00:00:27.390 --> 00:00:29.500
-That’s a thousand-fold difference.
-
-00:00:29.660 --> 00:00:30.920
+00:00:42.057 --> 00:00:43.123 line:8%
 Choose Reply.
 
-00:00:30.920 --> 00:00:34.250
-Answer in chat and include the files
-that need updating.
+00:00:43.123 --> 00:00:47.222 line:8%
+After checking the approved settings, tell
+Assistant the unit is seconds.
 
-00:00:34.410 --> 00:00:36.950
-The approved unit is seconds.
+00:00:47.557 --> 00:00:50.082 line:8%
+Include only the files you want it to
+check.
 
-00:00:36.950 --> 00:00:39.810
-Review each proposed edit,
-then check the draft again.
+00:00:50.082 --> 00:00:52.872 line:8%
+Review the proposed wording before applying
+it.
 
-00:00:40.840 --> 00:00:43.890 line:10%
-Open the GitHub pull request
-and choose Compare.
+00:00:53.182 --> 00:00:55.326
+Now the instruction says thirty seconds.
 
-00:00:43.960 --> 00:00:46.920
-See both versions, side by side.
+00:00:55.326 --> 00:00:56.804
+Check the draft again.
 
-00:00:47.040 --> 00:00:49.340
-Open Assistant to spot changes offline,
+00:00:57.140 --> 00:01:00.273 line:8%
+Next, a teammate asks you to review a pull
+request.
 
-00:00:49.340 --> 00:00:52.070
-down to a single digit
-in a paragraph.
+00:01:00.273 --> 00:01:03.267 line:8%
+Open it in Markdown Viewer and choose
+Compare.
 
-00:00:53.020 --> 00:00:55.700 line:10%
-Click Show to jump straight
-to that sentence.
+00:01:03.598 --> 00:01:05.945
+Assistant opens beside the comparison.
 
-00:00:55.780 --> 00:00:59.490 line:10%
-In our example, the limit went
-from two percent to five.
+00:01:05.945 --> 00:01:09.013
+Click the value that changed to see both
+versions.
 
-00:00:59.680 --> 00:01:02.920 line:10%
-Select the new limit and leave
-a question for the author.
+00:01:09.348 --> 00:01:13.649
+One copy attempt used to time out after
+fifteen seconds. Now it's thirty.
 
-00:01:02.920 --> 00:01:05.230 line:10%
-Was that change intentional?
+00:01:13.973 --> 00:01:16.098 line:8%
+Select the passage and ask a question.
 
-00:01:05.460 --> 00:01:07.920 line:10%
-Preview your comment,
-check the destination,
+00:01:16.098 --> 00:01:18.888 line:8%
+Your comment stays on your Mac until you
+share it.
 
-00:01:07.920 --> 00:01:10.520 line:10%
-then submit your review.
+00:01:19.223 --> 00:01:21.718 line:8%
+In Prepare Review, choose the requests to
+share.
 
-00:01:10.780 --> 00:01:14.160
-You can also save a pending
-review for later.
+00:01:21.718 --> 00:01:23.240 line:8%
+Private notes stay out.
 
-00:01:14.450 --> 00:01:16.400 line:10%
-Now imagine you’re the author.
+00:01:23.557 --> 00:01:26.879
+For the rollback instructions, suggest the
+exact wording.
 
-00:01:16.400 --> 00:01:19.100 line:10%
-Open the comments and choose Check
-Out and Edit.
+00:01:26.879 --> 00:01:30.171
+How long should the error rate stay above
+two percent?
 
-00:01:19.650 --> 00:01:21.150 line:10%
-Confirm the branch.
+00:01:30.515 --> 00:01:33.256 line:8%
+Check the account and the lines you're
+commenting on.
 
-00:01:21.150 --> 00:01:23.800 line:10%
-Markdown Viewer takes you to the
-exact line.
+00:01:33.256 --> 00:01:35.728 line:8%
+Submit the review, or save it as pending.
 
-00:01:24.300 --> 00:01:26.550 line:10%
-Keep the original two percent limit,
+00:01:36.057 --> 00:01:37.787 line:8%
+Now imagine you're the author.
 
-00:01:26.550 --> 00:01:28.700 line:10%
-and update the on-call checklist too.
+00:01:37.787 --> 00:01:40.167 line:8%
+Open the comments, find the question,
 
-00:01:29.400 --> 00:01:31.100
-Choose Save and Review.
+00:01:40.167 --> 00:01:42.612 line:8%
+and choose Edit Locally to go straight to
+the line.
 
-00:01:31.100 --> 00:01:34.400 line:10%
-Compare both files and check just the
-changes you want.
+00:01:42.932 --> 00:01:44.128 line:8%
+Save your edits.
 
-00:01:35.000 --> 00:01:37.960 line:10%
-Commit and push once to update the
-pull request.
+00:01:44.128 --> 00:01:48.464 line:8%
+Compare the files together, and check just
+the ones that belong in this update.
 
-00:01:38.390 --> 00:01:40.330
-Our team keeps the original limit.
+00:01:48.807 --> 00:01:50.290 line:8%
+Commit and push once.
 
-00:01:40.330 --> 00:01:42.260
-Let’s document that decision.
+00:01:50.290 --> 00:01:53.331 line:8%
+The existing pull request now includes both
+fixes.
 
-00:01:42.330 --> 00:01:45.520 line:10%
-In your project, create
-a new Markdown file.
+00:01:53.640 --> 00:01:55.419
+What if the team needs a new guide?
 
-00:01:45.660 --> 00:01:47.530 line:10%
-Type two asterisks for bold.
+00:01:55.419 --> 00:01:57.073
+Create a Markdown file.
 
-00:01:47.530 --> 00:01:49.570 line:10%
-Press Tab to keep writing.
+00:01:57.073 --> 00:01:59.588
+In Live, type the steps and add a
+checklist.
 
-00:01:49.710 --> 00:01:51.530 line:10%
-See the formatting as you type.
+00:01:59.932 --> 00:02:02.203
+A table makes the limits easy to scan.
 
-00:01:51.530 --> 00:01:53.340 line:10%
-Add the steps and save.
+00:02:02.203 --> 00:02:04.935
+Code examples keep their syntax
+highlighting.
 
-00:01:53.640 --> 00:01:55.930 line:10%
-Move between table cells with Tab.
+00:02:05.265 --> 00:02:08.670
+Switch to Source to see the Markdown beside
+the rendered page.
 
-00:01:55.930 --> 00:01:59.150 line:10%
-TypeScript examples keep their colors
-as you edit.
+00:02:09.015 --> 00:02:11.514 line:8%
+From Review, choose Create Pull Request.
 
-00:01:59.840 --> 00:02:02.830 line:10%
-Choose Create Pull Request from the
-Review menu.
+00:02:11.514 --> 00:02:14.901 line:8%
+Select the new guide and the existing plan
+you updated.
 
-00:02:03.360 --> 00:02:07.060 line:10%
-Check the new guide and the link you
-added to the rollout plan.
+00:02:15.223 --> 00:02:18.556 line:8%
+Name the new branch, check the title, and
+preview the description.
 
-00:02:07.450 --> 00:02:10.970
-Name the branch, add a title and
-preview your description.
+00:02:18.556 --> 00:02:20.931 line:8%
+Create the pull request when you're ready.
 
-00:02:11.500 --> 00:02:13.080 line:10%
-Create the pull request.
-
-00:02:13.080 --> 00:02:15.600 line:10%
-Your team can review both files
+00:02:21.265 --> 00:02:23.783 line:8%
+Your teammates can review the two files
 together.
 
-00:02:16.100 --> 00:02:17.850
+00:02:24.098 --> 00:02:25.632
 Markdown Viewer for Mac.

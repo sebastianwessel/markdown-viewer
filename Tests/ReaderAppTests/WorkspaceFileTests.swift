@@ -5,6 +5,14 @@ import XCTest
 
 @MainActor
 final class WorkspaceFileTests: XCTestCase {
+    func testRenameShowsTheFolderFromTheWorkspaceRoot() {
+        let root = URL(fileURLWithPath: "/private/temporary/Atlas")
+        for folder in ["Atlas", "Atlas/api", "Atlas/operations/archive"] {
+            let file = root.deletingLastPathComponent().appendingPathComponent(folder + "/README.md")
+            XCTAssertEqual(WorkspaceFileActions.folderLabel(for: file, in: root), folder)
+        }
+    }
+
     private let bytes = Data("# Rollout\r\n\r\nKeep café open 🎬\r\n".utf8)
 
     private func fixture() throws -> (URL, URL) {

@@ -3,6 +3,27 @@ import XCTest
 @testable import ReaderRendering
 
 final class MediaViewportTests: XCTestCase {
+    @MainActor
+    func testDetachedDiagramHasStableMarginsWithoutChangingInlineFraming() throws {
+        _ = NSApplication.shared
+        let diagram = try ReaderMedia.mermaid(
+            "flowchart LR\nA --> B", filename: "Atlas", appearance: NSApp.effectiveAppearance)
+        for detached in [false, true] {
+            let open: (() -> Void)? = detached ? nil : {}
+            let viewport = MediaViewport(media: diagram, openWindow: open, toggleFullScreen: {})
+            viewport.frame.size = CGSize(width: 720, height: 480)
+            viewport.layoutSubtreeIfNeeded()
+            let canvas = try XCTUnwrap(viewport.subviews.first as? MediaCanvas)
+            let margin = detached ? ReaderChrome.inset : 0
+            let expected = viewport.bounds.insetBy(dx: margin, dy: margin)
+            XCTAssertEqual(canvas.frame, expected)
+            viewport.setAccessibilityFocused(true)
+            viewport.layoutSubtreeIfNeeded()
+            XCTAssertEqual(canvas.frame, expected)
+            XCTAssertNotNil(canvas.menu?.items.first?.image)
+        }
+    }
+
     func testSmallAndLargeMediaFitAndStayCenteredDuringResize() {
         for size in [CGSize(width: 50, height: 100), CGSize(width: 3000, height: 1200)] {
             var framing = MediaFraming(imageSize: size)

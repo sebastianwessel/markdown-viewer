@@ -63,7 +63,7 @@ final class ReviewWorkspace: NSWindowController, NSMenuItemValidation {
     private let folder = NSTextField(labelWithString: "")
     private let text = NSTextView()
     private let progress = NSProgressIndicator.smallSpinner()
-    private let status = NSTextField(labelWithString: "")
+    private let status = NSTextField(wrappingLabelWithString: "")
     private lazy var all = button("Select All", #selector(selectAllRequests))
     private lazy var refresh = button("Refresh", #selector(recheck), symbol: "arrow.clockwise")
     private lazy var responses = button("Import Responses…", #selector(importFile), symbol: "square.and.arrow.down")
@@ -224,8 +224,9 @@ final class ReviewWorkspace: NSWindowController, NSMenuItemValidation {
         let heading = NSStackView(views: [titleField, NSView(), previewMode])
         status.font = .preferredFont(forTextStyle: .callout)
         status.textColor = .secondaryLabelColor
+        status.maximumNumberOfLines = 2
+        titleField.lineBreakMode = .byTruncatingTail
         for field in [titleField, status] {
-            field.lineBreakMode = .byTruncatingTail
             field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         }
         done.keyEquivalent = "\u{1b}"
@@ -354,8 +355,6 @@ final class ReviewWorkspace: NSWindowController, NSMenuItemValidation {
             checking || branch == nil ? selection.root.lastPathComponent : workspaceString("This comparison")
         refresh.isHidden = !checking
         updateHistoryControls(available: false)
-        profiles.isHidden = checking
-        all.isHidden = checking
         if checking {
             loadHistory(preferred: nil)
         } else {
@@ -387,10 +386,13 @@ final class ReviewWorkspace: NSWindowController, NSMenuItemValidation {
             fullDetail.isActive = false
             aboveDecisions.isActive = true
         }
-        copy.isHidden = !preview
-        export.isHidden = !preview
+        let empty = !checking && selection.drafts.isEmpty
+        profiles.isHidden = checking || empty
+        all.isHidden = checking || empty
+        copy.isHidden = !preview || empty
+        export.isHidden = !preview || empty
         send.isHidden = checking || onReturnFeedback == nil
-        github.isHidden = checking || onGitHub == nil || onReturnFeedback != nil
+        github.isHidden = checking || empty || onGitHub == nil || onReturnFeedback != nil
         next.isHidden = preview || !ready
         follow.isHidden = !checking || !ready
         follow.title = workspaceString(following ? "Back" : "Follow-up")
@@ -430,9 +432,7 @@ final class ReviewWorkspace: NSWindowController, NSMenuItemValidation {
         } else {
             changePreview()
         }
-        message(
-            workspaceString(
-                "%d selected · Private notes and highlights are excluded. Handoffs save local snapshots.", count))
+        message(count == 0 ? "" : workspaceString("handoffPrivacy"))
     }
 
     @objc private func changePreview() {

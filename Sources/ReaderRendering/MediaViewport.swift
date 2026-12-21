@@ -84,10 +84,12 @@ public final class MediaViewport: NSView {
         tray.isHidden = true
         tray.setAccessibilityElement(false)
         addSubview(tray)
-        actions.addItem(
+        let copy = actions.addItem(
             withTitle: NSLocalizedString("Copy", comment: "Copy the image"),
             action: #selector(NSText.copy(_:)), keyEquivalent: ""
-        ).target = canvas
+        )
+        copy.target = canvas
+        copy.image = NSImage(systemSymbolName: "doc.on.doc", accessibilityDescription: nil)
         actions.addItem(.separator())
         addControl("Zoom Out", symbol: "minus.magnifyingglass", action: #selector(zoomOut))
         addControl("Zoom In", symbol: "plus.magnifyingglass", action: #selector(zoomIn))
@@ -201,7 +203,12 @@ public final class MediaViewport: NSView {
 
     public override func layout() {
         super.layout()
-        canvas.frame = bounds
+        // Detached diagrams can have rules right on the artwork boundary. Keep
+        // them clear of rounded window corners even when the controls hide.
+        let margin =
+            openWindow == nil && canvas.isDiagram
+            ? min(ReaderChrome.inset, min(bounds.width, bounds.height) / 12) : 0
+        canvas.frame = bounds.insetBy(dx: margin, dy: margin)
         let target = ReaderChrome.actionSize
         let padding: CGFloat = 4
         let diameter = target + 2 * padding
@@ -263,6 +270,7 @@ private final class MediaButton: NSButton {
 @MainActor
 final class MediaCanvas: NSView {
     private let media: ReaderMedia
+    var isDiagram: Bool { media.diagram != nil }
     private let inline: Bool
     var onFullScreen: (() -> Void)?
     var onOpenWindow: (() -> Void)?

@@ -1,5 +1,6 @@
 "renameTitle" = "Rename “%@”";
 "name" = "Name";
+"folder" = "In the folder “%@”";
 "rename" = "Rename";
 "trashTitle" = "Move “%@” to the Trash?";
 "trashDetail" = "You can put it back in Finder. Notes stay on this Mac at the original file path.";

@@ -28,7 +28,7 @@
 "State Example" = "stateDiagram-v2\n    [*] --> Draft\n    Draft --> Published\n    Published --> [*]";
 "Mermaid Source" = "Mermaid Source";
 "Diagram Preview" = "Diagram Preview";
-"Tab moves between cells. Press ⌘↩ to finish." = "Tab moves between cells. Press ⌘↩ to finish.";
+"Tab for next cell · ⌘↩ to finish" = "Tab for next cell · ⌘↩ to finish";
 "Enter Mermaid source without code fences." = "Enter Mermaid source without code fences.";
 "Rendering…" = "Rendering…";
 "Press ⌘↩ to finish." = "Press ⌘↩ to finish.";

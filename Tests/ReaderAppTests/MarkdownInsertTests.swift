@@ -49,6 +49,36 @@ final class MarkdownInsertTests: XCTestCase {
         XCTAssertEqual(grid.source.markdown, text)
     }
 
+    func testTableReflectsAlignmentInExistingAndAddedCells() throws {
+        _ = NSApplication.shared
+        let text = "| Name | Score |\n| :---: | ---: |\n| A | 8 |"
+        let grid = InsertTableGrid(table: MarkdownInsertTable.selected(text), selection: text)
+        let canvas = try XCTUnwrap(grid.firstField?.superview)
+        var cells: [NSTextField] { canvas.subviews.compactMap { $0 as? NSTextField } }
+        XCTAssertEqual(cells.map(\.alignment), [.center, .right, .center, .right])
+        let choice = try XCTUnwrap(canvas.subviews.compactMap { $0 as? NSPopUpButton }.last)
+        choice.selectItem(at: 1)
+        XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(choice.action), to: choice.target, from: choice))
+        let rows = try XCTUnwrap(grid.controls.arrangedSubviews.compactMap { $0 as? NSStepper }.last)
+        rows.integerValue += 1
+        XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(rows.action), to: rows.target, from: rows))
+        XCTAssertEqual(cells.map(\.alignment), [.center, .left, .center, .left, .center, .left])
+        XCTAssertEqual(grid.source.alignment, [2, 1])
+        XCTAssertEqual(grid.source.cells[1], ["A", "8"])
+    }
+
+    func testLinkFeedbackOnlyRepeatsTheAddressWhenEncodingChangesIt() {
+        _ = NSApplication.shared
+        let sheet = InsertSheet(.link, url: nil, selection: "[Search](api/search.md)")
+        XCTAssertEqual(sheet.hint.stringValue, insertString("Path relative to this document."))
+        for (input, message) in [("a b.md", "a%20b.md"), ("#intro", ""), ("https://example.org", "")] {
+            sheet.address.stringValue = input
+            sheet.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: sheet.address))
+            XCTAssertEqual(sheet.hint.stringValue, message)
+            XCTAssertTrue(sheet.confirm.isEnabled)
+        }
+    }
+
     func testMermaidTemplatesAndFenceHandling() throws {
         _ = NSApplication.shared
         for key in ["Flowchart", "Sequence", "State"] {

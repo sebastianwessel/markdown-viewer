@@ -32,7 +32,9 @@ final class WorkspaceFileActions {
                     try checkAvailability(file)
                     var proposed = url.lastPathComponent
                     var issue: String?
-                    while let name = await askForName(in: window, proposed: proposed, file: url, issue: issue) {
+                    while let name = await askForName(
+                        in: window, proposed: proposed, file: url, root: root, issue: issue)
+                    {
                         do {
                             guard try file.destination(named: name).path != url.path else { return }
                             try await apply(file, renameTo: name)
@@ -131,11 +133,20 @@ final class WorkspaceFileActions {
 
     }
 
-    private func askForName(in window: NSWindow, proposed: String, file: URL, issue: String?) async -> String? {
+    static func folderLabel(for file: URL, in root: URL) -> String {
+        let parent = file.deletingLastPathComponent()
+        guard parent.pathComponents.starts(with: root.pathComponents), root.path != "/" else { return parent.path }
+        return parent.pathComponents.dropFirst(root.pathComponents.count - 1).joined(separator: "/")
+    }
+
+    private func askForName(
+        in window: NSWindow, proposed: String, file: URL, root: URL, issue: String?
+    ) async -> String? {
         let alert = NSAlert()
         alert.messageText = String(format: title("renameTitle"), file.lastPathComponent)
-        alert.informativeText = issue ?? file.deletingLastPathComponent().path
+        alert.informativeText = issue ?? String(format: title("folder"), Self.folderLabel(for: file, in: root))
         let field = NSTextField()
+        field.toolTip = file.deletingLastPathComponent().path
         field.usesSingleLineMode = true
         field.frame.size = NSSize(width: 320, height: field.intrinsicContentSize.height)
         field.stringValue = proposed

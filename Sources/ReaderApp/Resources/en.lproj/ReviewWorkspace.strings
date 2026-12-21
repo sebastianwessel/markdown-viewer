@@ -56,7 +56,7 @@
 "Close this sheet and add a question, change or preserve request from Review." = "Close this sheet and add a question, change or preserve request from Review.";
 "Review preview" = "Review preview";
 "Select a request to preview the Markdown." = "Select a request to preview the Markdown.";
-"%d selected · Private notes and highlights are excluded. Handoffs save local snapshots." = "%d selected · Private notes and highlights are excluded. Handoffs save local snapshots.";
+"handoffPrivacy" = "Private notes and highlights stay private. A local copy is saved at handoff.";
 "Copied to the clipboard." = "Copied to the clipboard.";
 "Markdown saved." = "Markdown saved.";
 "Feedback returned." = "Feedback returned.";

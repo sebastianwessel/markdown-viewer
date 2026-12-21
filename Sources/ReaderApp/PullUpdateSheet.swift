@@ -173,7 +173,7 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
         path.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         author.textColor = .secondaryLabelColor
         summary.stringValue = draft.message
-        summary.isEditable = draft.pendingCommit == nil
+        summary.setPullFieldReadOnly(draft.pendingCommit != nil)
         summary.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         let message = NSStackView(views: [NSTextField(labelWithString: pullUpdateString("summary")), summary])
         let row = draft.selection.first ?? 0
@@ -189,8 +189,13 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
             session.view.setContentHuggingPriority(.init(1), for: .horizontal)
             addRow(header, at: 1)
             addRow(review, at: 2)
+            // Allow space for nested paths and the status label without squeezing the diff.
+            let listWidth = scroll.widthAnchor.constraint(equalTo: review.widthAnchor, multiplier: 0.30)
+            listWidth.priority = .defaultHigh
             NSLayoutConstraint.activate([
-                scroll.widthAnchor.constraint(equalToConstant: 242),
+                listWidth,
+                scroll.widthAnchor.constraint(greaterThanOrEqualToConstant: 242),
+                scroll.widthAnchor.constraint(lessThanOrEqualToConstant: 300),
                 list.controls.widthAnchor.constraint(equalTo: scroll.widthAnchor),
                 scroll.heightAnchor.constraint(equalTo: review.heightAnchor),
                 session.view.heightAnchor.constraint(equalTo: review.heightAnchor),
@@ -374,7 +379,7 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
         case .create(let publish):
             guard let details else { return }
             frozenDetails = details
-            branch.isEditable = false
+            branch.setPullFieldReadOnly(true)
             branch.toolTip = details.branch
             composer?.freeze()
             back.isHidden = true
@@ -383,7 +388,7 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
         publishing = true
         freezeSelection()
         summary.stringValue = text
-        summary.isEditable = false
+        summary.setPullFieldReadOnly(true)
         primary.isEnabled = false
         cancel.isEnabled = false
         status.stringValue = pullUpdateString(
@@ -454,8 +459,8 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
             finish(description("retained", localCommit) + " " + errorMessage)
         } else if writing, let issue = error as? PullUpdateError, issue == .branchExists || issue == .invalidBranch {
             frozenDetails = nil
-            summary.isEditable = true
-            branch.isEditable = true
+            summary.setPullFieldReadOnly(false)
+            branch.setPullFieldReadOnly(false)
             branch.toolTip = nil
             composer?.freeze(false)
             back.isHidden = false

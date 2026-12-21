@@ -122,8 +122,8 @@ final class ReviewWorkspaceList: NSTableView, NSTableViewDataSource, NSTableView
             entries.append(.group(path))
             for index in groups[path] ?? [] {
                 let note = selection.drafts[index].note
-                let context = note.source?.heading ?? note.anchor.quote
-                let detail = [note.intent.reviewTitle, context].filter { !$0.isEmpty }.joined(separator: " · ")
+                let detail = [note.intent.reviewTitle, note.source?.heading].compactMap { $0 }
+                    .filter { !$0.isEmpty }.joined(separator: " · ")
                 entries.append(.request(index, note.id, note.comment, detail, selection.included.contains(index)))
             }
         }

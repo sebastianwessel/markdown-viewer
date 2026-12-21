@@ -367,6 +367,14 @@
             panel.setContentSize(panel.contentMinSize)
             let table = try XCTUnwrap(
                 visible(NSTableView.self, in: panel).first { $0.accessibilityLabel() == pullUpdateString("files") })
+            let list = try XCTUnwrap(table.enclosingScrollView)
+            let compactWidth = list.bounds.width
+            panel.setContentSize(NSSize(width: 1032, height: 610))
+            panel.contentView?.layoutSubtreeIfNeeded()
+            XCTAssertGreaterThan(list.bounds.width, compactWidth)
+            panel.setContentSize(panel.contentMinSize)
+            panel.contentView?.layoutSubtreeIfNeeded()
+            XCTAssertEqual(list.bounds.width, compactWidth, accuracy: 1)
             table.selectRowIndexes([1], byExtendingSelection: false)
             let fields = try visible(NSTextField.self, in: panel)
             for value in [pullUpdateString("new"), pullUpdateString("modified"), draft.base.ref, draft.email] {
@@ -423,6 +431,10 @@
             next.performClick(nil)
             try await wait { next.title == pullUpdateString("retry") }
             XCTAssertFalse(branch.isEditable || title.isEditable || summary.isEditable || body.isEditable)
+            for field in [branch, title, summary] {
+                XCTAssertTrue(field.isSelectable)
+                XCTAssertFalse(field.isBezeled)
+            }
             XCTAssertNil(completion)
             next.performClick(nil)
             try await wait { next.title == pullUpdateString("retryCreation") }
@@ -457,6 +469,7 @@
                 visible(NSTextField.self, in: panel).first { $0.accessibilityLabel() == pullUpdateString("branch") })
             next.performClick(nil)
             try await wait { branch.isEditable }
+            XCTAssertTrue(branch.isBezeled)
             XCTAssertNil(completion)
             try button(pullUpdateString("back"), in: panel).performClick(nil)
             try button(pullUpdateString("all"), in: panel).performClick(nil)

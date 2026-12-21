@@ -18,6 +18,11 @@ final class InsertTableGrid: NSObject, NSTextFieldDelegate {
     private var alignment: [NSPopUpButton] = []
 
     var firstField: NSTextField? { fields.first?.first }
+    private let rowHeight = ReaderChrome.actionSize + 4
+    var preferredHeight: CGFloat {
+        let visibleRows = min(6, max(4, rows.integerValue + 2))
+        return CGFloat(visibleRows) * rowHeight + ReaderChrome.gap
+    }
 
     var source: MarkdownInsertTable {
         let count = columns.integerValue
@@ -75,6 +80,16 @@ final class InsertTableGrid: NSObject, NSTextFieldDelegate {
         }
         for (column, value) in (table?.alignment ?? []).enumerated() {
             alignment[column].selectItem(at: value)
+            align(alignment[column])
+        }
+    }
+
+    @objc private func align(_ menu: NSPopUpButton) {
+        guard let column = alignment.firstIndex(of: menu) else { return }
+        let styles: [NSTextAlignment] = [.natural, .left, .center, .right]
+        guard styles.indices.contains(menu.indexOfSelectedItem) else { return }
+        for row in fields where row.indices.contains(column) {
+            row[column].alignment = styles[menu.indexOfSelectedItem]
         }
     }
 
@@ -106,12 +121,13 @@ final class InsertTableGrid: NSObject, NSTextFieldDelegate {
         rowCount.integerValue = height - 1
         let inset = ReaderChrome.gap
         let cellWidth = max(136, floor((scroll.contentSize.width - inset) / CGFloat(width)))
-        let rowHeight = ReaderChrome.actionSize + 4
         let size = NSSize(
             width: cellWidth * CGFloat(width) + inset, height: CGFloat(height + 1) * rowHeight + inset)
         if canvas.frame.size != size { canvas.setFrameSize(size) }
         while alignment.count < width {
             let choice = NSPopUpButton()
+            choice.target = self
+            choice.action = #selector(align)
             choice.addItems(withTitles: ["Default", "Left", "Center", "Right"].map(insertString))
             choice.setAccessibilityLabel(String(format: insertString("Column %ld alignment"), alignment.count + 1))
             canvas.addSubview(choice)
@@ -130,6 +146,7 @@ final class InsertTableGrid: NSObject, NSTextFieldDelegate {
                 field.delegate = self
                 field.usesSingleLineMode = true
                 let column = fields[row].count + 1
+                field.alignment = fields[0].indices.contains(column - 1) ? fields[0][column - 1].alignment : .natural
                 let title = String(format: insertString("Header %ld"), column)
                 if row == 0 {
                     field.font = .boldSystemFont(ofSize: NSFont.systemFontSize)

@@ -28,7 +28,7 @@
 "State Example" = "stateDiagram-v2\n    [*] --> Entwurf\n    Entwurf --> Online\n    Online --> [*]";
 "Mermaid Source" = "Mermaid-Quelltext";
 "Diagram Preview" = "Diagrammvorschau";
-"Tab moves between cells. Press ⌘↩ to finish." = "Mit Tab wechselst du die Zelle. Mit ⌘↩ schließt du die Bearbeitung ab.";
+"Tab for next cell · ⌘↩ to finish" = "Tab für nächste Zelle · ⌘↩ zum Abschließen";
 "Enter Mermaid source without code fences." = "Gib den Mermaid-Quelltext ohne Codeblock-Markierungen ein.";
 "Rendering…" = "Vorschau wird erstellt…";
 "Press ⌘↩ to finish." = "Mit ⌘↩ schließt du die Bearbeitung ab.";

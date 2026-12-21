@@ -2,13 +2,13 @@
 "title" = "Einstellungen";
 "defaultAssistant" = "Standardassistent";
 "lastUsed" = "Zuletzt verwendet";
-"defaultHelp" = "Diese Auswahl gilt für neue Chats. „Zuletzt verwendet“ bevorzugt beim ersten Start „Auf diesem Mac“, falls verfügbar.";
+"defaultHelp" = "„Zuletzt verwendet“ startet neue Chats zunächst mit „Auf diesem Mac“, falls verfügbar.";
 "sharing" = "Externe Assistenten";
 "verified" = "Signatur geprüft";
 "notFound" = "Kein signiertes Tool gefunden";
 "guide" = "Einrichtung";
 "guideError" = "Öffnen fehlgeschlagen";
-"sharingHelp" = "Installiere das signierte Tool, melde dich dort an und klicke auf „Erneut suchen“. Die Prüfung gilt nur für die Signatur. Die Freigabe gilt für alle Dokumente und umfasst deine Frage, den gewählten Kontext und die letzten Nachrichten.";
+"sharingHelp" = "Nach Installation und Anmeldung auf „Erneut suchen“ klicken. Nur die Signatur wird geprüft. Die Freigabe gilt für alle Dokumente und umfasst Frage, gewählte Inhalte und letzte Nachrichten.";
 "reading" = "Lesen";
 "updates" = "Updates";
 "sampleTitle" = "Textvorschau";

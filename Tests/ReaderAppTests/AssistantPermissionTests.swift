@@ -30,7 +30,10 @@
             let popover = AssistantPermission.showContent(content, context: "Codex · Selection", from: review)
             defer { popover.close() }
             let stack = try XCTUnwrap(popover.contentViewController?.view as? NSStackView)
-            XCTAssertEqual((stack.arrangedSubviews.first as? NSTextField)?.stringValue, "Codex · Selection")
+            stack.layoutSubtreeIfNeeded()
+            let heading = try XCTUnwrap(stack.arrangedSubviews.first as? NSTextField)
+            XCTAssertEqual(heading.stringValue, "Codex · Selection")
+            XCTAssertGreaterThanOrEqual(heading.frame.minX, 12)
             let text = try XCTUnwrap(stack.arrangedSubviews.last as? AssistantTranscript).textView
             XCTAssertTrue(text.string.utf8.elementsEqual(content.utf8))
             XCTAssertFalse(text.isEditable)

@@ -344,6 +344,7 @@ final class ReviewWorkspaceTests: XCTestCase {
                     as? NSParagraphStyle)
         }
         XCTAssertEqual(try excerptStyle().textBlocks.count, 1)
+        XCTAssertEqual(try excerptStyle().lineBreakMode, .byWordWrapping)
         let layout = try XCTUnwrap(preview.layoutManager)
         let container = try XCTUnwrap(preview.textContainer)
         layout.ensureLayout(for: container)
@@ -490,6 +491,7 @@ final class ReviewWorkspaceTests: XCTestCase {
         let copy = try XCTUnwrap(
             descendants(NSButton.self, in: view).first { $0.title == workspaceString("Copy Markdown") })
         XCTAssertFalse(copy.isEnabled)
+        XCTAssertTrue(copy.isHiddenOrHasHiddenAncestor)
         XCTAssertFalse(preview.string.isEmpty)
         mode.selectedSegment = 1
         try press(mode)

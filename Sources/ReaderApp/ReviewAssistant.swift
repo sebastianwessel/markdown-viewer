@@ -1111,7 +1111,9 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
             : replyString("answerPlaceholder")
         panel.question.setAccessibilityLabel(panel.question.placeholder)
         panel.transcript.show(turns, provider: provider?.title ?? "", pending: pending)
-        panel.welcome.isHidden = pending != nil || !turns.isEmpty || replying != nil
+        let showingFiles = scope == .project && project != nil && !stale
+        panel.welcome.isHidden = pending != nil || !turns.isEmpty || (replying != nil && !showingFiles)
+        panel.highlights.isHidden = replying != nil
         panel.transcript.isHidden = !panel.welcome.isHidden
         let heading: String
         let detail: String
@@ -1128,6 +1130,15 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         } else if provider == nil {
             heading = "Choose an assistant"
             detail = assistantString("unavailableHelp")
+        } else if showingFiles, let project {
+            heading = "Selected files"
+            // Keep the composer visible in compact panels. The file-count button lists every path.
+            let names = project.files.prefix(3).map { file in
+                let name = file.url.lastPathComponent
+                let duplicate = project.files.contains { $0.url != file.url && $0.url.lastPathComponent == name }
+                return duplicate ? file.url.deletingLastPathComponent().lastPathComponent + "/" + name : name
+            }
+            detail = (names + (project.files.count > names.count ? ["…"] : [])).joined(separator: "\n")
         } else {
             switch scope {
             case .selection: heading = "Ask about this passage"
@@ -1142,6 +1153,8 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
             }
         }
         panel.heading.stringValue = assistantString(heading)
+        panel.detail.maximumNumberOfLines = showingFiles && heading == "Selected files" ? 4 : 0
+        panel.detail.toolTip = showingFiles ? selectedFileNames : nil
         panel.detail.stringValue = detail
         let busy = request != nil
         renderPages()

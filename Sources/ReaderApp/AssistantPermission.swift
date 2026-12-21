@@ -89,12 +89,13 @@
             heading.toolTip = context
             let stack = NSStackView(views: [heading, view])
             stack.orientation = .vertical
-            stack.alignment = .leading
-            stack.spacing = 8
-            stack.edgeInsets = NSEdgeInsets(top: 12, left: 12, bottom: 12, right: 12)
+            stack.alignment = .centerX
+            stack.spacing = 0
+            stack.edgeInsets = NSEdgeInsets(top: 16, left: 0, bottom: 0, right: 0)
             NSLayoutConstraint.activate([
-                heading.widthAnchor.constraint(equalToConstant: 440),
-                view.widthAnchor.constraint(equalTo: heading.widthAnchor),
+                heading.widthAnchor.constraint(
+                    equalTo: view.widthAnchor, constant: -2 * view.textView.textContainerInset.width),
+                view.widthAnchor.constraint(equalToConstant: 440),
                 view.heightAnchor.constraint(equalToConstant: 264),
             ])
             let controller = NSViewController()

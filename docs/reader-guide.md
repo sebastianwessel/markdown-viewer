@@ -465,7 +465,7 @@ In **Findings**, select a card to see its sources and actions. “1 of 6 · 3 op
 ### Answer a question and review the edits
 
 1. Open the [East Quay pilot](../Examples/Atlas/product/clarity.md). Choose **Reply** beneath the missing-unit question. Your question stays above the text box. Check the [approved settings](../Examples/Atlas/product/settings.md) and type “The approved unit is seconds.”
-2. To check other documents too, choose **Include Files…** before sending. The current saved document stays included. Only choose files you want to share with this provider. Hover over the file count to check the list. A link alone never adds a file.
+2. To check other documents too, choose **Include Files…** before sending. The current saved document stays included. Only choose files you want to share with this provider. Assistant shows the first three filenames. Hover over the file count to check the full list. Duplicate names include their paths. A link alone never adds a file.
 3. Press **Return**. For **Document**, **Draft** or **Selected files**, Assistant asks for changes based on your answer. Other contexts support discussion. If no passage matches uniquely, check the text and clarify the answer.
 4. In **Findings**, compare the original and proposed text for each file. Dismiss unwanted suggestions before reviewing the remaining edits together for that file. **Apply Edit** changes an unsaved draft. **⌘Z** undoes that file’s batch.
 5. For multiple files, return to the original review tab and apply each file’s edits before saving any of them. Saving changes the source and makes the old review stale. Save the drafts you want, then [review the changes together](#update-an-open-pull-request).
@@ -530,21 +530,21 @@ If Finder shows source text, search System Settings for **Extensions** and check
 
 Imagine you’re about to release a product. A teammate has edited the plan for what to do if the release goes wrong. You want to check exactly what changed, ask the author about it and put the agreed steps somewhere the team can find them.
 
-[Watch Markdown Viewer in action (2:18)](../site/assets/rollout-review.mp4) · [Read the transcript](https://sebastianwessel.github.io/markdown-viewer/guide.html#tour-transcript)
+[Watch Markdown Viewer in action (2:26)](../site/assets/rollout-review.mp4) · [Read the transcript](https://sebastianwessel.github.io/markdown-viewer/guide.html#tour-transcript)
 
-The film uses a fictional project called Atlas, simulated GitHub activity and an example assistant response. You can try the reading steps with [the sample plan](../Examples/Atlas.md). To try the GitHub steps, use your own checkout and an open pull request.
+The film uses Atlas, a fictional library project, with simulated GitHub activity and sample Assistant answers. Open the [Atlas folder](../Examples/Atlas/README.md) in a local Git checkout to try the timeline. For GitHub actions, use a checkout with an open pull request.
 
-1. **Read the plan.** Select the file in Finder and press **Space** for Quick Look. Open it in Markdown Viewer and choose **Rollback** in Outline. In the sample, the team switches back if errors exceed 2% for five minutes.
-2. **Find the edit.** In Read, press **⇧⌘P** to [open a pull request](#review-a-specific-pull-request). Choose **Changes → Compare**. In **Assistant → Highlights**, click **Show** to check the old and new wording side by side. In the film, the proposed limit is 5%.
-3. **Ask the author.** Select the changed words, choose **Comment**, then **Question**. Ask which rule the team should follow. Press **⌘Return** to save locally. [Preview and submit your review](#submit-a-github-review) when ready.
-4. **Answer the question.** As the author, choose **Check Out & Edit…** and restore the 2% limit in the rollout plan and checklist. Save both. [Review and push the two files](#update-an-open-pull-request).
-5. **Document the decision.** Start from the updated base branch. Create a new document in the project’s `docs` folder, write the recovery steps and save it as `Rollback.md`. Add a link from the plan and [create a pull request with both files](#create-a-pull-request-from-saved-files).
+1. **Follow a change.** Select the rollout plan in Finder and press **Space**. Open it in Markdown Viewer, scroll the [timeline](#trace-a-change-through-time) and select a paragraph to follow just those lines.
+2. **Clarify an instruction.** In the [East Quay pilot](#find-instructions-that-leave-room-for-guessing), check what “30” means against the approved settings. Choose **Reply**, type “The approved unit is seconds” and include the files to check. [Review the proposed wording](#answer-a-question-and-review-the-edits) and recheck the draft.
+3. **Review the pull request.** [Open a pull request](#review-a-specific-pull-request) and choose **Compare**. Click the change from 15 to 30 in Assistant. Select the passage, add a question and choose **Prepare Review**. [Check the lines and account](#submit-a-github-review) before submitting or saving a pending review.
+4. **Address the feedback.** As the author, choose **Edit Locally** on a comment. Save each fix and [compare the files together](#update-an-open-pull-request). Check the ones that belong together and choose **Commit and Push**.
+5. **Publish a guide.** Write the rollback steps in Live and link to them from the plan. [Create a pull request](#create-a-pull-request-from-saved-files), select both files and name the branch. Check the title and preview the description before creating the pull request.
 
 ## Check for updates
 
 ### Homebrew installations
 
-Quit Markdown Viewer and run the following commands in Terminal to keep Homebrew’s version record in sync.
+You can select and copy the upgrade command in the update alert. Quit Markdown Viewer and run the following commands in Terminal to keep Homebrew’s version record in sync.
 
 ```sh
 brew update

@@ -79,7 +79,7 @@ final class PullRequestComposer: NSStackView, NSTextFieldDelegate, NSTextViewDel
     }
 
     func freeze(_ frozen: Bool = true) {
-        titleField.isEditable = !frozen
+        titleField.setPullFieldReadOnly(frozen)
         input.isEditable = !frozen
     }
 
@@ -99,5 +99,15 @@ final class PullRequestComposer: NSStackView, NSTextFieldDelegate, NSTextViewDel
         output.isHidden = !formatted
         editor.isHidden = formatted
         window?.makeFirstResponder(formatted ? preview : input)
+    }
+}
+
+extension NSTextField {
+    /// A frozen value can still be selected and copied while reviewing the result.
+    @MainActor func setPullFieldReadOnly(_ readOnly: Bool) {
+        isEditable = !readOnly
+        isSelectable = true
+        isBezeled = !readOnly
+        drawsBackground = !readOnly
     }
 }

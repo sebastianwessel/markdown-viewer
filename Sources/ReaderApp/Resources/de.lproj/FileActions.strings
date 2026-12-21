@@ -1,5 +1,6 @@
 "renameTitle" = "„%@“ umbenennen";
 "name" = "Name";
+"folder" = "Im Ordner „%@“";
 "rename" = "Umbenennen";
 "trashTitle" = "„%@“ in den Papierkorb legen?";
 "trashDetail" = "Du kannst die Datei im Finder zurücklegen. Notizen bleiben auf diesem Mac unter dem ursprünglichen Dateipfad gespeichert.";

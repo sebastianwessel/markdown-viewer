@@ -26,6 +26,8 @@ const views = {
     'See every Markdown character in the same draft.'],
   split: ['Editable Markdown source beside the rendered steps and checklist', 'write', 'Explore the editor',
     'Check the finished page alongside your draft.'],
+  review: ['A 15-second timeout changes to 30 seconds beside the timeline', 'timeline', 'Explore the timeline',
+    'Follow a file or select a passage to trace just those lines.'],
   mixed: ['The previous Markdown source beside the current rendered page', 'review', 'Compare source with rendered Markdown',
     'Check the original Markdown against the revised page.'],
   notes: ['Comments on two revisions of a document in the Notes sidebar', 'compare-notes', 'Comment on either version',

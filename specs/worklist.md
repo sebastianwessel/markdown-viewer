@@ -24,6 +24,7 @@ See [verification](verification.md) for results from all eight checks. Keep rele
 
 | Feedback | Outcome | Checks |
 | --- | --- | --- |
+| Inspect remaining sheets, dialogs and secondary windows and refresh public help. | Corrected clipped review text, file selection and reply visibility, simplified insert and publication sheets, and replaced tour media, captions and walkthroughs. | [Dialog and film walkthrough](verification.md#dialog-and-film-walkthrough) |
 | Reduce noise across the whole app, including secondary windows. | One expanded review card, actions tied to the selection, visible failure reasons, contextual recovery and shared content inspection at consent. Simplified menus, popovers, decision and GitHub sheets. | [Surface checks and remaining manual tests](verification.md#review-cards-and-secondary-surfaces) |
 | Keep Assistant still, reduce the mini timeline and align controls across the app. | Anchored navigation and draft, a 32 pt ruler, shared native controls, grouped Settings and consistent review sheets. | [Layout checks](verification.md#native-controls-and-assistant-layout-december-21-2026) |
 | Browse history in Read and keep Git colors visible. | A compact ruler follows a file or selected paragraph with multiple versions. A clock marks the revision separately from colored status indicators. | MD-GIT-CHANGES, MD-GIT-COMPARISON-LAYOUT |

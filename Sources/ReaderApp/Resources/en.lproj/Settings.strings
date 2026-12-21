@@ -8,7 +8,7 @@
 "notFound" = "No signed tool found";
 "guide" = "Setup Guide";
 "guideError" = "Couldn’t open guide";
-"sharingHelp" = "Install the tool and sign in there, then click Rescan. Verification checks only the tool’s signature. Sharing applies to all documents and includes your question, selected context and recent messages.";
+"sharingHelp" = "After installing and signing in, click Rescan. Verified means the tool’s signature was checked. Sharing applies to all documents and includes your question, selected content and recent messages.";
 "reading" = "Reading";
 "updates" = "Updates";
 "sampleTitle" = "Text Preview";
