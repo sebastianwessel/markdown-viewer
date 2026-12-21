@@ -8,7 +8,9 @@ Mounted a window with six local revisions of the fictional Atlas rollout. Verifi
 
 Fixtures exercised actual Git renames, first-parent merges, a shallow boundary, 55 revisions, stale bytes, unrelated edits and deleted files. Mounted tests followed a selected paragraph and a cited question, changed scopes and restored the prior inspector. Slider tests exercised pointer, wheel, keyboard and accessibility actions. Local provider fixtures checked mixed-language instructions, untranslated source citations and the absence of a generated queue on opening Assistant.
 
-No live model or remote publication was used for these fixtures. Full VoiceOver operation, physical trackpad feel, an older macOS installation and multilingual output quality on live providers remain manual checks.
+For a repeatable history check, start with the fictional `Examples/Atlas/operations/rollout.md` in a local test fixture. Commit a starting version with three branches, a five-minute pilot, generation `g180`, Team approval and a 15-second worker timeout. In five separate revisions, restore one branch, the ten-minute pilot, generation `g184`, Duty lead approval and finally the 30-second timeout. The last version must equal the original example. File History should have six stops. In Read select “Start with one branch” and open Paragraph History. The introduction should have two stops and skip the four later edits. No checkout or network connection is needed to move between them.
+
+GitHub Verify passed at `5b2eed4` with 87.72% first-party Swift line coverage. Repeated the full 766-test suite on the final source, verified the archive and opened the packaged app on the fixture’s rollout document. No live model or remote publication was used for these fixtures. Full VoiceOver operation, physical trackpad feel, an older macOS installation and multilingual output quality on live providers remain manual checks.
 
 ## Assistant actions and replies, December 21, 2026
 
