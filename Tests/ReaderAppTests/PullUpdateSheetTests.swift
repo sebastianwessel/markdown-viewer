@@ -64,7 +64,7 @@
             defer { parent.close() }
             let draft = preview()
             var attempts: [String?] = []
-            var completion: String?
+            var completion: PullUpdateResult?
             PullUpdateSheet.present(
                 on: parent, prepare: { draft },
                 publish: { [sha] snapshot, message, retry in
@@ -140,7 +140,7 @@
             XCTAssertTrue(push.isHidden)
             XCTAssertEqual(attempts, [nil, sha])
             cancel.performClick(nil)
-            try await wait { completion == self.sha }
+            try await wait { completion == .pushed(self.sha) }
         }
 
         func testInspectSourceAndCancelBeforeCommitting() async throws {
@@ -187,6 +187,7 @@
             defer { parent.close() }
             let draft = preview(pending: sha, count: 3, selection: [0, 1, 2])
             var sends = 0
+            var completion: PullUpdateResult?
             PullUpdateSheet.present(
                 on: parent, prepare: { draft },
                 publish: { [sha] _, message, retry in
@@ -194,7 +195,7 @@
                     XCTAssertEqual(retry, sha)
                     XCTAssertEqual(message, draft.message)
                     return sends == 1 ? .uncertain(sha) : .indexFailure(sha)
-                }, completion: { _ in XCTFail("Unconfirmed push reported success") })
+                }, completion: { completion = $0 })
             let panel = try XCTUnwrap(parent.attachedSheet)
             try await wait {
                 try self.visible(NSButton.self, in: panel).contains { $0.title == pullUpdateString("retry") }
@@ -224,7 +225,7 @@
                     $0.stringValue == String(format: pullUpdateString("indexFailure"), String(self.sha.prefix(12)))
                 })
             try button(gitHubReviewString("Done"), in: panel).performClick(nil)
-            try await wait { parent.attachedSheet == nil }
+            try await wait { completion == .indexFailure(self.sha) }
         }
 
         func testInspectFilesIndependentlyAndCommitOnlyCheckedPathsOnce() async throws {
@@ -232,7 +233,7 @@
             defer { parent.close() }
             let draft = preview(count: 23, selection: [2])
             var attempts: [String?] = []
-            var completion: String?
+            var completion: PullUpdateResult?
             PullUpdateSheet.present(
                 on: parent, prepare: { draft },
                 publish: { [sha] snapshot, message, retry in
@@ -315,7 +316,7 @@
             XCTAssertFalse(table.isEnabled)
             XCTAssertEqual(attempts, [nil, sha])
             try button(gitHubReviewString("Done"), in: panel).performClick(nil)
-            try await wait { completion == self.sha }
+            try await wait { completion == .pushed(self.sha) }
         }
 
         private func creation() -> PullUpdatePreview {
@@ -345,7 +346,7 @@
                 branch: "docs/queues", title: "Verify rollout", body: "Check the **queue**.")
             let url = try XCTUnwrap(URL(string: "https://github.com/editor/docs/pull/42"))
             var attempts: [String?] = []
-            var completion: String?
+            var completion: PullUpdateResult?
             PullUpdateSheet.presentCreation(
                 on: parent, prepare: { draft },
                 publish: { [sha] snapshot, message, submitted, retry in
@@ -426,14 +427,14 @@
             XCTAssertEqual(attempts, [nil, sha, sha])
             XCTAssertEqual(try button(pullUpdateString("openGitHub"), in: panel).toolTip, url.absoluteString)
             try button(gitHubReviewString("Done"), in: panel).performClick(nil)
-            try await wait { completion == self.sha }
+            try await wait { completion == .created(self.sha, url) }
         }
 
         func testBranchCollisionCanBeCorrectedAndPartialCloseReportsLocalCommit() async throws {
             let parent = try window()
             defer { parent.close() }
             let draft = creation()
-            var completion: String?
+            var completion: PullUpdateResult?
             PullUpdateSheet.presentCreation(
                 on: parent, prepare: { draft },
                 publish: { [sha] _, _, details, retry in
@@ -461,7 +462,7 @@
             next.performClick(nil)
             try await wait { next.title == pullUpdateString("retry") }
             try button(gitHubReviewString("Done"), in: panel).performClick(nil)
-            try await wait { completion == self.sha }
+            try await wait { completion == .uncertain(self.sha) }
         }
 
         func testCancelDuringPreparationAndRefuseStalePreview() async throws {

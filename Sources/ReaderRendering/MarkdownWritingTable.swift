@@ -29,9 +29,21 @@ package enum MarkdownTableSource {
 package final class MarkdownWritingTable: NSObject {
     static let key = NSAttributedString.Key("WritingTable")
     private static let grid = NSAttributedString.Key("WritingGrid")
+    private static let emptyHeader = try! NSRegularExpression(
+        pattern: #"(?m)^( {0,3})\|(?=[ \t|]*\|[ \t]*(?:\r\n?|\n)[ \t]*(?:\|[ \t]*)?:?-)"#)
     private let columns: [PresentationIntent.TableColumn]
     private let rows: [NSRange]
     private let cells: [[NSRange]]
+
+    // Foundation emits no runs for a completely blank table. Replace the
+    // optional leading pipe in the parse copy with a one-byte cell so the
+    // parser can still determine table boundaries, alignment and code fences.
+    static func markingEmptyHeaders(in source: String) -> String {
+        guard source.contains("|") else { return source }
+        let all = NSRange(0..<source.utf16.count)
+        guard emptyHeader.firstMatch(in: source, range: all) != nil else { return source }
+        return emptyHeader.stringByReplacingMatches(in: source, range: all, withTemplate: "$1x")
+    }
 
     // Ranges relative to the table keep working when text above it changes.
     init(columns: [PresentationIntent.TableColumn], source: NSString) {
@@ -56,6 +68,15 @@ package final class MarkdownWritingTable: NSObject {
             table.rows.last?.upperBound == span.length
         else { return nil }
         return (table, span)
+    }
+
+    package static func focusEmptyTable(in view: NSTextView, at start: Int) {
+        guard let text = view.textStorage, let (table, span) = at(start, in: text), span.location == start,
+            let first = table.cells.first?.first,
+            table.cells.enumerated().allSatisfy({ row, cells in row == 1 || cells.allSatisfy { $0.length == 0 } })
+        else { return }
+        view.setSelectedRange(NSRange(location: start + first.location, length: 0))
+        view.scrollRangeToVisible(view.selectedRange())
     }
 
     package static func move(in view: NSTextView, backwards: Bool) -> Bool {
@@ -107,6 +128,11 @@ package final class MarkdownWritingTable: NSObject {
                 }
                 return size
             }
+        }
+        // Share spare room so empty cells remain easy to click as the table fills.
+        let spare = floor((width - widths.reduce(0, +)) / CGFloat(widths.count)) - 2 * pad
+        if spare.isFinite, spare > 0 {
+            for index in widths.indices { widths[index] += spare }
         }
         var left: CGFloat = 0
         let dividers = widths.map { value in

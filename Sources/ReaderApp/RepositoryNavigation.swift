@@ -142,9 +142,9 @@ final class RepositoryNavigation: NSObject {
         outline.reloadData(forRowIndexes: IndexSet(integersIn: start..<end), columnIndexes: IndexSet(integer: 0))
     }
 
-    func refreshAfterCreation() {
+    func refreshAfterGitChange(branchesChanged: Bool) {
         guard isPresent else { return }
-        for section in [branches, pulls] {
+        for section in branchesChanged ? [branches, pulls] : [pulls] {
             reset(section)
             load(section)
         }

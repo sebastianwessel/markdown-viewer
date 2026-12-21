@@ -48,6 +48,30 @@ final class MarkdownWritingStyleTests: XCTestCase {
         XCTAssertEqual(Array(view.string.utf8), Array(source.utf8))
     }
 
+    func testSetextTitleAndUnderlineReparseTogether() throws {
+        for marker in ["===", "--"] {
+            let view = editor("Intro\r\n\r\nTitle\r\nSubtitle\r\n\(marker)\r\n\r\nBody")
+            let text = try XCTUnwrap(view.textStorage)
+            let style = MarkdownWritingStyle()
+            func check(_ heading: Bool) throws {
+                style.apply(to: view, selection: NSRange(), live: true, textSize: .standard)
+                let body: NSFont = try attribute(.font, "Body", in: view)
+                for token in ["Title", "Subtitle"] {
+                    let font: NSFont = try attribute(.font, token, in: view)
+                    XCTAssertEqual(font.pointSize > body.pointSize, heading, token)
+                }
+            }
+            try check(true)
+            text.replaceCharacters(in: text.mutableString.range(of: "Title"), with: "New Title")
+            try check(true)
+            let underline = text.mutableString.range(of: marker)
+            text.replaceCharacters(in: underline, with: "")
+            try check(false)
+            text.replaceCharacters(in: NSRange(location: underline.location, length: 0), with: marker)
+            try check(true)
+        }
+    }
+
     func testCaretAtEndAndLiteralMarkdownInCodeAndProperties() throws {
         let source = [
             "---", "title: '**metadata**'", "---", "# Heading", "",

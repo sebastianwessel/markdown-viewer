@@ -328,9 +328,13 @@ final class WritingWindow: NSObject, NSTextViewDelegate {
             [weak self] value in
             guard let self, editor.string.utf8.elementsEqual((text as String).utf8) else { return }
             var markdown = value
+            var start = range.location
             switch kind {
             case .table, .mermaid:
-                if range.location > 0, text.character(at: range.location - 1) != 10 { markdown = "\n\n" + markdown }
+                if range.location > 0, text.character(at: range.location - 1) != 10 {
+                    markdown = "\n\n" + markdown
+                    start += 2
+                }
                 if range.upperBound < text.length {
                     if text.character(at: range.upperBound) != 10 { markdown += "\n\n" }
                 } else if selection.isEmpty {
@@ -339,7 +343,9 @@ final class WritingWindow: NSObject, NSTextViewDelegate {
             default: break
             }
             window.makeFirstResponder(editor)
-            editor.insertLiteral(markdown, replacing: range)
+            if editor.insertLiteral(markdown, replacing: range), kind == .table, live {
+                MarkdownWritingTable.focusEmptyTable(in: editor, at: start)
+            }
         }
     }
 

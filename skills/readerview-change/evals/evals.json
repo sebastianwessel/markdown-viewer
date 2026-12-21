@@ -72,6 +72,16 @@
       "expected_output": "Mount the same Markdown in Live, Source and Read. Check visible token colors and cell positions before and after resize. Edit a cell, undo, and verify source bytes including escaped pipes. Report any modes that could not be exercised."
     },
     {
+      "id": "partial-push",
+      "prompt": "The commit succeeded but the push failed. Another tab still lists the file as modified. Will retrying create a second commit?",
+      "expected_output": "Use a disposable checkout and a simulated rejection. Verify local changes across tabs after dismissal, the pinned review and pending feedback, and a retry using the same commit. Check the expanded PR list after confirmation and avoid loading collapsed lists."
+    },
+    {
+      "id": "empty-table",
+      "prompt": "The sample table works, but pressing Tab right after inserting the default table adds a tab character.",
+      "expected_output": "Insert a blank grid using the actual sheet in Live. Check initial focus, forward and reverse keyboard movement, typing and undo against the original Markdown bytes. Include a fenced example that should stay literal."
+    },
+    {
       "id": "assistant-desktop",
       "prompt": "The reader detects Codex but the integration test reports a sign-in failure. Test a real conversation on a sample file and fix the issue.",
       "expected_output": "Compare the restricted process failure with the desktop reader using only a synthetic document. Verify the destination, context and a follow-up answer. Cover recovery with local fixtures, exclude secrets from reports and keep ordinary CI offline."

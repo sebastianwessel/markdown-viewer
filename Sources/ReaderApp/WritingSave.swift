@@ -136,7 +136,7 @@ final class WritingSessions {
     }
 
     private var gitOperations = Set<String>()
-    var branchChanged: ((URL) -> Void)?
+    var openReaders: () -> [ReaderWindow] = { [] }
 
     func isReserved(_ url: URL) -> Bool {
         let path = key(url)
@@ -175,7 +175,7 @@ final class WritingSessions {
     func switchBranch(in root: URL, perform: () async throws -> Void) async throws {
         try validateBranchSwitch(in: root)
         // Also refresh after an interrupted switch. Git may have changed files.
-        defer { branchChanged?(root) }
+        defer { for reader in openReaders() { reader.branchChanged(in: root) } }
         try await withGitOperation(in: root, perform: perform)
     }
 
@@ -228,8 +228,7 @@ final class WritingSessions {
     }
 
     func didPublishPullUpdate(
-        _ preview: PullUpdatePreview, head: String, sheetHost: NSWindow?, skipSource: ReaderWindow? = nil,
-        submitting: ReaderWindow? = nil
+        _ preview: PullUpdatePreview, head: String, sheetHost: NSWindow?, skipSource: ReaderWindow? = nil
     ) {
         let included = Set(preview.selectedFiles.map(\.path))
         var refreshed = Set<ObjectIdentifier>()
@@ -252,17 +251,16 @@ final class WritingSessions {
                 writer.reviewPull = pull.withHead(head)
             }
         }
-        refreshPullStatuses(in: preview.root, submitting: submitting)
     }
 
-    func refreshPullStatuses(in root: URL, submitting: ReaderWindow?) {
-        var targets: [ReaderWindow] = []
+    func refreshPullStatuses(in root: URL, submitting: ReaderWindow?, branchesChanged: Bool) {
         var seen = Set<ObjectIdentifier>()
-        for reader in windows.values.compactMap(\.readerOwner) + [submitting].compactMap({ $0 }) {
-            if seen.insert(ObjectIdentifier(reader)).inserted { targets.append(reader) }
-        }
-        let tickets = targets.compactMap { reader in
-            reader.beginSharedPullStatusRefresh(in: root).map { (reader, $0) }
+        let readers = openReaders() + windows.values.compactMap(\.readerOwner) + [submitting].compactMap { $0 }
+        let tickets = readers.compactMap { reader -> (ReaderWindow, Int)? in
+            guard seen.insert(ObjectIdentifier(reader)).inserted,
+                let revision = reader.beginSharedPullStatusRefresh(in: root, branchesChanged: branchesChanged)
+            else { return nil }
+            return (reader, revision)
         }
         if !tickets.isEmpty {
             Task {

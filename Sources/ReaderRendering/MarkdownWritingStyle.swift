@@ -6,6 +6,8 @@ import AppKit
 public final class MarkdownWritingStyle: NSObject {
     private static let syntax = NSAttributedString.Key("WritingSyntaxFont")
     private static let verbatim = NSAttributedString.Key("WritingVerbatim")
+    private static let setextTitle = NSAttributedString.Key("WritingSetextTitle")
+    private static let setextUnderline = try! NSRegularExpression(pattern: #"^ {0,3}(?:=+|-+)[ \t]*(?:[\r\n]|$)"#)
     package static let taskState = NSAttributedString.Key("WritingTaskState")
     private static let collapsed = NSFont.systemFont(ofSize: 0.1)
     private static let headingInk = NSColor.readerColor(light: 0x174C98, dark: 0x96C5FF)
@@ -167,6 +169,9 @@ public final class MarkdownWritingStyle: NSObject {
         let full = NSRange(location: 0, length: source.length)
         // Include both halves when Return splits a formatted paragraph.
         var line = source.paragraphRange(for: NSRange(edit.location..<min(edit.upperBound + 1, source.length)))
+        let newUnderline =
+            line.length > 0 && [32, 45, 61].contains(source.character(at: line.location))
+            && Self.setextUnderline.firstMatch(in: source.substring(with: line), range: NSRange(0..<line.length)) != nil
         // Four spaces can mean a nested list or indented code. Keep the parent
         // and its indented children together when either one changes.
         func continuesBlock(at index: Int) -> Bool {
@@ -179,6 +184,19 @@ public final class MarkdownWritingStyle: NSObject {
             line = NSUnionRange(line, source.paragraphRange(for: NSRange(location: line.upperBound, length: 1)))
         }
         let original = source.substring(with: line)
+        // A Setext underline changes the paragraph above it. Follow the
+        // previously styled line endings even if the entire marker was deleted.
+        func titleEnds(at end: Int) -> Bool {
+            end > 0 && text.attribute(Self.setextTitle, at: end - 1, effectiveRange: nil) != nil
+        }
+        while line.upperBound < source.length, titleEnds(at: line.upperBound) {
+            line = NSUnionRange(line, source.lineRange(for: NSRange(location: line.upperBound, length: 1)))
+        }
+        while line.location > 0, newUnderline || titleEnds(at: line.location) {
+            let previous = source.lineRange(for: NSRange(location: line.location - 1, length: 1))
+            guard ![10, 13].contains(source.character(at: previous.location)) else { break }
+            line = NSUnionRange(line, previous)
+        }
         // A cell edit can move every column. Include the header, delimiter,
         // new rows and neighboring rows whose markup just became invalid.
         func tableLine(at index: Int) -> NSRange? {
@@ -241,9 +259,10 @@ public final class MarkdownWritingStyle: NSObject {
         if let metadata {
             text.addAttributes([Self.verbatim: true, .font: mono], range: metadata.headerRange)
         }
+        let markdown = metadata?.maskingHeader(in: source) ?? source
         guard
             let parsed = try? AttributedString(
-                markdown: metadata?.maskingHeader(in: source) ?? source,
+                markdown: live ? MarkdownWritingTable.markingEmptyHeaders(in: markdown) : markdown,
                 options: .init(appliesSourcePositionAttributes: true))
         else { return }
         var lines = MarkdownSourceLines(source)
@@ -378,6 +397,11 @@ public final class MarkdownWritingStyle: NSObject {
     }
 
     private func styleLine(_ text: NSTextStorage, line: NSRange, block: MarkdownBlock) -> NSFont {
+        if let level = block.heading, level <= 2, line.length > 0, text.mutableString.character(at: line.location) != 35
+        {
+            let end = text.mutableString.lineRange(for: line).upperBound
+            text.addAttribute(Self.setextTitle, value: true, range: NSRange(line.upperBound..<end))
+        }
         if live {
             let style = ReaderTextStyle.paragraphStyle(for: block, first: line.location == 0)
             // Blank lines are still present in the source buffer.

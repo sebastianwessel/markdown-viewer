@@ -128,6 +128,74 @@ final class MarkdownWritingTableTests: XCTestCase {
         XCTAssertNil(MarkdownInsertTable.selected(source))
     }
 
+    func testInsertBlankGridFocusNavigationTypingAndUndo() throws {
+        try XCTSkipIf(CGSessionCopyCurrentDictionary() == nil, "Requires a logged-in macOS desktop.")
+        _ = NSApplication.shared
+        let owner = try ReaderWindow()
+        defer { owner.close() }
+        let writer = WritingSessions().show(owner: owner)
+        let host = try XCTUnwrap(writer.host)
+        let editor = writer.editor
+        let intro = "Notes 🧭"
+        editor.insertLiteral(intro, replacing: NSRange())
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.02))
+        writer.insert(.table)
+        let panel = try XCTUnwrap(host.attachedSheet)
+        func views(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(views) }
+        let buttons = views(try XCTUnwrap(panel.contentView)).compactMap { $0 as? NSButton }
+        try XCTUnwrap(buttons.first { $0.title == insertString("Insert") }).performClick(nil)
+        for _ in 0..<100 where host.attachedSheet != nil || editor.string == intro {
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.02))
+        }
+        // Start a new event for typing after the sheet's insertion undo group.
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.02))
+        let prefix = intro + "\n\n"
+        let source = prefix + "|  |  |  |\n| --- | --- | --- |\n|  |  |  |\n|  |  |  |\n"
+        guard editor.string == source else { return XCTFail("The blank grid was not inserted as expected.") }
+        let first = NSRange(location: prefix.utf16.count + 3, length: 0)
+        XCTAssertEqual(editor.selectedRange(), first)
+        let advance = editor.textStorage?.attribute(.kern, at: first.location, effectiveRange: nil) as? CGFloat
+        let width = try XCTUnwrap(editor.textContainer).size.width
+        XCTAssertEqual(try XCTUnwrap(advance), width / 3, accuracy: 3)
+        for _ in 0..<9 { editor.insertTab(nil) }
+        XCTAssertEqual(editor.selectedRange(), first)
+        editor.insertBacktab(nil)
+        XCTAssertEqual(editor.selectedRange(), NSRange(location: source.utf16.count - 2, length: 0))
+        XCTAssertEqual(editor.string, source)
+        editor.insertText("Last", replacementRange: editor.selectedRange())
+        XCTAssertTrue(editor.string.hasSuffix("|  Last|\n"))
+        let undo = try XCTUnwrap(editor.undoManager)
+        undo.undo()
+        XCTAssertEqual(editor.string, source)
+        editor.setSelectedRange(first)
+        editor.insertTab(nil)
+        XCTAssertEqual(editor.selectedRange().location, first.location + 3)
+        writer.setLive(false)
+        XCTAssertFalse(MarkdownWritingTable.move(in: editor, backwards: false))
+        XCTAssertEqual(editor.string, source)
+        undo.undo()
+        XCTAssertEqual(editor.string, intro)
+    }
+
+    func testCompactEmptyTableHonorsFencesAndCRLF() throws {
+        _ = NSApplication.shared
+        let editor = MarkdownWritingTextView(frame: NSRect(x: 0, y: 0, width: 500, height: 300))
+        let grid = "|||\r\n|:---|---:|\r\n|||"
+        let source = "~~~\r\n\(grid)\r\n~~~\r\n\r\n\(grid)"
+        editor.string = source
+        let style = MarkdownWritingStyle()
+        style.apply(to: editor, selection: editor.selectedRange(), live: true, textSize: .standard)
+        let storage = try XCTUnwrap(editor.textStorage)
+        for (options, expected) in [(NSString.CompareOptions(), false), (.backwards, true)] {
+            let start = storage.mutableString.range(of: grid, options: options).location
+            editor.setSelectedRange(NSRange(location: start + 1, length: 0))
+            let ink = storage.attribute(.foregroundColor, at: start, effectiveRange: nil) as? NSColor
+            XCTAssertEqual(ink == .clear, expected)
+            XCTAssertEqual(MarkdownWritingTable.move(in: editor, backwards: false), expected)
+        }
+        XCTAssertEqual(Array(editor.string.utf8), Array(source.utf8))
+    }
+
     func testIncompleteRowsAndFencedTablesStayEditable() throws {
         _ = NSApplication.shared
         let editor = MarkdownWritingTextView(frame: NSRect(x: 0, y: 0, width: 500, height: 300))

@@ -30,16 +30,16 @@ Add a short entry with what you were trying to do, what got in the way and what 
 
 | Feedback | Outcome | Checks |
 | --- | --- | --- |
-| Switch from a PR comment to editing. | Check Out & Edit confirms a clean same-repository switch and opens the verified passage. Check Out Branch also works from the PR sheet. | MD-REVIEW-PULL |
+| Switch from a PR comment to editing. | Check Out & Edit confirms a clean same-repository switch and opens the verified passage. The PR sheet offers checkout when a switch or download is needed. | MD-REVIEW-PULL |
 | Find a branch or return to an open review. | Filter long branch lists by keyboard and resume the last open PR after expanding Pull Requests. Clear Menu removes the saved number. | MD-GIT-TREE-NAVIGATION |
 | Opening Chat can shrink Files. | Preserve Files and the inspector’s previous width. Float Chat when docking it would take too much room. | MD-INTERACTION-CONTINUITY |
 | Evaluate native math. | A one-font sandbox prototype drew the valid examples, preserved separate source selection and fell back on damaged resources. No app dependency added. | MD-READ |
 | Improve connector routing. | The deployment diagram now has zero crossing pairs, down from four. The [benchmark](mermaid-baseline.md) retains the remaining dense and review crossings. | MD-DIAGRAMS |
 | Show the end-to-end author workflow. | Updated screen captures and the two-minute film show checkout, edits, review, one push and a new PR. See the [native interaction review](native-review.md) and [verification record](verification.md). | MD-DISTRIBUTION |
-| Tables, links and code are hard to edit. | Standalone Live tables align and support Tab navigation. ⌘K edits inline link titles and destinations. Read, Live, Source and comparison share TypeScript and TSX colors. | MD-WRITE, MD-READ, MD-GIT-MIXED-RENDERING |
-| Address comments across several documents. | Open the matching passage, apply a suggestion or write changes, review the saved diffs together and push the checked files in one commit. Reply, resolve and reopen GitHub discussions. | MD-REVIEW-PULL |
+| Tables, links and code are hard to edit. | Live tables align and support Tab from the first header, even in a new blank table. ⌘K edits inline link titles and destinations. Read, Live, Source and comparison share TypeScript and TSX colors. | MD-WRITE, MD-READ, MD-GIT-MIXED-RENDERING |
+| Address comments across several documents. | Open the matching passage, apply a suggestion or write changes, review the saved diffs together and push the checked files in one commit. Working changes refresh across tabs even after a failed push. Reply, resolve and reopen GitHub discussions. | MD-REVIEW-PULL |
 | Publish new and modified files together. | Review → Create Pull Request… creates a branch from the verified current tip, commits only checked Markdown files, pushes and opens a PR. The single-file proposal and already-pushed branch remain available. | MD-WRITE, MD-REVIEW-PULL |
-| Create and revise Markdown directly. | Edit a local document in place. Live formats while typing and Tab skips generated closers. Start a project draft in Files and navigate unsaved headings in either writing mode. | MD-WRITE |
+| Create and revise Markdown directly. | Edit a local document in place. Live keeps underlined headings styled while typing and Tab skips generated closers. Start a project draft in Files and navigate unsaved headings in either writing mode. | MD-WRITE |
 | Remember a passage without sending feedback. | Highlight Privately opens Notes at the saved entry. Convert it to a review request only when needed. | MD-REVIEW-PRIVATE |
 | Switch files without losing edits. | Use native project tabs and separate windows. Selecting a sibling while editing an unsaved draft keeps the draft open. | MD-OPEN, MD-BROWSE-DOCS, MD-WRITE |
 | Use existing Finder favorites. | Open the system sidebar directly from the welcome screen or via ⌘O. Project stars stay separate. | MD-OPEN, MD-FILE-SHORTCUTS |

@@ -239,6 +239,9 @@ final class NavigationStateCoherenceTests: XCTestCase {
             XCTAssertFalse(controller.canBeginEditing(files.edited))
             XCTAssertFalse(controller.validateMenuItem(menuItem(#selector(ReaderWindow.editMarkdown(_:)))))
             XCTAssertEqual(session.summaryInput?.snapshot.targetCommit, base)
+            let pinned = try XCTUnwrap(session.summaryInput?.id)
+            WritingSessions().refreshPullStatuses(in: files.root, submitting: controller, branchesChanged: true)
+            XCTAssertEqual(session.summaryInput?.id, pinned)
             XCTAssertEqual(session.branchReviewScope?.isReady, true)
             XCTAssertEqual(inspector.summary.pullNumber, 5)
             XCTAssertTrue(sidebar.isShowingChangedFiles)
@@ -257,6 +260,33 @@ final class NavigationStateCoherenceTests: XCTestCase {
             XCTAssertEqual(try revision("HEAD"), base)
             XCTAssertEqual(try Data(contentsOf: files.edited), local)
         }
+    }
+
+    func testLocalCommitRefreshesWorkingCopyInAnotherTabAfterItsSheetCloses() async throws {
+        _ = NSApplication.shared
+        let files = try Fixture()
+        defer { try? FileManager.default.removeItem(at: files.root) }
+        let controller = try ReaderWindow(url: files.edited)
+        defer { controller.close() }
+        let window = try XCTUnwrap(controller.window)
+        let split = try XCTUnwrap(window.contentViewController as? NSSplitViewController)
+        let session = try XCTUnwrap(split.splitViewItems[1].viewController as? DocumentReviewSession)
+        controller.toggleChanges(nil)
+        try await waitUntil { session.isReady }
+        let before = try XCTUnwrap(session.summaryInput)
+        XCTAssertEqual(before.snapshot.change.status, .modified)
+        let panel = NSPanel()
+        window.beginSheet(panel, completionHandler: nil)
+        try files.git("commit", "-qm", "Selected edits", "--", "Edited.md")
+        let writers = WritingSessions()
+        writers.openReaders = { [controller] }
+        writers.refreshPullStatuses(in: files.root, submitting: nil, branchesChanged: false)
+        XCTAssertEqual(session.summaryInput?.id, before.id)
+        window.endSheet(panel)
+        try await waitUntil { session.summaryInput?.snapshot.change.status == .clean }
+        XCTAssertEqual(session.summaryInput?.snapshot.changes.map(\.path), ["Removed.md"])
+        XCTAssertEqual(session.baseline, .workingTree)
+        XCTAssertEqual(controller.documentURL, files.edited)
     }
 
     func testEditFromWorkingCopyUsesCurrentPassageAndReturnsToComparison() async throws {

@@ -416,8 +416,7 @@ final class PullRequestFilesTests: XCTestCase {
             let window = try XCTUnwrap(owner.window)
             window.makeKeyAndOrderFront(nil)
             let writers = WritingSessions()
-            var refreshed = [URL]()
-            writers.branchChanged = { refreshed.append($0) }
+            writers.openReaders = { [owner] }
             let sheet = PullRequestWorkspace(action: .comments, client: client, preferredPull: source.pull)
             var edit: PullRequestEdit?
             sheet.begin(
@@ -460,13 +459,13 @@ final class PullRequestFilesTests: XCTestCase {
                     .performClick(nil)
                 if cancel {
                     try await wait { panel.attachedSheet == nil && action.isEnabled }
-                    XCTAssertTrue(refreshed.isEmpty)
+                    XCTAssertEqual(owner.documentURL?.lastPathComponent, "Target only.md")
                     XCTAssertEqual(try git("branch", "--show-current"), "main")
                     XCTAssertNil(edit)
                 }
             }
             try await wait { edit != nil }
-            XCTAssertEqual(refreshed, [root])
+            try await wait { owner.documentURL?.lastPathComponent != "Target only.md" }
             let opened = try XCTUnwrap(edit)
             XCTAssertEqual(opened.comment.id, item.id)
             XCTAssertEqual((opened.draft.text as NSString).substring(with: opened.selection), "Update **this**.")

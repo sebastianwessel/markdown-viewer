@@ -51,27 +51,29 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
     private var publishing = false
     private var preview: PullUpdatePreview?
     private var localCommit: String?
-    private var completionSHA: String?
+    private var lastResult: PullUpdateResult?
 
     static func present(
         on parent: NSWindow, prepare: @escaping Prepare, publish: @escaping Publish,
-        completion: @escaping (String) -> Void
+        completion: @escaping (PullUpdateResult) -> Void
     ) {
         PullUpdateSheet(action: .update(publish)).begin(on: parent, prepare: prepare, completion: completion)
     }
 
     static func presentCreation(
         on parent: NSWindow, prepare: @escaping Prepare, publish: @escaping PublishCreation,
-        completion: @escaping (String) -> Void
+        completion: @escaping (PullUpdateResult) -> Void
     ) {
         PullUpdateSheet(action: .create(publish)).begin(on: parent, prepare: prepare, completion: completion)
     }
 
-    private func begin(on parent: NSWindow, prepare: @escaping Prepare, completion: @escaping (String) -> Void) {
+    private func begin(
+        on parent: NSWindow, prepare: @escaping Prepare, completion: @escaping (PullUpdateResult) -> Void
+    ) {
         guard parent.attachedSheet == nil else { return }
         parent.beginSheet(panel) { [self] _ in
             loading?.cancel()
-            if let completionSHA { completion(completionSHA) }
+            if let lastResult { completion(lastResult) }
         }
         load(prepare)
     }
@@ -402,12 +404,12 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
         Task {
             do {
                 let result = try await submit()
+                lastResult = result
                 publishing = false
                 progress.indicate(nil)
                 cancel.isEnabled = true
                 switch result {
                 case .created(let sha, let url):
-                    completionSHA = sha
                     createdURL = url
                     open.toolTip = url.absoluteString
                     open.isHidden = false
@@ -415,10 +417,8 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
                 case .branchPushed(let sha):
                     offerRetry(sha, key: "branchPushed", retry: "retryCreation")
                 case .pushed(let sha):
-                    completionSHA = sha
                     finish(description("pushed", sha))
                 case .indexFailure(let sha):
-                    if creating { completionSHA = sha }
                     finish(description("indexFailure", sha))
                 case .committed(let sha):
                     offerRetry(sha, key: "committed")
@@ -448,7 +448,6 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
             !creating && localCommit == nil && preview?.pendingCommit == nil && preview?.selection.contains(row) == true
         localCommit = sha
         if creating {
-            completionSHA = sha
             cancel.title = gitHubReviewString("Done")
         }
         if refresh { inspect(row) }

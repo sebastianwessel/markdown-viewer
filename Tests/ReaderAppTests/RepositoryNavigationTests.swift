@@ -107,13 +107,18 @@ final class RepositoryNavigationTests: XCTestCase {
         navigation.isEnabled = false
         XCTAssertFalse(try button(3, in: outline).isEnabled)
         XCTAssertTrue(outline.isEnabled)
-        navigation.refreshAfterCreation()
+        let updated = fixture.withHead(String(repeating: "d", count: 40))
+        navigation.readPulls = { _ in [updated, updated] }
+        navigation.refreshAfterGitChange(branchesChanged: false)
         navigation.isEnabled = true
         try await waitForRows(7, in: outline)
-        XCTAssertTrue(try button(3, in: outline).attributedTitle.string.contains("#42"))
+        entry.performClick(nil)
+        XCTAssertEqual(results, [nil, pull], "The previous PR entry should be invalidated")
+        try button(3, in: outline).performClick(nil)
+        XCTAssertEqual(results, [nil, pull, updated])
         navigation.update(root: nil, baseline: .workingTree, pullNumber: nil)
         entry.performClick(nil)
-        XCTAssertEqual(results, [nil, pull], "An old PR cannot be opened after leaving its repository")
+        XCTAssertEqual(results, [nil, pull, updated], "An old PR cannot be opened after leaving its repository")
         XCTAssertEqual(outline.numberOfRows, 1)
         XCTAssertEqual(outline.selectedRow, 0)
     }

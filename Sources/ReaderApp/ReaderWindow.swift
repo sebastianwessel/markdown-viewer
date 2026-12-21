@@ -550,7 +550,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
 
     func branchChanged(in root: URL) {
         guard root == repositoryRoot else { return }
-        reviewSidebar.repositoryNavigation.refreshAfterCreation()
+        reviewSidebar.repositoryNavigation.refreshAfterGitChange(branchesChanged: true)
         reviewSidebar.refreshFiles()
         // The count still describes the pinned revisions. Recheck the branch
         // before offering editing actions in the next comments sheet.
@@ -667,10 +667,18 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         statusRevision &+= 1
     }
 
-    func beginSharedPullStatusRefresh(in root: URL) -> Int? {
-        guard repositoryRoot == root, !comparison.isActive, !reviewingFiles, pendingFileReview == nil else {
+    func beginSharedPullStatusRefresh(in root: URL, branchesChanged: Bool) -> Int? {
+        guard repositoryRoot == root else { return nil }
+        reviewSidebar.repositoryNavigation.refreshAfterGitChange(branchesChanged: branchesChanged)
+        pullCommentsUsed = true
+        if comparison.isActive {
+            if comparison.baseline == .workingTree {
+                pendingBranchRefresh = root
+                refreshSavedDocument()
+            }
             return nil
         }
+        guard !reviewingFiles, pendingFileReview == nil else { return nil }
         cancelStatusRequest()
         return statusRevision
     }
@@ -1578,20 +1586,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
                         }
                     },
                     completion: { [weak self] _ in
-                        DispatchQueue.main.async {
-                            guard let self, self.repositoryRoot == root else { return }
-                            self.reviewSidebar.repositoryNavigation.refreshAfterCreation()
-                            if self.comparison.isActive, self.comparison.baseline == .workingTree, let file,
-                                self.documentURL == file, self.canLeaveDocument()
-                            {
-                                self.reloadComparison(file)
-                            }
-                            if let sessions = self.writingSessions {
-                                sessions.refreshPullStatuses(in: root, submitting: self)
-                            } else {
-                                self.refreshFileStatuses()
-                            }
-                        }
+                        sessions.refreshPullStatuses(in: root, submitting: self, branchesChanged: true)
                     })
                 return
             }
@@ -1606,15 +1601,13 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
                     if case .pushed = result { published = preview }
                     return result
                 },
-                completion: { [weak self, weak editor, weak source] sha in
-                    if let published {
-                        self?.writingSessions?.didPublishPullUpdate(
-                            published, head: sha, sheetHost: window, skipSource: source, submitting: self)
-                        if self?.writingSessions == nil { editor?.reviewComment = nil }
-                    }
+                completion: { [weak self, weak editor, weak source] result in
+                    // A local commit changes HEAD even when the push could not be verified.
+                    sessions.refreshPullStatuses(in: root, submitting: self, branchesChanged: false)
+                    guard case .pushed(let sha) = result, let published else { return }
+                    sessions.didPublishPullUpdate(published, head: sha, sheetHost: window, skipSource: source)
+                    if self?.writingSessions == nil { editor?.reviewComment = nil }
                     DispatchQueue.main.async {
-                        guard let self else { return }
-                        if self.writingSessions == nil { self.refreshFileStatuses() }
                         guard let preferred, let source else { return }
                         source.refreshUpdatedPull(preferred, in: root, head: sha)
                     }

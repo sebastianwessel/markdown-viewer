@@ -98,7 +98,7 @@ Type `/` at the start of a line or after a space to browse commands. Type a few 
 Use the **Insert** button (+) in the toolbar for any of these items.
 
 - **Link** (⌘K) adds a destination to selected words. Try a web address, `#heading` or `guide.md`. Hover over a link to check its destination. Select part of its label and press **⌘K** to edit the text, address or optional title. You can also edit an image title with **Image**.
-- **Table** lets you fill in headers and cells and align each column. In **Live**, use **Tab** and **Shift-Tab** to select the next or previous cell. Type to replace its contents. **Source** shows the pipes and column alignment markers. You can also start by selecting tab-separated text.
+- **Table** lets you fill in headers and cells and align each column. A blank table opens in its first header in **Live**. Use **Tab** and **Shift-Tab** to select the next or previous cell. Type to replace its contents. **Source** shows the pipes and column alignment markers. You can also start by selecting tab-separated text.
 - **Image** adds a reference and alternative text. Save the document first to choose a local image in the same folder or a subfolder.
 - **Mermaid Diagram** offers flowchart, sequence and state templates. Enter the diagram code without backticks and check the preview. You can still insert the source if the diagram can’t render.
 
@@ -169,7 +169,7 @@ Click the icon between the folder name and the star to choose what to browse.
 - **Recents** lists the last 20 documents you opened in this project. The order stays steady as you browse. Leave Recents and return to see the newest first.
 - **Favorites** lists starred documents alphabetically. Click the star to add or remove the open document. Control-click another file to add or remove it from Favorites.
 
-In a Git checkout, **Branches**, **Pull Requests** and **Files** share one scrolling list. Expand or collapse each group using its disclosure arrow. Expand **Branches** to compare your checkout with another local or fetched remote branch. The current branch is already one side of the comparison. If a branch is missing, fetch it in your Git client, then collapse and reopen **Branches**. Expand **Pull Requests** to ask GitHub for open requests, then click a title. The lists load on demand. A checkmark identifies the active comparison and the selection marks your open file. Your checkout stays on its current branch.
+In a Git checkout, **Branches**, **Pull Requests** and **Files** share one scrolling list. Expand or collapse each group using its disclosure arrow. Expand **Branches** to compare your checkout with another local or fetched remote branch. The current branch is already one side of the comparison. If a branch is missing, fetch it in your Git client, then collapse and reopen **Branches**. Expand **Pull Requests** to ask GitHub for open requests, then click a title. The lists load on demand. An open PR list refreshes after you commit in the app. After an external push, collapse and reopen **Pull Requests**. A checkmark identifies the active comparison and the selection marks your open file. Your checkout stays on its current branch.
 
 If there are more than 12 alternatives, type part of a name in **Filter branches**. Use **↑** or **↓** and **Return** to compare. Press **Escape** in the field to clear the filter. To return to your last open review, expand **Pull Requests** and choose **Resume #…**. The app checks the revisions again. **File → Open Recent → Clear Menu** removes the remembered numbers.
 
@@ -345,7 +345,7 @@ Choose an open PR, paste its GitHub.com URL or enter `42`, `#42`, `pull/42` or `
 
 **Compare** automatically sets both sides to the PR’s exact source and target commits. You keep your checkout and any uncommitted changes. To see newer commits after a push, open the PR again. Changing either selector starts a separate comparison. **Read**, **Open in Editor** and **Share** use your local file, which can differ from the PR.
 
-**Check Out Branch…** lets you work on an open PR from the same repository. Check the GitHub account, project, branch names and commit before confirming. The app downloads missing revisions if needed, then creates the local branch, reuses it or advances it without a merge. Switching changes the project files on your Mac. Other PR comparisons keep their pinned revisions.
+For a PR from the same repository, **Check Out Branch…** appears when you need to switch branches or download missing revisions. If you already have the branch and both commits, choose **Compare**. Check the GitHub account, project, branch names and commit before confirming. The app downloads missing revisions if needed, then creates the local branch, reuses it or advances it without a merge. Switching changes the project files on your Mac. Other PR comparisons keep their pinned revisions.
 
 Save drafts and close the project’s editor tabs first. Commit or set aside local changes, including untracked files. Use your Git client for forks, diverged branches, other worktrees or unfinished Git operations. If the switch stops partway through, check the current branch before editing.
 
@@ -390,7 +390,7 @@ Use the GitHub build with GitHub CLI signed in. Check out the source branch of a
 
 Only modified, tracked Markdown files are eligible. Save other drafts before opening the sheet. The review can hold up to 64 MiB of Markdown across both versions of all eligible files. Untracked files, staged changes and unsaved drafts stay out of the commit. If a checked file changes, reopen the review to inspect the new version.
 
-If the push fails or GitHub doesn’t confirm it, **Retry Push** checks the branch first and reuses the same local commit. Its file selection is locked. You can also reopen **Update Pull Request…** before making further changes. If someone updated the branch, fetch the changes and review again.
+When you close the sheet, working comparisons in this project reflect the local commit. A clean file can still be waiting for a push. If the push fails or GitHub doesn’t confirm it, **Retry Push** checks the branch first and reuses the same local commit. Its file selection is locked. You can also reopen **Update Pull Request…** before making further changes. If someone updated the branch, fetch the changes and review again.
 
 Use your Git client for forks, other unpushed commits, staged files, renames, deletions, merges, or projects that require hooks, signing or special file conversions.
 

@@ -19,6 +19,7 @@ final class PullRequestWorkspaceTests: XCTestCase {
         var remoteCommit = headID
         var state = "open"
         var repository = "editor/docs"
+        var includeAlternative = false
         var forcePush = false
         var requests: [String] = []
         var comments: [[String: Any]] = []
@@ -117,6 +118,11 @@ final class PullRequestWorkspaceTests: XCTestCase {
                         "base":{"ref":"main","sha":"\(baseID)","repo":{"full_name":"\(repository)"}}}
                         """
                     if forcePush { remoteCommit = otherID }
+                    if includeAlternative, !path.hasSuffix("/42") {
+                        let other = body.replacingOccurrences(of: "42", with: "43")
+                            .replacingOccurrences(of: "topic", with: "alternate")
+                        return Data("[\(body),\(other)]".utf8)
+                    }
                     return Data((path.hasSuffix("/42") ? body : "[\(body)]").utf8)
                 default: XCTFail("Unexpected GitHub endpoint \(path)")
                 }
@@ -230,6 +236,73 @@ final class PullRequestWorkspaceTests: XCTestCase {
         primary.performClick(nil)
         for _ in 0..<150 where compared == nil { try await Task.sleep(for: .milliseconds(20)) }
         XCTAssertEqual(compared, 42)
+    }
+
+    @MainActor
+    func testCheckoutActionTracksBranchAndMissingRevisionsAcrossBothTabs() async throws {
+        _ = NSApplication.shared
+        let checkout = Checkout()
+        let client = checkout.client()
+        let preferred = try await client.openPulls(in: "editor/docs").first
+        let parent = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 650, height: 480),
+            styleMask: [.titled], backing: .buffered, defer: false)
+        parent.isReleasedWhenClosed = false
+        defer { parent.close() }
+        func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+        func wait(_ ready: () -> Bool) async throws {
+            for _ in 0..<150 where !ready() { try await Task.sleep(for: .milliseconds(20)) }
+            XCTAssertTrue(ready())
+        }
+        for (branch, base, needsCheckout, cached) in [
+            ("topic", baseID, false, false), ("other", baseID, true, false), ("topic", "missing", true, false),
+            ("topic", baseID, false, true), ("other", baseID, true, true),
+        ] {
+            checkout.branch = "refs/heads/" + branch
+            checkout.localBase = base
+            checkout.includeAlternative = !cached && !needsCheckout
+            let comments = cached ? try await client.inlineComments(target()) : nil
+            checkout.requests = []
+            let sheet = PullRequestWorkspace(
+                action: cached ? .comments : .open, client: client, preferredPull: preferred, initialComments: comments)
+            sheet.begin(on: parent, writers: WritingSessions()) { _, _, _ in XCTFail("Unexpected comparison") }
+            let panel = sheet.panel
+            defer { if parent.attachedSheet === panel { parent.endSheet(panel) } }
+            let controls = descendants(try XCTUnwrap(panel.contentView))
+            let buttons = controls.compactMap { $0 as? NSButton }
+            let action = try XCTUnwrap(buttons.first { $0.title == pullRequestString("checkoutAction") })
+            let title = cached ? pullRequestString("commentsButton") : gitHubReviewString("Compare")
+            let primary = try XCTUnwrap(buttons.first { $0.title == title })
+            let progress = try XCTUnwrap(controls.compactMap { $0 as? NSProgressIndicator }.first)
+            let mode = try XCTUnwrap(controls.compactMap { $0 as? NSSegmentedControl }.first)
+            let picker = try XCTUnwrap(controls.compactMap { $0 as? NSPopUpButton }.first)
+            let field = try XCTUnwrap(
+                controls.compactMap { $0 as? NSTextField }.first {
+                    $0.accessibilityLabel() == pullRequestString("input")
+                })
+            try await wait { primary.isEnabled && progress.isHidden && action.isHidden != needsCheckout }
+            XCTAssertEqual(!picker.isHidden, checkout.includeAlternative)
+            XCTAssertEqual(checkout.requests, cached ? [] : ["repos/editor/docs/pulls?state=open&per_page=100&page=1"])
+            for index in cached ? [0] : [1, 0] {
+                mode.selectedSegment = index
+                XCTAssertTrue(mode.sendAction(mode.action, to: mode.target))
+                try await wait { primary.isEnabled }
+                XCTAssertEqual(!action.isHidden, needsCheckout)
+                XCTAssertEqual(!picker.isHidden, checkout.includeAlternative)
+                XCTAssertEqual(field.stringValue, "#42")
+            }
+            if cached { XCTAssertTrue(checkout.requests.isEmpty) }
+            if checkout.includeAlternative {
+                let alternate = try XCTUnwrap(picker.itemArray.first { $0.tag == 43 })
+                XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(alternate.action), to: alternate.target, from: alternate))
+                try await wait { !action.isHidden }
+                XCTAssertEqual(field.stringValue, "#43")
+            }
+            field.stringValue = "#58"
+            sheet.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: field))
+            XCTAssertTrue(primary.isEnabled)
+            XCTAssertFalse(action.isHidden)
+        }
     }
 
     @MainActor
