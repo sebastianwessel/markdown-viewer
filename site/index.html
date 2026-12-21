@@ -3,30 +3,85 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Markdown Viewer for Mac — Read, write and review Markdown</title>
-  <meta name="description" content="Read and edit Markdown on Mac. Trace a paragraph through Git history, check instructions with Assistant and review pull requests across files.">
+  <title>Markdown Viewer for Mac — Markdown editor and Git review</title>
+  <meta name="description" content="Preview Markdown in Finder, edit tables and diagrams, compare Git revisions and review GitHub pull requests in a free, open-source Mac app.">
   <link rel="canonical" href="https://sebastianwessel.github.io/markdown-viewer/">
-  <meta name="robots" content="max-image-preview:large">
+  <meta name="robots" content="index, follow, max-image-preview:large">
+  <link rel="sitemap" type="application/xml" href="./sitemap.xml">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Markdown Viewer">
   <meta property="og:locale" content="en_US">
   <meta property="og:url" content="https://sebastianwessel.github.io/markdown-viewer/">
-  <meta property="og:title" content="Markdown Viewer for Mac — Read, write and review Markdown">
-  <meta property="og:description" content="Read and edit Markdown on Mac. Trace a paragraph through Git history, check instructions with Assistant and review pull requests across files.">
-  <meta property="og:image" content="https://sebastianwessel.github.io/markdown-viewer/assets/social-review.jpg">
+  <meta property="og:title" content="Markdown Viewer for Mac — Markdown editor and Git review">
+  <meta property="og:description" content="Preview Markdown in Finder, edit tables and diagrams, compare Git revisions and review GitHub pull requests in a free, open-source Mac app.">
+  <meta property="og:image" content="https://sebastianwessel.github.io/markdown-viewer/assets/share-home.jpg">
+  <meta property="og:image:secure_url" content="https://sebastianwessel.github.io/markdown-viewer/assets/share-home.jpg">
   <meta property="og:image:type" content="image/jpeg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="Markdown Viewer for Mac compares two versions of a guide in dark mode. The Changes list shows the timeout and rollback threshold edits.">
+  <meta property="og:image:alt" content="Markdown Viewer for Mac comparing two versions of the Atlas rollout plan with highlighted changes in dark mode.">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="Markdown Viewer for Mac — Read, write and review Markdown">
-  <meta name="twitter:description" content="Read and edit Markdown on Mac. Trace a paragraph through Git history, check instructions with Assistant and review pull requests across files.">
-  <meta name="twitter:image" content="https://sebastianwessel.github.io/markdown-viewer/assets/social-review.jpg">
-  <meta name="twitter:image:alt" content="Markdown Viewer for Mac compares two versions of a guide in dark mode. The Changes list shows the timeout and rollback threshold edits.">
+  <meta name="twitter:title" content="Markdown Viewer for Mac — Markdown editor and Git review">
+  <meta name="twitter:description" content="Preview Markdown in Finder, edit tables and diagrams, compare Git revisions and review GitHub pull requests in a free, open-source Mac app.">
+  <meta name="twitter:image" content="https://sebastianwessel.github.io/markdown-viewer/assets/share-home.jpg">
+  <meta name="twitter:image:alt" content="Markdown Viewer for Mac comparing two versions of the Atlas rollout plan with highlighted changes in dark mode.">
   <link rel="apple-touch-icon" href="./assets/icon.png">
   <link rel="icon" href="./assets/icon.png">
   <link rel="preload" href="./assets/inter.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="./product.css">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "WebPage",
+    "@id": "https://sebastianwessel.github.io/markdown-viewer/#page",
+    "url": "https://sebastianwessel.github.io/markdown-viewer/",
+    "name": "Markdown Viewer for Mac — Markdown editor and Git review",
+    "description": "Preview Markdown in Finder, edit tables and diagrams, compare Git revisions and review GitHub pull requests in a free, open-source Mac app.",
+    "inLanguage": "en",
+    "isPartOf": {
+      "@type": "WebSite",
+      "@id": "https://sebastianwessel.github.io/markdown-viewer/#site",
+      "url": "https://sebastianwessel.github.io/markdown-viewer/",
+      "name": "Markdown Viewer"
+    },
+    "primaryImageOfPage": {
+      "@type": "ImageObject",
+      "url": "https://sebastianwessel.github.io/markdown-viewer/assets/share-home.jpg",
+      "width": 1200,
+      "height": 630,
+      "caption": "Markdown Viewer for Mac comparing two versions of the Atlas rollout plan with highlighted changes in dark mode."
+    },
+    "mainEntity": {
+      "@type": "SoftwareApplication",
+      "@id": "https://sebastianwessel.github.io/markdown-viewer/#app",
+      "name": "Markdown Viewer",
+      "url": "https://sebastianwessel.github.io/markdown-viewer/",
+      "operatingSystem": "macOS 26 or later",
+      "processorRequirements": "Apple silicon",
+      "applicationCategory": "ProductivityApplication",
+      "isAccessibleForFree": true,
+      "offers": {
+        "@type": "Offer",
+        "price": 0,
+        "priceCurrency": "USD"
+      },
+      "license": "https://www.apache.org/licenses/LICENSE-2.0",
+      "installUrl": "https://sebastianwessel.github.io/markdown-viewer/guide.html#install",
+      "downloadUrl": "https://github.com/sebastianwessel/markdown-viewer/releases/latest/download/MarkdownViewer-macOS-arm64.zip",
+      "softwareHelp": {
+        "@type": "WebPage",
+        "@id": "https://sebastianwessel.github.io/markdown-viewer/guide.html#page",
+        "url": "https://sebastianwessel.github.io/markdown-viewer/guide.html"
+      },
+      "screenshot": "https://sebastianwessel.github.io/markdown-viewer/assets/rollout-dark.webp",
+      "image": "https://sebastianwessel.github.io/markdown-viewer/assets/share-home.jpg",
+      "author": {
+        "@type": "Person",
+        "name": "Sebastian Wessel"
+      }
+    }
+  }
+  </script>
   <script defer src="./site.js"></script>
 </head>
 <body class="landing">
@@ -180,7 +235,7 @@
         <div><span>Homebrew</span><button aria-live="polite" hidden>Copy command</button></div>
         <pre><code>brew install --cask sebastianwessel/tap/markdown-viewer</code></pre>
       </div>
-      <p class="availability">The ZIP and Homebrew build are ad-hoc signed. macOS may block them until Apple notarizes the app.</p>
+      <p class="availability">Homebrew and the direct download use the same release. Check the release notes for signing and compatibility details.</p>
     </div>
   </section>
 </main>

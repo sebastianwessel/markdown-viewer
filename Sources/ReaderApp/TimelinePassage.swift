@@ -13,53 +13,104 @@ struct TimelinePassage: Sendable {
     let partial: Bool
 
     static func track(_ revisions: [(before: String, after: String)], selection: NSRange) -> TimelinePassage {
-        var found: [Match] = []
-        func result(partial: Bool) -> Self { Self(matches: found.reversed(), partial: partial) }
+        let trace = walk(revisions, selections: [selection], limit: .max)[0]
+        return Self(matches: trace.matches.reversed(), partial: trace.partial)
+    }
 
-        guard let latest = revisions.last else { return result(partial: false) }
-        guard var current = Snapshot(latest.after), var target = current.block(at: selection) else {
-            return result(partial: true)
+    /// The Assistant only needs to know which citations have a second reliable
+    /// version. Parse each revision once and stop following a range after that.
+    static func traceable(_ revisions: [(before: String, after: String)], selections: Set<NSRange>) -> Set<NSRange> {
+        guard !selections.isEmpty, revisions.count > 1 else { return [] }
+        let traces = walk(revisions, selections: Array(selections), limit: 2)
+        return Set(traces.compactMap { $0.matches.count > 1 ? $0.selection : nil })
+    }
+
+    private static func walk(
+        _ revisions: [(before: String, after: String)], selections: [NSRange], limit: Int
+    ) -> [Trace] {
+        var traces = selections.map { Trace(selection: $0) }
+        guard let latest = revisions.last else { return traces }
+        guard var current = Snapshot(latest.after) else {
+            for index in traces.indices { traces[index].partial = true }
+            return traces
+        }
+        for index in traces.indices {
+            traces[index].target = current.block(at: traces[index].selection)
+            traces[index].partial = traces[index].target == nil
         }
         var budget = 32 * 1024 * 1024
         for index in revisions.indices.reversed() {
+            guard traces.contains(where: { $0.target != nil }) else { break }
             let pair = revisions[index]
             budget -= pair.before.utf8.count + pair.after.utf8.count
             guard !Task.isCancelled, budget >= 0, pair.after.utf8.elementsEqual(current.source.utf8),
                 let previous = Snapshot(pair.before)
-            else { return result(partial: true) }
+            else {
+                for slot in traces.indices where traces[slot].target != nil { traces[slot].partial = true }
+                break
+            }
+            for slot in traces.indices where traces[slot].target != nil {
+                traces[slot].step(at: index, from: current, to: previous)
+                if traces[slot].matches.count >= limit { traces[slot].target = nil }
+            }
+            current = previous
+        }
+        return traces
+    }
 
+    /// Each passage stops independently on an insertion or an ambiguous match.
+    /// The two parsed snapshots are shared only for the duration of this step.
+    private struct Trace {
+        let selection: NSRange
+        var target: Int?
+        var matches: [Match] = []
+        var partial = false
+
+        mutating func step(at index: Int, from current: Snapshot, to previous: Snapshot) {
+            guard let target else { return }
+            self.target = nil
             let text = current.blocks[target].text
-            guard current.positions[text] == target else { return result(partial: true) }
+            guard current.positions[text] == target else {
+                partial = true
+                return
+            }
             let prior: Int
             if let exact = previous.positions[text] {
-                guard exact >= 0 else { return result(partial: true) }
+                guard exact >= 0 else {
+                    partial = true
+                    return
+                }
                 prior = exact
             } else {
                 // Bracket the change by the closest surviving unique neighbors.
                 // Never carry an offset across an insertion or a missing revision.
                 let left = current.anchor(in: previous, from: target, step: -1)
                 let right = current.anchor(in: previous, from: target, step: 1)
-                guard left.old < right.old else { return result(partial: true) }
+                guard left.old < right.old else {
+                    partial = true
+                    return
+                }
                 let old = (left.old + 1)..<right.old
                 let new = (left.new + 1)..<right.new
                 if old.isEmpty {
-                    found.append(Match(index: index, before: nil, after: current.blocks[target].range))
-                    return result(partial: false)
+                    matches.append(Match(index: index, before: nil, after: current.blocks[target].range))
+                    return
                 }
                 guard let candidate = previous.closest(to: text, in: old),
                     current.positions[previous.blocks[candidate].text] == nil,
                     current.closest(to: previous.blocks[candidate].text, in: new) == target
-                else { return result(partial: true) }
+                else {
+                    partial = true
+                    return
+                }
                 prior = candidate
             }
             if !previous.blocks[prior].text.utf8.elementsEqual(text.utf8) {
-                found.append(
+                matches.append(
                     Match(index: index, before: previous.blocks[prior].range, after: current.blocks[target].range))
             }
-            current = previous
-            target = prior
+            self.target = prior
         }
-        return result(partial: false)
     }
 
     private struct Snapshot {
@@ -78,6 +129,7 @@ struct TimelinePassage: Sendable {
             var contents = 0
             var prose: NSRange?
             var fence: String?
+            let blockPrefix = #/^(?:#{1,6}(?:\s|$)|>|\||(?:[-+*]|[0-9]{1,9}[.)])\s)/#
             while start < raw.length {
                 guard blocks.count < 20_000, !Task.isCancelled else { return nil }
                 raw.getLineStart(nil, end: &end, contentsEnd: &contents, for: NSRange(location: start, length: 0))
@@ -87,7 +139,7 @@ struct TimelinePassage: Sendable {
                 let delimiter = line.hasPrefix("```") || line.hasPrefix("~~~")
                 let separate =
                     fence != nil || delimiter || line.isEmpty
-                    || line.firstMatch(of: #/^(?:#{1,6}(?:\s|$)|>|\||(?:[-+*]|[0-9]{1,9}[.)])\s)/#) != nil
+                    || line.firstMatch(of: blockPrefix) != nil
                 if separate {
                     if let prose { append(prose, raw) }
                     prose = nil

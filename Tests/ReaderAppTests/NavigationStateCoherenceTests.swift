@@ -727,14 +727,19 @@ final class NavigationStateCoherenceTests: XCTestCase {
             let inspector = try XCTUnwrap(split.splitViewItems[2].viewController as? ContentsSidebar)
             inspector.onOpenAssistant?()
             let model = try XCTUnwrap(controller.activeAssistant?.analysis)
-            let answer = AssistantEvidence.parse("[question] Which unit? [[cite:\(question)]]", in: source)
+            let answer = AssistantEvidence.parse(
+                "[question] Which unit? [[cite:\(question)]]\n[question] Which guide? [[cite:Original guide]]",
+                in: source)
             model.load(
                 source: source, turn: .init(question: "Review", answer: answer.answer, evidence: answer.evidence))
             let finding = try XCTUnwrap(model.findings.items.first)
             try await waitUntil { model.hasHistory(finding) }
-            let other = (source as NSString).range(of: "Original guide")
-            let canTraceUnchanged = await session.timeline.canTrace(other)
-            XCTAssertFalse(canTraceUnchanged)
+            XCTAssertEqual(model.findings.items.count, 2)
+            XCTAssertFalse(model.hasHistory(try XCTUnwrap(model.findings.items.last)))
+            model.stale = true
+            XCTAssertFalse(model.hasHistory(finding))
+            model.stale = false
+            try await waitUntil { model.hasHistory(finding) }
             model.perform(.history, at: 0, revision: UUID())
             XCTAssertFalse(session.isActive)
             model.perform(.history, at: 0, revision: model.revision)

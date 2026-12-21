@@ -31,6 +31,14 @@ for (const name of readdirSync('site').filter(name => name.endsWith('.html'))) {
 
 function check(ref) {
   const url = new URL(ref, base);
+  if (url.origin === 'https://github.com') {
+    // These pages and release notes are shipped alongside the linked examples.
+    const project = url.pathname.match(/^\/sebastianwessel\/markdown-viewer\/(blob|tree)\/(?:main|v\d+\.\d+\.\d+)\/(.+)$/);
+    if (project) {
+      const file = statSync(decodeURIComponent(project[2]));
+      assert(project[1] === 'tree' ? file.isDirectory() : file.isFile(), 'Missing GitHub target: ' + ref);
+    }
+  }
   if (url.origin !== base.origin) return;
   assert(url.pathname.startsWith(base.pathname), 'Outside the Pages project: ' + ref);
   const name = decodeURIComponent(url.pathname.slice(base.pathname.length)) || 'index.html';
@@ -39,12 +47,22 @@ function check(ref) {
   if (url.hash) assert(pages.get(name)?.ids.includes(url.hash.slice(1)), 'Missing section: ' + ref);
 }
 
+const notes = readdirSync('docs/releases').filter(file => file.endsWith('.md')).map(file => join('docs/releases', file));
+for (const file of ['README.md', 'docs/reader-guide.md', 'docs/releasing.md', ...notes]) {
+  const markdown = readFileSync(file, 'utf8');
+  for (const [, ref] of markdown.matchAll(/\]\((https:\/\/[^)\s]+)\)/g)) check(ref);
+}
+
 // Link preview crawlers read the original head without running site.js.
 const previews = new Set();
+const canonical = new Set();
 function checkPreview(name, html) {
   const head = html.split('</head>')[0];
   const url = new URL(name === 'index.html' ? './' : name, base).href;
-  assert.equal(head.match(/<link rel="canonical" href="([^"]+)"/)?.[1], url, name + ' canonical URL');
+  assert.deepEqual([...head.matchAll(/<link rel="canonical" href="([^"]+)"/g)].map(m => m[1]), [url], name + ' canonical URL');
+  canonical.add(url);
+  assert.match(head, /<meta name="robots" content="index, follow, max-image-preview:large">/);
+  assert.match(head, /<link rel="sitemap" type="application\/xml" href="\.\/sitemap.xml">/);
   const meta = new Map();
   for (const [, attribute, key, content] of head.matchAll(/<meta (property|name)="((?:og|twitter):[^"]+)" content="([^"]*)"/g)) {
     assert.equal(attribute, key.startsWith('og:') ? 'property' : 'name', name + ' ' + key);
@@ -53,12 +71,38 @@ function checkPreview(name, html) {
   }
   assert.equal(meta.get('og:url'), url);
   assert.equal(meta.get('og:type'), 'website');
+  assert.equal(meta.get('og:site_name'), 'Markdown Viewer');
+  assert.equal(meta.get('og:locale'), 'en_US');
+  assert.equal(meta.get('og:title'), head.match(/<title>([^<]+)<\/title>/)?.[1]);
+  assert.equal(meta.get('og:description'), head.match(/<meta name="description" content="([^"]+)"/)?.[1]);
   assert.equal(meta.get('twitter:card'), 'summary_large_image');
   for (const key of ['title', 'description', 'image', 'image:alt']) {
     assert(meta.has('og:' + key), name + ' needs og:' + key);
     assert.equal(meta.get('twitter:' + key), meta.get('og:' + key), name + ' inconsistent ' + key);
   }
   const image = meta.get('og:image');
+  assert.equal(meta.get('og:image:secure_url'), image);
+  const page = JSON.parse(head.match(/<script type="application\/ld\+json">([\s\S]+?)<\/script>/)?.[1]);
+  assert.equal(page['@context'], 'https://schema.org');
+  assert.equal(page['@type'], 'WebPage');
+  assert.equal(page.url, url);
+  assert.equal(page.name, meta.get('og:title'));
+  assert.equal(page.description, meta.get('og:description'));
+  assert.equal(page.isPartOf.url, base.href);
+  assert.equal(page.primaryImageOfPage.url, image);
+  assert.equal(page.primaryImageOfPage.caption, meta.get('og:image:alt'));
+  assert.equal(page.primaryImageOfPage.width, 1200);
+  assert.equal(page.primaryImageOfPage.height, 630);
+  if (name === 'index.html') {
+    const app = page.mainEntity;
+    assert.equal(app['@type'], 'SoftwareApplication');
+    assert.equal(app.name, meta.get('og:site_name'));
+    assert.equal(app.offers.price, 0);
+    assert.equal(app.isAccessibleForFree, true);
+    assert.equal(app.image, image);
+    assert(html.includes('href="' + app.downloadUrl + '"'), 'Structured data must describe the visible download');
+    for (const ref of [app.screenshot, app.installUrl, app.softwareHelp.url]) check(ref);
+  }
   const asset = image.slice(base.href.length);
   assert(image.startsWith(base.href) && /^assets\/[\w-]+\.jpg$/.test(asset), name + ' needs a hosted JPEG');
   assert(!previews.has(image), name + ' needs its own preview image');
@@ -98,6 +142,10 @@ for (const [name, {html}] of pages) {
       name + ' must keep ' + source + ' inline with a screenshot button or dark preview');
   }
 }
+const sitemap = readFileSync('site/sitemap.xml', 'utf8');
+assert.match(sitemap, /<urlset xmlns="http:\/\/www.sitemaps.org\/schemas\/sitemap\/0.9">/);
+const locations = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map(m => m[1]);
+assert.deepEqual(locations.sort(), [...canonical].sort(), 'List each canonical page once in the sitemap');
 const release = 'https://github.com/sebastianwessel/markdown-viewer/releases/latest';
 const landing = pages.get('index.html').html;
 const guide = pages.get('guide.html').html;

@@ -8,6 +8,10 @@ Free and open source under [Apache 2.0](LICENSE).
 
 [![Markdown Viewer comparing source and rendered revisions in dark appearance](site/assets/mixed-dark.webp)](https://sebastianwessel.github.io/markdown-viewer/)
 
+## Contents
+
+[Install](#get-started) · [Features and video](#read-write-and-review) · [Updates and support](#updates-and-support) · [Build](#build-from-source) · [Development](#develop-and-verify) · [Release guide](docs/releasing.md) · [License](#license)
+
 ## Get started
 
 This version requires **Apple silicon and macOS 26 or later**. The download and Homebrew links point to published builds, which may have different requirements and features. Check the [release notes](https://github.com/sebastianwessel/markdown-viewer/releases) for your version.
@@ -24,7 +28,7 @@ You can also install the same build manually.
 2. Double-click the ZIP in Finder, drag **Markdown Viewer.app** into **Applications** and open it there.
 3. Press **⌘O** to open a file or folder from Finder Favorites, or **⌘N** to start a new document.
 
-Both methods install an ad-hoc signed app without Apple notarization. If macOS blocks it, [build from source](#build-from-source) or ask your administrator for a notarized build. For Homebrew updates, follow the [upgrade instructions](docs/reader-guide.md#homebrew-installations).
+The 1.0.0 release workflow requires Developer ID signing and Apple notarization. The earlier 0.3.0 build is ad-hoc signed and macOS may block it. For Homebrew updates, follow the [upgrade instructions](docs/reader-guide.md#homebrew-installations).
 
 ## Read, write and review
 
@@ -37,13 +41,13 @@ Both methods install an ad-hoc signed app without Apple notarization. If macOS b
 
 ![Codex reviewing the Atlas pilot with matching source highlights](site/assets/assistant.webp)
 
-**[Watch Markdown Viewer in action](site/assets/rollout-review.mp4) (3:00).** Follow [Atlas](Examples/Atlas/README.md), a fictional library search project, from browsing file history to answering a finding in chat and reviewing a pull request. The [optional walkthrough](docs/reader-guide.md#example-walkthrough-for-a-release-plan) shows how to spot the edit, address comments across files and publish a follow-up guide.
+**[Watch Markdown Viewer in action](https://sebastianwessel.github.io/markdown-viewer/assets/rollout-review.mp4) (3:00).** Follow [Atlas](Examples/Atlas/README.md), a fictional library search project, from browsing file history to answering a finding in chat and reviewing a pull request. The [optional walkthrough](docs/reader-guide.md#example-walkthrough-for-a-release-plan) shows how to spot the edit, address comments across files and publish a follow-up guide.
 
 ## Updates and support
 
 The GitHub build checks for stable releases daily while in use. Choose **Markdown Viewer → Check for Updates…** for a manual check. Use **Settings… → Updates** (⌘,) to turn off automatic checks. See [how to upgrade](docs/reader-guide.md#check-for-updates) and [all release notes](https://github.com/sebastianwessel/markdown-viewer/releases).
 
-The reader and Finder preview can load remote HTTPS images automatically. See [Privacy](site/privacy.html) for what leaves your Mac and how to clear local history.
+The reader and Finder preview can load remote HTTPS images automatically. See [Privacy](https://sebastianwessel.github.io/markdown-viewer/privacy.html) for what leaves your Mac and how to clear local history.
 
 Use **Help → Report a Problem…** to review limited diagnostics and open a draft in GitHub Issues. You decide whether to submit it. Never include private data in a public report.
 
@@ -69,8 +73,9 @@ The build script creates an ad-hoc-signed app with the `md-viewer` helper and an
 
 ```sh
 node scripts/check-workflow.mjs
-xcrun swift test --force-resolved-versions
+xcrun swift test --force-resolved-versions --enable-code-coverage
 ./scripts/build-app.sh
+./scripts/prepare-release.sh
 ```
 
 CI also verifies the [sandboxed build configuration](docs/app-store.md) and the signed permissions of the app and Finder extension.
@@ -82,7 +87,9 @@ From a logged-in macOS desktop session, you can also run `xcrun swift scripts/ch
 | `Sources/` | AppKit application, shared rendering, review helper and Finder preview |
 | `Tests/` | Rendering and application tests |
 | `Examples/` | Sample Markdown and media |
-| `docs/` | End-user documentation |
+| `docs/` | User guide, distribution and release instructions |
+| `Packaging/` | App and extension metadata, permissions, notices and Homebrew template |
+| `site/` | Website, social previews and captioned film |
 | `specs/` | Product requirements, design and verification |
 | `scripts/` | Build and verification scripts |
 

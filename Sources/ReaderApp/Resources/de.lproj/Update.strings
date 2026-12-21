@@ -9,7 +9,7 @@
 "failed" = "Suche nach Updates fehlgeschlagen";
 "failed.detail" = "Prüfe deine Internetverbindung und versuche es später erneut.";
 "available" = "Markdown Viewer %@ ist verfügbar";
-"offer" = "Du verwendest Version %@. Bei einer Installation über GitHub lade das Update und installiere es im Finder. macOS kann Apps ohne Apple-Notarisierung blockieren.\n\nFür Homebrew wähle „Nicht jetzt“, beende die App und führe diesen Befehl im Terminal aus.";
+"offer" = "Du verwendest Version %@. Bei einer Installation über GitHub lade das Update und installiere es im Finder.\n\nFür Homebrew wähle „Nicht jetzt“, beende die App und führe diesen Befehl im Terminal aus.";
 "unverified" = "Du verwendest Version %@. Für deinen Mac ist kein überprüfbarer Download verfügbar. Weitere Informationen findest du in den Versionshinweisen.";
 "download" = "Update laden …";
 "notes" = "Versionshinweise anzeigen";

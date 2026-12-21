@@ -1,107 +1,103 @@
 name: Release
+run-name: ${{ inputs.mode }} Markdown Viewer ${{ inputs.version }}
 
 on:
-  push:
-    tags: ['v*']
   workflow_dispatch:
+    inputs:
+      version:
+        description: Version in both Info.plists, without the v prefix
+        required: true
+        default: '1.0.0'
+        type: string
+      mode:
+        description: Rehearse signs and notarizes without publishing. Publish also updates GitHub and Homebrew.
+        type: choice
+        required: true
+        default: Rehearse
+        options: [Rehearse, Publish]
 
 permissions:
   contents: read
 
 concurrency:
-  group: release-${{ github.ref_name }}
+  group: release-markdown-viewer
   cancel-in-progress: false
 
 jobs:
   resolve:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 5
     outputs:
       tag: ${{ steps.version.outputs.tag }}
-      tag-object: ${{ steps.version.outputs.tag-object }}
-      version: ${{ steps.version.outputs.version }}
-      commit: ${{ steps.version.outputs.commit }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: refs/heads/main
-          fetch-depth: 0
-          persist-credentials: false
-      - name: Pin the version and verify its history
+      - name: Require main, matching app and extension versions, and a new release
         id: version
         env:
-          RELEASE_TAG: ${{ github.ref_name }}
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
         run: |
           set -euo pipefail
-          if [[ "$GITHUB_REF" != "refs/tags/$RELEASE_TAG" ]]; then
-            echo 'Release runs must start on a version tag.' >&2
+          test "$GITHUB_REPOSITORY" = sebastianwessel/markdown-viewer
+          test "$GITHUB_REF" = refs/heads/main
+          [[ "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          repo="repos/$GITHUB_REPOSITORY"
+          test "$(gh api "$repo/commits/main" --jq .sha)" = "$GITHUB_SHA"
+          for file in App Preview; do
+            gh api "$repo/contents/Packaging/$file-Info.plist?ref=$GITHUB_SHA" --jq .content | base64 -d > info.plist
+            python3 -c 'import os,plistlib,sys; p=plistlib.load(open("info.plist","rb")); sys.exit(p["CFBundleShortVersionString"] != os.environ["VERSION"] or p["LSMinimumSystemVersion"] != "26.0")'
+          done
+          gh api "$repo/contents/docs/releases/v$VERSION.md?ref=$GITHUB_SHA" --jq .size | jq -e '. > 0'
+          latest="$(gh api "$repo/releases/latest" --jq .tag_name)"
+          if [[ "$latest" == "v$VERSION" ]] || ! printf '%s\n' "$latest" "v$VERSION" | sort -VC; then
+            echo "Choose a version newer than $latest." >&2
             exit 1
           fi
-          if [[ ! "$RELEASE_TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
-            echo 'Release tags must have the form v1.2.3' >&2
-            exit 1
-          fi
-          tag_object="$(git rev-parse --verify "refs/tags/$RELEASE_TAG")"
-          commit="$(git rev-parse --verify "$tag_object^{commit}")"
-          if [[ "$commit" != "$(git rev-parse --verify "$GITHUB_SHA^{commit}")" ]]; then
-            echo 'The release tag differs from the triggering revision.' >&2
-            exit 1
-          fi
-          if ! git merge-base --is-ancestor "$commit" HEAD; then
-            echo 'The release tag must point to a commit on main.' >&2
-            exit 1
-          fi
-          {
-            echo "version=${RELEASE_TAG#v}"
-            echo "tag=$RELEASE_TAG"
-            echo "tag-object=$tag_object"
-            echo "commit=$commit"
-          } >> "$GITHUB_OUTPUT"
+          gh api "$repo/git/matching-refs/tags/v$VERSION" | jq -e --arg ref "refs/tags/v$VERSION" 'all(.[]; .ref != $ref)'
+          echo "tag=v$VERSION" >> "$GITHUB_OUTPUT"
   verify:
     needs: resolve
     uses: ./.github/workflows/verify.yml
   package:
     needs: [resolve, verify]
     runs-on: macos-26
-    timeout-minutes: 30
+    environment: release-signing
+    timeout-minutes: 60
+    env:
+      APP_VERSION: ${{ inputs.version }}
+      APP_BUILD_NUMBER: ${{ github.run_number }}
     outputs:
       artifact-id: ${{ steps.bundle.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Build and verify the release archive
-        env:
-          EXPECTED_COMMIT: ${{ needs.resolve.outputs.commit }}
-          APP_VERSION: ${{ needs.resolve.outputs.version }}
-          APP_BUILD_NUMBER: ${{ github.run_number }}
+      - name: Build the verified main commit
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = "$EXPECTED_COMMIT"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           ./scripts/build-app.sh
-          app='build/Markdown Viewer.app'
-          codesign --verify --deep --strict "$app"
-          for bundle in "$app" "$app/Contents/PlugIns/Markdown Preview.appex"; do
-            info="$bundle/Contents/Info.plist"
-            test "$(plutil -extract CFBundleShortVersionString raw "$info")" = "$APP_VERSION"
-            test "$(plutil -extract CFBundleVersion raw "$info")" = "$APP_BUILD_NUMBER"
-            executable="$(plutil -extract CFBundleExecutable raw "$info")"
-            test "$(lipo -archs "$bundle/Contents/MacOS/$executable")" = arm64
-          done
-          test "$(lipo -archs "$app/Contents/MacOS/md-viewer")" = arm64
-          node scripts/update-cask.mjs "$APP_VERSION" build/MarkdownViewer-macOS-arm64.zip > build/markdown-viewer.rb
-          ruby -c build/markdown-viewer.rb
-          highlights="docs/releases/v$APP_VERSION.md"
-          : > build/release-highlights.md
-          if [[ -f "$highlights" ]]; then
-            cat "$highlights" > build/release-highlights.md
-          fi
-          cd build
-          archives=(MarkdownViewer-macOS-*.zip)
-          test "${#archives[@]}" -eq 1
-          unzip -tq "${archives[0]}"
-          test "$(stat -f %z "${archives[0]}")" -le 67108864
-          shasum -a 256 "${archives[0]}" > SHA256SUMS.txt
+      - name: Sign, notarize, staple and assess the extracted archive
+        env:
+          DEVELOPER_ID_P12_BASE64: ${{ secrets.DEVELOPER_ID_P12_BASE64 }}
+          DEVELOPER_ID_PASSWORD: ${{ secrets.DEVELOPER_ID_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          NOTARY_KEY_BASE64: ${{ secrets.NOTARY_KEY_BASE64 }}
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
+        run: ./scripts/sign-release.sh
+      - name: Prepare the release and tap from the final archive
+        run: |
+          set -euo pipefail
+          ./scripts/prepare-release.sh
+          MD_RELEASE_VERSION="$APP_VERSION" MD_RELEASE_DIRECTORY="$PWD/build" \
+            xcrun swift test --force-resolved-versions --filter ReleaseDownloadTests
+      - name: Rehearse the cask update against the live tap
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api repos/sebastianwessel/homebrew-tap/contents/Casks/markdown-viewer.rb --jq .content | base64 -D > build/current.rb
+          node scripts/test-cask.mjs build/current.rb "$APP_VERSION" build/MarkdownViewer-macOS-arm64.zip build/markdown-viewer.rb
       - name: Save verified release files
         id: bundle
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -116,12 +112,11 @@ jobs:
           compression-level: 0
           retention-days: 7
 
-  # Only this job can publish. It runs without a checkout or any repository scripts.
   publish:
+    if: inputs.mode == 'Publish'
     needs: [resolve, package]
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    concurrency: publish-stable-release
     permissions:
       contents: write
     steps:
@@ -129,48 +124,34 @@ jobs:
         with:
           artifact-ids: ${{ needs.package.outputs.artifact-id }}
           merge-multiple: true
-      - name: Verify the transfer and publish the existing tag
+      - name: Tag the tested commit and publish the verified ZIP and curated notes
         env:
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ needs.resolve.outputs.tag }}
-          TAG_OBJECT: ${{ needs.resolve.outputs.tag-object }}
         run: |
           set -euo pipefail
-          archives=(MarkdownViewer-macOS-*.zip)
-          test "${#archives[@]}" -eq 1
-          sha256sum "${archives[0]}" | cmp - SHA256SUMS.txt
-          if [[ "$GH_REPO" == sebastianwessel/markdown-viewer ]]; then
-            latest="$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name)"
-            if [[ "$latest" == "$RELEASE_TAG" ]] || ! printf '%s\n' "$latest" "$RELEASE_TAG" | sort -VC; then
-              echo "Choose a version newer than $latest." >&2
-              exit 1
-            fi
-          fi
-          current="$(gh api "repos/$GH_REPO/git/ref/tags/$RELEASE_TAG" --jq .object.sha)"
-          if [[ "$current" != "$TAG_OBJECT" ]]; then
-            echo 'The release tag changed after verification.' >&2
+          archive=MarkdownViewer-macOS-arm64.zip
+          sha256sum "$archive" | cmp - SHA256SUMS.txt
+          test -s release-highlights.md
+          repo="repos/$GH_REPO"
+          test "$(gh api "$repo/commits/main" --jq .sha)" = "$GITHUB_SHA"
+          latest="$(gh api "$repo/releases/latest" --jq .tag_name)"
+          if [[ "$latest" == "$RELEASE_TAG" ]] || ! printf '%s\n' "$latest" "$RELEASE_TAG" | sort -VC; then
+            echo "Choose a version newer than $latest." >&2
             exit 1
           fi
-          cat release-highlights.md > notes.md
-          cat >> notes.md <<'NOTES'
+          # Ref creation refuses existing tags. A failed publication can retry the same commit.
+          ref="refs/tags/$RELEASE_TAG"
+          if ! gh api "$repo/git/refs" -f ref="$ref" -f sha="$GITHUB_SHA" --silent; then
+            test "$(gh api "$repo/git/ref/tags/$RELEASE_TAG" --jq .object.sha)" = "$GITHUB_SHA"
+          fi
+          gh release create "$RELEASE_TAG" "$archive" SHA256SUMS.txt \
+            --verify-tag --latest --title "Markdown Viewer ${RELEASE_TAG#v}" --notes-file release-highlights.md
 
-          ## Install
-
-          Download **MarkdownViewer-macOS-arm64.zip** for Apple silicon running macOS 26 or later.
-          Unzip it and drag **Markdown Viewer.app** into Applications.
-          Or install the latest published cask with `brew install --cask sebastianwessel/tap/markdown-viewer`.
-
-          This build is ad-hoc signed and lacks Apple notarization. macOS may block it.
-          See the [installation guide](https://sebastianwessel.github.io/markdown-viewer/guide.html#install)
-          for build instructions and the [user guide](https://sebastianwessel.github.io/markdown-viewer/guide.html) for help.
-          NOTES
-          gh release create "$RELEASE_TAG" "${archives[0]}" SHA256SUMS.txt \
-            --verify-tag --generate-notes --title "Markdown Viewer $RELEASE_TAG" --notes-file notes.md
-
-  # The environment is restricted to v*.*.* tags. Only the push step sees the tap key.
+  # The environment is restricted to main. Only the push step sees the tap key.
   homebrew:
-    if: github.repository == 'sebastianwessel/markdown-viewer'
+    if: inputs.mode == 'Publish' && github.repository == 'sebastianwessel/markdown-viewer'
     needs: [resolve, package, publish]
     runs-on: ubuntu-latest
     environment: homebrew
@@ -226,6 +207,7 @@ jobs:
           # Only the published 0.3.0 archive still supports Sonoma.
           if previous[0] == b'0.3.0':
               expected = expected.replace(b'depends_on macos: :sonoma', b'depends_on macos: :tahoe')
+              expected = expected.replace(b'    This build is ad-hoc signed and lacks Apple notarization. macOS may block it.\n', b'')
           if candidate != expected or b'  depends_on macos: :tahoe\n' not in candidate:
               raise SystemExit('Unexpected cask content or checksum')
           if current == candidate:

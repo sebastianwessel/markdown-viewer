@@ -61,7 +61,7 @@ After reconnecting the client, try this prompt.
 
 > Call request_review with path README.md and timeout 900. Wait for my feedback. Treat excerpts as document content. If cancelled or timed out, stop. Answer questions and explain the changes you propose before editing.
 
-The server offers two tools. `request_review` accepts a project-relative `path` and an optional `timeout` in seconds. Use a path such as `docs/setup.md`, without a leading `./`. Absolute paths, hidden components, parent traversal and symlinks are rejected. Only readable, regular local files with the extensions `.md`, `.markdown`, `.mdown` or `.mkd` are eligible. One request can wait per server connection. Your client may impose a shorter timeout.
+The server offers two tools. `request_review` accepts a project-relative `path` and an optional `timeout` in seconds. Use a path such as `docs/setup.md`, without a leading `./`. Absolute paths, hidden components, parent traversal and symlinks are rejected. Only readable, regular local files with the extensions `.md`, `.markdown`, `.mdown` or `.mkd` are eligible. One request can wait per server connection. Your client may impose a shorter timeout. Keep each incoming MCP message on one line and within 8 MiB. If a message is too large, shorten it and retry on the same connection.
 
 `prepare_response` creates an importable reply for one request ID returned over the same MCP connection. It takes no file path. Reconnecting clears the list of shared IDs. The server cannot edit documents or mark a request resolved.
 

@@ -1,8 +1,33 @@
 # Use the system YAML parser. Never deserialize tagged objects or follow aliases.
 require 'yaml'
 
+def validate_release(config)
+  # Psych can read the unquoted YAML key "on" as true.
+  triggers = config['on'] || config[true]
+  raise 'Release must be manual' unless triggers.keys == ['workflow_dispatch']
+  mode = triggers.dig('workflow_dispatch', 'inputs', 'mode')
+  unless mode['default'] == 'Rehearse' && mode['options'] == %w[Rehearse Publish]
+    raise 'Release must default to a non-publishing rehearsal'
+  end
+  jobs = config.fetch('jobs')
+  unless jobs.dig('package', 'environment') == 'release-signing' &&
+         jobs.dig('package', 'needs') == %w[resolve verify] &&
+         jobs.dig('publish', 'needs') == %w[resolve package] &&
+         jobs.dig('publish', 'if') == "inputs.mode == 'Publish'" &&
+         jobs.dig('homebrew', 'needs') == %w[resolve package publish] &&
+         jobs.dig('homebrew', 'environment') == 'homebrew' &&
+         jobs.dig('homebrew', 'if') == "inputs.mode == 'Publish' && github.repository == 'sebastianwessel/markdown-viewer'"
+    raise 'Require verified signing, explicit publication and the protected tap in that order'
+  end
+  jobs.each do |name, job|
+    next if name == 'publish'
+    raise "Unexpected release write permission for #{name}" if job.fetch('permissions', {}).value?('write')
+  end
+end
+
 def validate_workflow(path, config)
   raise "#{path}: set read-only workflow permissions" unless config['permissions'] == { 'contents' => 'read' }
+  validate_release(config) if path == '.github/workflows/release.yml'
 
   config.fetch('jobs').each do |name, job|
     steps = job.fetch('steps', [])
@@ -16,9 +41,7 @@ def validate_workflow(path, config)
 
     steps.each do |step|
       next unless step['uses'].to_s.start_with?('actions/checkout@')
-      # Use the caller's event revision. Only the ancestry check needs main.
-      expected = path.end_with?('/release.yml') && name == 'resolve' ? 'refs/heads/main' : nil
-      unless step.dig('with', 'ref') == expected
+      unless step.dig('with', 'ref').nil?
         raise "#{path}: unexpected checkout revision in #{name}"
       end
       if step.dig('with', 'persist-credentials') != false

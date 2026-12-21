@@ -4,6 +4,15 @@
 
 You can read, write and review without an AI account. If you [ask an assistant](#ask-an-assistant) about a passage, check the selected text and destination before sending. See [Privacy](https://sebastianwessel.github.io/markdown-viewer/privacy.html) for storage, network requests and data deletion.
 
+## Contents
+
+- [Install Markdown Viewer](#install-markdown-viewer) · [Open a file](#open-a-file) · [Tabs and windows](#tabs-and-windows)
+- [Write Markdown](#write-markdown) · [Reading appearance](#reading-appearance) · [Reading a project README](#reading-a-project-readme) · [Browse repository documentation](#browse-repository-documentation)
+- [Find text](#find-text) · [Inspect images and diagrams](#inspect-images-and-diagrams) · [Highlight and comment](#highlight-and-comment)
+- [Prepare a review](#prepare-a-review) · [Check changes after a review](#check-changes-after-a-review) · [Open in an editor](#open-in-an-editor) · [Review Git changes](#review-git-changes)
+- [Ask an assistant](#ask-an-assistant) · [Siri and Writing Tools](#siri-and-writing-tools) · [Print and share](#print-and-share) · [Preview in Finder](#preview-in-finder)
+- [Example walkthrough for a release plan](#example-walkthrough-for-a-release-plan) · [Check for updates](#check-for-updates) · [Report a problem](#report-a-problem)
+
 ## Install Markdown Viewer
 
 This version requires an Apple silicon Mac running macOS 26 or later. The ZIP and Homebrew package may still be on an earlier release. Check the [release notes](https://github.com/sebastianwessel/markdown-viewer/releases) for its features and system requirements.
@@ -16,7 +25,7 @@ Choose either the ZIP or [Homebrew](#install-with-homebrew). Keep using the same
 2. To verify the ZIP, follow the checksum instructions below before unzipping. Double-click the ZIP in Finder and drag **Markdown Viewer.app** into **Applications**.
 3. Open **Markdown Viewer** from Applications. Press **⌘O** to browse or **⌘N** to start a document.
 
-The app is ad-hoc signed and lacks Apple notarization. A matching checksum confirms the transfer but can’t verify the publisher. If macOS blocks the app, review [Apple’s guidance about unverified apps](https://support.apple.com/guide/mac-help/open-a-mac-app-from-an-unknown-developer-mh40616/mac). You can [build from source](../README.md#build-from-source) or ask your administrator for a notarized build.
+The 1.0.0 release workflow requires Developer ID signing and Apple notarization. The earlier 0.3.0 release is ad-hoc signed and macOS may block it. A matching checksum confirms the transfer but can’t verify the publisher. If macOS blocks the app, review [Apple’s guidance about unverified apps](https://support.apple.com/guide/mac-help/open-a-mac-app-from-an-unknown-developer-mh40616/mac). You can [build from source](../README.md#build-from-source) or ask your administrator for a notarized build.
 
 To check the download yourself, save [SHA256SUMS.txt](https://github.com/sebastianwessel/markdown-viewer/releases/latest/download/SHA256SUMS.txt) beside the unopened ZIP. In Terminal, open that folder and run `shasum -a 256 -c SHA256SUMS.txt`. Continue only if it prints `MarkdownViewer-macOS-arm64.zip: OK`. If it fails, download both files again from the same [release](https://github.com/sebastianwessel/markdown-viewer/releases).
 
@@ -52,7 +61,7 @@ Click a file in **Files** to browse in the current tab. To keep several document
 
 - Press **⌘T** for a new tab at the current folder, then choose a file.
 - Control-click a Markdown file and choose **Open in New Tab** or **Open in New Window**. Both open the local file, even when you’re comparing a different branch. These options require a readable local copy.
-- Press **Control-Tab** or **Control-Shift-Tab** to switch tabs. Drag a tab out to work in a separate window. For automatic grouping, check [your Mac’s tab preference](https://support.apple.com/en-ie/guide/mac-help/mchla4695cce/27/mac/27) under **System Settings → Desktop & Dock**.
+- Press **Control-Tab** or **Control-Shift-Tab** to switch tabs. Drag a tab out to work in a separate window. For automatic grouping, check [your Mac’s tab preference](https://support.apple.com/guide/mac-help/mchla4695cce/mac) under **System Settings → Desktop & Dock**.
 
 When you return to a clean reading tab, the app checks for external file changes. An active edit or comparison keeps its own content.
 
@@ -594,6 +603,8 @@ The film uses Atlas, a fictional library project, with simulated GitHub activity
 
 ## Check for updates
 
+**Upgrading from 0.3.0?** Choose **Apple menu → About This Mac** first. Version 1.0.0 requires Apple silicon and macOS 26 or later. An older copy may offer the new version even on an earlier Mac. Keep your current installation if your Mac cannot run it.
+
 ### Homebrew installations
 
 You can select and copy the upgrade command in the update alert. Quit Markdown Viewer and run the following commands in Terminal to keep Homebrew’s version record in sync.
@@ -611,7 +622,7 @@ For a GitHub download, check the [latest release notes](https://github.com/sebas
 
 Choose **Markdown Viewer → Check for Updates…** to check GitHub for a newer stable release. Automatic checks run at most once a day while the app is open. To use manual checks only, open **Settings… → Updates** (⌘,) and turn off **Automatically Check for Updates**. Update checks send no document or folder information.
 
-If a newer release has an archive for your Mac, choose **Download Update…**. The app checks the ZIP against the size and SHA-256 digest published by GitHub. Open the verified ZIP in Finder, quit Markdown Viewer, and drag the new **Markdown Viewer.app** into Applications. Choose **Replace** and reopen the app. The current distribution is ad-hoc signed. macOS may block it because it has not been notarized.
+If a newer release has an archive for your Mac, choose **Download Update…**. The app checks the ZIP against the size and SHA-256 digest published by GitHub. Open the verified ZIP in Finder, quit Markdown Viewer, and drag the new **Markdown Viewer.app** into Applications. Choose **Replace** and reopen the app.
 
 If there is no compatible verified archive, review the [available releases](https://github.com/sebastianwessel/markdown-viewer/releases) or keep using your existing version. A failed check or download leaves the installed app in place.
 

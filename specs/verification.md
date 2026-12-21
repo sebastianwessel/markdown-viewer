@@ -1,5 +1,21 @@
 # Verification
 
+## Version 1.0.0 release rehearsal
+
+December 22, 2026 · Apple silicon · macOS 27.2.1 · SDK 27.3
+
+**MD-UPDATE.** This was a local rehearsal with ad-hoc signatures. No tag, release or Apple submission. Verified both 1.0.0 bundles, minimum macOS 26, link SDK, arm64, extracted signature, ZIP and checksum. The packaged app presented a window, the CLI printed help and App Intents metadata extraction passed. Installed size decreased from about 24 MiB to 14 MiB. The ZIP decreased from 8,101,909 to 6,454,967 bytes after stripping staging binaries and the accompanying changes.
+
+Used the real ZIP and its checksum with simulated GitHub release metadata. An installed version of 0.3.0 received the offer. Saved bytes and quarantine matched. A second check at 1.0.0 reported current. The test also failed as expected with a missing release directory. The older app cannot infer a changed OS floor from the asset name. The guide and release notes tell owners of older Macs to keep their existing version.
+
+The live 0.3.0 cask matched the frozen fixture. Rehearsed the restricted edit against that cask. Exercised the actual resolve and publish shell steps with an offline GitHub CLI fixture. Confirmed rejection of non-main, moved main, stale or mismatched versions, existing or conflicting tags, empty notes and altered archives. Same-commit publication retry succeeded. Actionlint, script syntax, localization, changed-line formatting and workflow checks passed. Both deployment environments restrict access to main. Missing signing material stopped the signing script. The real signing and hosted dispatch paths remain pending.
+
+**Performance.** In an optimized local benchmark with 21 passage selections, 12 revision pairs and a 39,836-byte multilingual document, median history availability time fell from 10.728 to 0.107 seconds across three runs. An independent repeat gave 10.33 and 0.110 seconds. For a one-value change in Atlas rollout, seven warm AppKit comparisons in the debug coverage build took a median 18.37 ms before and 9.63 ms after sharing parsed revisions and the edit list. Mixed raw and rendered medians were 10.19 and 9.80 ms. These are isolated operations. A malformed 32 MiB MCP line followed by a ping used 19.3 MiB peak RSS with bounded reads, versus 153.5 MiB before. Checked a reply on an open pipe and tested preview replacement and cancellation.
+
+**Tests and site.** All 873 direct tests passed with 42,459 of 47,211 first-party Swift lines covered (89.93%). All 353 selected Store tests and sandbox verification passed. Checked homepage, guide and privacy in Chrome at 320, 390, 768 and 1,440 CSS pixels. Verified static metadata, three distinct 1200 × 630 JPEG previews, canonical links and the sitemap. Reviewed local previews using real Atlas captures. Square crops can cut off text. Link checks resolve new main and release paths against the staged files until merge and publication. Recheck real crawlers and platform caches afterward.
+
+**Pending.** See the [release checks](worklist.md#version-100-release-checks) for the signed rehearsal, clean-machine installation, live upgrades and deployment. Developer ID signing, Apple notarization and Gatekeeper require the protected environment secrets. No Store submission is part of the direct release.
+
 ## Dedicated Homebrew tap and release updates
 
 December 21, 2026 · Apple silicon · macOS 27.2.1 · Homebrew 7.0.21

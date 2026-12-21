@@ -13,7 +13,6 @@ cask "markdown-viewer" do
   app "Markdown Viewer.app"
 
   caveats <<~EOS
-    This build is ad-hoc signed and lacks Apple notarization. macOS may block it.
     For updates, quit Markdown Viewer and run brew upgrade --cask sebastianwessel/tap/markdown-viewer.
   EOS
 end

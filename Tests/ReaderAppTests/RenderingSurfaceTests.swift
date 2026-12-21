@@ -109,6 +109,35 @@ final class RenderingSurfaceTests: XCTestCase {
         }
     }
 
+    func testQuickLookCancelsReadsOnReplacementClosureAndTaskCancellation() async throws {
+        _ = NSApplication.shared
+        let controller = PreviewViewController()
+        let url = corpus.appendingPathComponent("GitHub.md")
+        let reader = try XCTUnwrap(controller.view as? ReaderView)
+        for action in ["replace", "close", "cancel"] {
+            let started = expectation(description: "Read began")
+            let obsolete = Task {
+                try await controller.preparePreview(at: url) {
+                    started.fulfill()
+                    try await Task.sleep(for: .seconds(2))
+                    return "# Stale"
+                }
+            }
+            await fulfillment(of: [started], timeout: 2)
+            switch action {
+            case "replace": try await controller.preparePreview(at: url) { "# Current" }
+            case "close": controller.viewDidDisappear()
+            default: obsolete.cancel()
+            }
+            do {
+                try await obsolete.value
+                XCTFail("Obsolete preview completed")
+            } catch is CancellationError {}
+            XCTAssertEqual(reader.rawMarkdown, "# Current")
+            XCTAssertEqual(reader.isHidden, action != "replace")
+        }
+    }
+
     func testQuickLookLoadsFilesInTheExtensionController() async throws {
         _ = NSApplication.shared
         let controller = PreviewViewController()

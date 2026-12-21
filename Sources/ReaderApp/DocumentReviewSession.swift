@@ -995,8 +995,6 @@ final class DocumentReviewSession: NSViewController {
             view.layoutSubtreeIfNeeded()
             let before = try markdown(snapshot.old)
             let current = try markdown(snapshot.new)
-            beforeProperties = ReaderDocumentProperties(markdown: before)
-            afterProperties = ReaderDocumentProperties(markdown: current)
             if displayMode == .sideBySide {
                 // A missing file has no independent representation. Its empty
                 // anchor must use the same diff basis as the visible version.
@@ -1006,12 +1004,11 @@ final class DocumentReviewSession: NSViewController {
                 rightRendering.isEnabled = snapshot.new != nil
                 leftRendering.selectedSegment = leftRendering.isEnabled ? previousMode.rawValue : -1
                 rightRendering.selectedSegment = rightRendering.isEnabled ? currentMode.rawValue : -1
-                earlierChanges = try previous.showComparedSnapshot(
-                    before, at: baselineURL, against: current,
-                    otherURL: url, isCurrent: false, raw: leftRaw, otherRaw: rightRaw)
-                changeList = try comparison.showComparedSnapshot(
-                    current, at: url, against: before,
-                    otherURL: baselineURL, isCurrent: true, raw: rightRaw, otherRaw: leftRaw)
+                (earlierChanges, changeList) = try ReaderView.showComparedPair(
+                    before: before, at: baselineURL, in: previous, raw: leftRaw,
+                    current: current, at: url, in: comparison, raw: rightRaw)
+                beforeProperties = previous.documentProperties
+                afterProperties = comparison.documentProperties
                 // The empty pane already shows the missing-file notice. Keep
                 // its heading short, with the full status available to VoiceOver.
                 leftLabel.stringValue = checkpointLabels?.previous ?? localized("changes.before")
@@ -1030,13 +1027,19 @@ final class DocumentReviewSession: NSViewController {
                 comparison.setAccessibilityLabel(localized("changes.before"))
                 changeList = try comparison.showComparedSnapshot(
                     before, at: baselineURL, against: current, otherURL: url, isCurrent: false, raw: renderMode == .raw)
-            } else if renderMode == .raw {
-                comparison.setAccessibilityLabel(DocumentChangesView.RenderMode.raw.title)
-                changeList = try comparison.showRawComparison(current, at: url, comparedWith: before)
+                beforeProperties = comparison.documentProperties
+                afterProperties = nil
             } else {
-                comparison.setAccessibilityLabel(DocumentChangesView.DisplayMode.inline.title)
-                changeList = try comparison.showDocument(
-                    current, at: url, comparedWith: before, baselineURL: baselineURL)
+                if renderMode == .raw {
+                    comparison.setAccessibilityLabel(DocumentChangesView.RenderMode.raw.title)
+                    changeList = try comparison.showRawComparison(current, at: url, comparedWith: before)
+                } else {
+                    comparison.setAccessibilityLabel(DocumentChangesView.DisplayMode.inline.title)
+                    changeList = try comparison.showDocument(
+                        current, at: url, comparedWith: before, baselineURL: baselineURL)
+                }
+                beforeProperties = ReaderDocumentProperties(markdown: before)
+                afterProperties = comparison.documentProperties
             }
             registerRevisions(snapshot, before: before, current: current)
             // Resolve the final header height before computing the scroll range.

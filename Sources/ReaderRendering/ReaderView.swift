@@ -171,7 +171,7 @@ public final class ReaderView: NSScrollView, NSTextViewDelegate {
                 appearance: effectiveAppearance, allowsCodeCopy: false, showsInlineDocumentProperties: showsInlineDocumentProperties)
             changes = next.compare(with: previous)
         }
-        install(next, at: url)
+        install(next, at: url, marks: changes.isEmpty ? [] : ReaderChangeMark.marks(in: next.text))
         return changes
     }
 
@@ -195,7 +195,7 @@ public final class ReaderView: NSScrollView, NSTextViewDelegate {
                 ReaderChangeMark.apply(tone, to: next.text, range: match.range)
             }
         }
-        install(next, at: url)
+        install(next, at: url, marks: ReaderChangeMark.marks(in: next.text))
         return ranges
     }
 
@@ -211,46 +211,70 @@ public final class ReaderView: NSScrollView, NSTextViewDelegate {
         let previous = try MarkdownDocument(raw: baseline)
         let changes = next.compareRaw(with: previous)
         if source.isEmpty, !baseline.isEmpty { next.useRemovedOutline(from: previous) }
-        install(next, at: url)
+        install(next, at: url, marks: changes.isEmpty ? [] : ReaderChangeMark.marks(in: next.text))
         return changes
     }
 
-    /// Install one intact revision of a comparison. The returned regions have
-    /// the same edit order and kind in both readers, even when a region has no
-    /// text on one side. This makes synchronized scrolling independent of
-    /// how the two documents wrap or lay out their different content.
+    private func snapshot(_ source: String, at url: URL, raw: Bool) throws -> MarkdownDocument {
+        if raw { return try MarkdownDocument(raw: source) }
+        return try MarkdownDocument(
+            source: source, directory: url.deletingLastPathComponent(), appearance: effectiveAppearance,
+            allowsCodeCopy: allowsCodeCopy, showsInlineDocumentProperties: showsInlineDocumentProperties)
+    }
+
+    /// Build each pane exactly once, with its own media root and display policy.
+    /// Both panes share the edit list, including empty insertion anchors. Finish
+    /// parsing both revisions before replacing either visible document.
+    package static func showComparedPair(
+        before: String, at baselineURL: URL, in previous: ReaderView, raw leftRaw: Bool,
+        current: String, at url: URL, in comparison: ReaderView, raw rightRaw: Bool
+    ) throws -> (previous: [ReaderChange], current: [ReaderChange]) {
+        let left = try previous.snapshot(before, at: baselineURL, raw: leftRaw)
+        let right = try comparison.snapshot(current, at: url, raw: rightRaw)
+        let useSource = leftRaw || rightRaw
+        let edits =
+            useSource
+            ? DocumentComparison.rawEdits(current: current, baseline: before)
+            : right.snapshotEdits(with: left)
+        let earlier = previous.installSnapshot(
+            left, at: baselineURL, edits: edits, otherText: useSource ? current : right.text.string,
+            isCurrent: false, projectSource: useSource && !leftRaw)
+        let later = comparison.installSnapshot(
+            right, at: url, edits: edits, otherText: useSource ? before : left.text.string,
+            isCurrent: true, projectSource: useSource && !rightRaw)
+        return (earlier, later)
+    }
+
+    /// Install only one revision. Raw comparisons never parse the hidden side.
     @discardableResult
     public func showComparedSnapshot(
         _ source: String, at url: URL, against other: String,
         otherURL: URL, isCurrent: Bool, raw: Bool, otherRaw: Bool = false
     ) throws -> [ReaderChange] {
-        let next =
-            try raw
-            ? MarkdownDocument(raw: source)
-            : MarkdownDocument(
-                source: source, directory: url.deletingLastPathComponent(), appearance: effectiveAppearance,
-                allowsCodeCopy: allowsCodeCopy, showsInlineDocumentProperties: showsInlineDocumentProperties)
+        let next = try snapshot(source, at: url, raw: raw)
         let edits: [SnapshotEdit]
         let otherText: String
-        let projection: SnapshotProjection?
         if raw || otherRaw {
-            // Both panes compare the same source lines. Only the rendered
-            // pane needs to project those edits into its display coordinates.
             otherText = other
             edits = DocumentComparison.rawEdits(
                 current: isCurrent ? source : other, baseline: isCurrent ? other : source)
-            projection = raw || edits.isEmpty ? nil : next.snapshotProjection()
         } else {
-            projection = nil
-            let previous = try MarkdownDocument(
-                source: other, directory: otherURL.deletingLastPathComponent(),
-                appearance: effectiveAppearance, allowsCodeCopy: allowsCodeCopy,
-                showsInlineDocumentProperties: showsInlineDocumentProperties)
+            let previous = try snapshot(other, at: otherURL, raw: false)
             otherText = previous.text.string
             edits = isCurrent ? next.snapshotEdits(with: previous) : previous.snapshotEdits(with: next)
         }
+        return installSnapshot(
+            next, at: url, edits: edits, otherText: otherText, isCurrent: isCurrent, projectSource: !raw && otherRaw)
+    }
+
+    private func installSnapshot(
+        _ next: MarkdownDocument, at url: URL, edits: [SnapshotEdit], otherText: String,
+        isCurrent: Bool, projectSource: Bool
+    ) -> [ReaderChange] {
+        // Only a rendered pane opposite a raw pane needs to project source edits.
+        let projection = projectSource && !edits.isEmpty ? next.snapshotProjection() : nil
         let changes = edits.map { $0.change(isCurrent: isCurrent, projection: projection) }
-        let ownText = projection == nil ? next.text.string : source
+        let ownText = projectSource ? next.source : next.text.string
         let earlierText = (isCurrent ? otherText : ownText) as NSString
         let currentText = (isCurrent ? ownText : otherText) as NSString
         let marks = zip(changes, edits).map { change, edit -> ReaderChangeMark in
@@ -275,11 +299,7 @@ public final class ReaderView: NSScrollView, NSTextViewDelegate {
             }
             return ReaderChangeMark(range: change.range, tone: tone)
         }
-        install(next, at: url)
-        if let host = textView as? MediaTextView {
-            host.changeMarks = marks
-            host.needsDisplay = true
-        }
+        install(next, at: url, marks: marks)
         return changes
     }
 
@@ -288,7 +308,7 @@ public final class ReaderView: NSScrollView, NSTextViewDelegate {
         imageLoad = nil
     }
 
-    private func install(_ next: MarkdownDocument, at url: URL) {
+    private func install(_ next: MarkdownDocument, at url: URL, marks: [ReaderChangeMark] = []) {
         dismissSelectionActions()
         clearAssistantHighlights()
         cancelImageLoading()
@@ -301,7 +321,7 @@ public final class ReaderView: NSScrollView, NSTextViewDelegate {
         manager?.delegate = nil
         textView.textStorage?.setAttributedString(next.text)
         if let host = textView as? MediaTextView {
-            host.changeMarks = ReaderChangeMark.marks(in: next.text)
+            host.changeMarks = marks
             host.needsDisplay = true
         }
         textView.setAccessibilityCustomActions(nil)

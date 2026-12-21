@@ -42,13 +42,13 @@ try {
   const published = join(directory, 'tap/Casks/markdown-viewer.rb');
   const output = join(directory, 'output');
   mkdirSync(join(directory, 'tap/Casks'), { recursive: true });
-  function transition(before, proposed, outcome) {
+  function transition(before, proposed, outcome, version = '1.0.0') {
     writeFileSync(published, before);
     writeFileSync(join(directory, 'markdown-viewer.rb'), proposed);
     writeFileSync(output, '');
     const result = spawnSync('bash', ['-c', validation], {
       cwd: directory, encoding: 'utf8',
-      env: { PATH: process.env.PATH, RELEASE_TAG: 'v1.0.0', GITHUB_OUTPUT: output },
+      env: { PATH: process.env.PATH, RELEASE_TAG: 'v' + version, GITHUB_OUTPUT: output },
     });
     assert.equal(result.status, outcome === 'reject' ? 1 : 0, result.stderr);
     assert.equal(readFileSync(output, 'utf8'), outcome === 'publish' ? 'changed=true\n' : '');
@@ -82,6 +82,13 @@ try {
   rejects('1.0.0', archive, /archived app version/);
   writeFileSync(archive, 'invalid ZIP');
   rejects('1.0.0', archive, /unzip/);
+
+  if (process.argv.length > 2) {
+    // Rehearse the same restricted edit against the real tap before publication.
+    const [current, version, zip, generated] = process.argv.slice(2);
+    writeFileSync(archive, readFileSync(zip));
+    transition(readFileSync(current, 'utf8'), readFileSync(generated, 'utf8'), 'publish', version);
+  }
 } finally {
   rmSync(directory, { recursive: true, force: true });
 }

@@ -20,7 +20,11 @@ final class AssistantOverview: ObservableObject {
     nonisolated static var instructions: String { overviewString("instructions") }
 
     @Published var stale = false {
-        didSet { if stale != oldValue { onChange?() } }
+        didSet {
+            guard stale != oldValue else { return }
+            checkHistory()
+            onChange?()
+        }
     }
     /// Identical open tabs can await the same immutable result. Replacing
     /// the last observer cancels its scan without invalidating another tab.
@@ -42,28 +46,29 @@ final class AssistantOverview: ObservableObject {
     private var historyTask: Task<Void, Never>?
     @Published private var traceable = Set<NSRange>()
 
+    deinit { historyTask?.cancel() }
+
     func hasHistory(_ item: AssistantFindings.Item) -> Bool {
         guard !stale, item.evidence.count == 1, let passage = item.evidence.first else { return false }
         return traceable.contains(passage.sourceRange)
     }
 
-    /// Check just the visible citations, sequentially, against this document's
-    /// immutable history. An unrelated change cannot enable Question History.
+    /// Check the visible citations against one immutable document history.
+    /// Publish once so the list doesn't re-render for every eligible citation.
     private func checkHistory() {
         historyTask?.cancel()
         if !traceable.isEmpty { traceable = [] }
-        guard let timeline else { return }
+        guard !stale, let timeline else { return }
         let ranges = visible.compactMap { index -> NSRange? in
             let evidence = findings.items[index].evidence
             return evidence.count == 1 ? evidence.first?.sourceRange : nil
         }
+        guard !ranges.isEmpty else { return }
         historyTask = Task { [weak self, weak timeline] in
-            for range in Set(ranges) {
-                guard !Task.isCancelled, let timeline else { return }
-                if await timeline.canTrace(range), !Task.isCancelled {
-                    self?.traceable.insert(range)
-                }
-            }
+            guard !Task.isCancelled, let timeline else { return }
+            let result = await timeline.traceable(Set(ranges))
+            guard !Task.isCancelled, let self, self.timeline === timeline, result != traceable else { return }
+            traceable = result
         }
     }
     @Published var canComment = false

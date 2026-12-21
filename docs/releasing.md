@@ -1,88 +1,78 @@
 # Releasing Markdown Viewer
 
-A stable version tag on a verified commit from `main` publishes a GitHub Release. Pushing `main` runs verification and can update the website. Only the tag starts automatic app publication.
+Use [Actions → Release](https://github.com/sebastianwessel/markdown-viewer/actions/workflows/release.yml) on `main`. A push to `main` runs verification and can deploy the website. Only a manual **Publish** run creates a public app release.
+
+[Signing setup](#signing-setup) · [Local checks](#check-both-builds) · [Release](#publish-a-version) · [Homebrew](#homebrew) · [Recovery](#recover-from-a-failed-run) · [Website](#publish-documentation)
+
+## Signing setup
+
+The `release-signing` GitHub environment must allow only `main`. Open **Settings → Environments → release-signing**. Prepare the following environment secrets. Never attach credentials to a pull request, build artifact or chat.
+
+| Secret | Value |
+| --- | --- |
+| `DEVELOPER_ID_P12_BASE64` | Base64 of a password-protected Developer ID Application certificate export including its private key |
+| `DEVELOPER_ID_PASSWORD` | Password for the PKCS#12 export |
+| `APPLE_TEAM_ID` | Ten-character team ID on that certificate |
+| `NOTARY_KEY_BASE64` | Base64 of an App Store Connect team API private key from the same team |
+| `NOTARY_KEY_ID` | API key ID |
+| `NOTARY_ISSUER_ID` | Issuer UUID for the team key |
+
+In Keychain Access, select the Developer ID Application identity under **My Certificates**, expand it to confirm the private key is present, and export an encrypted .p12. In [App Store Connect](https://appstoreconnect.apple.com/access/integrations/api), obtain a team API key authorized for notarization. See [GitHub’s certificate instructions](https://docs.github.com/en/actions/how-tos/deploy/deploy-to-third-party-platforms/sign-xcode-applications) and [Apple’s notarization workflow](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow/).
+
+From the repository root on a trusted Mac authenticated with GitHub CLI, substitute the two local paths. The other four commands prompt for values. Keep the files outside the checkout.
+
+```sh
+base64 -i /path/to/DeveloperID.p12 | gh secret set DEVELOPER_ID_P12_BASE64 --env release-signing
+base64 -i /path/to/AuthKey.p8 | gh secret set NOTARY_KEY_BASE64 --env release-signing
+gh secret set DEVELOPER_ID_PASSWORD --env release-signing
+gh secret set APPLE_TEAM_ID --env release-signing
+gh secret set NOTARY_KEY_ID --env release-signing
+gh secret set NOTARY_ISSUER_ID --env release-signing
+gh secret list --env release-signing
+```
+
+Only the signing step receives those secrets. It uses a temporary keychain, signs the CLI, Quick Look extension and app with hardened runtime and secure timestamps, submits to Apple, staples the accepted ticket and assesses a fresh extraction with Gatekeeper. Missing credentials or failed verification stop publication. The local build script uses ad-hoc signing for testing.
 
 ## Check both builds
 
-Let **Verify → Build and test** pass on the commit you plan to release. CI checks the workflows, shell scripts, documentation, website and localization files. It compiles and tests the project, requires at least 80% first-party Swift line coverage and validates both app variants. Pull requests also check formatting on changed Swift lines.
-
-Use a logged-in Mac to test the user journeys that CI cannot cover. Review [the verification checklist](../specs/verification.md), launch the regular build and test opening a document, Finder preview, a comparison and a local comment. Run the following from the repository root.
+Run these checks in a logged-in Mac session. The local rehearsal creates a candidate cask for inspection only. Its digest will change when Apple signing and stapling run.
 
 ```sh
 node scripts/check-workflow.mjs
+./scripts/test-release.sh
 xcrun swift test --force-resolved-versions --enable-code-coverage
 ./scripts/build-app.sh
+./scripts/prepare-release.sh
+MD_RELEASE_VERSION=1.0.0 MD_RELEASE_DIRECTORY="$PWD/build" xcrun swift test --skip-build --filter ReleaseDownloadTests
 xcrun swift scripts/check-launch.swift
 MDVIEWER_CHANNEL=app-store ./scripts/build-app.sh
 ./scripts/check-store-build.sh
 ```
 
-The [App Store variant](app-store.md) is a local packaging check. The Release workflow builds a fresh regular archive for GitHub. It does not submit anything to App Store Connect. To produce another local regular build, rerun `./scripts/build-app.sh` without the channel override.
-
-## Prepare version 1.0
-
-Review the [1.0 release notes](releases/v1.0.0.md) alongside the [user guide](reader-guide.md). Keep the app and Quick Look extension versions aligned in `Packaging/`. Leave the Homebrew cask pinned to the **published** ZIP until a release supplies a new checksum. Check that the release workflow, cask template and guides have reached `main` before tagging. For future releases, you can add `docs/releases/vX.Y.Z.md` before tagging to include user-facing highlights alongside the automatic GitHub notes.
+Use the [verification record](../specs/verification.md) for manual checks. Confirm the document window, Finder preview, a comparison and a local comment. The [App Store variant](app-store.md) is a separate sandbox rehearsal and is never published by this workflow.
 
 ## Publish a version
 
-1. Choose a version higher than the latest published version. Use three decimal components with no leading zeroes, for example `v1.0.0`. Confirm that the tag is unused.
-2. Update your local branch and compare the displayed commit with the successful Verify run. The commands below are for 1.0.0. For another version, change both tag commands.
+1. Set the same three-part version in both Info.plists under `Packaging/`. Update the workflow input default, [release notes](releases/v1.0.0.md), setup instructions and system requirements together. Confirm both the app and tap are ready for a version newer than the latest stable release.
+2. Merge the reviewed branch. Let **Verify** and **Publish documentation** succeed on `main`. Confirm the site links and the release notes under `docs/releases/vX.Y.Z.md`.
+3. Choose **Actions → Release → Run workflow** on **main**, enter **1.0.0** without a leading v and choose **Rehearse**. This mode signs and submits to Apple and checks the proposed change against the live cask and uploads a seven-day artifact without creating a tag, GitHub Release or tap commit.
+4. Inspect the artifact. Verify the checksum, launch on a clean eligible Mac and check Finder preview. Test a direct upgrade from the previous version with an existing review. Reopen the document and check the notes, permissions and **About Markdown Viewer**.
+5. On the same commit choose **Publish**. This runs the checks again. It creates the tag on the tested commit, publishes the curated notes, final ZIP and SHA256SUMS.txt, then updates Homebrew. A moving main branch, existing tag or non-increasing version stops a new run. No manual tag push is needed.
+6. Verify [the published release](https://github.com/sebastianwessel/markdown-viewer/releases/latest). Download both assets into one folder and run `shasum -a 256 -c SHA256SUMS.txt`. From the previous version on macOS 26 or later exercise **Check for Updates…** and the Finder replacement. The installed version should then report current. Test Homebrew separately.
 
-   ```sh
-   git switch main
-   git pull --ff-only origin main
-   git log -1 --oneline
-   git tag -a v1.0.0 -m "Markdown Viewer 1.0.0"
-   git push origin refs/tags/v1.0.0
-   ```
+## Homebrew
 
-3. Follow **Actions → Release**. The workflow checks that the tag points to a commit on `main`. Verification and packaging use that exact commit. The numeric part of the tag sets the displayed version and the release run number sets the bundle build number.
-4. Check the [published release](https://github.com/sebastianwessel/markdown-viewer/releases) for generated notes, `MarkdownViewer-macOS-<architecture>.zip` and `SHA256SUMS.txt`.
+The [tap](https://github.com/sebastianwessel/homebrew-tap) contains the live cask. The [template](../Packaging/Homebrew/markdown-viewer.rb.in) supplies the next release. The job compares GitHub’s latest stable tag and asset digest against the verified archive before updating the cask. The transition from 0.3.0 also raises the macOS requirement from Sonoma to Tahoe and removes the old signing warning. Other Ruby changes fail validation. A matching retry is a no-op.
 
-Only the publication job receives write access to the application repository. Neither publication nor Homebrew checks out the application source. Publication downloads the verified package by artifact ID, compares the checksum, checks the latest version and confirms the remote tag still identifies the same object. Keep release tags protected from updates and deletion.
+The `homebrew` GitHub environment allows only `main`. Its `HOMEBREW_TAP_DEPLOY_KEY` grants SSH write access to the tap alone. Only the push step receives the key. Rotate by registering a new public deploy key on the tap, replacing the environment secret, verifying a dry run and revoking the old key. Verify any change to GitHub’s pinned [SSH host key](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/githubs-ssh-key-fingerprints) independently.
 
-### Update Homebrew
+Check the [install](reader-guide.md#install-with-homebrew) and [upgrade](reader-guide.md#homebrew-installations) commands on a separate Mac. Confirm the version, Gatekeeper, Quick Look and existing notes after the upgrade.
 
-The [dedicated tap](https://github.com/sebastianwessel/homebrew-tap) contains the live cask at `Casks/markdown-viewer.rb`. The app repository keeps the [release template](../Packaging/Homebrew/markdown-viewer.rb.in). Version 0.3.0 remains installable on Apple silicon from macOS 14. The next release requires macOS 26.
+## Recover from a failed run
 
-The package job verifies the version and minimum OS in the ZIP and generates a candidate using its SHA-256. After publication the Homebrew job checks the latest stable release and its asset digest. It compares the candidate against the live cask, permitting only the version, checksum and the one-time transition from Sonoma to Tahoe. It pushes one fast-forward commit to the tap’s `main`. A matching retry is a no-op. Downgrades, same-version replacements and unrelated Ruby changes fail. If the cask wording needs to change, coordinate the template and tap separately and update the transition tests.
-
-The app repository’s `homebrew` GitHub environment allows version tags matching `v*.*.*`. The resolver checks the exact tag format and verifies ancestry on `main`. Keep release tags protected. The environment secret `HOMEBREW_TAP_DEPLOY_KEY` holds an SSH key with write access to the tap alone. Only the push step receives it. When rotating, register the new public deploy key on the tap, replace the environment secret, verify a dry-run push, then revoke the old key. Verify any change to GitHub’s pinned [SSH host key](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/githubs-ssh-key-fingerprints) independently.
-
-On a test Mac, follow the [installation](reader-guide.md#install-with-homebrew) and [upgrade](reader-guide.md#homebrew-installations) instructions. Confirm the app opens, **About Markdown Viewer** reports the expected version and Quick Look works. Use a separate installation from your direct-download test.
-
-### Recover from a failed run
-
-First check the Releases page for a published release or a draft. If publication succeeded, verify the existing assets. Avoid overwriting a public release or moving a tag. If a failed upload left a draft, inspect it before deciding whether to discard the draft and retry.
-
-After publication, rerun only a failed Homebrew job. Inspect the latest release, its checksums and the tap first. If another release superseded this one, check the newer release instead. If the artifact expired, download the **published** ZIP and checksum, verify both as described below and generate the candidate from the matching app tag.
-
-```sh
-mkdir -p build
-node scripts/update-cask.mjs 1.0.0 /path/to/MarkdownViewer-macOS-arm64.zip > build/markdown-viewer.rb
-ruby -c build/markdown-viewer.rb
-```
-
-Use the published version. Compare the candidate with the dedicated tap’s cask, check the expected version, minimum OS and digest, and submit the update to the tap. Never use a local rebuild for the checksum.
-
-For a transient failure before publication, rerun the failed jobs in Actions. The intermediate archive is retained for seven days. If it has expired, rerun all jobs. For a tag that already contains this workflow, you can start a fresh run with `gh workflow run release.yml --ref v1.0.0` using the existing tag. The workflow rejects branch dispatches. Both verification and packaging check out the triggering revision. No separate tag input can redirect the build. If a fix changes the shipped code, merge it into `main` and publish a new version.
-
-## Verify the update
-
-Download the ZIP and checksum file to the same folder and run `shasum -a 256 -c SHA256SUMS.txt` there. Confirm that GitHub lists the same SHA-256 digest and size for the ZIP. Keep the architecture-specific filename and stay within the 64 MiB download limit.
-
-From an earlier regular release on the same architecture, choose **Check for Updates…**. Confirm that the verified download appears in Finder. Replace the old copy, relaunch it and check **About Markdown Viewer**. The updater compares numeric versions against GitHub’s latest published release.
-
-### Signing
-
-The GitHub build is **ad-hoc signed**. It has no Developer ID signature or Apple notarization. Gatekeeper can block it or require explicit approval. A checksum verifies transfer integrity. It cannot establish the publisher’s identity.
-
-For a future [Developer ID distribution](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution), use a separate restricted signing environment. Prepare an encrypted PKCS#12 export of the Developer ID Application certificate **with its private key**, its export password, and the intended team ID. For notarization, use an App Store Connect team API private key, key ID and issuer ID. Store credentials in protected secrets. Keep them out of source, logs, chat and build artifacts.
-
-A signed release must sign the CLI, Quick Look extension and app in that order with hardened runtime and secure timestamps. Submit with `notarytool`, staple and validate the ticket, verify Gatekeeper, then create the final ZIP before computing checksums. Update the ad-hoc signing notices in the app, release notes, site, guides, tap and template together once the notarized build is available.
+- Before publication, inspect the failed step. Correct missing credentials or connectivity, then rerun the failed jobs. Check for an existing tag or draft before retrying publication. If tag creation succeeded but publication failed, inspect any unpublished draft and rerun only the failed publish job in the original run while main still points to that commit. A fresh dispatch rejects an existing tag. Never move a published tag or overwrite public assets.
+- If the release exists and only Homebrew failed, rerun the failed Homebrew job. If another release superseded this one, check the newer release instead. If the artifact expired, verify the published ZIP and checksum, then generate the candidate from the matching tag with `node scripts/update-cask.mjs 1.0.0 /path/to/MarkdownViewer-macOS-arm64.zip`. Review the output against the dedicated tap and submit the update there. Never use a local rebuild for the checksum.
 
 ## Publish documentation
 
-In **Settings → Pages → Build and deployment**, set **Source** to **GitHub Actions**. The documentation workflow runs when `site/`, the site validator or the Pages workflow changes on `main`. You can also run **Publish documentation** manually from `main`. The build validates links, assets and JavaScript before handing the artifact to the deployment job. Only deployment receives Pages and identity-token write permissions.
-
-Open the deployment URL, test the guide and download links, and check light and dark screenshots. Keep unreleased functionality clearly identified while the website is ahead of the latest app release.
+In **Settings → Pages → Build and deployment**, set **Source** to **GitHub Actions**. The documentation workflow runs when the site, validator or Pages workflow changes on `main`. It also supports manual dispatch. Check all three canonical pages, [sitemap](https://sebastianwessel.github.io/markdown-viewer/sitemap.xml), social cards, video playback and download links after deployment. Use the canonical homepage URL when sharing a link. Search engines and social platforms refresh cached pages on their own schedules.

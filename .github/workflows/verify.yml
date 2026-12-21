@@ -47,6 +47,7 @@ jobs:
       - name: Validate workflow and localization files
         run: |
           node scripts/check-workflow.mjs
+          ./scripts/test-release.sh
           while IFS= read -r -d '' strings; do
             plutil -lint "$strings"
           done < <(find Sources -name '*.strings' -print0)
@@ -81,7 +82,9 @@ jobs:
         run: |
           ./scripts/build-app.sh
           codesign --verify --deep --strict 'build/Markdown Viewer.app'
-          unzip -tq build/MarkdownViewer-macOS-*.zip
+          ./scripts/prepare-release.sh
+          MD_RELEASE_VERSION="$(plutil -extract CFBundleShortVersionString raw Packaging/App-Info.plist)" \
+            MD_RELEASE_DIRECTORY="$PWD/build" xcrun swift test --skip-build --filter ReleaseDownloadTests
       - name: Build and verify the App Store variant
         run: |
           MDVIEWER_CHANNEL=app-store ./scripts/build-app.sh

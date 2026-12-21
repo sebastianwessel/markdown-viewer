@@ -2,11 +2,9 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
-if [[ -n "${APP_VERSION:-}" || -n "${APP_BUILD_NUMBER:-}" ]]; then
-    if [[ ! "${APP_VERSION:-}" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ || ! "${APP_BUILD_NUMBER:-}" =~ ^[0-9]+$ ]]; then
-        echo "APP_VERSION (major.minor.patch) and APP_BUILD_NUMBER (integer) must both be set" >&2
-        exit 1
-    fi
+if [[ -n "${APP_BUILD_NUMBER:-}" && ! "$APP_BUILD_NUMBER" =~ ^[1-9][0-9]*$ ]]; then
+    echo "APP_BUILD_NUMBER must be a positive integer" >&2
+    exit 1
 fi
 channel="${MDVIEWER_CHANNEL:-direct}"
 output=build
@@ -52,12 +50,14 @@ for bundle in "$app" "$extension"; do
 done
 cp Packaging/App-Info.plist "$app/Contents/Info.plist"
 cp Packaging/Preview-Info.plist "$extension/Contents/Info.plist"
-if [[ -n "${APP_VERSION:-}" || -n "${APP_BUILD_NUMBER:-}" ]]; then
-    for bundle in "$app" "$extension"; do
-        plutil -replace CFBundleShortVersionString -string "$APP_VERSION" "$bundle/Contents/Info.plist"
+version="$(plutil -extract CFBundleShortVersionString raw Packaging/App-Info.plist)"
+[[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+for bundle in "$app" "$extension"; do
+    [[ "$(plutil -extract CFBundleShortVersionString raw "$bundle/Contents/Info.plist")" == "$version" ]]
+    if [[ -n "${APP_BUILD_NUMBER:-}" ]]; then
         plutil -replace CFBundleVersion -string "$APP_BUILD_NUMBER" "$bundle/Contents/Info.plist"
-    done
-fi
+    fi
+done
 cp -R Sources/ReaderApp/Resources/*.lproj "$app/Contents/Resources/"
 for strings in Sources/ReaderApp/Resources/*.lproj/Localizable.strings; do
     language=$(basename "$(dirname "$strings")")
@@ -85,15 +85,23 @@ fi
 # Generate the actions against the final bundle identity before signing.
 ./scripts/package-shortcuts.sh "$app"
 
+# Retain the original symbols in the build products and during App Intents extraction.
+if [[ "$channel" == direct ]]; then
+    install -m 755 "$products/md-viewer" "$app/Contents/MacOS/md-viewer"
+fi
+for binary in "$app"/Contents/MacOS/* "$extension"/Contents/MacOS/*; do
+    codesign --remove-signature "$binary"
+    xcrun strip -S -x "$binary"
+    verify_linkage "$binary"
+done
 if [[ "$channel" == app-store ]]; then
     codesign --force --options runtime --sign - --entitlements Packaging/StorePreview.entitlements "$extension"
     codesign --force --options runtime --sign - --entitlements Packaging/Store.entitlements "$app"
     codesign --verify --deep --strict "$app"
 else
-    install -m 755 "$products/md-viewer" "$app/Contents/MacOS/md-viewer"
-    codesign --force --sign - "$app/Contents/MacOS/md-viewer"
-    codesign --force --sign - --entitlements Packaging/Preview.entitlements "$extension"
-    codesign --force --sign - "$app"
+    codesign --force --options runtime --sign - "$app/Contents/MacOS/md-viewer"
+    codesign --force --options runtime --sign - --entitlements Packaging/Preview.entitlements "$extension"
+    codesign --force --options runtime --sign - "$app"
     architecture=$(lipo -archs "$app/Contents/MacOS/ReaderApp")
     archive="MarkdownViewer-macOS-${architecture// /-}.zip"
     ditto -c -k --keepParent "$app" "$staging/$archive"

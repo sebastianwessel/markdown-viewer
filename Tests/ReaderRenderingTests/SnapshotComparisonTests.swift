@@ -17,6 +17,44 @@ final class SnapshotComparisonTests: XCTestCase {
     }
 
     @MainActor
+    func testPairedSnapshotsMatchIndividualRevisionsInAllPresentations() throws {
+        let before = "---\nstatus: old\n---\n\n# Pilot\n\nWait **20 s**.\n\n```swift\nlet code = 404\n```\n"
+        let current =
+            before.replacingOccurrences(of: "old", with: "new")
+            .replacingOccurrences(of: "20 s", with: "30 s").replacingOccurrences(of: "404", with: "403")
+            + "\n- Added 🦊\n"
+        let previous = reader()
+        let comparison = reader()
+        let single = reader()
+        for leftRaw in [false, true] {
+            for rightRaw in [false, true] {
+                let both = try ReaderView.showComparedPair(
+                    before: before, at: url, in: previous, raw: leftRaw,
+                    current: current, at: url, in: comparison, raw: rightRaw)
+                XCTAssertEqual(both.previous.map(\.kind), both.current.map(\.kind))
+                XCTAssertEqual(both.previous.map(\.title), both.current.map(\.title))
+                XCTAssertEqual(both.previous.map(\.sourceLine), both.current.map(\.sourceLine))
+                XCTAssertEqual(
+                    previous.documentProperties?.rawYAML, ReaderDocumentProperties(markdown: before)?.rawYAML)
+                XCTAssertEqual(
+                    comparison.documentProperties?.rawYAML, ReaderDocumentProperties(markdown: current)?.rawYAML)
+                for (pane, changes, isCurrent) in [(previous, both.previous, false), (comparison, both.current, true)] {
+                    let one = try single.showComparedSnapshot(
+                        isCurrent ? current : before, at: url, against: isCurrent ? before : current,
+                        otherURL: url, isCurrent: isCurrent, raw: isCurrent ? rightRaw : leftRaw,
+                        otherRaw: isCurrent ? leftRaw : rightRaw)
+                    XCTAssertEqual(single.textView.string, pane.textView.string)
+                    XCTAssertEqual(single.headings, pane.headings)
+                    XCTAssertEqual(one.map(\.range), changes.map(\.range))
+                    let marks = try XCTUnwrap(pane.textView as? MediaTextView).changeMarks
+                    XCTAssertEqual(marks.map(\.range), changes.map(\.range))
+                    XCTAssertEqual(marks.map(\.tone), (single.textView as? MediaTextView)?.changeMarks.map(\.tone))
+                }
+            }
+        }
+    }
+
+    @MainActor
     func testIntactRenderedSnapshotsShareChangeAnchorsAndMarkerTones() throws {
         let old = "# Intro\n\nRemoved paragraph\n\n# Shared\n\n**Old** details.\n\nStable paragraph."
         let new = "# Intro\n\n# Shared\n\n**New** details.\n\nStable paragraph.\n\nAdded ending."

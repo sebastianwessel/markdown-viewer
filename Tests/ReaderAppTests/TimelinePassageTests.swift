@@ -120,6 +120,40 @@ final class TimelinePassageTests: XCTestCase {
         XCTAssertEqual(result.matches.map(\.index), [1])
     }
 
+    func testBatchHistoryKeepsIndependentStoppingPointsAndRejectsAmbiguousCitations() {
+        let current = """
+            # Atlas 🗺️
+
+            Send a rollback alert after 20 errors.
+
+            ## Limits
+
+            Set the worker timeout to 45 seconds.
+
+            ## Tasks
+
+            - [ ] Repeat
+            - [ ] Repeat
+
+            A new paragraph.
+            """
+        let middle = current.replacingOccurrences(of: "45 seconds", with: "30 seconds")
+            .replacingOccurrences(of: "\n\nA new paragraph.", with: "")
+        let original = middle.replacingOccurrences(of: "20 errors", with: "10 errors")
+        let pairs = [("", original), (original, middle), (middle, current)]
+        let raw = current as NSString
+        let valid: Set<NSRange> = [raw.range(of: "20 errors"), raw.range(of: "worker"), raw.range(of: "45 seconds")]
+        let queries = valid.union([
+            raw.range(of: "Repeat"), raw.range(of: "Atlas"), raw.range(of: "missing"),
+            raw.range(of: "new paragraph"), raw.range(of: "Limits\n\nSet"),
+        ])
+        XCTAssertEqual(TimelinePassage.traceable(pairs, selections: queries), valid)
+        XCTAssertEqual(valid, queries.filter { TimelinePassage.track(pairs, selection: $0).matches.count > 1 })
+        XCTAssertTrue(TimelinePassage.traceable([], selections: queries).isEmpty)
+        XCTAssertTrue(TimelinePassage.traceable(pairs, selections: []).isEmpty)
+        XCTAssertTrue(TimelinePassage.traceable([("", original), (middle, current)], selections: queries).isEmpty)
+    }
+
     func testRejectInvalidOrCrossParagraphSelectionsAndBoundWork() {
         let source = "🌤 Forecast\n\nNext"
         for range in [

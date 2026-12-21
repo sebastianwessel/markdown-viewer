@@ -71,7 +71,11 @@ final class TimelineController {
     }
     private(set) var focused = false
     private(set) var selectedIndex = 0
-    var count: Int { history?.indices(focused: focused).count ?? 0 }
+    var count: Int {
+        guard let history else { return 0 }
+        if focused, let passage = history.passage { return passage.matches.count }
+        return history.document.entries.count
+    }
 
     // On a clean checkout Compare shows the last commit that touched the
     // document. A paragraph's last change can be an older file revision.
@@ -187,9 +191,19 @@ final class TimelineController {
         }
     }
 
-    func canTrace(_ range: NSRange) async -> Bool {
-        guard readingURL != nil, let history else { return false }
-        return await Self.trace(range, in: history.document).matches.count > 1
+    func traceable(_ ranges: Set<NSRange>) async -> Set<NSRange> {
+        guard !ranges.isEmpty, readingURL != nil, let history, let discovery else { return [] }
+        let worker = Task.detached(priority: .utility) { [document = history.document] in
+            TimelinePassage.traceable(document.entries.map { ($0.before, $0.after) }, selections: ranges)
+        }
+        let result = await withTaskCancellationHandler {
+            await worker.value
+        } onCancel: {
+            worker.cancel()
+        }
+        // A reload at the same path can have a different working copy.
+        guard !Task.isCancelled, discovery == self.discovery else { return [] }
+        return result
     }
 
     /// Keep the current, unmodified reader mounted. A selection narrows the
@@ -197,13 +211,19 @@ final class TimelineController {
     func follow(_ range: NSRange?, question: Bool = false, expand: Bool = false) {
         guard let history, readingURL != nil, !readingPast else { return }
         guard range != selection || expand else { return }
+        let restoreFile = history.passage != nil || request != nil
         request?.cancel()
+        request = nil
         tracking?.cancel()
         selection = range
-        self.history = History(document: history.document, working: nil, passage: nil, question: false)
-        focused = false
-        selectedIndex = count - 1
-        show()
+        // A drag sends a new range on every movement. Keep the existing file
+        // ruler until a passage matches, unless cancelling a scrub or old focus.
+        if restoreFile {
+            self.history = History(document: history.document, working: nil, passage: nil, question: false)
+            focused = false
+            selectedIndex = count - 1
+            show()
+        }
         guard let range else {
             if expand { bar.setExpanded(true) }
             return

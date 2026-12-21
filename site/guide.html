@@ -3,30 +3,60 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>User guide — Markdown Viewer for Mac</title>
-  <meta name="description" content="Learn to write Markdown, trace edits with the timeline, answer Assistant findings and review, update or create a GitHub pull request.">
+  <title>Markdown Viewer user guide — Install, edit and review on Mac</title>
+  <meta name="description" content="Install Markdown Viewer with Homebrew, write GitHub Markdown, follow a paragraph through Git history and review pull requests with Assistant.">
   <link rel="canonical" href="https://sebastianwessel.github.io/markdown-viewer/guide.html">
-  <meta name="robots" content="max-image-preview:large">
+  <meta name="robots" content="index, follow, max-image-preview:large">
+  <link rel="sitemap" type="application/xml" href="./sitemap.xml">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Markdown Viewer">
   <meta property="og:locale" content="en_US">
   <meta property="og:url" content="https://sebastianwessel.github.io/markdown-viewer/guide.html">
-  <meta property="og:title" content="User guide — Markdown Viewer for Mac">
-  <meta property="og:description" content="Learn to write Markdown, trace edits with the timeline, answer Assistant findings and review, update or create a GitHub pull request.">
-  <meta property="og:image" content="https://sebastianwessel.github.io/markdown-viewer/assets/social-guide.jpg">
+  <meta property="og:title" content="Markdown Viewer user guide — Install, edit and review on Mac">
+  <meta property="og:description" content="Install Markdown Viewer with Homebrew, write GitHub Markdown, follow a paragraph through Git history and review pull requests with Assistant.">
+  <meta property="og:image" content="https://sebastianwessel.github.io/markdown-viewer/assets/share-guide.jpg">
+  <meta property="og:image:secure_url" content="https://sebastianwessel.github.io/markdown-viewer/assets/share-guide.jpg">
   <meta property="og:image:type" content="image/jpeg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="Markdown Viewer Guide. A project folder, rendered Markdown and a clickable outline shown together in light mode.">
+  <meta property="og:image:alt" content="Markdown Viewer user guide with an Atlas project folder, a rendered diagram and a table of release decisions.">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="User guide — Markdown Viewer for Mac">
-  <meta name="twitter:description" content="Learn to write Markdown, trace edits with the timeline, answer Assistant findings and review, update or create a GitHub pull request.">
-  <meta name="twitter:image" content="https://sebastianwessel.github.io/markdown-viewer/assets/social-guide.jpg">
-  <meta name="twitter:image:alt" content="Markdown Viewer Guide. A project folder, rendered Markdown and a clickable outline shown together in light mode.">
+  <meta name="twitter:title" content="Markdown Viewer user guide — Install, edit and review on Mac">
+  <meta name="twitter:description" content="Install Markdown Viewer with Homebrew, write GitHub Markdown, follow a paragraph through Git history and review pull requests with Assistant.">
+  <meta name="twitter:image" content="https://sebastianwessel.github.io/markdown-viewer/assets/share-guide.jpg">
+  <meta name="twitter:image:alt" content="Markdown Viewer user guide with an Atlas project folder, a rendered diagram and a table of release decisions.">
   <link rel="apple-touch-icon" href="./assets/icon.png">
   <link rel="icon" href="./assets/icon.png">
   <link rel="preload" href="./assets/inter.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="./product.css">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "WebPage",
+    "@id": "https://sebastianwessel.github.io/markdown-viewer/guide.html#page",
+    "url": "https://sebastianwessel.github.io/markdown-viewer/guide.html",
+    "name": "Markdown Viewer user guide — Install, edit and review on Mac",
+    "description": "Install Markdown Viewer with Homebrew, write GitHub Markdown, follow a paragraph through Git history and review pull requests with Assistant.",
+    "inLanguage": "en",
+    "isPartOf": {
+      "@type": "WebSite",
+      "@id": "https://sebastianwessel.github.io/markdown-viewer/#site",
+      "url": "https://sebastianwessel.github.io/markdown-viewer/",
+      "name": "Markdown Viewer"
+    },
+    "primaryImageOfPage": {
+      "@type": "ImageObject",
+      "url": "https://sebastianwessel.github.io/markdown-viewer/assets/share-guide.jpg",
+      "width": 1200,
+      "height": 630,
+      "caption": "Markdown Viewer user guide with an Atlas project folder, a rendered diagram and a table of release decisions."
+    },
+    "about": {
+      "@id": "https://sebastianwessel.github.io/markdown-viewer/#app",
+      "name": "Markdown Viewer"
+    }
+  }
+  </script>
   <script defer src="./site.js"></script>
 </head>
 <body class="guide">
@@ -83,7 +113,7 @@
       <details open>
         <summary>Download from GitHub Releases</summary>
         <p>Open the <a href="https://github.com/sebastianwessel/markdown-viewer/releases/latest">latest GitHub release</a>. Under <strong>Assets</strong>, choose <a href="https://github.com/sebastianwessel/markdown-viewer/releases/latest/download/MarkdownViewer-macOS-arm64.zip">MarkdownViewer-macOS-arm64.zip</a>.</p>
-        <p>In Finder, double-click the ZIP, drag <strong>Markdown Viewer.app</strong> into <strong>Applications</strong> and open it there. The archive is ad-hoc signed and lacks Apple notarization. If macOS blocks it, read <a href="https://support.apple.com/guide/mac-help/open-a-mac-app-from-an-unknown-developer-mh40616/mac">Apple’s guidance about unverified apps</a>. You can <a href="#build">build from source</a> or ask your administrator for a notarized build.</p>
+        <p>In Finder, double-click the ZIP, drag <strong>Markdown Viewer.app</strong> into <strong>Applications</strong> and open it there. Check the release notes for signing details. Some older archives lack Apple notarization. If macOS blocks it, read <a href="https://support.apple.com/guide/mac-help/open-a-mac-app-from-an-unknown-developer-mh40616/mac">Apple’s guidance about unverified apps</a>. You can <a href="#build">build from source</a> or ask your administrator for a notarized build.</p>
         <details>
           <summary>Verify the download before opening it</summary>
           <p>Save <a href="https://github.com/sebastianwessel/markdown-viewer/releases/latest/download/SHA256SUMS.txt">SHA256SUMS.txt</a> beside the ZIP. In Terminal, open that folder and run <code>shasum -a 256 -c SHA256SUMS.txt</code>. If the check fails, download both files again from the same release. Open the ZIP only after the check reports <strong>OK</strong>. A matching checksum confirms the transfer but can’t verify the publisher.</p>
@@ -96,7 +126,7 @@
           <div><span>Terminal</span><button aria-live="polite" hidden>Copy command</button></div>
           <pre><code>brew install --cask sebastianwessel/tap/markdown-viewer</code></pre>
         </div>
-        <p>Open <strong>Markdown Viewer</strong> from Applications. Homebrew uses the same ad-hoc signed ZIP as GitHub. Apple hasn’t notarized it, so macOS may block it. You can <a href="#build">build from source</a> instead.</p>
+        <p>Open <strong>Markdown Viewer</strong> from Applications. Homebrew uses the same ZIP as GitHub. macOS may block older builds without Apple notarization. You can <a href="#build">build from source</a> instead.</p>
         <p>Use <a href="#brew-update">Homebrew for upgrades</a> to keep its version record in sync.</p>
       </details>
       <details id="build">
@@ -124,6 +154,7 @@ open build</code></pre>
 
     <section id="updates">
       <h2>Check for updates</h2>
+      <p>Before upgrading, check <strong>Apple menu → About This Mac</strong>. The current app requires macOS 26 or later on Apple silicon. Keep your current version on older Macs.</p>
       <p>If you installed with <a href="#brew-update">Homebrew</a>, use it for upgrades. For a GitHub download, follow these steps.</p>
       <p>Choose <strong>Markdown Viewer → Check for Updates…</strong> for the latest stable release. The app also checks daily while open. To use manual checks only, turn off <strong>Automatically Check for Updates</strong> in <a href="#settings">Settings → Updates</a> (<kbd>⌘,</kbd>).</p>
       <ol>
