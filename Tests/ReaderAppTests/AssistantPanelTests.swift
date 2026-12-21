@@ -28,7 +28,7 @@ final class AssistantPanelTests: XCTestCase {
         XCTAssertEqual(
             panel.more.menu?.items.dropFirst().map(\.title),
             [
-                panel.preview.title, panel.reset.title, panel.refresh.title,
+                panel.reset.title
             ])
         XCTAssertFalse(try XCTUnwrap(panel.more.menu).autoenablesItems)
         let editor = try XCTUnwrap(panel.question.enclosingScrollView)
@@ -78,7 +78,7 @@ final class AssistantPanelTests: XCTestCase {
         XCTAssertFalse(panel.submit.image === previous)
         XCTAssertEqual(panel.submit.imagePosition, .imageOnly)
         XCTAssertEqual(panel.submit.toolTip, assistantString("Stop"))
-        panel.submit.title = assistantString("Copy Prompt")
+        panel.submit.title = assistantString("Copy Question and Context")
         panel.updateComposer()
         XCTAssertEqual(panel.submit.accessibilityLabel(), panel.submit.title)
     }
@@ -97,6 +97,47 @@ final class AssistantPanelTests: XCTestCase {
         control.selectItem(withTitle: assistantString(title))
         XCTAssertEqual(control.titleOfSelectedItem, assistantString(title))
         XCTAssertTrue(control.sendAction(control.action, to: control.target))
+    }
+
+    func testOnlyCompletedScansWithFindingsOfferClarityInLargeComparisons() async throws {
+        _ = NSApplication.shared
+        let text = String(repeating: "Check the connection.\n", count: 850)
+        let document = URL(fileURLWithPath: "/tmp/Atlas-\(UUID()).md")
+        let sidebar = ContentsSidebar()
+        let host = NSWindow(contentViewController: sidebar)
+        defer { host.close() }
+        host.setContentSize(NSSize(width: 400, height: 480))
+        let chat = try XCTUnwrap(
+            ReviewAssistant(
+                document: document, markdown: nil, diff: "@@ -1 +1 @@\n-Previous\n+Current", selection: nil,
+                current: text, previous: "Set the request timeout to 30.\n" + text))
+        defer { chat.close() }
+        chat.services.availability = { .available }
+        chat.services.defaults = UserDefaults(suiteName: UUID().uuidString)!
+        #if !APP_STORE
+            chat.services.discover = { [] }
+        #endif
+        chat.configure(summary: sidebar.summary, revision: "large", pull: false, writer: false)
+        chat.dock(in: sidebar)
+        let panel = chat.panel
+        let clarity = assistantString("Clarity")
+        XCTAssertFalse(panel.modes.itemTitles.contains(clarity))
+        try await settle { panel.ready && chat.quality?.loading != true }
+        XCTAssertFalse(panel.modes.itemTitles.contains(clarity))
+        func switchTo(_ name: String) {
+            panel.source.selectItem(withTitle: assistantString(name))
+            XCTAssertEqual(panel.source.titleOfSelectedItem, assistantString(name))
+            XCTAssertTrue(panel.source.sendAction(panel.source.action, to: panel.source.target))
+        }
+        switchTo("Previous")
+        XCTAssertFalse(panel.modes.itemTitles.contains(clarity))
+        try await settle { panel.modes.itemTitles.contains(clarity) }
+        XCTAssertGreaterThan(chat.quality?.total ?? 0, 0)
+        switchTo("Current")
+        switchTo("Previous")
+        switchTo("Current")
+        try await settle { chat.quality?.loading != true }
+        XCTAssertFalse(panel.modes.itemTitles.contains(clarity))
     }
 
     func testDockedReviewKeepsItsGeometryAndPositionInConversation() async throws {
@@ -143,7 +184,7 @@ final class AssistantPanelTests: XCTestCase {
         chat.configure(summary: summary, revision: UUID().uuidString, pull: false, writer: false)
         chat.dock(in: sidebar)
         let panel = chat.panel
-        try await settle { panel.refresh.isEnabled && panel.nextFinding.isEnabled && summary.brief != nil }
+        try await settle { panel.ready && panel.nextFinding.isEnabled && summary.brief != nil }
         root.layoutSubtreeIfNeeded()
         XCTAssertEqual(tabs.frame, tabFrame)
         XCTAssertEqual(panel.modes.titleOfSelectedItem, assistantString("Highlights"))

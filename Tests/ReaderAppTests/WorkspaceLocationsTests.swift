@@ -5,6 +5,33 @@ import XCTest
 
 @MainActor
 final class WorkspaceLocationsTests: XCTestCase {
+    func testRepeatedNamesKeepExactDestinationsAndOnlyShowPathsForDuplicates() throws {
+        _ = NSApplication.shared
+        let locations = WorkspaceLocations()
+        let folder = URL(fileURLWithPath: "/sample-docs/Atlas/reference/Atlas/Guides", isDirectory: true)
+        var chosen: URL?
+        locations.browse = { chosen = $0 }
+        locations.display(folder)
+        let menu = try XCTUnwrap(locations.menu.menu)
+        let rows = menu.items.filter { ($0.representedObject as? URL)?.lastPathComponent == "Atlas" }
+        XCTAssertEqual(rows.count, 2)
+        for item in rows {
+            let destination = try XCTUnwrap(item.representedObject as? URL)
+            XCTAssertNotNil(item.image)
+            XCTAssertEqual(item.toolTip, destination.path)
+            if #available(macOS 14.4, *) {
+                XCTAssertEqual(item.title, "Atlas")
+                XCTAssertEqual(item.subtitle, destination.deletingLastPathComponent().path)
+            } else {
+                XCTAssertTrue(item.title.contains(destination.deletingLastPathComponent().path))
+            }
+            menu.performActionForItem(at: menu.index(of: item))
+            XCTAssertEqual(chosen, destination)
+        }
+        let unique = try XCTUnwrap(menu.item(withTitle: "reference"))
+        if #available(macOS 14.4, *) { XCTAssertTrue(unique.subtitle?.isEmpty ?? true) }
+    }
+
     func testWelcomeOffersFolderNavigationWithoutChoosingADocument() throws {
         _ = NSApplication.shared
         let reader = try ReaderWindow(textSize: .standard)

@@ -37,9 +37,25 @@ private final class FindField: NSSearchField {
 private final class FindCell: NSSearchFieldCell {
     var countLabel = ""
 
+    private var countAttributes: [NSAttributedString.Key: Any] {
+        [
+            .foregroundColor: NSColor.secondaryLabelColor,
+            .font: NSFont.monospacedDigitSystemFont(ofSize: NSFont.smallSystemFontSize, weight: .regular),
+        ]
+    }
+
     override func searchTextRect(forBounds rect: NSRect) -> NSRect {
         var result = super.searchTextRect(forBounds: rect)
-        if result.width >= 124 && !stringValue.isEmpty { result.size.width -= 52 }
+        guard !countLabel.isEmpty, !stringValue.isEmpty else { return result }
+        // Use Selection for Find can supply a large passage. Bound the text
+        // measured on each drawing pass to what the toolbar could display.
+        let input = stringValue as NSString
+        guard input.length <= 128 else { return result }
+        // The live field editor can occupy its original bounds until the next
+        // edit. Never paint a count over a long query or force it to scroll.
+        let query = input.size(withAttributes: [.font: font ?? NSFont.systemFont(ofSize: NSFont.systemFontSize)])
+        let needed = ceil((countLabel as NSString).size(withAttributes: countAttributes).width) + ReaderChrome.gap
+        if result.width - needed >= max(72, ceil(query.width) + ReaderChrome.gap) { result.size.width -= needed }
         return result
     }
 
@@ -48,10 +64,7 @@ private final class FindCell: NSSearchFieldCell {
         guard !countLabel.isEmpty else { return }
         let query = searchTextRect(forBounds: frame)
         let end = super.searchTextRect(forBounds: frame).maxX
-        let attributes: [NSAttributedString.Key: Any] = [
-            .foregroundColor: NSColor.secondaryLabelColor,
-            .font: NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular),
-        ]
+        let attributes = countAttributes
         let size = (countLabel as NSString).size(withAttributes: attributes)
         guard size.width <= end - query.maxX - 4 else { return }
         (countLabel as NSString).draw(
@@ -150,6 +163,17 @@ final class DocumentFindToolbar: NSObject, NSSearchFieldDelegate {
         find(query, in: text, backwards: false)
     }
 
+    func controlTextDidChange(_ notification: Notification) {
+        // The system can delay the search action while the user is typing.
+        // Clear the previous result as soon as its query is no longer visible.
+        guard let field = notification.object as? NSSearchField, field === toolbarItem?.searchField,
+            field.stringValue != previousQuery
+        else { return }
+        previousTarget = nil
+        invalidateCount()
+        showResult(found: true)
+    }
+
     func control(_ control: NSControl, textView: NSTextView, doCommandBy command: Selector) -> Bool {
         switch command {
         case #selector(NSResponder.insertNewline(_:)):
@@ -188,8 +212,11 @@ final class DocumentFindToolbar: NSObject, NSSearchFieldDelegate {
         if backwards { options.insert(.backwards) }
         var result = source.range(of: query, options: options, range: range)
         if result.location == NSNotFound { result = source.range(of: query, options: options) }
-        showResult(found: result.location != NSNotFound)
-        guard result.location != NSNotFound else { return }
+        guard result.location != NSNotFound else {
+            invalidateCount()
+            return showResult(found: false)
+        }
+        showResult(found: true)
         text.setSelectedRange(result)
         if let reader = text.enclosingScrollView as? ReaderView {
             reader.revealRange(result)

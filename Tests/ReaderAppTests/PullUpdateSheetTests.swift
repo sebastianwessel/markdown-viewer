@@ -203,7 +203,9 @@
             let push = try button(pullUpdateString("retry"), in: panel)
             let fields = try visible(NSTextField.self, in: panel)
             XCTAssertTrue(fields.contains { !$0.isEditable && $0.stringValue == draft.message })
-            XCTAssertFalse(try button(pullUpdateString("none"), in: panel).isEnabled)
+            let titles = try visible(NSButton.self, in: panel).map(\.title)
+            XCTAssertFalse(titles.contains(pullUpdateString("all")))
+            XCTAssertFalse(titles.contains(pullUpdateString("none")))
             for file in draft.files {
                 let box = try XCTUnwrap(
                     visible(NSButton.self, in: panel).first { $0.accessibilityLabel() == file.path })

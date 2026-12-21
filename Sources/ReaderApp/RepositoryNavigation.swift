@@ -11,7 +11,7 @@ private func navigationString(_ key: String) -> String {
 final class RepositoryNavigation: NSObject {
     final class Item: NSObject {
         enum Kind {
-            case branches, pulls, files, group, manual, retry, status, filter
+            case branches, pulls, files, group, manual, retry, failure, status, filter
             case branch(GitComparisonBranch)
             case pull(GitHubReviewClient.Pull)
         }
@@ -223,7 +223,7 @@ final class RepositoryNavigation: NSObject {
                     ? (error as? GitHubReviewError ?? .cannotRead).message : navigationString("branchFailure")
                 let retry = Item(.retry, navigationString("retry"))
                 retry.help = message
-                children = [retry]
+                children = [Item(.failure, message), retry]
             }
             guard !Task.isCancelled, let self, let section, self.root == root, outline.isItemExpanded(section) else {
                 return
@@ -267,7 +267,7 @@ final class RepositoryNavigation: NSObject {
             guard let section = outline.parent(forItem: item) as? Item else { return }
             reset(section)
             load(section)
-        case .status, .filter: break
+        case .status, .failure, .filter: break
         }
     }
 
@@ -277,6 +277,13 @@ final class RepositoryNavigation: NSObject {
     }
 
     func rowView(_ item: Item) -> NSView {
+        if case .failure = item.kind {
+            let reason = NSTextField(wrappingLabelWithString: item.title)
+            reason.font = .preferredFont(forTextStyle: .callout)
+            reason.textColor = .secondaryLabelColor
+            reason.toolTip = item.title
+            return reason
+        }
         if case .status = item.kind {
             let message = NSTextField(labelWithString: item.title)
             message.font = .systemFont(ofSize: 11)
@@ -323,7 +330,11 @@ final class RepositoryNavigation: NSObject {
         case .branch(let branch):
             entry.image = NSImage(systemSymbolName: "arrow.triangle.branch", accessibilityDescription: nil)
             entry.toolTip = String(format: localized("branchPicker.compareWith"), branch.name)
-        case .manual, .retry:
+        case .retry:
+            entry.image = NSImage(systemSymbolName: "arrow.clockwise", accessibilityDescription: nil)
+            entry.contentTintColor = .controlAccentColor
+            entry.setAccessibilityHelp(item.help)
+        case .manual:
             entry.font = .systemFont(ofSize: 12)
         case .pull(let pull):
             entry.image =
@@ -348,7 +359,7 @@ final class RepositoryNavigation: NSObject {
             entry.attributedTitle = text
             entry.toolTip = text.string
             entry.setAccessibilityLabel(title + ", " + refs)
-        case .status, .filter: break
+        case .status, .failure, .filter: break
         }
         if isCurrent(item) {
             entry.image = NSImage(systemSymbolName: "checkmark", accessibilityDescription: nil)

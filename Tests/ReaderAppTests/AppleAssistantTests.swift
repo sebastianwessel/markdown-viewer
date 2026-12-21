@@ -47,7 +47,7 @@ final class AppleAssistantTests: XCTestCase {
         let current = try XCTUnwrap(text.range(of: question))
         XCTAssertLessThan(previous.upperBound, current.lowerBound)
         XCTAssertTrue(text.hasSuffix(source))
-        XCTAssertEqual(AppleAssistant.preview(text), assistantString("local.instructions") + "\n\n" + text)
+        XCTAssertFalse(text.contains(AppleAssistant.instructions))
         let external = chat.prompt(question, scope: .document, provider: .external(.codex))
         XCTAssertFalse(external.contains(AppleAssistant.instructions))
         XCTAssertFalse(external.contains("Old answer"))

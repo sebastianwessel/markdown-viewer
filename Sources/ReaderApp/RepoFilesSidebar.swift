@@ -661,6 +661,14 @@ final class RepoFilesSidebar: NSViewController, NSOutlineViewDataSource, NSOutli
         if let row = item as? RepositoryNavigation.Item {
             if row.isSection { return 32 }
             if case .pull = row.kind { return 42 }
+            if case .failure = row.kind {
+                // Leave room for the disclosure gutter even in the narrow sidebar.
+                let bounds = (row.title as NSString).boundingRect(
+                    with: NSSize(width: 158, height: CGFloat.greatestFiniteMagnitude),
+                    options: [.usesLineFragmentOrigin, .usesFontLeading],
+                    attributes: [.font: NSFont.preferredFont(forTextStyle: .callout)])
+                return max(ReaderChrome.actionSize, ceil(bounds.height) + 6)
+            }
             return ReaderChrome.actionSize
         }
         return (item as? Item)?.subtitle == nil ? ReaderChrome.actionSize : 42

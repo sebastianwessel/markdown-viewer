@@ -80,6 +80,92 @@ final class ReviewWorkspaceTests: XCTestCase {
         return ReviewDraft(url: url, note: template.note, source: template.source)
     }
 
+    func testLinkPickerPreviewsTheChosenRequestAndReplacesUnavailableChoices() async throws {
+        _ = NSApplication.shared
+        let folder = try makeFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let original = try request(in: folder, file: "Pilot.md", comment: "Use which timeout?")
+        let first = try request(in: folder, file: "Rollout.md", comment: "Clarify the unit.")
+        let second = try request(in: folder, file: "Rollback.md", comment: "When should the operator retry?")
+        let picker = ReviewRequestPicker(request: original.note)
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 660, height: 480),
+            styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.orderFront(nil)
+        defer { window.close() }
+        picker.present(on: window, root: folder) { _ in XCTFail("No selection was confirmed") }
+        let sheet = try XCTUnwrap(window.attachedSheet)
+        defer { window.endSheet(sheet, returnCode: .alertSecondButtonReturn) }
+        let content = try XCTUnwrap(sheet.contentView)
+        try await waitFor { picker.targets.count == 2 }
+        picker.display([original, first, second], root: folder)
+        content.layoutSubtreeIfNeeded()
+        let popup = try XCTUnwrap(descendants(NSPopUpButton.self, in: content).first)
+        XCTAssertEqual(popup.titleOfSelectedItem, "Rollout.md")
+        let button = try XCTUnwrap(descendants(NSButton.self, in: content).first { $0.title == reviewString("Link") })
+        XCTAssertTrue(button.isEnabled)
+        popup.selectItem(at: 1)
+        try press(popup)
+        let detail = try XCTUnwrap(
+            descendants(NSTextField.self, in: content).first {
+                $0.stringValue.contains(second.note.comment)
+            })
+        XCTAssertTrue(content.bounds.contains(detail.convert(detail.bounds, to: content)))
+        picker.display([original], root: folder)
+        XCTAssertEqual(detail.stringValue, reviewString("No other open requests in this folder."))
+        picker.display([first], root: folder)
+        content.layoutSubtreeIfNeeded()
+        XCTAssertEqual(
+            detail.stringValue, reviewString("This note changed elsewhere. Reopen it to see the latest version."))
+        XCTAssertTrue(popup.isHiddenOrHasHiddenAncestor)
+        XCTAssertFalse(button.isEnabled)
+        XCTAssertGreaterThan(detail.visibleRect.width, 200)
+    }
+
+    func testSwitchingPreviewsRevealsTheRequestNotAnEarlierRelatedID() throws {
+        _ = NSApplication.shared
+        let last = try draft("z.md", "Final clarification")
+        let first = try draft("a.md", "Referenced elsewhere\nID: " + last.id.uuidString)
+        var link = first.note
+        link.relatedID = last.id
+        let start = ReviewDraft(url: first.url, note: link, source: first.source)
+        let middle = try (1...15).map { try draft("b.md", "Question \($0) 🦊") }
+        let drafts = [start] + middle + [last]
+        let payload = ReviewDraft.markdownPreview(drafts, root: root)
+        let range = try XCTUnwrap(payload.ranges[last.id])
+        let section = "## Change · z.md:1\nID: \(last.id.uuidString)\n\n> Visible 🦊\n\nFinal clarification"
+        XCTAssertEqual((payload.text as NSString).substring(with: range), section)
+        XCTAssertTrue(payload.text.hasSuffix("Question 15 🦊\n\n" + section))
+        let workspace = ReviewWorkspace(root: root, drafts: drafts)
+        let panel = try XCTUnwrap(workspace.window)
+        panel.setContentSize(NSSize(width: 520, height: 360))
+        let view = try XCTUnwrap(panel.contentView)
+        let modes = descendants(NSSegmentedControl.self, in: view)
+        let mode = try XCTUnwrap(modes.first)
+        try press(mode)
+        view.layoutSubtreeIfNeeded()
+        let switcher = try XCTUnwrap(modes.last)
+        let list = try XCTUnwrap(descendants(ReviewWorkspaceList.self, in: view).first)
+        let preview = try XCTUnwrap(descendants(NSTextView.self, in: view).first)
+        let lastRow = list.numberOfRows - 1
+        list.selectRowIndexes(IndexSet(integer: lastRow), byExtendingSelection: false)
+        for segment in [1, 0, 1] {
+            switcher.selectedSegment = segment
+            try press(switcher)
+            view.layoutSubtreeIfNeeded()
+            XCTAssertEqual(list.selectedRow, lastRow)
+            if segment == 1 { XCTAssertEqual(preview.string, ReviewDraft.markdown(drafts, root: root)) }
+            let layout = try XCTUnwrap(preview.layoutManager)
+            let container = try XCTUnwrap(preview.textContainer)
+            layout.ensureLayout(for: container)
+            let range = (preview.string as NSString).range(of: last.note.comment)
+            let glyphs = layout.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+            let frame = layout.boundingRect(forGlyphRange: glyphs, in: container)
+            XCTAssertTrue(preview.visibleRect.intersects(frame), "\(frame) outside \(preview.visibleRect)")
+        }
+    }
+
     func testPrepareAndReturnUsesExactPreviewAndRecoversFromErrors() async throws {
         _ = NSApplication.shared
         let folder = try makeFolder()
@@ -274,6 +360,9 @@ final class ReviewWorkspaceTests: XCTestCase {
         XCTAssertEqual(view.frame.width, 520, accuracy: 1)
         XCTAssertEqual(preview.string, originalText)
         XCTAssertEqual(try excerptStyle().textBlocks.count, 0)
+        let history = try XCTUnwrap(descendants(NSPopUpButton.self, in: view).first { $0.numberOfItems == 2 })
+        XCTAssertGreaterThan(history.visibleRect.width, 120)
+        XCTAssertFalse(history.isHiddenOrHasHiddenAncestor)
         XCTAssertGreaterThan(preview.visibleRect.height, 60)
         XCTAssertTrue(preview.string.contains("Updated 🦊"))
         XCTAssertTrue(preview.string.contains("Visible 🦊"))

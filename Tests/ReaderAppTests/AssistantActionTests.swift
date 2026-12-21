@@ -40,7 +40,7 @@ final class AssistantActionTests: XCTestCase {
     private func task(in reader: ReaderWindow) async throws -> AssistantOverview {
         let assistant = try XCTUnwrap(reader.activeAssistant)
         XCTAssertTrue(assistant.isDocked)
-        try await wait { assistant.panel.refresh.isEnabled }
+        try await wait { assistant.panel.ready }
         assistant.panel.highlights.performClick(nil)
         let model = assistant.local
         XCTAssertFalse(model.isAnalysis)
@@ -151,7 +151,7 @@ final class AssistantActionTests: XCTestCase {
         defer { owner.close() }
         let url = try XCTUnwrap(owner.documentURL)
         let assistant = try XCTUnwrap(owner.activeAssistant)
-        try await wait { assistant.panel.refresh.isEnabled }
+        try await wait { assistant.panel.ready }
         assistant.panel.highlights.performClick(nil)
         let overview = assistant.local
         let question = localized("unit.question", table: "AssistantClarity")
@@ -182,7 +182,7 @@ final class AssistantActionTests: XCTestCase {
         let window = try XCTUnwrap(owner.window)
         let url = try XCTUnwrap(owner.documentURL)
         let assistant = try XCTUnwrap(owner.activeAssistant)
-        try await wait { assistant.panel.refresh.isEnabled }
+        try await wait { assistant.panel.ready }
         assistant.panel.highlights.performClick(nil)
         let model = assistant.local
         let issue = try XCTUnwrap(model.findings.items.first)

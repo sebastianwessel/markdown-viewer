@@ -19,9 +19,9 @@
 "backToFile" = "Zurück zur Datei";
 "overview" = "Branch-Übersicht";
 "prOverview" = "Überblick zu PR #%d";
-"localOnly" = "Apple Intelligence verarbeitet jeden Patch einzeln auf diesem Mac. Gleiche die Antworten mit den Änderungen ab.";
-"batch" = "Vorschau der nächsten %d Dateien …";
-"oneFile" = "Vorschau der letzten Datei …";
+"localOnly" = "Wähle Dateien für die Zusammenfassung mit Apple Intelligence aus. Die Änderungen bleiben auf diesem Mac.";
+"batch" = "Aus den nächsten %d Dateien wählen";
+"oneFile" = "Verbleibende Datei anzeigen";
 "stop" = "Stoppen";
 "processed" = "%d von %d Dateien verarbeitet";
 "inspect" = "Öffne diese Datei, um die Änderungen direkt zu prüfen.";
@@ -33,4 +33,6 @@
 "nextHighlight" = "Nächster Hinweis";
 "onDevice" = "Auf diesem Mac zusammenfassen";
 "skip" = "Dateien überspringen";
-"cancel" = "Abbrechen";
+"preparing" = "Änderungen werden geprüft …";
+"openFile" = "Vergleich öffnen";
+"nextBatch" = "Nächste Dateien anzeigen";

@@ -8,6 +8,10 @@ final class GitHubReviewSheet: NSObject, NSWindowDelegate, NSMenuItemValidation,
     let panel: NSPanel
     private let account = NSTextField(labelWithString: "")
     private let picker = NSPopUpButton()
+    private let pullTitle = NSTextField(labelWithString: "")
+    private let scroll = ReviewScrollView()
+    private let spacer = NSView()
+    private lazy var previewTools = NSStackView(views: [format, NSView(), suggest])
     private let branch = NSTextField(labelWithString: "")
     private let progress = NSProgressIndicator.smallSpinner()
     private let status = NSTextField(wrappingLabelWithString: "")
@@ -41,13 +45,13 @@ final class GitHubReviewSheet: NSObject, NSWindowDelegate, NSMenuItemValidation,
         self.client = client
         self.drafts = drafts
         panel = NSPanel(
-            contentRect: NSRect(x: 0, y: 0, width: 570, height: 540),
+            contentRect: NSRect(x: 0, y: 0, width: 570, height: 210),
             styleMask: [.titled, .resizable], backing: .buffered, defer: false)
         super.init()
         panel.isReleasedWhenClosed = false
         panel.delegate = self
         panel.title = gitHubReviewString("Prepare GitHub Review")
-        panel.contentMinSize = NSSize(width: 540, height: 510)
+        pullTitle.lineBreakMode = .byTruncatingTail
         status.preferredMaxLayoutWidth = 530
         status.isSelectable = true
         account.lineBreakMode = .byTruncatingMiddle
@@ -61,7 +65,6 @@ final class GitHubReviewSheet: NSObject, NSWindowDelegate, NSMenuItemValidation,
         picker.action = #selector(selectPull)
         picker.isEnabled = false
         picker.autoenablesItems = false
-        summary.isHidden = true
         summary.target = self
         summary.action = #selector(showPayload)
         summary.isEnabled = false
@@ -94,9 +97,8 @@ final class GitHubReviewSheet: NSObject, NSWindowDelegate, NSMenuItemValidation,
 
         let buttons = ReviewSheetLayout.footer(
             leading: [open], progress: progress, cancel: cancel, primary: action)
-        let stack = NSStackView(views: [account, picker, branch, status])
+        let stack = NSStackView(views: [account, picker, pullTitle, branch, status, spacer])
         ReviewSheetLayout.install(stack, in: panel)
-        let scroll = ReviewScrollView()
         text.isEditable = false
         text.isSelectable = true
         text.usesFindBar = true
@@ -111,7 +113,7 @@ final class GitHubReviewSheet: NSObject, NSWindowDelegate, NSMenuItemValidation,
         text.setAccessibilityLabel(gitHubReviewString("Review preview"))
         scroll.documentView = text
         stack.addArrangedSubview(introduction)
-        stack.addArrangedSubview(NSStackView(views: [format, NSView(), suggest]))
+        stack.addArrangedSubview(previewTools)
         stack.addArrangedSubview(scroll)
         stack.addArrangedSubview(summary)
         scroll.setContentHuggingPriority(.defaultLow, for: .vertical)
@@ -121,6 +123,31 @@ final class GitHubReviewSheet: NSObject, NSWindowDelegate, NSMenuItemValidation,
         for view in stack.arrangedSubviews {
             view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
             view.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+        }
+        updatePresentation(editing: false)
+    }
+
+    // Only offer a choice when there's more than one target. Keep the final
+    // payload readable after a submission, without leaving an inactive form.
+    private func updatePresentation(editing: Bool) {
+        account.isHidden = session == nil
+        picker.isHidden = !picker.isEnabled
+        pullTitle.stringValue = selected.map { "#\($0.number)  \($0.title)" } ?? ""
+        pullTitle.toolTip = pullTitle.stringValue
+        pullTitle.isHidden = picker.isEnabled || selected == nil
+        branch.isHidden = selected == nil
+        introduction.isHidden = !editing
+        pending.isHidden = !editing
+        summary.isHidden = !editing || (preview?.unmatched.isEmpty ?? true)
+        previewTools.isHidden = !editing
+        action.isHidden = !editing
+        scroll.isHidden = preview == nil
+        spacer.isHidden = !scroll.isHidden
+        let compact = scroll.isHidden
+        panel.contentMinSize = NSSize(width: 540, height: compact ? 210 : 510)
+        let size = panel.contentLayoutRect.size
+        if compact || size.height < 540 {
+            panel.setContentSize(NSSize(width: size.width, height: compact ? 210 : 540))
         }
     }
 
@@ -150,6 +177,8 @@ final class GitHubReviewSheet: NSObject, NSWindowDelegate, NSMenuItemValidation,
                     progress.indicate(nil)
                     picker.isEnabled = true
                     status.stringValue = gitHubReviewString("multiplePulls")
+                    updatePresentation(editing: false)
+                    panel.makeFirstResponder(picker)
                     return
                 }
                 selectPull()
@@ -177,10 +206,10 @@ final class GitHubReviewSheet: NSObject, NSWindowDelegate, NSMenuItemValidation,
         text.string = ""
         summary.state = .off
         summary.isEnabled = false
-        summary.isHidden = true
         action.isEnabled = false
         picker.isEnabled = false
         status.stringValue = gitHubReviewString("Checking the pull request diff…")
+        updatePresentation(editing: false)
         progress.indicate(status.stringValue)
         task = Task {
             do {
@@ -189,7 +218,6 @@ final class GitHubReviewSheet: NSObject, NSWindowDelegate, NSMenuItemValidation,
                 progress.indicate(nil)
                 preview = result
                 picker.isEnabled = session.pulls.count > 1
-                summary.isHidden = result.unmatched.isEmpty
                 summary.isEnabled = !result.unmatched.isEmpty
                 summary.title = String(format: gitHubReviewString("includeSummary"), result.unmatched.count)
                 introduction.isEnabled = true
@@ -197,6 +225,7 @@ final class GitHubReviewSheet: NSObject, NSWindowDelegate, NSMenuItemValidation,
                 format.isEnabled = true
                 suggest.isEnabled = true
                 updateSuggestions()
+                updatePresentation(editing: true)
                 showPayload()
             } catch { failure(error) }
         }
@@ -307,7 +336,7 @@ final class GitHubReviewSheet: NSObject, NSWindowDelegate, NSMenuItemValidation,
                 progress.indicate(nil)
                 created = selectedDrafts
                 status.stringValue = gitHubReviewString(payload.event == nil ? "created" : "submitted")
-                action.isHidden = true
+                updatePresentation(editing: false)
                 cancel.title = gitHubReviewString("Done")
                 cancel.isEnabled = true
             } catch { failure(error) }
@@ -325,13 +354,14 @@ final class GitHubReviewSheet: NSObject, NSWindowDelegate, NSMenuItemValidation,
         if reason == .stale {
             preview = nil
             text.string = ""
-            summary.isHidden = true
         }
         status.stringValue = reason.message(for: selected?.number ?? preferredPull?.number)
         action.isEnabled = false
         cancel.isEnabled = true
         picker.isEnabled = (session?.pulls.count ?? 0) > 1 && reason != .uncertain
         summary.isEnabled = false
+        if !picker.isEnabled { cancel.title = gitHubReviewString("Done") }
+        updatePresentation(editing: false)
     }
 
     @objc private func openGitHub() {

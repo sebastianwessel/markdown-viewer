@@ -52,7 +52,7 @@ final class ReviewWorkspace: NSWindowController, NSMenuItemValidation {
     private lazy var previewMode = NSSegmentedControl(
         labels: [workspaceString("Overview"), "Markdown"],
         trackingMode: .selectOne, target: self, action: #selector(changePreview))
-    private var overviewRanges: [UUID: NSRange] = [:]
+    private var previewRanges: [UUID: NSRange] = [:]
     private var payload: String { following ? text.string : selection.markdown }
     private let profiles = NSPopUpButton()
     private let dates = NSPopUpButton()
@@ -181,10 +181,8 @@ final class ReviewWorkspace: NSWindowController, NSMenuItemValidation {
             guard let self else { return }
             if checking {
                 showChange(index)
-            } else if selection.included.contains(index) {
-                let id = selection.drafts[index].id
-                let range = overviewRanges[id] ?? (text.string as NSString).range(of: id.uuidString)
-                if range.location != NSNotFound { text.scrollRangeToVisible(range) }
+            } else {
+                revealRequest(index)
             }
         }
         let sidebar = NSVisualEffectView()
@@ -243,7 +241,7 @@ final class ReviewWorkspace: NSWindowController, NSMenuItemValidation {
         keep.keyEquivalentModifierMask = [.command, .shift]
         github.toolTip = workspaceString("Preview selected requests on GitHub without Markdown focus instructions.")
         for control in [dates, refresh, trash, responses] { control.isHidden = true }
-        let header = NSStackView(views: [mode, NSView(), profiles, dates, refresh, responses, trash])
+        let header = NSStackView(views: [mode, NSView(), profiles, refresh, responses, trash])
         header.spacing = ReaderChrome.gap
         let host = NSView()
         let bar = ReaderChrome.glass(around: host, radius: 20)
@@ -256,8 +254,18 @@ final class ReviewWorkspace: NSWindowController, NSMenuItemValidation {
         decisions.spacing = ReaderChrome.gap
         let bottom = NSBox()
         bottom.boxType = .separator
+        // Keep room for the review date even at the minimum width in German.
+        // The folder and its handoff history occupy the same sidebar slot.
+        let sidebarHeading = NSStackView(views: [folder, dates])
+        sidebarHeading.orientation = .vertical
+        sidebarHeading.alignment = .width
+        sidebarHeading.spacing = 0
+        let sidebarColumn = NSStackView(views: [sidebarHeading, scroll, all])
+        sidebarColumn.orientation = .vertical
+        sidebarColumn.alignment = .centerX
+        sidebarColumn.spacing = ReaderChrome.gap
         for view in [
-            bar, sidebar, folder, scroll, all, heading, detail, decisions, bottom, status, footer,
+            bar, sidebar, sidebarColumn, heading, detail, decisions, bottom, status, footer,
         ] {
             view.translatesAutoresizingMaskIntoConstraints = false
             root.addSubview(view)
@@ -283,15 +291,12 @@ final class ReviewWorkspace: NSWindowController, NSMenuItemValidation {
             sidebar.bottomAnchor.constraint(equalTo: lower, constant: -ReaderChrome.inset),
             width, sidebar.widthAnchor.constraint(greaterThanOrEqualToConstant: 170),
             sidebar.widthAnchor.constraint(lessThanOrEqualToConstant: 315),
-            folder.leadingAnchor.constraint(equalTo: sidebar.leadingAnchor, constant: 18),
-            folder.trailingAnchor.constraint(equalTo: sidebar.trailingAnchor, constant: -12),
-            folder.topAnchor.constraint(equalTo: sidebar.topAnchor, constant: ReaderChrome.inset),
-            scroll.topAnchor.constraint(equalTo: folder.bottomAnchor, constant: ReaderChrome.gap),
-            scroll.leadingAnchor.constraint(equalTo: sidebar.leadingAnchor),
-            scroll.trailingAnchor.constraint(equalTo: sidebar.trailingAnchor),
-            scroll.bottomAnchor.constraint(equalTo: all.topAnchor, constant: -8),
-            all.centerXAnchor.constraint(equalTo: sidebar.centerXAnchor),
-            all.bottomAnchor.constraint(equalTo: sidebar.bottomAnchor, constant: -ReaderChrome.inset),
+            sidebarColumn.topAnchor.constraint(equalTo: sidebar.topAnchor, constant: ReaderChrome.inset),
+            sidebarColumn.leadingAnchor.constraint(equalTo: sidebar.leadingAnchor),
+            sidebarColumn.trailingAnchor.constraint(equalTo: sidebar.trailingAnchor),
+            sidebarColumn.bottomAnchor.constraint(equalTo: sidebar.bottomAnchor, constant: -ReaderChrome.inset),
+            sidebarHeading.widthAnchor.constraint(equalTo: sidebar.widthAnchor, constant: -2 * ReaderChrome.inset),
+            scroll.widthAnchor.constraint(equalTo: sidebar.widthAnchor),
             heading.leadingAnchor.constraint(equalTo: sidebar.trailingAnchor, constant: 16),
             heading.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -20),
             heading.topAnchor.constraint(equalTo: sidebar.topAnchor, constant: 8),
@@ -347,7 +352,8 @@ final class ReviewWorkspace: NSWindowController, NSMenuItemValidation {
         progress.indicate(nil)
         folder.stringValue =
             checking || branch == nil ? selection.root.lastPathComponent : workspaceString("This comparison")
-        for view in [dates, refresh, trash, responses] { view.isHidden = !checking }
+        refresh.isHidden = !checking
+        updateHistoryControls(available: false)
         profiles.isHidden = checking
         all.isHidden = checking
         if checking {
@@ -434,12 +440,21 @@ final class ReviewWorkspace: NSWindowController, NSMenuItemValidation {
         let title = count == 1 ? workspaceString("1 request") : workspaceString("%d requests", count)
         if previewMode.selectedSegment == 0 {
             let overview = ReviewOverview(selection)
-            overviewRanges = overview.ranges
+            previewRanges = overview.ranges
             display(title, overview.text)
         } else {
-            overviewRanges = [:]
-            display(title, selection.markdown, markdown: true)
+            let preview = selection.markdownPreview
+            previewRanges = preview.ranges
+            display(title, preview.text, markdown: true)
         }
+        if let index = list.selectedRequest { revealRequest(index) }
+    }
+
+    private func revealRequest(_ index: Int) {
+        guard selection.included.contains(index), let range = previewRanges[selection.drafts[index].id] else { return }
+        text.enclosingScrollView?.layoutSubtreeIfNeeded()
+        text.layoutManager?.ensureLayout(forCharacterRange: range)
+        text.scrollRangeToVisible(range)
     }
 
     @objc private func copyMarkdown() {
@@ -575,6 +590,12 @@ final class ReviewWorkspace: NSWindowController, NSMenuItemValidation {
 
     @objc private func selectDate() { loadHistory(preferred: checkpoint?.id) }
 
+    private func updateHistoryControls(available: Bool) {
+        folder.isHidden = available
+        for view in [dates, responses, trash] { view.isHidden = !available }
+        dates.toolTip = available ? dates.selectedItem?.toolTip : nil
+    }
+
     private func loadHistory(preferred: UUID?) {
         loading?.cancel()
         followUp = nil
@@ -600,6 +621,7 @@ final class ReviewWorkspace: NSWindowController, NSMenuItemValidation {
             guard let self, !Task.isCancelled else { return }
             progress.indicate(nil)
             dates.removeAllItems()
+            updateHistoryControls(available: false)
             do {
                 let (saved, index, rows, unreadable) = try result.get()
                 for row in rows {
@@ -617,11 +639,14 @@ final class ReviewWorkspace: NSWindowController, NSMenuItemValidation {
                     return
                 }
                 for entry in saved {
-                    let date = entry.created.formatted(date: .abbreviated, time: .standard)
+                    let date = entry.created.formatted(date: .numeric, time: .standard)
                     let name = entry.items.first?.path ?? ""
-                    dates.menu?.addItem(withTitle: "\(date) · \(name)", action: nil, keyEquivalent: "")
+                    let item = NSMenuItem(title: "\(date) · \(name)", action: nil, keyEquivalent: "")
+                    item.toolTip = entry.created.formatted(date: .abbreviated, time: .standard) + " · " + name
+                    dates.menu?.addItem(item)
                 }
                 dates.selectItem(at: index)
+                updateHistoryControls(available: true)
                 for control in [dates, responses, trash] { control.isEnabled = true }
                 showChange(unchecked ?? 0)
                 if unreadable > 0 { message(workspaceString("Some reviews could not be loaded.")) }

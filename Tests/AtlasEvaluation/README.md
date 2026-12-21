@@ -1,6 +1,6 @@
 # Atlas evaluation
 
-The [fictional library project](../../Examples/Atlas/README.md) is the corpus. Keep this directory **outside** the Assistant scope. It contains answer keys, snapshots and controls. Use only the named files for each question. Start a fresh conversation per case and provider. Check the prompt preview before sending. Record the provider, build, language, selected inputs and any truncation. No credentials, real catalog or network service are needed to run the automated checks.
+The [fictional library project](../../Examples/Atlas/README.md) is the corpus. Keep this directory **outside** the Assistant scope. It contains answer keys, snapshots and controls. Use only the named files for each question. Start a fresh conversation per case and provider. Check the scope and, for an external provider, Review Shared Content before sending. Record the provider, build, language, selected inputs and any truncation. No credentials, real catalog or network service are needed to run the automated checks.
 
 See the separate [clarity checks](Clarity.md) for missing units, procedure gaps, contradictions, source permissions and false positives.
 

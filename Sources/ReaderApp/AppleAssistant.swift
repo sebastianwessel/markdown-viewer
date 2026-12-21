@@ -37,10 +37,6 @@ nonisolated enum AppleAssistant {
     // Questions, conversations and all text from a repository stay in the prompt.
     static var instructions: String { assistantString("local.instructions") }
 
-    static func preview(_ prompt: String) -> String {
-        instructions + "\n\n" + prompt
-    }
-
     @available(macOS 26, *)
     @Generable
     struct Finding {
@@ -96,8 +92,8 @@ nonisolated enum AppleAssistant {
     static func answer(_ prompt: String) async throws -> String {
         guard #available(macOS 26, *) else { throw Failure.unavailable }
         return try await request(prompt, availability: availability()) { text in
-            // The preview already includes this context's conversation history.
-            // A fresh session prevents unpreviewed history from leaking between requests.
+            // The prompt already includes this context's conversation history.
+            // A fresh session prevents unrelated history from leaking between requests.
             let session = LanguageModelSession(model: SystemLanguageModel.default, instructions: instructions)
             return try await session.respond(to: text).content
         }

@@ -31,6 +31,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let editorMenu = NSMenu()
     private let reviewMenu = NSMenu()
     private var writingItems: [NSMenuItem] = []
+    private var comparisonItems: [NSMenuItem] = []
     private var writerCommands: [NSMenuItem] = []
     private let baselineMenu = NSMenu()
     private var fileMenu: NSMenu?
@@ -437,11 +438,13 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    private func updateDocumentMenus(for reader: ReaderWindow?) {
+    func updateDocumentMenus(for reader: ReaderWindow?) {
         guard let fileMenu else { return }
         let reader = reader?.window?.attachedSheet == nil ? reader : nil
         let writer = reader?.writer
         for item in writingItems { item.isHidden = writer == nil }
+        let comparing = reader?.showsComparisonCommands == true
+        for item in comparisonItems { item.isHidden = !comparing }
         for item in writerCommands { item.target = writer }
         let originalAvailable = reader?.availableOriginalURL != nil && writer == nil
         let picker = originalAvailable ? reader?.sharingPicker : nil
@@ -450,13 +453,14 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let position = fileMenu.index(of: shareItem)
             if position >= 0 {
                 fileMenu.removeItem(at: position)
-                shareItem = picker?.standardShareMenuItem ?? NSMenuItem(title: localized("Share"), action: nil, keyEquivalent: "")
+                shareItem = DocumentActionToolbar.shareItem(using: picker)
                 fileMenu.insertItem(shareItem, at: position)
             }
         }
-        shareItem.isEnabled = picker != nil
         editorItem.isEnabled = originalAvailable && reader?.editor != nil
-        baselineItem.isEnabled = reader?.comparisonBaselineMenu() != nil
+        editorItem.toolTip = editorItem.isEnabled ? nil : localized("toolbar.originalUnavailable")
+        // Build the potentially long list of branches only when its submenu opens.
+        baselineItem.isEnabled = comparing
         reviewMenu.removeAllItems()
         reader?.populateReviewMenu(reviewMenu)
         reviewItem.isEnabled = reviewMenu.numberOfItems > 0
@@ -468,15 +472,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if menu === recentMenu {
             recentMenu.removeAllItems()
             let urls = NSDocumentController.shared.recentDocumentURLs
-            let names = Dictionary(grouping: urls, by: \.lastPathComponent)
-            for url in urls {
-                let name = url.lastPathComponent
-                let title = names[name]?.count == 1 ? name : "\(name) — \(url.deletingLastPathComponent().path)"
-                let item = menu.addItem(withTitle: title, action: #selector(openRecent(_:)), keyEquivalent: "")
-                item.target = self
-                item.representedObject = url
-                item.isEnabled = true
-            }
+            WorkspaceLocations.addDestinations(urls, to: menu, target: self, action: #selector(openRecent(_:)))
             if !urls.isEmpty { menu.addItem(.separator()) }
             let clear = menu.addItem(
                 withTitle: localized("Clear Menu"), action: #selector(clearRecents), keyEquivalent: "")
@@ -494,7 +490,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 item.isEnabled = false
             }
         } else if menu === editorMenu {
-            if reader?.availableOriginalURL != nil, let editor = reader?.editor {
+            if reader?.writer == nil, reader?.availableOriginalURL != nil, let editor = reader?.editor {
                 editor.menuNeedsUpdate(menu)
             } else {
                 editorMenu.removeAllItems()
@@ -521,7 +517,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
         open(url, replacing: NSApp.keyWindow?.windowController as? ReaderWindow)
     }
 
-    private func makeMenu() -> NSMenu {
+    func makeMenu() -> NSMenu {
         let menu = NSMenu()
         func section(_ title: String) -> NSMenu {
             let item = menu.addItem(withTitle: title, action: nil, keyEquivalent: "")
@@ -576,12 +572,13 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
             withTitle: writingString("edit"), action: #selector(ReaderWindow.editMarkdown(_:)),
             keyEquivalent: "e"
         ).keyEquivalentModifierMask = [.command, .shift]
-        file.addItem(
+        let save = file.addItem(
             withTitle: writingString("save"), action: #selector(WritingWindow.saveMarkdown(_:)), keyEquivalent: "s")
-        file.addItem(
+        let saveAs = file.addItem(
             withTitle: writingString("saveAs"), action: #selector(WritingWindow.saveMarkdownAs(_:)),
             keyEquivalent: "s"
-        ).keyEquivalentModifierMask = [.command, .shift]
+        )
+        saveAs.keyEquivalentModifierMask = [.command, .shift]
         #if !APP_STORE
             file.addItem(
                 withTitle: FileProposal.title, action: #selector(ReaderWindow.proposeDocument(_:)), keyEquivalent: "")
@@ -594,15 +591,16 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
             withTitle: localized("trash", table: "Files"), action: #selector(ReaderWindow.trashDocument(_:)),
             keyEquivalent: "")
         file.addItem(.separator())
-        editorItem = file.addItem(withTitle: localized("Open in Editor"), action: nil, keyEquivalent: "")
+        editorItem = DocumentActionToolbar.editorItem()
+        file.addItem(editorItem)
         editorItem.submenu = editorMenu
         editorItem.isEnabled = false
         editorMenu.delegate = self
         file.addItem(
             withTitle: localized("Show in Finder"), action: #selector(ReaderWindow.showInFinder(_:)),
             keyEquivalent: "r")
-        shareItem = file.addItem(withTitle: localized("Share"), action: nil, keyEquivalent: "")
-        shareItem.isEnabled = false
+        shareItem = DocumentActionToolbar.shareItem(using: nil)
+        file.addItem(shareItem)
         file.addItem(.separator())
         file.addItem(withTitle: localized("Print…"), action: #selector(ReaderWindow.printMarkdown(_:)), keyEquivalent: "p")
         let edit = section(localized("Edit"))
@@ -636,10 +634,11 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
         useSelection.tag = NSTextFinder.Action.setSearchString.rawValue
         let format = section(writingString("format"))
         WritingWindow.addCommands(to: format)
-        writingItems = [replace] + menu.items.filter { $0.submenu === format }
+        writingItems = [save, saveAs, replace] + menu.items.filter { $0.submenu === format }
         let view = section(localized("View"))
         view.delegate = self
         preferences.addItems(to: view)
+        view.addItem(.separator())
         let sourceItem = view.addItem(
             withTitle: writingString("sourceMode"), action: #selector(WritingWindow.toggleSource(_:)),
             keyEquivalent: "r"
@@ -650,32 +649,45 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
         )
         sourceItem.keyEquivalentModifierMask = [.command, .shift]
         previewItem.keyEquivalentModifierMask = [.command, .shift]
-        writingItems += [sourceItem, previewItem]
+        let writingSeparator = NSMenuItem.separator()
+        view.addItem(writingSeparator)
+        writingItems += [sourceItem, previewItem, writingSeparator]
         writerCommands =
             format.items.filter { !$0.isSeparatorItem }.flatMap { $0.submenu?.items ?? [$0] } + [
-                sourceItem, previewItem,
+                sourceItem, previewItem, save, saveAs,
             ]
-        writerCommands += file.items.filter {
-            $0.action == #selector(WritingWindow.saveMarkdown(_:))
-                || $0.action == #selector(WritingWindow.saveMarkdownAs(_:))
-        }
         for item in writingItems { item.isHidden = true }
         #if !APP_STORE
-        let changes = view.addItem(withTitle: localized("toolbar.compare"), action: #selector(ReaderWindow.toggleChanges(_:)), keyEquivalent: "d")
-        changes.keyEquivalentModifierMask = [.command, .shift]
-        view.addItem(withTitle: localized("comparison.refresh"), action: #selector(ReaderWindow.refreshChanges(_:)), keyEquivalent: "")
-        baselineItem = view.addItem(withTitle: localized("branchPicker.baseline"), action: nil, keyEquivalent: "")
-        baselineItem.submenu = baselineMenu
-        baselineItem.isEnabled = false
-        baselineMenu.delegate = self
-        baselineMenu.autoenablesItems = false
-        view.addItem(.separator())
-        view.addItem(withTitle: DocumentChangesView.RenderMode.rendered.title, action: #selector(ReaderWindow.showRenderedComparison(_:)), keyEquivalent: "")
-        view.addItem(withTitle: DocumentChangesView.RenderMode.raw.title, action: #selector(ReaderWindow.showRawComparison(_:)), keyEquivalent: "")
-        view.addItem(.separator())
-        view.addItem(withTitle: DocumentChangesView.DisplayMode.inline.title, action: #selector(ReaderWindow.showInlineComparison(_:)), keyEquivalent: "")
-        view.addItem(withTitle: DocumentChangesView.DisplayMode.sideBySide.title, action: #selector(ReaderWindow.showSideBySideComparison(_:)), keyEquivalent: "")
-        view.addItem(.separator())
+            let changes = view.addItem(
+                withTitle: localized("toolbar.compare"), action: #selector(ReaderWindow.toggleChanges(_:)),
+                keyEquivalent: "d")
+            changes.keyEquivalentModifierMask = [.command, .shift]
+            view.addItem(
+                withTitle: localized("comparison.refresh"), action: #selector(ReaderWindow.refreshChanges(_:)),
+                keyEquivalent: "")
+            let comparisonStart = view.numberOfItems
+            baselineItem = view.addItem(withTitle: localized("branchPicker.baseline"), action: nil, keyEquivalent: "")
+            baselineItem.submenu = baselineMenu
+            baselineItem.isEnabled = false
+            baselineMenu.delegate = self
+            baselineMenu.autoenablesItems = false
+            view.addItem(.separator())
+            view.addItem(
+                withTitle: DocumentChangesView.RenderMode.rendered.title,
+                action: #selector(ReaderWindow.showRenderedComparison(_:)), keyEquivalent: "")
+            view.addItem(
+                withTitle: DocumentChangesView.RenderMode.raw.title,
+                action: #selector(ReaderWindow.showRawComparison(_:)), keyEquivalent: "")
+            view.addItem(.separator())
+            view.addItem(
+                withTitle: DocumentChangesView.DisplayMode.inline.title,
+                action: #selector(ReaderWindow.showInlineComparison(_:)), keyEquivalent: "")
+            view.addItem(
+                withTitle: DocumentChangesView.DisplayMode.sideBySide.title,
+                action: #selector(ReaderWindow.showSideBySideComparison(_:)), keyEquivalent: "")
+            comparisonItems = Array(view.items.dropFirst(comparisonStart))
+            for item in comparisonItems { item.isHidden = true }
+            view.addItem(.separator())
         #endif
         view.addItem(withTitle: localized("Document properties"), action: #selector(ReaderWindow.showDocumentProperties(_:)), keyEquivalent: "")
         view.addItem(withTitle: localized("Hide Sidebar"), action: #selector(ReaderWindow.toggleSidebar(_:)), keyEquivalent: "\\")

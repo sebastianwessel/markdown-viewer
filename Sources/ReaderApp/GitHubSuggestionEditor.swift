@@ -26,11 +26,14 @@ final class GitHubSuggestionEditor: NSObject, NSTextViewDelegate {
         input.delegate = self
         alert.accessoryView = scroll
         let add = alert.addButton(withTitle: gitHubReviewString(existing == nil ? "addSuggestion" : "updateSuggestion"))
-        add.keyEquivalent = "\r"
-        add.keyEquivalentModifierMask = [.command]
         add.isEnabled = false
         alert.addButton(withTitle: reviewString("Cancel")).keyEquivalent = "\u{1b}"
-        if existing != nil { alert.addButton(withTitle: gitHubReviewString("removeSuggestion")) }
+        if existing != nil {
+            alert.addButton(withTitle: gitHubReviewString("removeSuggestion")).hasDestructiveAction = true
+        }
+        alert.layout()
+        add.keyEquivalent = "\r"
+        add.keyEquivalentModifierMask = [.command]
         alert.window.initialFirstResponder = input
         alert.beginSheetModal(for: window) { [self] response in
             if response == .alertThirdButtonReturn {
@@ -44,6 +47,7 @@ final class GitHubSuggestionEditor: NSObject, NSTextViewDelegate {
 
     func textDidChange(_ notification: Notification) {
         var candidate = preview
-        alert.buttons.first?.isEnabled = candidate.suggest(input.string, at: index)
+        let valid = candidate.suggest(input.string, at: index)
+        alert.buttons.first?.isEnabled = valid && candidate.replacements[index] != preview.replacements[index]
     }
 }

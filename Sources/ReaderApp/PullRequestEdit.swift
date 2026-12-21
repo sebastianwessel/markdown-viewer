@@ -171,13 +171,21 @@ private struct PullRequestCommentBar: View {
             .buttonStyle(.plain)
             Spacer(minLength: 0)
             if PullRequestSuggestion.replacement(in: comment.body) != nil {
-                Button(pullRequestString(applied ? "suggestionApplied" : "applySuggestion")) {
-                    applied = apply()
-                    failed = !applied
-                }.disabled(applied).fixedSize()
-                    .help(failed ? pullRequestString("suggestionStale") : pullRequestString("applySuggestion"))
+                if applied {
+                    actionLabel(pullRequestString("suggestionApplied"), symbol: "checkmark.circle")
+                        .foregroundStyle(.secondary)
+                } else {
+                    Button {
+                        applied = apply()
+                        failed = !applied
+                    } label: {
+                        actionLabel(pullRequestString("applySuggestion"), symbol: "pencil.line")
+                    }.help(failed ? pullRequestString("suggestionStale") : pullRequestString("applySuggestion"))
+                }
             }
-            Button(pullUpdateString("review"), action: review).fixedSize()
+            Button(action: review) {
+                actionLabel(pullUpdateString("review"), symbol: "doc.text.magnifyingglass")
+            }.help(pullUpdateString("review"))
             Link(destination: thread) {
                 Image(systemName: "arrow.up.right.square")
                     .frame(width: ReaderChrome.actionSize, height: ReaderChrome.actionSize)
@@ -186,9 +194,16 @@ private struct PullRequestCommentBar: View {
             Button(action: dismiss) {
                 Image(systemName: "xmark").frame(width: ReaderChrome.actionSize, height: ReaderChrome.actionSize)
             }
-            .buttonStyle(.borderless)
+            .buttonStyle(.plain)
             .accessibilityLabel(pullRequestString("hideComment"))
             .help(pullRequestString("hideComment"))
         }.padding(.horizontal, ReaderChrome.inset)
+    }
+
+    private func actionLabel(_ title: String, symbol: String) -> some View {
+        ViewThatFits(in: .horizontal) {
+            Text(title).fixedSize()
+            Image(systemName: symbol).frame(minWidth: ReaderChrome.actionSize)
+        }.accessibilityLabel(title).help(title)
     }
 }

@@ -155,8 +155,8 @@ struct ReviewCheckpointStore: Sendable {
 
     /// The immutable snapshot's timestamp is independent of later decisions.
     /// On activation avoid loading all earlier document contents.
-    func latest() throws -> ReviewCheckpoint? {
-        try readHistory(latestOnly: true, onUnreadable: {}).first
+    func latest(onUnreadable: () -> Void = {}) throws -> ReviewCheckpoint? {
+        try readHistory(latestOnly: true, onUnreadable: onUnreadable).first
     }
 
     private func readHistory(latestOnly: Bool, onUnreadable: () -> Void) throws -> [ReviewCheckpoint] {

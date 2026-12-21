@@ -45,7 +45,7 @@
         }
 
         /// Called only after an affirmative response and after the reader
-        /// revalidates the provider, file snapshot and exact preview.
+        /// revalidates the provider, file snapshot and complete request.
         func rememberIfRequested(in alert: NSAlert) {
             guard mode == .ask, let accessory = alert.accessoryView as? Options, accessory.provider == provider,
                 accessory.remember.state == .on
@@ -53,23 +53,25 @@
             mode = .always
         }
 
-        func alert(context: String, prompt: String) -> NSAlert {
+        func alert(context: String, content: String, once: Bool = false) -> NSAlert {
             let alert = NSAlert()
             let destination = provider == .claude ? "Anthropic" : "OpenAI"
-            alert.messageText = assistantString("Share this chat with %@?").replacingOccurrences(
-                of: "%@", with: destination)
-            let size = ByteCountFormatter.string(fromByteCount: Int64(prompt.utf8.count), countStyle: .file)
+            alert.messageText = assistantString(once ? "Share once with %@?" : "Share this chat with %@?")
+                .replacingOccurrences(
+                    of: "%@", with: destination)
+            let size = ByteCountFormatter.string(fromByteCount: Int64(content.utf8.count), countStyle: .file)
             alert.informativeText = [
                 provider.title + " · " + context + " · " + size,
                 assistantString(
-                    "Each time you send, this assistant receives your question, the selected context and recent messages in this chat, including any personal data. Your organization may route or log requests."
+                    "Your question, selected content and recent messages can include personal data. Your organization may route or log requests."
                 ),
-                assistantString("Retention and charges depend on your account. You cannot recall a sent prompt."),
+                assistantString("Your account determines storage and fees. You can’t take back a sent message."),
             ].joined(separator: "\n\n")
-            let send = alert.addButton(withTitle: assistantString("Send and Allow This Chat"))
+            let send = alert.addButton(withTitle: assistantString(once ? "Send Once" : "Send and Allow This Chat"))
             send.keyEquivalent = ""
             alert.addButton(withTitle: assistantString("Cancel")).keyEquivalent = "\u{1b}"
-            alert.accessoryView = Options(provider: provider, send: send)
+            alert.accessoryView = Options(
+                provider: provider, send: send, context: context, content: content, once: once)
             return alert
         }
 
@@ -77,12 +79,45 @@
             localized(key, table: "AssistantPermission")
         }
 
+        @discardableResult
+        static func showContent(_ content: String, context: String, from anchor: NSView) -> NSPopover {
+            let view = AssistantTranscript(frame: NSRect(x: 0, y: 0, width: 440, height: 264))
+            view.showSharedContent(content)
+            let heading = NSTextField(labelWithString: context)
+            heading.font = .preferredFont(forTextStyle: .headline)
+            heading.lineBreakMode = .byTruncatingTail
+            heading.toolTip = context
+            let stack = NSStackView(views: [heading, view])
+            stack.orientation = .vertical
+            stack.alignment = .leading
+            stack.spacing = 8
+            stack.edgeInsets = NSEdgeInsets(top: 12, left: 12, bottom: 12, right: 12)
+            NSLayoutConstraint.activate([
+                heading.widthAnchor.constraint(equalToConstant: 440),
+                view.widthAnchor.constraint(equalTo: heading.widthAnchor),
+                view.heightAnchor.constraint(equalToConstant: 264),
+            ])
+            let controller = NSViewController()
+            controller.view = stack
+            let popover = NSPopover()
+            popover.behavior = .transient
+            popover.contentViewController = controller
+            popover.contentSize = stack.fittingSize
+            popover.show(relativeTo: anchor.bounds, of: anchor, preferredEdge: .minY)
+            return popover
+        }
+
         private final class Options: NSView {
             let provider: AssistantProvider
             let remember: NSButton
             private weak var send: NSButton?
 
-            init(provider: AssistantProvider, send: NSButton) {
+            private let content: String
+            private let context: String
+
+            init(provider: AssistantProvider, send: NSButton, context: String, content: String, once: Bool) {
+                self.content = content
+                self.context = context
                 self.provider = provider
                 self.send = send
                 let title = permissionString("Always allow %@ for all documents").replacingOccurrences(
@@ -96,21 +131,31 @@
                 detail.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
                 detail.textColor = .secondaryLabelColor
                 let privacy = NSButton(title: assistantString("Data use…"), target: nil, action: #selector(openDataUse))
-                privacy.controlSize = .small
+                privacy.bezelStyle = .accessoryBarAction
                 privacy.sizeToFit()
-                let width = max(284, remember.frame.width, privacy.frame.width)
+                let review = NSButton(
+                    title: assistantString("Review Shared Content"), target: nil, action: #selector(inspect(_:)))
+                review.bezelStyle = .accessoryBarAction
+                review.sizeToFit()
+                let width = max(284, once ? 0 : remember.frame.width, privacy.frame.width + review.frame.width + 8)
+                privacy.setFrameOrigin(NSPoint(x: width - privacy.frame.width, y: 0))
                 let indent: CGFloat = 20
                 detail.preferredMaxLayoutWidth = width - indent
                 detail.frame = NSRect(
                     x: indent, y: privacy.frame.height + 8, width: width - indent,
                     height: ceil(detail.fittingSize.height))
                 remember.setFrameOrigin(NSPoint(x: 0, y: detail.frame.maxY + 4))
-                super.init(frame: NSRect(x: 0, y: 0, width: width, height: remember.frame.maxY))
+                super.init(
+                    frame: NSRect(x: 0, y: 0, width: width, height: once ? review.frame.height : remember.frame.maxY))
                 remember.target = self
                 remember.action = #selector(updateSendTitle)
                 remember.setAccessibilityHelp(description)
-                addSubview(remember)
-                addSubview(detail)
+                if !once {
+                    addSubview(remember)
+                    addSubview(detail)
+                }
+                review.target = self
+                addSubview(review)
                 privacy.target = self
                 addSubview(privacy)
             }
@@ -121,6 +166,10 @@
                 send?.title =
                     remember.state == .on
                     ? permissionString("Send and Always Allow") : assistantString("Send and Allow This Chat")
+            }
+
+            @objc private func inspect(_ sender: NSButton) {
+                AssistantPermission.showContent(content, context: provider.title + " · " + context, from: sender)
             }
 
             @objc private func openDataUse() {

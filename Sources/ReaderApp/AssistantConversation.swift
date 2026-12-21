@@ -210,7 +210,7 @@ struct AssistantConversation: Sendable {
 
     func prompt(
         _ question: String, scope: Scope, provider: AssistantModel?, includeCitations: Bool = true,
-        instructions: String? = nil, state: String? = nil
+        instructions: String? = nil, state: String? = nil, contentOnly: Bool = false
     ) -> String {
         guard let context = contexts[scope] else { return "" }
         let query = question.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -219,6 +219,13 @@ struct AssistantConversation: Sendable {
         // A fresh review uses only the pinned patch. On device, put any prior
         // exchanges before the active question to distinguish a follow-up.
         let earlier = freshSummary || instructions != nil ? [] : history(for: turns(scope: scope, provider: provider))
+        // Use the identical history budget and scope when the reader inspects
+        // their data. Never strip instructions from user text by searching it.
+        if contentOnly {
+            return
+                ([query, state].compactMap { $0 }.filter { !$0.isEmpty }
+                + earlier + [assistantString(scope.rawValue), context]).joined(separator: "\n\n")
+        }
         var parts = provider == .onDevice ? earlier : []
         parts.append(assistantString("Answer the following question."))
         if !query.isEmpty { parts.append(query) }

@@ -10,7 +10,7 @@ The site and GitHub Releases distribute the direct edition. The App Store target
 | [Write Markdown](reader-guide.md#write-markdown) in the 1.0 source preview | Create and edit local documents | Create and edit files you authorize |
 | Browse links, images and other documents | Accessible local files | Choose **File → Open Folder…** for neighboring files |
 | Notes, request handoff, local snapshots and checking edits | Yes | Yes, with access to the files involved |
-| Ask Assistant | On-device chat on eligible Macs, optional Claude Code or Codex | On-device chat on eligible Macs, Copy Prompt when unavailable |
+| Ask Assistant | On-device chat on eligible Macs, optional Claude Code or Codex | On-device chat on eligible Macs, Copy Question and Context when unavailable |
 | Shortcuts and Writing Tools | macOS actions and supported system text commands | Same system integrations |
 | Remote image downloads | Automatic HTTPS requests in the reader and Quick Look. Preview in Edit skips downloads. | Offline placeholders with image descriptions |
 | Git, GitHub CLI and waiting agents | Optional tools | Unavailable |

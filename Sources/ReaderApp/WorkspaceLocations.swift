@@ -1,4 +1,5 @@
 import AppKit
+import ReaderRendering
 
 /// Navigation shortcuts are inert until a user picks a location. Never enumerate
 /// Home or probe a protected folder to populate the launch window.
@@ -69,8 +70,33 @@ final class WorkspaceLocations: NSObject {
         button.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         places.addArrangedSubview(button)
         button.widthAnchor.constraint(equalTo: places.widthAnchor).isActive = true
-        button.heightAnchor.constraint(equalToConstant: 28).isActive = true
+        button.heightAnchor.constraint(equalToConstant: ReaderChrome.actionSize).isActive = true
         return button
+    }
+
+    /// Keep a familiar name on the first line. Only ambiguous destinations need
+    /// a visible path. Neither recent documents nor folders require a disk read.
+    static func addDestinations(_ urls: [URL], to menu: NSMenu, target: AnyObject, action: Selector) {
+        let names = Dictionary(grouping: urls, by: \.lastPathComponent)
+        for url in urls {
+            let name = url.lastPathComponent
+            let item = menu.addItem(withTitle: name, action: action, keyEquivalent: "")
+            if names[name]?.count != 1 {
+                let directory = (url.deletingLastPathComponent().path as NSString).abbreviatingWithTildeInPath
+                if #available(macOS 14.4, *) {
+                    item.subtitle = directory
+                } else {
+                    item.title = "\(name) — \(directory)"
+                }
+            }
+            item.image =
+                url.hasDirectoryPath
+                ? NSImage(systemSymbolName: "folder", accessibilityDescription: nil) : ProjectFileIcon.image(for: url)
+            item.toolTip = url.path
+            item.representedObject = url
+            item.target = target
+            item.isEnabled = true
+        }
     }
 
     func display(_ folder: URL) {
@@ -88,23 +114,23 @@ final class WorkspaceLocations: NSObject {
         let open = list.addItem(
             withTitle: localized("welcome.open"), action: #selector(chooseDocument), keyEquivalent: "")
         open.target = self
+        open.image = NSImage(systemSymbolName: "doc", accessibilityDescription: nil)
         open.toolTip = favoritesHelp
         if #available(macOS 14.4, *) { open.subtitle = sidebarString("Includes Finder Favorites") }
-        list.addItem(withTitle: localized("Open Folder…"), action: #selector(chooseFolder), keyEquivalent: "")
-            .target = self
+        let choose = list.addItem(
+            withTitle: localized("Open Folder…"), action: #selector(chooseFolder), keyEquivalent: "")
+        choose.image = NSImage(systemSymbolName: "folder.badge.plus", accessibilityDescription: nil)
+        choose.target = self
         var parent = folder.deletingLastPathComponent()
-        if parent.path != "/" { list.addItem(.separator()) }
+        var ancestors = [URL]()
         while parent.path != "/" && parent.path != "" {
-            let item = list.addItem(
-                withTitle: parent.lastPathComponent, action: #selector(selectParent(_:)), keyEquivalent: "")
-            item.image = NSImage(systemSymbolName: "folder", accessibilityDescription: nil)
-            item.toolTip = parent.path
-            item.representedObject = parent
-            item.target = self
+            ancestors.append(parent)
             let next = parent.deletingLastPathComponent()
             if next == parent { break }
             parent = next
         }
+        if !ancestors.isEmpty { list.addItem(.separator()) }
+        Self.addDestinations(ancestors, to: list, target: self, action: #selector(selectParent(_:)))
     }
 
     @objc private func chooseDocument() { openDocument?() }

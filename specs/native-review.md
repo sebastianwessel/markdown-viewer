@@ -8,7 +8,7 @@ This review compares the app’s main journeys with the [design guide](design.md
 
 | User friction | Change | Evidence |
 | --- | --- | --- |
-| Analysis opened technical instructions and required another Send. | Run explicit actions once. Keep prompt preview in More, scope and destination visible and sensitive sharing approvals separate. | ReviewAssistantTests, AssistantChangeSummaryTests |
+| Analysis opened technical instructions and required another Send. | Run explicit actions once. Keep scope and destination visible. Inspect external content in the lock menu and approval sheet. Confirm sensitive sharing separately. | ReviewAssistantTests, AssistantChangeSummaryTests |
 | Answering one question disrupted the rest of the review. | Preserve outstanding findings and open each approved file in a sibling draft. Validate the original text again and group edits for undo. | AssistantReplyTests, AssistantActionTests |
 | Two inspector tabs competed for review. | Assistant starts with local evidence. Findings and conversation share one source selector and progress indicator. | AssistantOverviewTests and the `Tests/AtlasEvaluation` rubric. |
 | An instruction left readers guessing about a timeout. | Ask author opens a review question. A supported edit shows the current wording and replacement before opening a draft. | AssistantActionTests, AssistantClarityTests and AtlasAssistantTests. |

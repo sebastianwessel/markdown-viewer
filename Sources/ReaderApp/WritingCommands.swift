@@ -83,6 +83,9 @@ extension WritingWindow: NSMenuItemValidation, NSToolbarItemValidation {
         [.flexibleSpace, Tool.modes, .space, Tool.format, Tool.insert, .space, Tool.preview, Tool.save]
     }
 
+    private var previewTitle: String { writingString(showsPreview ? "hidePreview" : "preview") }
+    private var previewSymbol: String { showsPreview ? "rectangle.split.2x1.fill" : "rectangle.split.2x1" }
+
     func toolbar(
         _ toolbar: NSToolbar, itemForItemIdentifier id: NSToolbarItem.Identifier,
         willBeInsertedIntoToolbar flag: Bool
@@ -119,8 +122,8 @@ extension WritingWindow: NSMenuItemValidation, NSToolbarItemValidation {
             item = menu
         case Tool.preview:
             item = NSToolbarItem(itemIdentifier: id)
-            title = writingString("preview")
-            symbol = "rectangle.split.2x1"
+            title = previewTitle
+            symbol = previewSymbol
             item.visibilityPriority = .high
             item.action = #selector(togglePreview(_:))
             item.target = self
@@ -134,7 +137,8 @@ extension WritingWindow: NSMenuItemValidation, NSToolbarItemValidation {
         }
         item.label = title
         item.paletteLabel = title
-        item.toolTip = id == Tool.save ? title + " (⌘S)" : title
+        let shortcut = id == Tool.save ? " (⌘S)" : (id == Tool.preview ? " (⇧⌘P)" : "")
+        item.toolTip = title + shortcut
         item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: title)
         return item
     }
@@ -143,12 +147,11 @@ extension WritingWindow: NSMenuItemValidation, NSToolbarItemValidation {
         for item in host?.toolbar?.items ?? [] {
             if item.itemIdentifier == Tool.modes { (item as? NSToolbarItemGroup)?.selectedIndex = live ? 0 : 1 }
             if item.itemIdentifier == Tool.preview {
-                let title = writingString(showsPreview ? "hidePreview" : "preview")
+                let title = previewTitle
                 item.label = title
+                item.paletteLabel = title
                 item.toolTip = title + " (⇧⌘P)"
-                item.image = NSImage(
-                    systemSymbolName: showsPreview ? "rectangle.split.2x1.fill" : "rectangle.split.2x1",
-                    accessibilityDescription: title)
+                item.image = NSImage(systemSymbolName: previewSymbol, accessibilityDescription: title)
             }
         }
     }
@@ -175,7 +178,9 @@ extension WritingWindow: NSMenuItemValidation, NSToolbarItemValidation {
         case #selector(toggleSource(_:)):
             item.state = live ? .off : .on
             return canPerformCommands && !largeDocument
-        case #selector(togglePreview(_:)): item.state = showsPreview ? .on : .off
+        case #selector(togglePreview(_:)):
+            item.title = previewTitle
+            item.state = showsPreview ? .on : .off
         case #selector(saveMarkdown(_:)): return canPerformCommands && (hasChanges || draft.fileURL == nil)
         default: break
         }

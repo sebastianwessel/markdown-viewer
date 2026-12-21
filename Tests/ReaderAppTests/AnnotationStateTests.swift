@@ -115,8 +115,20 @@ final class AnnotationStateTests: XCTestCase {
         var actions: [String] = []
         review.prepareReview = { actions.append("prepare") }
         review.checkChanges = { actions.append("check") }
+        review.populateMenu(menu)
+        for title in [
+            "Check Changes…", "Edit Comment…", "Attach to Selection", "Import Companion Notes", "Delete Annotation",
+        ] {
+            XCTAssertTrue(try XCTUnwrap(menu.item(withTitle: reviewString(title))).isHidden)
+        }
+        let visible = menu.items.filter { !$0.isHidden }
+        XCTAssertFalse(visible.last?.isSeparatorItem == true)
+        XCTAssertFalse(zip(visible, visible.dropFirst()).contains { $0.isSeparatorItem && $1.isSeparatorItem })
+        review.hasReviewHistory = true
+        review.populateMenu(menu)
         for title in ["Prepare Review…", "Check Changes…"] {
             let item = try XCTUnwrap(menu.items.first { $0.title == reviewString(title) })
+            XCTAssertFalse(item.isHidden)
             XCTAssertTrue(review.validateMenuItem(item))
             XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(item.action), to: item.target, from: item))
         }

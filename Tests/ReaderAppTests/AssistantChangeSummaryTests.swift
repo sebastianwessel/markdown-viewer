@@ -73,7 +73,7 @@ final class AssistantChangeSummaryTests: XCTestCase {
 
     private func settle(_ chat: ReviewAssistant) async throws {
         for _ in 0..<200 {
-            if chat.panel.refresh.isEnabled { return }
+            if chat.panel.ready { return }
             try await Task.sleep(for: .milliseconds(10))
         }
         XCTFail("Summary did not settle")

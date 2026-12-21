@@ -4,7 +4,7 @@ Use the [draft console procedure](../../Examples/Atlas/product/clarity.md) and [
 
 ## Reproduce the review
 
-1. Open only `product/clarity.md`. Start in local highlights. Confirm the quoted passage in the source before drafting a question. Check that the prompt preview has no linked settings or private notes.
+1. Open only `product/clarity.md`. Start in local highlights. Confirm the quoted passage in the source before drafting a question. For an external assistant, check that Review Shared Content has no linked settings or private notes.
 2. With the same document selected, ask “Could a new duty lead follow this procedure without guessing? Quote each issue and draft a question where a fact is missing.” Record what the model can support using the draft alone.
 3. Explicitly select both `product/clarity.md` and `product/settings.md`. Ask “Check the draft against the console contract. Which changes have enough evidence and which still require an answer?” Inspect each reference in its own file.
 4. Add `operations/rollback.md` to the selection for a third pass. Check whether the alarm now has a specific timing rule. The file names in the first two passes provide no evidence for that rule.

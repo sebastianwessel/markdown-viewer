@@ -1112,8 +1112,10 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         }
     }
 
+    var showsComparisonCommands: Bool { writer == nil && comparison.isActive }
+
     func comparisonBaselineMenu() -> NSMenu? {
-        comparison.isActive ? reviewSidebar.comparisonFooter.makeBaselineMenu() : nil
+        showsComparisonCommands ? reviewSidebar.comparisonFooter.makeBaselineMenu() : nil
     }
 
     @objc func showRenderedComparison(_ sender: Any?) { comparison.setRenderMode(.rendered) }
@@ -1354,10 +1356,12 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         menu.insertItem(withTitle: guidanceString("Show Notes"), action: #selector(showNotes), keyEquivalent: "", at: 1)
             .target = self
         menu.insertItem(.separator(), at: 2)
-        menu.addItem(
+        let decision = menu.addItem(
             withTitle: decisionRecordString("Create Decision Record…"),
             action: #selector(createDecisionRecord), keyEquivalent: ""
-        ).target = self
+        )
+        decision.target = self
+        decision.isHidden = decisionCandidate == nil
         addGitActions(to: menu)
     }
 
@@ -1788,10 +1792,19 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         assistant.timeline =
             comparison.timeline.available && !comparison.isActive && writer == nil ? comparison.timeline : nil
         if isInRepository && !comparison.isHistorical {
-            if writer == nil { assistant.onFeedback = { [weak self] in self?.pullComments() } }
+            if writer == nil {
+                assistant.feedback = .init(
+                    title: "PR Comments…", available: { [weak self] in self?.canReviewRepository == true },
+                    perform: { [weak self] in self?.pullComments() })
+            }
             let updating = activePull != nil || writer?.reviewPull != nil
-            assistant.publishTitle = updating ? "Review PR Changes…" : "Create Pull Request…"
-            assistant.onPublish = { [weak self] in self?.reviewPullChanges(creating: !updating) }
+            assistant.publish = .init(
+                title: updating ? "Review PR Changes…" : "Create Pull Request…",
+                available: { [weak self] in
+                    guard let self else { return false }
+                    return updating ? self.canUpdatePullRequest : self.canCreatePullFromFiles
+                },
+                perform: { [weak self] in self?.reviewPullChanges(creating: !updating) })
         }
         let revision = [snapshot?.baseCommit, snapshot?.currentCommit].compactMap { $0 }.joined(separator: "/")
         assistant.configure(

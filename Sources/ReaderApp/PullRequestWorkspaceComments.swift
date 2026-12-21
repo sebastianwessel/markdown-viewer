@@ -248,7 +248,8 @@ struct PullRequestCommentList: View {
             FullCommentButton(comment: item) {
                 Image(systemName: "arrow.up.left.and.arrow.down.right").font(.body)
                     .frame(width: ReaderChrome.actionSize, height: ReaderChrome.actionSize)
-            }.buttonStyle(.borderless).accessibilityLabel(pullRequestString("showComment"))
+            }.buttonStyle(.plain)
+                .accessibilityLabel(pullRequestString("showComment")).help(pullRequestString("showComment"))
         }.font(.callout).foregroundStyle(.secondary).lineLimit(1)
     }
 
@@ -266,32 +267,41 @@ struct PullRequestCommentList: View {
             }
             Spacer(minLength: 0)
             if comments.pull.state == "open" {
-                if let thread = comments.thread(for: item), item.inReplyTo == nil, thread.canChange {
-                    let title = pullRequestString(thread.isResolved ? "reopen" : "resolve")
-                    Button {
-                        changeResolution(item)
-                    } label: {
-                        ViewThatFits(in: .horizontal) {
-                            Text(title).fixedSize()
-                            Image(systemName: thread.isResolved ? "arrow.uturn.backward" : "checkmark.circle")
-                                .frame(width: ReaderChrome.actionSize, height: ReaderChrome.actionSize)
-                        }
-                    }.disabled(!canReply).accessibilityLabel(title).help(title)
-                }
                 if let login = comments.login {
                     ReplyButton(comment: item, login: login, enabled: canReply, drafts: drafts, send: reply)
                         .disabled(!canReply).fixedSize()
                 }
             }
-            if let url = item.destination(for: comments.target) {
+            let url = item.destination(for: comments.target)
+            if comments.pull.state == "open", item.inReplyTo == nil,
+                let thread = comments.thread(for: item), thread.canChange
+            {
+                Menu {
+                    if let url {
+                        Button(pullRequestString("thread"), systemImage: "arrow.up.right.square") { open(url) }
+                        Divider()
+                    }
+                    Button(
+                        pullRequestString(thread.isResolved ? "reopen" : "resolve"),
+                        systemImage: thread.isResolved ? "arrow.uturn.backward" : "checkmark.circle"
+                    ) { changeResolution(item) }.disabled(!canReply)
+                } label: {
+                    Image(systemName: "ellipsis").font(.body.weight(.medium))
+                        .frame(width: ReaderChrome.actionSize, height: ReaderChrome.actionSize)
+                        .contentShape(Rectangle())
+                }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                    .accessibilityLabel(overviewString("actions") + " · " + item.path)
+                    .help(overviewString("actions"))
+            } else if let url {
                 Button {
                     open(url)
                 } label: {
                     Image(systemName: "arrow.up.right.square")
                         .frame(width: ReaderChrome.actionSize, height: ReaderChrome.actionSize)
-                }.accessibilityLabel(pullRequestString("thread")).help(pullRequestString("thread"))
+                }.buttonStyle(.plain)
+                    .accessibilityLabel(pullRequestString("thread")).help(pullRequestString("thread"))
             }
-        }.buttonStyle(.borderless).lineLimit(1)
+        }.buttonStyle(.bordered).lineLimit(1)
     }
 }
 
@@ -331,6 +341,7 @@ private struct ReplyButton: View {
     let send: (PullRequestComment, String) -> Void
     @State private var showing = false
     @State private var preview = false
+    @FocusState private var composing: Bool
     private var bodyText: Binding<String> {
         Binding(get: { drafts.text[comment.id] ?? "" }, set: { drafts.text[comment.id] = $0 })
     }
@@ -352,6 +363,8 @@ private struct ReplyButton: View {
                         PassiveCommentText(bodyText: bodyText.wrappedValue)
                     } else {
                         TextEditor(text: bodyText)
+                            .focused($composing)
+                            .onAppear { composing = enabled }
                             .accessibilityLabel(pullRequestString("replyPrompt"))
                             .disabled(!enabled)
                     }
@@ -361,6 +374,7 @@ private struct ReplyButton: View {
                 HStack(spacing: ReaderChrome.gap) {
                     Spacer()
                     Button(pullRequestString("cancelReply")) { showing = false }
+                        .keyboardShortcut(.cancelAction)
                     Button(pullRequestString("sendReply")) {
                         let text = bodyText.wrappedValue
                         showing = false

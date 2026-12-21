@@ -26,6 +26,9 @@ final class BranchOverview: ObservableObject {
     /// The batch is prepared from the pinned commits. Only a separate, explicit
     /// action can send these exact prompt strings to the on-device model.
     @Published private(set) var preview: [Request] = []
+    @Published private(set) var selected: Set<String> = []
+    @Published private(set) var currentFile: String?
+    private var excluded: Set<String> = []
     private(set) var revision: Revision?
     private(set) var files: [GitChange] = []
     @Published private(set) var answers: [String: Result] = [:]
@@ -57,7 +60,7 @@ final class BranchOverview: ObservableObject {
         revision = nil
         files = []
         answers = [:]
-        failure = nil
+        excluded = []
     }
 
     func stop() {
@@ -65,6 +68,9 @@ final class BranchOverview: ObservableObject {
         work?.cancel()
         work = nil
         preview = []
+        selected = []
+        currentFile = nil
+        failure = nil
         running = false
     }
 
@@ -72,12 +78,36 @@ final class BranchOverview: ObservableObject {
         min(Self.batchSize, min(Self.maximumAnswers, files.count) - answers.count)
     }
 
-    func prepare(git: GitInspection = GitInspection(outputLimit: 1024 * 1024)) {
-        guard let revision, !running, nextCount > 0, preview.isEmpty else { return }
-        let pending = Array(files.dropFirst(answers.count).prefix(nextCount))
+    func setIncluded(_ included: Bool, path: String) {
+        guard !running, preview.contains(where: { $0.path == path && $0.prompt != nil }) else { return }
+        if included {
+            selected.insert(path)
+            excluded.remove(path)
+        } else {
+            selected.remove(path)
+            excluded.insert(path)
+        }
+    }
+
+    var hasEligibleFiles: Bool { preview.contains { $0.prompt != nil } }
+
+    var canSwitchBatch: Bool {
+        !running && !preview.isEmpty && min(Self.maximumAnswers, files.count) - answers.count > preview.count
+    }
+
+    func prepare(next: Bool = false, git: GitInspection = GitInspection(outputLimit: 1024 * 1024)) {
+        guard let revision, !running, nextCount > 0, preview.isEmpty || (next && canSwitchBatch) else { return }
+        // An unchecked file may precede a completed one. Never repeat an
+        // earlier answer or silently treat an unchecked file as reviewed.
+        let remaining = files.prefix(Self.maximumAnswers).filter { answers[$0.path] == nil }
+        let last = remaining.lastIndex { $0.path == preview.last?.path }
+        let start = last.map { ($0 + 1) % remaining.count } ?? 0
+        let pending = remaining.dropFirst(start).prefix(nextCount)
         let token = generation
         running = true
         failure = nil
+        preview = []
+        selected = []
         work = Task { [weak self] in
             var prepared: [Request] = []
             for file in pending {
@@ -91,26 +121,34 @@ final class BranchOverview: ObservableObject {
                         path: file.path, prompt: prompt, fallback: summaryString(patch == "" ? "noText" : "inspect")))
             }
             guard !Task.isCancelled, self?.generation == token else { return }
-            self?.work = nil
-            self?.preview = prepared
-            self?.running = false
+            guard let self else { return }
+            work = nil
+            preview = prepared
+            selected = Set(prepared.compactMap { $0.prompt == nil ? nil : $0.path }).subtracting(excluded)
+            running = false
         }
     }
 
     func start(
         answer: @escaping @Sendable (String) async throws -> String = { try await AppleAssistant.answer($0) }
     ) {
-        guard !running, !preview.isEmpty else { return }
-        let pending = preview
+        guard !running, !preview.isEmpty, !selected.isEmpty || !hasEligibleFiles else { return }
+        let pending = preview.filter { $0.prompt == nil || selected.contains($0.path) }
         let token = generation
+        failure = nil
         running = true
-        preview = []
         work = Task { [weak self] in
             defer {
-                if self?.generation == token { self?.stop() }
+                if self?.generation == token {
+                    self?.currentFile = nil
+                    self?.work = nil
+                    self?.running = false
+                    if self?.failure == nil { self?.stop() }
+                }
             }
             for file in pending {
                 guard !Task.isCancelled, self?.generation == token else { return }
+                self?.currentFile = file.path
                 let result: Result
                 do {
                     if let prompt = file.prompt {
@@ -131,6 +169,8 @@ final class BranchOverview: ObservableObject {
                 }
                 guard !Task.isCancelled, self?.generation == token else { return }
                 self?.answers[file.path] = result
+                self?.preview.removeAll { $0.path == file.path }
+                self?.selected.remove(file.path)
             }
         }
     }
@@ -140,79 +180,114 @@ struct BranchOverviewPane: View {
     @ObservedObject var overview: BranchOverview
     let open: (URL) -> Void
 
-    @ViewBuilder private var batchActions: some View {
-        Button(summaryString(overview.preview.contains { $0.prompt != nil } ? "onDevice" : "skip")) {
-            overview.start()
-        }.buttonStyle(.borderedProminent)
-        Button(summaryString("cancel")) { overview.stop() }
-    }
-
-    private var controls: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(summaryString("localOnly")).font(.caption).foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+    @ViewBuilder private var action: some View {
+        if overview.running {
+            HStack(spacing: ReaderChrome.gap) {
+                ProgressView().controlSize(.small)
+                    .accessibilityLabel(overview.currentFile ?? summaryString("preparing"))
+                Text(verbatim: overview.currentFile ?? summaryString("preparing"))
+                    .lineLimit(1).truncationMode(.middle)
+                Spacer(minLength: 0)
+                Button(summaryString("stop")) { overview.stop() }
+            }
+        } else if !overview.preview.isEmpty {
             if let error = overview.failure {
                 Text(error).font(.callout).fixedSize(horizontal: false, vertical: true)
             }
-            if overview.running {
-                HStack {
-                    ProgressView().controlSize(.small).accessibilityLabel(assistantString("Waiting for a reply…"))
-                    Button(summaryString("stop")) { overview.stop() }
+            HStack(spacing: ReaderChrome.gap) {
+                Button(summaryString(overview.hasEligibleFiles ? "onDevice" : "skip")) {
+                    overview.start()
                 }
-            } else if !overview.preview.isEmpty {
-                ForEach(overview.preview, id: \.path) { file in
-                    DisclosureGroup {
-                        Text(verbatim: file.prompt ?? file.fallback).font(.system(.caption, design: .monospaced))
-                            .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                .buttonStyle(.borderedProminent)
+                .disabled(overview.hasEligibleFiles && overview.selected.isEmpty)
+                if overview.canSwitchBatch {
+                    Button {
+                        overview.prepare(next: true)
                     } label: {
-                        Text(verbatim: file.path).lineLimit(2).truncationMode(.middle).help(file.path)
+                        Image(systemName: "chevron.forward")
+                            .frame(width: ReaderChrome.actionSize, height: ReaderChrome.actionSize)
+                            .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(summaryString("nextBatch"))
+                    .help(summaryString("nextBatch"))
                 }
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: ReaderChrome.gap) { batchActions }.fixedSize()
-                    VStack(alignment: .leading, spacing: ReaderChrome.gap) { batchActions }
-                }
-            } else if overview.nextCount > 0 {
-                Button {
-                    overview.prepare()
-                } label: {
-                    Label(
-                        overview.nextCount == 1
-                            ? summaryString("oneFile")
-                            : String(format: summaryString("batch"), overview.nextCount),
-                        systemImage: "eye"
-                    )
-                    .fixedSize(horizontal: false, vertical: true)
-                }
-            } else if overview.files.count > overview.answers.count {
-                Text(summaryString("limit")).font(.caption)
             }
-            Text(String(format: summaryString("processed"), overview.answers.count, overview.files.count))
-                .font(.callout).monospacedDigit().foregroundStyle(.secondary)
-        }.frame(maxWidth: .infinity, alignment: .leading).padding(ReaderChrome.gap)
+        } else if overview.nextCount > 0 {
+            Button(
+                overview.nextCount == 1
+                    ? summaryString("oneFile")
+                    : String(format: summaryString("batch"), overview.nextCount)
+            ) { overview.prepare() }
+        } else if overview.files.count > overview.answers.count {
+            Text(summaryString("limit")).font(.callout).foregroundStyle(.secondary)
+        }
+    }
+
+    private func row(_ file: GitChange) -> some View {
+        let request = overview.preview.first { $0.path == file.path }
+        let title = Text(verbatim: file.path).lineLimit(2).truncationMode(.middle)
+            .multilineTextAlignment(.leading).help(file.path)
+        return VStack(alignment: .leading, spacing: ReaderChrome.gap) {
+            HStack(spacing: ReaderChrome.gap) {
+                if request?.prompt != nil {
+                    Toggle(
+                        isOn: Binding(
+                            get: { overview.selected.contains(file.path) },
+                            set: { overview.setIncluded($0, path: file.path) }
+                        )
+                    ) { title }
+                    .toggleStyle(.checkbox)
+                    .disabled(overview.running)
+                } else {
+                    title
+                }
+                Spacer(minLength: 0)
+                Button {
+                    open(file.url)
+                } label: {
+                    Image(systemName: "arrow.up.right")
+                        .frame(width: ReaderChrome.actionSize, height: ReaderChrome.actionSize)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(summaryString("openFile") + " · " + file.path)
+                .help(summaryString("openFile"))
+            }
+            if let result = overview.answers[file.path] {
+                Text(verbatim: result.text).foregroundStyle(result.generated ? Color.primary : .secondary)
+                    .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+            } else if let request, request.prompt == nil {
+                Text(verbatim: request.fallback).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .reviewCard(selected: overview.currentFile == file.path)
     }
 
     var body: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 0) {
-                controls
-                Divider()
-                ForEach(overview.files, id: \.path) { file in
-                    VStack(alignment: .leading, spacing: 5) {
-                        Button {
-                            open(file.url)
-                        } label: {
-                            Text(verbatim: file.path).lineLimit(2).truncationMode(.middle)
-                                .multilineTextAlignment(.leading)
-                        }.buttonStyle(.link).help(file.path)
-                        if let result = overview.answers[file.path] {
-                            Text(verbatim: result.text).foregroundStyle(result.generated ? Color.primary : .secondary)
-                                .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
-                        }
-                    }.padding(ReaderChrome.gap)
-                    Divider()
+        VStack(alignment: .leading, spacing: ReaderChrome.gap) {
+            if overview.answers.isEmpty {
+                Text(summaryString("localOnly")).font(.callout).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                Text(String(format: summaryString("processed"), overview.answers.count, overview.files.count))
+                    .font(.callout).monospacedDigit().foregroundStyle(.secondary)
+            }
+            action
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: ReaderChrome.gap) {
+                        ForEach(overview.files, id: \.path) { file in row(file) }
+                    }
+                }
+                .onChange(of: overview.running) { _, running in
+                    if !running, let first = overview.preview.first { proxy.scrollTo(first.path, anchor: .top) }
                 }
             }
-        }.onDisappear { overview.stop() }
+        }
+        .padding(ReaderChrome.inset)
+        .onAppear { overview.prepare() }
+        .onDisappear { overview.stop() }
     }
 }

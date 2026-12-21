@@ -11,6 +11,28 @@ final class DocumentActionToolbar: NSObject, NSMenuDelegate {
         self.reader = reader
     }
 
+    static func moreItem(in window: NSWindow) -> NSMenuToolbarItem? {
+        guard let toolbar = window.toolbar, toolbar.isVisible else { return nil }
+        return toolbar.items.compactMap { $0 as? NSMenuToolbarItem }.first { $0.menu.delegate is DocumentActionToolbar }
+    }
+
+    // More and File use distinct menu items. AppKit never allows the same
+    // NSMenuItem to be attached to two parents.
+    static func editorItem() -> NSMenuItem {
+        let item = NSMenuItem(title: localized("Open in Editor"), action: nil, keyEquivalent: "")
+        item.image = NSImage(systemSymbolName: "square.and.pencil", accessibilityDescription: nil)
+        return item
+    }
+
+    static func shareItem(using picker: NSSharingServicePicker?) -> NSMenuItem {
+        if let share = picker?.standardShareMenuItem { return share }
+        let share = NSMenuItem(title: localized("Share"), action: nil, keyEquivalent: "")
+        share.image = NSImage(systemSymbolName: "square.and.arrow.up", accessibilityDescription: nil)
+        share.toolTip = localized("toolbar.originalUnavailable")
+        share.isEnabled = false
+        return share
+    }
+
     func makeItem(identifier: NSToolbarItem.Identifier) -> NSMenuToolbarItem {
         let item = NSMenuToolbarItem(itemIdentifier: identifier)
         let title = localized("More")
@@ -33,10 +55,10 @@ final class DocumentActionToolbar: NSObject, NSMenuDelegate {
         menu.autoenablesItems = false
         guard let reader else { return }
         let original = reader.availableOriginalURL
-        let edit = menu.addItem(withTitle: localized("Open in Editor"), action: nil, keyEquivalent: "")
+        let edit = Self.editorItem()
+        menu.addItem(edit)
         // The attached pull-down hides the first item when rebuilding its menu.
         edit.isHidden = false
-        edit.image = NSImage(systemSymbolName: "square.and.pencil", accessibilityDescription: nil)
         if original != nil, let editor = reader.editor {
             edit.submenu = NSMenu(title: edit.title)
             edit.submenu?.delegate = editor
@@ -45,17 +67,8 @@ final class DocumentActionToolbar: NSObject, NSMenuDelegate {
             edit.toolTip = localized("toolbar.originalUnavailable")
         }
 
-        // File → Share owns its own standard menu item. AppKit menu items
-        // cannot be mounted in two menus simultaneously.
         sharingPicker = original.map { NSSharingServicePicker(items: [$0]) }
-        if let share = sharingPicker?.standardShareMenuItem {
-            menu.addItem(share)
-        } else {
-            let share = menu.addItem(withTitle: localized("Share"), action: nil, keyEquivalent: "")
-            share.image = NSImage(systemSymbolName: "square.and.arrow.up", accessibilityDescription: nil)
-            share.toolTip = localized("toolbar.originalUnavailable")
-            share.isEnabled = false
-        }
+        menu.addItem(Self.shareItem(using: sharingPicker))
 
         menu.addItem(.separator())
         let choices = ReadingPreferences.shared.makeAppearanceMenu()

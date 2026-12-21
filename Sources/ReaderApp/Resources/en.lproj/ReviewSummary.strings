@@ -19,9 +19,9 @@
 "backToFile" = "Back to this file";
 "overview" = "Branch overview";
 "prOverview" = "PR #%d overview";
-"localOnly" = "Apple Intelligence processes one patch at a time on this Mac. Verify answers against the changes.";
-"batch" = "Preview next %d files…";
-"oneFile" = "Preview last file…";
+"localOnly" = "Select the files to summarize with Apple Intelligence. Your changes stay on this Mac.";
+"batch" = "Select from the next %d files";
+"oneFile" = "Show the remaining file";
 "stop" = "Stop";
 "processed" = "%d of %d files processed";
 "inspect" = "Open this file to review its changes directly.";
@@ -33,4 +33,6 @@
 "nextHighlight" = "Next highlight";
 "onDevice" = "Summarize on This Mac";
 "skip" = "Skip these files";
-"cancel" = "Cancel";
+"preparing" = "Checking changes…";
+"openFile" = "Open comparison";
+"nextBatch" = "Show next files";

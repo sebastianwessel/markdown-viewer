@@ -75,6 +75,7 @@ final class ReviewController: NSObject, NSMenuItemValidation {
     func canLeaveDocument() -> Bool { composer?.requestClose() ?? true }
     func dismissComposer() { composer?.dismiss() }
     var prepareReview: (() -> Void)?
+    var hasReviewHistory = false
     var checkChanges: (() -> Void)?
     var reviewRoot: URL?
     var reportError: (Error, NSWindow?) -> Void = { ProblemReporter.shared.present($0, during: .notes, in: $1) }
@@ -296,39 +297,52 @@ final class ReviewController: NSObject, NSMenuItemValidation {
 
     func populateMenu(_ menu: NSMenu) {
         menu.removeAllItems()
-        func item(_ title: String, _ action: Selector, shortcut: String = "") {
+        func item(_ title: String, _ action: Selector, shortcut: String = "", visible: Bool = true) {
             let item = menu.addItem(withTitle: reviewString(title), action: action, keyEquivalent: shortcut)
             item.target = self
+            item.isHidden = !visible
             if !shortcut.isEmpty { item.keyEquivalentModifierMask = [.command, .shift] }
         }
         item("Highlight Privately", #selector(highlight))
         item("Add Comment…", #selector(addComment), shortcut: "m")
         item("Add Document Comment…", #selector(addDocumentComment))
-        menu.addItem(.separator())
-        item("Edit Comment…", #selector(editComment))
-        item("Attach to Selection", #selector(reattach))
-        item("Link to Another Request…", #selector(chooseRelatedRequest))
-        if sidebar?.selectedNote?.relatedID != nil { item("Unlink Request", #selector(unlinkRequest)) }
-        item("Resolve", #selector(toggleResolved))
-        item("Delete Annotation", #selector(deleteNote))
+        let note = sidebar?.selectedNote
+        if note != nil { menu.addItem(.separator()) }
+        item("Edit Comment…", #selector(editComment), visible: note != nil)
+        item("Attach to Selection", #selector(reattach), visible: detachedSelection != nil && passage != nil)
+        item(
+            "Link to Another Request…", #selector(chooseRelatedRequest),
+            visible: reviewRoot != nil && note.map(ReviewDraft.shareable) == true)
+        if note?.relatedID != nil { item("Unlink Request", #selector(unlinkRequest)) }
+        item(
+            note?.resolved == true ? "Reopen" : "Resolve", #selector(toggleResolved),
+            visible: note?.comment.isEmpty == false)
+        item("Delete Annotation", #selector(deleteNote), visible: note != nil)
         menu.addItem(.separator())
         addReviewActions(to: menu)
-        menu.addItem(.separator())
-        item("Import Companion Notes", #selector(importNotes))
+        item("Import Companion Notes", #selector(importNotes), visible: hasCompanion)
+    }
+
+    private var hasCompanion: Bool {
+        store.map { FileManager.default.fileExists(atPath: $0.companionURL.path) } ?? false
     }
 
     func addReviewActions(to menu: NSMenu) {
         let title = isWaiting ? sidebarString("Preview feedback…") : reviewString("Prepare Review…")
         menu.addItem(withTitle: title, action: #selector(prepare), keyEquivalent: "").target = self
         if !isWaiting {
-            menu.addItem(withTitle: reviewString("Check Changes…"), action: #selector(check), keyEquivalent: "")
-                .target = self
+            let checkItem = menu.addItem(
+                withTitle: reviewString("Check Changes…"), action: #selector(check), keyEquivalent: "")
+            checkItem.target = self
+            checkItem.isHidden = !hasReviewHistory
         }
     }
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         if item.action == #selector(prepare) { return canPresent && prepareReview != nil }
-        if item.action == #selector(check) { return !isWaiting && canPresent && checkChanges != nil }
+        if item.action == #selector(check) {
+            return hasReviewHistory && !isWaiting && canPresent && checkChanges != nil
+        }
         guard canEditNotes else { return false }
         let note = sidebar?.selectedNote
         switch item.action {
@@ -341,13 +355,13 @@ final class ReviewController: NSObject, NSMenuItemValidation {
             item.title = reviewString(note?.resolved == true ? "Reopen" : "Resolve")
             return note?.comment.isEmpty == false
         case #selector(importNotes):
-            return store.map { FileManager.default.fileExists(atPath: $0.companionURL.path) } ?? false
+            return hasCompanion
         default: return true
         }
     }
 
     @objc private func prepare() { if canPresent { prepareReview?() } }
-    @objc private func check() { if canPresent { checkChanges?() } }
+    @objc private func check() { if hasReviewHistory && !isWaiting && canPresent { checkChanges?() } }
 
     @objc private func importNotes() {
         guard canEditNotes, let store else { return }

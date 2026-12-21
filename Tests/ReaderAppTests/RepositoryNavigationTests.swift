@@ -161,7 +161,10 @@ final class RepositoryNavigationTests: XCTestCase {
         let section = try XCTUnwrap(outline.item(atRow: 1))
         outline.expandItem(section)
         for _ in 0..<100 where attempts == 0 { try await Task.sleep(for: .milliseconds(5)) }
-        let retry = try button(3, in: outline)
+        let reason = try XCTUnwrap(outline.view(atColumn: 0, row: 3, makeIfNecessary: true) as? NSTextField)
+        XCTAssertEqual(reason.stringValue, GitHubReviewError.signIn.message)
+        XCTAssertGreaterThan(outline.rect(ofRow: 3).height, 28)
+        let retry = try button(4, in: outline)
         XCTAssertEqual(retry.toolTip, GitHubReviewError.signIn.message)
         XCTAssertEqual(attempts, 1)
         retry.performClick(nil)

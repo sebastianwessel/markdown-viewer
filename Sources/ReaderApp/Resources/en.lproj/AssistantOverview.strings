@@ -2,7 +2,7 @@
 "headingsCount" = "Headings %ld";
 "tasksCount" = "Tasks %ld/%ld";
 "diagramsCount" = "Diagrams %ld";
-"progress" = "%ld of %ld left to review";
+"progress" = "%ld of %ld · %ld open";
 "partial" = "Partial";
 "stale" = "Source changed";
 "staleHint" = "The source has changed. Check the latest version before acting.";
@@ -50,3 +50,6 @@
 "fileEdits" = "Review %ld edits…";
 "position" = "%ld of %ld";
 "unreview" = "Mark unreviewed";
+"lessDetail" = "Hide wording";
+"moreDetail" = "Show wording";
+"reviewed" = "Reviewed";

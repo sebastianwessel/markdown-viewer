@@ -66,16 +66,15 @@ final class ShortcutRoutingTests: XCTestCase {
         text.setSelectedRange((text.string as NSString).range(of: "Friday"))
         XCTAssertTrue(Application.routeShortcut(.ask(""), in: host))
         let panel = try XCTUnwrap(controller.activeAssistant?.panel)
-        XCTAssertTrue(
-            NSApp.sendAction(try XCTUnwrap(panel.preview.action), to: panel.preview.target, from: panel.preview))
-        XCTAssertTrue(panel.transcript.textView.string.hasSuffix("Friday"))
+        XCTAssertTrue(panel.transcript.textView.string.isEmpty)
+        XCTAssertTrue(try XCTUnwrap(controller.activeAssistant?.sharedContent).hasSuffix("Friday"))
         text.setSelectedRange((text.string as NSString).range(of: "Deploy"))
         XCTAssertTrue(Application.routeShortcut(.ask(""), in: host))
-        XCTAssertTrue(panel.transcript.textView.string.hasSuffix("Deploy"))
+        XCTAssertTrue(try XCTUnwrap(controller.activeAssistant?.sharedContent).hasSuffix("Deploy"))
         text.setSelectedRange(NSRange(location: 0, length: 0))
         XCTAssertTrue(Application.routeShortcut(.summarize, in: host))
         XCTAssertEqual(panel.source.titleOfSelectedItem, assistantString("Document"))
-        XCTAssertTrue(panel.transcript.textView.string.hasSuffix("Deploy on Friday."))
+        XCTAssertTrue(try XCTUnwrap(controller.activeAssistant?.sharedContent).hasSuffix("Deploy on Friday."))
     }
 
     func testNavigationRestoresOnlyTheUnsentQuestionInItsOriginalTab() throws {
@@ -156,10 +155,9 @@ final class ShortcutRoutingTests: XCTestCase {
         XCTAssertTrue(reader.performShortcut(.ask("")))
         let panel = try XCTUnwrap(reader.activeAssistant?.panel)
         XCTAssertEqual(panel.question.string, "Which day?")
-        XCTAssertTrue(
-            NSApp.sendAction(try XCTUnwrap(panel.preview.action), to: panel.preview.target, from: panel.preview))
-        XCTAssertTrue(panel.transcript.textView.string.contains("Monday"))
-        XCTAssertFalse(panel.transcript.textView.string.contains("Friday"))
+        XCTAssertTrue(panel.transcript.textView.string.isEmpty)
+        XCTAssertTrue(try XCTUnwrap(reader.activeAssistant?.sharedContent).contains("Monday"))
+        XCTAssertFalse(try XCTUnwrap(reader.activeAssistant?.sharedContent).contains("Friday"))
     }
 
     #if !APP_STORE
@@ -186,10 +184,9 @@ final class ShortcutRoutingTests: XCTestCase {
                 XCTFail("Shortcuts must never send a draft")
                 return ""
             }
-            for _ in 0..<200 where !panel.refresh.isEnabled { try await Task.sleep(for: .milliseconds(10)) }
-            XCTAssertTrue(
-                NSApp.sendAction(try XCTUnwrap(panel.refresh.action), to: panel.refresh.target, from: panel.refresh))
-            for _ in 0..<200 where !panel.refresh.isEnabled { try await Task.sleep(for: .milliseconds(10)) }
+            for _ in 0..<200 where !panel.ready { try await Task.sleep(for: .milliseconds(10)) }
+            chat.rescan()
+            for _ in 0..<200 where !panel.ready { try await Task.sleep(for: .milliseconds(10)) }
             panel.providers.selectItem(withTitle: "Codex")
             XCTAssertTrue(
                 NSApp.sendAction(

@@ -1,7 +1,7 @@
 import AppKit
 import ReaderRendering
 
-/// Native controls shared by the chat window and sandboxed prompt preview.
+/// Native controls shared by the chat window and docked inspector.
 @MainActor
 final class AssistantPanel: NSPanel {
     let source = NSPopUpButton()
@@ -13,9 +13,12 @@ final class AssistantPanel: NSPanel {
     let providers = NSPopUpButton()
     let sharing = NSButton()
     let more = NSPopUpButton(frame: .zero, pullsDown: true)
-    let preview = NSMenuItem(title: assistantString("Preview prompt"), action: nil, keyEquivalent: "")
     let reset = NSMenuItem(title: assistantString("New Chat"), action: nil, keyEquivalent: "")
-    let refresh = NSMenuItem(title: assistantString("Rescan"), action: nil, keyEquivalent: "")
+    let recovery = NSButton()
+    private let notice = NSStackView()
+    private(set) var ready = false
+
+    func setReady(_ value: Bool) { ready = value }
     let replyBanner = NSStackView()
     let replyTitle = NSTextField(wrappingLabelWithString: "")
     let replyFiles = NSButton()
@@ -115,7 +118,15 @@ final class AssistantPanel: NSPanel {
         for row in chrome.arrangedSubviews {
             row.widthAnchor.constraint(equalTo: chrome.widthAnchor).isActive = true
         }
-        let messages = NSStackView(views: [status, composer])
+        recovery.bezelStyle = .rounded
+        recovery.setContentCompressionResistancePriority(.required, for: .horizontal)
+        recovery.isHidden = true
+        notice.alignment = .centerY
+        notice.spacing = ReaderChrome.gap
+        notice.addArrangedSubview(status)
+        notice.addArrangedSubview(recovery)
+        notice.isHidden = true
+        let messages = NSStackView(views: [notice, composer])
         messages.orientation = .vertical
         messages.alignment = .leading
         messages.spacing = ReaderChrome.gap
@@ -150,10 +161,8 @@ final class AssistantPanel: NSPanel {
         sharing.isEnabled = false
         configureMenu(more, label: localized("More"), icon: "ellipsis.circle")
         more.menu?.autoenablesItems = false
-        for (command, image) in [(preview, "eye"), (reset, "square.and.pencil"), (refresh, "arrow.clockwise")] {
-            command.image = NSImage(systemSymbolName: image, accessibilityDescription: nil)
-            more.menu?.addItem(command)
-        }
+        reset.image = NSImage(systemSymbolName: "square.and.pencil", accessibilityDescription: nil)
+        more.menu?.addItem(reset)
         let header = NSStackView(views: [providers, sharing, NSView(), source, more])
         header.alignment = .centerY
         header.spacing = 4
@@ -239,11 +248,12 @@ final class AssistantPanel: NSPanel {
         let fixedScope = source.numberOfItems == 1
         (source.cell as? NSPopUpButtonCell)?.arrowPosition = fixedScope ? .noArrow : .arrowAtCenter
         status.isHidden = status.stringValue.isEmpty
+        notice.isHidden = status.isHidden && recovery.isHidden
         status.toolTip = status.stringValue
         let icon: String
         switch submit.title {
         case assistantString("Stop"): icon = "stop.circle.fill"
-        case assistantString("Copy Prompt"): icon = "doc.on.doc"
+        case assistantString("Copy Question and Context"): icon = "doc.on.doc"
         default: icon = "arrow.up.circle.fill"
         }
         submit.image = NSImage(systemSymbolName: icon, accessibilityDescription: nil)

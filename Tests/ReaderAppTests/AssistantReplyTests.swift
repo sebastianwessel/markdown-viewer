@@ -118,7 +118,7 @@ final class AssistantReplyTests: XCTestCase {
             reader.close()
             host.close()
         }
-        try await wait { reader.panel.refresh.isEnabled }
+        try await wait { reader.panel.ready }
         return reader
     }
 
@@ -154,7 +154,7 @@ final class AssistantReplyTests: XCTestCase {
             return result
         }
         try send(panel.submit)
-        try await wait { panel.refresh.isEnabled }
+        try await wait { panel.ready }
         let prompt = try XCTUnwrap(prompts.first)
         XCTAssertTrue(prompt.contains(localized("unit.question", table: "AssistantClarity")))
         XCTAssertTrue(prompt.contains(answer))
@@ -180,6 +180,13 @@ final class AssistantReplyTests: XCTestCase {
         model.perform(.propose, at: 1, revision: model.revision)
         XCTAssertTrue(model.stale)
         XCTAssertEqual(files.count, 2)
+        try FileManager.default.removeItem(at: urls.other)
+        XCTAssertFalse(panel.recovery.isHidden)
+        try send(panel.recovery)
+        XCTAssertEqual(panel.recovery.title, assistantString("Choose Markdown Files…"))
+        XCTAssertFalse(panel.submit.isEnabled)
+        XCTAssertEqual(prompts.count, 1)
+        XCTAssertEqual(chat.project?.files.count, 2, "Never silently drop a missing file from approved scope")
     }
 
     func testUnreadableAnswerAllowsRetryAndScopeSwitchClearsReply() async throws {
@@ -188,7 +195,7 @@ final class AssistantReplyTests: XCTestCase {
         try start(chat)
         chat.services.localProposal = { _ in "invalid" }
         try send(chat.panel.submit)
-        try await wait { chat.panel.refresh.isEnabled }
+        try await wait { chat.panel.ready }
         XCTAssertFalse(chat.panel.replyBanner.isHidden)
         XCTAssertEqual(chat.panel.question.string, answer)
         XCTAssertFalse(chat.analysis.isAnalysis)
@@ -233,7 +240,7 @@ final class AssistantReplyTests: XCTestCase {
             return response
         }
         try send(chat.panel.submit)
-        try await wait { chat.panel.refresh.isEnabled }
+        try await wait { chat.panel.ready }
         XCTAssertNotEqual(model.revision, original)
         XCTAssertEqual(model.findings.summary, "Original overview")
         XCTAssertEqual(Array(model.findings.items.dropFirst(3)), previous)
@@ -295,7 +302,7 @@ final class AssistantReplyTests: XCTestCase {
         }
         XCTAssertTrue(owner.performShortcut(.ask("")))
         let assistant = try XCTUnwrap(owner.activeAssistant)
-        try await wait { assistant.panel.refresh.isEnabled }
+        try await wait { assistant.panel.ready }
         try start(assistant)
         assistant.includeFilesInReply([urls.other])
         let project = try XCTUnwrap(assistant.project)
@@ -352,11 +359,11 @@ final class AssistantReplyTests: XCTestCase {
                 return .alertFirstButtonReturn
             }
             try send(chat.panel.submit)
-            try await wait { chat.panel.refresh.isEnabled }
+            try await wait { chat.panel.ready }
             XCTAssertEqual(count, 1)
             XCTAssertEqual(chat.panel.question.string, answer)
             try send(chat.panel.submit)
-            try await wait { chat.panel.refresh.isEnabled }
+            try await wait { chat.panel.ready }
             XCTAssertEqual(count, 2)
             XCTAssertTrue(chat.local.stale)
             XCTAssertFalse(chat.analysis.isAnalysis)

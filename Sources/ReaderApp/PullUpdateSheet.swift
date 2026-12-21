@@ -548,8 +548,8 @@ private final class PullUpdateFileList: NSTableView, NSTableViewDataSource, NSTa
         previousRow = active ? selectedRow : nil
         isEnabled = !active
         setAccessibilityHelp(active ? nil : pullUpdateString("fileHelp"))
-        all.isHidden = active
-        none.isHidden = active
+        all.isHidden = active || frozen
+        none.isHidden = active || frozen
         allowsEmptySelection = active
         rows = active ? Array(checked) : Array(files.indices)
         reloadData()
@@ -565,6 +565,8 @@ private final class PullUpdateFileList: NSTableView, NSTableViewDataSource, NSTa
     func freeze() {
         guard !frozen, isEnabled else { return }
         frozen = true
+        all.isHidden = true
+        none.isHidden = true
         updateControls()
     }
 

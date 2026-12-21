@@ -16,6 +16,7 @@ final class ReviewActionsView: NSView {
     private let row = NSStackView()
     private var agentFile: String?
     private var changed = false
+    private var hasHistory = false
     private var branch = false
     private var checking: Bool { changed && agentFile == nil && !branch }
     var primaryTitle: String { prepare.title }
@@ -85,7 +86,8 @@ final class ReviewActionsView: NSView {
         update()
     }
 
-    func setChanged(_ value: Bool) {
+    func setChanged(_ value: Bool, historyAvailable: Bool) {
+        hasHistory = historyAvailable
         changed = value
         update()
     }
@@ -102,7 +104,7 @@ final class ReviewActionsView: NSView {
             ? sidebarString("Preview feedback…")
             : reviewString(checking ? "Check Changes…" : "Prepare Review…")
         prepare.toolTip = agentFile == nil ? reviewString(checking ? "historyHelp" : "prepareHelp") : prepare.title
-        history.isHidden = agentFile != nil
+        history.isHidden = agentFile != nil || !hasHistory
         more.isHidden = agentFile == nil
         let alternate = reviewString(checking ? "Prepare Review…" : "Check Changes…")
         history.toolTip = reviewString(checking ? "prepareHelp" : "historyHelp")

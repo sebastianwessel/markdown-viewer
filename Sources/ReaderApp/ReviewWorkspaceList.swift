@@ -21,9 +21,11 @@ struct ReviewSelection {
     }
 
     var selected: [ReviewDraft] { included.map { drafts[$0] } }
-    var markdown: String {
-        guard !included.isEmpty else { return "" }
-        return ReviewDraft.markdown(selected, root: root) + (instructions.map { "\n\n" + $0 } ?? "")
+    var markdown: String { markdownPreview.text }
+    var markdownPreview: (text: String, ranges: [UUID: NSRange]) {
+        var preview = ReviewDraft.markdownPreview(selected, root: root)
+        if !included.isEmpty, let instructions { preview.text += "\n\n" + instructions }
+        return preview
     }
 
     mutating func toggle(_ index: Int) {
@@ -98,6 +100,7 @@ final class ReviewWorkspaceList: NSTableView, NSTableViewDataSource, NSTableView
     private var updating = false
     var onToggle: ((Int) -> Void)?
     var onSelect: ((Int) -> Void)?
+    var selectedRequest: Int? { rows.indices.contains(selectedRow) ? rows[selectedRow].index : nil }
 
     init() {
         super.init(frame: .zero)
@@ -167,7 +170,7 @@ final class ReviewWorkspaceList: NSTableView, NSTableViewDataSource, NSTableView
     func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat { rows[row].index == nil ? 29 : 46 }
 
     func tableViewSelectionDidChange(_ notification: Notification) {
-        guard !updating, rows.indices.contains(selectedRow), let index = rows[selectedRow].index else { return }
+        guard !updating, let index = selectedRequest else { return }
         onSelect?(index)
     }
 

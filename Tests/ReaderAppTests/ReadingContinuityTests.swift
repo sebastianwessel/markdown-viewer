@@ -145,6 +145,11 @@ final class ReadingContinuityTests: XCTestCase {
             visited.append(item.section)
             return true
         }
+        model.focus(1, snapshot: UUID())
+        XCTAssertNil(model.selected)
+        model.focus(2, snapshot: first)
+        XCTAssertEqual(model.position, 2)
+        XCTAssertTrue(visited.isEmpty)
         for index in 0..<12 {
             model.show(index, comment: false, snapshot: first)
             XCTAssertEqual(model.position, index)

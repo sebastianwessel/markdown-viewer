@@ -43,8 +43,8 @@ struct AssistantReply: Sendable {
 
     func message(_ answer: String) -> String { question + "\n\n" + answer }
 
-    func prompt(answer: String, source: String) -> String {
-        var parts = [replyString(canEdit ? "propose" : "discuss")]
+    func prompt(answer: String, source: String, contentOnly: Bool = false) -> String {
+        var parts = contentOnly ? [] : [replyString(canEdit ? "propose" : "discuss")]
         if let fileNumber { parts.append(String(format: replyString("origin"), fileNumber)) }
         parts.append(replyString("question") + "\n" + question)
         if let passage, passage != question { parts.append(replyString("passage") + "\n" + passage) }

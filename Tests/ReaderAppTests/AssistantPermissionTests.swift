@@ -11,6 +11,34 @@
                 alert.accessoryView?.subviews.first { $0.identifier?.rawValue == "rememberProvider" } as? NSButton)
         }
 
+        func testOneTimeDisclosurePreservesLiteralTextAndCannotSavePermission() throws {
+            _ = NSApplication.shared
+            let suite = UUID().uuidString
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+            defer { defaults.removePersistentDomain(forName: suite) }
+            let grant = AssistantPermission(provider: .codex, defaults: defaults)
+            let content = "Question?\r\n\r\n  [[cite:literal]] **private** [link](https://example.invalid)"
+            let dialog = grant.alert(context: "Selection", content: content, once: true)
+            XCTAssertTrue(dialog.messageText.contains("OpenAI"))
+            XCTAssertFalse(dialog.informativeText.contains(content))
+            let buttons = try XCTUnwrap(dialog.accessoryView).subviews.compactMap { $0 as? NSButton }
+            XCTAssertFalse(buttons.contains { $0.identifier?.rawValue == "rememberProvider" })
+            let review = try XCTUnwrap(buttons.first { $0.title == assistantString("Review Shared Content") })
+            dialog.layout()
+            dialog.window.orderFront(nil)
+            defer { dialog.window.orderOut(nil) }
+            let popover = AssistantPermission.showContent(content, context: "Codex · Selection", from: review)
+            defer { popover.close() }
+            let stack = try XCTUnwrap(popover.contentViewController?.view as? NSStackView)
+            XCTAssertEqual((stack.arrangedSubviews.first as? NSTextField)?.stringValue, "Codex · Selection")
+            let text = try XCTUnwrap(stack.arrangedSubviews.last as? AssistantTranscript).textView
+            XCTAssertTrue(text.string.utf8.elementsEqual(content.utf8))
+            XCTAssertFalse(text.isEditable)
+            XCTAssertNil(text.textStorage?.attribute(.link, at: text.string.utf16.count - 5, effectiveRange: nil))
+            grant.rememberIfRequested(in: dialog)
+            XCTAssertEqual(grant.mode, .ask)
+        }
+
         func testRememberingIsExplicitAndExplainsScope() throws {
             _ = NSApplication.shared
             let suite = UUID().uuidString
@@ -19,7 +47,7 @@
             XCTAssertEqual(Set(AssistantPermission.Mode.allCases.map { $0.title }).count, 3)
             for provider in AssistantProvider.allCases {
                 let grant = AssistantPermission(provider: provider, defaults: defaults)
-                let dialog = grant.alert(context: "Selection", prompt: "sensitive sample")
+                let dialog = grant.alert(context: "Selection", content: "sensitive sample")
                 let options = try XCTUnwrap(dialog.accessoryView)
                 let remember = try checkbox(dialog)
                 let detail = try XCTUnwrap(options.subviews.compactMap { $0 as? NSTextField }.first)
@@ -67,7 +95,7 @@
             defer { defaults.removePersistentDomain(forName: suite) }
             let codex = AssistantPermission(provider: .codex, defaults: defaults)
             let claude = AssistantPermission(provider: .claude, defaults: defaults)
-            let dialog = codex.alert(context: "Git diff", prompt: "Private sentence")
+            let dialog = codex.alert(context: "Git diff", content: "Private sentence")
             try checkbox(dialog).state = .on
             claude.rememberIfRequested(in: dialog)
             XCTAssertEqual(claude.mode, .ask)
@@ -92,7 +120,7 @@
             let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
             defer { defaults.removePersistentDomain(forName: suite) }
             let grant = AssistantPermission(provider: .codex, defaults: defaults)
-            let dialog = grant.alert(context: "Document", prompt: "A question")
+            let dialog = grant.alert(context: "Document", content: "A question")
             try checkbox(dialog).state = .on
             let change = expectation(description: "One permission change")
             change.assertForOverFulfill = true

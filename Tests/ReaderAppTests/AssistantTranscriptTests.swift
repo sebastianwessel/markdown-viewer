@@ -32,7 +32,7 @@ final class AssistantTranscriptTests: XCTestCase {
         let find = NSMenuItem(title: "", action: #selector(ReaderWindow.findInDocument(_:)), keyEquivalent: "f")
         find.tag = NSTextFinder.Action.showFindInterface.rawValue
         XCTAssertFalse(view.validateMenuItem(find))
-        view.preview("Inspect a prompt.")
+        view.showSharedContent("Inspect a prompt.")
         XCTAssertTrue(view.validateMenuItem(find))
         XCTAssertTrue(view.textView.tryToPerform(try XCTUnwrap(find.action), with: find))
         XCTAssertTrue(view.isFindBarVisible)
@@ -44,19 +44,19 @@ final class AssistantTranscriptTests: XCTestCase {
         XCTAssertTrue(view.validateMenuItem(find))
     }
 
-    func testPreviewIsExactAndInert() throws {
+    func testSharedContentIsExactAndInert() throws {
         let view = makeTranscript()
         let input = "  ## 🦊\r\n\n**Literal**\t`command`\n![image](https://example.org/a.png)\n\n"
-        view.preview(input)
+        view.showSharedContent(input)
         let text = view.textView
-        XCTAssertEqual(text.accessibilityLabel(), assistantString("Prompt preview"))
+        XCTAssertEqual(text.accessibilityLabel(), assistantString("Review Shared Content"))
         XCTAssertEqual(Array(text.string.utf8), Array(input.utf8))
         checkPassive(text)
         let font = try XCTUnwrap(text.attributedString().attribute(.font, at: 0, effectiveRange: nil) as? NSFont)
-        XCTAssertTrue(font.isFixedPitch)
+        XCTAssertFalse(font.isFixedPitch)
         let word = (input as NSString).range(of: "Literal")
         text.setSelectedRange(word)
-        view.preview(input)
+        view.showSharedContent(input)
         XCTAssertEqual(text.selectedRange(), word)
     }
 
@@ -90,7 +90,7 @@ final class AssistantTranscriptTests: XCTestCase {
         let start = (text.string as NSString).range(of: "Amber").location
         let font = try XCTUnwrap(text.attribute(.font, at: start, effectiveRange: nil) as? NSFont)
         XCTAssertGreaterThan(font.pointSize, 14)
-        view.preview(reply)
+        view.showSharedContent(reply)
         XCTAssertEqual(view.textView.string, reply)
     }
 
@@ -139,7 +139,7 @@ final class AssistantTranscriptTests: XCTestCase {
         XCTAssertTrue(view.textView(text, clickedOnLink: links[0].0, at: links[2].1.location))
         view.show([first], provider: "Claude Code", pending: nil)
         text.clicked(onLink: links[0].0, at: links[0].1.location)
-        view.preview(raw)
+        view.showSharedContent(raw)
         checkPassive(text)
         text.clicked(onLink: links[0].0, at: links[0].1.location)
         XCTAssertEqual(clicks, ["1.1", "0.1", "0.2"])
@@ -208,7 +208,7 @@ final class AssistantTranscriptTests: XCTestCase {
         view.show([first, second], provider: "Claude Code", pending: "Cancelled")
         view.show([first, second], provider: "Claude Code", pending: nil)
         XCTAssertFalse(text.string.contains("Cancelled"))
-        view.preview("Confidential prompt")
+        view.showSharedContent("Confidential prompt")
         view.show([second], provider: "Codex", pending: nil)
         XCTAssertFalse(text.string.contains("Confidential"))
         XCTAssertFalse(text.string.contains("Claude Code"))
@@ -272,7 +272,7 @@ final class AssistantTranscriptTests: XCTestCase {
         let next = try position("Next answer")
         XCTAssertGreaterThan(next, view.documentVisibleRect.minY)
         XCTAssertLessThan(next, view.documentVisibleRect.maxY)
-        view.preview("Plain text")
+        view.showSharedContent("Plain text")
         XCTAssertEqual(view.documentVisibleRect.minY, 0, accuracy: 1)
     }
 }

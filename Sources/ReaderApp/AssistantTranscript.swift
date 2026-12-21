@@ -69,7 +69,7 @@ private final class TranscriptTextView: NSTextView {
     }
 }
 
-/// Selectable text only. Neither provider replies nor prompt previews enter
+/// Selectable text only. Neither provider replies nor shared content enter
 /// the document renderer, which can resolve links and load external images.
 @MainActor
 final class AssistantTranscript: NSScrollView, NSTextViewDelegate, NSMenuItemValidation {
@@ -136,13 +136,13 @@ final class AssistantTranscript: NSScrollView, NSTextViewDelegate, NSMenuItemVal
         return true
     }
 
-    func preview(_ text: String) {
-        textView.setAccessibilityLabel(assistantString("Prompt preview"))
+    func showSharedContent(_ text: String) {
+        textView.setAccessibilityLabel(assistantString("Review Shared Content"))
         guard thread != nil || !textView.string.utf8.elementsEqual(text.utf8) else { return }
         thread = nil
         transcript.bubbles.removeAll()
         reveal = nil
-        textView.textStorage?.setAttributedString(NSAttributedString(string: text, attributes: Self.code))
+        textView.textStorage?.setAttributedString(NSAttributedString(string: text, attributes: Self.body))
         textView.setSelectedRange(NSRange(location: 0, length: 0))
         textView.scrollToBeginningOfDocument(nil)
     }

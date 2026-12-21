@@ -706,7 +706,11 @@ final class NavigationStateCoherenceTests: XCTestCase {
             defer { try? FileManager.default.removeItem(at: files.root) }
             let controller = try ReaderWindow(url: files.edited)
             defer { controller.close() }
-            let split = try XCTUnwrap(controller.window?.contentViewController as? NSSplitViewController)
+            // Docking depends on available space. Another reader may have saved a compact frame.
+            let window = try XCTUnwrap(controller.window)
+            window.setContentSize(NSSize(width: 1200, height: 700))
+            window.contentView?.layoutSubtreeIfNeeded()
+            let split = try XCTUnwrap(window.contentViewController as? NSSplitViewController)
             let sidebar = try XCTUnwrap(split.splitViewItems.first?.viewController as? ReviewSidebar)
             let session = try XCTUnwrap(split.splitViewItems[1].viewController as? DocumentReviewSession)
             let inspector = try XCTUnwrap(split.splitViewItems.last?.viewController as? ContentsSidebar)

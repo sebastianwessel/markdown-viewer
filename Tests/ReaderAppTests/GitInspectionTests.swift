@@ -641,9 +641,8 @@ extension GitInspectionTests {
             let item = try XCTUnwrap(window.toolbar?.items.first { $0.itemIdentifier.rawValue == "askAssistant" })
             XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(item.action), to: item.target, from: item))
             let panel = try XCTUnwrap(controller.activeAssistant?.panel)
-            XCTAssertTrue(
-                NSApp.sendAction(try XCTUnwrap(panel.preview.action), to: panel.preview.target, from: panel.preview))
-            let preview = panel.transcript.textView.string
+            let preview = try XCTUnwrap(controller.activeAssistant?.sharedContent)
+            XCTAssertTrue(panel.transcript.textView.string.isEmpty)
             XCTAssertTrue(preview.hasSuffix("old installer"))
             XCTAssertFalse(preview.contains("new installer"))
             XCTAssertFalse(preview.contains(note.comment))
@@ -655,7 +654,7 @@ extension GitInspectionTests {
             sidebar.revealNote(note.id)
             XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(item.action), to: item.target, from: item))
             XCTAssertEqual(panel.source.titleOfSelectedItem, assistantString("Selection"))
-            XCTAssertEqual(panel.transcript.textView.string, preview)
+            XCTAssertEqual(controller.activeAssistant?.sharedContent, preview)
         }
     #endif
 
@@ -801,7 +800,7 @@ extension GitInspectionTests {
         var preparation = 0
         footer.onHistory = { history += 1 }
         footer.onPrepare = { preparation += 1 }
-        footer.setChanged(true)
+        footer.setChanged(true, historyAvailable: true)
         XCTAssertEqual(footer.primaryTitle, reviewString("Check Changes…"))
         footer.performPrimary()
         footer.setBranch(true)

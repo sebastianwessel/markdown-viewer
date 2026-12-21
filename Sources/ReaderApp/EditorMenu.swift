@@ -25,11 +25,14 @@ final class EditorMenu: NSObject, NSMenuDelegate, NSOpenSavePanelDelegate {
     func populate(_ menu: NSMenu, candidates: [URL], preferred: URL?) {
         menu.removeAllItems()
         // Check the editor role for this file. A viewer can edit unrelated document types.
-        var apps = Set(candidates).filter { app in
-            guard app != preferred, !isReader(app) else { return false }
+        var seen = Set([Bundle.main.bundleURL.standardizedFileURL.resolvingSymlinksInPath().path])
+        if let preferred { seen.insert(preferred.standardizedFileURL.resolvingSymlinksInPath().path) }
+        var apps = candidates.filter { app in
+            let path = app.standardizedFileURL.resolvingSymlinksInPath().path
+            guard !seen.contains(path) else { return false }
             var accepts: DarwinBoolean = false
             let status = LSCanURLAcceptURL(file as CFURL, app as CFURL, .editor, .acceptDefault, &accepts)
-            return status == noErr && accepts.boolValue
+            return status == noErr && accepts.boolValue && seen.insert(path).inserted
         }.sorted { displayName($0).localizedStandardCompare(displayName($1)) == .orderedAscending }
         // Keep an explicit Choose Editor selection even if the app doesn't register Markdown.
         if let preferred, !isReader(preferred) { apps.insert(preferred, at: 0) }
@@ -38,13 +41,16 @@ final class EditorMenu: NSObject, NSMenuDelegate, NSOpenSavePanelDelegate {
             let icon = NSWorkspace.shared.icon(forFile: app.path)
             icon.size = NSSize(width: 16, height: 16)
             item.image = icon
+            item.toolTip = app.path
             item.target = self
             item.representedObject = app
             item.state = app == preferred ? .on : .off
         }
         if !apps.isEmpty { menu.addItem(.separator()) }
-        menu.addItem(withTitle: localized("Choose Editor…"), action: #selector(chooseEditor(_:)), keyEquivalent: "")
-            .target = self
+        let choose = menu.addItem(
+            withTitle: localized("Choose Editor…"), action: #selector(chooseEditor(_:)), keyEquivalent: "")
+        choose.image = NSImage(systemSymbolName: "folder", accessibilityDescription: nil)
+        choose.target = self
     }
 
     private func isReader(_ app: URL) -> Bool {

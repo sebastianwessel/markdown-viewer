@@ -1,0 +1,137 @@
+import ReaderRendering
+import SwiftUI
+
+/// The cards contain selectable text. Keep them on a quiet content surface
+/// and reserve the window's glass for navigation and the floating composer.
+private struct ReviewCardSurface: ViewModifier {
+    @Environment(\.colorScheme) private var appearance
+    @Environment(\.colorSchemeContrast) private var contrast
+    let selected: Bool
+
+    func body(content: Content) -> some View {
+        let surface = RoundedRectangle(cornerRadius: 14, style: .continuous)
+        let dark = appearance == .dark
+        let strong = contrast == .increased
+        let edge = selected ? Color.accentColor : Color.primary
+        return
+            content
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, ReaderChrome.inset)
+            .padding(.vertical, 10)
+            .background(surface.fill(Color.white.opacity(dark ? 0.065 : 0.86)))
+            .overlay {
+                surface.strokeBorder(
+                    edge.opacity(strong ? 0.76 : selected ? 0.48 : 0.09),
+                    lineWidth: selected ? (strong ? 2 : 1.25) : (strong ? 1 : 0.5)
+                )
+                .allowsHitTesting(false)
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+extension View {
+    func reviewCard(selected: Bool) -> some View {
+        modifier(ReviewCardSurface(selected: selected))
+    }
+}
+
+/// Keep decisions about the review visually separate from actions which
+/// change the document, such as completing a Markdown task.
+struct ReviewEntryControls<Actions: View>: View {
+    let context: String
+    @Binding var checked: Bool
+    let dismissed: Bool
+    let toggleDismissal: () -> Void
+    @ViewBuilder let actions: () -> Actions
+
+    var body: some View {
+        if dismissed {
+            Button(overviewString("reopen"), action: toggleDismissal)
+                .accessibilityLabel(overviewString("reopen") + " · " + context)
+        } else {
+            let action = overviewString(checked ? "unreview" : "review")
+            Button {
+                checked.toggle()
+            } label: {
+                Image(systemName: checked ? "checkmark.circle.fill" : "circle")
+                    .font(.system(size: 17, weight: .regular))
+                    .foregroundStyle(checked ? Color.accentColor : Color.secondary)
+                    .frame(width: ReaderChrome.actionSize, height: ReaderChrome.actionSize)
+                    .contentShape(Rectangle())
+            }.buttonStyle(.plain)
+                .accessibilityLabel(action + " · " + context)
+                .accessibilityValue(checked ? summaryString("checked") : "")
+                .accessibilityHint(summaryString("scope"))
+                .help(action)
+            Menu {
+                actions()
+                Button(overviewString("dismiss"), systemImage: "minus.circle", action: toggleDismissal)
+            } label: {
+                Image(systemName: "ellipsis").font(.body.weight(.medium))
+                    .frame(width: ReaderChrome.actionSize, height: ReaderChrome.actionSize)
+                    .contentShape(Rectangle())
+            }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                .accessibilityLabel(overviewString("actions") + " · " + context)
+                .help(overviewString("actions"))
+        }
+    }
+}
+
+struct ReviewCardActions<Actions: View>: View {
+    @ViewBuilder let actions: () -> Actions
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: ReaderChrome.gap) { actions() }.fixedSize()
+            VStack(alignment: .leading, spacing: ReaderChrome.gap) { actions() }
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.regular)
+    }
+}
+
+/// Signs and spoken labels distinguish the two versions even without color.
+struct ReviewPassage: View {
+    let text: String
+    let added: Bool
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: ReaderChrome.gap) {
+            Image(systemName: added ? "plus" : "minus")
+                .font(.caption.weight(.bold)).foregroundStyle(added ? Color.green : Color.red)
+            Text(verbatim: text).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                .font(.callout).foregroundStyle(added ? Color.primary : Color.secondary)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(summaryString(added ? "after" : "before") + " " + text))
+    }
+}
+
+/// A single, keyboard-reachable target for the other entries. Only the
+/// selected item needs a complete set of review controls.
+struct ReviewCardButton: View {
+    let title: Text
+    let context: String
+    let symbol: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(alignment: .center, spacing: 10) {
+                Image(systemName: symbol).frame(width: 18).foregroundStyle(.secondary)
+                    .accessibilityLabel(context)
+                title.lineLimit(2).multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: "chevron.forward").font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary).accessibilityHidden(true)
+            }
+            .frame(minHeight: ReaderChrome.actionSize)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(context)
+        .reviewCard(selected: false)
+    }
+}

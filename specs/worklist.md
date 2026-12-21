@@ -24,11 +24,12 @@ See [verification](verification.md) for results from all eight checks. Keep rele
 
 | Feedback | Outcome | Checks |
 | --- | --- | --- |
+| Reduce noise across the whole app, including secondary windows. | One expanded review card, actions tied to the selection, visible failure reasons, contextual recovery and shared content inspection at consent. Simplified menus, popovers, decision and GitHub sheets. | [Surface checks and remaining manual tests](verification.md#review-cards-and-secondary-surfaces) |
 | Keep Assistant still, reduce the mini timeline and align controls across the app. | Anchored navigation and draft, a 32 pt ruler, shared native controls, grouped Settings and consistent review sheets. | [Layout checks](verification.md#native-controls-and-assistant-layout-december-21-2026) |
 | Browse history in Read and keep Git colors visible. | A compact ruler follows a file or selected paragraph with multiple versions. A clock marks the revision separately from colored status indicators. | MD-GIT-CHANGES, MD-GIT-COMPARISON-LAYOUT |
 | See the last relevant change and ask about it immediately. | Compare opens Assistant without model use. File, paragraph and cited question history share a compact timeline. | MD-GIT-CHANGES, MD-GIT-COMPARISON-LAYOUT |
 | Review documents in different languages. | Explicit AI analysis preserves original quotations. Offline navigation is optional and separate from the review count. | MD-REVIEW-ASSISTANT |
-| Reduce inspector controls and answer questions in place. | One primary analysis action, optional preview, accessible native composer and per-file edit review from replies. | MD-REVIEW-ASSISTANT, MD-WRITE |
+| Reduce inspector controls and answer questions in place. | One primary analysis action, optional inspection of shared content, accessible native composer and per-file edit review from replies. | MD-REVIEW-ASSISTANT, MD-WRITE |
 | Review a document without guessing at missing details. | Assistant unifies offline highlights, explicit analysis, source checks, review questions and undoable corrections. The fictional `Examples/Atlas` project includes reproducible checks in `Tests/AtlasEvaluation`. | MD-REVIEW-ASSISTANT, MD-WRITE |
 | Find changes in collapsed folders without a second line on each file. | Compact symbols mark changes up the tree. Type icons and filled folders distinguish Markdown and Mermaid. Open a diagram without leaving a draft. | MD-GIT-TREE-NAVIGATION |
 | Switch from a PR comment to editing. | Check Out & Edit confirms a clean same-repository switch and opens the verified passage. The PR sheet offers checkout when a switch or download is needed. | MD-REVIEW-PULL |

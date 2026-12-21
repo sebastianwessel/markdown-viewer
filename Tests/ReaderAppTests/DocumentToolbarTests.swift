@@ -5,6 +5,129 @@ import XCTest
 
 @MainActor
 final class DocumentToolbarTests: XCTestCase {
+    func testMainMenuFollowsTheWriterAndUsesTheToolbarPreviewAction() throws {
+        _ = NSApplication.shared
+        let services = NSApp.servicesMenu
+        let windows = NSApp.windowsMenu
+        let help = NSApp.helpMenu
+        defer {
+            NSApp.servicesMenu = services
+            NSApp.windowsMenu = windows
+            NSApp.helpMenu = help
+        }
+        let app = Application()
+        let menu = app.makeMenu()
+        let file = try XCTUnwrap(menu.item(withTitle: localized("File"))?.submenu)
+        let view = try XCTUnwrap(menu.item(withTitle: localized("View"))?.submenu)
+        let save = try XCTUnwrap(file.items.first { $0.action == #selector(WritingWindow.saveMarkdown(_:)) })
+        let preview = try XCTUnwrap(view.items.first { $0.action == #selector(WritingWindow.togglePreview(_:)) })
+        let format = try XCTUnwrap(menu.item(withTitle: writingString("format")))
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Examples/Field-Notes.md")
+        let owner = try ReaderWindow(url: url)
+        defer { owner.close() }
+        let window = try XCTUnwrap(owner.window)
+        app.updateDocumentMenus(for: owner)
+        XCTAssertTrue(save.isHidden && preview.isHidden && format.isHidden)
+        XCTAssertEqual(save.keyEquivalent, "s")
+        XCTAssertEqual(preview.keyEquivalent, "p")
+        XCTAssertEqual(preview.keyEquivalentModifierMask, [.shift, .command])
+        #if !APP_STORE
+            let raw = try XCTUnwrap(view.items.first { $0.action == #selector(ReaderWindow.showRawComparison(_:)) })
+            XCTAssertTrue(raw.isHidden)
+            XCTAssertFalse(
+                try XCTUnwrap(view.items.first { $0.action == #selector(ReaderWindow.toggleChanges(_:)) }).isHidden)
+        #endif
+        let sessions = WritingSessions()
+        let writer = sessions.show(try MarkdownDraft(contentsOf: url), owner: owner)
+        app.updateDocumentMenus(for: owner)
+        XCTAssertFalse(save.isHidden || preview.isHidden || format.isHidden)
+        XCTAssertTrue(save.target === writer)
+        XCTAssertTrue(preview.target === writer)
+        let button = try XCTUnwrap(window.toolbar?.items.first { $0.itemIdentifier.rawValue == "previewMarkdown" })
+        for opened in [false, true, false] {
+            if opened != writer.showsPreview {
+                XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(preview.action), to: preview.target, from: preview))
+            }
+            XCTAssertTrue(writer.validateMenuItem(preview))
+            XCTAssertEqual(preview.title, writingString(opened ? "hidePreview" : "preview"))
+            XCTAssertEqual(button.label, preview.title)
+            XCTAssertEqual(button.toolTip, preview.title + " (⇧⌘P)")
+        }
+        owner.editMarkdown(nil)
+        app.updateDocumentMenus(for: owner)
+        XCTAssertTrue(save.isHidden && preview.isHidden && format.isHidden)
+        XCTAssertNil(save.target)
+    }
+
+    func testFindFieldUsesOnlySpaceLeftByTheQueryAndResetsPendingStatus() async throws {
+        _ = NSApplication.shared
+        let text = NSTextView()
+        text.string = "Presentation release management team, Presentation release management team"
+        let toolbar = DocumentFindToolbar { text }
+        let item = toolbar.makeItem(identifier: .init("find"))
+        let field = item.searchField
+        let cell = try XCTUnwrap(field.cell as? NSSearchFieldCell)
+        let bounds = NSRect(x: 0, y: 0, width: 208, height: 36)
+        func search(_ query: String, matching: Bool) async throws -> CGFloat {
+            field.stringValue = query
+            toolbar.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: field))
+            XCTAssertNil(field.toolTip)
+            XCTAssertNil(field.accessibilityHelp())
+            let available = cell.searchTextRect(forBounds: bounds).width
+            XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(field.action), to: field.target, from: field))
+            for _ in 0..<100 where field.toolTip == nil { try await Task.sleep(for: .milliseconds(10)) }
+            let status = matching ? String(format: localized("toolbar.findCount"), 1, 2) : localized("toolbar.noMatch")
+            XCTAssertEqual(field.toolTip, status)
+            XCTAssertEqual(field.accessibilityHelp(), status)
+            return available - cell.searchTextRect(forBounds: bounds).width
+        }
+        let short = try await search("Pre", matching: true)
+        XCTAssertGreaterThan(short, 0)
+        XCTAssertLessThan(short, bounds.width / 4)
+        let long = try await search("Presentation release management team", matching: true)
+        XCTAssertEqual(long, 0)
+        let miss = try await search("Missing", matching: false)
+        XCTAssertEqual(miss, 0)
+        XCTAssertEqual(
+            text.selectedRange(), (text.string as NSString).range(of: "Presentation release management team"))
+    }
+
+    func testDocumentPropertiesFitsShortValuesAndCapsLongMetadataWithoutToolbar() async throws {
+        _ = NSApplication.shared
+        let host = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 520, height: 480), styleMask: [.titled],
+            backing: .buffered, defer: false)
+        host.isReleasedWhenClosed = false
+        host.makeKeyAndOrderFront(nil)
+        defer { host.close() }
+        let popover = NSPopover()
+        popover.animates = false
+        let properties = DocumentPropertiesToolbar(popover: popover)
+        properties.hostWindow = host
+        XCTAssertNil(DocumentActionToolbar.moreItem(in: host))
+        func size(_ header: String, expectCompact: Bool) async throws -> NSSize {
+            properties.update(ReaderDocumentProperties(markdown: "---\n" + header + "\n---\n# Content"))
+            properties.show()
+            XCTAssertTrue(popover.isShown)
+            let view = try XCTUnwrap(popover.contentViewController?.view)
+            view.layoutSubtreeIfNeeded()
+            for _ in 0..<100 where expectCompact && view.bounds.height > 200 {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            let size = view.bounds.size
+            properties.update(nil)
+            return size
+        }
+        let brief = try await size("title: Release notes", expectCompact: true)
+        let long = try await size(
+            (1...40).map { "property_\($0): value" }.joined(separator: "\n"), expectCompact: false)
+        XCTAssertLessThan(brief.height, long.height)
+        XCTAssertLessThan(long.height, host.contentLayoutRect.height)
+        XCTAssertEqual(brief.width, long.width)
+        XCTAssertLessThan(long.width, host.contentLayoutRect.width)
+    }
+
     func testAppearanceMenuTracksAllWindowsAndDefault() throws {
         _ = NSApplication.shared
         let preferences = ReadingPreferences()
@@ -98,6 +221,7 @@ final class DocumentToolbarTests: XCTestCase {
         XCTAssertTrue(ids.contains("askAssistant"))
         XCTAssertTrue(Set(ids).isDisjoint(with: ["shareDocument", "editDocument", "readingAppearance", "properties"]))
         let more = try XCTUnwrap(toolbar.items.first { $0.itemIdentifier.rawValue == "more" } as? NSMenuToolbarItem)
+        XCTAssertTrue(DocumentActionToolbar.moreItem(in: try XCTUnwrap(reader.window)) === more)
         XCTAssertFalse(more.showsIndicator)
         XCTAssertNotNil(more.image)
         XCTAssertEqual(more.label, localized("More"))

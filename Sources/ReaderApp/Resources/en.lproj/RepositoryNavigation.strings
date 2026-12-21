@@ -9,7 +9,7 @@
 "emptyPulls" = "No open pull requests";
 "emptyBranches" = "No other branches";
 "fetchHint" = "Fetch branches in your Git client and reopen this section.";
-"retry" = "Failed · Try Again";
+"retry" = "Try Again";
 "active" = "Active comparison";
 "filter" = "Filter branches";
 "filterHelp" = "Type part of a branch name. Use the arrow keys to browse and Return to compare.";

@@ -2,7 +2,7 @@
 "headingsCount" = "Überschriften %ld";
 "tasksCount" = "Aufgaben %ld/%ld";
 "diagramsCount" = "Diagramme %ld";
-"progress" = "%ld von %ld noch zu prüfen";
+"progress" = "%ld von %ld · %ld offen";
 "partial" = "Auszug";
 "stale" = "Quelle geändert";
 "staleHint" = "Die Quelle hat sich geändert. Prüfe zuerst die aktuelle Version.";
@@ -50,3 +50,6 @@
 "fileEdits" = "%ld Änderungen prüfen …";
 "position" = "%ld von %ld";
 "unreview" = "Prüfmarkierung entfernen";
+"lessDetail" = "Wortlaut ausblenden";
+"moreDetail" = "Wortlaut anzeigen";
+"reviewed" = "Geprüft";
