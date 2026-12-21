@@ -294,7 +294,7 @@ Offer a guide and reporting action under Help. Provide a report shortcut on reco
 
 ## Distribution and privacy
 
-Run the public release workflow manually from the verified main commit. Rehearsal must cover Developer ID signing, notarization, stapling, Gatekeeper, checksum, release notes, a simulated update with the packaged ZIP and a dry run against the live Homebrew cask. Publish may create a new tag and GitHub release only after those checks pass. Never publish local ad-hoc builds. The tap must serve the same stable ZIP with its actual minimum OS. Do not remove metadata needed to reopen existing review notes during an upgrade.
+Run the public release workflow manually from the verified main commit. Rehearsal must cover Developer ID signing, notarization, stapling, Gatekeeper, checksum, release notes, a simulated update with the packaged ZIP and isolated Homebrew tests of an upgrade from the published cask and a fresh installation. Publish may create a new tag and GitHub release only after those checks pass. Never publish local ad-hoc builds. Before updating the tap, verify both public download routes serve the exact release ZIP and checksum. The tap must serve the same stable ZIP with its actual minimum OS. Do not remove metadata needed to reopen existing review notes during an upgrade.
 
 Link the direct and Store app and preview extension with the current macOS SDK and a macOS 26.0 deployment target. Verify both values in the linked products and in the reader extracted from the direct ZIP.
 

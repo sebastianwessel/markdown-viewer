@@ -116,12 +116,12 @@
         <p>In Finder, double-click the ZIP, drag <strong>Markdown Viewer.app</strong> into <strong>Applications</strong> and open it there. Check the release notes for signing details. Some older archives lack Apple notarization. If macOS blocks it, read <a href="https://support.apple.com/guide/mac-help/open-a-mac-app-from-an-unknown-developer-mh40616/mac">Apple’s guidance about unverified apps</a>. You can <a href="#build">build from source</a> or ask your administrator for a notarized build.</p>
         <details>
           <summary>Verify the download before opening it</summary>
-          <p>Save <a href="https://github.com/sebastianwessel/markdown-viewer/releases/latest/download/SHA256SUMS.txt">SHA256SUMS.txt</a> beside the ZIP. In Terminal, open that folder and run <code>shasum -a 256 -c SHA256SUMS.txt</code>. If the check fails, download both files again from the same release. Open the ZIP only after the check reports <strong>OK</strong>. A matching checksum confirms the transfer but can’t verify the publisher.</p>
+          <p>Keep the original GitHub filename and save <a href="https://github.com/sebastianwessel/markdown-viewer/releases/latest/download/SHA256SUMS.txt">SHA256SUMS.txt</a> beside the ZIP. Downloads made inside the app are already checked and have a different filename. In Terminal, open that folder and run <code>shasum -a 256 -c SHA256SUMS.txt</code>. If the check fails, download both files again from the same release. Open the ZIP only after the check reports <strong>OK</strong>. A matching checksum confirms the transfer but can’t verify the publisher.</p>
         </details>
       </details>
       <details id="homebrew">
         <summary>Install with Homebrew</summary>
-        <p>With <a href="https://brew.sh/">Homebrew</a> installed, run this command in Terminal. It adds <a href="https://github.com/sebastianwessel/homebrew-tap">our tap</a> and installs the published Apple silicon app.</p>
+        <p>With <a href="https://brew.sh/">Homebrew</a> installed, run this command in Terminal. It adds <a href="https://github.com/sebastianwessel/homebrew-tap">our tap</a> and installs the published Apple silicon app. If prompted to trust a cask, check the name against the command below.</p>
         <div class="terminal">
           <div><span>Terminal</span><button aria-live="polite" hidden>Copy command</button></div>
           <pre><code>brew install --cask sebastianwessel/tap/markdown-viewer</code></pre>
@@ -131,7 +131,7 @@
       </details>
       <details id="build">
         <summary>Build from source</summary>
-        <p>Install Git and Xcode with Swift 6.2 or newer. Check <a href="https://developer.apple.com/xcode/system-requirements/">Apple’s Xcode requirements</a> first. Building the app requires a newer Mac operating system than running it. Open Terminal and run these commands. The first build downloads the diagram renderer.</p>
+        <p>Install Git and Xcode with Swift 6.2 or newer. Check <a href="https://developer.apple.com/xcode/system-requirements/">Apple’s Xcode requirements</a> first. Open Terminal and run these commands. The first build downloads the diagram renderer.</p>
         <div class="terminal">
           <div><span>Terminal</span><button id="copy-build" aria-live="polite" hidden>Copy commands</button></div>
           <pre><code>git clone https://github.com/sebastianwessel/markdown-viewer.git
@@ -155,6 +155,12 @@ open build</code></pre>
     <section id="updates">
       <h2>Check for updates</h2>
       <p>Before upgrading, check <strong>Apple menu → About This Mac</strong>. The current app requires macOS 26 or later on Apple silicon. Keep your current version on older Macs.</p>
+      <details>
+        <summary>Upgrading from an older app</summary>
+        <p>Older releases may offer an update your Mac cannot run. Check your macOS version first. If you installed with Homebrew, skip the ZIP and use the upgrade command below.</p>
+        <p>Some older releases show a fixed notarization warning before and after every ZIP download. This message does not reflect the new build’s signature. Check the <a href="https://github.com/sebastianwessel/markdown-viewer/releases/latest">release notes</a> and follow any warnings from macOS itself.</p>
+        <p>In earlier releases, look for <strong>Automatically Check for Updates</strong> in the <strong>Markdown Viewer</strong> menu.</p>
+      </details>
       <p>If you installed with <a href="#brew-update">Homebrew</a>, use it for upgrades. For a GitHub download, follow these steps.</p>
       <p>Choose <strong>Markdown Viewer → Check for Updates…</strong> for the latest stable release. The app also checks daily while open. To use manual checks only, turn off <strong>Automatically Check for Updates</strong> in <a href="#settings">Settings → Updates</a> (<kbd>⌘,</kbd>).</p>
       <ol>
@@ -165,7 +171,7 @@ open build</code></pre>
       <p>If there’s no compatible download with a checksum, check the <a href="https://github.com/sebastianwessel/markdown-viewer/releases">release notes</a> or <a href="#build">build from source</a>. macOS may block an app that hasn’t been notarized.</p>
       <details id="brew-update">
         <summary>Upgrade with Homebrew</summary>
-        <p>You can select and copy the upgrade command directly from the update alert.</p>
+        <p>If the update alert shows a Homebrew command, you can copy it there. Otherwise, use the commands below.</p>
         <p>Quit Markdown Viewer. Run these commands in Terminal, then reopen the app.</p>
         <div class="terminal">
           <div><span>Terminal</span><button aria-live="polite" hidden>Copy commands</button></div>

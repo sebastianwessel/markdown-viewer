@@ -36,6 +36,9 @@ let package = Package(
             swiftSettings: [.unsafeFlags(["-application-extension"])],
             linkerSettings: [.unsafeFlags(["-Xlinker", "-e", "-Xlinker", "_NSExtensionMain"])]
         ),
+        // Keep the system Save panel in a fresh XCTest process. Its AppKit
+        // service can time out after the main suite has exercised hundreds of windows.
+        .testTarget(name: "ReaderFileMenuTests", dependencies: ["ReaderApp"]),
         .testTarget(name: "ReaderRenderingTests", dependencies: ["ReaderRendering"]),
         .testTarget(name: "ReviewCLITests", dependencies: ["ReviewCLI", "ReviewTransport"]),
         .testTarget(

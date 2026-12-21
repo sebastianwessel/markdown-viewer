@@ -46,7 +46,7 @@ try {
     writeFileSync(published, before);
     writeFileSync(join(directory, 'markdown-viewer.rb'), proposed);
     writeFileSync(output, '');
-    const result = spawnSync('bash', ['-c', validation], {
+    const result = spawnSync('bash', ['--noprofile', '--norc', '-c', validation], {
       cwd: directory, encoding: 'utf8',
       env: { PATH: process.env.PATH, RELEASE_TAG: 'v' + version, GITHUB_OUTPUT: output },
     });

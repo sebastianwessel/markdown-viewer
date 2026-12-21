@@ -91,13 +91,14 @@ jobs:
           ./scripts/prepare-release.sh
           MD_RELEASE_VERSION="$APP_VERSION" MD_RELEASE_DIRECTORY="$PWD/build" \
             xcrun swift test --force-resolved-versions --filter ReleaseDownloadTests
-      - name: Rehearse the cask update against the live tap
+      - name: Read the current Homebrew cask
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           gh api repos/sebastianwessel/homebrew-tap/contents/Casks/markdown-viewer.rb --jq .content | base64 -D > build/current.rb
-          node scripts/test-cask.mjs build/current.rb "$APP_VERSION" build/MarkdownViewer-macOS-arm64.zip build/markdown-viewer.rb
+      - name: Verify the Homebrew upgrade and fresh install before publication
+        run: ./scripts/check-homebrew-upgrade.sh build/current.rb
       - name: Save verified release files
         id: bundle
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -164,7 +165,7 @@ jobs:
         with:
           artifact-ids: ${{ needs.package.outputs.artifact-id }}
           merge-multiple: true
-      - name: Verify the published asset and read the tap
+      - name: Verify the published release metadata
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -183,7 +184,20 @@ jobs:
               exit 1
             fi
           done
-          git clone --single-branch --branch main --depth 1 https://github.com/sebastianwessel/homebrew-tap.git tap
+      - name: Check public website and Homebrew downloads against the signed build
+        id: downloads
+        run: |
+          set -euo pipefail
+          base="https://github.com/$GITHUB_REPOSITORY/releases"
+          for route in "download/$RELEASE_TAG" latest/download; do
+            for file in MarkdownViewer-macOS-arm64.zip SHA256SUMS.txt; do
+              echo "Checking $route/$file"
+              curl --proto '=https' --fail --silent --show-error --location \
+                --max-time 60 --retry 3 "$base/$route/$file" | cmp - "$file"
+            done
+          done
+      - name: Read the tap
+        run: git clone --single-branch --branch main --depth 1 https://github.com/sebastianwessel/homebrew-tap.git tap
       - name: Validate the cask transition
         id: cask
         run: |

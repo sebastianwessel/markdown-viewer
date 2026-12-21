@@ -167,7 +167,32 @@ final class WritingFileMenuTests: XCTestCase {
         }
     }
 
-    func testMissingOriginalDoesNotClearDraftAndSaveAsCancellationKeepsEdits() async throws {
+    func testSaveAsCancellationKeepsEdits() async throws {
+        let url = try fixture()
+        let reader = try ReaderWindow(url: url)
+        defer { reader.close() }
+        let window = try XCTUnwrap(reader.window)
+        let writers = WritingSessions()
+        let writer = writers.show(try MarkdownDraft(contentsOf: url), owner: reader)
+        // The system Save panel is hosted out of process. Present it on a
+        // visible document window as the File menu does in the app.
+        window.makeKeyAndOrderFront(nil)
+        try await waitUntil { window.isVisible && writer.canPerformCommands }
+        writer.editor.insertText("Local ", replacementRange: NSRange(location: 2, length: 0))
+        writer.saveMarkdownAs(nil)
+        try await waitUntil { window.attachedSheet is NSSavePanel }
+        let panel = try XCTUnwrap(window.attachedSheet as? NSSavePanel)
+        XCTAssertEqual(panel.nameFieldStringValue, url.lastPathComponent)
+        XCTAssertFalse(writer.canPerformCommands)
+        panel.cancel(nil)
+        try await waitUntil { writer.canPerformCommands }
+        XCTAssertEqual(try Data(contentsOf: url), Data("# Atlas\r\n".utf8))
+        XCTAssertTrue(writer.hasChanges)
+        XCTAssertEqual(writer.editor.string, "# Local Atlas\n")
+        XCTAssertEqual(writer.draft.fileURL, url)
+    }
+
+    func testMissingOriginalDoesNotClearDraft() async throws {
         let url = try fixture()
         let reader = try ReaderWindow(url: url)
         defer { reader.close() }
@@ -175,14 +200,6 @@ final class WritingFileMenuTests: XCTestCase {
         let writers = WritingSessions()
         let writer = writers.show(try MarkdownDraft(contentsOf: url), owner: reader)
         writer.editor.insertText("Local ", replacementRange: NSRange(location: 2, length: 0))
-        writer.saveMarkdownAs(nil)
-        try await waitUntil { window.attachedSheet != nil }
-        let panel = try XCTUnwrap(window.attachedSheet as? NSSavePanel)
-        XCTAssertFalse(writer.canPerformCommands)
-        panel.cancel(nil)
-        try await waitUntil { writer.canPerformCommands }
-        XCTAssertEqual(try Data(contentsOf: url), Data("# Atlas\r\n".utf8))
-        XCTAssertTrue(writer.hasChanges)
         try FileManager.default.removeItem(at: url)
         writer.revertToSaved(nil)
         let confirm = try XCTUnwrap(window.attachedSheet)

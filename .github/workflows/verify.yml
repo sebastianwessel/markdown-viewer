@@ -63,12 +63,13 @@ jobs:
           test_dir=.build/debug
           unified="$test_dir/MarkdownViewerPackageTests.xctest/Contents/MacOS/MarkdownViewerPackageTests"
           app_tests="$test_dir/ReaderAppTests.xctest/Contents/MacOS/ReaderAppTests"
+          menu_tests="$test_dir/ReaderFileMenuTests.xctest/Contents/MacOS/ReaderFileMenuTests"
           rendering_tests="$test_dir/ReaderRenderingTests.xctest/Contents/MacOS/ReaderRenderingTests"
           cli_tests="$test_dir/ReviewCLITests.xctest/Contents/MacOS/ReviewCLITests"
           if [[ -f "$unified" ]]; then
             test_binaries=("$unified")
-          elif [[ -f "$app_tests" && -f "$rendering_tests" ]]; then
-            test_binaries=("$app_tests" "$rendering_tests" "$cli_tests")
+          elif [[ -f "$app_tests" && -f "$menu_tests" && -f "$rendering_tests" && -f "$cli_tests" ]]; then
+            test_binaries=("$app_tests" "$menu_tests" "$rendering_tests" "$cli_tests")
           else
             echo 'Could not locate unified or split XCTest binaries.' >&2
             exit 1

@@ -31,7 +31,7 @@ To check the download yourself, save [SHA256SUMS.txt](https://github.com/sebasti
 
 ### Install with Homebrew
 
-If you use [Homebrew](https://brew.sh/), run this command in Terminal. It adds the [dedicated tap](https://github.com/sebastianwessel/homebrew-tap) and installs the published GitHub build. The same macOS signing restrictions apply.
+If you use [Homebrew](https://brew.sh/), run this command in Terminal. It adds the [dedicated tap](https://github.com/sebastianwessel/homebrew-tap) and installs the published GitHub build. If Homebrew asks for confirmation, check that the cask name is `sebastianwessel/tap/markdown-viewer` before trusting it.
 
 ```sh
 brew install --cask sebastianwessel/tap/markdown-viewer
@@ -607,7 +607,7 @@ The film uses Atlas, a fictional library project, with simulated GitHub activity
 
 ### Homebrew installations
 
-You can select and copy the upgrade command in the update alert. Quit Markdown Viewer and run the following commands in Terminal to keep Homebrew’s version record in sync.
+In 1.0.0 or later, you can copy the upgrade command from the update alert. In 0.3.0, skip the in-app ZIP download and use Terminal. Quit Markdown Viewer and run the following commands in Terminal to keep Homebrew’s version record in sync.
 
 ```sh
 brew update
@@ -618,11 +618,13 @@ The release workflow updates the tap automatically after each stable GitHub rele
 
 ### GitHub downloads
 
+**If you’re using 0.3.0**, the app always displays a warning about notarization before and after a download. That text is built into 0.3.0. It doesn’t check the new ZIP. Check the release notes for the new version and follow any warnings from macOS itself. The automatic update toggle in 0.3.0 is in the **Markdown Viewer** menu.
+
 For a GitHub download, check the [latest release notes](https://github.com/sebastianwessel/markdown-viewer/releases/latest) or use the app’s update command.
 
-Choose **Markdown Viewer → Check for Updates…** to check GitHub for a newer stable release. Automatic checks run at most once a day while the app is open. To use manual checks only, open **Settings… → Updates** (⌘,) and turn off **Automatically Check for Updates**. Update checks send no document or folder information.
+Choose **Markdown Viewer → Check for Updates…** to check GitHub for a newer stable release. Automatic checks run at most once a day while the app is open. For manual checks only in 1.0.0, open **Settings… → Updates** (⌘,) and turn off **Automatically Check for Updates**. Update checks send no document or folder information.
 
-If a newer release has an archive for your Mac, choose **Download Update…**. The app checks the ZIP against the size and SHA-256 digest published by GitHub. Open the verified ZIP in Finder, quit Markdown Viewer, and drag the new **Markdown Viewer.app** into Applications. Choose **Replace** and reopen the app.
+If a newer release has an archive for your Mac, choose **Download Update…**. The app checks the ZIP against the size and SHA-256 digest published by GitHub. It adds the version to the filename, so the checksum command for the original GitHub asset doesn’t apply. Open the verified ZIP in Finder, quit Markdown Viewer, and drag the new **Markdown Viewer.app** into Applications. Choose **Replace** and reopen the app.
 
 If there is no compatible verified archive, review the [available releases](https://github.com/sebastianwessel/markdown-viewer/releases) or keep using your existing version. A failed check or download leaves the installed app in place.
 

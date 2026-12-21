@@ -43,6 +43,8 @@ node scripts/check-workflow.mjs
 xcrun swift test --force-resolved-versions --enable-code-coverage
 ./scripts/build-app.sh
 ./scripts/prepare-release.sh
+gh api repos/sebastianwessel/homebrew-tap/contents/Casks/markdown-viewer.rb --jq .content | base64 -D > build/current.rb
+./scripts/check-homebrew-upgrade.sh build/current.rb
 MD_RELEASE_VERSION=1.0.0 MD_RELEASE_DIRECTORY="$PWD/build" xcrun swift test --skip-build --filter ReleaseDownloadTests
 xcrun swift scripts/check-launch.swift
 MDVIEWER_CHANNEL=app-store ./scripts/build-app.sh
@@ -55,14 +57,16 @@ Use the [verification record](../specs/verification.md) for manual checks. Confi
 
 1. Set the same three-part version in both Info.plists under `Packaging/`. Update the workflow input default, [release notes](releases/v1.0.0.md), setup instructions and system requirements together. Confirm both the app and tap are ready for a version newer than the latest stable release.
 2. Merge the reviewed branch. Let **Verify** and **Publish documentation** succeed on `main`. Confirm the site links and the release notes under `docs/releases/vX.Y.Z.md`.
-3. Choose **Actions → Release → Run workflow** on **main**, enter **1.0.0** without a leading v and choose **Rehearse**. This mode signs and submits to Apple and checks the proposed change against the live cask and uploads a seven-day artifact without creating a tag, GitHub Release or tap commit.
+3. Choose **Actions → Release → Run workflow** on **main**, enter **1.0.0** without a leading v and choose **Rehearse**. This mode signs and submits to Apple, tests the Homebrew upgrade and fresh install, then saves a seven-day artifact. It creates no tag, GitHub Release or tap commit.
 4. Inspect the artifact. Verify the checksum, launch on a clean eligible Mac and check Finder preview. Test a direct upgrade from the previous version with an existing review. Reopen the document and check the notes, permissions and **About Markdown Viewer**.
 5. On the same commit choose **Publish**. This runs the checks again. It creates the tag on the tested commit, publishes the curated notes, final ZIP and SHA256SUMS.txt, then updates Homebrew. A moving main branch, existing tag or non-increasing version stops a new run. No manual tag push is needed.
 6. Verify [the published release](https://github.com/sebastianwessel/markdown-viewer/releases/latest). Download both assets into one folder and run `shasum -a 256 -c SHA256SUMS.txt`. From the previous version on macOS 26 or later exercise **Check for Updates…** and the Finder replacement. The installed version should then report current. Test Homebrew separately.
 
 ## Homebrew
 
-The [tap](https://github.com/sebastianwessel/homebrew-tap) contains the live cask. The [template](../Packaging/Homebrew/markdown-viewer.rb.in) supplies the next release. The job compares GitHub’s latest stable tag and asset digest against the verified archive before updating the cask. The transition from 0.3.0 also raises the macOS requirement from Sonoma to Tahoe and removes the old signing warning. Other Ruby changes fail validation. A matching retry is a no-op.
+Before publication, both modes use Homebrew to install the previous public ZIP, upgrade to the candidate, uninstall it and install it again. The check uses a temporary prefix, Applications folder, cache and trust store. It needs Homebrew and network access. The nonstandard prefix warning is expected. The candidate ZIP goes in the cache under its future download URL. Homebrew checks its digest, and the script verifies the installed version, signature and upgrade status. After publication, separately check that the public URL serves those bytes.
+
+The [tap](https://github.com/sebastianwessel/homebrew-tap) contains the live cask. The [template](../Packaging/Homebrew/markdown-viewer.rb.in) supplies the next release. Before updating the cask, the job checks GitHub’s latest stable tag and asset digest. It also downloads the ZIP and checksum without credentials through both the versioned Homebrew URL and the website’s latest-release URL. Both copies must match the signed release files byte for byte. The transition from 0.3.0 also raises the macOS requirement from Sonoma to Tahoe and removes the old signing warning. Other Ruby changes fail validation. A matching retry is a no-op.
 
 The `homebrew` GitHub environment allows only `main`. Its `HOMEBREW_TAP_DEPLOY_KEY` grants SSH write access to the tap alone. Only the push step receives the key. Rotate by registering a new public deploy key on the tap, replacing the environment secret, verifying a dry run and revoking the old key. Verify any change to GitHub’s pinned [SSH host key](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/githubs-ssh-key-fingerprints) independently.
 

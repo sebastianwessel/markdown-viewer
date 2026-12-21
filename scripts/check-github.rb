@@ -10,6 +10,12 @@ def validate_release(config)
     raise 'Release must default to a non-publishing rehearsal'
   end
   jobs = config.fetch('jobs')
+  steps = jobs.fetch('package').fetch('steps')
+  upgrade = steps.index { |step| step['run'] == './scripts/check-homebrew-upgrade.sh build/current.rb' }
+  upload = steps.index { |step| step['id'] == 'bundle' }
+  unless upgrade && upload && upgrade < upload && !steps[upgrade]['continue-on-error'] && !steps[upgrade]['if']
+    raise 'Require the Homebrew installation and upgrade checks before saving release artifacts'
+  end
   unless jobs.dig('package', 'environment') == 'release-signing' &&
          jobs.dig('package', 'needs') == %w[resolve verify] &&
          jobs.dig('publish', 'needs') == %w[resolve package] &&

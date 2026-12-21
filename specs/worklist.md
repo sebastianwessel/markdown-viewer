@@ -23,6 +23,7 @@ See [verification](verification.md) for results from all eight checks. Keep rele
 ## Version 1.0.0 release checks
 
 - [x] [Verify packaging and updater behavior](verification.md#version-100-release-rehearsal) against the release ZIP, check the tap transition, validate release notes and reject invalid publication attempts offline.
+- [x] Rehearse a real Homebrew install, upgrade and clean reinstall with the published previous version and a local candidate. Check both public asset routes against the published release.
 - [ ] Configure the signing secrets described in `docs/releasing.md`. After merge, check Pages, run **Rehearse** on main and verify Gatekeeper, Quick Look, Shortcuts and existing reviews on a clean eligible Mac.
 - [ ] After **Publish**, confirm the exact GitHub asset and checksum, install from a prior direct version and upgrade the separate Homebrew installation. Check live search access, social previews and the sitemap after deployment.
 

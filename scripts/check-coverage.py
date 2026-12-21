@@ -2,7 +2,7 @@
 """Check line coverage of all first-party Swift sources in LLVM's merged profile.
 
 Usage: check-coverage.py PROFILE TEST_BINARY [ADDITIONAL_BINARY ...]
-Include both XCTest executables and the app and preview executables so that
+Include every XCTest executable plus the app, CLI and preview binaries so that
 unexecuted production targets appear in the denominator.
 """
 import json

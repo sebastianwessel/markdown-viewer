@@ -14,6 +14,10 @@ step() {
 }
 step resolve > "$work/resolve"
 step publish > "$work/publish"
+ruby -ryaml -e '
+  steps = YAML.safe_load(File.read(".github/workflows/release.yml")).dig("jobs", "homebrew", "steps")
+  puts steps.find { |step| step["id"] == "downloads" }.fetch("run")
+' > "$work/downloads"
 cd "$work"
 # Fail on any unrecognized request. Never pass a request through to the real CLI.
 mkdir bin
@@ -42,6 +46,23 @@ case "$2" in
 esac
 COMMAND
 chmod +x bin/gh
+cat >bin/curl <<'COMMAND'
+#!/bin/bash
+set -euo pipefail
+url="${!#}"
+file="${url##*/}"
+case "$url" in
+    "https://github.com/$GITHUB_REPOSITORY/releases/download/$RELEASE_TAG/$file" | \
+    "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/$file") ;;
+    *) exit 1 ;;
+esac
+if [[ "$url" == *"${STALE_ASSET:-never}" ]]; then
+    echo stale
+else
+    cat "$file"
+fi
+COMMAND
+chmod +x bin/curl
 if ! command -v sha256sum >/dev/null; then
     printf '%s\n' '#!/bin/bash' 'exec shasum -a 256 "$@"' >bin/sha256sum
     chmod +x bin/sha256sum
@@ -74,6 +95,11 @@ run publish
 mv published first
 EXISTING_TAG="$GITHUB_SHA" run publish
 mv published retried
+run downloads
+for route in "download/$RELEASE_TAG" latest/download; do
+    STALE_ASSET="$route/MarkdownViewer-macOS-arm64.zip" reject downloads
+    STALE_ASSET="$route/SHA256SUMS.txt" reject downloads
+done
 printf 'changed' >> MarkdownViewer-macOS-arm64.zip
 reject publish
-echo 'Manual release and same-commit retry checks passed.'
+echo 'Manual release, same-commit retry and public download checks passed.'
