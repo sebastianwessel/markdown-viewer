@@ -82,7 +82,7 @@ Choose **Edit** directly from a working-copy comparison or the latest local chan
 
 Switch between **Read**, **Edit** and **Compare** to follow the same passage in the current file. If you select a phrase and then scroll away, the selection and the place you’re reading travel separately. In a comparison, use **Current** for the most precise match. A deleted or ambiguous passage in **Previous** may have no matching selection.
 
-In **Edit**, choose **Live** for formatted text or **Source** for every Markdown character. Press **⇧⌘R** or use **View → Show Markdown Source** or **Show Live Formatting**. Both share the same selection and undo history. In a narrow window, look in the toolbar overflow menu.
+In **Edit**, choose **Live** for formatted text or **Source** for every Markdown character. Press **⇧⌘R** or use **View → Show Markdown Source** or **Show Live Formatting**. Both share the same selection and undo history. In a narrow window, click the current mode to choose Read, Edit or Compare. In Edit, **Aa** and the code symbol switch between Live and Source. Look in the overflow menu for less frequent commands such as history.
 
 ### Follow comments while writing
 
@@ -99,6 +99,19 @@ These indicators describe the current editing session. Saving keeps the original
 
 **Outline** follows the headings in your unsaved draft in both **Live** and **Source**. Click a heading to put the caret there. Use **View → Show Inspector** if the outline is hidden.
 
+### Write GitHub alerts
+
+Type `/note` on a blank line and press **Return**. Write your note. Press **Return** for another line in the same alert. Press **Return** on an empty quote line to finish. You can also use `/tip`, `/important`, `/warning` or `/caution`.
+
+To highlight existing instructions, select the lines and choose **Format → GitHub Alert → Warning**. Put the cursor in the alert to change its kind or convert it back to a block quote or plain text. Undo with **⌘Z**. **Live** shows the symbol, title and colored line. Move into the title to edit the marker or use **Source** to see every character.
+
+```markdown
+> [!WARNING]
+> Keep the old index until the next handover.
+```
+
+A GitHub alert is part of the shared document. For a private reminder, use [Notes](#follow-comments-while-writing).
+
 ### Format text and insert content
 
 On a blank line, type `**` and start writing. **Live** shows the words in bold as you type. Press **Tab** or type the closing marks to continue in regular text. Check **Source** (⇧⌘R) to see both pairs of marks. To reveal syntax in **Live**, move the caret inside a marker or select the words it surrounds.
@@ -109,14 +122,20 @@ Select text and press **⌘B** for bold or **⌘I** for italic. Extra spaces aro
 
 Type `/` at the start of a line or after a space to browse commands. Type a few letters to filter, use the arrow keys to choose, then press **Return** or **Tab**. **Escape** closes the list and keeps what you typed.
 
-Use the **Insert** button (+) in the toolbar for any of these items.
+Use **Format** to underline text, set superscripts or subscripts and label a keyboard key. Select the same text and choose the command again to remove the formatting.
+
+Use the **Insert** button (+) for these additions. You can also find them in **Format** or type their slash command.
+
+- **Footnote** (`/footnote`) adds a reference after the selected words or at the caret. Replace the selected note text at the end of the document. Hover over the reference in Live to read the note. One Undo removes both additions.
+- **Collapsible Section** (`/details`) wraps selected text and selects the summary for you to rename. Keep writing in the open section. Save and switch to **Read** to expand or collapse it.
+- **Divider** (`/divider`) separates sections with a horizontal line. **Inline Math** (`/formula`) wraps a TeX expression in dollar signs. The expression stays selectable as TeX.
 
 - **Link** (⌘K) adds a destination to selected words. Try a web address, `#heading` or `guide.md`. Hover over a link to check its destination. Select part of its label and press **⌘K** to edit the text, address or optional title. You can also edit an image title with **Image**.
 - **Table** lets you fill in headers and cells and align each column. A blank table opens in its first header in **Live**. Use **Tab** and **Shift-Tab** to select the next or previous cell. Type to replace its contents. **Source** shows the pipes and column alignment markers. You can also start by selecting tab-separated text.
 - **Image** adds a reference and alternative text. Save the document first to choose a local image in the same folder or a subfolder.
 - **Mermaid Diagram** offers flowchart, sequence and state templates. Enter the diagram code without backticks and check the preview. You can still insert the source if the diagram can’t render.
 
-To revise an item, click inside it and choose the same **Insert** command again. For example, click a table cell and choose **Table** to reopen the grid. Check the fields and click **Apply**. If the editor can’t identify an item, switch to **Source** and select it with its Markdown markers. For a diagram, include both lines of backticks.
+To revise a link, image, table or diagram, click inside it and choose the same **Insert** command again. For example, click a table cell and choose **Table** to reopen the grid. Check the fields and click **Apply**. If the editor can’t identify an item, switch to **Source** and select it with its Markdown markers. For a diagram, include both lines of backticks.
 
 ### Save your work
 

@@ -183,6 +183,9 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         outline.automaticMaximumThickness = 340
         outline.preferredThicknessFraction = 0.20
         outline.canCollapse = true
+        // Opening Assistant for Compare should reflow the document in
+        // place, without enlarging the window to preserve its old width.
+        outline.collapseBehavior = .preferResizingSiblingsWithFixedSplitView
         outline.canCollapseFromWindowResize = true
         outline.holdingPriority = .init(255)
         reader.showsInlineDocumentProperties = false
@@ -1975,16 +1978,29 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
     @objc private func updateNavigationLayout() {
         guard let window, let group = changesItem else { return }
         let sidebar = contents.isCollapsed ? 0 : contents.viewController.view.frame.width
-        let available = window.frame.width - sidebar
+        // A full-height Files pane consumes most of a 520 pt title bar. At
+        // narrow widths let AppKit place Files below the shared toolbar.
+        let fullHeight = window.frame.width - sidebar >= 650
+        if contents.allowsFullHeightLayout != fullHeight { contents.allowsFullHeightLayout = fullHeight }
+        let windowButtons: CGFloat = 84
+        let available = window.frame.width - max(windowButtons, fullHeight ? sidebar : 0)
+        group.useCompactSymbols(["book", "pencil", "rectangle.split.2x1"], when: available < 520)
         let representation: NSToolbarItemGroup.ControlRepresentation = available >= 820 ? .expanded : .collapsed
         if group.controlRepresentation != representation { group.controlRepresentation = representation }
+        writer?.updateWritingStylePicker(compact: available < 610)
+        // Move the entire history group to overflow before sacrificing
+        // document controls. Keep the path and its edited indicator visible.
+        let history = window.toolbar?.items.first { $0.itemIdentifier == Self.historyID }
+        let priority: NSToolbarItem.VisibilityPriority = available < 640 ? .low : .init(rawValue: 1600)
+        if history?.visibilityPriority != priority { history?.visibilityPriority = priority }
         // Reserve room for both Live and Source, including longer localized
         // labels. Use the same path width when returning to Read or Compare.
         let width: CGFloat
         switch available {
-        case ..<605: width = 82
-        case ..<770: width = 150
-        case ..<920: width = 188
+        case ..<520: width = 74
+        case ..<680: width = 90
+        case ..<820: width = 150
+        case ..<920: width = 120  // The mode picker expands at 820.
         default: width = 220
         }
         (editingNavigator ?? navigator).setPathWidth(width)
@@ -2666,7 +2682,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         ]
         if ReaderDistribution.current.supportsExternalTools { navigation.append(Self.pullID) }
         return navigation + [
-            Self.commentID, Self.assistantID, .space, Self.findID, Self.moreID,
+            Self.commentID, Self.assistantID, Self.findID, Self.moreID,
             .toggleInspector,
         ]
     }
@@ -2682,7 +2698,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
             // when the system places navigational items before the title.
             let item = NSToolbarItem(itemIdentifier: identifier)
             item.isNavigational = true
-            item.visibilityPriority = .high
+            item.visibilityPriority = .init(rawValue: 1700)
             item.image = NSImage(systemSymbolName: "sidebar.left", accessibilityDescription: sidebarTitle)
             item.label = sidebarTitle
             item.paletteLabel = sidebarTitle
@@ -2693,7 +2709,10 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         case Self.pathID: return (editingNavigator ?? navigator).makePathItem(identifier: identifier)
         case Self.historyID: return (editingNavigator ?? navigator).makeHistoryItem(identifier: identifier)
         case Self.moreID: return documentActions.makeItem(identifier: identifier)
-        case Self.findID: return find.makeItem(identifier: identifier)
+        case Self.findID:
+            let item = find.makeItem(identifier: identifier)
+            item.visibilityPriority = .user
+            return item
         case Self.pullID:
             let item = NSToolbarItem(itemIdentifier: identifier)
             let label = PullRequestWorkspace.Action.open.title
@@ -2716,7 +2735,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
             item.toolTip = label
             item.target = self
             item.action = #selector(askAssistant)
-            item.visibilityPriority = .high
+            item.visibilityPriority = .init(rawValue: 1800)
             return item
         case Self.compareID:
             var titles = [guidanceString("Read"), localized("Edit")]

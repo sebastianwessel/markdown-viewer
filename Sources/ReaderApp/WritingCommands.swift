@@ -37,6 +37,25 @@ extension WritingWindow: NSMenuItemValidation, NSToolbarItemValidation {
                 item.representedObject = choice.command
                 item.target = target
                 item.image = NSImage(systemSymbolName: choice.symbol, accessibilityDescription: nil)
+                if case .format(.quote) = choice.command {
+                    let title = writingString("alert")
+                    let parent = menu.addItem(withTitle: title, action: nil, keyEquivalent: "")
+                    parent.image = NSImage(systemSymbolName: "exclamationmark.bubble", accessibilityDescription: nil)
+                    let alerts = NSMenu(title: title)
+                    parent.submenu = alerts
+                    let conversions = [
+                        Choices.Choice("alert.quote", "text.quote", .format(.alertQuote)),
+                        Choices.Choice("alert.plain", "text.alignleft", .format(.alertPlain)),
+                    ]
+                    for option in Choices.alerts + conversions {
+                        if case .format(.alertQuote) = option.command { alerts.addItem(.separator()) }
+                        let child = alerts.addItem(
+                            withTitle: option.title, action: #selector(formatMarkdown(_:)), keyEquivalent: "")
+                        child.image = NSImage(systemSymbolName: option.symbol, accessibilityDescription: nil)
+                        child.representedObject = option.command
+                        child.target = target
+                    }
+                }
                 if case .format(.task) = choice.command {
                     let toggle = menu.addItem(
                         withTitle: writingString("completeTask"), action: #selector(toggleTask(_:)), keyEquivalent: "\r"
@@ -86,6 +105,11 @@ extension WritingWindow: NSMenuItemValidation, NSToolbarItemValidation {
     @objc func findInDocument(_ sender: NSMenuItem) {
         guard validateMenuItem(sender) else { return }
         editor.performTextFinderAction(sender)
+    }
+
+    func updateWritingStylePicker(compact: Bool) {
+        let item = host?.toolbar?.items.first { $0.itemIdentifier == Tool.modes } as? NSToolbarItemGroup
+        item?.useCompactSymbols(["textformat", "chevron.left.forwardslash.chevron.right"], when: compact)
     }
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
@@ -143,7 +167,7 @@ extension WritingWindow: NSMenuItemValidation, NSToolbarItemValidation {
             item = menu
         case Tool.save:
             let save = NSMenuToolbarItem(itemIdentifier: id)
-            save.visibilityPriority = .init(rawValue: 1400)
+            save.visibilityPriority = .init(rawValue: 1750)
             save.target = self
             configureSave(save)
             item = save
@@ -242,7 +266,22 @@ extension WritingWindow: NSMenuItemValidation, NSToolbarItemValidation {
         case #selector(revertToSaved(_:)):
             item.title = revertTitle
             return canRevertToSaved
-        case #selector(formatMarkdown(_:)): return canFormat
+        case #selector(formatMarkdown(_:)):
+            guard canFormat, !editor.hasMarkedText(),
+                let command = item.representedObject as? MarkdownWritingChooser.Command
+            else { return false }
+            lazy var input = MarkdownWritingInput(source: editor.string, selection: editor.selectedRange())
+            switch command {
+            case .format(let style) where style == .details || style == .divider || style == .footnote:
+                return input.canInsertExtra(style, replacingCommand: false)
+            case .format(.alert(let kind)):
+                let context = input.alertContext
+                item.state = context?.kind == kind ? .on : .off
+                return context != nil
+            case .format(.alertQuote), .format(.alertPlain):
+                return input.alertContext?.kind != nil
+            default: return true
+            }
         case #selector(toggleTask(_:)):
             let task = canFormat ? editor.currentTask : nil
             item.title = writingString(task?.checked == true ? "reopenTask" : "completeTask")

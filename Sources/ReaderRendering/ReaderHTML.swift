@@ -43,6 +43,17 @@ final class ReaderHTML {
             paragraph.alignment = alignment
             result[.paragraphStyle] = paragraph
         }
+        result.merge(Self.inlineStyle(formats: formats, font: font)) { _, new in new }
+        if let link {
+            result[.link] = link
+            result[.foregroundColor] = NSColor.linkColor
+            result[.underlineStyle] = NSUnderlineStyle.single.rawValue
+        }
+        return result
+    }
+
+    static func inlineStyle(formats: [String], font: NSFont) -> [NSAttributedString.Key: Any] {
+        var result: [NSAttributedString.Key: Any] = [:]
         if formats.contains("kbd") || formats.contains("code") {
             result[.font] = NSFont.monospacedSystemFont(ofSize: font.pointSize * 0.9, weight: .medium)
             result[.backgroundColor] = ReaderTextStyle.codeBackground
@@ -60,11 +71,6 @@ final class ReaderHTML {
         if let position = formats.last(where: { $0 == "sub" || $0 == "sup" }) {
             result[.font] = NSFontManager.shared.convert((result[.font] as? NSFont) ?? font, toSize: font.pointSize * 0.75)
             result[.baselineOffset] = font.pointSize * (position == "sup" ? 0.32 : -0.2)
-        }
-        if let link {
-            result[.link] = link
-            result[.foregroundColor] = NSColor.linkColor
-            result[.underlineStyle] = NSUnderlineStyle.single.rawValue
         }
         return result
     }

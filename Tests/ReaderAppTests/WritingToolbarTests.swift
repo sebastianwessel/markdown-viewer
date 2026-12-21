@@ -97,6 +97,11 @@ final class WritingToolbarTests: XCTestCase {
         XCTAssertEqual(style.controlRepresentation, .expanded)
         let history = try item("history", writer)
         XCTAssertGreaterThan(style.visibilityPriority.rawValue, history.visibilityPriority.rawValue)
+        let save = try item("saveMarkdown", writer)
+        XCTAssertGreaterThan(save.visibilityPriority.rawValue, history.visibilityPriority.rawValue)
+        XCTAssertTrue(mode.subitems.allSatisfy { $0.image != nil && $0.title.isEmpty && !$0.label.isEmpty })
+        XCTAssertTrue(style.subitems.allSatisfy { $0.image != nil && $0.title.isEmpty && !$0.label.isEmpty })
+        XCTAssertEqual(style.menuFormRepresentation?.submenu?.items.map(\.title), style.subitems.map(\.label))
         let path = try XCTUnwrap(item("documentPath", writer).view as? ReaderBreadcrumb)
         let title = try XCTUnwrap(path.subviews.compactMap { $0 as? NSTextField }.first)
         XCTAssertTrue(title.stringValue.hasPrefix("●"))
@@ -104,6 +109,15 @@ final class WritingToolbarTests: XCTestCase {
         XCTAssertTrue(title.accessibilityLabel()?.contains(writingString("edited")) == true)
         XCTAssertEqual(path.componentNames.last, file.lastPathComponent)
         XCTAssertTrue(window.isDocumentEdited)
+        writer.toggleSource(nil)
+        window.setContentSize(NSSize(width: 940, height: 480))
+        window.contentView?.layoutSubtreeIfNeeded()
+        XCTAssertEqual(mode.controlRepresentation, .expanded)
+        XCTAssertTrue(mode.subitems.allSatisfy { $0.image == nil && $0.title == $0.label })
+        XCTAssertTrue(style.subitems.allSatisfy { $0.image == nil && $0.title == $0.label })
+        XCTAssertEqual(mode.selectedIndex, 1)
+        XCTAssertEqual(style.selectedIndex, 1)
+        XCTAssertTrue(writer.hasChanges)
     }
 
     func testEditedIndicatorAndCommandsTrackUndoRedoAndSavingWithoutChangingTheTitle() async throws {

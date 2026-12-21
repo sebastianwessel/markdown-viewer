@@ -6,6 +6,10 @@ final class MarkdownWritingTextView: NSTextView {
     enum Format: Equatable {
         case bold, italic, strike, code, bullet, task, quote, numbered, codeBlock
         case heading(Int)
+        case footnote, details, divider, formula
+        case inlineTag(String)
+        case alert(GitHubAlert)
+        case alertQuote, alertPlain
     }
 
     var onInsert: ((MarkdownInsertController.Kind, NSRange) -> Void)?
@@ -75,6 +79,7 @@ final class MarkdownWritingTextView: NSTextView {
     override func drawBackground(in rect: NSRect) {
         super.drawBackground(in: rect)
         MarkdownWritingTable.draw(in: self, dirty: rect)
+        MarkdownWritingBlocks.draw(in: self, dirty: rect)
     }
 
     override func insertTab(_ sender: Any?) {
@@ -137,7 +142,9 @@ final class MarkdownWritingTextView: NSTextView {
         guard isEditable, !hasMarkedText(), selectedRanges.count == 1 else { return }
         dismissChooser()
         let edit = MarkdownWritingInput(source: string, selection: range)
-        replace(edit.format(format, replacingCommand: replacingCommand))
+        let change = edit.format(format, replacingCommand: replacingCommand)
+        guard change.range.length > 0 || !change.text.isEmpty else { return }
+        replace(change)
     }
 
     // Use the ordinary text system for delegate validation, undo and change notifications.
@@ -314,7 +321,15 @@ final class MarkdownWritingTextView: NSTextView {
             return
         }
         let query = String((string as NSString).substring(with: range).dropFirst())
-        let choices = MarkdownWritingChooser.commands(matching: query, allowInsert: onInsert != nil)
+        lazy var allowAlert = MarkdownWritingInput(source: string, selection: range).alertContext != nil
+        let choices = MarkdownWritingChooser.commands(matching: query, allowInsert: onInsert != nil).filter {
+            if case .format(.alert) = $0.command { return allowAlert }
+            if case .format(let style) = $0.command, [.footnote, .details, .divider].contains(style) {
+                return MarkdownWritingInput(source: string, selection: range).canInsertExtra(
+                    style, replacingCommand: true)
+            }
+            return true
+        }
         guard !choices.isEmpty else {
             dismissChooser()
             return

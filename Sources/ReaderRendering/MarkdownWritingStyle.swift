@@ -19,6 +19,7 @@ public final class MarkdownWritingStyle: NSObject {
     private var dirty: NSRange?
     private var applying = false
     private var tableWidth: CGFloat = 0
+    private var definitions: [NSRange] = []
 
     package func resizeTables(in view: NSTextView) {
         guard live, !applying, !view.hasMarkedText(), let text = view.textStorage,
@@ -38,8 +39,21 @@ public final class MarkdownWritingStyle: NSObject {
 
     @objc private func changed(_ note: Notification) {
         guard let storage, storage.editedMask.contains(.editedCharacters) else { return }
+        // A definition can disappear without leaving any styled characters.
+        // Track the old ranges so references elsewhere also lose their tooltip.
+        let edit = storage.editedRange
+        let delta = storage.changeInLength
+        for index in definitions.indices {
+            let previous = definitions[index]
+            if edit.upperBound - delta < previous.location {
+                definitions[index].location += delta
+            } else if edit.location <= previous.upperBound {
+                dirty = NSRange(0..<storage.length)
+                return
+            }
+        }
         // Coalesced changes, e.g. a multi-range replacement, need a fresh parse.
-        dirty = dirty == nil ? storage.editedRange : NSRange(location: 0, length: storage.length)
+        dirty = dirty == nil ? edit : NSRange(location: 0, length: storage.length)
     }
 
     public func apply(
@@ -157,6 +171,15 @@ public final class MarkdownWritingStyle: NSObject {
             return range
         }
         if selection.length == 0 {
+            // A whole-line control reveals its original spelling at either
+            // boundary, including the end of the document.
+            for index in [selection.location, selection.location - 1] where full.contains(index) {
+                if text.attribute(MarkdownWritingBlocks.title, at: index, effectiveRange: nil) != nil
+                    || text.attribute(MarkdownWritingBlocks.divider, at: index, effectiveRange: nil) != nil
+                {
+                    if let span = marker(at: index) { return span }
+                }
+            }
             guard let span = marker(at: selection.location), span.location < selection.location else {
                 return NSRange()
             }
@@ -191,6 +214,19 @@ public final class MarkdownWritingStyle: NSObject {
         while continuesBlock(at: line.upperBound) {
             line = NSUnionRange(line, source.paragraphRange(for: NSRange(location: line.upperBound, length: 1)))
         }
+        // Quote style depends on its opening line. Include both neighbours
+        // when an edit joins or separates two blocks.
+        func quoteLine(at index: Int) -> NSRange? {
+            guard full.contains(index) else { return nil }
+            let row = source.lineRange(for: NSRange(location: index, length: 1))
+            guard
+                text.attribute(MarkdownWritingBlocks.rail, at: row.location, effectiveRange: nil) != nil
+                    || source.range(of: #"^ {0,3}>"#, options: .regularExpression, range: row).location != NSNotFound
+            else { return nil }
+            return row
+        }
+        while let row = quoteLine(at: line.location - 1) { line = NSUnionRange(line, row) }
+        while let row = quoteLine(at: line.upperBound) { line = NSUnionRange(line, row) }
         let original = source.substring(with: line)
         // A Setext underline changes the paragraph above it. Follow the
         // previously styled line endings even if the entire marker was deleted.
@@ -223,6 +259,7 @@ public final class MarkdownWritingStyle: NSObject {
         let check = NSRange(max(0, line.location - 2)..<min(source.length, line.upperBound + 1))
         let string = source.substring(with: line)
         if string.contains("```") || string.contains("~~~") || original.contains("---")
+            || string.contains("[^") || string.contains("$$")
             || string.contains("...") || string.contains("<!--") || string.contains("-->")
         {
             return full
@@ -268,19 +305,23 @@ public final class MarkdownWritingStyle: NSObject {
             text.addAttributes([Self.verbatim: true, .font: mono], range: metadata.headerRange)
         }
         let markdown = metadata?.maskingHeader(in: source) ?? source
-        guard
-            let parsed = try? AttributedString(
-                markdown: live ? MarkdownWritingTable.markingEmptyHeaders(in: markdown) : markdown,
-                options: .init(appliesSourcePositionAttributes: true))
-        else { return }
         var lines = MarkdownSourceLines(source)
         let rows = lines.rows
+        let notes = FootnoteSection(markdown, original: lines)
+        if range.location == 0, range.length == text.length {
+            definitions = notes.removed.map { NSRange($0, in: source) }
+        }
+        let body = live ? MarkdownWritingTable.markingEmptyHeaders(in: notes.body) : notes.body
+        var math = MarkdownMath()
+        guard let parsed = try? math.parse(body, original: lines) else { return }
+        var quotes: [Int: MarkdownWritingBlocks.Quote] = [:]
+        var ruleStart = metadata?.lines.count ?? 0
         var tables: [Int: (first: Int, last: Int, columns: [PresentationIntent.TableColumn])] = [:]
         let raw = text.mutableString
         var line = NSRange()
         var cursor = 0
         var font = NSFont.systemFont(ofSize: CGFloat(size.rawValue))
-        var underline: NSRange?
+        var tags: [(name: String, range: NSRange)] = []
         var listPrefix: NSRange?
         var tableLine = false
         // Source positions cover content and omit the delimiters. Collapse the
@@ -313,8 +354,26 @@ public final class MarkdownWritingStyle: NSObject {
             listPrefix = nil
         }
         for run in parsed.runs {
-            guard var position = run.markdownSourcePosition else { continue }
             let block = MarkdownBlock(run.presentationIntent)
+            if live, block.rule, block.quoteDepth == 0, block.listItem == nil {
+                // Foundation emits a thematic break without a source position.
+                // Match only the next unconsumed rule after a parsed block.
+                while ruleStart < rows.count {
+                    let row = rows[ruleStart]
+                    ruleStart += 1
+                    let marks = row.filter { $0 != " " && $0 != "\t" }
+                    guard marks.count >= 3, let first = marks.first, "*-_".contains(first),
+                        marks.allSatisfy({ $0 == first }), !row.hasPrefix("    ")
+                    else { continue }
+                    var rule = NSRange(row.startIndex..<row.endIndex, in: source)
+                    rule.location += range.location
+                    mark(rule, font: mono, in: text)
+                    text.addAttribute(MarkdownWritingBlocks.divider, value: true, range: rule)
+                    break
+                }
+            }
+            guard var position = run.markdownSourcePosition else { continue }
+            ruleStart = max(ruleStart, position.endLine)
             if let table = block.table {
                 position = lines.tablePosition(position)
                 if live, block.listItem == nil, block.quoteDepth == 0 {
@@ -327,6 +386,17 @@ public final class MarkdownWritingStyle: NSObject {
             var span = NSRange(indices, in: source)
             span.location += range.location
             guard span.length > 0, span.upperBound <= range.upperBound else { continue }
+            if let id = block.quoteIDs.last {
+                if let quote = quotes[id] {
+                    quotes[id]?.extent = NSUnionRange(quote.extent, span)
+                } else {
+                    let simple =
+                        block.quoteDepth == 1 && run.presentationIntent?.components.count == 2 && !block.code
+                        && block.heading == nil
+                    let kind = simple ? GitHubAlert.marker(run, in: parsed, lines: lines) : nil
+                    quotes[id] = .init(extent: span, kind: kind, marker: span)
+                }
+            }
             if block.code {
                 styleCode(text, span: span, language: block.language)
                 continue
@@ -334,12 +404,22 @@ public final class MarkdownWritingStyle: NSObject {
             let intent = run.inlinePresentationIntent ?? []
             if intent.contains(.blockHTML) {
                 text.addAttribute(Self.verbatim, value: true, range: span)
+                if live { styleDisclosure(in: text, span: span) }
                 continue
+            }
+            if let literal = math.literal(run, at: position) {
+                var formula = NSRange(literal, in: source)
+                formula.location += range.location
+                text.addAttributes(
+                    [
+                        .font: mono, .backgroundColor: ReaderTextStyle.codeBackground,
+                        Self.verbatim: true,
+                    ], range: formula)
             }
             guard position.startLine == position.endLine else { continue }
             if !NSLocationInRange(span.location, line) {
                 finishLine()
-                underline = nil
+                tags.removeAll(keepingCapacity: true)
                 let row = rows[position.startLine - 1]
                 line = NSRange(row.startIndex..<row.endIndex, in: source)
                 line.location += range.location
@@ -360,14 +440,20 @@ public final class MarkdownWritingStyle: NSObject {
             cursor = span.upperBound
             if intent.contains(.inlineHTML) {
                 let tag = raw.substring(with: span).lowercased()
-                if tag == "<u>" { underline = span }
-                if tag == "</u>", let open = underline, open.upperBound <= span.location {
-                    text.addAttribute(
-                        .underlineStyle, value: NSUnderlineStyle.single.rawValue,
-                        range: NSRange(open.upperBound..<span.location))
-                    mark(open, font: font, in: text)
+                let names = ["u", "ins", "kbd", "sub", "sup", "del", "s", "b", "strong", "i", "em", "code"]
+                if let name = names.first(where: { tag == "<" + $0 + ">" }) {
+                    tags.append((name, span))
+                } else if let open = tags.last, tag == "</" + open.name + ">", open.range.upperBound < span.location {
+                    tags.removeLast()
+                    let content = NSRange(open.range.upperBound..<span.location)
+                    if live {
+                        text.enumerateAttribute(.font, in: content) { value, part, _ in
+                            guard let font = value as? NSFont, font.pointSize > 1 else { return }
+                            text.addAttributes(ReaderHTML.inlineStyle(formats: [open.name], font: font), range: part)
+                        }
+                    }
+                    mark(open.range, font: font, in: text)
                     mark(span, font: font, in: text)
-                    underline = nil
                 }
                 continue
             }
@@ -377,6 +463,23 @@ public final class MarkdownWritingStyle: NSObject {
             attributes.removeValue(forKey: .link)
             if let target = run.link ?? run.imageURL { attributes[.toolTip] = target.absoluteString }
             text.addAttributes(attributes, range: span)
+            if !notes.definitions.isEmpty, !intent.contains(.code), run.link == nil, run.imageURL == nil {
+                let content = raw.substring(with: span)
+                for match in FootnoteSection.reference.matches(in: content, range: NSRange(0..<span.length)) {
+                    let key = (content as NSString).substring(with: match.range(at: 1)).lowercased()
+                    guard let note = notes.definitions[key] else { continue }
+                    let ref = NSRange(location: span.location + match.range.location, length: match.range.length)
+                    guard ref.location == 0 || raw.character(at: ref.location - 1) != 92 else { continue }
+                    var attrs: [NSAttributedString.Key: Any] = [
+                        .foregroundColor: NSColor.linkColor, .toolTip: note.source,
+                    ]
+                    if live {
+                        attrs[.baselineOffset] = 4 * scale
+                        attrs[.font] = NSFont.systemFont(ofSize: 12 * scale, weight: .medium)
+                    }
+                    text.addAttributes(attrs, range: ref)
+                }
+            }
             if live, tableLine {
                 var rest = span
                 while rest.length > 0 {
@@ -388,6 +491,29 @@ public final class MarkdownWritingStyle: NSObject {
             }
         }
         finishLine()
+        for removed in notes.removed {
+            var definition = NSRange(removed, in: source)
+            definition.location += range.location
+            text.addAttribute(Self.verbatim, value: true, range: definition)
+            let prefix = raw.range(of: "]:", range: definition)
+            if prefix.location != NSNotFound {
+                text.addAttribute(
+                    .foregroundColor, value: NSColor.linkColor, range: NSRange(definition.location..<prefix.upperBound))
+            }
+        }
+        for quote in quotes.values {
+            let extent = NSIntersectionRange(raw.lineRange(for: quote.extent), range)
+            if live { text.addAttribute(MarkdownWritingBlocks.rail, value: scale, range: extent) }
+            guard let kind = quote.kind else { continue }
+            let heading = NSRange(extent.location..<quote.marker.upperBound)
+            if live {
+                text.addAttribute(ReaderTextStyle.quoteTint, value: kind.color, range: extent)
+                text.addAttribute(MarkdownWritingBlocks.title, value: kind.rawValue, range: heading)
+                mark(heading, font: mono, in: text)
+            } else {
+                text.addAttribute(.foregroundColor, value: kind.color, range: heading)
+            }
+        }
         for (first, last, columns) in tables.values where rows.indices.contains(first) && rows.indices.contains(last) {
             var end = last
             while rows.indices.contains(end + 1), rows[end + 1].contains("|"),
@@ -401,6 +527,34 @@ public final class MarkdownWritingStyle: NSObject {
             var delimiter = NSRange(separator.startIndex..<separator.endIndex, in: source)
             delimiter.location += range.location
             mark(delimiter, font: mono, in: text)
+        }
+    }
+
+    // Keep details open while writing. Only the exact, safe structure from
+    // Insert gets presentation styling. Arbitrary HTML remains visible text.
+    private static let disclosure = try! NSRegularExpression(
+        pattern: #"(?im)^ {0,3}(?:</?details>|<summary>([^<>\r\n]+)</summary>)[ \t]*$"#)
+
+    private func styleDisclosure(in text: NSTextStorage, span: NSRange) {
+        let html = text.mutableString.substring(with: span)
+        guard
+            html.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().hasPrefix("<details>")
+                || html.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "</details>"
+        else { return }
+        for match in Self.disclosure.matches(in: html, range: NSRange(0..<span.length)) {
+            let line = NSRange(location: span.location + match.range.location, length: match.range.length)
+            text.addAttributes([.font: mono, .foregroundColor: NSColor.secondaryLabelColor], range: line)
+            let label = match.range(at: 1)
+            if label.location != NSNotFound {
+                let body = NSRange(location: span.location + label.location, length: label.length)
+                text.addAttributes(
+                    [
+                        .foregroundColor: NSColor.labelColor,
+                        .font: NSFont.systemFont(ofSize: 16 * scale, weight: .semibold),
+                    ], range: body)
+                mark(NSRange(line.location..<body.location), font: mono, in: text)
+                mark(NSRange(body.upperBound..<line.upperBound), font: mono, in: text)
+            }
         }
     }
 

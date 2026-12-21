@@ -2,6 +2,31 @@
 
 Treat this as a high-priority release check alongside the [interaction review](native-review.md) and [existing work](worklist.md). Run it before changing the parser, renderer, source mapping, media policy, typography or Quick Look packaging. The [verification record](verification.md) distinguishes evidence from manual checks.
 
+## Read, Live and Source
+
+Use the [GFM specification](https://github.github.com/gfm/) for syntax and [GitHub’s writing guide](https://docs.github.com/en/get-started/writing-on-github/getting-started-with-writing-and-formatting-on-github/basic-writing-and-formatting-syntax) for additions such as alerts and footnotes. The matrix describes the app’s implementation. For observed results and outstanding checks see [verification](verification.md).
+
+Live and Source edit the **same Markdown string**. Live can hide punctuation and reveal it for editing. Source keeps the delimiters visible in a monospaced face. Both use the same commands and undo history. Drafts above 262,144 UTF-16 code units switch to plain Source to avoid parsing on each keystroke.
+
+| Feature | Read | Live | Source and authoring |
+|---|---|---|---|
+| Headings, paragraphs, emphasis, strike and inline code | Styled text and navigable headings | Heading sizes and inline styles | Heading levels, bold, italic, strike and code commands. Check the draft outline. |
+| Ordered, unordered and task lists | Nested markers and task state | Editable prefixes and task markers | List commands and ⌘Return to toggle the task on the current line |
+| Quotes and thematic breaks | Quote rails and separators | Rail for quotes and a line for a standalone break | Quote and divider commands. A divider inserts `***` between blank lines. |
+| GitHub alerts | Localized label, symbol and colored rail for Note, Tip, Important, Warning and Caution | Same five labels on recognized top-level quotes. Focus the heading to edit the marker. | Create or change a kind, convert to a quote or remove quote markup. Fenced examples stay literal. |
+| Links and automatic links | Follow a target or heading | Hover to inspect a target, click to edit | Insert or edit a link. Check escaped punctuation and relative paths. |
+| Tables | Formatted rows and cells | Aligned top-level cells where space permits, editable pipes otherwise | Table sheet, cell navigation and literal alignment row |
+| Fenced and indented code | Code blocks with highlighting for recognized hints such as TypeScript and TSX | Editable code with the same highlighter | Code block command. Unknown hints retain the original text. |
+| Footnotes | Numbered references, definitions and return links | Raised resolved references with definition tooltips | Insert a fresh numeric reference and its definition together. Edit either in place. |
+| Inline HTML | Supported text styles including keyboard, insertion, superscript and subscript | Matching simple pairs styled in place | Commands for `kbd`, `ins`, `sup` and `sub`. Keep arbitrary HTML inert. |
+| Details and summary | Expand or collapse the disclosure | Inserted structure shows a styled summary and an editable body | Wrap selected Markdown with Collapsible Section and replace the selected summary |
+| Images, pictures and SVG | Local media, allowed remote images and fallback labels under the media policy | Edit the image description and inspect the target | Insert an image. Check the actual artwork and light or dark picture choice in Read. |
+| Mermaid | Supported diagrams, diagnostics and source fallback | Editable fenced source | Insert a diagram or edit the fence. Check layout in Read. |
+| Math | Selectable TeX for recognized expressions | Edit the expression as text | Inline Math command. Check display delimiters and literal prices against the math fixture. |
+| Front matter, comments and emoji | Recognized properties, hidden comments and supported emoji aliases | Preserve editable metadata, comments and alias spelling | Edit the original syntax directly |
+
+Use `MarkdownDocument`, `GitHubMarkdown` and `ReaderHTML` to trace reading behavior. `MarkdownWritingStyle` and `MarkdownWritingBlocks` own editor presentation. `MarkdownWritingInput` and its extensions own text changes. GitHub-hosted features such as issue lookups and specialized [map and 3D rendering](https://docs.github.com/en/get-started/writing-on-github/working-with-advanced-formatting/creating-diagrams) are outside this comparison.
+
 ## Corpus
 
 The following files are local. Keep each document beside its assets. The three Markdown fixtures share “Review the rollout plan.” so the same selection can travel through the reader, an unsaved draft, both sides of a comparison and Quick Look.
@@ -20,11 +45,12 @@ The following files are local. Keep each document beside its assets. The three M
 From the repository root, use the locked dependency versions.
 
 ```sh
-xcrun swift test --force-resolved-versions --filter 'RenderingCorpusTests|RenderingSurfaceTests|GitHubMarkdownTests|ReaderHTMLTests|SVGRenderingTests|WritingWindowTests|MarkdownInsertTests|MermaidGeometryTests|FlowchartLayoutTests'
+xcrun swift test --force-resolved-versions --filter 'RenderingCorpusTests|RenderingSurfaceTests|GitHubMarkdownTests|ReaderHTMLTests|SVGRenderingTests|WritingWindowTests|WritingExtensionTests|WritingNoteTrackerTests|MarkdownInsertTests|MarkdownWriting.*Tests|MarkdownLiveTests|RawCodeHighlightTests|MermaidGeometryTests|FlowchartLayoutTests'
 ```
 
 - **Read and print.** Use 320 pt width and 24 pt body text in Aqua and Dark Aqua. Check selection, note anchors and assistant highlights, then save an A4 PDF. Check searchable text, the light picture variant, blocked image labels and the source of invalid diagrams. Inspect page breaks and clipping visually too.
 - **Edit.** Add a bold word and emoji before the shared sentence. Switch between Live and Source at 560 pt total window width. Check draft coordinates and that disk contents are unchanged. In a disposable copy, toggle a nested task in Live and Source with ⌘Return. Undo, redo, save and reopen. A fenced example must remain literal.
+- **Author GitHub Markdown.** Convert a paragraph to a warning, then change it to a tip and restore plain text. Add a footnote after an emoji, wrap a selection with Collapsible Section and insert a divider. Check each single-step undo, slash command replacement and preservation of CRLF endings. Reopen in Read to verify the footnote jump and disclosure boundary. Check that the same commands cannot rewrite literal examples in code or front matter.
 - **Compare.** At 640 pt total width, prepend a different phrase and emoji to the older revision. Capture the same sentence independently on both sides. Resolve each annotation to its original revision. Check the citation after media as well as the first one.
 - **Quick Look.** The automated run mounts the preview controller in a 320 pt AppKit window. For release sign-off repeat through Finder with Space on a clean Mac. Check the selected extension, granted sibling access, disclosure contents, offline behavior and keyboard navigation. The controller test sets the reading size directly.
 - **Accessibility.** Try VoiceOver on task state, alert type, description, missing-image text, code and diagnostic. Check increased contrast, zoom and keyboard traversal. A string on an image does not establish spoken output, flow order or equation semantics.

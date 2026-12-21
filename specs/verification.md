@@ -1,5 +1,19 @@
 # Verification
 
+## GitHub authoring and compact windows
+
+December 21, 2026 · Apple silicon · macOS 27.2.1 · SDK 27.3
+
+**MD-WRITE.** Compared [Read, Live and Source](rendering-quality.md#read-live-and-source). Checked all five GitHub alerts with menu actions, slash commands, selection, Return, conversion and undo. Mounted the Atlas handover in an AppKit window at 520 and 1,280 points in both appearances. Checked rails and labels, literal examples, definition previews, a divider and switching to Source without changing the draft. The guide uses the wide captures. Diagrams and media still use editable source in Edit. Interactive disclosures belong to Read.
+
+**Review notes.** A Store test exposed a footnote insertion that displaced comments on two identical later lines when the slash command touched the next word. The tracker now checks the exact surviving suffix. Tested menu and slash insertion with zero, one and two trailing newlines, then undo in a previously modified draft.
+
+**MD-WINDOW-DESIGN.** Ran 64 combinations of English and German, Files open and closed, 520, 620, 740 and 940 points, Read, Edit, modified Edit and Compare. The requested widths held. Checked the filename and mode switch, Live, Source, edited status and Save while editing, and Assistant and Find while reading and comparing. History can move into overflow. One German transition from 520 to 620 logged a negative-width warning. The captured toolbar remained intact and four isolated repeats did not reproduce the warning. Check continuous manual resizing and spoken control labels with VoiceOver on another Mac.
+
+**Website.** In Chrome at 320, 390, 768 and 1,440 CSS pixels the home, guide and privacy pages fit the viewport. All 58 image references decoded. Opened and dismissed the new alert image and checked the existing film for playback, audio and 65 caption cues.
+
+**Build.** The full direct run passed 864 tests with 42,190 of 46,946 first-party Swift lines covered (89.87%). After the tracker correction, 418 selected Store tests passed. A final direct run passed 108 focused tests including inline formatting, selection and undo across Live and Source. Opened the packaged reader on the Atlas rollout and checked the Important alert, code, checklist, change indicators and history. Verified the direct app signature, ZIP integrity, packaged launch, sandbox rehearsal, extension, changed-line formatting and workflow checks. A clean signed Store installation remains a separate release check.
+
 ## Passage and toolbar checks
 
 December 21, 2026 · Apple silicon · macOS 27.2.1

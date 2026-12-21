@@ -113,8 +113,9 @@ final class MarkdownDocument {
             }
             var alertTitle: GitHubAlert?
             if let quote, seenQuotes.insert(quote).inserted, components.count == 2,
-               case .paragraph = components[0].kind, let run = parsed[range].runs.first,
-               let alert = alertMarker(run, parsed: parsed) {
+                case .paragraph = components[0].kind, let run = parsed[range].runs.first,
+                let alert = GitHubAlert.marker(run, in: parsed, lines: sourceLines)
+            {
                 alerts[quote] = alert
                 alertTitle = alert
             }
@@ -579,16 +580,6 @@ final class MarkdownDocument {
             next = skipped.upperBound
         }
         return nil
-    }
-
-    private func alertMarker(_ run: AttributedString.Runs.Run, parsed: AttributedString) -> GitHubAlert? {
-        guard run.link == nil, (run.inlinePresentationIntent ?? []).isEmpty,
-              let position = run.markdownSourcePosition, let raw = sourceRange(of: position) else { return nil }
-        let value = String(parsed[run.range].characters).trimmingCharacters(in: .whitespaces)
-        guard value.hasPrefix("[!"), value.hasSuffix("]"), source[raw].hasPrefix(value),
-              sourceLines.rows[position.startLine - 1].trimmingCharacters(in: .whitespaces)
-                .dropFirst().trimmingCharacters(in: .whitespaces) == value else { return nil }
-        return GitHubAlert(rawValue: value.dropFirst(2).dropLast().lowercased())
     }
 
     private func appendAlertTitle(_ alert: GitHubAlert, style: NSParagraphStyle) {

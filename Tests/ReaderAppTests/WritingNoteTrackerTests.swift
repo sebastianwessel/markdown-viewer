@@ -97,6 +97,55 @@ final class WritingNoteTrackerTests: XCTestCase {
         XCTAssertEqual(tracker.entries[0].state, .changed)
     }
 
+    func testFootnoteInsertionPreservesLaterNotesIncludingARepeatedPassage() throws {
+        for ending in ["", "\n", "\n\n"] {
+            for trigger in ["", "/Fußnote"] {
+                let source = "Read 🧭 " + trigger + "now.\n\nCheck\nCheck" + ending
+                let comments = try [
+                    note(source, "Read"), note(source, "Check"), note(source, "Check", backwards: true),
+                ]
+                var tracker = WritingNoteTracker(notes: comments, source: source)
+                let draft = "Draft\n" + source
+                tracker.update(draft)
+                let start = "Draft\nRead 🧭 ".utf16.count
+                let selection = NSRange(location: start, length: trigger.utf16.count)
+                let edit = MarkdownWritingInput(source: draft, selection: selection)
+                    .format(.footnote, replacingCommand: !trigger.isEmpty)
+                let result = (draft as NSString).replacingCharacters(in: edit.range, with: edit.text)
+                XCTAssertTrue(result.contains("[^1]now"))
+                tracker.update(
+                    result, editedRange: NSRange(location: edit.range.location, length: edit.text.utf16.count))
+                XCTAssertEqual(tracker.entries.map(\.state), [.current, .current, .current])
+                XCTAssertEqual(tracker.entries[1].range, (result as NSString).range(of: "Check"))
+                XCTAssertEqual(tracker.entries[2].range, (result as NSString).range(of: "Check", options: .backwards))
+                tracker.update(draft, editedRange: edit.range)
+                XCTAssertEqual(tracker.entries.map(\.state), [.current, .current, .current])
+                XCTAssertEqual(tracker.entries[2].range, (draft as NSString).range(of: "Check", options: .backwards))
+            }
+        }
+    }
+
+    func testFormattingWrappersRetainOnlyUnchangedPassages() throws {
+        let source = "Use 30 seconds."
+        let comment = try note(source, "30")
+        for format in [
+            MarkdownWritingTextView.Format.formula, .inlineTag("ins"), .inlineTag("sub"), .inlineTag("sup"),
+            .inlineTag("kbd"), .details,
+        ] {
+            let selection = (source as NSString).range(of: "30 seconds")
+            let edit = MarkdownWritingInput(source: source, selection: selection).format(format)
+            let result = (source as NSString).replacingCharacters(in: edit.range, with: edit.text)
+            var tracker = WritingNoteTracker(notes: [comment], source: source)
+            tracker.update(result, editedRange: NSRange(location: edit.range.location, length: edit.text.utf16.count))
+            XCTAssertEqual(tracker.entries[0].range, (result as NSString).range(of: "30"))
+            XCTAssertEqual(tracker.entries[0].state, .current)
+        }
+        var tracker = WritingNoteTracker(notes: [comment], source: source)
+        let changed = "Use [^1]130 seconds.\n\n[^1]: Clarification"
+        tracker.update(changed, editedRange: NSRange(4..<changed.utf16.count))
+        XCTAssertEqual(tracker.entries[0].state, .changed)
+    }
+
     func testCombiningMarkAndEmojiEditsOnlySelectCompleteCharacters() throws {
         let original = "cafe 🐦"
         var tracker = WritingNoteTracker(notes: try [note(original, "cafe"), note(original, "🐦")], source: original)

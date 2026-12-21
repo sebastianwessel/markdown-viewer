@@ -228,6 +228,22 @@ ATLAS_DEBUG=true
       <p>Choose <strong>File → New</strong> (<kbd>⌘N</kbd>) or <strong>New Document</strong> on the welcome screen. An empty reader becomes your editor. With a project file open, the draft starts in another tab.</p>
       <p>In <strong>Files</strong>, click <strong>New Document</strong> beside the star. To suggest a save location, Control-click a folder or a Markdown file inside it and choose <strong>New Document</strong>. You can change the name and folder when you save.</p>
       <p>Choose <strong>Edit</strong> directly from a working-copy comparison or the latest local change, even when the file is clean. Branch and pull request snapshots stay read-only. Switch to <strong>Read</strong> to check the local file first.</p>
+      <p>In a narrow window, click the current mode to switch between Read, Edit and Compare. In Edit, choose <strong>Aa</strong> for Live or the code symbol for Source. Additional commands move into the toolbar overflow menu.</p>
+      <details>
+        <summary>When should I use Read, Live or Source?</summary>
+        <p>Use <strong>Read</strong> to view diagrams and images, open collapsible sections and follow footnotes.</p>
+        <p>Choose <strong>Edit → Live</strong> to write with formatted tables, links and alerts. Click an alert title to edit its marker. Diagram code and the contents of collapsible sections stay visible for editing.</p>
+        <p>Choose <strong>Edit → Source</strong> to see every Markdown marker. Both editors share the same draft and undo history.</p>
+      </details>
+      <h3 id="github-alerts">Write a GitHub alert</h3>
+      <p>Type <code>/note</code> on a blank line, press <kbd>Return</kbd> and write the message. Press <kbd>Return</kbd> for another line. Press it again on an empty quote line to finish. Try <code>/tip</code>, <code>/important</code>, <code>/warning</code> or <code>/caution</code>.</p>
+      <p>To highlight existing instructions, select the lines and choose <strong>Format → GitHub Alert → Warning</strong>. Click inside the alert to change its kind or convert it back to a quote or plain text. Switch to Source to see the Markdown. Anyone reading the saved file can see the alert. For a private reminder, use <a href="#notes">Notes</a>.</p>
+      <figure>
+        <button type="button" data-zoom disabled><img src="./assets/writing-alerts.webp" width="2560" height="1680" loading="lazy" decoding="async" alt="Five GitHub alerts in the Atlas handover, each with a distinct title, symbol and colored line."></button>
+        <figcaption>The fictional Atlas handover shows all five alert types in Live.
+          <details class="variant"><summary>View in dark mode</summary><img src="./assets/writing-alerts-dark.webp" width="2560" height="1680" loading="lazy" decoding="async" alt="The same five GitHub alerts in a dark editor."></details>
+        </figcaption>
+      </figure>
       <h3 id="writing-notes">Follow comments as you edit</h3>
       <p>Open <strong>Notes</strong> in Edit when the file has open comments. Click a comment to select its passage. Add a line above it and the highlight moves with the text. Turn off <strong>Show highlights</strong> for a clear page while the app keeps track.</p>
       <p>Change the wording and the note shows <strong>Passage changed</strong> beside the original quote. Undo restores the previous state. If the text disappears or its location is unclear, the note stays in the list without a jump. Return to Read to resolve the comment or attach it again.</p>
@@ -246,6 +262,8 @@ ATLAS_DEBUG=true
       </ol>
       <p><strong>Outline</strong> follows your unsaved headings in both <strong>Live</strong> and <strong>Source</strong>. Click a heading to put the caret there. If you don’t see the outline, choose <strong>View → Show Inspector</strong>.</p>
       <h3>Format text and insert content</h3>
+      <p>Use <strong>Format</strong> for underlines, superscripts, subscripts and keyboard keys. Select the same words and choose the command again to remove the formatting.</p>
+      <p>Type <code>/footnote</code> to insert a reference and jump to its definition. Replace the selected placeholder. Hover over the reference to read the note. Use <code>/details</code> for a collapsible section, <code>/divider</code> for a horizontal line and <code>/formula</code> for selectable TeX. Sections stay open while you write. Save and choose Read to test the disclosure.</p>
       <p>Type <code>**</code> and a phrase. Live shows bold as you type. Press <kbd>Tab</kbd> or type the closing marks to continue in plain text.</p>
       <p>Both Live and Source complete paired markers in prose. Press <kbd>Delete</kbd> inside an empty pair to remove it. In code, type characters literally. Pasting or dropping text leaves <code>/</code> and brackets as written.</p>
       <p>Select text and press <kbd>⌘B</kbd> for bold or <kbd>⌘I</kbd> for italic. Extra spaces stay outside the marks. Choose <strong>Format → Heading</strong> or press <kbd>⌥⌘1</kbd> through <kbd>⌥⌘6</kbd> to set a heading level. <strong>Format</strong> also offers lists, quotes and code blocks.</p>
@@ -257,7 +275,7 @@ ATLAS_DEBUG=true
         <li><strong>Image</strong> adds a reference and alternative text. Save the document first to choose a local image in the same folder or a subfolder.</li>
         <li><strong>Mermaid Diagram</strong> offers flowchart, sequence and state templates. Enter the diagram code without backticks and check the preview. You can still insert the source if the diagram can’t render.</li>
       </ul>
-      <p>To revise an item, click inside it and choose the same <strong>Insert</strong> command again. For example, click a table cell and choose <strong>Table</strong> to reopen the grid. Check the fields and click <strong>Apply</strong>. If the editor can’t identify an item, switch to <strong>Source</strong> and select it with its Markdown markers. For a diagram, include both lines of backticks.</p>
+      <p>To revise a link, image, table or diagram, click inside it and choose the same <strong>Insert</strong> command again. For example, click a table cell and choose <strong>Table</strong> to reopen the grid. Check the fields and click <strong>Apply</strong>. If the editor can’t identify an item, switch to <strong>Source</strong> and select it with its Markdown markers. For a diagram, include both lines of backticks.</p>
       <figure>
         <button type="button" data-zoom disabled><img src="./assets/link.webp" width="2800" height="1760" loading="lazy" decoding="async" alt="Editing the label, destination and optional title of a local Markdown link"></button>
         <figcaption>Click a link’s text and press <kbd>⌘K</kbd> to change its label, destination or title.</figcaption>

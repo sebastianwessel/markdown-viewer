@@ -89,7 +89,9 @@ struct WritingNoteTracker {
             }
         }
         let change = Change(from: text, to: next, editedRange: editedRange)
-        var remember = false
+        // Undo of a footnote can restore a slash command and remove a distant
+        // definition at once. Preserve the pre-command positions for that case.
+        var remember = change.insertedFootnote
         let previous = entries
         for index in entries.indices {
             guard let range = entries[index].range else { continue }
@@ -117,6 +119,7 @@ struct WritingNoteTracker {
         let old: NSRange
         let new: NSRange
         let ambiguous: Bool
+        private(set) var insertedFootnote = false
 
         init(from before: String, to after: String, editedRange: NSRange?) {
             let a = before as NSString
@@ -125,8 +128,18 @@ struct WritingNoteTracker {
             if let edit = editedRange, edit.location >= 0, edit.location <= min(a.length, b.length),
                 edit.length >= max(0, delta), edit.length <= b.length - edit.location
             {
-                old = NSRange(location: edit.location, length: edit.length - delta)
-                new = edit
+                let replaced = NSRange(location: edit.location, length: edit.length - delta)
+                if edit.upperBound == b.length, let insertion = Self.footnote(from: a, old: replaced, to: b, new: edit)
+                {
+                    // The appended definition is beyond every existing note. Track
+                    // just the reference at the caret or in place of a slash command.
+                    old = insertion.trigger
+                    new = insertion.reference
+                    insertedFootnote = true
+                } else {
+                    old = replaced
+                    new = edit
+                }
                 ambiguous = false
                 return
             }
@@ -143,6 +156,31 @@ struct WritingNoteTracker {
             let suffix = min(right, limit - left)
             old = NSRange(start..<(a.length - suffix))
             new = NSRange(start..<(b.length - suffix))
+        }
+
+        private static let reference = try! NSRegularExpression(pattern: #"^\[\^[0-9]+\]"#)
+
+        private static func footnote(from a: NSString, old: NSRange, to b: NSString, new: NSRange)
+            -> (trigger: NSRange, reference: NSRange)?
+        {
+            guard old.length > 0, new.length >= 4, b.character(at: new.location) == 91,
+                let marker = reference.firstMatch(in: b as String, range: new)?.range
+            else { return nil }
+            let label = b.substring(with: marker)
+            let definition = b.range(of: "\n\n" + label + ": ", options: [.literal, .backwards], range: new)
+            guard definition.location != NSNotFound, definition.location >= marker.upperBound else { return nil }
+            let tail = a.substring(with: old)
+            let unchanged = b.substring(with: NSRange(marker.upperBound..<(definition.location + 2)))
+            // Text immediately after the caret may also begin with letters.
+            // Infer the replaced command from the exact surviving suffix.
+            let gap = tail.hasSuffix("\n\n") ? "" : tail.hasSuffix("\n") ? "\n" : "\n\n"
+            let length = old.length + gap.utf16.count - unchanged.utf16.count
+            guard length >= 0, length <= old.length,
+                let command = Range(NSRange(location: 0, length: length), in: tail),
+                length == 0 || (tail.hasPrefix("/") && tail[command].dropFirst().allSatisfy(\.isLetter)),
+                unchanged.utf8.elementsEqual((String(tail[command.upperBound...]) + gap).utf8)
+            else { return nil }
+            return (NSRange(location: old.location, length: length), marker)
         }
 
         func map(_ range: NSRange, from before: String, to after: String) -> (range: NSRange?, state: State) {
@@ -203,7 +241,16 @@ struct WritingNoteTracker {
                 return ["# ", "## ", "### ", "#### ", "##### ", "###### ", "> ", "- ", "- [ ] ", "1. "]
                     .contains(prefix)
             }
-            return prefix == suffix && ["*", "**", "_", "__", "~~", "`"].contains(prefix)
+            if ["<kbd>", "<ins>", "<sup>", "<sub>"].contains(prefix) {
+                return suffix == "</" + prefix.dropFirst()
+            }
+            if prefix.drop(while: { $0 == "\n" }).hasPrefix("<details>\n<summary>"),
+                prefix.hasSuffix("</summary>\n\n"), suffix.hasPrefix("\n\n</details>"),
+                suffix.dropFirst("\n\n</details>".count).allSatisfy({ $0 == "\n" })
+            {
+                return true
+            }
+            return prefix == suffix && ["*", "**", "_", "__", "~~", "`", "$"].contains(prefix)
                 || prefix.hasPrefix("```") && prefix.hasSuffix("\n") && suffix == "\n" + prefix.dropLast()
         }
     }

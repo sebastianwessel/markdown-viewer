@@ -11,7 +11,7 @@ struct MarkdownWritingInput {
 
     let source: String
     let selection: NSRange
-    private var ns: NSString { source as NSString }
+    var ns: NSString { source as NSString }
 
     // Double-click and drag selections often include surrounding spaces.
     // Keep them outside emphasis and object markers so the result still parses.
@@ -23,14 +23,14 @@ struct MarkdownWritingInput {
         return NSUnionRange(first, ns.rangeOfCharacter(from: content, options: .backwards, range: range))
     }
 
-    private var lines: NSRange {
+    var lines: NSRange {
         var start = 0
         var end = 0
         ns.getLineStart(&start, end: nil, contentsEnd: &end, for: selection)
         return NSRange(location: start, length: end - start)
     }
 
-    private var newline: String {
+    var newline: String {
         let range = ns.lineRange(for: selection)
         let end = NSMaxRange(lines)
         if NSMaxRange(range) > end {
@@ -49,6 +49,18 @@ struct MarkdownWritingInput {
         case .italic: return wrapped(body, with: "*")
         case .strike: return wrapped(body, with: "~~")
         case .code: return wrapped(body, with: "`")
+        case .formula: return wrapped(body, with: "$")
+        case .inlineTag(let name):
+            return tagged(body, name: name)
+        case .footnote, .details, .divider:
+            return extraEdit(format, replacingCommand: replacingCommand)
+                ?? Edit(range: NSRange(location: selection.location, length: 0), text: "", selection: selection)
+        case .alert, .alertQuote, .alertPlain:
+            return alertEdit(format, replacingCommand: replacingCommand)
+                ?? Edit(range: NSRange(location: selection.location, length: 0), text: "", selection: selection)
+        case .quote where alertContext?.kind != nil:
+            return alertEdit(.alertQuote, replacingCommand: replacingCommand)
+                ?? Edit(range: NSRange(location: selection.location, length: 0), text: "", selection: selection)
         case .codeBlock:
             let range = lines
             let content = replacingCommand ? "" : ns.substring(with: range)
@@ -77,6 +89,28 @@ struct MarkdownWritingInput {
         case .heading, .bullet, .task, .quote, .numbered:
             return prefixed(format, replacingCommand: replacingCommand)
         }
+    }
+
+    private func tagged(_ body: String, name: String) -> Edit {
+        let start = "<" + name + ">"
+        let end = "</" + name + ">"
+        let wrapped = start + body + end
+        let outer = NSRange(location: selection.location - start.utf16.count, length: wrapped.utf16.count)
+        if body.utf16.count == selection.length, selection.location >= start.utf16.count,
+            outer.upperBound <= ns.length, ns.substring(with: outer) == wrapped
+        {
+            return Edit(
+                range: outer, text: body, selection: NSRange(location: outer.location, length: body.utf16.count))
+        }
+        if body.hasPrefix(start), body.hasSuffix(end) {
+            let inner = String(body.dropFirst(start.count).dropLast(end.count))
+            return Edit(
+                range: selection, text: inner,
+                selection: NSRange(location: selection.location, length: inner.utf16.count))
+        }
+        return Edit(
+            range: selection, text: wrapped,
+            selection: NSRange(location: selection.location + start.utf16.count, length: body.utf16.count))
     }
 
     private func wrapped(_ body: String, with marker: String) -> Edit {
@@ -147,13 +181,13 @@ struct MarkdownWritingInput {
         return surround(ns.substring(with: selection), with: key, closing: closing)
     }
 
-    private static func escaped(_ prefix: some StringProtocol) -> Bool {
+    static func escaped(_ prefix: some StringProtocol) -> Bool {
         !prefix.reversed().prefix(while: { $0 == "\\" }).count.isMultiple(of: 2)
     }
 
     // A code span closes only on a matching run of backticks. Outside code,
     // backslashes can escape a backtick. Inside it, backslashes are literal.
-    private static func insideCode(_ prefix: some StringProtocol) -> Bool {
+    static func insideCode(_ prefix: some StringProtocol) -> Bool {
         var rest = prefix[...]
         var delimiter = 0
         while let tick = rest.firstIndex(of: "`") {
@@ -224,11 +258,15 @@ struct MarkdownWritingInput {
         return Edit(range: range, text: result as String, selection: selected)
     }
 
-    private static let fence = try! NSRegularExpression(pattern: #"(?m)^ {0,3}(`{3,}|~{3,})([^\r\n]*)"#)
+    static let fence = try! NSRegularExpression(pattern: #"(?m)^ {0,3}(`{3,}|~{3,})([^\r\n]*)"#)
 
-    private var insideFence: Bool {
+    var insideFence: Bool {
+        insideFence(Self.fence, in: NSRange(0..<lines.location))
+    }
+
+    func insideFence(_ pattern: NSRegularExpression, in range: NSRange) -> Bool {
         var open: String?
-        Self.fence.enumerateMatches(in: source, range: NSRange(location: 0, length: lines.location)) { match, _, _ in
+        pattern.enumerateMatches(in: source, range: range) { match, _, _ in
             guard let match else { return }
             let marker = ns.substring(with: match.range(at: 1))
             if let opening = open {
@@ -247,6 +285,7 @@ struct MarkdownWritingInput {
         let range = lines
         let line = ns.substring(with: range)
         let relative = selection.location - range.location
+        if let edit = continueQuote(line, relative: relative) { return edit }
         if relative == range.length,
             let fence = Self.fence.firstMatch(in: line, range: NSRange(location: 0, length: range.length)),
             !insideFence, NSMaxRange(range) == ns.length
