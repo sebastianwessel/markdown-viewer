@@ -43,3 +43,5 @@ Disconnect the network, reopen the [field notes](Field-Notes.md), and search for
 ## Restore the previous edition
 
 See the [rollback checklist](Rollback-Check.md).
+
+Restore only after pausing distribution.
