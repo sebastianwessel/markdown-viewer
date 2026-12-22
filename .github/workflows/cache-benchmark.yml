@@ -52,6 +52,9 @@ jobs:
         run: |
           set -euo pipefail
           test "${{ steps.restore.outputs.cache-hit }}" = true
+          # A new CI checkout gives tracked inputs fresh modification times.
+          # Check whether SwiftPM still reuses the restored build in that case.
+          git ls-files -z -- '*.swift' Package.swift Package.resolved | xargs -0 touch
           start=$(date +%s)
           sdk=$(xcrun --sdk macosx --show-sdk-version)
           minimum=$(plutil -extract LSMinimumSystemVersion raw Packaging/App-Info.plist)

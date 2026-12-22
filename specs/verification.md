@@ -1,5 +1,13 @@
 # Verification
 
+## CI performance experiment
+
+December 22, 2026 · GitHub-hosted macOS 26 arm64 · [benchmark run](https://github.com/sebastianwessel/markdown-viewer/actions/runs/50994220037)
+
+The cold release build took 336 seconds. Saving the 159,214,409-byte cache and restoring it each took about 5 seconds. The restored build on the same checkout took 3 seconds. On this Mac the corresponding times were 137 seconds cold, 15 seconds to archive, 2 seconds to restore and 1.4 seconds warm. These results do not yet establish cross-run savings because a fresh checkout can change input timestamps. The benchmark workflow now tests that case. No build cache is restored by the signing job.
+
+The release signing job now checks for missing secrets before starting macOS verification. The direct build supplies its unsigned archive to the signing job within the same workflow run. A local handoff with build number 987 passed signature and version checks. Wrong commit and malformed checksum fixtures were rejected. Apple signing and the hosted artifact handoff remain unverified until the signing secrets are configured.
+
 ## Version 1.0.0 release rehearsal
 
 December 22, 2026 · Apple silicon · macOS 27.2.1 · SDK 27.3

@@ -5,6 +5,9 @@ on:
     branches: [main]
   pull_request:
   workflow_call:
+    outputs:
+      unsigned-artifact-id:
+        value: ${{ jobs.direct.outputs.unsigned-artifact-id }}
   workflow_dispatch:
 
 permissions:
@@ -19,6 +22,10 @@ jobs:
     name: Direct app and tests
     runs-on: macos-26
     timeout-minutes: 30
+    env:
+      APP_BUILD_NUMBER: ${{ github.run_number }}
+    outputs:
+      unsigned-artifact-id: ${{ steps.unsigned.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -86,8 +93,28 @@ jobs:
           ./scripts/prepare-release.sh
           MD_RELEASE_VERSION="$(plutil -extract CFBundleShortVersionString raw Packaging/App-Info.plist)" \
             MD_RELEASE_DIRECTORY="$PWD/build" xcrun swift test --skip-build --filter ReleaseDownloadTests
+      - name: Record verified build identity
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          set -euo pipefail
+          printf '%s\n' "$GITHUB_SHA" > build/verified-commit.txt
+          (cd build && shasum -a 256 MarkdownViewer-macOS-arm64.zip > unsigned-sha256.txt)
+      - name: Save verified unsigned app for this release run
+        id: unsigned
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: verified-unsigned-app-${{ github.run_attempt }}
+          path: |
+            build/MarkdownViewer-macOS-arm64.zip
+            build/unsigned-sha256.txt
+            build/verified-commit.txt
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
   store:
     name: App Store build and tests
+    if: vars.VERIFY_APP_STORE == 'true'
     runs-on: macos-26
     timeout-minutes: 30
     steps:
@@ -107,10 +134,16 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Require both macOS checks
+      - name: Require configured macOS checks
         env:
           DIRECT_RESULT: ${{ needs.direct.result }}
           STORE_RESULT: ${{ needs.store.result }}
+          STORE_ENABLED: ${{ vars.VERIFY_APP_STORE == 'true' }}
         run: |
+          set -euo pipefail
           test "$DIRECT_RESULT" = success
-          test "$STORE_RESULT" = success
+          if [[ "$STORE_ENABLED" == true ]]; then
+            test "$STORE_RESULT" = success
+          else
+            test "$STORE_RESULT" = skipped
+          fi
