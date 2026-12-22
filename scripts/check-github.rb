@@ -11,12 +11,25 @@ def validate_release(config)
   end
   jobs = config.fetch('jobs')
   steps = jobs.fetch('package').fetch('steps')
+  download = steps.find { |step| step['name'] == 'Download the verified app from this run' }
+  identity = steps.find { |step| step['name'] == 'Verify the build identity and archive before signing' }
+  signing = steps.index { |step| step['run'] == './scripts/sign-release.sh' }
+  unless download&.dig('with', 'artifact-ids') == '${{ needs.verify.outputs.unsigned-artifact-id }}' &&
+         identity && signing && steps.index(download) < steps.index(identity) && steps.index(identity) < signing &&
+         identity.fetch('run').include?('test "$(cat build/verified-commit.txt)" = "$GITHUB_SHA"') &&
+         identity.fetch('run').include?('test "$(cat unsigned-sha256.txt)" = "$(shasum -a 256 MarkdownViewer-macOS-arm64.zip)"') &&
+         identity.fetch('run').include?('./scripts/prepare-release.sh')
+    raise 'Sign only the verified archive from this workflow run after rechecking its identity'
+  end
   upgrade = steps.index { |step| step['run'] == './scripts/check-homebrew-upgrade.sh build/current.rb' }
   upload = steps.index { |step| step['id'] == 'bundle' }
   unless upgrade && upload && upgrade < upload && !steps[upgrade]['continue-on-error'] && !steps[upgrade]['if']
     raise 'Require the Homebrew installation and upgrade checks before saving release artifacts'
   end
-  unless jobs.dig('package', 'environment') == 'release-signing' &&
+  unless jobs.dig('signing-preflight', 'environment') == 'release-signing' &&
+         jobs.dig('signing-preflight', 'needs') == 'resolve' &&
+         jobs.dig('verify', 'needs') == %w[resolve signing-preflight] &&
+         jobs.dig('package', 'environment') == 'release-signing' &&
          jobs.dig('package', 'needs') == %w[resolve verify] &&
          jobs.dig('publish', 'needs') == %w[resolve package] &&
          jobs.dig('publish', 'if') == "inputs.mode == 'Publish'" &&
@@ -34,6 +47,36 @@ end
 def validate_workflow(path, config)
   raise "#{path}: set read-only workflow permissions" unless config['permissions'] == { 'contents' => 'read' }
   validate_release(config) if path == '.github/workflows/release.yml'
+  if path == '.github/workflows/verify.yml'
+    jobs = config.fetch('jobs')
+    cache_steps = jobs.fetch('direct').fetch('steps').select { |step| step['uses'].to_s.start_with?('actions/cache@') }
+    unless cache_steps.size == 1 &&
+           cache_steps[0]['if'] == "github.event_name == 'push' || github.event_name == 'pull_request'" &&
+           cache_steps[0].dig('with', 'restore-keys').nil? &&
+           jobs.fetch('direct').fetch('steps').any? { |step| step['name'] == 'Clear restored coverage data' && step['if'] == cache_steps[0]['if'] }
+      raise 'Use exact-match caches only for PR and push verification, and clear coverage after restore'
+    end
+    unless config.dig(true, 'workflow_call', 'outputs', 'unsigned-artifact-id', 'value') ==
+             '${{ jobs.direct.outputs.unsigned-artifact-id }}' &&
+           jobs.dig('direct', 'outputs', 'unsigned-artifact-id') == '${{ steps.unsigned.outputs.artifact-id }}' &&
+           jobs.dig('direct', 'env', 'APP_BUILD_NUMBER') == '${{ github.run_number }}'
+      raise 'Preserve the verified archive identity and release build number'
+    end
+    gate = jobs.fetch('verify')
+    unless gate['name'] == 'Build and test' && gate['if'] == 'always()' &&
+           gate['needs'] == %w[direct store] &&
+           gate.dig('steps', 0, 'env') == {
+             'DIRECT_RESULT' => '${{ needs.direct.result }}',
+             'STORE_RESULT' => '${{ needs.store.result }}',
+             'STORE_ENABLED' => "${{ vars.VERIFY_APP_STORE == 'true' }}"
+           } &&
+           jobs.dig('store', 'if') == "vars.VERIFY_APP_STORE == 'true'" &&
+           gate.dig('steps', 0, 'run').include?('test "$DIRECT_RESULT" = success') &&
+           gate.dig('steps', 0, 'run').include?('test "$STORE_RESULT" = success') &&
+           gate.dig('steps', 0, 'run').include?('test "$STORE_RESULT" = skipped')
+      raise 'Require direct checks and the App Store checks when enabled'
+    end
+  end
 
   config.fetch('jobs').each do |name, job|
     steps = job.fetch('steps', [])

@@ -14,6 +14,10 @@ step() {
 }
 step resolve > "$work/resolve"
 step publish > "$work/publish"
+step signing-preflight > "$work/preflight"
+ruby -ryaml -e '
+  puts YAML.safe_load(File.read(".github/workflows/verify.yml")).dig("jobs", "verify", "steps", 0, "run")
+' > "$work/gate"
 ruby -ryaml -e '
   steps = YAML.safe_load(File.read(".github/workflows/release.yml")).dig("jobs", "homebrew", "steps")
   puts steps.find { |step| step["id"] == "downloads" }.fetch("run")
@@ -76,6 +80,22 @@ reject() {
         exit 1
     fi
 }
+(
+    export DEVELOPER_ID_P12_BASE64=test DEVELOPER_ID_PASSWORD=test APPLE_TEAM_ID=test
+    export NOTARY_KEY_BASE64=test NOTARY_KEY_ID=test NOTARY_ISSUER_ID=test
+    run preflight
+    for name in DEVELOPER_ID_P12_BASE64 DEVELOPER_ID_PASSWORD APPLE_TEAM_ID NOTARY_KEY_BASE64 NOTARY_KEY_ID NOTARY_ISSUER_ID; do
+        unset "$name"
+        reject preflight
+        export "$name=test"
+    done
+)
+DIRECT_RESULT=success STORE_RESULT=skipped STORE_ENABLED=false run gate
+DIRECT_RESULT=success STORE_RESULT=success STORE_ENABLED=true run gate
+DIRECT_RESULT=failure STORE_RESULT=skipped STORE_ENABLED=false reject gate
+DIRECT_RESULT=success STORE_RESULT=skipped STORE_ENABLED=true reject gate
+DIRECT_RESULT=success STORE_RESULT=failure STORE_ENABLED=true reject gate
+DIRECT_RESULT=success STORE_RESULT=cancelled STORE_ENABLED=false reject gate
 run resolve
 grep -qx "tag=$RELEASE_TAG" output
 GITHUB_REF=refs/heads/feature reject resolve

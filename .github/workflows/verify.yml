@@ -5,6 +5,9 @@ on:
     branches: [main]
   pull_request:
   workflow_call:
+    outputs:
+      unsigned-artifact-id:
+        value: ${{ jobs.direct.outputs.unsigned-artifact-id }}
   workflow_dispatch:
 
 permissions:
@@ -15,10 +18,14 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  verify:
-    name: Build and test
+  direct:
+    name: Direct app and tests
     runs-on: macos-26
     timeout-minutes: 30
+    env:
+      APP_BUILD_NUMBER: ${{ github.run_number }}
+    outputs:
+      unsigned-artifact-id: ${{ steps.unsigned.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -29,6 +36,37 @@ jobs:
           xcrun swift --version
           python3 -c 'import re, subprocess, sys; s = subprocess.check_output(["xcrun", "swift", "--version"], text=True); m = re.search(r"Swift version (\d+)\.(\d+)", s); sys.exit(0 if m and tuple(map(int, m.groups())) >= (6, 2) else "Swift 6.2 or newer is required")'
           for script in scripts/*.sh; do bash -n "$script"; done
+      # Only PR and main push verification can use this cache. Release dispatch
+      # always rebuilds on a clean runner before passing an artifact to signing.
+      - name: Identify the build environment
+        if: github.event_name == 'push' || github.event_name == 'pull_request'
+        id: toolchain
+        run: |
+          set -euo pipefail
+          fingerprint=$( { xcodebuild -version; xcrun swift --version; xcrun --sdk macosx --show-sdk-version; printf '%s\n' "$ImageOS" "$ImageVersion"; } | shasum -a 256 | cut -d' ' -f1)
+          echo "fingerprint=$fingerprint" >> "$GITHUB_OUTPUT"
+      - name: Restore Swift build cache
+        if: github.event_name == 'push' || github.event_name == 'pull_request'
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: .build
+          key: direct-swift-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.fingerprint }}-${{ hashFiles('Package.swift', 'Package.resolved', 'Sources/**', 'Tests/**', 'Vendor/**', 'Packaging/**', 'scripts/build-app.sh') }}
+      - name: Clear restored coverage data
+        if: github.event_name == 'push' || github.event_name == 'pull_request'
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import shutil
+          root = Path('.build')
+          if root.exists():
+              for path in root.rglob('codecov'):
+                  if path.is_dir() and not path.is_symlink():
+                      shutil.rmtree(path)
+              for pattern in ('*.profraw', '*.profdata'):
+                  for path in root.rglob(pattern):
+                      if path.is_file() and not path.is_symlink():
+                          path.unlink()
+          PY
       - name: Lint GitHub Actions workflows
         run: |
           tool="$RUNNER_TEMP/actionlint-1.7.12"
@@ -86,8 +124,57 @@ jobs:
           ./scripts/prepare-release.sh
           MD_RELEASE_VERSION="$(plutil -extract CFBundleShortVersionString raw Packaging/App-Info.plist)" \
             MD_RELEASE_DIRECTORY="$PWD/build" xcrun swift test --skip-build --filter ReleaseDownloadTests
+      - name: Record verified build identity
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          set -euo pipefail
+          printf '%s\n' "$GITHUB_SHA" > build/verified-commit.txt
+          (cd build && shasum -a 256 MarkdownViewer-macOS-arm64.zip > unsigned-sha256.txt)
+      - name: Save verified unsigned app for this release run
+        id: unsigned
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: verified-unsigned-app-${{ github.run_attempt }}
+          path: |
+            build/MarkdownViewer-macOS-arm64.zip
+            build/unsigned-sha256.txt
+            build/verified-commit.txt
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+  store:
+    name: App Store build and tests
+    if: vars.VERIFY_APP_STORE == 'true'
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Build and verify the App Store variant
         run: |
           MDVIEWER_CHANNEL=app-store ./scripts/build-app.sh
           ./scripts/check-store-build.sh
           xcrun swift test --force-resolved-versions -Xswiftc -DAPP_STORE --filter 'ReaderDistributionTests|ProblemReporterTests|Assistant|ReaderRenderingTests|Shortcut|DocumentToolbarTests'
+
+  verify:
+    name: Build and test
+    needs: [direct, store]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require configured macOS checks
+        env:
+          DIRECT_RESULT: ${{ needs.direct.result }}
+          STORE_RESULT: ${{ needs.store.result }}
+          STORE_ENABLED: ${{ vars.VERIFY_APP_STORE == 'true' }}
+        run: |
+          set -euo pipefail
+          test "$DIRECT_RESULT" = success
+          if [[ "$STORE_ENABLED" == true ]]; then
+            test "$STORE_RESULT" = success
+          else
+            test "$STORE_RESULT" = skipped
+          fi

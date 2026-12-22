@@ -31,7 +31,9 @@ gh secret set NOTARY_ISSUER_ID --env release-signing
 gh secret list --env release-signing
 ```
 
-Only the signing step receives those secrets. It uses a temporary keychain, signs the CLI, Quick Look extension and app with hardened runtime and secure timestamps, submits to Apple, staples the accepted ticket and assesses a fresh extraction with Gatekeeper. Missing credentials or failed verification stop publication. The local build script uses ad-hoc signing for testing.
+The release first checks that all six secrets are present before starting verification and macOS builds. This check does not validate the credentials. The signing step uses a temporary keychain, signs the CLI, Quick Look extension and app with hardened runtime and secure timestamps, submits to Apple, staples the accepted ticket and assesses a fresh extraction with Gatekeeper. Missing credentials or failed verification stop publication. The local build script uses ad-hoc signing for testing.
+
+Verification creates an ad-hoc-signed archive using the release run's build number. The signing job receives that archive by its artifact ID from the same workflow run and checks the commit, checksum, versions, architecture and signature before signing. It does not restore a build cache. After signing, the workflow creates a new archive and verifies it again.
 
 ## Check both builds
 
@@ -51,7 +53,7 @@ MDVIEWER_CHANNEL=app-store ./scripts/build-app.sh
 ./scripts/check-store-build.sh
 ```
 
-Use the [verification record](../specs/verification.md) for manual checks. Confirm the document window, Finder preview, a comparison and a local comment. The [App Store variant](app-store.md) is a separate sandbox rehearsal and is never published by this workflow.
+Use the [verification record](../specs/verification.md) for manual checks. Confirm the document window, Finder preview, a comparison and a local comment. The [App Store variant](app-store.md) is a separate sandbox rehearsal and is never published by this workflow. CI runs its build and tests only when the repository variable `VERIFY_APP_STORE` is set to `true`. Direct distribution checks remain required.
 
 ## Publish a version
 

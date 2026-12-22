@@ -1,12 +1,14 @@
 # Markdown Viewer
 
-Open a Markdown file on your Mac and read it as a formatted page. Browse a folder of docs, write with live formatting or compare revisions side by side. Select a passage to save a private note, ask a question or prepare feedback for the author.
+### Markdown. Made for Mac.
 
-Free and open source under [Apache 2.0](LICENSE).
+Read documentation, write with live formatting and review changes in one native Mac app. From a quick Finder preview to a GitHub pull request, keep the document and its context in view.
 
-[Download for Apple silicon](https://github.com/sebastianwessel/markdown-viewer/releases/latest/download/MarkdownViewer-macOS-arm64.zip) · [Latest release](https://github.com/sebastianwessel/markdown-viewer/releases/latest) · [User guide](docs/reader-guide.md) · [Website](https://sebastianwessel.github.io/markdown-viewer/) · [Privacy](https://sebastianwessel.github.io/markdown-viewer/privacy.html) · [Report an issue](https://github.com/sebastianwessel/markdown-viewer/issues/new/choose)
+**Free and open source** · Apple silicon · macOS 26 or later
 
-[![Markdown Viewer comparing source and rendered revisions in dark appearance](site/assets/mixed-dark.webp)](https://sebastianwessel.github.io/markdown-viewer/)
+[Download for Mac](https://github.com/sebastianwessel/markdown-viewer/releases/latest/download/MarkdownViewer-macOS-arm64.zip) · [Watch the film](https://sebastianwessel.github.io/markdown-viewer/assets/rollout-review.mp4) · [Explore the guide](docs/reader-guide.md) · [Visit the website](https://sebastianwessel.github.io/markdown-viewer/)
+
+[![Markdown Viewer compares two revisions of the Atlas rollout plan](site/assets/share-home.jpg)](https://sebastianwessel.github.io/markdown-viewer/)
 
 ## Contents
 
@@ -28,20 +30,45 @@ You can also install the same build manually.
 2. Double-click the ZIP in Finder, drag **Markdown Viewer.app** into **Applications** and open it there.
 3. Press **⌘O** to open a file or folder from Finder Favorites, or **⌘N** to start a new document.
 
+To make Markdown Viewer your default for `.md` files, select one in Finder, press **⌘I**, choose **Markdown Viewer** under **Open with**, then click **Change All…**. See [opening files](docs/reader-guide.md#open-a-file).
+
 The 1.0.0 release workflow requires Developer ID signing and Apple notarization. The earlier 0.3.0 build is ad-hoc signed and macOS may block it. For Homebrew updates, follow the [upgrade instructions](docs/reader-guide.md#homebrew-installations).
 
 ## Read, write and review
 
-- **[Read a project](docs/reader-guide.md#reading-a-project-readme).** Click a folder under the filename in the toolbar to reveal it in **Files**. Follow links, jump to a heading and search with ⌘F. Try the [GitHub checklist](Examples/Rendering/GitHub.md) for nested tasks, tables, alerts, footnotes and collapsible sections. Zoom into images and Mermaid diagrams or open them separately. Press Space in Finder for Quick Look.
-- **[Write Markdown](docs/reader-guide.md#write-markdown).** Choose **Edit** (⇧⌘E). In **Live**, type `**`, write in bold and press **Tab** to continue in plain text. Move between table cells with **Tab**, edit a link with **⌘K** and check [syntax colors](docs/reader-guide.md#code-colors) in **Live** or **Source**. Switch with **⇧⌘R** without losing your place. Type `/note` or `/warning` to [add a GitHub alert](docs/reader-guide.md#write-github-alerts).
-- **[Compare revisions](docs/reader-guide.md#review-git-changes).** Press **⇧⌘D** to see the last change to a file. Choose **Review → Show Change Highlights** to browse the edits offline, or **Analyze Changes** for an explanation. [Browse file or paragraph history](docs/reader-guide.md#trace-a-change-through-time) directly in **Read** or follow a cited question from Assistant. Compare local edits, branches or a pull request side by side or inline. Switch either pane to raw Markdown.
-- **[Work with GitHub](docs/reader-guide.md#review-a-specific-pull-request).** With GitHub CLI signed in, [submit a review](docs/reader-guide.md#submit-a-github-review) with line suggestions, check out a PR branch from a comment, [review multiple edits and push selected files together](docs/reader-guide.md#update-an-open-pull-request), reply to feedback or [create a branch and PR from new and modified files](docs/reader-guide.md#create-a-pull-request-from-saved-files).
-- **[Keep notes](docs/reader-guide.md#highlight-and-comment).** Save a private highlight, ask a question or request a change. Copy selected feedback as Markdown, export it or return it to a [local agent](docs/agent-review.md). [Check the result](docs/reader-guide.md#check-changes-after-a-review) against a saved snapshot, even outside Git.
-- **[Ask about a passage](docs/reader-guide.md#ask-an-assistant).** Opening Assistant sends nothing. Ask a question or choose **Analyze Document** for an overview with citations. Reply to a question, include related files and review the proposed edits before saving. Follow numbered citations back to the page. **On This Mac** uses Apple’s local model when available. Claude Code and Codex use your own accounts and may charge for usage. Review sharing choices in **Settings → Assistant** (⌘,).
+### A better view of your documentation
 
-![Codex reviewing the Atlas pilot with matching source highlights](site/assets/assistant.webp)
+Open a file or browse a whole project. Follow links, search, navigate the outline and zoom into images or Mermaid diagrams. Tables, task lists, code highlighting and GitHub alerts make Markdown easy to read. Press Space in Finder for a Quick Look preview.
 
-**[Watch Markdown Viewer in action](https://sebastianwessel.github.io/markdown-viewer/assets/rollout-review.mp4) (3:00).** Follow [Atlas](Examples/Atlas/README.md), a fictional library search project, from browsing file history to answering a finding in chat and reviewing a pull request. The [optional walkthrough](docs/reader-guide.md#example-walkthrough-for-a-release-plan) shows how to spot the edit, address comments across files and publish a follow-up guide.
+![Markdown Viewer showing the Atlas documentation and a Mermaid diagram](site/assets/diagram.webp)
+
+[Explore reading](docs/reader-guide.md#reading-a-project-readme) · [Try the Markdown examples](Examples/Rendering/GitHub.md)
+
+### Write without losing your place
+
+Edit in Live or Source and switch between them as you work. Navigate table cells with Tab, edit links with ⌘K and add GitHub alerts with `/note` or `/warning`. Undo, save and return to reading in the same window.
+
+[Explore editing](docs/reader-guide.md#write-markdown) · [Write GitHub alerts](docs/reader-guide.md#write-github-alerts)
+
+### Follow a change from sentence to pull request
+
+Compare local edits, branches or a pull request side by side or inline. Follow a document or selected paragraph through its history. Add private notes, prepare line comments and submit a GitHub review. Authors can review changes across files and use the app to commit, push and create a pull request.
+
+![A rendered Markdown comparison showing changes alongside the source](site/assets/mixed-dark.webp)
+
+[Explore comparisons](docs/reader-guide.md#review-git-changes) · [Review a pull request](docs/reader-guide.md#review-a-specific-pull-request) · [Trace a passage](docs/reader-guide.md#trace-a-change-through-time)
+
+### Ask Assistant
+
+Ask about a passage, analyze a document or review changes. Follow source references, answer questions in chat and inspect suggested edits before applying them. Choose your provider and what to share in **Settings → Assistant**. Local notes and offline review remain available without a model.
+
+![Assistant reviewing the Atlas pilot with matching source highlights](site/assets/assistant.webp)
+
+[Explore Assistant](docs/reader-guide.md#ask-an-assistant) · [Privacy](https://sebastianwessel.github.io/markdown-viewer/privacy.html)
+
+### Try it with Atlas
+
+[Atlas](Examples/Atlas/README.md) is a fictional library search project with linked documents, diagrams and realistic review scenarios. Follow the [three-minute film](https://sebastianwessel.github.io/markdown-viewer/assets/rollout-review.mp4), or use the [hands-on walkthrough](docs/reader-guide.md#example-walkthrough-for-a-release-plan) to trace a change and address feedback across files.
 
 ## Updates and support
 
@@ -78,7 +105,7 @@ xcrun swift test --force-resolved-versions --enable-code-coverage
 ./scripts/prepare-release.sh
 ```
 
-CI also verifies the [sandboxed build configuration](docs/app-store.md) and the signed permissions of the app and Finder extension.
+CI verifies the direct app and Finder extension. The [App Store sandbox checks](docs/app-store.md) are optional and run when the repository variable `VERIFY_APP_STORE` is set to `true`.
 
 From a logged-in macOS desktop session, you can also run `xcrun swift scripts/check-launch.swift` to launch a separate instance with a sample document and verify that it presents a window. Some system integrations require manual testing; see [verification evidence](specs/verification.md).
 
