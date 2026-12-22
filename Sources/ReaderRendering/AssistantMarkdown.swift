@@ -1,0 +1,136 @@
+import AppKit
+
+/// Text-only projection for untrusted replies. Foundation parses the syntax, but
+/// only our own attributes enter TextKit. Never resolve a URL or attach media.
+@MainActor
+package enum AssistantMarkdown {
+    private typealias Attributes = [NSAttributedString.Key: Any]
+    private static let syntax = CharacterSet(charactersIn: "*_`#->~|+[.)")
+    private static let body = NSFont.systemFont(ofSize: 14)
+    private static let code = NSFont.monospacedSystemFont(ofSize: 12.5, weight: .regular)
+
+    package static func render(_ original: NSAttributedString) -> NSAttributedString {
+        let source = original.string
+        // Bound work on the main thread, including pathological nesting. Plain
+        // text keeps the whole reply selectable and its verified markers intact.
+        guard source.utf8.count <= 64 * 1024,
+            source.rangeOfCharacter(from: syntax) != nil,
+            source.unicodeScalars.lazy.filter({ syntax.contains($0) || $0 == "\n" || $0 == "\r" }).prefix(1024).count
+                < 1024,
+            let parsed = try? AttributedString(markdown: source, options: .init(appliesSourcePositionAttributes: true)),
+            !parsed.characters.isEmpty
+        else { return original }
+
+        var markers = Set<NSRange>()
+        original.enumerateAttribute(.link, in: NSRange(location: 0, length: original.length)) { link, range, _ in
+            if link != nil { markers.insert(range) }
+        }
+        let lines = markers.isEmpty ? nil : MarkdownSourceLines(source)
+        let result = NSMutableAttributedString()
+        var lastLine = 0
+        var itemWidths: [Int: CGFloat] = [:]
+        for (intent, range) in parsed.runs[\.presentationIntent] {
+            let block = MarkdownBlock(intent)
+            let runs = parsed[range].runs
+            let style = paragraphStyle(for: block, widths: &itemWidths)
+            let attributes: Attributes = [
+                .paragraphStyle: style.paragraph, .font: body,
+                .foregroundColor: block.quoteDepth > 0 ? NSColor.secondaryLabelColor : NSColor.textColor,
+            ]
+            if result.length > 0 {
+                if let column = block.cell, column > 0 {
+                    result.append(NSAttributedString(string: "  ·  ", attributes: attributes))
+                } else {
+                    result.append(NSAttributedString(string: "\n"))
+                    if let line = runs.first?.markdownSourcePosition?.startLine, lastLine > 0, line > lastLine + 1 {
+                        result.append(
+                            NSAttributedString(string: "\n", attributes: [.font: NSFont.systemFont(ofSize: 5)]))
+                    }
+                }
+            }
+
+            if let marker = style.marker { result.append(NSAttributedString(string: marker, attributes: attributes)) }
+            for run in runs {
+                let position = run.markdownSourcePosition
+                lastLine = position?.endLine ?? lastLine
+                let text = literal(for: run, in: parsed, code: block.code)
+                let start = result.length
+                // Repeated reference links can expand a short answer many times.
+                guard start + text.utf16.count <= 64 * 1024 else { return original }
+                let styled = styling(attributes, inline: run.inlinePresentationIntent ?? [], block: block)
+                result.append(NSAttributedString(string: text, attributes: styled))
+
+                // Match original UTF-16 offsets, never a repeated "[1]" in the
+                // rendered reply. Ambiguous source maps keep the plain answer.
+                guard !markers.isEmpty, text.contains("["), let position, let lines,
+                    let raw = MarkdownSourceLines.range(position, in: lines.rows),
+                    source.utf8[raw].elementsEqual(text.utf8)
+                else { continue }
+                let span = NSRange(raw, in: source)
+                for marker in markers where NSIntersectionRange(marker, span) == marker {
+                    let target = NSRange(location: start + marker.location - span.location, length: marker.length)
+                    for key in [NSAttributedString.Key.link, .toolTip, .font] {
+                        if let value = original.attribute(key, at: marker.location, effectiveRange: nil) {
+                            result.addAttribute(key, value: value, range: target)
+                        }
+                    }
+                    markers.remove(marker)
+                }
+            }
+        }
+        return markers.isEmpty && result.length > 0 ? result : original
+    }
+
+    private static func paragraphStyle(for block: MarkdownBlock, widths: inout [Int: CGFloat]) -> (
+        paragraph: NSParagraphStyle, marker: String?
+    ) {
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineSpacing = 3
+        paragraph.paragraphSpacing = block.listDepth > 0 ? 3 : 2
+        let depth = max(block.listDepth - 1, 0) + block.quoteDepth
+        paragraph.firstLineHeadIndent = CGFloat(min(depth, 4)) * 16
+        paragraph.headIndent = paragraph.firstLineHeadIndent
+        guard let item = block.listItem, block.cell == nil || block.cell == 0 else { return (paragraph, nil) }
+        if let width = widths[item.identity] {
+            paragraph.headIndent += width
+            paragraph.firstLineHeadIndent = paragraph.headIndent
+            return (paragraph, nil)
+        }
+        let prefix = block.ordered ? "\(item.ordinal). " : block.listDepth > 1 ? "◦ " : "• "
+        let width = ceil((prefix as NSString).size(withAttributes: [.font: body]).width)
+        widths[item.identity] = width
+        paragraph.headIndent += width
+        return (paragraph, prefix)
+    }
+
+    private static func styling(_ base: Attributes, inline: InlinePresentationIntent, block: MarkdownBlock)
+        -> Attributes
+    {
+        var attributes = base
+        let mono = block.code || inline.contains(.code)
+        let bold = block.heading != nil || inline.contains(.stronglyEmphasized) || block.tableHeader
+        let size: CGFloat = block.heading.map { $0 == 1 ? 18 : $0 == 2 ? 17 : 16 } ?? body.pointSize
+        var font = mono ? code : NSFont.systemFont(ofSize: size, weight: bold ? .semibold : .regular)
+        if inline.contains(.emphasized) { font = NSFontManager.shared.convert(font, toHaveTrait: .italicFontMask) }
+        attributes[.font] = font
+        if mono { attributes[.backgroundColor] = ReaderTextStyle.codeBackground }
+        if inline.contains(.strikethrough) { attributes[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
+        return attributes
+    }
+
+    private static func literal(for run: AttributedString.Runs.Run, in parsed: AttributedString, code: Bool) -> String {
+        let inline = run.inlinePresentationIntent ?? []
+        if !inline.intersection([.softBreak, .lineBreak]).isEmpty { return "\n" }
+        var text = String(parsed[run.range].characters)
+        if let url = run.imageURL ?? run.link {
+            // Show the actual destination so a label can't disguise it.
+            if text == "\u{fffc}" { text = "" }
+            if text != url.absoluteString {
+                return (run.imageURL != nil ? "!" : "") + "[\(text)](\(url.absoluteString))"
+            }
+        } else if (code || inline.contains(.blockHTML)) && text.hasSuffix("\n") {
+            text.removeLast()
+        }
+        return text
+    }
+}

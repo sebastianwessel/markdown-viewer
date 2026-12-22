@@ -42,7 +42,7 @@ final class ProblemReporterTests: XCTestCase {
         let failure = try XCTUnwrap(ProblemReport.Failure(known))
         let report = ProblemReport(area: .opening, failure: failure)
         XCTAssertEqual(report.diagnosticID, "open/cocoa-259")
-        XCTAssertTrue(report.preview.contains("open/cocoa-259"))
+        XCTAssertEqual(report.preview.split(separator: "\n").last, "open/cocoa-259")
         XCTAssertTrue(try XCTUnwrap(fields(report.issueURL)["context"]).contains("open/cocoa-259"))
         XCTAssertFalse(report.issueURL.absoluteString.contains("Secret"))
         XCTAssertNil(ProblemReport.Failure(NSError(domain: "private.example", code: known.code)))
@@ -50,7 +50,7 @@ final class ProblemReporterTests: XCTestCase {
         XCTAssertNil(ProblemReport(area: .general).diagnosticID)
     }
 
-    func testHelpOffersGuideThenPreviewAndCancelNeverOpensGitHub() throws {
+    func testHelpOffersGuideAndPrivacyThenPreviewAndCancelNeverOpensGitHub() throws {
         _ = NSApplication.shared
         var pages: [URL] = []
         var reviews = 0
@@ -67,13 +67,16 @@ final class ProblemReporterTests: XCTestCase {
             })
         let menu = NSMenu(title: ProblemReporter.helpTitle)
         reporter.addItems(to: menu)
-        XCTAssertEqual(menu.items.count, 3)
-        XCTAssertTrue(menu.items[1].isSeparatorItem)
+        XCTAssertEqual(menu.items.count, 4)
+        XCTAssertTrue(menu.items[2].isSeparatorItem)
         menu.performActionForItem(at: 0)
         XCTAssertEqual(pages.map(\.absoluteString), ["https://sebastianwessel.github.io/markdown-viewer/guide.html"])
-        menu.performActionForItem(at: 2)
+        menu.performActionForItem(at: menu.numberOfItems - 1)
         XCTAssertEqual(reviews, 1)
         XCTAssertEqual(pages.count, 1)
+        menu.performActionForItem(at: 1)
+        XCTAssertEqual(pages.last?.absoluteString, "https://sebastianwessel.github.io/markdown-viewer/privacy.html")
+        XCTAssertEqual(reviews, 1)
     }
 
     func testRuntimeErrorIsKeptLocalAndOnlyExplicitConfirmationOpensAForm() throws {
@@ -125,7 +128,7 @@ final class ProblemReporterTests: XCTestCase {
             }, open: { _ in false })
         let menu = NSMenu(title: ProblemReporter.helpTitle)
         reporter.addItems(to: menu)
-        menu.performActionForItem(at: 2)
+        menu.performActionForItem(at: menu.numberOfItems - 1)
         XCTAssertEqual(dialogs.count, 2)
         XCTAssertEqual(dialogs.last?.informativeText, "https://github.com/sebastianwessel/markdown-viewer/issues")
     }

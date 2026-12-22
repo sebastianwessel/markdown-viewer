@@ -1,7 +1,7 @@
 "Annotations" = "Annotations";
 "No annotations" = "No annotations";
 "Passage unavailable" = "Passage unavailable";
-"Highlight Selection" = "Highlight Selection";
+"Highlight Privately" = "Highlight Privately";
 "Add Comment…" = "Add Comment…";
 "Edit Comment…" = "Edit Comment…";
 "Attach to Selection" = "Attach to Selection";
@@ -41,3 +41,5 @@
 "Open requests" = "Open requests";
 "Finding open requests…" = "Finding open requests…";
 "No other open requests in this folder." = "No other open requests in this folder.";
+"prepareHelp" = "Select open comments to share as feedback.";
+"historyHelp" = "Compare files with a saved handoff to see which requests were addressed.";

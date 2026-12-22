@@ -1,0 +1,17 @@
+"branches" = "Branches";
+"pulls" = "Pull Requests";
+"branchesHelp" = "Compare with a local or fetched branch";
+"pullsHelp" = "Browse open pull requests on GitHub";
+"branchFailure" = "Couldn’t read this repository. Check the folder and try again.";
+"manual" = "Number or URL…";
+"loadingBranches" = "Loading branches…";
+"loadingPulls" = "Loading PRs…";
+"emptyPulls" = "No open pull requests";
+"emptyBranches" = "No other branches";
+"fetchHint" = "Fetch branches in your Git client and reopen this section.";
+"retry" = "Try Again";
+"active" = "Active comparison";
+"filter" = "Filter branches";
+"filterHelp" = "Type part of a branch name. Use the arrow keys to browse and Return to compare.";
+"noMatches" = "No matching branches";
+"resume" = "Resume #%ld  %@";

@@ -1,6 +1,10 @@
-import Foundation
 import CryptoKit
+import Foundation
 import ReaderRendering
+
+#if !APP_STORE
+    import Darwin
+#endif
 
 struct GitChange: Equatable, Sendable {
     enum Status: String, Sendable { case added, modified, deleted, renamed, untracked, clean }
@@ -9,6 +13,12 @@ struct GitChange: Equatable, Sendable {
     let oldPath: String?
     let status: Status
     var url: URL { root.appendingPathComponent(path, isDirectory: false) }
+}
+
+/// Only Markdown changes can become review inputs. Other paths supply sidebar badges only.
+struct ProjectChanges: Sendable {
+    let markdown: [GitChange]
+    let other: [String: GitChange.Status]
 }
 
 struct GitSnapshot: Sendable {
@@ -21,17 +31,23 @@ struct GitSnapshot: Sendable {
     let old: Data?
     let new: Data?
     let diff: String
+    // PR verification must match the fetched target tip, which can differ
+    // from the common ancestor whose bytes appear on the left.
+    var targetCommit: String?
+    var otherChanges: [String: GitChange.Status] = [:]
 }
 
 enum GitComparisonBaseline: Equatable, Sendable {
     case workingTree
     case branch(String)
+    case pair(source: GitComparisonBranch, target: GitComparisonBranch)
 }
 
 struct GitComparisonBranch: Equatable, Sendable {
     let ref: String
     let name: String
     let isRemote: Bool
+    var pinnedCommit: String? = nil
 }
 
 struct GitComparisonOptions: Equatable, Sendable {
@@ -55,9 +71,16 @@ enum GitInspectionError: Error {
 /// Nonisolated async entry points keep synchronous file and subprocess IO off the UI actor.
 struct GitInspection: Sendable {
     private let executable: URL
+    private let timeout: Duration
+    private let outputLimit: Int
 
-    init(executable: URL = URL(fileURLWithPath: "/usr/bin/git")) {
+    init(
+        executable: URL = URL(fileURLWithPath: "/usr/bin/git"), timeout: Duration = .seconds(30),
+        outputLimit: Int = ReaderFileData.markdownLimit
+    ) {
         self.executable = executable
+        self.timeout = timeout
+        self.outputLimit = outputLimit
     }
 
     private struct Checkout {
@@ -66,14 +89,38 @@ struct GitInspection: Sendable {
         let sourceRef: String?
     }
 
-    private func checkout(in directory: URL, expectedRoot: URL? = nil) throws -> Checkout {
-        var root = (expectedRoot ?? directory).standardizedFileURL.resolvingSymlinksInPath()
-        while !FileManager.default.fileExists(atPath: root.appendingPathComponent(".git").path) {
-            guard expectedRoot == nil, root.path != "/" else { throw GitInspectionError.notRepository }
-            root.deleteLastPathComponent()
-        }
+    /// Find the nearest checkout, including a linked worktree's regular .git file.
+    /// A broken or unsafe marker is a boundary too. Never inherit a parent's origin.
+    static func root(containing directory: URL) -> URL? {
+        #if APP_STORE
+            return nil
+        #else
+            guard directory.isFileURL else { return nil }
+            var root = directory.standardizedFileURL.resolvingSymlinksInPath()
+            var info = stat()
+            while true {
+                let marker = root.appendingPathComponent(".git", isDirectory: false)
+                if lstat(marker.path, &info) == 0 {
+                    let type = info.st_mode & S_IFMT
+                    return type == S_IFDIR || type == S_IFREG ? root : nil
+                }
+                guard errno == ENOENT, root.path != "/" else { return nil }
+                root.deleteLastPathComponent()
+            }
+        #endif
+    }
+
+    private func repositoryRoot(in directory: URL, expectedRoot: URL? = nil) throws -> URL {
+        guard let root = Self.root(containing: expectedRoot ?? directory),
+            expectedRoot == nil || root.path == expectedRoot?.standardizedFileURL.resolvingSymlinksInPath().path
+        else { throw GitInspectionError.notRepository }
         let inside = try run(["rev-parse", "--is-inside-work-tree"], in: root)
         guard inside == Data("true\n".utf8) else { throw GitInspectionError.unsupported }
+        return root
+    }
+
+    private func checkout(in directory: URL, expectedRoot: URL? = nil) throws -> Checkout {
+        let root = try repositoryRoot(in: directory, expectedRoot: expectedRoot)
         // Capture the source ref and commit together so the menu and the snapshot
         // describe the same checkout, even when HEAD switches during inspection.
         for _ in 0..<3 {
@@ -92,11 +139,78 @@ struct GitInspection: Sendable {
         return symbolic.isEmpty ? nil : String(decoding: symbolic.dropLast(), as: UTF8.self)
     }
 
-    func changes(in directory: URL) async throws -> [GitChange] {
+    func changes(in directory: URL, against ref: String? = nil) async throws -> [GitChange] {
+        try await projectChanges(in: directory, against: ref).markdown
+    }
+
+    func projectChanges(in directory: URL, against ref: String? = nil) async throws -> ProjectChanges {
         let repo = try checkout(in: directory)
-        let result = try changes(in: repo)
+        let result: ProjectChanges
+        if let ref {
+            guard let head = repo.commit else { throw GitInspectionError.branchUnavailable }
+            let target = try branchTip(ref, in: repo.root)
+            let base = try mergeBase(target, head, in: repo.root)
+            result = try changes(in: repo, base: base, head: head)
+        } else {
+            result = try changes(in: repo)
+        }
         try verifyCheckout(repo)
         return result
+    }
+
+    /// A folder can open a PR before a document has been chosen. Use the same
+    /// committed range as the reader, even if the target has advanced since branching.
+    func pullRequestFiles(in directory: URL, base: String, head: String) async throws -> [GitChange] {
+        guard Self.isCommitID(base), Self.isCommitID(head), base.utf8.count == head.utf8.count else {
+            throw GitInspectionError.unsupported
+        }
+        let root = try repositoryRoot(in: directory, expectedRoot: directory)
+        let repo = Checkout(root: root, commit: nil, sourceRef: nil)
+        let target = try pinnedCommit(base, in: root)
+        let source = try pinnedCommit(head, in: root)
+        let ancestor = try mergeBase(target, source, in: root)
+        return try changes(in: repo, base: ancestor, head: source).markdown
+    }
+
+    static func isCommitID(_ value: String) -> Bool {
+        [40, 64].contains(value.utf8.count) && value.allSatisfy { $0.isASCII && $0.isHexDigit }
+    }
+
+    /// Full IDs must name the actual commit, never a tag, a prefix or a branch alias.
+    private func pinnedCommit(_ id: String, in root: URL) throws -> String {
+        guard Self.isCommitID(id) else { throw GitInspectionError.unsupported }
+        let result = try run(
+            ["rev-parse", "--verify", "--quiet", "--end-of-options", "\(id)^{commit}"],
+            in: root, acceptOne: true)
+        let commit = String(decoding: result.dropLast(), as: UTF8.self)
+        guard commit == id.lowercased() else { throw GitInspectionError.branchUnavailable }
+        return commit
+    }
+
+    private func branchTip(_ ref: String, in root: URL) throws -> String {
+        guard !ref.contains("\0"), ref.hasPrefix("refs/heads/") || ref.hasPrefix("refs/remotes/") else {
+            throw GitInspectionError.branchUnavailable
+        }
+        // Exact lookup prevents revision operators and Git's fallback to similarly named refs.
+        do {
+            let result = try run(["show-ref", "--hash", "--verify", "--", ref], in: root)
+            let id = String(decoding: result.dropLast(), as: UTF8.self)
+            guard Self.isCommitID(id) else { throw GitInspectionError.branchUnavailable }
+            return id
+        } catch GitInspectionError.failed {
+            throw GitInspectionError.branchUnavailable
+        }
+    }
+
+    private func resolve(_ branch: GitComparisonBranch, in root: URL) throws -> String {
+        if let commit = branch.pinnedCommit { return try pinnedCommit(commit, in: root) }
+        return try branchTip(branch.ref, in: root)
+    }
+
+    private func mergeBase(_ target: String, _ head: String, in root: URL) throws -> String {
+        let ancestor = try run(["merge-base", target, head], in: root, acceptOne: true)
+        guard !ancestor.isEmpty else { throw GitInspectionError.noCommonAncestor }
+        return String(decoding: ancestor.dropLast(), as: UTF8.self)
     }
 
     func comparisonOptions(for file: URL, root: URL? = nil) async throws -> GitComparisonOptions {
@@ -127,11 +241,17 @@ struct GitInspection: Sendable {
     }
 
     private func changes(in repo: Checkout, base: String? = nil, head: String? = nil,
-                         selected: WorkingFile? = nil) throws -> [GitChange] {
+        selected: WorkingFile? = nil
+    ) throws -> ProjectChanges {
+        var other: [String: GitChange.Status] = [:]
         var files: [String: GitChange] = [:]
         func record(_ path: String, _ status: GitChange.Status, from oldPath: String? = nil) {
             let item = GitChange(root: repo.root, path: path, oldPath: oldPath, status: status)
-            if ReaderView.isMarkdownFile(item.url) { files[path] = item }
+            if ReaderView.isMarkdownFile(item.url) {
+                files[path] = item
+            } else {
+                other[item.url.path] = status
+            }
         }
         func fields(_ arguments: [String]) throws -> [String] {
             try run(arguments, in: repo.root).split(separator: 0).map {
@@ -158,9 +278,10 @@ struct GitInspection: Sendable {
                     let newMarkdown = ReaderView.isMarkdownFile(repo.root.appendingPathComponent(destination))
                     switch (oldMarkdown, newMarkdown) {
                     case (true, true): record(destination, .renamed, from: path)
-                    case (true, false): record(path, .deleted)
-                    case (false, true): record(destination, .added)
-                    case (false, false): break
+                    case (false, false): record(destination, .renamed)
+                    default:
+                        record(path, .deleted)
+                        record(destination, .added)
                     }
                 case "C":
                     guard let destination = tokens.next() else { throw GitInspectionError.failed }
@@ -175,7 +296,7 @@ struct GitInspection: Sendable {
                 }
             }
         }
-        if head != nil { return files.values.sorted { $0.path < $1.path } }
+        if head != nil { return ProjectChanges(markdown: files.values.sorted { $0.path < $1.path }, other: other) }
         for path in try fields(["ls-files", "-z", "--others", "--exclude-standard"]) {
             record(path, .untracked)
         }
@@ -221,11 +342,14 @@ struct GitInspection: Sendable {
                 }
             }
         }
-        return files.values.sorted { $0.path < $1.path }
+        return ProjectChanges(markdown: files.values.sorted { $0.path < $1.path }, other: other)
     }
 
-    private func markdownBlobs(at commit: String, in root: URL) throws -> [(path: String, id: String, isExecutable: Bool)] {
-        let tree = try run(["ls-tree", "-r", "-z", "--full-tree", commit], in: root)
+    func markdownBlobs(at commit: String, in root: URL, paths: [String] = []) throws -> [(
+        path: String, id: String, isExecutable: Bool
+    )] {
+        let tree = try run(
+            ["--literal-pathspecs", "ls-tree", "-r", "-z", "--full-tree", commit, "--"] + paths, in: root)
         return tree.split(separator: 0).compactMap { record in
             guard let separator = record.firstIndex(of: 9) else { return nil }
             let fields = record[..<separator].split(separator: 32)
@@ -237,7 +361,7 @@ struct GitInspection: Sendable {
         }
     }
 
-    private func matchesBlob(_ contents: Data, id: String) -> Bool {
+    func matchesBlob(_ contents: Data, id: String) -> Bool {
         let header = Data("blob \(contents.count)\0".utf8)
         if id.count == 64 {
             var hash = SHA256()
@@ -266,6 +390,9 @@ struct GitInspection: Sendable {
         if let context {
             repo = Checkout(root: context.root, commit: context.sourceCommit,
                             sourceRef: context.source.map { "refs/heads/" + $0 })
+        } else if case .pair = baseline {
+            let root = try repositoryRoot(in: containingDirectory(for: file))
+            repo = Checkout(root: root, commit: nil, sourceRef: nil)
         } else {
             repo = try checkout(in: containingDirectory(for: file))
         }
@@ -279,26 +406,25 @@ struct GitInspection: Sendable {
         let relative = String(path.dropFirst(repo.root.path.count + 1))
         let base: String?
         let head: String?
+        let targetCommit: String?
         switch baseline {
         case .workingTree:
             if context != nil { try verifyCheckout(repo) }
             base = repo.commit
             head = nil
+            targetCommit = nil
         case .branch(let ref):
-            guard ref.hasPrefix("refs/heads/") || ref.hasPrefix("refs/remotes/"), let commit = repo.commit else {
-                throw GitInspectionError.branchUnavailable
-            }
-            // A baseline is a literal branch ref, never a revision expression.
-            do { _ = try run(["check-ref-format", ref], in: repo.root) }
-            catch GitInspectionError.failed { throw GitInspectionError.branchUnavailable }
-            let target = try run(["rev-parse", "--verify", "--quiet", "--end-of-options", "\(ref)^{commit}"],
-                                 in: repo.root, acceptOne: true)
-            guard !target.isEmpty else { throw GitInspectionError.branchUnavailable }
-            let targetCommit = String(decoding: target.dropLast(), as: UTF8.self)
-            let ancestor = try run(["merge-base", targetCommit, commit], in: repo.root, acceptOne: true)
-            guard !ancestor.isEmpty else { throw GitInspectionError.noCommonAncestor }
-            base = String(decoding: ancestor.dropLast(), as: UTF8.self)
+            guard let commit = repo.commit else { throw GitInspectionError.branchUnavailable }
+            let tip = try branchTip(ref, in: repo.root)
+            base = try mergeBase(tip, commit, in: repo.root)
             head = commit
+            targetCommit = tip
+        case .pair(let source, let target):
+            let commit = try resolve(source, in: repo.root)
+            let tip = try resolve(target, in: repo.root)
+            base = try mergeBase(tip, commit, in: repo.root)
+            head = commit
+            targetCommit = tip
         }
         var new: Data?
         if let head {
@@ -308,7 +434,8 @@ struct GitInspection: Sendable {
         }
         let working = head == nil ? WorkingFile(path: relative, contents: new,
                                                isExecutable: executableBit(of: repo.root.appendingPathComponent(relative))) : nil
-        var files = try changes(in: repo, base: base, head: head, selected: working)
+        let project = try changes(in: repo, base: base, head: head, selected: working)
+        var files = project.markdown
         var listed = files.first { $0.path == relative }
         if head == nil, files.contains(where: { $0.oldPath == relative }) { new = nil }
         if head == nil, new == nil, let source = listed?.oldPath {
@@ -351,8 +478,16 @@ struct GitInspection: Sendable {
         }) else { throw GitInspectionError.unsupported }
         let diff = try patch(change, old: old, new: new)
         if head == nil { try verifyCheckout(repo) }
-        return GitSnapshot(change: change, changes: files, baseCommit: base, currentCommit: head,
-                           old: old, new: new, diff: diff)
+        if case .pair(let source, let target) = baseline {
+            for (branch, id) in [(source, head), (target, targetCommit)] where branch.pinnedCommit == nil {
+                guard try branchTip(branch.ref, in: repo.root) == id else {
+                    throw GitInspectionError.branchUnavailable
+                }
+            }
+        }
+        return GitSnapshot(
+            change: change, changes: files, baseCommit: base, currentCommit: head,
+            old: old, new: new, diff: diff, targetCommit: targetCommit, otherChanges: project.other)
     }
 
     private func verifyCheckout(_ pinned: Checkout) throws {
@@ -360,7 +495,7 @@ struct GitInspection: Sendable {
         guard current.commit == pinned.commit, current.sourceRef == pinned.sourceRef else { throw GitInspectionError.failed }
     }
 
-    private func disabledFilters(in root: URL) throws -> [String] {
+    func disabledFilters(in root: URL) throws -> [String] {
         let keys = try run(["config", "-z", "--name-only", "--get-regexp", #"^filter\..*\.(clean|process|required)$"#],
                            in: root, acceptOne: true)
         return try keys.split(separator: 0).flatMap { raw -> [String] in
@@ -375,8 +510,19 @@ struct GitInspection: Sendable {
         try readIfPresent(url).flatMap { String(data: $0, encoding: .utf8) }
     }
 
+    /// Pin exactly one working document without walking the whole change list.
+    func timelineSource(_ url: URL) throws -> (root: URL, head: String?, branch: String?, path: String, data: Data?) {
+        guard url.isFileURL, ReaderView.isMarkdownFile(url) else { throw GitInspectionError.unsupported }
+        let file = url.standardizedFileURL
+        let repo = try checkout(in: containingDirectory(for: file))
+        let prefix = repo.root.path + "/"
+        guard file.path.hasPrefix(prefix), !file.path.contains("\0") else { throw GitInspectionError.unsupported }
+        let path = String(file.path.dropFirst(prefix.count))
+        return (repo.root, repo.commit, repo.sourceRef, path, try readIfPresent(file))
+    }
+
     func reviewText(path: String, commit: String, root: URL) throws -> String? {
-        guard [40, 64].contains(commit.utf8.count), commit.allSatisfy(\.isHexDigit),
+        guard Self.isCommitID(commit),
             !path.isEmpty, !path.hasPrefix("/"), !path.contains("\0"),
             !path.split(separator: "/").contains("..")
         else { return nil }
@@ -403,9 +549,10 @@ struct GitInspection: Sendable {
             // The old filename of a case-only rename resolves to the new filename
             // on a case-insensitive volume. There is no separate working version.
             guard file.resolvingSymlinksInPath().path == file.path else { return nil }
-            return try Data(contentsOf: file)
-        }
-        catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
+            return try ReaderFileData.read(file, maximumBytes: outputLimit)
+        } catch CocoaError.fileReadTooLarge {
+            throw GitInspectionError.unsupported
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
             return nil
         }
     }
@@ -418,17 +565,21 @@ struct GitInspection: Sendable {
     }
 
     // Diff exactly the captured bytes, even if an editor saves again during the comparison.
-    private func patch(_ change: GitChange, old: Data?, new: Data?) throws -> String {
+    func patch(_ change: GitChange, old: Data?, new: Data?) throws -> String {
         guard change.status != .clean else { return "" }
         let manager = FileManager.default
         let folder = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        try manager.createDirectory(at: folder, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        try manager.createDirectory(
+            at: folder, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         defer { try? manager.removeItem(at: folder) }
         try old?.write(to: folder.appendingPathComponent("before"))
         try new?.write(to: folder.appendingPathComponent("after"))
-        let data = try run(["diff", "--no-index", "--no-color", "--no-ext-diff", "--no-textconv", "-U3",
-                            "--", old == nil ? "/dev/null" : "before", new == nil ? "/dev/null" : "after"],
-                           in: folder, acceptOne: true)
+        let data = try run(
+            [
+                "diff", "--no-index", "--no-color", "--no-ext-diff", "--no-textconv", "-U3",
+                "--", old == nil ? "/dev/null" : "before", new == nil ? "/dev/null" : "after",
+            ],
+            in: folder, acceptOne: true)
         let output = String(decoding: data, as: UTF8.self)
         let before = old == nil ? "/dev/null" : "a/" + (change.oldPath ?? change.path)
         let after = new == nil ? "/dev/null" : "b/" + change.path
@@ -437,26 +588,147 @@ struct GitInspection: Sendable {
         return headers + output[output.index(after: hunk.lowerBound)...]
     }
 
-    private func run(_ arguments: [String], in directory: URL, acceptOne: Bool = false) throws -> Data {
-        try Task.checkCancellation()
-        let process = Process()
-        process.executableURL = executable
-        process.currentDirectoryURL = directory
-        process.arguments = ["--no-pager", "--no-optional-locks", "-c", "core.fsmonitor=false",
-                             "-c", "core.hooksPath=/dev/null"] + arguments
-        process.environment = ["PATH": "/usr/bin:/bin", "GIT_TERMINAL_PROMPT": "0", "GIT_NO_LAZY_FETCH": "1",
-                               "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1"]
-        let pipe = Pipe()
-        process.standardOutput = pipe
-        process.standardError = FileHandle.nullDevice
-        process.standardInput = FileHandle.nullDevice
-        do { try process.run() } catch { throw GitInspectionError.unavailable }
-        let output = pipe.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
-        try Task.checkCancellation()
-        guard process.terminationStatus == 0 || (acceptOne && process.terminationStatus == 1) else {
-            throw GitInspectionError.failed
+    func run(
+        _ arguments: [String], in directory: URL, acceptOne: Bool = false,
+        input: Data? = nil, index: URL? = nil, userConfig: (file: URL, home: URL)? = nil
+    ) throws -> Data {
+        #if APP_STORE
+            throw GitInspectionError.unavailable
+        #else
+            try Task.checkCancellation()
+            let process = Process()
+            process.executableURL = executable
+            process.currentDirectoryURL = directory
+            var options =
+                [
+                    "--no-pager", "--no-optional-locks", "-c", "core.fsmonitor=false",
+                    "-c", "core.hooksPath=/dev/null",
+                ]
+            process.environment = [
+                "PATH": "/usr/bin:/bin", "GIT_TERMINAL_PROMPT": "0", "GIT_NO_LAZY_FETCH": "1",
+                // Every operation runs at the selected checkout root. If it disappears or
+                // contains an invalid .git, Git must not silently switch to a parent.
+                "GIT_CEILING_DIRECTORIES": directory.resolvingSymlinksInPath().deletingLastPathComponent().path,
+                // Inspect only the actual objects behind the pinned revisions.
+                // Deny transports even on a Git version without GIT_NO_LAZY_FETCH.
+                "GIT_NO_REPLACE_OBJECTS": "1", "GIT_ALLOW_PROTOCOL": "",
+                "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1",
+            ]
+            // Only a user-config lookup needs HOME to expand ~/ includes.
+            if let userConfig {
+                guard arguments.contains("--get") || arguments.contains("--get-regexp") else {
+                    throw GitInspectionError.unsupported
+                }
+                options += ["config", "--file", userConfig.file.path, "--includes"]
+                process.environment?["HOME"] = userConfig.home.path
+            }
+            process.arguments = options + arguments
+            if let index { process.environment?["GIT_INDEX_FILE"] = index.path }
+            let output = try runBounded(process, input: input)
+            guard process.terminationStatus == 0 || (acceptOne && process.terminationStatus == 1) else {
+                throw GitInspectionError.failed
+            }
+            return output
+        #endif
+    }
+
+    #if !APP_STORE
+        /// Both Git and GitHub CLI share cancellation and output budgets.
+        /// The caller interprets normal exit codes, including rejected reviews.
+        func runBounded(_ process: Process, input: Data? = nil) throws -> Data {
+            try Task.checkCancellation()
+            let pipe = Pipe()
+            process.standardOutput = pipe
+            process.standardError = FileHandle.nullDevice
+            do {
+                process.standardInput =
+                    try input.map { try PrivateCommandFile.make(contents: $0) }
+                    ?? FileHandle.nullDevice
+            } catch { throw GitInspectionError.unavailable }
+            let exited = DispatchSemaphore(value: 0)
+            process.terminationHandler = { _ in exited.signal() }
+            let deadline = ContinuousClock.now.advanced(by: timeout)
+            defer { try? pipe.fileHandleForReading.close() }
+            try Task.checkCancellation()
+            do { try process.run() } catch { throw GitInspectionError.unavailable }
+            do {
+                let output = try readOutput(pipe.fileHandleForReading, until: deadline)
+                // EOF can precede exit. Keep checking both deadlines even if a
+                // helper closes its stdout and then stalls.
+                while exited.wait(timeout: .now() + .milliseconds(50)) == .timedOut {
+                    try checkDeadline(deadline)
+                }
+                try checkDeadline(deadline)
+                guard process.terminationReason == .exit else { throw GitInspectionError.failed }
+                return output
+            } catch {
+                stop(process, exited: exited)
+                throw error
+            }
         }
-        return output
+
+        private func checkDeadline(_ deadline: ContinuousClock.Instant) throws {
+            try Task.checkCancellation()
+            guard ContinuousClock.now < deadline else { throw GitInspectionError.failed }
+        }
+
+        /// A blocking read-to-end can pin a cancelled comparison indefinitely.
+        /// Poll a single reader and enforce the byte budget before each append.
+        private func readOutput(_ handle: FileHandle, until deadline: ContinuousClock.Instant) throws -> Data {
+            var descriptor = pollfd(fd: handle.fileDescriptor, events: Int16(POLLIN), revents: 0)
+            var result = Data()
+            var buffer = [UInt8](repeating: 0, count: 64 * 1024)
+            while true {
+                try checkDeadline(deadline)
+                let ready = Darwin.poll(&descriptor, 1, 50)
+                if ready == 0 || (ready < 0 && errno == EINTR) { continue }
+                guard ready > 0 else { throw GitInspectionError.failed }
+                let count = buffer.withUnsafeMutableBytes { raw in
+                    Darwin.read(descriptor.fd, raw.baseAddress, raw.count)
+                }
+                if count < 0 && (errno == EINTR || errno == EAGAIN) { continue }
+                guard count >= 0 else { throw GitInspectionError.failed }
+                if count == 0 { return result }
+                guard count <= outputLimit - result.count else { throw GitInspectionError.unsupported }
+                result.append(buffer, count: count)
+            }
+        }
+
+        private func stop(_ process: Process, exited: DispatchSemaphore) {
+            guard process.isRunning else { return }
+            process.terminate()
+            guard exited.wait(timeout: .now() + .milliseconds(150)) == .timedOut, process.isRunning else { return }
+            let pid = process.processIdentifier
+            guard pid > 1 else { return }
+            // Escalate for helpers only when this child leads a private
+            // process group. Never signal the reader's own process group.
+            if getpgid(pid) == pid {
+                Darwin.killpg(pid, SIGKILL)
+            } else {
+                Darwin.kill(pid, SIGKILL)
+            }
+            process.waitUntilExit()
+        }
+    #endif
+}
+
+extension GitInspection {
+    /// Read exactly one already-listed Markdown pair. Never consult HEAD, index,
+    /// working files, or a filename supplied by the language model.
+    func branchPatch(_ change: GitChange, base: String, head: String) async throws -> String {
+        guard Self.isCommitID(base), Self.isCommitID(head),
+            [change.path, change.oldPath].compactMap({ $0 }).allSatisfy({
+                !$0.isEmpty && !$0.hasPrefix("/") && !$0.contains("\0") && !$0.contains(where: \.isNewline)
+                    && !$0.split(separator: "/").contains("..")
+                    && ReaderView.isMarkdownFile(change.root.appendingPathComponent($0))
+            })
+        else { throw GitInspectionError.unsupported }
+        let old =
+            change.status == .added ? nil : try committedFile(change.oldPath ?? change.path, at: base, in: change.root)
+        let new = change.status == .deleted ? nil : try committedFile(change.path, at: head, in: change.root)
+        guard old != nil || change.status == .added, new != nil || change.status == .deleted,
+            [old, new].compactMap({ $0 }).allSatisfy({ !$0.contains(0) && String(data: $0, encoding: .utf8) != nil })
+        else { throw GitInspectionError.unsupported }
+        return old == new ? "" : try patch(change, old: old, new: new)
     }
 }

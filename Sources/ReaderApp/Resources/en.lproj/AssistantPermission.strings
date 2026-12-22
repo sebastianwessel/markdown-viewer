@@ -1,0 +1,7 @@
+"Ask" = "Ask";
+"Always Allow" = "Always Allow";
+"Never Allow" = "Never Allow";
+"Sharing with %@" = "Sharing with %@";
+"Always allow %@ for all documents" = "Always allow %@ for all documents";
+"alwaysAllowHelp" = "Skip confirmation for saved documents, reader selections and Git versions. Drafts, notes, PR feedback, checkpoints and selected files need separate approval. Change this in Assistant or Settings.";
+"Send and Always Allow" = "Send and Always Allow";

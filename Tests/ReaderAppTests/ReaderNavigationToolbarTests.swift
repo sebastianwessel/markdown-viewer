@@ -18,35 +18,62 @@ final class ReaderNavigationToolbarTests: XCTestCase {
         _ = NSApplication.shared
         let navigation = ReaderNavigationToolbar()
         let item = navigation.makeHistoryItem(identifier: NSToolbarItem.Identifier("history-test"))
-        let stack = try XCTUnwrap(item.view as? NSStackView)
-        let overflow = try XCTUnwrap(item.menuFormRepresentation?.submenu)
-        let buttons = stack.arrangedSubviews.compactMap { $0 as? NSButton }
+        let group = try XCTUnwrap(item as? NSToolbarItemGroup)
+        let buttons = group.subitems
+        func activate(_ index: Int) throws {
+            group.selectedIndex = index
+            XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(group.action), to: group.target, from: group))
+        }
         XCTAssertEqual(buttons.count, 2)
+        XCTAssertTrue(buttons[0].toolTip?.contains("⌘[") == true)
+        XCTAssertTrue(buttons[1].toolTip?.contains("⌘]") == true)
         XCTAssertTrue(item.isNavigational)
         XCTAssertFalse(buttons[0].isEnabled)
-        XCTAssertEqual(overflow.items.map(\.isEnabled), [false, false])
+        XCTAssertEqual(buttons.map(\.isEnabled), [false, false])
         var wentBack = false
         navigation.onBack = { wentBack = true }
         let root = URL(fileURLWithPath: "/tmp/project", isDirectory: true)
         navigation.update(documentURL: root.appendingPathComponent("guide.md"), rootURL: root,
                           canGoBack: true, canGoForward: false)
-        XCTAssertTrue(buttons[0].isEnabled)
-        XCTAssertFalse(buttons[1].isEnabled)
-        XCTAssertEqual(overflow.items.map(\.isEnabled), [true, false])
-        buttons[0].performClick(nil)
+        XCTAssertEqual(buttons.map(\.isEnabled), [true, false])
+        try activate(0)
         XCTAssertTrue(wentBack)
         wentBack = false
-        let back = overflow.items[0]
-        XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(back.action), to: back.target, from: back))
-        XCTAssertTrue(wentBack)
+        try activate(1)
+        XCTAssertFalse(wentBack)
         var wentForward = false
         navigation.onForward = { wentForward = true }
         navigation.update(documentURL: root.appendingPathComponent("guide.md"), rootURL: root,
                           canGoBack: false, canGoForward: true)
         XCTAssertEqual(buttons.map(\.isEnabled), [false, true])
-        XCTAssertEqual(overflow.items.map(\.isEnabled), [false, true])
-        buttons[1].performClick(nil)
+        try activate(1)
         XCTAssertTrue(wentForward)
+    }
+
+    func testToolbarOverflowKeepsParentActionsAndRejectsAnOldPath() throws {
+        let root = URL(fileURLWithPath: "/Atlas", isDirectory: true)
+        let navigation = ReaderNavigationToolbar()
+        let item = navigation.makePathItem(identifier: .init("documentPath"))
+        let path = try XCTUnwrap(item.view as? ReaderBreadcrumb)
+        var revealed: URL?
+        navigation.onRevealFolder = { revealed = $0 }
+        navigation.update(
+            documentURL: root.appendingPathComponent("product/settings.md"), rootURL: root, canGoBack: false,
+            canGoForward: false)
+        XCTAssertEqual(item.menuFormRepresentation?.submenu?.items.map(\.title), ["Atlas", "product"])
+        let parent = try XCTUnwrap(item.menuFormRepresentation?.submenu?.items.last)
+        let action = try XCTUnwrap(parent.action)
+        XCTAssertTrue(NSApp.sendAction(action, to: parent.target, from: parent))
+        XCTAssertEqual(revealed?.lastPathComponent, "product")
+        navigation.setHistoricalTitle("settings.md — Earlier")
+        XCTAssertEqual(path.subviews.compactMap { $0 as? NSTextField }.first?.stringValue, "settings.md — Earlier")
+        navigation.setHistoricalTitle(nil)
+        navigation.update(
+            documentURL: root.appendingPathComponent("README.md"), rootURL: root, canGoBack: true, canGoForward: false)
+        revealed = nil
+        _ = NSApp.sendAction(action, to: parent.target, from: parent)
+        XCTAssertNil(revealed)
+        XCTAssertEqual(path.componentNames.last, "README.md")
     }
 
     func testPathHeaderUsesAvailableWidthAndRetainsFullComponentNames() throws {
@@ -74,6 +101,8 @@ final class ReaderNavigationToolbarTests: XCTestCase {
         header.layoutSubtreeIfNeeded()
         let folders = path.subviews.compactMap { $0 as? NSButton }.filter { !$0.isHidden && !$0.title.isEmpty }
         XCTAssertEqual(folders.count, 2)
+        navigation.update(documentURL: document, rootURL: root, canGoBack: true, canGoForward: false)
+        XCTAssertTrue(folders.allSatisfy { $0.superview === path })
         var revealed: URL?
         navigation.onRevealFolder = { revealed = $0 }
         folders[1].performClick(nil)

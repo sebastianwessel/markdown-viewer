@@ -1,0 +1,15 @@
+"menu" = "Settings…";
+"title" = "Settings";
+"defaultAssistant" = "Default Assistant";
+"lastUsed" = "Last Used";
+"defaultHelp" = "New chats use this assistant. Last Used starts with On This Mac when available.";
+"sharing" = "External Assistants";
+"verified" = "Verified";
+"notFound" = "No signed tool found";
+"guide" = "Setup Guide";
+"guideError" = "Couldn’t open guide";
+"sharingHelp" = "After installing and signing in, click Rescan. Verified means the tool’s signature was checked. Sharing applies to all documents and includes your question, selected content and recent messages.";
+"reading" = "Reading";
+"updates" = "Updates";
+"sampleTitle" = "Text Preview";
+"sample" = "At the fork, follow the ridge to the lookout or take the valley trail along the stream. Both paths lead to camp.";

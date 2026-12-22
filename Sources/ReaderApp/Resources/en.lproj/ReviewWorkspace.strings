@@ -56,11 +56,11 @@
 "Close this sheet and add a question, change or preserve request from Review." = "Close this sheet and add a question, change or preserve request from Review.";
 "Review preview" = "Review preview";
 "Select a request to preview the Markdown." = "Select a request to preview the Markdown.";
-"%d selected · Private notes and highlights are excluded. Handoffs save local snapshots." = "%d selected · Private notes and highlights are excluded. Handoffs save local snapshots.";
+"handoffPrivacy" = "Private notes and highlights stay private. A local copy is saved at handoff.";
 "Copied to the clipboard." = "Copied to the clipboard.";
 "Markdown saved." = "Markdown saved.";
 "Feedback returned." = "Feedback returned.";
-"GitHub draft created." = "GitHub draft created.";
+"GitHub review sent." = "Review sent to GitHub. Sent requests are now unchecked. Your notes remain open.";
 "Saving local snapshot…" = "Saving local snapshot…";
 "Choose Check Changes to compare with this snapshot." = "Choose Check Changes to compare with this snapshot.";
 "Since handoff" = "Since handoff";

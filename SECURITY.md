@@ -2,10 +2,20 @@
 
 ## Reporting a vulnerability
 
-Please do not publish security-sensitive details in a public issue. If private vulnerability reporting is enabled, use the repository's **Security → Advisories → Report a vulnerability** flow. Otherwise, contact the repository owner privately through a trusted channel before sharing details.
+Use GitHub’s [private vulnerability report form](https://github.com/sebastianwessel/markdown-viewer/security/advisories/new). The public issue templates and **Help → Report a Problem…** are for ordinary bugs. Keep security details out of both.
 
 Include the affected version or commit, macOS version, a minimal reproduction, the security impact, and any relevant logs with personal information removed. The maintainer can coordinate investigation and disclosure with you. No response-time or support guarantee is currently defined.
 
 ## Supported versions
 
-Security fixes are intended for the current main branch and the latest release when one exists. Older releases may not receive fixes.
+Security fixes target the current main branch and latest release. Older releases may not receive fixes.
+
+## Data and distribution
+
+Review the [privacy policy](https://sebastianwessel.github.io/markdown-viewer/privacy.html) before sharing documents. The GitHub builds can load linked HTTPS images even in Finder preview. Avoid opening untrusted documents online if the origin must remain private. Exported reviews can include excerpts. Local checkpoints can contain full file contents.
+
+Markdown Viewer 1.0 checks remote image hosts on the initial request and after redirects. It blocks literal IPs, embedded credentials and common local names. DNS resolution can still lead to a private address. Generated chat answers cannot initiate image downloads or open arbitrary links. Treat generated summaries as suggestions and verify them against the revisions.
+
+Markdown, imported companions and individual checkpoint source files have a 32 MiB read limit. Local images and private note records have a 64 MiB limit. Checkpoint JSON is limited to 128 MiB and review decisions to 4 MiB. Oversized saved records can become unreadable. Keep a backup before reducing or moving any record. The reader does not automatically delete them.
+
+The [1.0.0 release workflow](docs/releasing.md) requires Developer ID signing, Apple notarization and a Gatekeeper check before publication. Homebrew and GitHub distribute the same ZIP. The earlier 0.3.0 archive and local development builds use ad-hoc signatures. A matching checksum confirms the transfer but cannot authenticate the publisher. Follow [Apple’s guidance for opening downloaded apps](https://support.apple.com/en-us/102445) if macOS displays a warning. The [App Store rehearsal](docs/app-store.md) has different file and network permissions.

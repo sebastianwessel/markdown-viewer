@@ -3,6 +3,27 @@ import XCTest
 @testable import ReaderRendering
 
 final class MediaViewportTests: XCTestCase {
+    @MainActor
+    func testDetachedDiagramHasStableMarginsWithoutChangingInlineFraming() throws {
+        _ = NSApplication.shared
+        let diagram = try ReaderMedia.mermaid(
+            "flowchart LR\nA --> B", filename: "Atlas", appearance: NSApp.effectiveAppearance)
+        for detached in [false, true] {
+            let open: (() -> Void)? = detached ? nil : {}
+            let viewport = MediaViewport(media: diagram, openWindow: open, toggleFullScreen: {})
+            viewport.frame.size = CGSize(width: 720, height: 480)
+            viewport.layoutSubtreeIfNeeded()
+            let canvas = try XCTUnwrap(viewport.subviews.first as? MediaCanvas)
+            let margin = detached ? ReaderChrome.inset : 0
+            let expected = viewport.bounds.insetBy(dx: margin, dy: margin)
+            XCTAssertEqual(canvas.frame, expected)
+            viewport.setAccessibilityFocused(true)
+            viewport.layoutSubtreeIfNeeded()
+            XCTAssertEqual(canvas.frame, expected)
+            XCTAssertNotNil(canvas.menu?.items.first?.image)
+        }
+    }
+
     func testSmallAndLargeMediaFitAndStayCenteredDuringResize() {
         for size in [CGSize(width: 50, height: 100), CGSize(width: 3000, height: 1200)] {
             var framing = MediaFraming(imageSize: size)
@@ -21,7 +42,9 @@ final class MediaViewportTests: XCTestCase {
     func testZoomAnchorPanLimitsAndRestoringFit() {
         var framing = MediaFraming(imageSize: CGSize(width: 500, height: 200))
         framing.resize(CGSize(width: 500, height: 200))
+        XCTAssertFalse(framing.canPan)
         framing.zoom(by: 2, around: CGPoint(x: 125, y: 50))
+        XCTAssertTrue(framing.canPan)
         XCTAssertEqual(framing.imageRect.origin, CGPoint(x: -125, y: -50))
         framing.pan(dx: -2000, dy: 3000)
         XCTAssertEqual(framing.imageRect.origin, CGPoint(x: -500, y: 0))
@@ -30,6 +53,25 @@ final class MediaViewportTests: XCTestCase {
         framing.fit()
         XCTAssertEqual(framing.scale, 1.6)
         XCTAssertEqual(framing.imageRect, CGRect(x: 0, y: 140, width: 800, height: 320))
+    }
+
+    @MainActor
+    func testRestoredInspectorKeepsCurrentImageDimensionsAndSupportsCopy() throws {
+        _ = NSApplication.shared
+        let image = NSImage(size: NSSize(width: 50, height: 100))
+        var old = MediaFraming(imageSize: NSSize(width: 200, height: 100))
+        old.resize(NSSize(width: 400, height: 300))
+        old.zoom(by: 2, around: .zero)
+        let viewport = MediaViewport(media: ReaderMedia(title: "Trail", image: image), toggleFullScreen: {})
+        viewport.restoreFraming(old)
+        viewport.frame.size = old.viewportSize
+        viewport.layoutSubtreeIfNeeded()
+        XCTAssertEqual(viewport.framing.manualScale, old.manualScale)
+        XCTAssertEqual(viewport.framing.imageSize, image.size)
+        let canvas = try XCTUnwrap(viewport.nextKeyView as? MediaCanvas)
+        let copy = #selector(NSText.copy(_:))
+        XCTAssertTrue(canvas.responds(to: copy))
+        XCTAssertTrue(canvas.menu?.items.first(where: { $0.action == copy })?.target === canvas)
     }
 
     @MainActor
@@ -110,8 +152,14 @@ final class MediaViewportTests: XCTestCase {
         viewport.frame = host.bounds
         viewport.layoutSubtreeIfNeeded()
         let canvas = try XCTUnwrap(viewport.subviews.first as? MediaCanvas)
-        let tray = try XCTUnwrap(viewport.subviews.compactMap { $0 as? NSVisualEffectView }.first)
-        let zoom = try XCTUnwrap(tray.subviews.compactMap { $0 as? NSButton }.first { $0.action == NSSelectorFromString("zoomIn") })
+        let tray = try XCTUnwrap(viewport.subviews.first { $0.identifier?.rawValue == "MediaControls" })
+        func buttons(in view: NSView) -> [NSButton] {
+            view.subviews.compactMap { $0 as? NSButton } + view.subviews.flatMap { buttons(in: $0) }
+        }
+        let zoom = try XCTUnwrap(buttons(in: tray).first { $0.action == NSSelectorFromString("zoomIn") })
+        XCTAssertEqual(zoom.frame.width, ReaderChrome.actionSize)
+        XCTAssertEqual(zoom.frame.height, ReaderChrome.actionSize)
+        if #available(macOS 26, *) { XCTAssertTrue(tray is NSGlassEffectView) }
         let center = zoom.convert(NSPoint(x: zoom.bounds.midX, y: zoom.bounds.midY), to: host)
         XCTAssertTrue(tray.isHidden)
         XCTAssertEqual(canvas.frame, viewport.bounds)
@@ -163,7 +211,7 @@ final class MediaViewportTests: XCTestCase {
         viewport.frame = NSRect(x: 0, y: 25, width: 400, height: 275)
         host.layoutSubtreeIfNeeded()
         let canvas = try XCTUnwrap(viewport.subviews.first as? MediaCanvas)
-        let tray = try XCTUnwrap(viewport.subviews.compactMap { $0 as? NSVisualEffectView }.first)
+        let tray = try XCTUnwrap(viewport.subviews.first { $0.identifier?.rawValue == "MediaControls" })
         field.nextKeyView = canvas
         window.makeFirstResponder(field)
         XCTAssertTrue(tray.isHidden)

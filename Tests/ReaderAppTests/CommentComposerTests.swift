@@ -111,6 +111,8 @@ final class CommentComposerTests: XCTestCase {
             XCTAssertEqual(alert.informativeText, draft.comment)
             XCTAssertFalse(alert.buttons[0].hasDestructiveAction)
             XCTAssertTrue(alert.buttons[1].hasDestructiveAction)
+            XCTAssertNil(alert.window.defaultButtonCell)
+            XCTAssertTrue(alert.buttons[1].keyEquivalent.isEmpty)
             XCTAssertEqual(alert.buttons[0].keyEquivalent, "\u{1b}")
         }
         let highlight = try passage()

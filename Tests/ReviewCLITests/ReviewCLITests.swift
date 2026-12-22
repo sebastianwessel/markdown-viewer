@@ -204,6 +204,31 @@ final class ReviewCLITests: XCTestCase {
     }
 
     @MainActor
+    func testOversizedMessageIsDrainedWithoutLosingTheFollowingRequest() async throws {
+        var replies = [Data]()
+        let replied = expectation(description: "Respond before stdin closes")
+        let server = MCPServer(root: root) { _, _ in
+            XCTFail("No review requested")
+            return ""
+        } output: {
+            replies.append($0)
+            if replies.count == 1 { replied.fulfill() }
+        }
+        let ping = #"{"jsonrpc":"2.0","id":"🦊","method":"ping"}"#
+        let input = Pipe()
+        let reading = Task { try await server.readMessages(from: input.fileHandleForReading, limit: ping.utf8.count) }
+        try input.fileHandleForWriting.write(contentsOf: Data((ping + "\r\n").utf8))
+        await fulfillment(of: [replied], timeout: 2)
+        try input.fileHandleForWriting.write(contentsOf: Data((ping + ping + "\n" + ping).utf8))
+        try input.fileHandleForWriting.close()
+        try await reading.value
+        let messages = try replies.map { try XCTUnwrap(JSONSerialization.jsonObject(with: $0) as? [String: Any]) }
+        XCTAssertEqual(messages.compactMap { $0["id"] as? String }, ["🦊", "🦊"])
+        XCTAssertEqual(messages.count, 3)
+        XCTAssertEqual((messages[1]["error"] as? [String: Any])?["code"] as? Int, -32600)
+    }
+
+    @MainActor
     func testMCPRequestsAndCancellation() async throws {
         typealias Object = [String: Any]
         var outputs = [Object]()

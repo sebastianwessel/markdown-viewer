@@ -172,4 +172,130 @@ final class CodeLanguageTests: XCTestCase {
             XCTAssertEqual(try color("# literal", in: text), inks[3])
         }
     }
+
+    func testEveryFenceAliasColorsRepresentativeSourceInReadAndBothEditors() throws {
+        _ = NSApplication.shared
+        let cases = [
+            ("swift", "let value = 12"),
+            (
+                "js javascript jsx mjs cjs javascriptreact javascript-react js-react react node nodejs",
+                "const value = 12"
+            ),
+            (
+                "ts typescript tsx mts cts typescriptreact typescript-react ts-react ts-node",
+                "interface User { id: number }"
+            ),
+            ("python python3 py py3", "def greet(user):"),
+            ("shell sh bash zsh console shell-session bash-session", "export VAR=12"),
+            ("env .env .env.local dotenv shellenv", "PORT=8080"),
+            ("json jsonl ndjson", #"{"ready":true}"#),
+            ("json5 jsonc json-with-comments", "// note"),
+            ("yaml yml", "title: hello"),
+            ("sql sqlite mysql pgsql postgres postgresql", "SELECT 12"),
+            ("c h", "int main()"),
+            ("c++ cpp cxx cc hh hxx hpp", "constexpr int count = 12;"),
+            ("c# cs csharp", "public record Book(string Title);"),
+            ("objective-c objc objectivec obj-c", "@interface View : NSView"),
+            ("kotlin kt kts", "fun greet(user: User)"),
+            ("scala sc", "def greet(user: User)"),
+            ("dart", "final size = 10;"),
+            ("php php8", "echo $name;"),
+            ("ruby rb", "def greet(name)"),
+            ("lua luau", "local size = 2"),
+            ("r rscript", "function(count)"),
+            ("powershell pwsh ps1 psm1", "Write-Host $name"),
+            ("graphql gql", "query User($id: ID!)"),
+            ("hcl terraform tf tfvars", #"resource "demo" "test" {"#),
+            ("java", "public class Book"),
+            ("rust rs", "fn read()"),
+            ("go golang", "func run()"),
+            ("html html5 xml xhtml svg", "<title>hello</title>"),
+            ("diff patch udiff", "+ value"),
+            ("css", ".card { width: 12px; }"),
+            ("scss", "$brand: #fff;"),
+            ("toml", "[server]"),
+            ("ini cfg dosini", "port=8888"),
+            ("dockerfile docker containerfile", "FROM scratch"),
+        ]
+        let editor = NSTextView()
+        editor.isRichText = false
+        let style = MarkdownWritingStyle()
+        for (aliases, example) in cases {
+            for alias in aliases.split(separator: " ") {
+                let hint = alias.uppercased()
+                let rendered = try render(example, as: hint)
+                func palette(_ text: NSAttributedString) throws -> [NSColor] {
+                    try (0..<example.utf16.count).map { try color(example, in: text, offset: $0) }
+                }
+                let expected = try palette(rendered)
+                XCTAssertTrue(expected.contains { $0 != .labelColor }, hint)
+                let source = "🦊\n\n~~~\(hint)\n\(example)\n~~~"
+                editor.string = source
+                for live in [true, false] {
+                    style.apply(to: editor, selection: NSRange(), live: live, textSize: .standard)
+                    let storage = try XCTUnwrap(editor.textStorage)
+                    XCTAssertEqual(try palette(storage), expected, hint)
+                    XCTAssertEqual(Array(storage.string.utf8), Array(source.utf8))
+                }
+            }
+        }
+    }
+
+    func testTSXInLiveAndSourcePreservesBodyWhenChangingTheFenceHint() throws {
+        _ = NSApplication.shared
+        let snippet = #"export const greet = (user: string) => <span data-id={user.id}>{user.name}</span>; // note"#
+        let source = "> ```{.TSX .numberLines}\r\n> \(snippet)\r\n> ```\r\n\r\nAfter"
+        let editor = NSTextView()
+        editor.isRichText = false
+        let style = MarkdownWritingStyle()
+        for live in [true, false] {
+            editor.string = source
+            style.apply(to: editor, selection: NSRange(), live: live, textSize: .standard)
+            let storage = try XCTUnwrap(editor.textStorage)
+            let tokens: [(String, CodeHighlighter.Ink)] = [
+                ("export", .keyword), ("greet", .function), ("user:", .field), ("string", .type),
+                ("span ", .type), ("data-id", .field), ("id}", .field), ("name}", .field), ("// note", .comment),
+            ]
+            for (token, ink) in tokens {
+                XCTAssertEqual(try color(token, in: storage), CodeHighlighter.Ink.colors[ink], token)
+            }
+            XCTAssertEqual(try color("After", in: storage), .labelColor)
+            XCTAssertEqual(try color("```\r\n", in: storage), live ? .clear : .labelColor)
+            XCTAssertEqual(Array(storage.string.utf8), Array(source.utf8))
+            for (old, new) in [("TSX", "unsupported"), ("unsupported", "typescript-react")] {
+                let range = storage.mutableString.range(of: old)
+                storage.replaceCharacters(in: range, with: new)
+                style.apply(to: editor, selection: NSRange(), live: live, textSize: .standard)
+                XCTAssertEqual(
+                    try color("export", in: storage),
+                    new == "unsupported" ? .labelColor : CodeHighlighter.Ink.colors[.keyword])
+                XCTAssertTrue(storage.string.contains(snippet))
+            }
+        }
+    }
+
+    func testAdditionalGrammarsDistinguishStringsCommentsAndValues() throws {
+        let cases = [
+            ("cs", #"var path = @"C:\docs"; // note"#, "var", "docs", "//"),
+            ("objc", #"@property NSString *title; // note"#, "@property", "NSString", "//"),
+            ("kotlin", #"val text = "hello $name" // note"#, "val", "hello", "//"),
+            ("scala", #"val text = "hello" // note"#, "val", "hello", "//"),
+            ("dart", #"final text = "hello" // note"#, "final", "hello", "//"),
+            ("php", #"echo "hello $name"; // note"#, "echo", "hello", "//"),
+            ("rb", #"puts "hello #{name}" # note"#, "puts", "hello", "# note"),
+            ("lua", #"local text = [[hello -- literal]] -- note"#, "local", "hello", "-- note"),
+            ("r", #"value <- "hello" # note"#, "<-", "hello", "# note"),
+            ("pwsh", #"Write-Host "hello $name" # note"#, "Write-Host", "hello", "# note"),
+            ("graphql", #"query User($id: ID!) # note"#, "query", "$id", "# note"),
+            ("terraform", #"resource "hello" "service" { # note"#, "resource", "hello", "# note"),
+            ("scss", #"$brand: #abc; // note"#, "$brand", "#abc", "// note"),
+        ]
+        for (hint, code, first, second, comment) in cases {
+            let text = try render(code, as: hint)
+            let inks = try [first, second, comment].map { try color($0, in: text) }
+            XCTAssertEqual(Set(inks).count, 3, hint)
+            XCTAssertFalse(inks.contains(.labelColor), hint)
+            XCTAssertEqual(inks.last, CodeHighlighter.Ink.colors[.comment], hint)
+        }
+    }
 }

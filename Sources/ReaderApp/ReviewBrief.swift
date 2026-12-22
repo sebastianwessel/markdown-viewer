@@ -2,14 +2,13 @@ import Foundation
 import ReaderRendering
 
 func reviewBriefString(_ key: String) -> String {
-    let bundle: Bundle = Bundle.main.bundleURL.pathExtension == "app" ? .main : .module
-    return bundle.localizedString(forKey: key, value: nil, table: "ReviewBrief")
+    localized(key, table: "ReviewBrief")
 }
 
 /// A short reading order for this comparison. The renderer owns the actual diff.
 /// Each excerpt points into the untouched Markdown, even for repeated passages.
 struct ReviewBrief: Sendable, Equatable {
-    enum Priority: Int, Sendable {
+    enum Priority: Int, Sendable, CaseIterable {
         case high, normal, low
 
         var title: String {
@@ -30,6 +29,29 @@ struct ReviewBrief: Sendable, Equatable {
         let current: String?
         let beforeRange: NSRange?
         let currentRange: NSRange?
+        var transition: String?
+
+        /// A pair of values has no meaning in isolation. Keep the actual key
+        /// or sentence around the change without guessing its language or units.
+        var changeTitle: String {
+            guard let transition else { return title }
+            if let key = setting { return key + " · " + transition }
+            let old = transition.components(separatedBy: " → ")[0]
+            if let before, !old.isEmpty, let range = before.range(of: old),
+                !before[range.upperBound...].contains(old),
+                before.trimmingCharacters(in: .whitespacesAndNewlines) != old
+            {
+                let text = before.replacingCharacters(in: range, with: transition)
+                if let styled = try? AttributedString(
+                    markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))
+                {
+                    return String(styled.characters)
+                }
+                return text
+            }
+            return section + " · " + title + " · " + transition
+        }
+        var setting: String?
     }
 
     let items: [Item]
@@ -47,8 +69,9 @@ struct ReviewBrief: Sendable, Equatable {
         var updated = Sections(current, path: path)
         let old = before as NSString
         let new = current as NSString
-        var entries = [Item]()
-        var sectionOrder = [String: Int]()
+        // Stable priority buckets preserve source order and keep the full
+        // reading list linear even when a file has hundreds of short edits.
+        var entries = [[Item]](repeating: [], count: Priority.allCases.count)
         for edit in edits {
             if Task.isCancelled { break }
             let left = Passage(old, edit.before)
@@ -66,19 +89,15 @@ struct ReviewBrief: Sendable, Equatable {
             let a = left?.excerpt(focus: change.before, common: common)
             let b = right?.excerpt(focus: change.current, common: common)
             if let b, left != nil { section = updated.section(at: b.range.location) }
-            sectionOrder[section.name] = sectionOrder[section.name] ?? entries.count
-            entries.append(
+            entries[change.priority.rawValue].append(
                 Item(
                     section: section.name, priority: change.priority,
                     title: reviewBriefString(change.title), rationale: reviewBriefString(change.reason),
-                    before: a?.text, current: b?.text, beforeRange: a?.range, currentRange: b?.range))
+                    before: a?.text, current: b?.text, beforeRange: a?.range, currentRange: b?.range,
+                    transition: change.transition,
+                    setting: change.transition == nil ? nil : left?.assignment.map { String($0.key) }))
         }
-        // Stable ordering inside each group keeps keyboard navigation predictable.
-        entries.sort { lhs, rhs in
-            if lhs.priority != rhs.priority { return lhs.priority.rawValue < rhs.priority.rawValue }
-            return sectionOrder[lhs.section, default: 0] < sectionOrder[rhs.section, default: 0]
-        }
-        items = Array(entries.prefix(6))
+        items = entries.flatMap { $0 }
     }
 
     private struct Change {
@@ -87,6 +106,7 @@ struct ReviewBrief: Sendable, Equatable {
         let reason: String
         var before: String.Index? = nil
         var current: String.Index? = nil
+        var transition: String? = nil
     }
 
     private static func classify(_ left: Passage?, _ right: Passage?, heading: Bool, common: Int) -> Change {
@@ -106,8 +126,11 @@ struct ReviewBrief: Sendable, Equatable {
             old.startIndex == left.text.startIndex, new.startIndex == right.text.startIndex
         {
             if let a = left.assignment, let b = right.assignment, a.key == b.key, a.value != b.value {
+                let concise = [a.value, b.value].allSatisfy { !$0.isEmpty && $0.count <= 40 }
                 return Change(
-                    priority: .high, title: "Value changed", reason: "Verify the value and its unit or default setting."
+                    priority: .high, title: "Value changed",
+                    reason: "Verify the value and its unit or default setting.",
+                    transition: concise ? "\(a.value) → \(b.value)" : nil
                 )
             }
             if left.plain == right.plain {
@@ -122,10 +145,21 @@ struct ReviewBrief: Sendable, Equatable {
             let b = new.matches(of: rule.pattern)
             let common = zip(a, b).prefix { $0.0.output == $0.1.output }.count
             if common < a.count || common < b.count {
+                // Only pair values when the surrounding sentence is identical.
+                // An inserted step or differently named limit can shift token positions.
+                var transition: String?
+                if rule.title == "Value changed", a.count == b.count,
+                    old[..<a[common].range.lowerBound] == new[..<b[common].range.lowerBound],
+                    old[a[common].range.upperBound...] == new[b[common].range.upperBound...],
+                    a[common].output.count <= 40, b[common].output.count <= 40
+                {
+                    transition = "\(a[common].output) → \(b[common].output)"
+                }
                 return Change(
                     priority: .high, title: rule.title, reason: rule.reason,
                     before: a.indices.contains(common) ? a[common].range.lowerBound : nil,
-                    current: b.indices.contains(common) ? b[common].range.lowerBound : nil)
+                    current: b.indices.contains(common) ? b[common].range.lowerBound : nil,
+                    transition: transition)
             }
         }
         if left == nil {

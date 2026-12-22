@@ -2,87 +2,92 @@ import AppKit
 import ReaderRendering
 
 func sidebarString(_ key: String) -> String {
-    let bundle: Bundle = Bundle.main.bundleURL.pathExtension == "app" ? .main : .module
-    return bundle.localizedString(forKey: key, value: nil, table: "Sidebar")
+    localized(key, table: "Sidebar")
 }
 
 func notesUIString(_ key: String) -> String {
-    let bundle: Bundle = Bundle.main.bundleURL.pathExtension == "app" ? .main : .module
-    return bundle.localizedString(forKey: key, value: nil, table: "NotesUI")
+    localized(key, table: "NotesUI")
 }
 
 func workspaceNoteString(_ key: String) -> String {
-    let bundle: Bundle = Bundle.main.bundleURL.pathExtension == "app" ? .main : .module
-    return bundle.localizedString(forKey: key, value: nil, table: "WorkspaceNotes")
+    localized(key, table: "WorkspaceNotes")
 }
+
+enum ReaderOpenDestination: Int { case tab, window }
 
 @MainActor
 final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewDelegate {
-    private enum Tab: Int { case files, annotations }
     private enum FileScope: Int { case all, changed, recent, favorites }
 
     private let files = RepoFilesSidebar()
+    var fileList: NSOutlineView { files.keyboardTarget }
     let comparisonFooter = ComparisonFooter()
+    var repositoryNavigation: RepositoryNavigation { files.repositoryNavigation }
+    let locations = WorkspaceLocations()
+    let notesView: NSView = NSView()
+    private let noteContext = NSTextField(labelWithString: "")
+    var onShowNotes: (() -> Void)?
+    var onNotesUpdate: ((Int, Bool) -> Void)? {
+        didSet { onNotesUpdate?(openCount, filesChangedSinceHandoff) }
+    }
+    private(set) var isShowingNotes = false
     private let defaults: UserDefaults
     private var repositoryRoot: URL?
     private var activeFile: URL?
     private var revealedFolder: URL?
     var onOpenFile: ((URL) -> Void)?
+    var onPreviewDiagram: ((URL) -> Void)?
+    var onOpenSeparately: ((URL, ReaderOpenDestination) -> Void)?
+    var onProposeFile: ((URL) -> Void)?
+    var onRenameFile: ((URL) -> Void)?
+    var onTrashFile: ((URL) -> Void)?
+    var onNewDocument: ((URL) -> Void)? {
+        didSet { newDocumentButton.isEnabled = onNewDocument != nil }
+    }
     private let fileScope = NSPopUpButton(frame: .zero, pullsDown: false)
-    private let scopeList = NSStackView()
-    private let documents = NSTextField(labelWithString: sidebarString("Documents"))
-    private var scopeButtons: [NSButton] = []
-    private var compact = true
-    private let favoriteButton = NSButton()
-    private let context = NSTextField(labelWithString: "")
+    private let favoriteButton = ReaderActionButton()
+    private let newDocumentButton = ReaderActionButton()
+    private static let newDocumentSymbol = "doc.badge.plus"
     private var workspace: WorkspaceFiles?
     // Keep an arrow-key traversal stable while recording the actual open order.
     private var recentOrder: [URL]?
     private var changeRoot: URL?
-    private var changes: [String: String]?
+    private var changes: [String: GitChange.Status]?
+    private var allChanges: [String: GitChange.Status] = [:]
     private var changeStatus: String?
     private let table = NotesTableView()
     private let scroll = NSScrollView()
     private let emptyTitle = NSTextField(wrappingLabelWithString: "")
     private let guidance = NSTextField(wrappingLabelWithString: "")
     private let empty = NSStackView()
-    private let addInHeader = NSButton()
-    private let changedInHeader = NSButton()
-    private let headerActions = NSStackView()
+    private let addInHeader = ReaderActionButton()
     private var filesChangedSinceHandoff = false
     private var openCount = 0
     private let addInEmptyState = NSButton()
-    private var contextTrailing: NSLayoutConstraint!
     private let details = NSView()
     private let detailText = NSTextView()
     private let editButton = NSButton()
     private let resolveButton = NSButton()
     private let deleteButton = NSButton()
     private let attachButton = NSButton()
-    var deleteSelected: (() -> Void)?
+    var requestDeletion: ((ReviewNote) -> Void)?
     var attachSelected: (() -> Void)? {
         didSet { if isViewLoaded { updateDetail() } }
     }
     var addDocumentComment: (() -> Void)? {
         didSet { if isViewLoaded { updateGuidance() } }
     }
-    var onTabChange: ((Bool) -> Void)?
+    var onScopeChange: (() -> Void)?
     var guidedIntent: ReviewIntent? {
         didSet { if isViewLoaded { updateGuidance() } }
     }
     let actions = ReviewActionsView()
     var resolveSelected: (() -> Void)?
-    private var notesBottom: NSLayoutConstraint!
-    private var actionsBottom: NSLayoutConstraint!
-    private var contextBelowTabs: NSLayoutConstraint!
-    private var contextBelowScope: NSLayoutConstraint!
-    private var contextBelowList: NSLayoutConstraint!
     private var contentToBottom: NSLayoutConstraint!
     private var contentToFooter: NSLayoutConstraint!
     private var listToBottom: NSLayoutConstraint!
     private var listToDetail: NSLayoutConstraint!
     var editSelected: (() -> Void)?
-    private var tabs: NSSegmentedControl!
     private var notes: [ReviewNote] = []
     private var ranges: [UUID: NSRange] = [:]
     private var revealable: Set<UUID> = []
@@ -93,6 +98,10 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         super.init(nibName: nil, bundle: nil)
+        repositoryNavigation.defaults = defaults
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(recentsCleared),
+            name: WorkspaceFiles.recentsCleared, object: defaults)
         NotificationCenter.default.addObserver(
             self, selector: #selector(workspaceDidChange(_:)),
             name: WorkspaceFiles.didChange, object: defaults)
@@ -104,6 +113,12 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
         didSet {
             guard isViewLoaded, oldValue != isComparisonActive else { return }
             updateFooterVisibility()
+            if isComparisonActive {
+                // Inserting the comparison pickers shortens the file viewport.
+                // Reveal the selection once after layout, never on a background refresh.
+                view.layoutSubtreeIfNeeded()
+                files.revealSelectedRow()
+            }
             updateGuidance()
         }
     }
@@ -113,7 +128,6 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
         return notes[table.selectedRow]
     }
 
-    var isShowingNotes: Bool { tabs?.selectedSegment == Tab.annotations.rawValue }
     var selectedNote: ReviewNote? { isShowingNotes ? tableSelection : nil }
     var selectedNoteAnchor: NSView? {
         guard selectedNote != nil, !editButton.isHiddenOrHasHiddenAncestor else { return nil }
@@ -125,55 +139,28 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
 
     override func loadView() {
         let root = NSView()
-        tabs = NSSegmentedControl(
-            labels: [localized("repository.files"), sidebarString("Notes")],
-            trackingMode: .selectOne, target: self, action: #selector(chooseTab))
-        tabs.selectedSegment = Tab.files.rawValue
-        tabs.segmentDistribution = .fillEqually
-        tabs.segmentStyle = .rounded
-        tabs.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        tabs.setAccessibilityLabel(sidebarString("Sidebar view"))
         addChild(files)
         addChild(comparisonFooter)
         files.onOpenFile = { [weak self] url in
             self?.revealedFolder = nil
             self?.onOpenFile?(url)
         }
+        files.onPreviewDiagram = { [weak self] url in self?.onPreviewDiagram?(url) }
         files.onSelectFolder = { [weak self] url in
             if self?.revealedFolder != url { self?.revealedFolder = nil }
         }
-        files.fileMenu = { [weak self] url in self?.favoriteMenu(for: url) }
-        scopeList.orientation = .vertical
-        scopeList.alignment = .leading
-        scopeList.spacing = 2
-        scopeList.setAccessibilityLabel(sidebarString("Show files"))
-        for (index, option) in [
-            ("All files", "doc.on.doc"), ("Changed files", "plus.forwardslash.minus"),
+        files.onFilesExpanded = { [weak self] in self?.revealSelection(preservingCollapse: true) }
+        files.fileMenu = { [weak self] url, isFolder in self?.fileMenu(for: url, isFolder: isFolder) }
+        files.fileCommand = { [weak self] command, url in self?.perform(command, on: url) == true }
+        for (title, symbol) in [
+            ("All files", "list.bullet"), ("Changed files", "plus.forwardslash.minus"),
             ("Recents", "clock"), ("Favorites", "star"),
-        ].enumerated() {
-            let (title, symbol) = option
-            let image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+        ] {
             fileScope.addItem(withTitle: sidebarString(title))
-            fileScope.lastItem?.image = image
-            let button = FileScopeButton(
-                title: sidebarString(title), target: self, action: #selector(selectScope(_:)))
-            button.tag = index
-            button.isBordered = false
-            button.setButtonType(.pushOnPushOff)
-            button.image = image
-            button.imagePosition = .imageLeading
-            button.alignment = .left
-            button.font = .systemFont(ofSize: NSFont.systemFontSize)
-            button.cell?.lineBreakMode = .byTruncatingTail
-            button.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-            scopeButtons.append(button)
+            fileScope.lastItem?.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
         }
-        for index in [FileScope.all, .recent, .favorites, .changed] {
-            let button = scopeButtons[index.rawValue]
-            scopeList.addArrangedSubview(button)
-            button.widthAnchor.constraint(equalTo: scopeList.widthAnchor).isActive = true
-            button.heightAnchor.constraint(equalToConstant: 27).isActive = true
-        }
+        fileScope.identifier = .init("fileScope")
+        fileScope.imagePosition = .imageOnly
         fileScope.item(at: FileScope.changed.rawValue)?.isHidden = true
         fileScope.target = self
         fileScope.action = #selector(switchScope)
@@ -181,18 +168,32 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
         fileScope.cell?.lineBreakMode = .byTruncatingTail
         fileScope.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         fileScope.setAccessibilityLabel(sidebarString("Show files"))
-        favoriteButton.isBordered = false
-        favoriteButton.imagePosition = .imageOnly
-        favoriteButton.setButtonType(.pushOnPushOff)
-        favoriteButton.target = self
-        favoriteButton.action = #selector(toggleFavorite(_:))
-        for heading in [documents, context] {
-            heading.font = .systemFont(ofSize: 12, weight: .semibold)
-            heading.textColor = .secondaryLabelColor
-            heading.lineBreakMode = .byTruncatingMiddle
-            heading.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        for button in [favoriteButton, newDocumentButton] {
+            button.target = self
         }
+        favoriteButton.setButtonType(.pushOnPushOff)
+        favoriteButton.action = #selector(toggleFavorite(_:))
+        let newTitle = writingString("newDocument")
+        newDocumentButton.identifier = .init("newDocument")
+        ReaderChrome.configureAction(newDocumentButton, title: newTitle, symbol: Self.newDocumentSymbol)
+        newDocumentButton.toolTip = newTitle + " (⌘N)"
+        newDocumentButton.isEnabled = onNewDocument != nil
+        newDocumentButton.action = #selector(createDocument(_:))
+        noteContext.font = .systemFont(ofSize: 12, weight: .semibold)
+        noteContext.textColor = .secondaryLabelColor
+        noteContext.lineBreakMode = .byTruncatingMiddle
+        noteContext.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         updateFavorites()
+        configureFileLayout(root)
+        configureNotes()
+        view = root
+        updateFooterVisibility()
+        updateContext()
+        updateGuidance()
+        updateDetail()
+    }
+
+    private func configureNotes() {
         table.addTableColumn(NSTableColumn(identifier: .init("note")))
         table.columnAutoresizingStyle = .lastColumnOnlyAutoresizingStyle
         table.style = .sourceList
@@ -236,20 +237,7 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
             button.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
             button.cell?.lineBreakMode = .byTruncatingTail
         }
-        addInHeader.isBordered = false
-        addInHeader.image = NSImage(systemSymbolName: "plus.bubble", accessibilityDescription: nil)
-        addInHeader.imagePosition = .imageOnly
-        changedInHeader.isBordered = false
-        changedInHeader.image = NSImage(systemSymbolName: "plus.forwardslash.minus", accessibilityDescription: nil)
-        changedInHeader.imagePosition = .imageOnly
-        changedInHeader.toolTip = workspaceNoteString("Show Changed Files")
-        changedInHeader.setAccessibilityLabel(changedInHeader.toolTip)
-        changedInHeader.target = self
-        changedInHeader.action = #selector(returnToChanges)
-        headerActions.spacing = 4
-        headerActions.addArrangedSubview(changedInHeader)
-        headerActions.addArrangedSubview(addInHeader)
-        addInEmptyState.controlSize = .small
+        ReaderChrome.configureAction(addInHeader, title: addInHeader.title, symbol: "plus.bubble")
         let detailScroll = NSScrollView()
         detailScroll.drawsBackground = false
         detailScroll.hasVerticalScroller = true
@@ -312,92 +300,86 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
             deleteButton.widthAnchor.constraint(equalToConstant: 30),
             attachButton.widthAnchor.constraint(equalToConstant: 30),
         ])
-        let contentEnd = NSLayoutGuide()
-        root.addLayoutGuide(contentEnd)
-        for child in [
-            tabs!, fileScope, documents, scopeList, favoriteButton, context,
-            files.view, scroll, empty, headerActions, details, actions, comparisonFooter.view,
-        ] as [NSView] {
+        for child in [noteContext, addInHeader, scroll, empty, details, actions] as [NSView] {
             child.translatesAutoresizingMaskIntoConstraints = false
-            root.addSubview(child)
+            notesView.addSubview(child)
         }
-        contextTrailing = context.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -16)
         NSLayoutConstraint.activate([
-            tabs.topAnchor.constraint(equalTo: root.safeAreaLayoutGuide.topAnchor, constant: 12),
-            tabs.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 12),
-            tabs.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -12),
-            fileScope.topAnchor.constraint(equalTo: tabs.bottomAnchor, constant: 8),
-            fileScope.leadingAnchor.constraint(equalTo: tabs.leadingAnchor),
-            fileScope.trailingAnchor.constraint(equalTo: favoriteButton.leadingAnchor, constant: -6),
-            documents.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 16),
-            documents.trailingAnchor.constraint(equalTo: fileScope.trailingAnchor),
-            documents.centerYAnchor.constraint(equalTo: fileScope.centerYAnchor),
-            scopeList.leadingAnchor.constraint(equalTo: tabs.leadingAnchor),
-            scopeList.trailingAnchor.constraint(equalTo: tabs.trailingAnchor),
-            scopeList.topAnchor.constraint(equalTo: fileScope.bottomAnchor, constant: 4),
-            favoriteButton.trailingAnchor.constraint(equalTo: tabs.trailingAnchor),
-            favoriteButton.centerYAnchor.constraint(equalTo: fileScope.centerYAnchor),
-            favoriteButton.widthAnchor.constraint(equalToConstant: 24),
-            favoriteButton.heightAnchor.constraint(equalToConstant: 24),
-            context.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 16),
-            contextTrailing,
-            headerActions.trailingAnchor.constraint(equalTo: tabs.trailingAnchor),
-            headerActions.centerYAnchor.constraint(equalTo: context.centerYAnchor),
-            changedInHeader.widthAnchor.constraint(equalToConstant: 26),
-            changedInHeader.heightAnchor.constraint(equalToConstant: 24),
-            addInHeader.widthAnchor.constraint(equalToConstant: 26),
-            addInHeader.heightAnchor.constraint(equalToConstant: 24),
+            addInHeader.trailingAnchor.constraint(equalTo: notesView.trailingAnchor, constant: -10),
+            addInHeader.topAnchor.constraint(equalTo: notesView.topAnchor, constant: 6),
+            addInHeader.widthAnchor.constraint(equalToConstant: ReaderChrome.actionSize),
+            addInHeader.heightAnchor.constraint(equalToConstant: ReaderChrome.actionSize),
+            noteContext.leadingAnchor.constraint(equalTo: notesView.leadingAnchor, constant: 12),
+            noteContext.trailingAnchor.constraint(equalTo: addInHeader.leadingAnchor, constant: -4),
+            noteContext.centerYAnchor.constraint(equalTo: addInHeader.centerYAnchor),
+            scroll.topAnchor.constraint(equalTo: addInHeader.bottomAnchor, constant: 4),
+            scroll.leadingAnchor.constraint(equalTo: notesView.leadingAnchor),
+            scroll.trailingAnchor.constraint(equalTo: notesView.trailingAnchor),
             emptyTitle.widthAnchor.constraint(equalTo: empty.widthAnchor),
             guidance.widthAnchor.constraint(equalTo: empty.widthAnchor),
             addInEmptyState.widthAnchor.constraint(lessThanOrEqualTo: empty.widthAnchor),
-            empty.topAnchor.constraint(equalTo: context.bottomAnchor, constant: 24),
-            empty.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 12),
-            empty.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -12),
-            details.leadingAnchor.constraint(equalTo: root.leadingAnchor),
-            details.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-            actions.leadingAnchor.constraint(equalTo: root.leadingAnchor),
-            actions.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            empty.topAnchor.constraint(equalTo: scroll.topAnchor, constant: 12),
+            empty.leadingAnchor.constraint(equalTo: notesView.leadingAnchor, constant: 12),
+            empty.trailingAnchor.constraint(equalTo: notesView.trailingAnchor, constant: -12),
+            details.leadingAnchor.constraint(equalTo: notesView.leadingAnchor),
+            details.trailingAnchor.constraint(equalTo: notesView.trailingAnchor),
+            details.heightAnchor.constraint(equalTo: notesView.heightAnchor, multiplier: 0.30),
             details.bottomAnchor.constraint(equalTo: actions.topAnchor),
-            comparisonFooter.view.leadingAnchor.constraint(equalTo: root.leadingAnchor),
-            comparisonFooter.view.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-            comparisonFooter.view.bottomAnchor.constraint(equalTo: root.bottomAnchor),
-            contentEnd.leadingAnchor.constraint(equalTo: root.leadingAnchor),
-            contentEnd.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-            contentEnd.heightAnchor.constraint(equalToConstant: 0),
-            details.heightAnchor.constraint(equalTo: root.heightAnchor, multiplier: 0.30),
+            actions.leadingAnchor.constraint(equalTo: notesView.leadingAnchor),
+            actions.trailingAnchor.constraint(equalTo: notesView.trailingAnchor),
+            actions.bottomAnchor.constraint(equalTo: notesView.bottomAnchor),
         ])
-        for pane in [files.view, scroll] {
-            NSLayoutConstraint.activate([
-                pane.topAnchor.constraint(equalTo: context.bottomAnchor, constant: 4),
-                pane.leadingAnchor.constraint(equalTo: root.leadingAnchor),
-                pane.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-            ])
-        }
-        contextBelowTabs = context.topAnchor.constraint(equalTo: tabs.bottomAnchor, constant: 16)
-        contextBelowScope = context.topAnchor.constraint(equalTo: fileScope.bottomAnchor, constant: 12)
-        contextBelowList = context.topAnchor.constraint(equalTo: scopeList.bottomAnchor, constant: 16)
-        contentToBottom = contentEnd.topAnchor.constraint(equalTo: root.bottomAnchor)
-        contentToFooter = contentEnd.topAnchor.constraint(equalTo: comparisonFooter.view.topAnchor)
-        files.view.bottomAnchor.constraint(equalTo: contentEnd.topAnchor).isActive = true
-        notesBottom = actions.topAnchor.constraint(equalTo: contentEnd.topAnchor)
-        actionsBottom = actions.bottomAnchor.constraint(equalTo: contentEnd.topAnchor)
         listToBottom = scroll.bottomAnchor.constraint(equalTo: actions.topAnchor)
         listToDetail = scroll.bottomAnchor.constraint(equalTo: details.topAnchor)
-        view = root
-        updateFooterVisibility()
-        switchTab()
+        notesView.postsFrameChangedNotifications = true
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(updateNoteButtons),
+            name: NSView.frameDidChangeNotification, object: notesView)
     }
 
-    override func viewWillLayout() {
-        super.viewWillLayout()
-        updateTabLabels()
-        let showTitle = view.bounds.width >= (attachButton.isHidden || resolveButton.isHidden ? 225 : 260)
+    @objc private func updateNoteButtons() {
+        let showTitle = notesView.bounds.width >= (attachButton.isHidden || resolveButton.isHidden ? 225 : 260)
         let position: NSControl.ImagePosition = showTitle ? .imageLeading : .imageOnly
         if editButton.imagePosition != position { editButton.imagePosition = position }
-        let next = view.safeAreaRect.height < 520
-        guard next != compact else { return }
-        compact = next
-        updateContext()
+    }
+
+    private func configureFileLayout(_ root: NSView) {
+        let folder = locations.menu
+        let places = locations.places
+        let footer = comparisonFooter.view
+        for child in [fileScope, favoriteButton, newDocumentButton, folder, places, files.view, footer] as [NSView] {
+            child.translatesAutoresizingMaskIntoConstraints = false
+            root.addSubview(child)
+        }
+        NSLayoutConstraint.activate([
+            folder.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 12),
+            folder.topAnchor.constraint(equalTo: root.safeAreaLayoutGuide.topAnchor, constant: 6),
+            folder.heightAnchor.constraint(equalToConstant: ReaderChrome.actionSize),
+            // Pop-up button frames extend beyond their Auto Layout alignment rects.
+            folder.trailingAnchor.constraint(equalTo: fileScope.leadingAnchor, constant: -8),
+            fileScope.centerYAnchor.constraint(equalTo: folder.centerYAnchor),
+            fileScope.widthAnchor.constraint(equalToConstant: 40),
+            fileScope.trailingAnchor.constraint(equalTo: favoriteButton.leadingAnchor, constant: -4),
+            favoriteButton.centerYAnchor.constraint(equalTo: folder.centerYAnchor),
+            favoriteButton.widthAnchor.constraint(equalToConstant: ReaderChrome.actionSize),
+            favoriteButton.heightAnchor.constraint(equalToConstant: ReaderChrome.actionSize),
+            favoriteButton.trailingAnchor.constraint(equalTo: newDocumentButton.leadingAnchor, constant: -4),
+            newDocumentButton.centerYAnchor.constraint(equalTo: folder.centerYAnchor),
+            newDocumentButton.widthAnchor.constraint(equalTo: favoriteButton.widthAnchor),
+            newDocumentButton.heightAnchor.constraint(equalTo: favoriteButton.heightAnchor),
+            newDocumentButton.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -8),
+            places.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 12),
+            places.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -12),
+            places.topAnchor.constraint(equalTo: root.safeAreaLayoutGuide.topAnchor, constant: 10),
+            files.view.topAnchor.constraint(equalTo: folder.bottomAnchor, constant: 6),
+            files.view.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            files.view.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            footer.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            footer.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            footer.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+        ])
+        contentToBottom = files.view.bottomAnchor.constraint(equalTo: root.bottomAnchor)
+        contentToFooter = files.view.bottomAnchor.constraint(equalTo: footer.topAnchor)
     }
 
     private func updateFooterVisibility() {
@@ -408,33 +390,40 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
         (isComparisonActive ? contentToFooter : contentToBottom)?.isActive = true
     }
 
-    @objc private func returnToChanges() {
-        guard isShowingNotes, !changedInHeader.isHidden, isComparisonActive, changeRoot != nil else { return }
-        showChangedFiles()
-        onTabChange?(false)
+    func leaveChangedFiles() {
+        guard isShowingChangedFiles else { return }
+        fileScope.selectItem(at: FileScope.all.rawValue)
+        revealedFolder = nil
+        updateContext()
+        updateFiles()
     }
 
     func showChangedFiles() {
         _ = view
         guard changeRoot != nil else { return }
-        tabs.selectedSegment = Tab.files.rawValue
         fileScope.selectItem(at: FileScope.changed.rawValue)
         revealedFolder = nil
-        switchTab()
+        updateContext()
         updateFiles()
     }
 
+    /// Overlay the visible revision without changing repository status or membership in Changed Files.
+    func setHistoricalFile(_ url: URL?) {
+        files.setHistoricalFile(url)
+    }
+
     func setChangedFiles(
-        _ files: [(url: URL, label: String)]?, root: URL? = nil,
+        _ files: [(url: URL, status: GitChange.Status)]?, root: URL? = nil, other: [String: GitChange.Status] = [:],
         showChanges: Bool = false, loading: Bool = false
     ) {
         _ = view
         changeRoot = root
         changes = files.map {
             Dictionary(
-                $0.map { ($0.url.standardizedFileURL.path, $0.label) },
+                $0.map { ($0.url.standardizedFileURL.path, $0.status) },
                 uniquingKeysWith: { _, latest in latest })
         }
+        allChanges = other.merging(changes ?? [:]) { _, markdown in markdown }
         changeStatus =
             loading
             ? localized("comparison.loading")
@@ -444,14 +433,13 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
         if !canShowChanges && isShowingChangedFiles {
             fileScope.selectItem(at: FileScope.all.rawValue)
         } else if canShowChanges && showChanges {
-            tabs.selectedSegment = Tab.files.rawValue
             fileScope.selectItem(at: FileScope.changed.rawValue)
             revealedFolder = nil
         }
         fileScope.toolTip = changeStatus
         fileScope.setAccessibilityHelp(changeStatus)
-        switchTab()
-        if !updateFiles(), showChanges { revealSelection() }
+        updateContext()
+        if !updateFiles(preservingCollapse: !showChanges), showChanges { revealSelection() }
     }
 
     func setRepositoryRoot(_ root: URL) {
@@ -463,22 +451,40 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
             workspace = WorkspaceFiles(root: directory, defaults: defaults)
             repositoryRoot = directory
             updateFavorites()
-            switchTab()
+            updateContext()
         }
         updateFiles()
     }
 
     @objc private func switchScope() {
-        onTabChange?(false)
+        onScopeChange?()
         revealedFolder = nil
         recentOrder = nil
         updateContext()
         if !updateFiles() { revealSelection() }
     }
 
-    @objc private func selectScope(_ sender: NSButton) {
-        fileScope.selectItem(at: sender.tag)
-        switchScope()
+    private static func isRecentKey(_ key: String) -> Bool {
+        key.hasPrefix(WorkspaceFiles.recentPrefix) || key.hasPrefix(RepositoryNavigation.recentPrefix)
+    }
+
+    static func hasRecents(defaults: UserDefaults = .standard) -> Bool {
+        defaults.dictionaryRepresentation().keys.contains { isRecentKey($0) }
+    }
+
+    /// File → Open Recent → Clear Menu also clears per-folder lists in all open
+    /// readers, including lists cached to keep keyboard traversal stable.
+    static func clearRecents(defaults: UserDefaults = .standard) {
+        for key in defaults.dictionaryRepresentation().keys where isRecentKey(key) {
+            defaults.removeObject(forKey: key)
+        }
+        NotificationCenter.default.post(name: WorkspaceFiles.recentsCleared, object: defaults)
+    }
+
+    @objc private func recentsCleared() {
+        repositoryNavigation.clearRecentPull()
+        recentOrder = nil
+        if isViewLoaded, scope == .recent { updateFiles(forceReload: true) }
     }
 
     @objc private func workspaceDidChange(_ notification: Notification) {
@@ -488,28 +494,18 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
     }
 
     private func updateContext() {
-        updateTabLabels()
-        let inFiles = tabs.selectedSegment == Tab.files.rawValue
-        fileScope.isHidden = !inFiles || !compact
-        documents.isHidden = !inFiles || compact
-        scopeList.isHidden = !inFiles || compact
-        favoriteButton.isHidden = !inFiles
-        for button in scopeButtons {
-            button.state = button.tag == scope.rawValue ? .on : .off
-            button.isHidden = fileScope.item(at: button.tag)?.isHidden ?? true
-            if button.tag == FileScope.changed.rawValue { button.toolTip = changeStatus }
-        }
-        let next: NSLayoutConstraint =
-            !inFiles ? contextBelowTabs : compact ? contextBelowScope : contextBelowList
-        if !next.isActive {
-            NSLayoutConstraint.deactivate([contextBelowTabs, contextBelowScope, contextBelowList])
-            next.isActive = true
-        }
-        let location =
-            inFiles ? (isShowingChangedFiles ? changeRoot : nil) ?? repositoryRoot : activeFile
-        context.stringValue = location?.lastPathComponent ?? ""
-        context.toolTip = location?.path
-        context.setAccessibilityHelp(location?.path)
+        let folder = (isShowingChangedFiles ? changeRoot : nil) ?? repositoryRoot
+        files.view.isHidden = folder == nil
+        fileScope.isHidden = folder == nil
+        favoriteButton.isHidden = folder == nil
+        newDocumentButton.isHidden = repositoryRoot == nil
+        if let folder { locations.display(folder) }
+        let count = changeStatus == nil ? changes?.count : nil
+        let title = sidebarString("Changed files")
+        let detail = count.map { title + " (\($0))" } ?? title
+        fileScope.item(at: FileScope.changed.rawValue)?.toolTip = changeStatus ?? detail
+        fileScope.contentTintColor = scope == .all ? nil : .controlAccentColor
+        fileScope.setAccessibilityHelp(isShowingChangedFiles ? changeStatus ?? detail : fileScope.selectedItem?.title)
     }
 
     private func updateFavorites() {
@@ -519,26 +515,174 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
         favoriteButton.state = marked ? .on : .off
         favoriteButton.isEnabled = activeFile.flatMap { workspace?.relativePath(for: $0) } != nil
         let title = sidebarString(marked ? "Remove from Favorites" : "Add to Favorites")
-        favoriteButton.image = NSImage(
-            systemSymbolName: marked ? "star.fill" : "star", accessibilityDescription: nil)
+        ReaderChrome.configureAction(favoriteButton, title: title, symbol: marked ? "star.fill" : "star")
         favoriteButton.toolTip = [title, activeFile?.lastPathComponent].compactMap { $0 }.joined(
             separator: "\n")
         favoriteButton.setAccessibilityLabel(title)
         favoriteButton.setAccessibilityHelp(activeFile?.lastPathComponent)
     }
 
-    private func favoriteMenu(for url: URL) -> NSMenu? {
-        guard let workspace, workspace.relativePath(for: url) != nil else { return nil }
-        let marked = workspace.favorites.contains { $0.path == url.path }
+    var draftDirectory: URL? {
+        guard let root = repositoryRoot else { return nil }
+        if let folder = revealedFolder ?? files.selectedFolder, isDraftFolder(folder) { return folder }
+        if let file = activeFile, workspace?.relativePath(for: file) != nil, ReaderWindow.isReadableOriginal(file) {
+            let folder = file.deletingLastPathComponent()
+            if isDraftFolder(folder) { return folder }
+        }
+        return isDraftFolder(root) ? root : nil
+    }
+
+    // Changed files can contain virtual folders, or paths outside a nested workspace.
+    private func isDraftFolder(_ url: URL) -> Bool {
+        guard let root = repositoryRoot, url.isFileURL, url.pathComponents.starts(with: root.pathComponents),
+            url.resolvingSymlinksInPath().path == url.path,
+            let values = try? url.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey])
+        else { return false }
+        return values.isDirectory == true && values.isPackage != true
+    }
+
+    @objc private func createDocument(_ sender: Any) {
+        if let item = sender as? NSMenuItem {
+            guard let folder = item.representedObject as? URL, isDraftFolder(folder) else { return }
+            onNewDocument?(folder)
+        } else if let folder = draftDirectory {
+            onNewDocument?(folder)
+        }
+    }
+
+    private func hasLocalFile(_ url: URL) -> Bool {
+        guard url.isFileURL, ReaderView.isMarkdownFile(url),
+            workspace?.relativePath(for: url) != nil || (isShowingChangedFiles && changes?[url.path] != nil)
+        else { return false }
+        return ReaderWindow.isReadableOriginal(url)
+    }
+
+    private func hasProjectFile(_ url: URL) -> Bool {
+        guard url.isFileURL, let root = repositoryRoot,
+            url.pathComponents.starts(with: root.pathComponents)
+        else { return false }
+        return ReaderWindow.isReadableOriginal(url)
+    }
+
+    private func canMoveFile(_ url: URL) -> Bool {
+        workspace?.relativePath(for: url) != nil
+            && FileManager.default.isWritableFile(atPath: url.deletingLastPathComponent().path)
+    }
+
+    private func fileMenu(for url: URL, isFolder: Bool) -> NSMenu? {
         let menu = NSMenu()
-        let title = sidebarString(marked ? "Remove from Favorites" : "Add to Favorites")
-        let item = menu.addItem(
-            withTitle: title, action: #selector(toggleFavorite(_:)), keyEquivalent: "")
-        item.image = NSImage(
-            systemSymbolName: marked ? "star.slash" : "star", accessibilityDescription: nil)
-        item.representedObject = url
-        item.target = self
-        return menu
+        @discardableResult
+        func add(_ title: String, _ symbol: String, _ action: Selector, tag: Int = 0) -> NSMenuItem {
+            let item = menu.addItem(withTitle: title, action: action, keyEquivalent: "")
+            item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+            item.representedObject = url
+            item.target = self
+            item.tag = tag
+            return item
+        }
+        func command(
+            _ action: SidebarFileCommand, _ title: String, _ symbol: String,
+            key: String = "", modifiers: NSEvent.ModifierFlags = []
+        ) {
+            let item = add(title, symbol, #selector(performFileCommand(_:)), tag: action.rawValue)
+            item.keyEquivalent = key
+            item.keyEquivalentModifierMask = modifiers
+        }
+        let local = !isFolder && hasLocalFile(url)
+        let folder = isFolder ? url : url.deletingLastPathComponent()
+        if onNewDocument != nil, isFolder || local, isDraftFolder(folder) {
+            add(writingString("newDocument"), Self.newDocumentSymbol, #selector(createDocument(_:)))
+                .representedObject = folder
+        }
+        if isFolder { return menu.numberOfItems == 0 ? nil : menu }
+        if ReaderMedia.isMermaidFile(url), hasProjectFile(url), onPreviewDiagram != nil {
+            add(sidebarString("previewDiagram"), "eye", #selector(previewDiagram(_:)))
+        }
+        if local, onOpenSeparately != nil {
+            add(
+                sidebarString("Open in New Tab"), "plus.square.on.square", #selector(openSeparately(_:)),
+                tag: ReaderOpenDestination.tab.rawValue)
+            add(
+                sidebarString("Open in New Window"), "macwindow", #selector(openSeparately(_:)),
+                tag: ReaderOpenDestination.window.rawValue)
+        }
+        let movable = local && canMoveFile(url)
+        if local || (!ReaderView.isMarkdownFile(url) && hasProjectFile(url)) {
+            if menu.numberOfItems > 0 { menu.addItem(.separator()) }
+            command(.reveal, localized("Show in Finder"), "folder")
+            command(
+                .copyPath, localized("copyPath", table: "Files"), "doc.on.doc", key: "c",
+                modifiers: [.option, .command])
+            if movable, onRenameFile != nil {
+                command(.rename, localized("rename", table: "Files"), "pencil", key: "\r")
+            }
+        }
+        if let workspace, workspace.relativePath(for: url) != nil {
+            if menu.numberOfItems > 0 { menu.addItem(.separator()) }
+            let marked = workspace.favorites.contains { $0.path == url.path }
+            add(
+                sidebarString(marked ? "Remove from Favorites" : "Add to Favorites"),
+                marked ? "star.slash" : "star", #selector(toggleFavorite(_:)))
+        }
+        if local, workspace?.relativePath(for: url) != nil, ReaderDistribution.current.supportsExternalTools,
+            repositoryNavigation.canPropose(url), onProposeFile != nil
+        {
+            menu.addItem(.separator())
+            add(FileProposal.title, "arrow.triangle.pull", #selector(proposeFile(_:)))
+        }
+        if movable, onTrashFile != nil {
+            menu.addItem(.separator())
+            command(.trash, localized("trash", table: "Files"), "trash", key: "\u{8}", modifiers: .command)
+        }
+        return menu.numberOfItems == 0 ? nil : menu
+    }
+
+    @objc private func previewDiagram(_ item: NSMenuItem) {
+        guard let url = item.representedObject as? URL, ReaderMedia.isMermaidFile(url), hasProjectFile(url) else {
+            return
+        }
+        onPreviewDiagram?(url)
+    }
+
+    @objc private func proposeFile(_ item: NSMenuItem) {
+        guard let url = item.representedObject as? URL, hasLocalFile(url), repositoryNavigation.canPropose(url),
+            workspace?.relativePath(for: url) != nil
+        else { return }
+        onProposeFile?(url)
+    }
+
+    @objc private func performFileCommand(_ item: NSMenuItem) {
+        guard let command = SidebarFileCommand(rawValue: item.tag), let url = item.representedObject as? URL else {
+            return
+        }
+        perform(command, on: url)
+    }
+
+    @discardableResult
+    private func perform(_ command: SidebarFileCommand, on url: URL) -> Bool {
+        guard view.window?.attachedSheet == nil,
+            hasLocalFile(url)
+                || ((command == .copyPath || command == .reveal) && !ReaderView.isMarkdownFile(url)
+                    && hasProjectFile(url))
+        else { return false }
+        switch command {
+        case .rename, .trash:
+            guard let callback = command == .rename ? onRenameFile : onTrashFile, canMoveFile(url) else { return false }
+            callback(url)
+        case .reveal:
+            NSWorkspace.shared.activateFileViewerSelecting([url])
+        case .copyPath:
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(url.path, forType: .string)
+        }
+        return true
+    }
+
+    @objc private func openSeparately(_ sender: NSMenuItem) {
+        guard let url = sender.representedObject as? URL, hasLocalFile(url),
+            let destination = ReaderOpenDestination(rawValue: sender.tag)
+        else { return }
+        onOpenSeparately?(url, destination)
     }
 
     @objc private func toggleFavorite(_ sender: Any) {
@@ -550,8 +694,24 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
         updateFiles(forceReload: true)
     }
 
+    func fileMoved(from source: URL, to destination: URL?) {
+        guard let workspace, workspace.relativePath(for: source) != nil else { return }
+        workspace.fileMoved(from: source, to: destination)
+        let target = destination.flatMap { workspace.relativePath(for: $0) == nil ? nil : $0 }
+        if activeFile?.path == source.path { setActiveFile(target) }
+        // Preserve the sequence frozen for arrow-key navigation in Recents.
+        if let order = recentOrder, order.contains(where: { $0.path == source.path }) {
+            recentOrder = order.compactMap { url in
+                if url.path == source.path { return target }
+                return url.path == target?.path ? nil : url
+            }
+        }
+        updateFavorites()
+        updateFiles(forceReload: true, preservingCollapse: true)
+    }
+
     @discardableResult
-    private func updateFiles(forceReload: Bool = false) -> Bool {
+    private func updateFiles(forceReload: Bool = false, preservingCollapse: Bool = false) -> Bool {
         let changedOnly = isShowingChangedFiles
         guard let root = (changedOnly ? changeRoot : nil) ?? repositoryRoot else { return false }
         if let workspace, scope == .recent || scope == .favorites {
@@ -562,31 +722,38 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
                 changes: changes ?? [:], title: sidebarString(recent ? "Recents" : "Favorites"),
                 emptyText: sidebarString(recent ? "No recent files." : "Star a document to keep it here."),
                 forceReload: forceReload)
-            revealSelection()
+            revealSelection(preservingCollapse: preservingCollapse)
             return true
         }
         if files.setRoot(
-            root, changes: changes ?? [:], changedOnly: changedOnly,
+            root, changes: changedOnly ? (changes ?? [:]) : allChanges, changedOnly: changedOnly,
             status: changeStatus, forceReload: forceReload)
         {
-            revealSelection()
+            revealSelection(preservingCollapse: preservingCollapse)
             return true
         }
         return false
     }
 
-    private func revealSelection() {
+    private func revealSelection(preservingCollapse: Bool = false) {
         if let revealedFolder {
-            files.reveal(revealedFolder, expandFolder: true)
+            files.reveal(revealedFolder, expandFolder: true, preservingCollapse: preservingCollapse)
         } else if let activeFile {
-            files.reveal(activeFile)
+            files.reveal(activeFile, preservingCollapse: preservingCollapse)
         }
+    }
+
+    private func setActiveFile(_ url: URL?) {
+        activeFile = url
+        noteContext.stringValue = url?.lastPathComponent ?? ""
+        noteContext.toolTip = url?.path
+        noteContext.setAccessibilityHelp(url?.path)
     }
 
     func revealFile(_ url: URL) {
         _ = view
         let changed = activeFile?.path != url.path
-        activeFile = url
+        setActiveFile(url)
         revealedFolder = nil
         if changed {
             workspace?.record(url)
@@ -603,10 +770,9 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
 
     func revealFolder(_ url: URL) {
         _ = view
-        tabs.selectedSegment = Tab.files.rawValue
         fileScope.selectItem(at: FileScope.all.rawValue)
         revealedFolder = url
-        switchTab()
+        updateContext()
         if !updateFiles() { revealSelection() }
     }
 
@@ -618,7 +784,11 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
         if self.notes != notes || self.ranges != ranges || self.revealable != revealable {
             updatingNotes = true
             self.notes = notes
-            openCount = notes.lazy.filter { !$0.resolved }.count
+            let count = notes.lazy.filter { !$0.resolved }.count
+            if count != openCount {
+                openCount = count
+                onNotesUpdate?(openCount, filesChangedSinceHandoff)
+            }
             self.ranges = ranges
             self.revealable = revealable
             table.reloadData()
@@ -629,18 +799,13 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
             }
             updatingNotes = false
         }
-        if let id = reveal {
-            revealNote(id)
-        } else {
-            switchTab()
-        }
+        updateGuidance()
+        updateDetail()
+        if let id = reveal { revealNote(id) }
     }
 
     func revealNote(_ id: UUID) {
-        guard notes.contains(where: { $0.id == id }) else {
-            switchTab()
-            return
-        }
+        guard notes.contains(where: { $0.id == id }) else { return }
         showNotes()
         selectSilently(id)
         jump()
@@ -672,56 +837,33 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
 
     func indicateChanges(_ changed: Bool) {
         _ = view
+        guard filesChangedSinceHandoff != changed else { return }
         filesChangedSinceHandoff = changed
-        updateTabLabels()
-    }
-
-    // One segment returns to the existing tree without rebuilding it. Keep the
-    // count readable at minimum sidebar width, even with localized labels.
-    private func updateTabLabels() {
-        let count = openCount > 99 ? "99+" : String(openCount)
-        let notesTitle = sidebarString("Notes") + (openCount == 0 ? "" : " " + count)
-        let noteIndex = Tab.annotations.rawValue
-        let fileIndex = Tab.files.rawValue
-        let showBubble = openCount == 0 || view.bounds.width >= 248
-        let bubble = filesChangedSinceHandoff ? "text.bubble.badge" : "text.bubble"
-        let folder = isShowingChangedFiles ? "plus.forwardslash.minus" : "folder"
-        let countHelp = String(format: workspaceNoteString("Open notes in this file: %ld"), openCount)
-        let help =
-            filesChangedSinceHandoff ? countHelp + "\n" + sidebarString("Files changed since handoff") : countHelp
-        let fileHelp = isShowingChangedFiles ? workspaceNoteString("Show Changed Files") : localized("repository.files")
-        if tabs.label(forSegment: noteIndex) != notesTitle { tabs.setLabel(notesTitle, forSegment: noteIndex) }
-        if tabs.toolTip(forSegment: fileIndex) != fileHelp {
-            tabs.setToolTip(fileHelp, forSegment: fileIndex)
-            tabs.setImage(NSImage(systemSymbolName: folder, accessibilityDescription: nil), forSegment: fileIndex)
-        }
-        if tabs.toolTip(forSegment: noteIndex) != help || (tabs.image(forSegment: noteIndex) != nil) != showBubble {
-            tabs.setToolTip(help, forSegment: noteIndex)
-            let image = showBubble ? NSImage(systemSymbolName: bubble, accessibilityDescription: nil) : nil
-            tabs.setImage(image, forSegment: noteIndex)
-        }
-    }
-
-    @objc private func chooseTab() {
-        switchTab()
-        onTabChange?(isShowingNotes)
-    }
-
-    func showFiles() {
-        _ = view
-        tabs.selectedSegment = Tab.files.rawValue
-        switchTab()
+        onNotesUpdate?(openCount, changed)
     }
 
     func showNotes() {
         _ = view
-        tabs.selectedSegment = Tab.annotations.rawValue
-        switchTab()
+        if let onShowNotes { onShowNotes() } else { setNotesVisible(true) }
+    }
+
+    /// The inspector owns presentation. Preserve the row selection across tabs,
+    /// but never let a menu command act on a hidden annotation.
+    func setNotesVisible(_ visible: Bool) {
+        _ = view
+        guard isShowingNotes != visible else { return }
+        isShowingNotes = visible
+        updateDetail()
     }
 
     func enableEditing(_ enabled: Bool) {
         editButton.isEnabled = enabled
         resolveButton.isEnabled = enabled
+        if deleteButton.isEnabled != enabled {
+            table.enumerateAvailableRowViews { row, _ in
+                (row.view(atColumn: 0) as? SidebarSummaryCell)?.deleteButton.isEnabled = enabled
+            }
+        }
         deleteButton.isEnabled = enabled
         addInHeader.isEnabled = enabled
         addInEmptyState.isEnabled = enabled
@@ -733,12 +875,8 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
 
     private func updateGuidance() {
         let hasDocument = activeFile != nil
-        addInHeader.isHidden = !isShowingNotes || notes.isEmpty || !hasDocument || addDocumentComment == nil
-        // The Files segment already goes straight back to a changed-only tree.
-        changedInHeader.isHidden = !isShowingNotes || !isComparisonActive || changeRoot == nil || isShowingChangedFiles
-        headerActions.isHidden = changedInHeader.isHidden && addInHeader.isHidden
-        contextTrailing.constant =
-            headerActions.isHidden ? -16 : (changedInHeader.isHidden || addInHeader.isHidden ? -44 : -74)
+        empty.isHidden = !notes.isEmpty
+        addInHeader.isHidden = notes.isEmpty || !hasDocument || addDocumentComment == nil
         addInEmptyState.isHidden = !hasDocument || addDocumentComment == nil
         let mode = hasDocument ? guidedIntent : nil
         emptyTitle.stringValue = mode?.modeTitle ?? sidebarString("No notes yet.")
@@ -749,20 +887,6 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
         } else {
             guidance.stringValue = notesUIString("Select text and choose Comment or press ⇧⌘M.")
         }
-    }
-
-    @objc private func switchTab() {
-        let filesTab = tabs.selectedSegment == Tab.files.rawValue
-        updateContext()
-        actions.isHidden = filesTab
-        notesBottom.isActive = false
-        actionsBottom.isActive = false
-        (filesTab ? notesBottom : actionsBottom).isActive = true
-        files.view.isHidden = !filesTab
-        scroll.isHidden = tabs.selectedSegment != Tab.annotations.rawValue
-        empty.isHidden = scroll.isHidden || !notes.isEmpty
-        updateGuidance()
-        updateDetail()
     }
 
     private func revision(of note: ReviewNote) -> String? {
@@ -793,7 +917,8 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
         }
         let resolveTitle = reviewString(note.resolved ? "Reopen" : "Resolve")
         resolveButton.isHidden = note.comment.isEmpty
-        let deleteTitle = notesUIString(note.comment.isEmpty ? "Remove Highlight…" : "Delete Comment…")
+        updateNoteButtons()
+        let deleteTitle = deletionTitle(for: note)
         deleteButton.toolTip = deleteTitle
         deleteButton.setAccessibilityLabel(deleteTitle)
         resolveButton.toolTip = resolveTitle
@@ -836,9 +961,23 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
         attachSelected?()
     }
 
+    private func deletionTitle(for note: ReviewNote) -> String {
+        notesUIString(note.comment.isEmpty ? "Remove Highlight…" : "Delete Comment…")
+    }
+
     @objc private func delete() {
-        guard deleteButton.isEnabled, selectedNote != nil else { return }
-        deleteSelected?()
+        guard deleteButton.isEnabled, let selectedNote else { return }
+        requestDeletion?(selectedNote)
+    }
+
+    @objc private func deleteRow(_ sender: NSButton) {
+        // Never select or reveal a passage just to delete it. Check the
+        // represented identity as well as the row after a reload or reuse.
+        let row = table.row(for: sender)
+        guard isShowingNotes, !updatingNotes, sender.isEnabled, deleteButton.isEnabled,
+            notes.indices.contains(row), sender.identifier?.rawValue == notes[row].id.uuidString
+        else { return }
+        requestDeletion?(notes[row])
     }
 
     @objc private func edit() {
@@ -935,6 +1074,15 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
         cell.configure(
             title: title, detail: detail, symbol: symbol,
             help: [revision, note.comment, quote].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n"))
+        let button = cell.deleteButton
+        button.target = self
+        button.action = #selector(deleteRow(_:))
+        button.identifier = NSUserInterfaceItemIdentifier(note.id.uuidString)
+        button.isEnabled = deleteButton.isEnabled
+        let deletion = deletionTitle(for: note)
+        button.toolTip = deletion
+        button.setAccessibilityLabel(deletion + ", " + title.prefix(80))
+        button.setAccessibilityHelp(detail)
         return cell
     }
 
@@ -978,36 +1126,11 @@ private final class NotesTableView: NSTableView {
     }
 }
 
-/// Keep AppKit's button actions, keyboard focus and accessibility while leaving
-/// the strong selection color for the single active document in the outline.
-@MainActor
-private final class FileScopeButton: NSButton {
-    override func draw(_ dirtyRect: NSRect) {
-        let selected = state == .on
-        let accent = NSColor.controlAccentColor
-        if selected || isHighlighted {
-            (selected ? accent : NSColor.labelColor).withAlphaComponent(isHighlighted ? 0.2 : 0.12)
-                .setFill()
-            NSBezierPath(roundedRect: bounds, xRadius: 6, yRadius: 6).fill()
-        }
-        let foreground =
-            selected ? accent.blended(withFraction: 0.32, of: .labelColor) ?? .labelColor : .labelColor
-        let placement = NSRect(x: 10, y: (bounds.height - 16) / 2, width: 16, height: 16)
-        let configuration = NSImage.SymbolConfiguration(paletteColors: [foreground])
-        image?.withSymbolConfiguration(configuration)?.draw(in: placement)
-        let font = NSFont.systemFont(
-            ofSize: NSFont.systemFontSize, weight: selected ? .medium : .regular)
-        let text = NSAttributedString(
-            string: title, attributes: [.font: font, .foregroundColor: foreground])
-        text.draw(
-            at: NSPoint(x: placement.maxX + 8, y: floor((bounds.height - text.size().height) / 2)))
-    }
-}
-
 @MainActor
 private final class SidebarSummaryCell: NSTableCellView {
     private let title = NSTextField(labelWithString: "")
     private let detail = NSTextField(labelWithString: "")
+    let deleteButton = ReaderActionButton()
 
     init() {
         super.init(frame: .zero)
@@ -1033,14 +1156,24 @@ private final class SidebarSummaryCell: NSTableCellView {
         labels.translatesAutoresizingMaskIntoConstraints = false
         addSubview(labels)
         textField = title
+        deleteButton.isBordered = false
+        deleteButton.image = NSImage(systemSymbolName: "trash", accessibilityDescription: nil)
+        deleteButton.imagePosition = .imageOnly
+        deleteButton.contentTintColor = .secondaryLabelColor
+        deleteButton.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(deleteButton)
         NSLayoutConstraint.activate([
             icon.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 4),
             icon.centerYAnchor.constraint(equalTo: centerYAnchor),
             icon.widthAnchor.constraint(equalToConstant: 16),
             icon.heightAnchor.constraint(equalToConstant: 16),
             labels.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 8),
-            labels.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4),
+            labels.trailingAnchor.constraint(equalTo: deleteButton.leadingAnchor, constant: -4),
             labels.centerYAnchor.constraint(equalTo: centerYAnchor),
+            deleteButton.centerYAnchor.constraint(equalTo: centerYAnchor),
+            deleteButton.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -2),
+            deleteButton.widthAnchor.constraint(equalToConstant: ReaderChrome.actionSize),
+            deleteButton.heightAnchor.constraint(equalTo: deleteButton.widthAnchor),
         ])
     }
 
@@ -1061,10 +1194,12 @@ private final class SidebarSummaryCell: NSTableCellView {
 @MainActor
 private struct WorkspaceFiles {
     static let didChange = Notification.Name("ReaderWorkspaceFilesDidChange")
+    static let recentsCleared = Notification.Name("ReaderWorkspaceRecentsCleared")
+    static let recentPrefix = "ReaderRecentFiles."
     let root: URL
     let defaults: UserDefaults
 
-    private var recentKey: String { "ReaderRecentFiles." + root.path }
+    private var recentKey: String { Self.recentPrefix + root.path }
     private var favoriteKey: String { "ReaderFavoriteFiles." + root.path }
 
     var recents: [URL] { files(for: recentKey) }
@@ -1104,6 +1239,19 @@ private struct WorkspaceFiles {
         var values = defaults.stringArray(forKey: favoriteKey) ?? []
         if values.contains(path) { values.removeAll { $0 == path } } else { values.append(path) }
         save(values, to: favoriteKey)
+    }
+
+    func fileMoved(from source: URL, to destination: URL?) {
+        guard let old = relativePath(for: source) else { return }
+        let new = destination.flatMap { relativePath(for: $0) }
+        for key in [recentKey, favoriteKey] {
+            guard let paths = defaults.stringArray(forKey: key), paths.contains(old) else { continue }
+            let updated = paths.compactMap { path -> String? in
+                if path == old { return new }
+                return path == new ? nil : path
+            }
+            if updated.isEmpty { defaults.removeObject(forKey: key) } else { defaults.set(updated, forKey: key) }
+        }
     }
 
     private func save(_ values: [String], to key: String) {

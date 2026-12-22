@@ -1,0 +1,15 @@
+"menu" = "Einstellungen …";
+"title" = "Einstellungen";
+"defaultAssistant" = "Standardassistent";
+"lastUsed" = "Zuletzt verwendet";
+"defaultHelp" = "„Zuletzt verwendet“ startet neue Chats zunächst mit „Auf diesem Mac“, falls verfügbar.";
+"sharing" = "Externe Assistenten";
+"verified" = "Signatur geprüft";
+"notFound" = "Kein signiertes Tool gefunden";
+"guide" = "Einrichtung";
+"guideError" = "Öffnen fehlgeschlagen";
+"sharingHelp" = "Nach Installation und Anmeldung auf „Erneut suchen“ klicken. Nur die Signatur wird geprüft. Die Freigabe gilt für alle Dokumente und umfasst Frage, gewählte Inhalte und letzte Nachrichten.";
+"reading" = "Lesen";
+"updates" = "Updates";
+"sampleTitle" = "Textvorschau";
+"sample" = "An der Weggabelung führt der Höhenweg zum Aussichtspunkt, der Talweg am Bach entlang. Beide Wege führen zum Lager.";

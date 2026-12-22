@@ -4,14 +4,14 @@ import PackageDescription
 let package = Package(
     name: "MarkdownViewer",
     defaultLocalization: "en",
-    platforms: [.macOS(.v14)],
+    platforms: [.macOS(.v26)],
     products: [
         .executable(name: "md-viewer", targets: ["ReviewCLI"]),
         .executable(name: "ReaderApp", targets: ["ReaderApp"]),
         .executable(name: "ReaderPreview", targets: ["ReaderPreview"])
     ],
     dependencies: [
-        .package(url: "https://github.com/2389-research/MermaidKit.git", exact: "2.12.1")
+        .package(url: "https://github.com/2389-research/MermaidKit.git", exact: "2.13.0")
     ],
     targets: [
         .target(name: "CLibYAML", path: "Vendor/LibYAML", exclude: ["README.md"], publicHeadersPath: "include",
@@ -36,9 +36,15 @@ let package = Package(
             swiftSettings: [.unsafeFlags(["-application-extension"])],
             linkerSettings: [.unsafeFlags(["-Xlinker", "-e", "-Xlinker", "_NSExtensionMain"])]
         ),
+        // Keep the system Save panel in a fresh XCTest process. Its AppKit
+        // service can time out after the main suite has exercised hundreds of windows.
+        .testTarget(name: "ReaderFileMenuTests", dependencies: ["ReaderApp"]),
         .testTarget(name: "ReaderRenderingTests", dependencies: ["ReaderRendering"]),
         .testTarget(name: "ReviewCLITests", dependencies: ["ReviewCLI", "ReviewTransport"]),
-        .testTarget(name: "ReaderAppTests", dependencies: ["ReaderApp", "ReaderRendering", "ReviewTransport"])
+        .testTarget(
+            name: "ReaderAppTests",
+            dependencies: ["ReaderApp", "ReaderPreview", "ReaderRendering", "ReviewTransport"]
+        )
     ],
     swiftLanguageModes: [.v5]
 )

@@ -1,0 +1,229 @@
+import AppKit
+import ReaderRendering
+
+/// Both the File menu and the outline pass an explicit local URL. Never consult
+/// the current row again after the user has started a sheet.
+@MainActor
+final class WorkspaceFileActions {
+    enum Action { case rename, trash, propose }
+
+    private let writing: WritingSessions
+    private let readers: () -> [ReaderWindow]
+    private(set) var isMoving = false
+    private var isProposing = false
+
+    init(writing: WritingSessions, readers: @escaping () -> [ReaderWindow]) {
+        self.writing = writing
+        self.readers = readers
+    }
+
+    private func title(_ key: String) -> String { localized(key, table: "FileActions") }
+
+    func request(_ action: Action, url: URL, from reader: ReaderWindow) {
+        guard let window = reader.window, window.attachedSheet == nil, let root = reader.treeRoot else { return }
+        Task {
+            do {
+                let file = try WorkspaceFile(url, in: root)
+                switch action {
+                case .propose:
+                    guard ReaderDistribution.current.supportsExternalTools else { return }
+                    try await propose(file, from: window)
+                case .rename:
+                    try checkAvailability(file)
+                    var proposed = url.lastPathComponent
+                    var issue: String?
+                    while let name = await askForName(
+                        in: window, proposed: proposed, file: url, root: root, issue: issue)
+                    {
+                        do {
+                            guard try file.destination(named: name).path != url.path else { return }
+                            try await apply(file, renameTo: name)
+                            return
+                        } catch let error as WorkspaceFile.Failure
+                            where [.invalidName, .duplicate, .retainedNotes].contains(error)
+                        {
+                            proposed = name
+                            issue = error.localizedDescription
+                        }
+                    }
+                case .trash:
+                    try checkAvailability(file)
+                    let alert = NSAlert.reviewConfirmation(
+                        String(format: title("trashTitle"), url.lastPathComponent),
+                        detail: title("trashDetail"), action: localized("trash", table: "Files"),
+                        cancel: writingString("cancel"))
+                    guard await alert.beginSheetModal(for: window) == .alertSecondButtonReturn else { return }
+                    try await apply(file, renameTo: nil)
+                }
+            } catch {
+                let alert = NSAlert(error: error)
+                if window.isVisible { await alert.beginSheetModal(for: window) }
+            }
+        }
+    }
+
+    private func propose(_ file: WorkspaceFile, from window: NSWindow) async throws {
+        guard !isProposing else { throw WorkspaceFile.Failure.busy }
+        isProposing = true
+        defer { isProposing = false }
+        let client = GitHubReviewClient(root: ReaderWindow.inferredRoot(for: file.url))
+        func checkEditor() throws {
+            if let writer = writing.existing(for: file.url), writer.isSaving || writer.hasChanges {
+                throw FileProposal.Failure.unsaved
+            }
+            guard !isMoving else { throw WorkspaceFile.Failure.busy }
+        }
+        try checkEditor()
+        let proposal = try await client.fileProposal(file)
+        try checkEditor()
+        guard window.isVisible, window.attachedSheet == nil else { return }
+        let login = try? await client.signedInLogin()
+        try checkEditor()
+        guard window.isVisible, window.attachedSheet == nil else { return }
+        let branch = "markdown-viewer/docs-" + UUID().uuidString.lowercased().prefix(12)
+        let result = await (try proposal.creationConfirmation(file: file.url, branch: branch, login: login))
+            .beginSheetModal(for: window)
+        let manual = login == nil ? result == .alertFirstButtonReturn : result == .alertSecondButtonReturn
+        guard manual || result == .alertFirstButtonReturn else { return }
+        let current = try await client.fileProposal(file)
+        try checkEditor()
+        guard window.isVisible, window.attachedSheet == nil else { return }
+        guard proposal.url == current.url, proposal.baseCommit == current.baseCommit,
+            proposal.markdown.utf8.elementsEqual(current.markdown.utf8)
+        else {
+            throw FileProposal.Failure.changed
+        }
+        if manual {
+            try proposal.continueOnGitHub(current: current)
+            return
+        }
+        guard let login else { throw GitHubReviewError.signIn }
+        do {
+            let url: URL
+            do {
+                let progress = progressSheet(in: window, message: pullRequestString("publishing"))
+                defer { window.endSheet(progress) }
+                url = try await client.createFileProposal(proposal, branch: branch, login: login)
+            }
+            if !NSWorkspace.shared.open(url), window.isVisible {
+                let alert = NSAlert()
+                alert.messageText = localized("created", table: "FileProposal")
+                alert.informativeText = url.absoluteString
+                alert.addButton(withTitle: writingString("cancel"))
+                await alert.beginSheetModal(for: window)
+            }
+        } catch let error as GitHubReviewClient.ProposalCreationFailure {
+            guard let branch = error.branch else {
+                if let failure = error.underlying as? FileProposal.Failure { throw failure }
+                throw FileProposal.Failure.writeFailed
+            }
+            let alert = NSAlert()
+            alert.messageText = localized("creationFailed", table: "FileProposal")
+            alert.informativeText =
+                localized("creationUncertain", table: "FileProposal")
+                + "\n\n\(proposal.repository) • \(branch)"
+            alert.addButton(withTitle: localized("openRepository", table: "FileProposal"))
+            alert.addButton(withTitle: writingString("cancel"))
+            if window.isVisible, await alert.beginSheetModal(for: window) == .alertFirstButtonReturn,
+                let url = URL(string: "https://github.com/\(proposal.repository)/branches")
+            {
+                _ = NSWorkspace.shared.open(url)
+            }
+        }
+
+    }
+
+    static func folderLabel(for file: URL, in root: URL) -> String {
+        let parent = file.deletingLastPathComponent()
+        guard parent.pathComponents.starts(with: root.pathComponents), root.path != "/" else { return parent.path }
+        return parent.pathComponents.dropFirst(root.pathComponents.count - 1).joined(separator: "/")
+    }
+
+    private func askForName(
+        in window: NSWindow, proposed: String, file: URL, root: URL, issue: String?
+    ) async -> String? {
+        let alert = NSAlert()
+        alert.messageText = String(format: title("renameTitle"), file.lastPathComponent)
+        alert.informativeText = issue ?? String(format: title("folder"), Self.folderLabel(for: file, in: root))
+        let field = NSTextField()
+        field.toolTip = file.deletingLastPathComponent().path
+        field.usesSingleLineMode = true
+        field.frame.size = NSSize(width: 320, height: field.intrinsicContentSize.height)
+        field.stringValue = proposed
+        field.setAccessibilityLabel(title("name"))
+        alert.accessoryView = field
+        alert.addButton(withTitle: title("rename"))
+        alert.addButton(withTitle: writingString("cancel")).keyEquivalent = "\u{1b}"
+        alert.window.initialFirstResponder = field
+        DispatchQueue.main.async {
+            field.selectText(nil)
+            let stem = (proposed as NSString).deletingPathExtension
+            field.currentEditor()?.selectedRange = NSRange(location: 0, length: stem.utf16.count)
+        }
+        guard await alert.beginSheetModal(for: window) == .alertFirstButtonReturn else { return nil }
+        return field.stringValue
+    }
+
+    private func checkAvailability(_ file: WorkspaceFile) throws {
+        guard !isMoving else { throw WorkspaceFile.Failure.busy }
+        for reader in readers() { try reader.checkMove(file) }
+    }
+
+    // A provider can wait for network access. Prevent comments and comparisons
+    // from starting on the moving document without blocking other documents.
+    private func protectOpenCopies(of file: URL) -> [NSPanel] {
+        readers().compactMap { reader in
+            guard reader.documentURL?.path == file.path, let window = reader.window,
+                window.isVisible || window.tabGroup != nil
+            else { return nil }
+            return progressSheet(in: window, message: file.lastPathComponent)
+        }
+    }
+
+    private func progressSheet(in window: NSWindow, message: String) -> NSPanel {
+        let spinner = NSProgressIndicator.smallSpinner()
+        spinner.indicate(message)
+        let label = NSTextField(labelWithString: message)
+        label.lineBreakMode = .byTruncatingMiddle
+        label.widthAnchor.constraint(lessThanOrEqualToConstant: 300).isActive = true
+        let row = NSStackView(views: [spinner, label])
+        row.edgeInsets = ReviewSheetLayout.insets
+        row.spacing = ReaderChrome.gap
+        let sheet = NSPanel(contentRect: .zero, styleMask: .titled, backing: .buffered, defer: false)
+        sheet.contentView = row
+        sheet.setContentSize(row.fittingSize)
+        sheet.animationBehavior = .none
+        window.beginSheet(sheet)
+        return sheet
+    }
+
+    func apply(_ file: WorkspaceFile, renameTo name: String?) async throws {
+        try checkAvailability(file)
+        let target = try name.map(file.destination(named:))
+        if target?.path == file.url.path { return }
+        if let target, readers().contains(where: { $0.documentURL?.path == target.path }) {
+            throw WorkspaceFile.Failure.duplicate
+        }
+        isMoving = true
+        let sheets = protectOpenCopies(of: file.url)
+        defer {
+            for sheet in sheets { sheet.sheetParent?.endSheet(sheet) }
+            isMoving = false
+        }
+        var cleanupFailed = false
+        do {
+            try await writing.reserveFiles([file.url, target].compactMap { $0 }) {
+                try await Task.detached(priority: .userInitiated) {
+                    _ = try file.perform(renameTo: name)
+                }.value
+            }
+        } catch ReviewStore.MoveFailure.occupied {
+            throw WorkspaceFile.Failure.retainedNotes
+        } catch ReviewStore.MoveFailure.cleanup {
+            cleanupFailed = true
+        }
+        for reader in readers() { reader.fileMoved(from: file.url, to: target) }
+        if let target { NSDocumentController.shared.noteNewRecentDocumentURL(target) }
+        if cleanupFailed { throw WorkspaceFile.Failure.cleanup }
+    }
+}

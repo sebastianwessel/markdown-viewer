@@ -1,6 +1,6 @@
 "Review" = "Review";
-"Prepare Review" = "Review vorbereiten";
-"Check Changes" = "Änderungen prüfen";
+"Prepare Review" = "Feedback vorbereiten";
+"Check Changes" = "Seit Übergabe prüfen";
 "Review history" = "Review-Verlauf";
 "Include in review" = "Ins Review aufnehmen";
 "Other changes" = "Weitere Änderungen";
@@ -56,13 +56,13 @@
 "Close this sheet and add a question, change or preserve request from Review." = "Schließe dieses Fenster und füge über „Review“ eine Frage, einen Änderungswunsch oder einen Hinweis zum Beibehalten hinzu.";
 "Review preview" = "Review-Vorschau";
 "Select a request to preview the Markdown." = "Wähle für die Markdown-Vorschau eine Anfrage aus.";
-"%d selected · Private notes and highlights are excluded. Handoffs save local snapshots." = "%d ausgewählt · Ohne private Notizen und Markierungen. Lokale Kopie bei Übergabe.";
+"handoffPrivacy" = "Private Notizen und Markierungen bleiben hier. Bei der Übergabe wird eine lokale Kopie gesichert.";
 "Copied to the clipboard." = "In die Zwischenablage kopiert.";
 "Markdown saved." = "Markdown gesichert.";
 "Feedback returned." = "Feedback gesendet.";
-"GitHub draft created." = "GitHub-Entwurf erstellt.";
+"GitHub review sent." = "Review an GitHub gesendet. Gesendete Anfragen sind abgewählt. Deine Notizen bleiben offen.";
 "Saving local snapshot…" = "Lokale Kopie wird gesichert…";
-"Choose Check Changes to compare with this snapshot." = "Wähle „Änderungen prüfen“ zum Vergleich mit dieser Kopie.";
+"Choose Check Changes to compare with this snapshot." = "Wähle „Seit Übergabe prüfen“ zum Vergleich mit dieser Kopie.";
 "Since handoff" = "Seit der Übergabe";
 "Checking files…" = "Dateien werden geprüft…";
 "No handoffs yet" = "Noch keine Übergaben";
@@ -92,4 +92,4 @@
 "This comparison" = "Dieser Vergleich";
 "No requests in this comparison" = "Keine Anfragen in diesem Vergleich";
 "Add a question, change or preserve request on a changed file. Leave Compare to prepare a review for the whole folder." = "Stelle in einer geänderten Datei eine Frage oder bitte darum, etwas zu ändern oder beizubehalten. Beende den Vergleich, um ein Review für den ganzen Ordner vorzubereiten.";
-"Wait for the comparison to load, then reopen Prepare Review." = "Warte, bis der Vergleich geladen ist, und öffne „Review vorbereiten“ erneut.";
+"Wait for the comparison to load, then reopen Prepare Review." = "Warte, bis der Vergleich geladen ist, und öffne „Feedback vorbereiten“ erneut.";

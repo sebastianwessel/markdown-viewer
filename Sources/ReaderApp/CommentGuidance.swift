@@ -2,8 +2,7 @@ import AppKit
 import ReaderRendering
 
 func guidanceString(_ key: String) -> String {
-    let bundle: Bundle = Bundle.main.bundleURL.pathExtension == "app" ? .main : .module
-    return bundle.localizedString(forKey: key, value: nil, table: "CommentGuidance")
+    localized(key, table: "CommentGuidance")
 }
 
 extension ReviewIntent {
@@ -44,98 +43,27 @@ extension ReviewIntent {
     }
 }
 
-/// One picker per window. The short label in the toolbar describes the
-/// current state, while the menu choices describe what selecting text will do.
-@MainActor
-final class CommentModePicker: NSObject, NSMenuDelegate {
-    private final class ModeButton: NSPopUpButton {
-        override var intrinsicContentSize: NSSize {
-            var size = super.intrinsicContentSize
-            // AppKit reserves space for the leading symbol, chevron and toolbar bezel.
-            // Ignore the longer, verb-based titles of the pull-down menu items.
-            size.width =
-                ceil(
-                    (item(at: 0)?.title as NSString? ?? "").size(withAttributes: [
-                        .font: font ?? NSFont.systemFont(ofSize: 13)
-                    ]).width) + 72
-            return size
-        }
-    }
-    private let picker = ModeButton(frame: .zero, pullsDown: true)
-    private var mode: ReviewIntent?
-    private weak var toolbarItem: NSToolbarItem?
-    var onChoose: ((ReviewIntent?) -> Void)?
-    var addActions: ((NSMenu) -> Void)?
-
-    func makeItem(_ identifier: NSToolbarItem.Identifier) -> NSToolbarItem {
-        let item = NSToolbarItem(itemIdentifier: identifier)
-        item.autovalidates = false
-        item.label = guidanceString("Commenting Mode")
-        item.paletteLabel = item.label
-        picker.setAccessibilityLabel(item.label)
-        picker.bezelStyle = .toolbar
-        picker.font = NSFont.systemFont(ofSize: 13, weight: .medium)
-        picker.removeAllItems()
-        picker.addItem(withTitle: "")
-        picker.menu?.delegate = self
-        item.view = picker
-        item.visibilityPriority = .high
-        toolbarItem = item
-        refresh(mode: mode, enabled: picker.isEnabled)
-        return item
-    }
-
-    func refresh(mode: ReviewIntent?, enabled: Bool) {
-        let changed = self.mode != mode || picker.isEnabled != enabled
-        self.mode = mode
-        picker.isEnabled = enabled
-        guard let toolbarItem, changed || picker.item(at: 0)?.title.isEmpty == true else { return }
-        toolbarItem.isEnabled = enabled
-        let label = mode?.reviewTitle ?? guidanceString("Reading")
-        let tip = mode?.coaching ?? guidanceString("Choose how to comment as you read.")
-        toolbarItem.toolTip = tip
-        picker.toolTip = tip
-        picker.item(at: 0)?.title = label
-        picker.item(at: 0)?.image = NSImage(systemSymbolName: mode?.modeSymbol ?? "book", accessibilityDescription: nil)
-        picker.setAccessibilityValue(label)
-        picker.invalidateIntrinsicContentSize()
-        picker.setFrameSize(picker.intrinsicContentSize)
-        let overflow = NSMenuItem(title: toolbarItem.label, action: nil, keyEquivalent: "")
-        overflow.submenu = makeMenu()
-        toolbarItem.menuFormRepresentation = overflow
-    }
-
-    func menuNeedsUpdate(_ menu: NSMenu) {
-        guard menu === picker.menu else { return }
-        while menu.numberOfItems > 1 { menu.removeItem(at: menu.numberOfItems - 1) }
-        fill(menu)
-        addActions?(menu)
-    }
-
-    func makeMenu() -> NSMenu {
+extension ReaderWindow {
+    func makeCommentMenu() -> NSMenu {
         let menu = NSMenu(title: guidanceString("Commenting Mode"))
-        fill(menu)
-        return menu
-    }
-
-    private func fill(_ menu: NSMenu) {
         let choices: [ReviewIntent?] = [nil] + ReviewIntent.allCases
         for (index, intent) in choices.enumerated() {
             if index == 1 { menu.addItem(.separator()) }
-            let title = intent?.modeTitle ?? guidanceString("Reading")
+            let title = intent?.modeTitle ?? guidanceString("Off")
             let item = menu.addItem(withTitle: title, action: #selector(choose(_:)), keyEquivalent: "")
             item.tag = index
             item.target = self
-            item.state = intent == mode ? .on : .off
-            item.image = NSImage(systemSymbolName: intent?.modeSymbol ?? "book", accessibilityDescription: nil)
+            item.state = intent == activeCommentIntent ? .on : .off
+            item.image = NSImage(systemSymbolName: intent?.modeSymbol ?? "cursorarrow", accessibilityDescription: nil)
             item.toolTip = intent?.coaching
         }
+        return menu
     }
 
     @objc private func choose(_ sender: NSMenuItem) {
         let intents: [ReviewIntent?] = [nil] + ReviewIntent.allCases
         guard intents.indices.contains(sender.tag) else { return }
-        onChoose?(intents[sender.tag])
+        chooseCommentMode(intents[sender.tag])
     }
 }
 
@@ -162,7 +90,7 @@ final class CommentGuidance: NSView {
         wantsLayer = true
         clipsToBounds = true
         symbol.contentTintColor = .controlAccentColor
-        hint.font = NSFont.systemFont(ofSize: 12, weight: .medium)
+        hint.font = .preferredFont(forTextStyle: .callout)
         hint.lineBreakMode = .byTruncatingTail
         hint.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         finish.title = sidebarString("Done")
@@ -171,21 +99,31 @@ final class CommentGuidance: NSView {
         finish.toolTip = guidanceString("Return to reading")
         next.target = self
         next.action = #selector(proceed)
-        for action in [finish, next] {
-            action.controlSize = .small
-            action.bezelStyle = .rounded
+        for button in [finish, next] {
+            button.bezelStyle = .accessoryBarAction
+            button.showsBorderOnlyWhileMouseInside = true
+            button.heightAnchor.constraint(greaterThanOrEqualToConstant: ReaderChrome.actionSize).isActive = true
         }
-        let row = NSStackView(views: [symbol, hint, next, finish])
-        row.spacing = 8
+        let row = NSStackView(views: [symbol, hint, NSView(), next, finish])
+        row.spacing = ReaderChrome.gap
+        row.alignment = .centerY
+        let host = NSView()
+        let bar = ReaderChrome.glass(around: host)
         row.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(row)
+        bar.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(bar)
+        host.addSubview(row)
         height = heightAnchor.constraint(equalToConstant: 0)
-        let trailing = row.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12)
+        let trailing = row.trailingAnchor.constraint(equalTo: host.trailingAnchor, constant: -ReaderChrome.gap)
         trailing.priority = .defaultHigh
         NSLayoutConstraint.activate([
             height,
-            row.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
-            trailing, row.centerYAnchor.constraint(equalTo: centerYAnchor),
+            bar.leadingAnchor.constraint(equalTo: leadingAnchor, constant: ReaderChrome.inset),
+            bar.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -ReaderChrome.inset),
+            bar.centerYAnchor.constraint(equalTo: centerYAnchor),
+            bar.heightAnchor.constraint(equalToConstant: 36),
+            row.leadingAnchor.constraint(equalTo: host.leadingAnchor, constant: ReaderChrome.inset),
+            trailing, row.centerYAnchor.constraint(equalTo: host.centerYAnchor),
             symbol.widthAnchor.constraint(equalToConstant: 16),
         ])
         isHidden = true
@@ -193,17 +131,12 @@ final class CommentGuidance: NSView {
 
     required init?(coder: NSCoder) { nil }
 
-    override func draw(_ dirtyRect: NSRect) {
-        NSColor.controlAccentColor.withAlphaComponent(0.07).setFill()
-        dirtyRect.fill()
-    }
-
     func update(_ intent: ReviewIntent?, message: String? = nil, action: String? = nil) {
         let content = Presentation(intent: intent, message: message, action: action)
         guard presentation != content else { return }
         presentation = content
         let visible = intent != nil || message != nil
-        height.constant = visible ? 36 : 0
+        height.constant = visible ? 44 : 0
         isHidden = !visible
         guard visible else { return }
         finish.isHidden = intent == nil

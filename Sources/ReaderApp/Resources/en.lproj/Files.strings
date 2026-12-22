@@ -1,0 +1,4 @@
+"rename" = "Rename…";
+"trash" = "Move to Trash";
+"copyPath" = "Copy Pathname";
+"keyboardHelp" = "Select Markdown to read it. Press Return to rename a local Markdown file or preview a Mermaid diagram. Use Option-Command-C to copy a file path.";

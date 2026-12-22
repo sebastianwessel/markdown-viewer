@@ -126,10 +126,8 @@ struct ReviewCLI {
                 let server = MCPServer(root: root, request: request) { message in
                     output.write(message + Data([10]))
                 }
-                for try await line in input.bytes.lines {
-                    server.handle(Data(line.utf8))
-                }
-                server.stop()
+                defer { server.stop() }
+                try await server.readMessages(from: input)
             }
             return 0
         } catch {

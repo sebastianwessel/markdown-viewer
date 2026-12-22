@@ -241,3 +241,94 @@ final class GitSnapshotConsistencyTests: XCTestCase {
         XCTAssertEqual(refreshed.new, Data("saved during inspection\n".utf8))
     }
 }
+
+extension GitSnapshotConsistencyTests {
+    @MainActor
+    func testOverviewPinsEachDocumentAndIgnoresLaterWorkingChanges() async throws {
+        let plan = try write("Wait 30 seconds.\n", to: "Plan.md")
+        try write("Roll back manually.\n", to: "Steps.md")
+        try write("Before\n", to: "Large.md")
+        try git("add", ".")
+        try git("commit", "-qm", "base")
+        try git("branch", "-M", "main")
+        try git("checkout", "-qb", "review")
+        try write("Wait 90 seconds.\n", to: "Plan.md")
+        try write("Roll back automatically.\n", to: "Steps.md")
+        try write(String(repeating: "large ", count: 1200), to: "Large.md")
+        try write("Private code", to: "ignored.swift")
+        try git("add", ".")
+        try git("commit", "-qm", "review")
+        let snapshot = try await inspection.snapshot(for: plan, baseline: .branch("refs/heads/main"))
+        XCTAssertEqual(snapshot.targetCommit, snapshot.baseCommit)
+        try write("Never put this in the request", to: "Plan.md")
+        let overview = BranchOverview()
+        overview.update(snapshot)
+        XCTAssertEqual(overview.nextCount, 3)
+        overview.start { _ in
+            XCTFail("No batch has been previewed")
+            return ""
+        }
+        XCTAssertFalse(overview.running)
+        overview.prepare()
+        try await waitForOverview(overview)
+        let approved = overview.preview.compactMap(\.prompt)
+        XCTAssertEqual(overview.preview.count, 3)
+        XCTAssertEqual(approved.count, 2)
+        XCTAssertTrue(overview.answers.isEmpty)
+        overview.stop()
+        XCTAssertTrue(overview.preview.isEmpty)
+        overview.prepare()
+        try await waitForOverview(overview)
+        XCTAssertEqual(approved, overview.preview.compactMap(\.prompt))
+        overview.start { prompt in
+            XCTAssertTrue(approved.contains(prompt))
+            XCTAssertFalse(prompt.contains("Never put this"))
+            XCTAssertFalse(prompt.contains("Private code"))
+            XCTAssertFalse(prompt.contains("large large"))
+            if prompt.contains("Plan.md") {
+                XCTAssertTrue(prompt.contains("-Wait 30 seconds."))
+                XCTAssertTrue(prompt.contains("+Wait 90 seconds."))
+                XCTAssertFalse(prompt.contains("Steps.md"))
+                return "30 → 90 seconds"
+            }
+            XCTAssertTrue(prompt.contains("Steps.md"))
+            XCTAssertFalse(prompt.contains("Wait 90 seconds"))
+            return "Automatic rollback"
+        }
+        try await waitForOverview(overview)
+        XCTAssertEqual(overview.answers["Plan.md"]?.text, "30 → 90 seconds")
+        XCTAssertEqual(overview.answers["Steps.md"]?.text, "Automatic rollback")
+        XCTAssertEqual(overview.answers["Large.md"]?.generated, false)
+        XCTAssertEqual(overview.nextCount, 0)
+        overview.update(snapshot)
+        XCTAssertEqual(overview.answers.count, 3)
+        var moved = snapshot
+        moved.targetCommit = snapshot.currentCommit
+        overview.update(moved)
+        XCTAssertTrue(overview.answers.isEmpty)
+        overview.prepare()
+        try await waitForOverview(overview)
+        overview.start { _ in throw AppleAssistant.Failure.unavailable }
+        try await waitForOverview(overview)
+        XCTAssertEqual(overview.failure, AppleAssistant.Failure.unavailable.message)
+        overview.prepare()
+        try await waitForOverview(overview)
+        overview.start { _ in "stale" }
+        overview.stop()
+        XCTAssertFalse(overview.running)
+        overview.reset()
+        XCTAssertNil(overview.revision)
+        XCTAssertTrue(overview.answers.isEmpty)
+        XCTAssertNil(overview.failure)
+    }
+
+    @MainActor
+    private func waitForOverview(_ overview: BranchOverview) async throws {
+        let clock = ContinuousClock()
+        let deadline = clock.now.advanced(by: .seconds(8))
+        while overview.running && clock.now < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertFalse(overview.running)
+    }
+}

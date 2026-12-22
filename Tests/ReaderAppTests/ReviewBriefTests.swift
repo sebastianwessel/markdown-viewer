@@ -45,6 +45,22 @@ final class ReviewBriefTests: XCTestCase {
         XCTAssertEqual(try passage(changedURL, item.currentRange), changedURL)
     }
 
+    func testValueLabelPreservesTheSettingOrSurroundingInstruction() {
+        let config = brief("export ATLAS_TIMEOUT=20", "export ATLAS_TIMEOUT=30").items.first
+        XCTAssertEqual(config?.changeTitle, "ATLAS_TIMEOUT · 20 → 30")
+        let sentence = brief("Timeout: 20 seconds", "Timeout: 30 seconds").items.first
+        XCTAssertEqual(sentence?.changeTitle, "Timeout: 20 seconds → 30 seconds")
+        XCTAssertTrue(brief("Zeitlimit 20", "Zeitlimit 30").items.first?.changeTitle.contains("Zeitlimit") == true)
+    }
+
+    func testCompactTransitionOnlyPairsTheSameValueInContext() {
+        XCTAssertEqual(
+            brief("Wait 30 seconds.", "Wait 90 seconds.").items.first?.transition, "30 seconds → 90 seconds")
+        XCTAssertEqual(brief("Rate 2% for 5 min", "Rate 5% for 5 min").items.first?.transition, "2% → 5%")
+        XCTAssertNil(brief("Errors 2%", "Failures 5%").items.first?.transition)
+        XCTAssertNil(brief("Wait 2 minutes.", "After 1 retry wait 2 minutes.").items.first?.transition)
+    }
+
     func testOnlyAvailableRevisionCarriesARange() throws {
         let text = "\r\n## Additional help\r\nContact us.\r\n"
         let added = try XCTUnwrap(brief("", text).items.first)
@@ -98,13 +114,14 @@ final class ReviewBriefTests: XCTestCase {
         XCTAssertTrue(try passage(new, item.currentRange).contains("deploy.md"))
     }
 
-    func testLateImportantChangesSurviveTheReadingLimit() {
+    func testImportantChangesLeadAndEveryOtherExcerptRemainsReachable() {
         let old = (0..<11).map { "## Step \($0)\nEarlier text.\n" }.joined() + "Finish\nAnmeldung ist optional."
         let new = old.replacing("Earlier", with: "Later").replacing("optional", with: "erforderlich")
         let result = brief(old, new)
         XCTAssertEqual(result.totalCount, SnapshotEdit.markdown(before: old, current: new).count)
-        XCTAssertEqual(result.items.count, 6)
-        XCTAssertEqual(result.omittedCount, 6)
+        XCTAssertEqual(result.items.count, 12)
+        XCTAssertEqual(result.omittedCount, 0)
+        XCTAssertEqual(result.items.dropFirst().map(\.section), (0..<11).map { "Step \($0)" })
         XCTAssertEqual(result.items.first?.title, reviewBriefString("Requirement wording"))
         XCTAssertEqual(result.items.first?.current, "Anmeldung ist erforderlich.")
     }
@@ -126,6 +143,7 @@ final class ReviewBriefTests: XCTestCase {
             let new = old.replacing("us-east", with: "eu-west")
             let item = try XCTUnwrap(brief(old, new).items.first)
             XCTAssertEqual(item.title, reviewBriefString("Value changed"), assignment)
+            XCTAssertEqual(item.transition, "us-east → eu-west", assignment)
             XCTAssertEqual(item.priority, .high)
             XCTAssertEqual(try passage(new, item.currentRange), item.current)
         }

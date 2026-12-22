@@ -1,0 +1,13 @@
+flowchart LR
+    Review -->|assign| Editor
+    Intake --> Triage
+    Check --> Review
+    Triage --> Draft
+    Editor -->|verify| Check
+    Intake --> Review
+    Notify --> Archive
+    Editor --> Notify
+    Draft -->|store| Archive
+    Archive --> Review
+    Notify --> Triage
+    Draft --> Notify

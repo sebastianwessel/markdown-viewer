@@ -1,18 +1,69 @@
-import Foundation
+import AppKit
+import SwiftUI
 import XCTest
 
 @testable import ReaderApp
 
+private let headID = String(repeating: "a", count: 40)
+private let baseID = String(repeating: "b", count: 40)
+private let otherID = String(repeating: "c", count: 40)
+
 final class PullRequestWorkspaceTests: XCTestCase {
     private final class Checkout {
         var branch: String? = "refs/heads/topic"
+        var origin: String? = "git@github.com:editor/docs.git"
+        var hasCommit = true
         var remoteHead: String? = "refs/remotes/origin/main"
-        var localBase = "base"
-        var remoteCommit = "head"
+        var localHead = headID
+        var localBase = baseID
+        var remoteCommit = headID
         var state = "open"
+        var repository = "editor/docs"
+        var includeAlternative = false
         var forcePush = false
         var requests: [String] = []
         var comments: [[String: Any]] = []
+        var sentReplies: [(String, String)] = []
+        var login = "alice"
+        var threadResolved = false
+        var mayChange = true
+        var mutations = [String]()
+        var graphAvailable = true
+        var ambiguous = false
+
+        func graph(_ data: Data?) throws -> Data {
+            guard graphAvailable else { throw GitHubReviewError.cannotRead }
+            let json = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(data)) as? [String: Any])
+            let query = try XCTUnwrap(json["query"] as? String)
+            let variables = try XCTUnwrap(json["variables"] as? [String: Any])
+            if query.hasPrefix("mutation") {
+                XCTAssertEqual(variables["id"] as? String, "thread-19")
+                mutations.append(query)
+                threadResolved.toggle()
+                if ambiguous { throw GitHubReviewError.uncertain }
+                return try JSONSerialization.data(withJSONObject: [
+                    "data": ["result": ["thread": ["id": "thread-19", "isResolved": threadResolved]]]
+                ])
+            }
+            XCTAssertEqual(variables["number"] as? Int, 42)
+            let last = variables["cursor"] as? String == "next"
+            let node: [String: Any] = [
+                "id": "thread-19", "isResolved": threadResolved, "viewerCanResolve": mayChange && !threadResolved,
+                "viewerCanUnresolve": mayChange && threadResolved, "comments": ["nodes": [["databaseId": 19]]],
+            ]
+            let connection: [String: Any] = [
+                "nodes": last ? [node] : [], "pageInfo": ["hasNextPage": !last, "endCursor": "next"],
+            ]
+            let pr: [String: Any] = [
+                "number": 42, "headRefOid": remoteCommit, "baseRefOid": baseID, "reviewThreads": connection,
+            ]
+            let result: [String: Any] = [
+                "viewer": ["login": login], "repository": ["nameWithOwner": repository, "pullRequest": pr],
+            ]
+            return try JSONSerialization.data(withJSONObject: ["data": result])
+        }
+
+        var postError: GitHubReviewError?
 
         func client() -> GitHubReviewClient {
             GitHubReviewClient(root: URL(fileURLWithPath: "/"), run: run)
@@ -22,8 +73,19 @@ final class PullRequestWorkspaceTests: XCTestCase {
             switch command {
             case .git(let args):
                 switch args.first {
-                case "config": return Data("git@github.com:editor/docs.git\n".utf8)
-                case "rev-parse": return Data((args.last == "HEAD^{commit}" ? "head" : localBase).utf8)
+                case "config":
+                    XCTAssertEqual(args, ["config", "--local", "--no-includes", "--get-all", "remote.origin.url"])
+                    guard let origin else { throw GitInspectionError.failed }
+                    return Data(origin.utf8)
+                case "rev-parse":
+                    if args.last == "HEAD^{commit}" {
+                        guard hasCommit else { throw GitInspectionError.failed }
+                        return Data(localHead.utf8)
+                    }
+                    XCTAssertEqual(Array(args.dropLast()), ["rev-parse", "--verify", "--quiet", "--end-of-options"])
+                    if args.last == "\(baseID)^{commit}" { return Data(localBase.utf8) }
+                    if args.last == "\(headID)^{commit}" { return Data(headID.utf8) }
+                    throw GitInspectionError.failed
                 case "check-ref-format": return Data()
                 case "symbolic-ref":
                     guard let ref = args.last == "HEAD" ? branch : remoteHead else {
@@ -33,21 +95,35 @@ final class PullRequestWorkspaceTests: XCTestCase {
                 default: XCTFail("Unexpected Git command \(args)")
                 }
             case .api(let path, let input):
-                XCTAssertNil(input)
                 requests.append(path)
-                switch path {
-                case "user": return Data(#"{"login":"alice"}"#.utf8)
+                if path == "graphql" { return try graph(input) }
+                if let input {
+                    let json = try XCTUnwrap(JSONSerialization.jsonObject(with: input) as? [String: String])
+                    let body = try XCTUnwrap(json["body"])
+                    sentReplies.append((path, body))
+                    if let postError { throw postError }
+                    return try JSONSerialization.data(withJSONObject: [
+                        "id": 80, "body": body, "user": ["login": "alice"],
+                    ])
+                }
+                switch path.lowercased() {
+                case "user": return try JSONSerialization.data(withJSONObject: ["login": login])
                 case "repos/editor/docs/pulls/42/comments?per_page=100&page=1":
                     return try JSONSerialization.data(withJSONObject: Array(comments.prefix(100)))
                 case "repos/editor/docs/pulls/42/comments?per_page=100&page=2":
                     return try JSONSerialization.data(withJSONObject: Array(comments.dropFirst(100)))
-                case "repos/editor/docs/pulls/42":
+                case "repos/editor/docs/pulls/42", "repos/editor/docs/pulls?state=open&per_page=100&page=1":
                     let body = """
-                        {"state":"\(state)","title":"Review","number":42,"head":{"ref":"topic","sha":"\(remoteCommit)"},
-                        "base":{"ref":"main","sha":"base"}}
+                        {"state":"\(state)","title":"Review","number":42,"head":{"ref":"topic","sha":"\(remoteCommit)","repo":{"full_name":"\(repository)"}},
+                        "base":{"ref":"main","sha":"\(baseID)","repo":{"full_name":"\(repository)"}}}
                         """
-                    if forcePush { remoteCommit = "other" }
-                    return Data(body.utf8)
+                    if forcePush { remoteCommit = otherID }
+                    if includeAlternative, !path.hasSuffix("/42") {
+                        let other = body.replacingOccurrences(of: "42", with: "43")
+                            .replacingOccurrences(of: "topic", with: "alternate")
+                        return Data("[\(body),\(other)]".utf8)
+                    }
+                    return Data((path.hasSuffix("/42") ? body : "[\(body)]").utf8)
                 default: XCTFail("Unexpected GitHub endpoint \(path)")
                 }
             }
@@ -61,7 +137,9 @@ final class PullRequestWorkspaceTests: XCTestCase {
 
     func testInputIsCanonicalizedToThisRepositoryConversation() throws {
         for input in [
-            " 42\n", "#42", "https://github.com/editor/docs/pull/42/",
+            " 42\n", "#42", "Editor/docs#42", "https://github.com/editor/docs/pull/42/files/",
+            "pull/42", "/pull/42", "/pull/42/files", "pull/42/commits?foo=bar#discussion_r123",
+            "https://github.com/editor/docs/pull/42/",
             "https://github.com/Editor/Docs/pull/42/files?ignore=1#discussion_r123",
             "https://github.com/editor/docs/pull/42#issuecomment-330",
         ] {
@@ -73,7 +151,9 @@ final class PullRequestWorkspaceTests: XCTestCase {
 
     func testExternalAndMalformedInputsDoNotBecomeGitHubDestinations() {
         for input in [
-            "#", "0", "-1", "+1", "#1/2", "99999999999999999999999999", "https://github.com/editor/docs/pull",
+            "#", "editor/docs##42", "editor/docs#42#42", "owner/other#42", "0", "-1", "+1", "#1/2",
+            "pull/", "pull/0", "//pull/42", "pull//42", "pull/42/../1", "pull/42%2Ffiles", "other/docs/pull/42",
+            "99999999999999999999999999", "https://github.com/editor/docs/pull",
             "http://github.com/editor/docs/pull/42", "https://github.com:8080/editor/docs/pull/42",
             "https://github.com.evil/editor/docs/pull/42", "https://secret@github.com/editor/docs/pull/42",
             "https://github.com/editor/docs/issues/42", "https://github.com/editor/docs/pull/42%2Ffiles",
@@ -86,17 +166,310 @@ final class PullRequestWorkspaceTests: XCTestCase {
         }
     }
 
+    func testMissingUnsupportedAndUncommittedCheckoutsGiveSpecificRecoveryWithoutNetwork() async throws {
+        let checkout = Checkout()
+        let client = checkout.client()
+        func check(_ expected: GitHubReviewError) async {
+            do {
+                _ = try await client.checkout()
+                XCTFail("Unusable checkout")
+            } catch { XCTAssertEqual(error as? GitHubReviewError, expected) }
+        }
+        checkout.origin = nil
+        await check(.noOrigin)
+        checkout.origin = "ssh://git@elsewhere.com/owner/project.git"
+        await check(.unsupportedOrigin)
+        checkout.origin = "ssh://git@ssh.github.com:443/editor/docs.git"
+        checkout.hasCommit = false
+        await check(.noCommit)
+        checkout.hasCommit = true
+        let recovered = try await client.checkout()
+        XCTAssertEqual(recovered.repository, "editor/docs")
+        XCTAssertTrue(checkout.requests.isEmpty)
+    }
+
+    @MainActor
+    func testRemovedOriginExplainsMissingConnectionWithoutRetryOrNetworkAccess() async throws {
+        _ = NSApplication.shared
+        let checkout = Checkout()
+        checkout.origin = nil
+        let sheet = PullRequestWorkspace(action: .open, client: checkout.client())
+        let parent = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 650, height: 480),
+            styleMask: [.titled], backing: .buffered, defer: false)
+        parent.isReleasedWhenClosed = false
+        defer {
+            parent.endSheet(sheet.panel)
+            parent.close()
+        }
+        sheet.begin(on: parent) { _, _, _ in XCTFail("No PR should be opened") }
+        let content = try XCTUnwrap(sheet.panel.contentView)
+        func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+        let views = descendants(content)
+        let fields = views.compactMap { $0 as? NSTextField }
+        for _ in 0..<150 where !fields.contains(where: { $0.stringValue == GitHubReviewError.noOrigin.message }) {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertTrue(fields.contains { $0.stringValue == GitHubReviewError.noOrigin.message })
+        let buttons = views.compactMap { $0 as? NSButton }.filter { !$0.isHiddenOrHasHiddenAncestor }
+        XCTAssertFalse(buttons.contains { $0.title == pullRequestString("retry") })
+        XCTAssertTrue(buttons.contains { $0.title == gitHubReviewString("Done") })
+        XCTAssertTrue(checkout.requests.isEmpty)
+    }
+
+    @MainActor
+    func testCheckoutOffersTheOnlyMatchingPullWithoutNestedMenus() async throws {
+        _ = NSApplication.shared
+        let checkout = Checkout()
+        let sheet = PullRequestWorkspace(action: .open, client: checkout.client())
+        let parent = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 650, height: 480),
+            styleMask: [.titled], backing: .buffered, defer: false)
+        parent.isReleasedWhenClosed = false
+        let hasDesktop = CGSessionCopyCurrentDictionary() != nil
+        if hasDesktop { parent.makeKeyAndOrderFront(nil) }
+        defer { parent.close() }
+        var compared: Int?
+        sheet.begin(on: parent) { branch, pull, _ in
+            XCTAssertEqual(branch.ref, "refs/remotes/origin/main")
+            compared = pull.number
+        }
+        let panel = sheet.panel
+        if hasDesktop { XCTAssertTrue(parent.attachedSheet === panel) }
+        defer { if parent.attachedSheet === panel { parent.endSheet(panel) } }
+        let content = try XCTUnwrap(panel.contentView)
+        func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+        let primary = try XCTUnwrap(
+            descendants(content).compactMap { $0 as? NSButton }.first {
+                $0.title == gitHubReviewString("Compare") || $0.title == pullRequestString("retry")
+            })
+        for _ in 0..<150 where !primary.isEnabled { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertEqual(primary.title, gitHubReviewString("Compare"))
+        let field = try XCTUnwrap(
+            descendants(content).compactMap { $0 as? NSTextField }.first {
+                $0.accessibilityLabel() == pullRequestString("input")
+            })
+        XCTAssertEqual(field.stringValue, "#42")
+        XCTAssertEqual(checkout.requests, ["repos/editor/docs/pulls?state=open&per_page=100&page=1"])
+        XCTAssertTrue(primary.isEnabled)
+        XCTAssertEqual(primary.keyEquivalent, "\r")
+        // AppKit runs the sheet completion only for a visible parent.
+        guard hasDesktop else { return }
+        primary.performClick(nil)
+        for _ in 0..<150 where compared == nil { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertEqual(compared, 42)
+    }
+
+    @MainActor
+    func testCheckoutActionTracksBranchAndMissingRevisionsAcrossBothTabs() async throws {
+        _ = NSApplication.shared
+        let checkout = Checkout()
+        let client = checkout.client()
+        let preferred = try await client.openPulls(in: "editor/docs").first
+        let parent = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 650, height: 480),
+            styleMask: [.titled], backing: .buffered, defer: false)
+        parent.isReleasedWhenClosed = false
+        defer { parent.close() }
+        func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+        func wait(_ ready: () -> Bool) async throws {
+            for _ in 0..<150 where !ready() { try await Task.sleep(for: .milliseconds(20)) }
+            XCTAssertTrue(ready())
+        }
+        for (branch, base, needsCheckout, cached) in [
+            ("topic", baseID, false, false), ("other", baseID, true, false), ("topic", "missing", true, false),
+            ("topic", baseID, false, true), ("other", baseID, true, true),
+        ] {
+            checkout.branch = "refs/heads/" + branch
+            checkout.localBase = base
+            checkout.includeAlternative = !cached && !needsCheckout
+            let comments = cached ? try await client.inlineComments(target()) : nil
+            checkout.requests = []
+            let sheet = PullRequestWorkspace(
+                action: cached ? .comments : .open, client: client, preferredPull: preferred, initialComments: comments)
+            sheet.begin(on: parent, writers: WritingSessions()) { _, _, _ in XCTFail("Unexpected comparison") }
+            let panel = sheet.panel
+            defer { if parent.attachedSheet === panel { parent.endSheet(panel) } }
+            let controls = descendants(try XCTUnwrap(panel.contentView))
+            let buttons = controls.compactMap { $0 as? NSButton }
+            let action = try XCTUnwrap(buttons.first { $0.title == pullRequestString("checkoutAction") })
+            let title = cached ? pullRequestString("commentsButton") : gitHubReviewString("Compare")
+            let primary = try XCTUnwrap(buttons.first { $0.title == title })
+            let progress = try XCTUnwrap(controls.compactMap { $0 as? NSProgressIndicator }.first)
+            let mode = try XCTUnwrap(controls.compactMap { $0 as? NSSegmentedControl }.first)
+            let picker = try XCTUnwrap(controls.compactMap { $0 as? NSPopUpButton }.first)
+            let field = try XCTUnwrap(
+                controls.compactMap { $0 as? NSTextField }.first {
+                    $0.accessibilityLabel() == pullRequestString("input")
+                })
+            try await wait { primary.isEnabled && progress.isHidden && action.isHidden != needsCheckout }
+            XCTAssertEqual(!picker.isHidden, checkout.includeAlternative)
+            XCTAssertEqual(checkout.requests, cached ? [] : ["repos/editor/docs/pulls?state=open&per_page=100&page=1"])
+            for index in cached ? [0] : [1, 0] {
+                mode.selectedSegment = index
+                XCTAssertTrue(mode.sendAction(mode.action, to: mode.target))
+                try await wait { primary.isEnabled }
+                XCTAssertEqual(!action.isHidden, needsCheckout)
+                XCTAssertEqual(!picker.isHidden, checkout.includeAlternative)
+                XCTAssertEqual(field.stringValue, "#42")
+            }
+            if cached { XCTAssertTrue(checkout.requests.isEmpty) }
+            if checkout.includeAlternative {
+                let alternate = try XCTUnwrap(picker.itemArray.first { $0.tag == 43 })
+                XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(alternate.action), to: alternate.target, from: alternate))
+                try await wait { !action.isHidden }
+                XCTAssertEqual(field.stringValue, "#43")
+            }
+            field.stringValue = "#58"
+            sheet.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: field))
+            XCTAssertTrue(primary.isEnabled)
+            XCTAssertFalse(action.isHidden)
+        }
+    }
+
+    @MainActor
+    func testLoadedCommentsUseNativeSearchAndKeepFilterOnRefresh() async throws {
+        _ = NSApplication.shared
+        let checkout = Checkout()
+        checkout.comments = [comment]
+        let client = checkout.client()
+        let pull = try await client.openPulls(in: "editor/docs").first
+        let sheet = PullRequestWorkspace(action: .comments, client: client, preferredPull: pull)
+        var counts: [Int] = []
+        sheet.commentsUpdated = { _, list in if let list { counts.append(list.items.count) } }
+        let parent = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 650, height: 480),
+            styleMask: [.titled], backing: .buffered, defer: false)
+        parent.isReleasedWhenClosed = false
+        defer { parent.close() }
+        sheet.begin(
+            on: parent, canReveal: true, editComment: { _ in XCTFail("Stale comment opened an editor") },
+            completion: { _, _, _ in XCTFail("Search must not open a comparison") })
+        let panel = sheet.panel
+        defer { if parent.attachedSheet === panel { parent.endSheet(panel) } }
+        let content = try XCTUnwrap(panel.contentView)
+        content.layoutSubtreeIfNeeded()
+        func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+        let primary = try XCTUnwrap(
+            descendants(content).compactMap { $0 as? NSButton }.first {
+                $0.title == pullRequestString("commentsButton")
+            })
+        let find = NSMenuItem(title: "", action: #selector(ReaderWindow.findInDocument(_:)), keyEquivalent: "f")
+        find.tag = NSTextFinder.Action.showFindInterface.rawValue
+        XCTAssertFalse(sheet.validateMenuItem(find))
+        for _ in 0..<150 where !sheet.validateMenuItem(find) { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertTrue(sheet.validateMenuItem(find))
+        XCTAssertEqual(counts, [1])
+        let threadView = try XCTUnwrap(
+            descendants(content).compactMap { $0 as? NSHostingView<PullRequestCommentList?> }.first)
+        let before = try XCTUnwrap(threadView.rootView)
+        before.changeResolution(try XCTUnwrap(before.comments.items.first))
+        for _ in 0..<150 where !primary.isEnabled { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertEqual(threadView.rootView?.comments.openCount, 0)
+        XCTAssertEqual(checkout.mutations.count, 1)
+        func load() async throws {
+            XCTAssertTrue(primary.sendAction(primary.action, to: primary.target))
+            for _ in 0..<150 where !primary.isEnabled { try await Task.sleep(for: .milliseconds(20)) }
+            XCTAssertTrue(sheet.validateMenuItem(find))
+        }
+        content.layoutSubtreeIfNeeded()
+        let filter = try XCTUnwrap(descendants(content).compactMap { $0 as? NSSearchField }.first)
+        let host = try XCTUnwrap(
+            descendants(content).compactMap { $0 as? NSHostingView<PullRequestCommentList?> }.first)
+        XCTAssertTrue(primary.keyEquivalent.isEmpty)
+        let beforeRefresh = primary.convert(primary.bounds, to: content)
+        sheet.findInDocument(find)
+        XCTAssertNotNil(filter.currentEditor())
+        XCTAssertGreaterThan(filter.bounds.width, 200)
+        XCTAssertGreaterThan(host.bounds.height, 60)
+        XCTAssertEqual(filter.accessibilityLabel(), pullRequestString("filter"))
+        filter.stringValue = "RAVI"
+        XCTAssertTrue(filter.sendAction(filter.action, to: filter.target))
+        XCTAssertEqual(host.rootView?.filter, "RAVI")
+        checkout.comments.append(comment.merging(["id": 20]) { _, new in new })
+        try await load()
+        XCTAssertEqual(counts, [1, 1, 2])
+        content.layoutSubtreeIfNeeded()
+        XCTAssertEqual(primary.convert(primary.bounds, to: content), beforeRefresh)
+        XCTAssertEqual(host.rootView?.filter, "RAVI")
+        XCTAssertEqual(filter.stringValue, "RAVI")
+        let rows = try XCTUnwrap(host.rootView)
+        checkout.forcePush = true
+        let edit = try XCTUnwrap(rows.edit)
+        edit(try XCTUnwrap(rows.comments.items.first))
+        for _ in 0..<150 where !primary.isEnabled { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertTrue(primary.isEnabled)
+        XCTAssertEqual(host.rootView?.filter, "RAVI")
+        let message = GitHubReviewError.stale.message(for: 42)
+        XCTAssertTrue(descendants(content).compactMap { $0 as? NSTextField }.contains { $0.stringValue == message })
+    }
+
+    func testRepositoryIdentitySurvivesRedirectsAndOriginChanges() async throws {
+        let checkout = Checkout()
+        let client = checkout.client()
+        checkout.repository = "other/docs"
+        do {
+            _ = try await client.comparePullRequest(target())
+            XCTFail("GitHub redirected this pull to another repository")
+        } catch { XCTAssertEqual(error as? GitHubReviewError, .stale) }
+        do {
+            _ = try await client.inlineComments(target())
+            XCTFail("A different repository must not supply comments")
+        } catch { XCTAssertEqual(error as? GitHubReviewError, .stale) }
+        XCTAssertFalse(checkout.requests.contains(where: { $0.contains("/comments") }))
+        checkout.repository = "Editor/Docs"
+        let (_, pull) = try await client.comparePullRequest(target())
+        checkout.requests = []
+        let session = try await client.discover(preferred: pull)
+        XCTAssertEqual(session.pulls, [pull])
+        XCTAssertEqual(checkout.requests, ["user", "repos/editor/docs/pulls/42"])
+        checkout.remoteCommit = otherID
+        do {
+            _ = try await client.discover(preferred: pull)
+            XCTFail("An updated pull must not be used for a previously selected review")
+        } catch { XCTAssertEqual(error as? GitHubReviewError, .stale) }
+    }
+
+    func testPaginationStopsInsteadOfUsingAnIncompleteList() async throws {
+        let page = try JSONEncoder().encode(Array(0..<100))
+        let client = GitHubReviewClient(root: URL(fileURLWithPath: "/")) { _ in page }
+        do {
+            let _: [Int] = try await client.pages("test")
+            XCTFail("An unfinished page sequence must never be treated as complete")
+        } catch { XCTAssertEqual(error as? GitHubReviewError, .tooLarge) }
+    }
+
     func testMatchingCommitAndFetchedBaseReturnTheVerifiedPullAndBranch() async throws {
         let checkout = Checkout()
         let (branch, pull) = try await checkout.client().comparePullRequest(target())
         XCTAssertEqual(branch.ref, "refs/remotes/origin/main")
         XCTAssertEqual(pull.number, 42)
-        XCTAssertEqual(pull.head.sha, "head")
-        XCTAssertEqual(pull.base.sha, "base")
-        XCTAssertEqual(checkout.requests.filter { $0 == "repos/editor/docs/pulls/42" }.count, 2)
+        XCTAssertEqual(pull.head.sha, headID)
+        XCTAssertEqual(pull.base.sha, baseID)
+        XCTAssertEqual(branch.pinnedCommit, baseID)
+        XCTAssertEqual(checkout.requests, ["repos/editor/docs/pulls/42", "repos/editor/docs/pulls/42"])
     }
 
-    func testDifferentHeadClosedAndStalePullRequestsNeverStartComparison() async throws {
+    func testCompareAndRevealUsePRCommitsWhenOnTargetOrAnotherBranchOrWithoutHEAD() async throws {
+        let checkout = Checkout()
+        let client = checkout.client()
+        checkout.comments = [comment]
+        for localHead in [baseID, otherID, ""] {
+            checkout.hasCommit = !localHead.isEmpty
+            checkout.localHead = localHead
+            let (branch, pull) = try await client.comparePullRequest(target("pull/42"))
+            XCTAssertEqual(branch.pinnedCommit, baseID)
+            XCTAssertEqual(pull.head.sha, headID)
+            let comments = try await client.inlineComments(target())
+            XCTAssertFalse(comments.isCheckedOut)
+            XCTAssertEqual(comments.help(canEdit: true), pullRequestString("checkoutHelp"))
+            XCTAssertEqual(comments.items.first?.anchor(in: comments)?.line, 7)
+            let session = try await client.discover(preferred: pull)
+            XCTAssertTrue(session.isPinned)
+        }
+    }
+
+    func testMissingMalformedClosedAndStalePullRequestsNeverStartComparison() async throws {
         let checkout = Checkout()
         let client = checkout.client()
         checkout.state = "closed"
@@ -105,24 +478,51 @@ final class PullRequestWorkspaceTests: XCTestCase {
             XCTFail("Expected a closed pull request")
         } catch { XCTAssertEqual(error as? PullRequestWorkspaceError, .closed) }
         checkout.state = "open"
-        checkout.remoteCommit = "other"
+        checkout.remoteCommit = otherID
         do {
             _ = try await client.comparePullRequest(target())
-            XCTFail("Expected a different checkout")
-        } catch { XCTAssertEqual(error as? PullRequestWorkspaceError, .differentHead) }
-        checkout.remoteCommit = "head"
+            XCTFail("Expected the missing PR head to prompt a fetch")
+        } catch { XCTAssertEqual(error as? GitHubReviewError, .missingRevisions) }
+        XCTAssertTrue(GitHubReviewError.missingRevisions.message(for: 42).contains("git fetch origin pull/42/head"))
+        checkout.remoteCommit = "HEAD"
+        do {
+            _ = try await client.comparePullRequest(target())
+            XCTFail("A branch name must not be accepted as a revision")
+        } catch { XCTAssertEqual(error as? GitHubReviewError, .stale) }
+        checkout.remoteCommit = headID
         checkout.forcePush = true
         do {
             _ = try await client.comparePullRequest(target())
             XCTFail("Expected a stale pull request")
         } catch { XCTAssertEqual(error as? GitHubReviewError, .stale) }
-        checkout.remoteCommit = "head"
+        checkout.remoteCommit = headID
         checkout.forcePush = false
         checkout.localBase = "outdated"
         do {
             _ = try await client.comparePullRequest(target())
             XCTFail("Expected a fetch prompt")
-        } catch { XCTAssertEqual(error as? GitHubReviewError, .missingBase) }
+        } catch { XCTAssertEqual(error as? GitHubReviewError, .missingRevisions) }
+    }
+
+    func testSidebarOpensExactlyTheListedRevisionsAndRejectsChangedOriginOrMissingCommit() async throws {
+        let checkout = Checkout()
+        let client = checkout.client()
+        let listed = try await client.openPulls(in: "editor/docs")
+        let pull = try XCTUnwrap(listed.first)
+        let (branch, selected) = try await client.comparePullRequest(target(), listed: pull)
+        XCTAssertEqual(selected.head.sha, headID)
+        XCTAssertEqual(branch.pinnedCommit, baseID)
+        checkout.localBase = "missing"
+        do {
+            _ = try await client.comparePullRequest(target(), listed: pull)
+            XCTFail("Missing commits must be fetched first")
+        } catch { XCTAssertEqual(error as? GitHubReviewError, .missingRevisions) }
+        checkout.origin = "git@github.com:another/project.git"
+        do {
+            _ = try await client.comparePullRequest(target(), listed: pull)
+            XCTFail("Cannot open a listed pull in another repository")
+        } catch { XCTAssertEqual(error as? GitHubReviewError, .stale) }
+        XCTAssertEqual(checkout.requests, ["repos/editor/docs/pulls?state=open&per_page=100&page=1"])
     }
 
     func testOriginChangeStopsLookupBeforeContactingGitHub() async throws {
@@ -159,21 +559,145 @@ final class PullRequestWorkspaceTests: XCTestCase {
     private var comment: [String: Any] {
         [
             "id": 19, "body": "Clarify this paragraph", "user": ["login": "ravi"],
-            "path": "docs/Guide.md", "commit_id": "head", "line": 7, "side": "RIGHT",
+            "path": "docs/Guide.md", "commit_id": headID, "line": 7, "side": "RIGHT",
             "html_url": "https://untrusted.invalid/",
         ]
+    }
+
+    func testResolveAndReopenVerifyThreadPermissionsAndRoot() async throws {
+        let checkout = Checkout()
+        checkout.comments = [comment, comment.merging(["id": 20, "in_reply_to_id": 19]) { _, new in new }]
+        let client = checkout.client()
+        let list = try await client.feedback(target())
+        XCTAssertEqual(list.openCount, 1)
+        XCTAssertEqual(list.matching("", openOnly: true).count, 2)
+        let root = try XCTUnwrap(list.items.first)
+        let reply = try XCTUnwrap(list.items.last)
+        XCTAssertEqual(list.thread(for: reply), list.thread(for: root))
+        do {
+            try await client.changeResolution(of: reply, in: list)
+            XCTFail("Reply is not the root")
+        } catch GitHubReviewError.stale {}
+        checkout.mayChange = false
+        do {
+            try await client.changeResolution(of: root, in: list)
+            XCTFail("Permission changed")
+        } catch GitHubReviewError.stale {}
+        checkout.mayChange = true
+        checkout.login = "other"
+        do {
+            try await client.changeResolution(of: root, in: list)
+            XCTFail("Account changed")
+        } catch GitHubReviewError
+            .stale
+        {}
+        checkout.login = "alice"
+        checkout.comments.append(comment.merging(["id": 21, "in_reply_to_id": 19]) { _, new in new })
+        do {
+            try await client.changeResolution(of: root, in: list)
+            XCTFail("Unseen reply")
+        } catch GitHubReviewError
+            .stale
+        {}
+        checkout.comments.removeLast()
+        XCTAssertTrue(checkout.mutations.isEmpty)
+        try await client.changeResolution(of: root, in: list)
+        XCTAssertTrue(try XCTUnwrap(checkout.mutations.first).contains("result: resolveReviewThread("))
+        do {
+            try await client.changeResolution(of: root, in: list)
+            XCTFail("Already resolved")
+        } catch GitHubReviewError.stale {}
+        let resolved = try await client.feedback(target())
+        XCTAssertEqual(resolved.openCount, 0)
+        XCTAssertEqual(resolved.matching("", openOnly: true).count, 0)
+        try await client.changeResolution(of: root, in: resolved)
+        XCTAssertTrue(try XCTUnwrap(checkout.mutations.last).contains("result: unresolveReviewThread("))
+        XCTAssertEqual(checkout.mutations.count, 2)
+    }
+
+    func testThreadStateFallbackAndUncertainMutation() async throws {
+        let checkout = Checkout()
+        checkout.comments = [comment]
+        let client = checkout.client()
+        checkout.graphAvailable = false
+        let fallback = try await client.feedback(target())
+        XCTAssertEqual(fallback.items.count, 1)
+        XCTAssertNil(fallback.openCount)
+        XCTAssertEqual(fallback.matching("", openOnly: true).count, 1)
+        checkout.graphAvailable = true
+        checkout.ambiguous = true
+        let list = try await client.feedback(target())
+        do {
+            try await client.changeResolution(of: XCTUnwrap(list.items.first), in: list)
+            XCTFail("Uncertain")
+        } catch GitHubReviewError.uncertain {}
+        XCTAssertEqual(checkout.mutations.count, 1)
+    }
+
+    func testReplyUsesRootThreadAndRejectsChangedFeedback() async throws {
+        let checkout = Checkout()
+        checkout.comments = [
+            comment, comment.merging(["id": 20, "body": "Follow-up", "in_reply_to_id": 19]) { _, new in new },
+        ]
+        let client = checkout.client()
+        let list = try await client.inlineComments(target())
+        let child = try XCTUnwrap(list.items.first(where: { $0.id == 20 }))
+        try await client.postReply("Thanks, fixed.", to: child, in: list)
+        XCTAssertEqual(checkout.sentReplies.count, 1)
+        XCTAssertEqual(checkout.sentReplies.first?.0, "repos/editor/docs/pulls/42/comments/19/replies")
+        XCTAssertEqual(checkout.sentReplies.first?.1, "Thanks, fixed.")
+        checkout.comments.removeLast()
+        do {
+            try await client.postReply("Again", to: child, in: list)
+            XCTFail("Removed feedback must not receive a reply")
+        } catch { XCTAssertEqual(error as? GitHubReviewError, .stale) }
+        XCTAssertEqual(checkout.sentReplies.count, 1)
+    }
+
+    func testCommentsAcceptOriginAndAPIOwnerCaseDifferences() async throws {
+        let checkout = Checkout()
+        checkout.origin = "https://github.com/Editor/Docs.git"
+        checkout.comments = [comment]
+        let mixedCase = try PullRequestTarget(input: "#42", repository: "Editor/Docs")
+        let list = try await checkout.client().inlineComments(mixedCase)
+        XCTAssertEqual(list.items.count, 1)
+        XCTAssertTrue(list.pull.belongs(to: "Editor/Docs"))
+    }
+
+    func testReplyRejectsAccountChangeAndDoesNotRetryAmbiguousPost() async throws {
+        let checkout = Checkout()
+        checkout.comments = [comment]
+        let client = checkout.client()
+        let list = try await client.inlineComments(target())
+        let item = try XCTUnwrap(list.items.first)
+        checkout.login = "other"
+        do {
+            try await client.postReply("Thanks", to: item, in: list)
+            XCTFail("Account changed")
+        } catch { XCTAssertEqual(error as? GitHubReviewError, .stale) }
+        XCTAssertTrue(checkout.sentReplies.isEmpty)
+        checkout.login = "alice"
+        checkout.postError = .cannotRead
+        do {
+            try await client.postReply("Thanks", to: item, in: list)
+            XCTFail("Ambiguous send")
+        } catch { XCTAssertEqual(error as? GitHubReviewError, .uncertain) }
+        XCTAssertEqual(checkout.sentReplies.count, 1)
     }
 
     func testReadOnlyCommentsPaginateFilterAndBuildCanonicalDeepLinks() async throws {
         let checkout = Checkout()
         checkout.comments = Array(repeating: comment, count: 100)
         checkout.comments.append([
-            "id": 20, "body": "Removed?", "path": "old.md", "commit_id": "head",
+            "id": 20, "body": "Removed?", "path": "old.md", "commit_id": headID,
             "line": 8, "side": "LEFT",
         ])
         let comments = try await checkout.client().inlineComments(target())
+        XCTAssertTrue(comments.isCheckedOut)
+        XCTAssertEqual(comments.help(canEdit: true), pullRequestString("editHelp"))
+        XCTAssertEqual(comments.help(canEdit: false), pullRequestString("replyHelp"))
         XCTAssertEqual(comments.items.count, 2)
-        XCTAssertEqual(checkout.requests.count, 3)
+        XCTAssertEqual(checkout.requests.count, 4)
         XCTAssertEqual(comments.matching("RAVI").map(\.id), [19])
         XCTAssertEqual(comments.matching("paragraph").map(\.id), [19])
         XCTAssertEqual(comments.matching("old.md").map(\.id), [20])
@@ -206,14 +730,18 @@ final class PullRequestWorkspaceTests: XCTestCase {
         }
         let comments = try await checkout.client().inlineComments(target())
         XCTAssertEqual(comments.items.count, changes.count)
+        XCTAssertEqual(comments.help(canEdit: true), pullRequestString("replyHelp"))
         for item in comments.items {
             XCTAssertNil(item.anchor(in: comments))
             XCTAssertNotNil(item.destination(for: comments.target))
         }
+        checkout.comments = [comment.merging(["side": "LEFT"]) { _, value in value }]
+        let previous = try await checkout.client().inlineComments(target())
+        XCTAssertEqual(previous.help(canEdit: true), pullRequestString("replyHelp"))
         checkout.comments = [comment]
-        checkout.remoteCommit = "other"
+        checkout.remoteCommit = otherID
         let other = try await checkout.client().inlineComments(target())
-        XCTAssertFalse(other.matchesCheckout)
+        XCTAssertFalse(other.canCompare)
         XCTAssertEqual(other.items.count, 1)
         XCTAssertNil(other.items.first?.anchor(in: other))
     }

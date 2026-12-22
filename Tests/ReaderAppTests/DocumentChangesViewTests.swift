@@ -102,26 +102,31 @@ final class DocumentChangesViewTests: XCTestCase {
         defer { window.close() }
         accessory.update(renderMode: .raw, displayMode: .inline, current: 1, changes: ["First", "Second", "Third"])
         let (rendering, display) = try selectors(in: accessory.view)
-
+        let buttons = visibleSubviews(of: accessory.view).compactMap { $0 as? NSButton }
         accessory.showLoading()
         XCTAssertFalse(rendering.isEnabled)
         XCTAssertFalse(display.isEnabled)
-        let buttons = visibleSubviews(of: accessory.view).compactMap { $0 as? NSButton }
         for key in ["changes.previous", "changes.next", "changes.list"] {
-            XCTAssertFalse(try XCTUnwrap(buttons.first { $0.toolTip == localized(key) }).isEnabled)
+            let button = try XCTUnwrap(buttons.first { $0.toolTip == localized(key) })
+            XCTAssertFalse(button.isEnabled)
+            XCTAssertTrue(button.isHiddenOrHasHiddenAncestor)
         }
 
         accessory.setStatus(localized("comparison.branchUnavailable"))
         accessory.view.layoutSubtreeIfNeeded()
         let message = try XCTUnwrap(visibleSubviews(of: accessory.view).compactMap { $0 as? NSTextField }
             .first { $0.stringValue == localized("comparison.branchUnavailable") })
-        XCTAssertTrue(message.cell?.wraps == true)
+        XCTAssertEqual(message.maximumNumberOfLines, 1)
+        XCTAssertEqual(message.lineBreakMode, .byTruncatingTail)
+        XCTAssertEqual(message.toolTip, localized("comparison.branchUnavailable"))
+        XCTAssertEqual(message.accessibilityLabel(), message.toolTip)
         XCTAssertFalse(rendering.isEnabled)
 
         accessory.update(renderMode: .raw, displayMode: .sideBySide, current: 0, changes: ["First", "Second"])
         XCTAssertTrue(rendering.isEnabled)
         XCTAssertTrue(display.isEnabled)
-        XCTAssertFalse(visibleSubviews(of: accessory.view).contains { $0 === message })
+        XCTAssertEqual(message.stringValue, String(format: localized("changes.position"), 1, 2))
+        XCTAssertEqual(message.toolTip, String(format: localized("comparison.position"), 1, 2))
         XCTAssertEqual(rendering.selectedSegment, DocumentChangesView.RenderMode.raw.rawValue)
         XCTAssertEqual(display.selectedSegment, DocumentChangesView.DisplayMode.sideBySide.rawValue)
     }

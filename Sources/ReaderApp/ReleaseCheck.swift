@@ -1,3 +1,4 @@
+#if !APP_STORE
 import Foundation
 
 /// Only version metadata is needed. The installed version never leaves the Mac.
@@ -94,3 +95,4 @@ enum ReleaseCheck {
         }
     }
 }
+#endif

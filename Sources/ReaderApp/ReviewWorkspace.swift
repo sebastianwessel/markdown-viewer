@@ -15,14 +15,11 @@ private final class ReviewBackground: NSView {
         }
     }
 
-    override func draw(_ dirtyRect: NSRect) {
-        NSColor.windowBackgroundColor.setFill()
-        dirtyRect.fill()
-    }
 }
 
 @MainActor
-final class ReviewWorkspace: NSWindowController {
+final class ReviewWorkspace: NSWindowController, NSMenuItemValidation {
+    private let prefersGitHub: Bool
     var onGitHub: ((NSWindow, [ReviewDraft], @escaping ([ReviewDraft]) -> Void) -> Void)?
     var onReturnFeedback: ((String) throws -> Void)? {
         didSet { mode.setEnabled(onReturnFeedback == nil, forSegment: 1) }
@@ -55,7 +52,7 @@ final class ReviewWorkspace: NSWindowController {
     private lazy var previewMode = NSSegmentedControl(
         labels: [workspaceString("Overview"), "Markdown"],
         trackingMode: .selectOne, target: self, action: #selector(changePreview))
-    private var overviewRanges: [UUID: NSRange] = [:]
+    private var previewRanges: [UUID: NSRange] = [:]
     private var payload: String { following ? text.string : selection.markdown }
     private let profiles = NSPopUpButton()
     private let dates = NSPopUpButton()
@@ -65,7 +62,8 @@ final class ReviewWorkspace: NSWindowController {
     private let titleField = NSTextField(labelWithString: "")
     private let folder = NSTextField(labelWithString: "")
     private let text = NSTextView()
-    private let status = NSTextField(labelWithString: "")
+    private let progress = NSProgressIndicator.smallSpinner()
+    private let status = NSTextField(wrappingLabelWithString: "")
     private lazy var all = button("Select All", #selector(selectAllRequests))
     private lazy var refresh = button("Refresh", #selector(recheck), symbol: "arrow.clockwise")
     private lazy var responses = button("Import Responses…", #selector(importFile), symbol: "square.and.arrow.down")
@@ -84,8 +82,9 @@ final class ReviewWorkspace: NSWindowController {
 
     init(
         root: URL, drafts: [ReviewDraft], checking: Bool = false, store: ReviewCheckpointStore? = nil,
-        branch: ReviewBranchScope? = nil
+        branch: ReviewBranchScope? = nil, prefersGitHub: Bool = false
     ) {
+        self.prefersGitHub = prefersGitHub
         self.branch = branch
         let requests = drafts.filter { branch?.accepts($0.note, at: $0.url) != false }
         selection = ReviewSelection(root: root, drafts: requests)
@@ -125,18 +124,20 @@ final class ReviewWorkspace: NSWindowController {
         panel.sheetParent?.endSheet(panel)
     }
 
-    @objc func findInDocument(_ sender: NSMenuItem) { text.performTextFinderAction(sender) }
+    @objc func findInDocument(_ sender: NSMenuItem) {
+        if validateMenuItem(sender) { text.performTextFinderAction(sender) }
+    }
+
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        guard item.action == #selector(findInDocument(_:)) else { return true }
+        return window?.attachedSheet == nil && text.allowsFindAction(item)
+    }
 
     private func button(_ key: String, _ action: Selector, symbol: String? = nil) -> NSButton {
         let title = workspaceString(key)
-        let button = NSButton(title: title, target: self, action: action)
-        if let symbol {
-            button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: title)
-            button.imagePosition = .imageOnly
-            button.bezelStyle = .toolbar
-            button.toolTip = title
-            button.setAccessibilityLabel(title)
-        }
+        guard let symbol else { return NSButton(title: title, target: self, action: action) }
+        let button = ReaderActionButton(title: title, target: self, action: action)
+        ReviewSheetLayout.symbol(button, title: title, image: symbol)
         return button
     }
 
@@ -146,7 +147,8 @@ final class ReviewWorkspace: NSWindowController {
             guard let self else { return }
             widePreview = wide
             compare.imagePosition = wide ? .imageLeading : .imageOnly
-            compare.bezelStyle = wide ? .rounded : .toolbar
+            compare.bezelStyle = wide ? .push : .accessoryBarAction
+            compare.showsBorderOnlyWhileMouseInside = !wide
             guard checking, !following, let current, evidence.indices.contains(current), let checkpoint else { return }
             let change = evidence[current]
             let selection = text.selectedRange()
@@ -178,17 +180,19 @@ final class ReviewWorkspace: NSWindowController {
             guard let self else { return }
             if checking {
                 showChange(index)
-            } else if selection.included.contains(index) {
-                let id = selection.drafts[index].id
-                let range = overviewRanges[id] ?? (text.string as NSString).range(of: id.uuidString)
-                if range.location != NSNotFound { text.scrollRangeToVisible(range) }
+            } else {
+                revealRequest(index)
             }
         }
         let sidebar = NSVisualEffectView()
         sidebar.material = .sidebar
         sidebar.blendingMode = .withinWindow
+        sidebar.wantsLayer = true
+        sidebar.layer?.cornerRadius = ReaderChrome.inset
+        sidebar.layer?.cornerCurve = .continuous
+        sidebar.layer?.masksToBounds = true
         folder.stringValue = selection.root.lastPathComponent
-        folder.font = .systemFont(ofSize: 13, weight: .semibold)
+        folder.font = ReviewSheetLayout.headingFont
         folder.lineBreakMode = .byTruncatingMiddle
         folder.toolTip = selection.root.path
         folder.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -212,22 +216,20 @@ final class ReviewWorkspace: NSWindowController {
         text.textContainer?.widthTracksTextView = true
         text.textContainer?.lineFragmentPadding = 0
         detail.documentView = text
-        titleField.font = .systemFont(ofSize: 18, weight: .semibold)
+        titleField.font = .preferredFont(forTextStyle: .title3)
         previewMode.selectedSegment = 0
-        previewMode.controlSize = .small
         previewMode.setAccessibilityLabel(workspaceString("Review preview"))
         previewMode.setToolTip(workspaceString("See the exact text to copy, export or return."), forSegment: 1)
         let heading = NSStackView(views: [titleField, NSView(), previewMode])
-        status.font = .systemFont(ofSize: 12)
+        status.font = .preferredFont(forTextStyle: .callout)
         status.textColor = .secondaryLabelColor
+        status.maximumNumberOfLines = 2
+        titleField.lineBreakMode = .byTruncatingTail
         for field in [titleField, status] {
-            field.lineBreakMode = .byTruncatingTail
             field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         }
         done.keyEquivalent = "\u{1b}"
-        copy.keyEquivalent = "\r"
-        copy.keyEquivalentModifierMask = [.command]
-        copy.toolTip = workspaceString("Copy Markdown") + " (⌘↩)"
+
         export.keyEquivalent = "s"
         export.keyEquivalentModifierMask = [.command]
         next.keyEquivalent = "]"
@@ -239,55 +241,65 @@ final class ReviewWorkspace: NSWindowController {
         keep.keyEquivalentModifierMask = [.command, .shift]
         github.toolTip = workspaceString("Preview selected requests on GitHub without Markdown focus instructions.")
         for control in [dates, refresh, trash, responses] { control.isHidden = true }
-        let header = NSStackView(views: [mode, NSView(), profiles, dates, refresh, responses, trash])
-        let footer = NSStackView(views: [done, NSView(), github, follow, next, export, copy, send])
-        let top = NSBox()
+        let header = NSStackView(views: [mode, NSView(), profiles, refresh, responses, trash])
+        header.spacing = ReaderChrome.gap
+        let host = NSView()
+        let bar = ReaderChrome.glass(around: host, radius: 20)
+        header.translatesAutoresizingMaskIntoConstraints = false
+        host.addSubview(header)
+        let footerButtons: [NSView] =
+            prefersGitHub ? [follow, next, export, copy, github, send] : [github, follow, next, export, copy, send]
+        let footer = NSStackView(views: [done, progress, NSView()] + footerButtons)
+        footer.spacing = ReaderChrome.gap
+        decisions.spacing = ReaderChrome.gap
         let bottom = NSBox()
-        let divider = NSBox()
-        for box in [top, bottom, divider] { box.boxType = .separator }
+        bottom.boxType = .separator
+        // Keep room for the review date even at the minimum width in German.
+        // The folder and its handoff history occupy the same sidebar slot.
+        let sidebarHeading = NSStackView(views: [folder, dates])
+        sidebarHeading.orientation = .vertical
+        sidebarHeading.alignment = .width
+        sidebarHeading.spacing = 0
+        let sidebarColumn = NSStackView(views: [sidebarHeading, scroll, all])
+        sidebarColumn.orientation = .vertical
+        sidebarColumn.alignment = .centerX
+        sidebarColumn.spacing = ReaderChrome.gap
         for view in [
-            header, top, sidebar, folder, scroll, all, divider, heading, detail, decisions, bottom, status, footer,
+            bar, sidebar, sidebarColumn, heading, detail, decisions, bottom, status, footer,
         ] {
             view.translatesAutoresizingMaskIntoConstraints = false
             root.addSubview(view)
         }
         let width = sidebar.widthAnchor.constraint(equalTo: root.widthAnchor, multiplier: 0.26, constant: 35)
         width.priority = .defaultHigh
-        let inset = top.bottomAnchor
+        let inset = bar.bottomAnchor
         let lower = bottom.topAnchor
         aboveDecisions = detail.bottomAnchor.constraint(equalTo: decisions.topAnchor, constant: -10)
         fullDetail = detail.bottomAnchor.constraint(equalTo: lower, constant: -12)
         actions(preview: true, ready: false)
         NSLayoutConstraint.activate([
-            header.topAnchor.constraint(equalTo: root.topAnchor, constant: 14),
-            header.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 16),
-            header.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -16),
-            top.heightAnchor.constraint(equalToConstant: 1),
+            bar.topAnchor.constraint(equalTo: root.topAnchor, constant: ReaderChrome.inset),
+            bar.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: ReaderChrome.inset),
+            bar.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -ReaderChrome.inset),
+            bar.heightAnchor.constraint(equalToConstant: 40),
+            header.leadingAnchor.constraint(equalTo: host.leadingAnchor, constant: ReaderChrome.gap),
+            header.trailingAnchor.constraint(equalTo: host.trailingAnchor, constant: -ReaderChrome.gap),
+            header.centerYAnchor.constraint(equalTo: host.centerYAnchor),
             bottom.heightAnchor.constraint(equalToConstant: 1),
-            divider.widthAnchor.constraint(equalToConstant: 1),
-            top.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 12),
-            top.leadingAnchor.constraint(equalTo: root.leadingAnchor),
-            top.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-            sidebar.topAnchor.constraint(equalTo: inset),
-            sidebar.leadingAnchor.constraint(equalTo: root.leadingAnchor),
-            sidebar.bottomAnchor.constraint(equalTo: lower),
+            sidebar.topAnchor.constraint(equalTo: inset, constant: ReaderChrome.inset),
+            sidebar.leadingAnchor.constraint(equalTo: bar.leadingAnchor),
+            sidebar.bottomAnchor.constraint(equalTo: lower, constant: -ReaderChrome.inset),
             width, sidebar.widthAnchor.constraint(greaterThanOrEqualToConstant: 170),
             sidebar.widthAnchor.constraint(lessThanOrEqualToConstant: 315),
-            folder.leadingAnchor.constraint(equalTo: sidebar.leadingAnchor, constant: 18),
-            folder.trailingAnchor.constraint(equalTo: sidebar.trailingAnchor, constant: -12),
-            folder.topAnchor.constraint(equalTo: inset, constant: 18),
-            scroll.topAnchor.constraint(equalTo: folder.bottomAnchor, constant: 5),
-            scroll.leadingAnchor.constraint(equalTo: sidebar.leadingAnchor),
-            scroll.trailingAnchor.constraint(equalTo: sidebar.trailingAnchor),
-            scroll.bottomAnchor.constraint(equalTo: all.topAnchor, constant: -8),
-            all.centerXAnchor.constraint(equalTo: sidebar.centerXAnchor),
-            all.bottomAnchor.constraint(equalTo: lower, constant: -12),
-            divider.leadingAnchor.constraint(equalTo: sidebar.trailingAnchor),
-            divider.topAnchor.constraint(equalTo: inset),
-            divider.bottomAnchor.constraint(equalTo: lower),
-            heading.leadingAnchor.constraint(equalTo: divider.trailingAnchor, constant: 20),
+            sidebarColumn.topAnchor.constraint(equalTo: sidebar.topAnchor, constant: ReaderChrome.inset),
+            sidebarColumn.leadingAnchor.constraint(equalTo: sidebar.leadingAnchor),
+            sidebarColumn.trailingAnchor.constraint(equalTo: sidebar.trailingAnchor),
+            sidebarColumn.bottomAnchor.constraint(equalTo: sidebar.bottomAnchor, constant: -ReaderChrome.inset),
+            sidebarHeading.widthAnchor.constraint(equalTo: sidebar.widthAnchor, constant: -2 * ReaderChrome.inset),
+            scroll.widthAnchor.constraint(equalTo: sidebar.widthAnchor),
+            heading.leadingAnchor.constraint(equalTo: sidebar.trailingAnchor, constant: 16),
             heading.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -20),
-            heading.topAnchor.constraint(equalTo: inset, constant: 17),
+            heading.topAnchor.constraint(equalTo: sidebar.topAnchor, constant: 8),
             detail.leadingAnchor.constraint(equalTo: heading.leadingAnchor),
             detail.trailingAnchor.constraint(equalTo: heading.trailingAnchor),
             detail.topAnchor.constraint(equalTo: heading.bottomAnchor, constant: 12),
@@ -297,12 +309,12 @@ final class ReviewWorkspace: NSWindowController {
             bottom.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             bottom.trailingAnchor.constraint(equalTo: root.trailingAnchor),
             status.topAnchor.constraint(equalTo: bottom.bottomAnchor, constant: 10),
-            status.leadingAnchor.constraint(equalTo: header.leadingAnchor),
-            status.trailingAnchor.constraint(equalTo: header.trailingAnchor),
+            status.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 20),
+            status.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -20),
             footer.topAnchor.constraint(equalTo: status.bottomAnchor, constant: 10),
-            footer.leadingAnchor.constraint(equalTo: header.leadingAnchor),
-            footer.trailingAnchor.constraint(equalTo: header.trailingAnchor),
-            footer.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -14),
+            footer.leadingAnchor.constraint(equalTo: status.leadingAnchor),
+            footer.trailingAnchor.constraint(equalTo: status.trailingAnchor),
+            footer.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -16),
         ])
     }
 
@@ -327,6 +339,7 @@ final class ReviewWorkspace: NSWindowController {
 
     private func display(_ title: String, _ body: NSAttributedString) {
         titleField.stringValue = title
+        titleField.toolTip = title
         text.setAccessibilityLabel(title)
         text.textStorage?.setAttributedString(body)
         let start = NSRange(location: 0, length: 0)
@@ -336,11 +349,11 @@ final class ReviewWorkspace: NSWindowController {
 
     @objc private func changeReviewMode() {
         loading?.cancel()
+        progress.indicate(nil)
         folder.stringValue =
             checking || branch == nil ? selection.root.lastPathComponent : workspaceString("This comparison")
-        for view in [dates, refresh, trash, responses] { view.isHidden = !checking }
-        profiles.isHidden = checking
-        all.isHidden = checking
+        refresh.isHidden = !checking
+        updateHistoryControls(available: false)
         if checking {
             loadHistory(preferred: nil)
         } else {
@@ -372,14 +385,23 @@ final class ReviewWorkspace: NSWindowController {
             fullDetail.isActive = false
             aboveDecisions.isActive = true
         }
-        copy.isHidden = !preview
-        export.isHidden = !preview
+        let empty = !checking && selection.drafts.isEmpty
+        profiles.isHidden = checking || empty
+        all.isHidden = checking || empty
+        copy.isHidden = !preview || empty
+        export.isHidden = !preview || empty
         send.isHidden = checking || onReturnFeedback == nil
-        github.isHidden = checking || onGitHub == nil || onReturnFeedback != nil
+        github.isHidden = checking || empty || onGitHub == nil || onReturnFeedback != nil
         next.isHidden = preview || !ready
         follow.isHidden = !checking || !ready
         follow.title = workspaceString(following ? "Back" : "Follow-up")
         copy.title = workspaceString(following ? "Copy Follow-up" : "Copy Markdown")
+        let useGitHub = prefersGitHub && !github.isHidden
+        github.keyEquivalent = useGitHub ? "\r" : ""
+        github.keyEquivalentModifierMask = [.command]
+        copy.keyEquivalent = useGitHub ? "" : "\r"
+        copy.keyEquivalentModifierMask = [.command]
+        copy.toolTip = useGitHub ? nil : copy.title + " (⌘↩)"
         for button in [copy, export, send, github] { button.isEnabled = ready }
     }
 
@@ -409,9 +431,7 @@ final class ReviewWorkspace: NSWindowController {
         } else {
             changePreview()
         }
-        message(
-            workspaceString(
-                "%d selected · Private notes and highlights are excluded. Handoffs save local snapshots.", count))
+        message(count == 0 ? "" : workspaceString("handoffPrivacy"))
     }
 
     @objc private func changePreview() {
@@ -419,12 +439,21 @@ final class ReviewWorkspace: NSWindowController {
         let title = count == 1 ? workspaceString("1 request") : workspaceString("%d requests", count)
         if previewMode.selectedSegment == 0 {
             let overview = ReviewOverview(selection)
-            overviewRanges = overview.ranges
+            previewRanges = overview.ranges
             display(title, overview.text)
         } else {
-            overviewRanges = [:]
-            display(title, selection.markdown, markdown: true)
+            let preview = selection.markdownPreview
+            previewRanges = preview.ranges
+            display(title, preview.text, markdown: true)
         }
+        if let index = list.selectedRequest { revealRequest(index) }
+    }
+
+    private func revealRequest(_ index: Int) {
+        guard selection.included.contains(index), let range = previewRanges[selection.drafts[index].id] else { return }
+        text.enclosingScrollView?.layoutSubtreeIfNeeded()
+        text.layoutManager?.ensureLayout(forCharacterRange: range)
+        text.scrollRangeToVisible(range)
     }
 
     @objc private func copyMarkdown() {
@@ -480,13 +509,21 @@ final class ReviewWorkspace: NSWindowController {
     }
 
     @objc private func openGitHub() {
-        guard let window, !checking, !selection.included.isEmpty else { return }
+        guard let window, !checking, handoff == nil, !selection.included.isEmpty else { return }
         do {
             try ReviewDraft.validate(selection.selected)
-            onGitHub?(window, selection.selected) { [weak self] _ in
-                self?.message(workspaceString("GitHub draft created."))
+            onGitHub?(window, selection.selected) { [weak self] delivered in
+                guard let self, !checking, !delivered.isEmpty else { return }
+                selection.excludeDelivered(delivered)
+                selection.removeStaleRequests()
+                prepare()
+                message(workspaceString("GitHub review sent."))
             }
-        } catch { report(error) }
+        } catch {
+            selection.removeStaleRequests()
+            prepare()
+            report(error)
+        }
     }
 
     // Freeze the selected files immediately before handing out the preview. If
@@ -498,7 +535,13 @@ final class ReviewWorkspace: NSWindowController {
         guard handoff == nil else { return }
         if let followUp {
             do {
-                try ReviewDraft.validateFollowUp(followUp)
+                guard try store.staleRequests(in: followUp).isEmpty else { throw ReviewHint.changed }
+            } catch {
+                loadHistory(preferred: followUp.id)
+                report(ReviewHint.changed)
+                return
+            }
+            do {
                 try operation()
                 message(success)
             } catch { report(error) }
@@ -510,6 +553,7 @@ final class ReviewWorkspace: NSWindowController {
         let controls: [NSControl] = [mode, done, send, copy, export, self.github, profiles, previewMode, all, list]
         for control in controls { control.isEnabled = false }
         message(workspaceString("Saving local snapshot…"))
+        progress.indicate(status.stringValue)
         handoff = Task { [weak self, store] in
             let result = await Task.detached(priority: .userInitiated) {
                 try ReviewDraft.validate(requests)
@@ -520,6 +564,7 @@ final class ReviewWorkspace: NSWindowController {
                 return
             }
             handoff = nil
+            progress.indicate(nil)
             for control in controls { control.isEnabled = true }
             do {
                 let saved = try result.get()
@@ -544,6 +589,12 @@ final class ReviewWorkspace: NSWindowController {
 
     @objc private func selectDate() { loadHistory(preferred: checkpoint?.id) }
 
+    private func updateHistoryControls(available: Bool) {
+        folder.isHidden = available
+        for view in [dates, responses, trash] { view.isHidden = !available }
+        dates.toolTip = available ? dates.selectedItem?.toolTip : nil
+    }
+
     private func loadHistory(preferred: UUID?) {
         loading?.cancel()
         followUp = nil
@@ -554,16 +605,22 @@ final class ReviewWorkspace: NSWindowController {
         for control in [dates, responses, trash] { control.isEnabled = false }
         display(workspaceString("Since handoff"), workspaceString("Checking files…"))
         message(selection.root.lastPathComponent)
+        progress.indicate(workspaceString("Checking files…"))
         loading = Task { [weak self, store] in
-            let result = await Task.detached(priority: .userInitiated) {
+            let read = Task.detached(priority: .userInitiated) {
                 var unreadable = 0
                 var saved = try store.history { unreadable += 1 }
+                try Task.checkCancellation()
                 let index = saved.firstIndex { $0.id == preferred } ?? 0
                 let rows = saved.isEmpty ? [] : store.verify(&saved[index])
                 return (saved, index, rows, unreadable)
-            }.result
+            }
+            let result = await withTaskCancellationHandler(
+                operation: { await read.result }, onCancel: { read.cancel() })
             guard let self, !Task.isCancelled else { return }
+            progress.indicate(nil)
             dates.removeAllItems()
+            updateHistoryControls(available: false)
             do {
                 let (saved, index, rows, unreadable) = try result.get()
                 for row in rows {
@@ -581,11 +638,14 @@ final class ReviewWorkspace: NSWindowController {
                     return
                 }
                 for entry in saved {
-                    let date = entry.created.formatted(date: .abbreviated, time: .standard)
+                    let date = entry.created.formatted(date: .numeric, time: .standard)
                     let name = entry.items.first?.path ?? ""
-                    dates.menu?.addItem(withTitle: "\(date) · \(name)", action: nil, keyEquivalent: "")
+                    let item = NSMenuItem(title: "\(date) · \(name)", action: nil, keyEquivalent: "")
+                    item.toolTip = entry.created.formatted(date: .abbreviated, time: .standard) + " · " + name
+                    dates.menu?.addItem(item)
                 }
                 dates.selectItem(at: index)
+                updateHistoryControls(available: true)
                 for control in [dates, responses, trash] { control.isEnabled = true }
                 showChange(unchecked ?? 0)
                 if unreadable > 0 { message(workspaceString("Some reviews could not be loaded.")) }
@@ -676,28 +736,23 @@ final class ReviewWorkspace: NSWindowController {
         }
         // Exclusions belong to this preview only. Never change a saved decision
         // just because a note was edited, made private or removed elsewhere.
-        var skipped = false
-        for item in snapshot.items {
-            let decision = snapshot.decisions[item.note.id] ?? .pending
-            guard decision == .pending || decision == .reopen else { continue }
-            let url = snapshot.reviewRoot.appendingPathComponent(item.path)
-            do { try ReviewDraft.validate([ReviewDraft(url: url, note: item.note, source: nil)]) } catch {
-                snapshot.decisions[item.note.id] = .dismissed
-                skipped = true
-            }
-        }
-        do { try ReviewDraft.validateFollowUp(snapshot) } catch {
-            report(error)
+        let stale: Set<UUID>
+        do { stale = try store.staleRequests(in: snapshot) } catch {
+            loadHistory(preferred: snapshot.id)
+            report(ReviewHint.changed)
             return
         }
+        for id in stale { snapshot.decisions[id] = .dismissed }
         let body = snapshot.followUp(evidence)
-        if skipped { message(workspaceString("Changed or unavailable requests were excluded. Reopen them in Notes.")) }
+        if !stale.isEmpty {
+            message(workspaceString("Changed or unavailable requests were excluded. Reopen them in Notes."))
+        }
         guard !body.isEmpty else { return }
         followUp = snapshot
         list.deselectAll(nil)
         display(workspaceString("Follow-up"), body, markdown: true)
         actions(preview: true, ready: true)
-        if !skipped { message(workspaceString("Only open requests and flagged edits are included.")) }
+        if stale.isEmpty { message(workspaceString("Only open requests and flagged edits are included.")) }
     }
 
     @objc private func importFile() {
@@ -728,14 +783,13 @@ final class ReviewWorkspace: NSWindowController {
 
     @objc private func confirmDeletion() {
         guard let window, let checkpoint else { return }
-        let alert = NSAlert()
-        alert.messageText = workspaceString("Delete this review?")
-        alert.informativeText = workspaceString(
-            "This deletes the local snapshots, responses and decisions. Your documents and notes are kept.")
-        alert.addButton(withTitle: workspaceString("Delete Review")).hasDestructiveAction = true
-        alert.addButton(withTitle: workspaceString("Cancel"))
+        let alert = NSAlert.reviewConfirmation(
+            workspaceString("Delete this review?"),
+            detail: workspaceString(
+                "This deletes the local snapshots, responses and decisions. Your documents and notes are kept."),
+            action: workspaceString("Delete Review"))
         alert.beginSheetModal(for: window) { [weak self] result in
-            guard let self, result == .alertFirstButtonReturn else { return }
+            guard let self, result == .alertSecondButtonReturn else { return }
             do {
                 try store.delete(checkpoint)
                 loadHistory(preferred: nil)

@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="240" height="120" viewBox="0 0 240 120">
+  <title>Coastal trail on warm paper</title>
+  <rect width="240" height="120" fill="#FFF2D6"/>
+  <path d="M0 94Q49 120 90 85T166 74 240 60V120H0Z" fill="#75CABD"/>
+  <path d="M0 108Q54 130 98 98T168 87 240 75V120H0Z" fill="#156A78"/>
+  <path d="M24 71C78 107 88 17 158 45Q194 60 216 27" fill="none" stroke="#A14527"
+        stroke-width="4" stroke-linecap="round" stroke-dasharray="4 8"/>
+  <g fill="#A14527" stroke="#FFF2D6" stroke-width="3">
+    <circle cx="24" cy="71" r="9"/>
+    <circle cx="216" cy="27" r="9"/>
+  </g>
+</svg>

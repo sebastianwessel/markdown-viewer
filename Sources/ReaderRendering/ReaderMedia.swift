@@ -7,6 +7,23 @@ public struct ReaderMedia {
     let diagram: DiagramArtwork?
     let appearanceImages: [Bool: NSImage]
 
+    package static func isMermaidFile(_ url: URL) -> Bool {
+        ["mmd", "mermaid"].contains(url.pathExtension.lowercased())
+    }
+
+    @MainActor
+    package static func mermaid(_ source: String, filename: String, appearance: NSAppearance) throws -> ReaderMedia {
+        let diagram = try DiagramArtwork(source: source, appearance: appearance)
+        guard let image = diagram.image(for: appearance) else {
+            throw MermaidRenderingError(message: diagramString("draw"))
+        }
+        // The inspector titles the window with the first line and exposes the full description to VoiceOver.
+        return ReaderMedia(title: filename + "\n" + diagram.accessibilityDescription, image: image, diagram: diagram)
+    }
+
+    @MainActor
+    package var diagramWarning: String? { diagram?.warnings.first?.diagnostic }
+
     @MainActor
     public func image(for appearance: NSAppearance) -> NSImage {
         let dark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
@@ -26,6 +43,8 @@ public struct ReaderMedia {
 @MainActor
 final class DiagramArtwork {
     private let renderer: MermaidRenderer
+    var warnings: [MermaidRenderingError] { renderer.warnings }
+    var accessibilityDescription: String { renderer.accessibilityDescription }
     private var variants: [Bool: NSImage]
 
     init(source: String, appearance: NSAppearance) throws {
@@ -112,7 +131,9 @@ final class MediaAttachment: NSTextAttachment {
         guard let size = image?.size, size.width > 0 else { return .zero }
         let padding = (textContainer?.lineFragmentPadding ?? 0) * 2
         let available = max(1, width - padding)
-        if displayWidth != nil || displayHeight != nil, size.height > 0 {
+        // HTML dimensions size the image, never its alternative text. Small
+        // badges still need a readable label while offline or loading.
+        if resolvedImage != nil, displayWidth != nil || displayHeight != nil, size.height > 0 {
             let ratio = min(available / size.width, (displayWidth ?? .greatestFiniteMagnitude) / size.width,
                             (displayHeight ?? .greatestFiniteMagnitude) / size.height)
             return NSRect(x: 0, y: 0, width: size.width * ratio, height: size.height * ratio)
@@ -142,6 +163,7 @@ final class MediaTextView: NSTextView {
         drawCodePanels(in: rect)
         drawChangeMarks(in: rect)
         commentMargin.drawHighlights(in: self, dirty: rect)
+        (enclosingScrollView as? ReaderView)?.drawAssistantHighlights(in: rect)
     }
 
     let commentMargin = CommentMargin()

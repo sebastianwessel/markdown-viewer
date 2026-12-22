@@ -1,0 +1,230 @@
+WEBVTT
+
+00:00:00.006 --> 00:00:02.102
+Markdown Viewer brings your documents,
+
+00:00:02.102 --> 00:00:04.900
+diagrams, and reviews
+together on your Mac.
+
+00:00:05.223 --> 00:00:08.837
+Imagine you're working on Atlas,
+a fictional library project.
+
+00:00:08.837 --> 00:00:12.056
+In Finder, press Space
+to preview the rollout plan.
+
+00:00:12.390 --> 00:00:13.414 line:8%
+Open the file.
+
+00:00:13.414 --> 00:00:15.825 line:8%
+Scroll the timeline
+to see how the instructions
+
+00:00:15.825 --> 00:00:18.035 line:8%
+changed, without switching branches.
+
+00:00:18.348 --> 00:00:21.058 line:8%
+Select a paragraph
+to follow just those lines.
+
+00:00:21.390 --> 00:00:24.324
+Open Assistant and choose
+where to send your question.
+
+00:00:24.324 --> 00:00:27.613
+Your documents stay private
+until you choose to share them.
+
+00:00:27.932 --> 00:00:29.706
+Choose Analyze Document.
+
+00:00:29.706 --> 00:00:34.452
+Here, Codex reviews the pilot guide
+and groups the findings into an overview.
+
+00:00:34.765 --> 00:00:37.853
+The pilot guide says,
+set the request timeout to thirty.
+
+00:00:37.853 --> 00:00:39.522
+Seconds or milliseconds?
+
+00:00:39.522 --> 00:00:41.586
+That's a thousand-fold difference.
+
+00:00:41.932 --> 00:00:42.903 line:8%
+Choose Reply.
+
+00:00:42.903 --> 00:00:44.760 line:8%
+Confirm the unit with the author,
+
+00:00:44.760 --> 00:00:47.444 line:8%
+then include the console settings
+in your answer.
+
+00:00:47.765 --> 00:00:49.171 line:8%
+Check the filenames.
+
+00:00:49.171 --> 00:00:53.514 line:8%
+Compare the proposed wording and approve
+each edit before saving either draft.
+
+00:00:53.848 --> 00:00:56.559
+Refresh the saved files and ask,
+did I fix it?
+
+00:00:56.559 --> 00:00:58.422
+Both now say thirty seconds.
+
+00:00:58.422 --> 00:01:00.574
+The export timeouts still differ.
+
+00:01:00.890 --> 00:01:05.040 line:8%
+After analysis, Assistant
+automatically suggests related files.
+
+00:01:05.040 --> 00:01:09.143 line:8%
+It searches on your Mac,
+even for files the guide doesn't link to.
+
+00:01:09.143 --> 00:01:13.138 line:8%
+Choose Add Both to include
+the suggested files in one click.
+
+00:01:13.473 --> 00:01:16.529
+For a second opinion,
+open Find Related Files.
+
+00:01:16.529 --> 00:01:19.837
+Codex checks the excerpts
+only after you approve them.
+
+00:01:20.182 --> 00:01:22.156
+Switch to Edit and open Notes.
+
+00:01:22.156 --> 00:01:23.675
+Add the word seconds.
+
+00:01:23.675 --> 00:01:28.150
+The passage turns orange, and the original
+wording stays beside the question.
+
+00:01:28.473 --> 00:01:31.607 line:8%
+Next, a teammate asks you
+to review a pull request.
+
+00:01:31.607 --> 00:01:34.601 line:8%
+Open it in Markdown Viewer
+and choose Compare.
+
+00:01:34.932 --> 00:01:37.402
+Assistant opens beside the comparison.
+
+00:01:37.402 --> 00:01:40.205
+Choose Analyze Changes for an explanation.
+
+00:01:40.515 --> 00:01:42.886
+The index worker timeout increased from
+
+00:01:42.886 --> 00:01:45.310
+twenty to thirty seconds per copy attempt.
+
+00:01:45.310 --> 00:01:47.418
+Follow the sources to verify it.
+
+00:01:47.765 --> 00:01:49.890 line:8%
+Select the passage and ask a question.
+
+00:01:49.890 --> 00:01:52.679 line:8%
+Your comment stays on your Mac
+until you share it.
+
+00:01:53.015 --> 00:01:55.510 line:8%
+In Prepare Review,
+choose the requests to share.
+
+00:01:55.510 --> 00:01:57.032 line:8%
+Private notes stay out.
+
+00:01:57.348 --> 00:02:00.670
+For the rollback instructions,
+suggest the exact wording.
+
+00:02:00.670 --> 00:02:03.963
+How long should the error rate
+stay above two percent?
+
+00:02:04.307 --> 00:02:07.048 line:8%
+Check the account and
+the lines you're commenting on.
+
+00:02:07.048 --> 00:02:09.519 line:8%
+Submit the review, or save it as pending.
+
+00:02:09.848 --> 00:02:11.578 line:8%
+Now imagine you're the author.
+
+00:02:11.578 --> 00:02:13.959 line:8%
+Open the comments, find the question,
+
+00:02:13.959 --> 00:02:16.403 line:8%
+and choose Edit Locally
+to go straight to the line.
+
+00:02:16.723 --> 00:02:17.920 line:8%
+Save your edits.
+
+00:02:17.920 --> 00:02:22.255 line:8%
+Compare the files together, and check just
+the ones that belong in this update.
+
+00:02:22.598 --> 00:02:24.082 line:8%
+Commit and push once.
+
+00:02:24.082 --> 00:02:27.122 line:8%
+The existing pull request
+now includes both fixes.
+
+00:02:27.432 --> 00:02:29.210
+What if the team needs a new guide?
+
+00:02:29.210 --> 00:02:30.864
+Create a Markdown file.
+
+00:02:30.864 --> 00:02:33.379
+In Live, type the steps
+and add a checklist.
+
+00:02:33.723 --> 00:02:35.995
+A table makes the limits easy to scan.
+
+00:02:35.995 --> 00:02:38.726
+Code examples keep
+their syntax highlighting.
+
+00:02:39.057 --> 00:02:41.996
+Choose Source to check the Markdown.
+Then click Save.
+
+00:02:42.807 --> 00:02:45.306 line:8%
+From Review, choose Create Pull Request.
+
+00:02:45.306 --> 00:02:48.693 line:8%
+Select the new guide
+and the existing plan you updated.
+
+00:02:49.015 --> 00:02:52.348 line:8%
+Name the new branch, check the title,
+and preview the description.
+
+00:02:52.348 --> 00:02:54.722 line:8%
+Create the pull request when you're ready.
+
+00:02:55.057 --> 00:02:57.575 line:8%
+Your teammates can review
+the two files together.
+
+00:02:57.890 --> 00:02:59.423
+Markdown Viewer for Mac.

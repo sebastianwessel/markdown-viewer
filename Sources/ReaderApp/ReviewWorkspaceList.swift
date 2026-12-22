@@ -2,8 +2,7 @@ import AppKit
 import ReaderRendering
 
 func workspaceString(_ key: String, _ arguments: CVarArg...) -> String {
-    let bundle: Bundle = Bundle.main.bundleURL.pathExtension == "app" ? .main : .module
-    let format = bundle.localizedString(forKey: key, value: nil, table: "ReviewWorkspace")
+    let format = localized(key, table: "ReviewWorkspace")
     return arguments.isEmpty ? format : String(format: format, arguments: arguments)
 }
 
@@ -22,13 +21,23 @@ struct ReviewSelection {
     }
 
     var selected: [ReviewDraft] { included.map { drafts[$0] } }
-    var markdown: String {
-        guard !included.isEmpty else { return "" }
-        return ReviewDraft.markdown(selected, root: root) + (instructions.map { "\n\n" + $0 } ?? "")
+    var markdown: String { markdownPreview.text }
+    var markdownPreview: (text: String, ranges: [UUID: NSRange]) {
+        var preview = ReviewDraft.markdownPreview(selected, root: root)
+        if !included.isEmpty, let instructions { preview.text += "\n\n" + instructions }
+        return preview
     }
 
     mutating func toggle(_ index: Int) {
+        guard drafts.indices.contains(index) else { return }
         if included.contains(index) { included.remove(index) } else { included.insert(index) }
+    }
+
+    /// A pending GitHub review may omit requests that did not match a line.
+    /// Leave those checked, and keep the local notes open for verification.
+    mutating func excludeDelivered(_ sent: [ReviewDraft]) {
+        let ids = Set(sent.map(\.id))
+        for index in drafts.indices where ids.contains(drafts[index].id) { included.remove(index) }
     }
 
     mutating func toggleAll() {
@@ -36,13 +45,8 @@ struct ReviewSelection {
     }
 
     mutating func removeStaleRequests() {
-        let groups = Dictionary(grouping: drafts.indices) { drafts[$0].url }
-        var stale = IndexSet()
-        for (url, indices) in groups {
-            let notes = (try? ReviewStore(document: url).load()) ?? []
-            for index in indices where !notes.contains(drafts[index].note) { stale.insert(index) }
-        }
-        for index in stale.reversed() { remove(index) }
+        let stale = ReviewDraft.staleIDs(in: drafts)
+        for index in drafts.indices.reversed() where stale.contains(drafts[index].id) { remove(index) }
     }
 
     private mutating func remove(_ index: Int) {
@@ -79,10 +83,15 @@ struct ReviewSelection {
 final class ReviewWorkspaceList: NSTableView, NSTableViewDataSource, NSTableViewDelegate {
     private enum Row {
         case group(String)
-        case request(Int, String, String, Bool?)
+        case request(Int, UUID, String, String, Bool?)
 
         var index: Int? {
-            if case .request(let index, _, _, _) = self { return index }
+            if case .request(let index, _, _, _, _) = self { return index }
+            return nil
+        }
+
+        var id: UUID? {
+            if case .request(_, let id, _, _, _) = self { return id }
             return nil
         }
     }
@@ -91,6 +100,7 @@ final class ReviewWorkspaceList: NSTableView, NSTableViewDataSource, NSTableView
     private var updating = false
     var onToggle: ((Int) -> Void)?
     var onSelect: ((Int) -> Void)?
+    var selectedRequest: Int? { rows.indices.contains(selectedRow) ? rows[selectedRow].index : nil }
 
     init() {
         super.init(frame: .zero)
@@ -112,12 +122,13 @@ final class ReviewWorkspaceList: NSTableView, NSTableViewDataSource, NSTableView
             entries.append(.group(path))
             for index in groups[path] ?? [] {
                 let note = selection.drafts[index].note
-                let context = note.source?.heading ?? note.anchor.quote
-                let detail = [note.intent.reviewTitle, context].filter { !$0.isEmpty }.joined(separator: " · ")
-                entries.append(.request(index, note.comment, detail, selection.included.contains(index)))
+                let detail = [note.intent.reviewTitle, note.source?.heading].compactMap { $0 }
+                    .filter { !$0.isEmpty }.joined(separator: " · ")
+                entries.append(.request(index, note.id, note.comment, detail, selection.included.contains(index)))
             }
         }
-        let selected = rows.indices.contains(selectedRow) ? rows[selectedRow].index : nil
+        let id = rows.indices.contains(selectedRow) ? rows[selectedRow].id : nil
+        let selected = selection.drafts.firstIndex { $0.id == id }
         update(entries, selected: selected)
         setAccessibilityLabel(workspaceString("Include in review"))
     }
@@ -132,7 +143,7 @@ final class ReviewWorkspaceList: NSTableView, NSTableViewDataSource, NSTableView
                 let change = evidence[index]
                 let title = change.item?.note.comment ?? change.path
                 let decision = decisions[change.id] ?? .pending
-                entries.append(.request(index, title, change.label(for: decision), nil))
+                entries.append(.request(index, change.id, title, change.label(for: decision), nil))
             }
         }
         update(entries, selected: selected)
@@ -159,13 +170,15 @@ final class ReviewWorkspaceList: NSTableView, NSTableViewDataSource, NSTableView
     func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat { rows[row].index == nil ? 29 : 46 }
 
     func tableViewSelectionDidChange(_ notification: Notification) {
-        guard !updating, rows.indices.contains(selectedRow), let index = rows[selectedRow].index else { return }
+        guard !updating, let index = selectedRequest else { return }
         onSelect?(index)
     }
 
     override func keyDown(with event: NSEvent) {
-        if event.charactersIgnoringModifiers == " ", rows.indices.contains(selectedRow),
-            case .request(let index, _, _, let checked) = rows[selectedRow], checked != nil
+        if isEnabled, event.charactersIgnoringModifiers == " ",
+            event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty,
+            rows.indices.contains(selectedRow),
+            case .request(let index, _, _, _, let checked) = rows[selectedRow], checked != nil
         {
             onToggle?(index)
         } else {
@@ -173,7 +186,14 @@ final class ReviewWorkspaceList: NSTableView, NSTableViewDataSource, NSTableView
         }
     }
 
-    @objc private func toggle(_ button: NSButton) { onToggle?(button.tag) }
+    @objc private func toggle(_ button: NSButton) {
+        let row = row(for: button)
+        guard isEnabled, rows.indices.contains(row),
+            case .request(let index, let id, _, _, .some) = rows[row],
+            button.identifier?.rawValue == id.uuidString
+        else { return }
+        onToggle?(index)
+    }
 
     func tableView(_ tableView: NSTableView, viewFor column: NSTableColumn?, row: Int) -> NSView? {
         let cell = NSTableCellView()
@@ -185,7 +205,7 @@ final class ReviewWorkspaceList: NSTableView, NSTableViewDataSource, NSTableView
             return field
         }
         let stack = NSStackView()
-        stack.spacing = 6
+        stack.spacing = ReaderChrome.gap
         switch rows[row] {
         case .group(let path):
             let field = label(path, size: 12, weight: .semibold)
@@ -194,15 +214,15 @@ final class ReviewWorkspaceList: NSTableView, NSTableViewDataSource, NSTableView
             stack.addArrangedSubview(field)
             cell.toolTip = path
             cell.textField = field
-        case .request(let index, let title, let detail, let checked):
+        case .request(_, let id, let title, let detail, let checked):
             if let checked {
                 let button = NSButton(checkboxWithTitle: "", target: self, action: #selector(toggle(_:)))
                 button.setAccessibilityLabel(title)
-                button.tag = index
+                button.identifier = NSUserInterfaceItemIdentifier(id.uuidString)
                 button.state = checked ? .on : .off
                 stack.addArrangedSubview(button)
             }
-            let primary = label(title, size: 13, weight: .medium)
+            let primary = label(title, size: NSFont.systemFontSize, weight: .medium)
             let secondary = label(detail, size: 12)
             secondary.textColor = .secondaryLabelColor
             let lines = NSStackView(views: [primary, secondary])
@@ -212,6 +232,7 @@ final class ReviewWorkspaceList: NSTableView, NSTableViewDataSource, NSTableView
             stack.addArrangedSubview(lines)
             cell.textField = primary
             cell.toolTip = title + "\n" + detail
+            cell.setAccessibilityLabel(title + " · " + detail)
         }
         stack.translatesAutoresizingMaskIntoConstraints = false
         cell.addSubview(stack)

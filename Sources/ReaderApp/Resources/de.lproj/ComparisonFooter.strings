@@ -1,4 +1,3 @@
-"comparisonContext" = "Vergleich";
-"workingCopy" = "Arbeitskopie: %@";
-"currentVersion" = "Aktuell: %@";
+"workingCopy" = "Arbeitskopie";
+"lastChange" = "Letzte Änderung";
 "unavailable" = "Nicht verfügbar";

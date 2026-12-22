@@ -78,7 +78,7 @@ extension ReviewEvidence {
             style.lineSpacing = 3
             if let cell {
                 style.textBlocks = [cell]
-                style.lineBreakMode = .byCharWrapping
+                style.lineBreakMode = .byWordWrapping
                 style.paragraphSpacing = font == caption ? 6 : 0
             }
             let attributes: [NSAttributedString.Key: Any] = [

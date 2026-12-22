@@ -83,16 +83,20 @@ struct ReviewCheckpoint: Sendable {
         state.responses.merge(validated) { _, reply in reply }
     }
 
-    func followUp(_ evidence: [ReviewEvidence] = []) -> String {
+    func openDrafts(_ evidence: [ReviewEvidence] = []) -> [ReviewDraft] {
         let root = reviewRoot
-        let drafts = items.compactMap { item -> ReviewDraft? in
+        return items.compactMap { item -> ReviewDraft? in
             let decision = decisions[item.note.id] ?? .pending
             guard decision == .pending || decision == .reopen else { return nil }
             let path = evidence.first { $0.id == item.note.id }?.path ?? item.path
             // The handoff line may no longer locate this passage.
             return ReviewDraft(url: root.appendingPathComponent(path), note: item.note, source: nil)
         }
-        var body = ReviewDraft.markdown(drafts, root: root)
+    }
+
+    func followUp(_ evidence: [ReviewEvidence] = []) -> String {
+        let drafts = openDrafts(evidence)
+        var body = ReviewDraft.markdown(drafts, root: reviewRoot)
         for row in evidence where row.item == nil && decisions[row.id] == .reopen {
             if body.isEmpty { body = "# Review requests" }
             body += "\n\n## Recheck additional edit · \(row.path)\nID: \(row.id.uuidString)"
@@ -105,6 +109,8 @@ struct ReviewCheckpoint: Sendable {
 }
 
 struct ReviewCheckpointStore: Sendable {
+    private static let snapshotLimit = 128 * 1024 * 1024
+    private static let stateLimit = 4 * 1024 * 1024
     private let root: URL
     private let directory: URL
 
@@ -119,18 +125,24 @@ struct ReviewCheckpointStore: Sendable {
             drafts.allSatisfy({ ReviewDraft.shareable($0.note) })
         else { throw CocoaError(.fileWriteUnknown) }
         var files: [String: CheckpointFile] = [:]
+        var remaining = Self.snapshotLimit
         let items = try drafts.map { draft in
             try Task.checkCancellation()
-            let url = draft.url.standardizedFileURL.resolvingSymlinksInPath()
+            let url = draft.url.standardizedFileURL
             guard let path = CheckpointFile.path(of: url, in: root) else { throw CocoaError(.fileReadNoPermission) }
             let file = try files[path] ?? CheckpointFile.read(path, in: root)
-            files[path] = file
+            if files[path] == nil {
+                remaining -= file.text?.utf8.count ?? 0
+                guard remaining >= 0 else { throw CocoaError(.fileReadTooLarge) }
+                files[path] = file
+            }
             return ReviewItem(path: path, note: draft.note, range: file.range(for: draft))
         }
         let checkpoint = ReviewCheckpoint(
             snapshot: .init(
                 id: UUID(), created: Date(), root: root.path, items: items, instructions: instructions, files: files))
         let data = try JSONEncoder().encode(checkpoint.snapshot)
+        guard data.count <= Self.snapshotLimit else { throw CocoaError(.fileReadTooLarge) }
         try locked {
             try data.write(to: snapshotURL(checkpoint.id), options: .atomic)
         }
@@ -143,8 +155,8 @@ struct ReviewCheckpointStore: Sendable {
 
     /// The immutable snapshot's timestamp is independent of later decisions.
     /// On activation avoid loading all earlier document contents.
-    func latest() throws -> ReviewCheckpoint? {
-        try readHistory(latestOnly: true, onUnreadable: {}).first
+    func latest(onUnreadable: () -> Void = {}) throws -> ReviewCheckpoint? {
+        try readHistory(latestOnly: true, onUnreadable: onUnreadable).first
     }
 
     private func readHistory(latestOnly: Bool, onUnreadable: () -> Void) throws -> [ReviewCheckpoint] {
@@ -165,6 +177,8 @@ struct ReviewCheckpointStore: Sendable {
                 do {
                     result.append(try load(url))
                     if latestOnly { return result }
+                } catch is CancellationError {
+                    throw CancellationError()
                 } catch {
                     // Preserve damaged records for recovery. Never load a
                     // snapshot without its decisions if the state is corrupt.
@@ -198,7 +212,8 @@ struct ReviewCheckpointStore: Sendable {
     }
 
     private func load(_ url: URL) throws -> ReviewCheckpoint {
-        let saved = try JSONDecoder().decode(ReviewCheckpoint.Snapshot.self, from: Data(contentsOf: url))
+        let data = try ReaderFileData.read(url, maximumBytes: Self.snapshotLimit, requireSingleLink: true)
+        let saved = try JSONDecoder().decode(ReviewCheckpoint.Snapshot.self, from: data)
         guard saved.root == root.path, snapshotURL(saved.id).lastPathComponent == url.lastPathComponent,
             Set(saved.items.map { $0.note.id }).count == saved.items.count,
             saved.items.allSatisfy({
@@ -208,6 +223,20 @@ struct ReviewCheckpointStore: Sendable {
         var checkpoint = ReviewCheckpoint(snapshot: saved)
         if let state = try state(saved.id) { checkpoint.state = state }
         return checkpoint
+    }
+
+    private func requireCurrent(_ checkpoint: ReviewCheckpoint) throws {
+        guard checkpoint.snapshot.root == root.path,
+            FileManager.default.fileExists(atPath: snapshotURL(checkpoint.id).path),
+            try state(checkpoint.id)?.revision == checkpoint.state.revision
+        else { throw CocoaError(.fileWriteFileExists) }
+    }
+
+    // An open follow-up can outlive a deletion or a decision in another
+    // window, even if the underlying comments themselves haven't changed.
+    func staleRequests(in checkpoint: ReviewCheckpoint) throws -> Set<UUID> {
+        try locked { try requireCurrent(checkpoint) }
+        return ReviewDraft.staleIDs(in: checkpoint.openDrafts())
     }
 
     // The full documents are immutable. Only write the small decision record
@@ -226,22 +255,18 @@ struct ReviewCheckpointStore: Sendable {
         }
         next.fingerprints = next.fingerprints.filter { next.decisions[$0.key] != nil }
         try locked {
-            guard checkpoint.snapshot.root == root.path,
-                FileManager.default.fileExists(atPath: snapshotURL(checkpoint.id).path),
-                try state(checkpoint.id)?.revision == checkpoint.state.revision
-            else { throw CocoaError(.fileWriteFileExists) }
+            try requireCurrent(checkpoint)
             next.revision = UUID()
-            try JSONEncoder().encode(next).write(to: stateURL(checkpoint.id), options: .atomic)
+            let data = try JSONEncoder().encode(next)
+            guard data.count <= Self.stateLimit else { throw CocoaError(.fileReadTooLarge) }
+            try data.write(to: stateURL(checkpoint.id), options: .atomic)
             checkpoint.state = next
         }
     }
 
     func delete(_ checkpoint: ReviewCheckpoint) throws {
         try locked {
-            guard checkpoint.snapshot.root == root.path else { throw CocoaError(.fileWriteNoPermission) }
-            guard try state(checkpoint.id)?.revision == checkpoint.state.revision else {
-                throw CocoaError(.fileWriteFileExists)
-            }
+            try requireCurrent(checkpoint)
             let state = stateURL(checkpoint.id)
             if FileManager.default.fileExists(atPath: state.path) { try FileManager.default.removeItem(at: state) }
             try FileManager.default.removeItem(at: snapshotURL(checkpoint.id))
@@ -264,6 +289,7 @@ struct ReviewCheckpointStore: Sendable {
         var others: [ReviewEvidence] = []
         let byPath = Dictionary(grouping: checkpoint.items, by: \.path)
         for path in byPath.keys.sorted() {
+            if Task.isCancelled { return [] }
             guard let file = checkpoint.snapshot.files[path], let items = byPath[path] else { continue }
             let comparison = CheckpointComparison(file: file, path: path, root: root)
             for item in items { results[item.note.id] = comparison.verify(item) }
@@ -277,8 +303,12 @@ struct ReviewCheckpointStore: Sendable {
 
     private func state(_ id: UUID) throws -> ReviewCheckpoint.State? {
         let url = stateURL(id)
-        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
-        return try JSONDecoder().decode(ReviewCheckpoint.State.self, from: Data(contentsOf: url))
+        do {
+            let data = try ReaderFileData.read(url, maximumBytes: Self.stateLimit, requireSingleLink: true)
+            return try JSONDecoder().decode(ReviewCheckpoint.State.self, from: data)
+        } catch CocoaError.fileReadNoSuchFile {
+            return nil
+        }
     }
 
     private func locked<T>(_ action: () throws -> T) throws -> T {

@@ -1,0 +1,517 @@
+#if !APP_STORE
+    import AppKit
+    import ReaderRendering
+    import XCTest
+
+    @testable import ReaderApp
+
+    @MainActor
+    final class PullUpdateSheetTests: XCTestCase {
+        private let sha = String(repeating: "b", count: 40)
+
+        private func preview(pending: String? = nil, count: Int = 1, selection: IndexSet = [0]) -> PullUpdatePreview {
+            let files =
+                [
+                    PullUpdateFile(
+                        path: "docs/Rollback.md", original: "# Rollback\n\nWait **five** minutes.",
+                        current: "# Rollback\n\nWait **two** minutes.")
+                ]
+                + (1..<count).map {
+                    PullUpdateFile(
+                        path: "guides/step-\($0)/Rollback.md", original: "Before **step \($0)**",
+                        current: "After **step \($0)**")
+                }
+            return PullUpdatePreview(
+                root: FileManager.default.temporaryDirectory, files: files, selection: selection,
+                repository: "editor/docs", number: 42, branch: "topic",
+                head: String(repeating: "a", count: 40), login: "alex", email: "1+alex@users.noreply.github.com",
+                pendingCommit: pending, pendingMessage: pending == nil ? nil : "Clarify the rollback delay",
+                base: .init(ref: "main", sha: String(repeating: "c", count: 40), repo: .init(name: "editor/docs")))
+        }
+
+        private func window() throws -> NSWindow {
+            _ = NSApplication.shared
+            try XCTSkipIf(CGSessionCopyCurrentDictionary() == nil, "Requires a logged-in macOS desktop.")
+            let parent = NSWindow(
+                contentRect: NSRect(x: 0, y: 0, width: 840, height: 580),
+                styleMask: [.titled], backing: .buffered, defer: false)
+            parent.isReleasedWhenClosed = false
+            parent.makeKeyAndOrderFront(nil)
+            return parent
+        }
+
+        private func visible<T: NSView>(_ type: T.Type, in panel: NSWindow) throws -> [T] {
+            let root = try XCTUnwrap(panel.contentView)
+            root.layoutSubtreeIfNeeded()
+            func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+            return descendants(root).filter { !$0.isHiddenOrHasHiddenAncestor }.compactMap { $0 as? T }
+        }
+
+        private func button(_ title: String, in panel: NSWindow) throws -> NSButton {
+            try XCTUnwrap(visible(NSButton.self, in: panel).first { $0.title == title })
+        }
+
+        private func wait(for condition: () throws -> Bool) async throws {
+            for _ in 0..<150 {
+                if try condition() { return }
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            XCTAssertTrue(try condition())
+        }
+
+        func testReviewShowsOnlyTheSavedFileAndRetriesWithoutRecommitting() async throws {
+            let parent = try window()
+            defer { parent.close() }
+            let draft = preview()
+            var attempts: [String?] = []
+            var completion: PullUpdateResult?
+            PullUpdateSheet.present(
+                on: parent, prepare: { draft },
+                publish: { [sha] snapshot, message, retry in
+                    XCTAssertEqual(snapshot.selectedFiles.map(\.path), [draft.files[0].path])
+                    XCTAssertEqual(message, "Shorten the wait")
+                    attempts.append(retry)
+                    return retry == nil ? .committed(sha) : .pushed(sha)
+                }, completion: { completion = $0 })
+            let panel = try XCTUnwrap(parent.attachedSheet)
+            try await wait { try self.visible(ReaderView.self, in: panel).count == 2 }
+            let panes = try visible(ReaderView.self, in: panel).sorted { $0.frame.minX < $1.frame.minX }
+            XCTAssertEqual(panes.map { $0.textView.string.contains("five") }, [true, false])
+            XCTAssertTrue(panes.last?.textView.string.contains("two") == true)
+            XCTAssertTrue(
+                panes.allSatisfy {
+                    !$0.allowsRemoteImages && !$0.textView.string.contains("**") && $0.bounds.height > 100
+                })
+            let fields = try visible(NSTextField.self, in: panel)
+            for text in [
+                draft.repository, "#42", draft.branch, draft.files[0].path, draft.email, pullUpdateString("onlyFile"),
+                pullUpdateString("eligible"),
+            ] {
+                XCTAssertTrue(fields.contains { $0.stringValue.contains(text) }, text)
+            }
+            let field = try XCTUnwrap(fields.first { $0.accessibilityLabel() == pullUpdateString("summary") })
+            XCTAssertEqual(field.stringValue, draft.message)
+            let push = try button(pullUpdateString("publish"), in: panel)
+            let cancel = try button(reviewString("Cancel"), in: panel)
+            XCTAssertEqual(cancel.keyEquivalent, "\u{1b}")
+            XCTAssertEqual(push.keyEquivalent, "\r")
+            XCTAssertEqual(push.keyEquivalentModifierMask, [.command])
+            let plainReturn = try XCTUnwrap(
+                NSEvent.keyEvent(
+                    with: .keyDown, location: .zero, modifierFlags: [],
+                    timestamp: 0, windowNumber: panel.windowNumber, context: nil, characters: "\r",
+                    charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36))
+            XCTAssertFalse(panel.performKeyEquivalent(with: plainReturn))
+            XCTAssertTrue(attempts.isEmpty)
+            for invalid in ["  ", String(repeating: "x", count: 257)] {
+                field.stringValue = invalid
+                field.delegate?.controlTextDidChange?(
+                    Notification(name: NSControl.textDidChangeNotification, object: field))
+                XCTAssertFalse(push.isEnabled)
+                XCTAssertTrue(fields.contains { $0.stringValue == pullRequestString("invalidSummary") })
+            }
+            field.stringValue = "  Shorten the wait  "
+            field.delegate?.controlTextDidChange?(
+                Notification(name: NSControl.textDidChangeNotification, object: field))
+            XCTAssertTrue(push.isEnabled)
+            XCTAssertTrue(push.sendAction(push.action, to: push.target))
+            XCTAssertFalse(push.isEnabled)
+            XCTAssertFalse(cancel.isEnabled)
+            XCTAssertFalse(field.isEditable)
+            _ = push.sendAction(push.action, to: push.target)
+            try await wait { push.title == pullUpdateString("retry") }
+            panel.setContentSize(panel.contentMinSize)
+            panel.contentView?.layoutSubtreeIfNeeded()
+            XCTAssertTrue(panes.allSatisfy { $0.bounds.height > 70 })
+            XCTAssertEqual(push.keyEquivalent, "\r")
+            XCTAssertEqual(push.keyEquivalentModifierMask, [.command])
+            XCTAssertEqual(field.stringValue, "Shorten the wait")
+            XCTAssertNil(field.currentEditor())
+            XCTAssertEqual(attempts, [nil])
+            XCTAssertNil(completion)
+            XCTAssertTrue(fields.contains { $0.stringValue.contains(sha.prefix(12)) })
+            let commandReturn = try XCTUnwrap(
+                NSEvent.keyEvent(
+                    with: .keyDown, location: .zero, modifierFlags: [.command],
+                    timestamp: 0, windowNumber: panel.windowNumber, context: nil, characters: "\r",
+                    charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36))
+            XCTAssertTrue(panel.performKeyEquivalent(with: commandReturn))
+            try await wait { cancel.title == gitHubReviewString("Done") }
+            XCTAssertTrue(push.isHidden)
+            XCTAssertEqual(attempts, [nil, sha])
+            cancel.performClick(nil)
+            try await wait { completion == .pushed(self.sha) }
+        }
+
+        func testInspectSourceAndCancelBeforeCommitting() async throws {
+            let parent = try window()
+            defer { parent.close() }
+            let draft = preview(selection: [])
+            PullUpdateSheet.present(
+                on: parent, prepare: { draft },
+                publish: { _, _, _ in
+                    XCTFail("Cancelled the review")
+                    throw PullUpdateError.updateChanged
+                }, completion: { _ in XCTFail("No push") })
+            let panel = try XCTUnwrap(parent.attachedSheet)
+            try await wait { try self.visible(ReaderView.self, in: panel).count == 2 }
+            let check = try XCTUnwrap(
+                visible(NSButton.self, in: panel).first { $0.accessibilityLabel() == draft.files[0].path })
+            let push = try button(pullUpdateString("publish"), in: panel)
+            XCTAssertFalse(push.isEnabled)
+            XCTAssertEqual(check.state, .off)
+            check.performClick(nil)
+            XCTAssertTrue(push.isEnabled)
+            let controls = try visible(NSSegmentedControl.self, in: panel).filter {
+                $0.accessibilityLabel()?.contains(reviewControlsString("reviewControls.rendering")) == true
+            }
+            XCTAssertEqual(controls.count, 2)
+            for control in controls {
+                control.selectedSegment = DocumentChangesView.RenderMode.raw.rawValue
+                XCTAssertTrue(control.sendAction(control.action, to: control.target))
+            }
+            let panes = try visible(ReaderView.self, in: panel).sorted { $0.frame.minX < $1.frame.minX }
+            XCTAssertEqual(
+                panes.map { $0.textView.string }, [try XCTUnwrap(draft.files[0].original), draft.files[0].current])
+            let escape = try XCTUnwrap(
+                NSEvent.keyEvent(
+                    with: .keyDown, location: .zero, modifierFlags: [],
+                    timestamp: 0, windowNumber: panel.windowNumber, context: nil, characters: "\u{1b}",
+                    charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53))
+            XCTAssertTrue(panel.performKeyEquivalent(with: escape))
+            try await wait { parent.attachedSheet == nil }
+        }
+
+        func testUnconfirmedPushKeepsCommittedMessageAndRechecksOnlyThatCommit() async throws {
+            let parent = try window()
+            defer { parent.close() }
+            let draft = preview(pending: sha, count: 3, selection: [0, 1, 2])
+            var sends = 0
+            var completion: PullUpdateResult?
+            PullUpdateSheet.present(
+                on: parent, prepare: { draft },
+                publish: { [sha] _, message, retry in
+                    sends += 1
+                    XCTAssertEqual(retry, sha)
+                    XCTAssertEqual(message, draft.message)
+                    return sends == 1 ? .uncertain(sha) : .indexFailure(sha)
+                }, completion: { completion = $0 })
+            let panel = try XCTUnwrap(parent.attachedSheet)
+            try await wait {
+                try self.visible(NSButton.self, in: panel).contains { $0.title == pullUpdateString("retry") }
+            }
+            let push = try button(pullUpdateString("retry"), in: panel)
+            let fields = try visible(NSTextField.self, in: panel)
+            XCTAssertTrue(fields.contains { !$0.isEditable && $0.stringValue == draft.message })
+            let titles = try visible(NSButton.self, in: panel).map(\.title)
+            XCTAssertFalse(titles.contains(pullUpdateString("all")))
+            XCTAssertFalse(titles.contains(pullUpdateString("none")))
+            for file in draft.files {
+                let box = try XCTUnwrap(
+                    visible(NSButton.self, in: panel).first { $0.accessibilityLabel() == file.path })
+                XCTAssertEqual(box.state, .on)
+                XCTAssertFalse(box.isEnabled)
+            }
+            push.performClick(nil)
+            try await wait {
+                fields.contains {
+                    $0.stringValue == String(format: pullUpdateString("uncertain"), String(self.sha.prefix(12)))
+                }
+            }
+            XCTAssertTrue(push.isEnabled)
+            push.performClick(nil)
+            try await wait { push.isHidden }
+            XCTAssertEqual(sends, 2)
+            XCTAssertTrue(
+                fields.contains {
+                    $0.stringValue == String(format: pullUpdateString("indexFailure"), String(self.sha.prefix(12)))
+                })
+            try button(gitHubReviewString("Done"), in: panel).performClick(nil)
+            try await wait { completion == .indexFailure(self.sha) }
+        }
+
+        func testInspectFilesIndependentlyAndCommitOnlyCheckedPathsOnce() async throws {
+            let parent = try window()
+            defer { parent.close() }
+            let draft = preview(count: 23, selection: [2])
+            var attempts: [String?] = []
+            var completion: PullUpdateResult?
+            PullUpdateSheet.present(
+                on: parent, prepare: { draft },
+                publish: { [sha] snapshot, message, retry in
+                    XCTAssertEqual(snapshot.selectedFiles.map(\.path), [draft.files[0].path, draft.files[1].path])
+                    XCTAssertEqual(message, "Revise two guides")
+                    attempts.append(retry)
+                    return retry == nil ? .committed(sha) : .pushed(sha)
+                }, completion: { completion = $0 })
+            let panel = try XCTUnwrap(parent.attachedSheet)
+            try await wait { try self.visible(ReaderView.self, in: panel).count == 2 }
+            let table = try XCTUnwrap(
+                visible(NSTableView.self, in: panel).first { $0.accessibilityLabel() == pullUpdateString("files") })
+            let push = try button(pullUpdateString("publish"), in: panel)
+            let all = try button(pullUpdateString("all"), in: panel)
+            let none = try button(pullUpdateString("none"), in: panel)
+            let fields = try visible(NSTextField.self, in: panel)
+            let summary = try XCTUnwrap(fields.first { $0.accessibilityLabel() == pullUpdateString("summary") })
+            let panes = try visible(ReaderView.self, in: panel).sorted { $0.frame.minX < $1.frame.minX }
+            func checkbox(_ row: Int) throws -> NSButton {
+                try XCTUnwrap(
+                    visible(NSButton.self, in: panel).first { $0.accessibilityLabel() == draft.files[row].path })
+            }
+            XCTAssertEqual(table.numberOfRows, draft.files.count)
+            XCTAssertTrue(table.enclosingScrollView?.hasVerticalScroller == true)
+            XCTAssertEqual(table.selectedRow, 2)
+            XCTAssertEqual(try checkbox(2).state, .on)
+            XCTAssertEqual(try checkbox(1).state, .off)
+            XCTAssertEqual(summary.stringValue, draft.message)
+            XCTAssertTrue(
+                fields.contains { $0.stringValue == String(format: pullUpdateString("selected"), 1, draft.files.count) }
+            )
+            let raw = try XCTUnwrap(
+                visible(NSSegmentedControl.self, in: panel).first {
+                    $0.accessibilityLabel()?.contains(pullUpdateString("saved")) == true
+                })
+            raw.selectedSegment = DocumentChangesView.RenderMode.raw.rawValue
+            XCTAssertTrue(raw.sendAction(raw.action, to: raw.target))
+            table.selectRowIndexes([1], byExtendingSelection: false)
+            XCTAssertEqual(panes.map { $0.textView.string }, ["Before step 1\n", draft.files[1].current])
+            XCTAssertEqual(try checkbox(2).state, .on)
+            XCTAssertEqual(try checkbox(1).state, .off)
+            all.performClick(nil)
+            XCTAssertEqual(summary.stringValue, pullRequestString("updateMultiple"))
+            XCTAssertFalse(all.isEnabled)
+            none.performClick(nil)
+            XCTAssertFalse(push.isEnabled)
+            XCTAssertFalse(none.isEnabled)
+            XCTAssertEqual(table.selectedRow, 1)
+            let space = try XCTUnwrap(
+                NSEvent.keyEvent(
+                    with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: panel.windowNumber,
+                    context: nil, characters: " ", charactersIgnoringModifiers: " ", isARepeat: false, keyCode: 49))
+            table.keyDown(with: space)
+            XCTAssertEqual(try checkbox(1).state, .on)
+            XCTAssertEqual(summary.stringValue, draft.message)
+            summary.stringValue = "Revise two guides"
+            summary.delegate?.controlTextDidChange?(
+                Notification(name: NSControl.textDidChangeNotification, object: summary))
+            try checkbox(0).performClick(nil)
+            XCTAssertEqual(try checkbox(0).state, .on)
+            XCTAssertEqual(table.selectedRow, 1)
+            XCTAssertEqual(summary.stringValue, "Revise two guides")
+            XCTAssertTrue(push.isEnabled)
+            panel.setContentSize(panel.contentMinSize)
+            panel.contentView?.layoutSubtreeIfNeeded()
+            XCTAssertTrue(panes.allSatisfy { $0.bounds.width > 180 && $0.bounds.height > 70 })
+            push.performClick(nil)
+            try await wait { push.title == pullUpdateString("retry") }
+            XCTAssertEqual(attempts, [nil])
+            XCTAssertFalse(all.isEnabled)
+            XCTAssertFalse(none.isEnabled)
+            XCTAssertFalse(try checkbox(1).isEnabled)
+            XCTAssertTrue(fields.contains { $0.stringValue == pullUpdateString("local") })
+            table.selectRowIndexes([3], byExtendingSelection: false)
+            table.keyDown(with: space)
+            XCTAssertEqual(try checkbox(3).state, .off)
+            XCTAssertEqual(panes.last?.textView.string, draft.files[3].current)
+            push.performClick(nil)
+            try await wait { push.isHidden }
+            XCTAssertFalse(table.isEnabled)
+            XCTAssertEqual(attempts, [nil, sha])
+            try button(gitHubReviewString("Done"), in: panel).performClick(nil)
+            try await wait { completion == .pushed(self.sha) }
+        }
+
+        private func creation() -> PullUpdatePreview {
+            let item = preview()
+            return PullUpdatePreview(
+                root: item.root,
+                files: [
+                    item.files[0],
+                    PullUpdateFile(path: "docs/Deploy.md", original: nil, current: "# Deploy\n\nCheck the **queue**."),
+                    PullUpdateFile(path: "notes/Private.md", original: nil, current: "Keep locally."),
+                ], selection: [0], repository: item.repository, number: nil, branch: "docs/deploy",
+                head: item.base.sha, login: item.login, email: item.email, pendingCommit: nil, pendingMessage: nil,
+                base: item.base)
+        }
+
+        private func edit(_ field: NSTextField, _ value: String) {
+            field.stringValue = value
+            field.delegate?.controlTextDidChange?(
+                Notification(name: NSControl.textDidChangeNotification, object: field))
+        }
+
+        func testCreateReviewsAddedFilesAndRetriesOnlyTheMissingStep() async throws {
+            let parent = try window()
+            defer { parent.close() }
+            let draft = creation()
+            let details = PullCreationDetails(
+                branch: "docs/queues", title: "Verify rollout", body: "Check the **queue**.")
+            let url = try XCTUnwrap(URL(string: "https://github.com/editor/docs/pull/42"))
+            var attempts: [String?] = []
+            var completion: PullUpdateResult?
+            PullUpdateSheet.presentCreation(
+                on: parent, prepare: { draft },
+                publish: { [sha] snapshot, message, submitted, retry in
+                    XCTAssertEqual(snapshot.selectedFiles.map(\.path), ["docs/Rollback.md", "docs/Deploy.md"])
+                    XCTAssertEqual(message, "Document deployment")
+                    XCTAssertEqual(submitted, details)
+                    attempts.append(retry)
+                    switch attempts.count {
+                    case 1: return .committed(sha)
+                    case 2: return .branchPushed(sha)
+                    default: return .created(sha, url)
+                    }
+                }, completion: { completion = $0 })
+            let panel = try XCTUnwrap(parent.attachedSheet)
+            try await wait { try self.visible(ReaderView.self, in: panel).count == 2 }
+            panel.setContentSize(panel.contentMinSize)
+            let table = try XCTUnwrap(
+                visible(NSTableView.self, in: panel).first { $0.accessibilityLabel() == pullUpdateString("files") })
+            let list = try XCTUnwrap(table.enclosingScrollView)
+            let compactWidth = list.bounds.width
+            panel.setContentSize(NSSize(width: 1032, height: 610))
+            panel.contentView?.layoutSubtreeIfNeeded()
+            XCTAssertGreaterThan(list.bounds.width, compactWidth)
+            panel.setContentSize(panel.contentMinSize)
+            panel.contentView?.layoutSubtreeIfNeeded()
+            XCTAssertEqual(list.bounds.width, compactWidth, accuracy: 1)
+            table.selectRowIndexes([1], byExtendingSelection: false)
+            let fields = try visible(NSTextField.self, in: panel)
+            for value in [pullUpdateString("new"), pullUpdateString("modified"), draft.base.ref, draft.email] {
+                XCTAssertTrue(fields.contains { $0.stringValue.contains(value) }, value)
+            }
+            let panes = try visible(ReaderView.self, in: panel).sorted { $0.frame.minX < $1.frame.minX }
+            XCTAssertEqual(panes.first?.textView.string, "")
+            XCTAssertTrue(panes.last?.textView.string.contains("Check the queue") == true)
+            let check = try XCTUnwrap(
+                visible(NSButton.self, in: panel).first { $0.accessibilityLabel() == draft.files[1].path })
+            check.performClick(nil)
+            let summary = try XCTUnwrap(fields.first { $0.accessibilityLabel() == pullUpdateString("summary") })
+            edit(summary, "Document deployment")
+            let next = try button(pullUpdateString("continue"), in: panel)
+            let nextFrame = next.convert(next.bounds, to: panel.contentView)
+            next.performClick(nil)
+            XCTAssertTrue(attempts.isEmpty)
+            XCTAssertEqual(table.numberOfRows, 2)
+            let form = try visible(NSTextField.self, in: panel)
+            let branch = try XCTUnwrap(form.first { $0.accessibilityLabel() == pullUpdateString("branch") })
+            let title = try XCTUnwrap(form.first { $0.accessibilityLabel() == pullRequestString("prTitle") })
+            let body = try XCTUnwrap(visible(ReviewDraftTextView.self, in: panel).first)
+            XCTAssertEqual(branch.stringValue, draft.branch)
+            XCTAssertEqual(title.stringValue, "Document deployment")
+            XCTAssertEqual(next.title, pullRequestString("publishPull"))
+            let publishFrame = next.convert(next.bounds, to: panel.contentView)
+            XCTAssertEqual(nextFrame.maxX, publishFrame.maxX, accuracy: 1)
+            XCTAssertEqual(nextFrame.midY, publishFrame.midY, accuracy: 1)
+            XCTAssertGreaterThan(body.enclosingScrollView?.bounds.height ?? 0, 100)
+            XCTAssertTrue(form.contains { $0.stringValue == pullUpdateString("createHelp") })
+            XCTAssertTrue(next.isEnabled)
+            for name in ["main", "docs//invalid"] {
+                edit(branch, name)
+                XCTAssertFalse(next.isEnabled)
+            }
+            edit(branch, details.branch)
+            edit(title, " ")
+            XCTAssertFalse(next.isEnabled)
+            edit(title, details.title)
+            body.string = details.body
+            body.didChangeText()
+            let mode = try XCTUnwrap(
+                visible(NSSegmentedControl.self, in: panel).first {
+                    $0.accessibilityLabel() == pullRequestString("prDescription")
+                })
+            mode.selectedSegment = 1
+            XCTAssertTrue(mode.sendAction(mode.action, to: mode.target))
+            XCTAssertTrue(try visible(NSTextView.self, in: panel).contains { $0.string.contains("Check the queue") })
+            try button(pullUpdateString("back"), in: panel).performClick(nil)
+            XCTAssertEqual(table.numberOfRows, 3)
+            XCTAssertEqual(table.selectedRow, 1)
+            next.performClick(nil)
+            XCTAssertTrue(attempts.isEmpty)
+            next.performClick(nil)
+            try await wait { next.title == pullUpdateString("retry") }
+            XCTAssertFalse(branch.isEditable || title.isEditable || summary.isEditable || body.isEditable)
+            for field in [branch, title, summary] {
+                XCTAssertTrue(field.isSelectable)
+                XCTAssertFalse(field.isBezeled)
+            }
+            XCTAssertNil(completion)
+            next.performClick(nil)
+            try await wait { next.title == pullUpdateString("retryCreation") }
+            XCTAssertTrue(
+                form.contains { $0.stringValue.contains(details.branch) && $0.stringValue.contains(sha.prefix(12)) })
+            next.performClick(nil)
+            try await wait { next.isHidden }
+            XCTAssertEqual(attempts, [nil, sha, sha])
+            XCTAssertEqual(try button(pullUpdateString("openGitHub"), in: panel).toolTip, url.absoluteString)
+            try button(gitHubReviewString("Done"), in: panel).performClick(nil)
+            try await wait { completion == .created(self.sha, url) }
+        }
+
+        func testBranchCollisionCanBeCorrectedAndPartialCloseReportsLocalCommit() async throws {
+            let parent = try window()
+            defer { parent.close() }
+            let draft = creation()
+            var completion: PullUpdateResult?
+            PullUpdateSheet.presentCreation(
+                on: parent, prepare: { draft },
+                publish: { [sha] _, _, details, retry in
+                    XCTAssertNil(retry)
+                    if details.branch == draft.branch { throw PullUpdateError.branchExists }
+                    XCTAssertEqual(details.branch, "docs/recovery")
+                    return .uncertain(sha)
+                }, completion: { completion = $0 })
+            let panel = try XCTUnwrap(parent.attachedSheet)
+            try await wait { try self.visible(ReaderView.self, in: panel).count == 2 }
+            let next = try button(pullUpdateString("continue"), in: panel)
+            next.performClick(nil)
+            let branch = try XCTUnwrap(
+                visible(NSTextField.self, in: panel).first { $0.accessibilityLabel() == pullUpdateString("branch") })
+            next.performClick(nil)
+            try await wait { branch.isEditable }
+            XCTAssertTrue(branch.isBezeled)
+            XCTAssertNil(completion)
+            try button(pullUpdateString("back"), in: panel).performClick(nil)
+            try button(pullUpdateString("all"), in: panel).performClick(nil)
+            next.performClick(nil)
+            let title = try XCTUnwrap(
+                visible(NSTextField.self, in: panel).first { $0.accessibilityLabel() == pullRequestString("prTitle") })
+            XCTAssertEqual(title.stringValue, pullRequestString("newFilesMessage"))
+            edit(branch, "docs/recovery")
+            next.performClick(nil)
+            try await wait { next.title == pullUpdateString("retry") }
+            try button(gitHubReviewString("Done"), in: panel).performClick(nil)
+            try await wait { completion == .uncertain(self.sha) }
+        }
+
+        func testCancelDuringPreparationAndRefuseStalePreview() async throws {
+            let parent = try window()
+            defer { parent.close() }
+            for cancel in [true, false] {
+                PullUpdateSheet.present(
+                    on: parent,
+                    prepare: {
+                        if cancel { try await Task.sleep(for: .seconds(5)) }
+                        throw PullUpdateError.updateChanged
+                    },
+                    publish: { _, _, _ in
+                        XCTFail("Missing preview")
+                        throw PullUpdateError.updateChanged
+                    },
+                    completion: { _ in XCTFail("Nothing to publish") })
+                let panel = try XCTUnwrap(parent.attachedSheet)
+                if !cancel {
+                    try await wait {
+                        try self.visible(NSTextField.self, in: panel).contains {
+                            $0.stringValue == PullUpdateError.updateChanged.errorDescription
+                        }
+                    }
+                }
+                XCTAssertFalse(
+                    try visible(NSButton.self, in: panel).contains { $0.title == pullUpdateString("publish") })
+                try button(cancel ? reviewString("Cancel") : gitHubReviewString("Done"), in: panel).performClick(nil)
+                try await wait { parent.attachedSheet == nil }
+            }
+        }
+    }
+#endif

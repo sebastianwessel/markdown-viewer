@@ -5,7 +5,7 @@ import XCTest
 
 @MainActor
 final class ThreePaneReaderTests: XCTestCase {
-    func testIndependentSidebarTogglesKeepPathInsideReadingPane() throws {
+    func testIndependentSidebarTogglesKeepPathInToolbar() throws {
         _ = NSApplication.shared
         let root = try makeFixture()
         defer { try? FileManager.default.removeItem(at: root) }
@@ -18,7 +18,13 @@ final class ThreePaneReaderTests: XCTestCase {
         let files = split.splitViewItems[0]
         let document = split.splitViewItems[1]
         let outline = split.splitViewItems[2]
-        let path = try XCTUnwrap(descendants(document.viewController.view).compactMap { $0 as? ReaderBreadcrumb }.first)
+        if #available(macOS 26.1, *) {
+            let history = try XCTUnwrap(document.bottomAlignedAccessoryViewControllers.first)
+            XCTAssertEqual(history.preferredScrollEdgeEffectStyle, .soft)
+            XCTAssertEqual(
+                document.topAlignedAccessoryViewControllers.first?.preferredScrollEdgeEffectStyle, .soft)
+        }
+        let path = try XCTUnwrap(window.toolbar?.items.compactMap { $0.view as? ReaderBreadcrumb }.first)
 
         for width in [CGFloat(1200), 940] {
             window.setContentSize(NSSize(width: width, height: 760))
@@ -26,7 +32,7 @@ final class ThreePaneReaderTests: XCTestCase {
             XCTAssertEqual(window.contentView?.bounds.width ?? 0, width, accuracy: 1)
             XCTAssertGreaterThan(document.viewController.view.frame.width, files.viewController.view.frame.width)
             XCTAssertGreaterThan(document.viewController.view.frame.width, outline.viewController.view.frame.width)
-            XCTAssertEqual(path.frame.width, document.viewController.view.frame.width - 24, accuracy: 1)
+            XCTAssertTrue(window.toolbar?.items.contains { $0.view === path } == true)
             XCTAssertEqual(path.componentNames.last, file.lastPathComponent)
         }
 
@@ -52,7 +58,7 @@ final class ThreePaneReaderTests: XCTestCase {
         XCTAssertTrue(outline.isCollapsed)
         XCTAssertGreaterThanOrEqual(document.viewController.view.frame.width, 310)
         XCTAssertLessThanOrEqual(document.viewController.view.frame.width, effectiveWidth)
-        XCTAssertEqual(path.frame.width, document.viewController.view.frame.width - 24, accuracy: 1)
+        XCTAssertTrue(window.toolbar?.items.contains { $0.view === path } == true)
     }
 
     func testRepeatedHeadingSelectionScrollsAndParticipatesInHistory() throws {
@@ -106,7 +112,8 @@ final class ThreePaneReaderTests: XCTestCase {
         let split = try XCTUnwrap(window.contentViewController as? NSSplitViewController)
         let session = try XCTUnwrap(split.splitViewItems[1].viewController as? DocumentReviewSession)
         let sidebar = split.splitViewItems[0].viewController.view
-        let table = try XCTUnwrap(descendants(sidebar).compactMap { $0 as? NSOutlineView }.first)
+        let table = try XCTUnwrap(
+            descendants(sidebar).compactMap { $0 as? NSOutlineView }.first { $0.delegate is RepoFilesSidebar })
         let scope = try XCTUnwrap(descendants(sidebar).compactMap { $0 as? NSPopUpButton }.first)
         func markedRow() -> Int? {
             (0..<table.numberOfRows).first { row in
@@ -149,6 +156,84 @@ final class ThreePaneReaderTests: XCTestCase {
         XCTAssertFalse(session.isActive)
     }
 
+    #if !APP_STORE
+        func testFolderOnlyWindowTracksCheckoutChangesWhenRefocused() throws {
+            _ = NSApplication.shared
+            let project = try makeFixture()
+            defer { try? FileManager.default.removeItem(at: project) }
+            let reader = try ReaderWindow(root: project)
+            defer { reader.close() }
+            let window = try XCTUnwrap(reader.window?.contentViewController as? NSSplitViewController)
+            let sidebar = try XCTUnwrap(window.splitViewItems.first?.viewController as? ReviewSidebar)
+            let focus = Notification(name: NSWindow.didBecomeKeyNotification, object: reader.window)
+            XCTAssertFalse(sidebar.repositoryNavigation.isPresent)
+            try git("init", "-q", in: project)
+            reader.windowDidBecomeKey(focus)
+            XCTAssertTrue(sidebar.repositoryNavigation.isPresent)
+            try FileManager.default.moveItem(
+                at: project.appendingPathComponent(".git"), to: project.appendingPathComponent(".old-git"))
+            reader.windowDidBecomeKey(focus)
+            XCTAssertFalse(sidebar.repositoryNavigation.isPresent)
+            XCTAssertEqual(reader.treeRoot?.path, project.path)
+            XCTAssertNil(reader.documentURL)
+        }
+
+        func testSidebarFollowsNestedCheckoutWithoutReplacingTheFolder() async throws {
+            _ = NSApplication.shared
+            let project = try makeFixture()
+            defer { try? FileManager.default.removeItem(at: project) }
+            let start = project.appendingPathComponent("Start.md")
+            try Data("# Start".utf8).write(to: start)
+            let checkout = project.appendingPathComponent("Atlas", isDirectory: true)
+            let docs = checkout.appendingPathComponent("docs/runbooks", isDirectory: true)
+            try FileManager.default.createDirectory(at: docs, withIntermediateDirectories: true)
+            let rollout = docs.appendingPathComponent("rollout.md")
+            try Data("# Deploy".utf8).write(to: rollout)
+            try git("init", "-q", in: checkout)
+            try git("add", ".", in: checkout)
+            try git("commit", "-qm", "base", in: checkout)
+            try Data("# Deploy safely".utf8).write(to: rollout)
+
+            let reader = try ReaderWindow(root: project, document: start)
+            defer { reader.close() }
+            let window = try XCTUnwrap(reader.window?.contentViewController as? NSSplitViewController)
+            let sidebar = try XCTUnwrap(window.splitViewItems.first?.viewController as? ReviewSidebar)
+            let session = try XCTUnwrap(window.splitViewItems[1].viewController as? DocumentReviewSession)
+            let navigation = sidebar.repositoryNavigation
+            XCTAssertFalse(navigation.isPresent)
+            XCTAssertEqual(reader.relatedDocumentRoot?.path, project.path)
+            sidebar.onOpenFile?(rollout)
+            XCTAssertEqual(reader.treeRoot?.path, project.path)
+            XCTAssertEqual(reader.relatedDocumentRoot, checkout)
+            XCTAssertEqual(reader.documentURL, rollout)
+            XCTAssertTrue(navigation.isPresent)
+            XCTAssertEqual(navigation.sections.count, 2)
+            XCTAssertEqual(ReaderWindow.inferredRoot(for: rollout), checkout)
+            for _ in 0..<150 where !session.isActive { try await Task.sleep(for: .milliseconds(20)) }
+            XCTAssertTrue(session.isActive)
+            XCTAssertFalse(reader.canReviewGitHub)
+            reader.goBack(nil)
+            XCTAssertFalse(navigation.isPresent)
+            XCTAssertFalse(session.isActive)
+            XCTAssertEqual(reader.documentURL, start)
+            XCTAssertEqual(reader.treeRoot?.path, project.path)
+            XCTAssertEqual(reader.relatedDocumentRoot?.path, project.path)
+
+            try git("remote", "add", "origin", "git@github.com:example/Atlas.git", in: checkout)
+            reader.goForward(nil)
+            for _ in 0..<150 where !reader.canReviewGitHub { try await Task.sleep(for: .milliseconds(20)) }
+            XCTAssertEqual(navigation.sections.count, 3)
+            XCTAssertEqual(reader.gitHubOrigin, "example/Atlas")
+            XCTAssertEqual(reader.treeRoot?.path, project.path)
+            XCTAssertEqual(reader.documentURL, rollout)
+            let scoped = try ReaderWindow(root: docs, document: rollout)
+            defer { scoped.close() }
+            XCTAssertEqual(scoped.relatedDocumentRoot?.path, docs.path)
+            for _ in 0..<150 where !scoped.canReviewGitHub { try await Task.sleep(for: .milliseconds(20)) }
+            XCTAssertEqual(scoped.gitHubOrigin, "example/Atlas")
+        }
+    #endif
+
     private func git(_ arguments: String..., in root: URL) throws {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/git")
@@ -158,6 +243,63 @@ final class ThreePaneReaderTests: XCTestCase {
         try process.run()
         process.waitUntilExit()
         XCTAssertEqual(process.terminationStatus, 0)
+    }
+
+    func testFilesDragOpensJustTheDroppedDocumentInAnotherTab() throws {
+        _ = NSApplication.shared
+        let root = try makeFixture()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let current = root.appendingPathComponent("another-long-directory-name/A Very Long Document Name.md")
+        let file = root.appendingPathComponent("Pilot ü.md")
+        let other = root.appendingPathComponent("Pilot.txt")
+        for url in [file, other] { try Data("# Pilot".utf8).write(to: url) }
+        let browser = try ReaderWindow(root: root, document: current)
+        defer { browser.close() }
+        let split = try XCTUnwrap(browser.window?.contentViewController as? NSSplitViewController)
+        let drop = try XCTUnwrap(split.splitViewItems[1].viewController.view as? DocumentDropView)
+        XCTAssertTrue(drop.registeredDraggedTypes.contains(.fileURL))
+        let files = RepoFilesSidebar()
+        _ = files.setRoot(root, changes: [file.path: .modified], changedOnly: true)
+        let outline = files.keyboardTarget
+        let item = try XCTUnwrap(outline.item(atRow: 0))
+        let drag = try XCTUnwrap(files.outlineView(outline, pasteboardWriterForItem: item))
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+        XCTAssertTrue(pasteboard.writeObjects([drag]))
+        XCTAssertEqual(drop.preview(pasteboard, actions: .copy), [])
+
+        var opened = [URL]()
+        browser.onOpenSourceTab = { [weak browser] url in
+            opened.append(url)
+            return browser
+        }
+        let initialCount = drop.subviews.count
+        XCTAssertEqual(drop.preview(pasteboard, actions: .move), [])
+        XCTAssertEqual(drop.preview(pasteboard, actions: [.copy, .link]), .link)
+        XCTAssertEqual(drop.subviews.count, initialCount + 1)
+        drop.draggingExited(nil)
+        XCTAssertEqual(drop.subviews.count, initialCount)
+        XCTAssertFalse(drop.open(pasteboard))
+        XCTAssertEqual(drop.preview(pasteboard, actions: .copy), .copy)
+        XCTAssertTrue(drop.open(pasteboard))
+        XCTAssertEqual(drop.subviews.count, initialCount)
+        XCTAssertEqual(opened, [file])
+        XCTAssertEqual(browser.documentURL, current)
+        XCTAssertEqual(try Data(contentsOf: file), Data("# Pilot".utf8))
+
+        files.setHistoricalFile(file)
+        XCTAssertNil(files.outlineView(outline, pasteboardWriterForItem: item))
+        for urls in [[other], [root], [current, file]] {
+            pasteboard.clearContents()
+            XCTAssertTrue(pasteboard.writeObjects(urls.map { $0 as NSURL }))
+            XCTAssertEqual(drop.preview(pasteboard, actions: .copy), [])
+        }
+        pasteboard.clearContents()
+        XCTAssertTrue(pasteboard.writeObjects([drag]))
+        XCTAssertEqual(drop.preview(pasteboard, actions: .copy), .copy)
+        try FileManager.default.removeItem(at: file)
+        XCTAssertFalse(drop.open(pasteboard))
+        XCTAssertEqual(opened, [file])
     }
 
     private func makeFixture() throws -> URL {

@@ -51,6 +51,62 @@ final class MCPServer {
         ],
     ]
 
+    /// One JSON message per line. Bound the raw bytes before decoding any
+    /// strings. Drain an oversized line so the next request still starts cleanly.
+    func readMessages(from input: FileHandle, limit: Int = 8 * 1024 * 1024) async throws {
+        var line = Data()
+        var skipping = false
+        let newline = Data([10])
+        while let chunk = try await Self.readChunk(input), !chunk.isEmpty {
+            try Task.checkCancellation()
+            var start = chunk.startIndex
+            while start < chunk.endIndex {
+                let separator = chunk.range(of: newline, in: start..<chunk.endIndex)
+                let end = separator?.lowerBound ?? chunk.endIndex
+                if !skipping {
+                    line.append(chunk[start..<end])
+                    // A CR can arrive in the chunk preceding LF.
+                    let size = line.count - (line.last == 13 ? 1 : 0)
+                    if size > limit {
+                        line = Data()
+                        skipping = true
+                        error(nil, -32600, "Request too large")
+                    } else if separator != nil {
+                        if size > 0 { handle(line) }
+                        line = Data()
+                    }
+                }
+                guard let separator else { break }
+                skipping = false
+                start = separator.upperBound
+            }
+        }
+        if !line.isEmpty { handle(line) }
+    }
+
+    /// Keep a potentially indefinite pipe read off the UI and cooperative pools.
+    private static func readChunk(_ input: FileHandle) async throws -> Data? {
+        try await withCheckedThrowingContinuation { continuation in
+            DispatchQueue.global(qos: .utility).async {
+                // FileHandle.read(upToCount:) can wait for a full buffer on
+                // a pipe. A single POSIX read returns as soon as a client writes.
+                var chunk = Data(count: 64 * 1024)
+                let count = chunk.withUnsafeMutableBytes { bytes in
+                    var n: Int
+                    repeat {
+                        n = Darwin.read(input.fileDescriptor, bytes.baseAddress, bytes.count)
+                    } while n < 0 && errno == EINTR
+                    return n
+                }
+                if count < 0 {
+                    continuation.resume(throwing: POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO))
+                } else {
+                    continuation.resume(returning: count == 0 ? nil : chunk.prefix(count))
+                }
+            }
+        }
+    }
+
     func handle(_ data: Data) {
         guard let value = try? JSONSerialization.jsonObject(with: data, options: .fragmentsAllowed)
         else { return error(nil, -32700, "Parse error") }

@@ -4,15 +4,13 @@ import UniformTypeIdentifiers
 
 @MainActor
 final class EditorMenu: NSObject, NSMenuDelegate, NSOpenSavePanelDelegate {
-    static let preferredApplicationDidChange = Notification.Name("ReaderPreferredEditorDidChange")
     private let file: URL
     private let preference = "preferredEditorBundleID"
 
-    var preferredApplication: URL? {
-        guard let app = UserDefaults.standard.string(forKey: preference).flatMap({
+    private var preferredApplication: URL? {
+        UserDefaults.standard.string(forKey: preference).flatMap {
             NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0)
-        }), !isReader(app) else { return nil }
-        return app
+        }
     }
 
     weak var window: NSWindow?
@@ -20,33 +18,44 @@ final class EditorMenu: NSObject, NSMenuDelegate, NSOpenSavePanelDelegate {
     init(file: URL) { self.file = file }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
-        menu.removeAllItems()
-        let installed = LSCopyApplicationURLsForURL(file as CFURL, .editor)?.takeRetainedValue() as? [URL] ?? []
-        let remembered = preferredApplication
-        let apps = Set(installed + [remembered].compactMap { $0 })
-            .filter { !isReader($0) }
-            .sorted { first, second in
-                if (first == remembered) != (second == remembered) { return first == remembered }
-                return displayName(first).localizedStandardCompare(displayName(second)) == .orderedAscending
-            }
-        for app in apps {
-            let item = menu.addItem(withTitle: displayName(app), action: #selector(openEditor(_:)), keyEquivalent: "")
-            item.target = self
-            item.representedObject = app
-            item.state = app == remembered ? .on : .off
-        }
-        if !apps.isEmpty { menu.addItem(.separator()) }
-        menu.addItem(withTitle: localized("Choose Editor…"), action: #selector(chooseEditor(_:)), keyEquivalent: "").target = self
+        populate(
+            menu, candidates: NSWorkspace.shared.urlsForApplications(toOpen: file), preferred: preferredApplication)
     }
 
-    func openPreferred() -> Bool {
-        guard let app = preferredApplication else { return false }
-        open(app)
-        return true
+    func populate(_ menu: NSMenu, candidates: [URL], preferred: URL?) {
+        menu.removeAllItems()
+        // Check the editor role for this file. A viewer can edit unrelated document types.
+        var seen = Set([Bundle.main.bundleURL.standardizedFileURL.resolvingSymlinksInPath().path])
+        if let preferred { seen.insert(preferred.standardizedFileURL.resolvingSymlinksInPath().path) }
+        var apps = candidates.filter { app in
+            let path = app.standardizedFileURL.resolvingSymlinksInPath().path
+            guard !seen.contains(path) else { return false }
+            var accepts: DarwinBoolean = false
+            let status = LSCanURLAcceptURL(file as CFURL, app as CFURL, .editor, .acceptDefault, &accepts)
+            return status == noErr && accepts.boolValue && seen.insert(path).inserted
+        }.sorted { displayName($0).localizedStandardCompare(displayName($1)) == .orderedAscending }
+        // Keep an explicit Choose Editor selection even if the app doesn't register Markdown.
+        if let preferred, !isReader(preferred) { apps.insert(preferred, at: 0) }
+        for app in apps {
+            let item = menu.addItem(withTitle: displayName(app), action: #selector(openEditor(_:)), keyEquivalent: "")
+            let icon = NSWorkspace.shared.icon(forFile: app.path)
+            icon.size = NSSize(width: 16, height: 16)
+            item.image = icon
+            item.toolTip = app.path
+            item.target = self
+            item.representedObject = app
+            item.state = app == preferred ? .on : .off
+        }
+        if !apps.isEmpty { menu.addItem(.separator()) }
+        let choose = menu.addItem(
+            withTitle: localized("Choose Editor…"), action: #selector(chooseEditor(_:)), keyEquivalent: "")
+        choose.image = NSImage(systemSymbolName: "folder", accessibilityDescription: nil)
+        choose.target = self
     }
 
     private func isReader(_ app: URL) -> Bool {
-        app.standardizedFileURL.resolvingSymlinksInPath() == Bundle.main.bundleURL.standardizedFileURL.resolvingSymlinksInPath()
+        app.standardizedFileURL.resolvingSymlinksInPath()
+            == Bundle.main.bundleURL.standardizedFileURL.resolvingSymlinksInPath()
     }
 
     private func displayName(_ app: URL) -> String {
@@ -81,9 +90,10 @@ final class EditorMenu: NSObject, NSMenuDelegate, NSOpenSavePanelDelegate {
                     ProblemReporter.shared.present(error, during: .editing, in: self.window)
                     return
                 }
-                if let id = Bundle(url: app)?.bundleIdentifier, UserDefaults.standard.string(forKey: self.preference) != id {
+                if let id = Bundle(url: app)?.bundleIdentifier,
+                    UserDefaults.standard.string(forKey: self.preference) != id
+                {
                     UserDefaults.standard.set(id, forKey: self.preference)
-                    NotificationCenter.default.post(name: Self.preferredApplicationDidChange, object: nil)
                 }
             }
         }

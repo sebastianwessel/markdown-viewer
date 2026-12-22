@@ -27,6 +27,92 @@ final class GitInspectionTests: XCTestCase {
         XCTAssertEqual(process.terminationStatus, 0)
     }
 
+    func testLocalOnlyNestedCheckoutCannotUseParentGitHubOrigin() async throws {
+        try git("remote", "add", "origin", "https://github.com/editor/docs.git")
+        try git("init", "-q", "Atlas")
+        let nested = root.appendingPathComponent("Atlas", isDirectory: true)
+        let docs = nested.appendingPathComponent("Operations/Runbooks", isDirectory: true)
+        try FileManager.default.createDirectory(at: docs, withIntermediateDirectories: true)
+        XCTAssertEqual(GitInspection.root(containing: docs), nested)
+        let options = try await inspection.comparisonOptions(for: docs.appendingPathComponent("rollout.md"))
+        XCTAssertEqual(options.root, nested)
+        let client = GitHubReviewClient(root: nested)
+        let local = try? await client.origin()
+        XCTAssertNil(local)
+        try git("-C", "Atlas", "remote", "add", "origin", "git@github.com:editor/Atlas.git")
+        let origin = try await client.origin()
+        XCTAssertEqual(origin, "editor/Atlas")
+        try git("-C", "Atlas", "remote", "set-url", "--add", "origin", "git@github.com:someone/other.git")
+        let ambiguous = try? await client.origin()
+        XCTAssertNil(ambiguous)
+        try FileManager.default.removeItem(at: nested.appendingPathComponent(".git"))
+        let stale = try? await client.origin()
+        XCTAssertNil(stale, "A cached client must never silently use the parent remote")
+        XCTAssertThrowsError(try inspection.run(["rev-parse", "--show-toplevel"], in: nested))
+        try FileManager.default.createSymbolicLink(
+            at: nested.appendingPathComponent(".git"), withDestinationURL: root.appendingPathComponent(".git"))
+        XCTAssertNil(GitInspection.root(containing: docs))
+        let redirected = try? await client.origin()
+        XCTAssertNil(redirected)
+    }
+
+    @MainActor
+    func testLocalGitCommandsStayAvailableWhileOriginChanges() async throws {
+        _ = NSApplication.shared
+        let doc = root.appendingPathComponent("README.md")
+        try Data("# Atlas".utf8).write(to: doc)
+        let reader = try ReaderWindow(url: doc)
+        defer { reader.close() }
+        func verify(gitHub: Bool) {
+            let menu = NSMenu()
+            reader.populateReviewMenu(menu)
+            XCTAssertNotNil(menu.item(withTitle: guidanceString("Review Changed Files")))
+            let open = menu.item(withTitle: PullRequestWorkspace.Action.open.title)
+            XCTAssertEqual(open != nil, gitHub)
+            if let open {
+                XCTAssertEqual(open.keyEquivalent, "p")
+                XCTAssertEqual(open.keyEquivalentModifierMask, [.shift, .command])
+            }
+            XCTAssertEqual(menu.item(withTitle: PullRequestWorkspace.Action.create.title) != nil, gitHub)
+            XCTAssertEqual(menu.item(withTitle: PullRequestWorkspace.Action.comments.title) != nil, gitHub)
+            XCTAssertEqual(menu.item(withTitle: pullRequestString("createFromFiles")) != nil, gitHub)
+            let pull = reader.window?.toolbar?.items.first { $0.itemIdentifier.rawValue == "openPullRequest" }
+            XCTAssertEqual(pull?.isHidden, !gitHub)
+        }
+        try await waitForReview { reader.changedFiles[doc.path] != nil }
+        verify(gitHub: false)
+        try git("remote", "add", "origin", "https://github.com/editor/atlas.git")
+        reader.refreshChanges(nil)
+        try await waitForReview { reader.gitHubOrigin == "editor/atlas" }
+        verify(gitHub: true)
+        try git("remote", "set-url", "origin", "https://example.invalid/editor/atlas.git")
+        reader.refreshChanges(nil)
+        try await waitForReview { !reader.canReviewGitHub }
+        verify(gitHub: false)
+    }
+
+    func testOtherFileBadgesStayOutOfReviewAndRespectBaseline() async throws {
+        let doc = root.appendingPathComponent("Guide.md")
+        let code = root.appendingPathComponent("Server.swift")
+        let diagram = root.appendingPathComponent("Queue.mmd")
+        try Data("Before".utf8).write(to: doc)
+        try Data("let count = 2".utf8).write(to: code)
+        try git("add", ".")
+        try git("commit", "-qm", "base")
+        try git("branch", "base")
+        try Data("After".utf8).write(to: doc)
+        try Data("let count = 3".utf8).write(to: code)
+        try git("commit", "-qam", "changes")
+        try Data("flowchart TD".utf8).write(to: diagram)
+        try FileManager.default.removeItem(at: code)
+        let project = try await inspection.projectChanges(in: root)
+        XCTAssertEqual(project.other, [diagram.path: .untracked, code.path: .deleted])
+        XCTAssertTrue(project.markdown.isEmpty)
+        let snapshot = try await inspection.snapshot(for: doc, baseline: .branch("refs/heads/base"))
+        XCTAssertEqual(snapshot.changes.map(\.url), [doc])
+        XCTAssertEqual(snapshot.otherChanges, [code.path: .modified])
+    }
+
     func testNetEditsIgnoreIndexOnlyDifferences() async throws {
         let file = root.appendingPathComponent("-README [one].md")
         try Data("base\n".utf8).write(to: file)
@@ -43,6 +129,7 @@ final class GitInspectionTests: XCTestCase {
         let result = try await inspection.snapshot(for: file)
         XCTAssertNotNil(result.baseCommit)
         XCTAssertNil(result.currentCommit)
+        XCTAssertNil(result.targetCommit)
         XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent("invoked").path))
         XCTAssertEqual(result.changes, [result.change])
         XCTAssertEqual(result.change.status, .modified)
@@ -87,11 +174,38 @@ final class GitInspectionTests: XCTestCase {
         try git("commit", "-qm", "base")
         let linked = root.appendingPathComponent("linked")
         try git("worktree", "add", "-q", "--detach", linked.path)
+        try git("remote", "add", "origin", "git@github.com:editor/linked.git")
+        let origin = try await GitHubReviewClient(root: linked).origin()
+        XCTAssertEqual(origin, "editor/linked")
         try git("-C", linked.path, "mv", "old.md", "other.md")
         let result = try await inspection.snapshot(for: linked.appendingPathComponent("other.md"))
         XCTAssertEqual(result.change.status, .renamed)
         XCTAssertEqual(result.change.oldPath, "old.md")
         XCTAssertEqual(result.old, result.new)
+    }
+
+    func testRawCommitContentIsIndependentOfLocalReplacementRefs() async throws {
+        let file = root.appendingPathComponent("Guide.md")
+        try Data("first version\n".utf8).write(to: file)
+        try git("add", ".")
+        try git("commit", "-qm", "base")
+        try Data("current version\n".utf8).write(to: file)
+        try git("commit", "-qam", "current")
+        try git("replace", "HEAD", "HEAD^")
+        let snapshot = try await inspection.snapshot(for: file)
+        XCTAssertEqual(snapshot.change.status, .clean)
+        XCTAssertEqual(snapshot.old, Data("current version\n".utf8))
+    }
+
+    func testWorkingFileSharesTheGitObjectByteLimit() throws {
+        let file = root.appendingPathComponent("Guide.md")
+        let limited = GitInspection(outputLimit: 4)
+        try Data("text".utf8).write(to: file)
+        XCTAssertEqual(try limited.reviewText(at: file), "text")
+        try Data("extra".utf8).write(to: file)
+        XCTAssertThrowsError(try limited.reviewText(at: file)) { error in
+            guard case GitInspectionError.unsupported = error else { return XCTFail("Unexpected error: \(error)") }
+        }
     }
 
     func testOutsideRepository() async throws {
@@ -149,6 +263,9 @@ final class GitInspectionTests: XCTestCase {
         let comparison = try await inspection.snapshot(for: guide, baseline: .branch("refs/heads/main"))
         let baseRevision = try XCTUnwrap(comparison.baseCommit)
         let currentRevision = try XCTUnwrap(comparison.currentCommit)
+        let targetRevision = try XCTUnwrap(comparison.targetCommit)
+        XCTAssertNotEqual(targetRevision, baseRevision)
+        try git("diff", "--quiet", targetRevision, "refs/heads/main")
         XCTAssertNotEqual(baseRevision, currentRevision)
         try git("diff", "--quiet", baseRevision, "HEAD^")
         try git("diff", "--quiet", currentRevision, "HEAD")
@@ -160,6 +277,7 @@ final class GitInspectionTests: XCTestCase {
         let remote = try await inspection.snapshot(for: guide, baseline: .branch("refs/remotes/origin/main"))
         XCTAssertEqual(remote.baseCommit, baseRevision)
         XCTAssertEqual(remote.currentCommit, currentRevision)
+        XCTAssertEqual(remote.targetCommit, targetRevision)
         XCTAssertEqual(remote.changes, comparison.changes)
         XCTAssertEqual(remote.diff, comparison.diff)
 
@@ -303,8 +421,14 @@ final class GitInspectionTests: XCTestCase {
         let changes = try XCTUnwrap(sidebarViews.compactMap { $0 as? NSOutlineView }.first {
             $0.tableColumns.first?.identifier.rawValue == "repositoryFile"
         })
-        XCTAssertEqual(changes.numberOfRows, 2)
-        changes.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
+        let files = sidebar.repositoryNavigation.files
+        XCTAssertEqual(changes.numberOfChildren(ofItem: files), 2)
+        let offlineRow = try XCTUnwrap(
+            (0..<changes.numberOfRows).first { row in
+                let cell = changes.view(atColumn: 0, row: row, makeIfNecessary: true) as? NSTableCellView
+                return cell?.textField?.stringValue == offline.lastPathComponent
+            })
+        changes.selectRowIndexes(IndexSet(integer: offlineRow), byExtendingSelection: false)
         let open = try XCTUnwrap(changes.action)
         XCTAssertTrue(NSApp.sendAction(open, to: changes.target, from: changes))
         try await waitForReview {
@@ -363,18 +487,21 @@ final class GitInspectionTests: XCTestCase {
         XCTAssertFalse(session.focusedReader.textView.string.contains("Earlier wording"))
         XCTAssertTrue(session.focusedReader.textView.string.contains("Updated wording"))
 
-        let path = try XCTUnwrap(descendants(of: session.view).compactMap { $0 as? ReaderBreadcrumb }.first)
-        let modeControl = try XCTUnwrap(descendants(of: session.view).compactMap { $0 as? NSSegmentedControl }
+        let path = try XCTUnwrap(window.toolbar?.items.compactMap { $0.view as? ReaderBreadcrumb }.first)
+        let accessory = try XCTUnwrap(split.splitViewItems[1].topAlignedAccessoryViewControllers.first?.view)
+        let modeControl = try XCTUnwrap(
+            descendants(of: accessory).compactMap { $0 as? NSSegmentedControl }
                 .first { $0.accessibilityLabel() == reviewControlsString("reviewControls.layout") })
         let pathFrame = session.view.convert(path.bounds, from: path)
         let modeFrame = session.view.convert(modeControl.bounds, from: modeControl)
-        XCTAssertGreaterThan(pathFrame.width, 300)
+        XCTAssertGreaterThan(pathFrame.width, 60)
         XCTAssertFalse(pathFrame.intersects(modeFrame))
-        XCTAssertEqual(pathFrame.midY, modeFrame.midY, accuracy: 10)
+        XCTAssertEqual(modeFrame.midX, session.view.bounds.midX, accuracy: 80)
 
         func selectSegment(_ key: String, _ index: Int, revision: String? = nil) throws {
             let label = (revision.map { localized($0) + " · " } ?? "") + reviewControlsString(key)
-            let control = try XCTUnwrap(descendants(of: session.view).compactMap { $0 as? NSSegmentedControl }
+            let control = try XCTUnwrap(
+                descendants(of: accessory).compactMap { $0 as? NSSegmentedControl }
                     .first { $0.accessibilityLabel() == label && !$0.isHiddenOrHasHiddenAncestor })
             control.selectedSegment = index
             XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(control.action), to: control.target, from: control))
@@ -400,24 +527,36 @@ final class GitInspectionTests: XCTestCase {
         XCTAssertEqual(gutter.frame.width, ComparisonGutter.width, accuracy: 1)
         XCTAssertEqual(prior.frame.width + gutter.frame.width + current.frame.width, session.view.bounds.width, accuracy: 3)
         let earlierHeading = (prior.textView.string as NSString).range(of: "Earlier wording")
-        prior.restoreScrollPosition(CGPoint(x: 0, y: try XCTUnwrap(prior.verticalPosition(for: earlierHeading))))
+        prior.restoreScrollPosition(
+            CGPoint(x: 0, y: try XCTUnwrap(prior.verticalPosition(for: earlierHeading)) - prior.contentInsets.top - 10))
         XCTAssertFalse(gutter.visibleRibbons().isEmpty)
         let visible = try XCTUnwrap(gutter.visibleRibbons().first)
         let viewport = try XCTUnwrap(gutter.viewport)
         XCTAssertGreaterThanOrEqual(visible.earlier.lowerBound, viewport.lowerBound)
         XCTAssertLessThanOrEqual(visible.current.upperBound, viewport.upperBound)
 
-        prior.restoreScrollPosition(CGPoint(x: 0, y: 0))
-        current.restoreScrollPosition(.zero)
+        prior.restoreScrollPosition(ComparisonScrollLink.position(prior))
+        current.restoreScrollPosition(ComparisonScrollLink.position(current))
         let leftFinish = (prior.textView.string as NSString).range(of: "Finish")
         let rightFinish = (current.textView.string as NSString).range(of: "Finish")
-        prior.restoreScrollPosition(CGPoint(x: 0, y: try XCTUnwrap(prior.verticalPosition(for: leftFinish))))
+        prior.restoreScrollPosition(
+            CGPoint(x: 0, y: try XCTUnwrap(prior.verticalPosition(for: leftFinish)) - prior.contentInsets.top))
         let leftY = prior.contentView.bounds.origin.y, rightY = current.contentView.bounds.origin.y
         XCTAssertGreaterThan(leftY, 500)
         XCTAssertGreaterThan(rightY, leftY + 100)
-        XCTAssertEqual(rightY, try XCTUnwrap(current.verticalPosition(for: rightFinish)), accuracy: 200)
-        current.restoreScrollPosition(.zero)
-        XCTAssertEqual(prior.contentView.bounds.origin.y, 0, accuracy: 2)
+        XCTAssertEqual(
+            rightY, try XCTUnwrap(current.verticalPosition(for: rightFinish)) - current.contentInsets.top, accuracy: 200
+        )
+        current.restoreScrollPosition(ComparisonScrollLink.position(current))
+        XCTAssertEqual(prior.contentView.bounds.origin.y, -prior.contentInsets.top, accuracy: 2)
+        XCTAssertGreaterThan(current.contentInsets.top, 0)
+        XCTAssertEqual(viewport.lowerBound, current.contentInsets.top, accuracy: 2)
+        XCTAssertEqual(viewport.upperBound, gutter.bounds.height - current.contentInsets.bottom, accuracy: 2)
+        current.restoreScrollPosition(ComparisonScrollLink.position(current, fraction: 1))
+        for pane in [prior, current] {
+            XCTAssertEqual(
+                pane.contentView.bounds.maxY - pane.contentInsets.bottom, pane.textView.frame.height, accuracy: 2)
+        }
 
         try selectSegment("reviewControls.rendering", 1, revision: "changes.before")
         XCTAssertTrue(session.hasMixedRendering)
@@ -457,7 +596,7 @@ final class GitInspectionTests: XCTestCase {
         XCTAssertTrue(current.headings.contains { $0.title == "Finish" })
         window.setContentSize(NSSize(width: 940, height: 760))
         window.contentView?.layoutSubtreeIfNeeded()
-        XCTAssertGreaterThan(path.frame.width, 200)
+        XCTAssertGreaterThan(path.frame.width, 60)
         XCTAssertGreaterThan(current.frame.width, 100)
         XCTAssertFalse(session.view.convert(path.bounds, from: path).intersects(session.view.convert(modeControl.bounds, from: modeControl)))
         window.setContentSize(NSSize(width: 1200, height: 760))
@@ -536,7 +675,9 @@ extension GitInspectionTests {
         XCTAssertTrue(session.isReady)
         XCTAssertTrue(sidebar.isShowingChangedFiles)
         XCTAssertFalse(sidebar.isShowingNotes)
-        XCTAssertEqual(controller.activeCommentIntent, .change)
+        XCTAssertNil(controller.activeCommentIntent)
+        XCTAssertTrue(session.guidance.isHidden)
+        controller.chooseCommentMode(.change)
         XCTAssertFalse(session.guidance.isHidden)
         controller.chooseCommentMode(nil)
         XCTAssertTrue(session.guidance.isHidden)
@@ -545,6 +686,60 @@ extension GitInspectionTests {
 }
 
 extension GitInspectionTests {
+    #if !APP_STORE
+        @MainActor
+        func testAskAssistantUsesRevealedNotesPaneWithoutTakingKeyboardFocus() async throws {
+            _ = NSApplication.shared
+            let file = root.appendingPathComponent("Guide.md")
+            try Data("Use the **old installer**.".utf8).write(to: file)
+            try git("add", ".")
+            try git("commit", "-qm", "base")
+            try Data("Use the **new installer**.".utf8).write(to: file)
+            let store = ReviewStore(document: file)
+            defer { _ = try? store.update { $0.removeAll() } }
+            let controller = try ReaderWindow(url: file)
+            defer { controller.close() }
+            controller.toggleChanges(nil)
+            let window = try XCTUnwrap(controller.window as? ReaderHostWindow)
+            let split = try XCTUnwrap(window.contentViewController as? NSSplitViewController)
+            let sidebar = try XCTUnwrap(split.splitViewItems.first?.viewController as? ReviewSidebar)
+            let session = try XCTUnwrap(split.splitViewItems[1].viewController as? DocumentReviewSession)
+            try await waitForReview { session.isReady }
+            let previous = try XCTUnwrap(session.reviewContexts.first)
+            let left = previous.reader.textView
+            let right = try XCTUnwrap(session.reviewContexts.last?.reader.textView)
+            left.setSelectedRange((left.string as NSString).range(of: "old installer"))
+            var note = try XCTUnwrap(previous.capture())
+            note.comment = "Private comment"
+            try store.update { $0 = [note] }
+            controller.refreshAfterReview()
+
+            left.setSelectedRange(NSRange(location: 0, length: 0))
+            right.setSelectedRange((right.string as NSString).range(of: "new installer"))
+            XCTAssertTrue(window.makeFirstResponder(right))
+            XCTAssertTrue(window.lastFocusedReader === right.enclosingScrollView)
+            sidebar.revealNote(note.id)
+            XCTAssertTrue(window.firstResponder === right)
+            let item = try XCTUnwrap(window.toolbar?.items.first { $0.itemIdentifier.rawValue == "askAssistant" })
+            XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(item.action), to: item.target, from: item))
+            let panel = try XCTUnwrap(controller.activeAssistant?.panel)
+            let preview = try XCTUnwrap(controller.activeAssistant?.sharedContent)
+            XCTAssertTrue(panel.transcript.textView.string.isEmpty)
+            XCTAssertTrue(preview.hasSuffix("old installer"))
+            XCTAssertFalse(preview.contains("new installer"))
+            XCTAssertFalse(preview.contains(note.comment))
+
+            panel.source.selectItem(withTitle: assistantString("Current"))
+            XCTAssertTrue(
+                NSApp.sendAction(try XCTUnwrap(panel.source.action), to: panel.source.target, from: panel.source))
+            XCTAssertEqual(panel.source.titleOfSelectedItem, assistantString("Current"))
+            sidebar.revealNote(note.id)
+            XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(item.action), to: item.target, from: item))
+            XCTAssertEqual(panel.source.titleOfSelectedItem, assistantString("Selection"))
+            XCTAssertEqual(controller.activeAssistant?.sharedContent, preview)
+        }
+    #endif
+
     @MainActor
     func testChangeCommentsFollowOriginalPaneThroughInlineAndMixedRendering() async throws {
         _ = NSApplication.shared
@@ -635,8 +830,8 @@ extension GitInspectionTests {
         let menu = NSMenu()
         controller.populateReviewMenu(menu)
         XCTAssertNotNil(menu.item(withTitle: assistantString("Ask Assistant…")))
-        XCTAssertNotNil(menu.item(withTitle: PullRequestWorkspace.Action.create.title))
-        XCTAssertNotNil(menu.item(withTitle: PullRequestWorkspace.Action.comments.title))
+        XCTAssertNil(menu.item(withTitle: PullRequestWorkspace.Action.create.title))
+        XCTAssertNil(menu.item(withTitle: PullRequestWorkspace.Action.comments.title))
         let action = try XCTUnwrap(menu.item(withTitle: guidanceString("Review Changed Files")))
         XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(action.action), to: action.target, from: action))
         let split = try XCTUnwrap(controller.window?.contentViewController as? NSSplitViewController)
@@ -644,7 +839,10 @@ extension GitInspectionTests {
         let inspector = try XCTUnwrap(split.splitViewItems.last?.viewController as? ContentsSidebar)
         let model = inspector.summary
         try await waitForReview { session.isReady && model.brief != nil }
-        XCTAssertTrue(inspector.showsSummary)
+        let assistant = try XCTUnwrap(controller.activeAssistant)
+        XCTAssertEqual(assistant.panel.modes.indexOfSelectedItem, 0)
+        XCTAssertTrue(assistant.panel.body.subviews.contains { $0 is SummaryHost })
+        XCTAssertFalse(model.overview.running)
         let items = try XCTUnwrap(model.brief?.items)
         let id = try XCTUnwrap(model.input?.id)
         let index = try XCTUnwrap(items.firstIndex { $0.current?.contains("5 minutes") == true })
@@ -669,7 +867,8 @@ extension GitInspectionTests {
         XCTAssertEqual(model.checked, [index])
         XCTAssertTrue(current.reader.textView.string.contains("new.md"))
         controller.toggleChanges(nil)
-        XCTAssertFalse(inspector.showsSummary)
+        XCTAssertNil(inspector.summary.input)
+        XCTAssertFalse(inspector.showsChat)
         XCTAssertNil(model.brief)
         XCTAssertTrue(model.checked.isEmpty)
         XCTAssertFalse(session.revealSummary(id, item: items[index], comment: true))
@@ -683,7 +882,7 @@ extension GitInspectionTests {
         var preparation = 0
         footer.onHistory = { history += 1 }
         footer.onPrepare = { preparation += 1 }
-        footer.setChanged(true)
+        footer.setChanged(true, historyAvailable: true)
         XCTAssertEqual(footer.primaryTitle, reviewString("Check Changes…"))
         footer.performPrimary()
         footer.setBranch(true)

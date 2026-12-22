@@ -1,5 +1,4 @@
-"Reading" = "Reading";
-"Commenting Mode" = "Commenting Mode";
+"Commenting Mode" = "Auto-open Comments";
 "Take Private Notes" = "Take Private Notes";
 "Ask Questions" = "Ask Questions";
 "Request Changes" = "Request Changes";
@@ -8,11 +7,9 @@
 "Select text to ask a question." = "Select text to ask a question.";
 "Select text to request a change." = "Select text to request a change.";
 "Select text to explain what to keep." = "Select text to explain what to keep.";
-"Choose how to comment as you read." = "Choose how to comment as you read.";
-"Return to reading" = "Return to reading";
+"Return to reading" = "Stop automatic comments";
 "Review Changed Files" = "Review Changed Files";
 "Show Notes" = "Show Notes";
-"Highlight" = "Highlight";
 "Select a changed file to review." = "Select a changed file to review.";
 "Use Side by Side to comment on removed text." = "Use Side by Side to comment on removed text.";
 "Select a shorter passage or switch to Markdown." = "Select a shorter passage or switch to Markdown.";
@@ -21,3 +18,8 @@
 "“Add the minimum macOS version here.”" = "“Add the minimum macOS version here.”";
 "“Keep this example for readers using the older version.”" = "“Keep this example for readers using the older version.”";
 "Select one continuous passage to comment." = "Select one continuous passage to comment.";
+"Read" = "Read";
+"Compare" = "Compare";
+"Document view" = "Document view";
+"Off" = "Off";
+"No Markdown changes" = "No Markdown changes";

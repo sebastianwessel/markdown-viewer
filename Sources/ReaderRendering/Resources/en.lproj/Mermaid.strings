@@ -1,0 +1,10 @@
+"parse" = "Mermaid could not read the diagram.";
+"draw" = "Mermaid could not draw the diagram.";
+"configuration" = "The diagram uses the app’s layout and theme instead of custom settings.";
+"interaction" = "Interactive Mermaid links and actions are disabled.";
+"missingBrace" = "Close the accDescr block with }.";
+"sequenceStatement" = "The sequence diagram contains an unsupported statement.";
+"styling" = "The diagram uses the app’s colors and line styles.";
+"flowchart" = "Flowchart";
+"sequence" = "Sequence diagram";
+"line" = "Mermaid, line %d";

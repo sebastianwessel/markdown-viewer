@@ -1,0 +1,12 @@
+"renameTitle" = "Rename “%@”";
+"name" = "Name";
+"folder" = "In the folder “%@”";
+"rename" = "Rename";
+"trashTitle" = "Move “%@” to the Trash?";
+"trashDetail" = "You can put it back in Finder. Notes stay on this Mac at the original file path.";
+"invalidName" = "Enter a visible Markdown filename without a slash or colon. Keep the extension or use .md, .markdown, .mdown or .mkd.";
+"unavailable" = "This file changed or is no longer available. Open its folder again and retry.";
+"busy" = "Switch this document to Read and finish any open comment or question in all tabs, then try again.";
+"duplicate" = "A file with this name already exists. Choose another name.";
+"retainedNotes" = "There are saved notes for that name. Choose another name to keep the notes separate.";
+"cleanup" = "The file was renamed. Some notes remain at the old path.";

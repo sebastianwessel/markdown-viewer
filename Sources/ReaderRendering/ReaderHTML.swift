@@ -43,6 +43,17 @@ final class ReaderHTML {
             paragraph.alignment = alignment
             result[.paragraphStyle] = paragraph
         }
+        result.merge(Self.inlineStyle(formats: formats, font: font)) { _, new in new }
+        if let link {
+            result[.link] = link
+            result[.foregroundColor] = NSColor.linkColor
+            result[.underlineStyle] = NSUnderlineStyle.single.rawValue
+        }
+        return result
+    }
+
+    static func inlineStyle(formats: [String], font: NSFont) -> [NSAttributedString.Key: Any] {
+        var result: [NSAttributedString.Key: Any] = [:]
         if formats.contains("kbd") || formats.contains("code") {
             result[.font] = NSFont.monospacedSystemFont(ofSize: font.pointSize * 0.9, weight: .medium)
             result[.backgroundColor] = ReaderTextStyle.codeBackground
@@ -54,14 +65,12 @@ final class ReaderHTML {
             result[.font] = NSFontManager.shared.convert((result[.font] as? NSFont) ?? font, toHaveTrait: .italicFontMask)
         }
         if formats.contains("s") || formats.contains("del") { result[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
+        if formats.contains("u") || formats.contains("ins") {
+            result[.underlineStyle] = NSUnderlineStyle.single.rawValue
+        }
         if let position = formats.last(where: { $0 == "sub" || $0 == "sup" }) {
             result[.font] = NSFontManager.shared.convert((result[.font] as? NSFont) ?? font, toSize: font.pointSize * 0.75)
             result[.baselineOffset] = font.pointSize * (position == "sup" ? 0.32 : -0.2)
-        }
-        if let link {
-            result[.link] = link
-            result[.foregroundColor] = NSColor.linkColor
-            result[.underlineStyle] = NSUnderlineStyle.single.rawValue
         }
         return result
     }
@@ -104,15 +113,25 @@ final class ReaderHTML {
             if original.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                original.contains(where: \.isNewline) { return }
             beginBody(in: text, base: base)
-            let attrs = styled(base)
+            mapText(range, at: text.length, attributes: styled(base))
+        }
+        // The image renderer already writes fallback text. Map that text to its
+        // alt attribute using the same entity boundaries as ordinary HTML prose.
+        func mapText(_ range: NSRange, at start: Int, attributes: [NSAttributedString.Key: Any]? = nil) {
+            var offset = start
             func append(_ span: NSRange, as replacement: String? = nil) {
                 guard span.length > 0 else { return }
-                let start = text.length
-                text.append(NSAttributedString(string: replacement ?? raw.substring(with: span), attributes: attrs))
+                let length = replacement?.utf16.count ?? span.length
+                if let attributes {
+                    text.append(
+                        NSAttributedString(string: replacement ?? raw.substring(with: span), attributes: attributes))
+                }
                 if let rawBase {
-                    map(NSRange(location: start, length: text.length - start),
+                    map(
+                        NSRange(location: offset, length: length),
                         NSRange(location: rawBase + span.location, length: span.length))
                 }
+                offset += length
             }
             var cursor = range.location
             for match in Self.entities.matches(in: html, range: range) {
@@ -145,11 +164,16 @@ final class ReaderHTML {
                 continue
             }
             var fields: [String: String] = [:]
+            var altRange: NSRange?
             let rest = NSRange(location: NSMaxRange(parts.range), length: token.length - NSMaxRange(parts.range))
             for attr in Self.attributes.matches(in: token as String, range: rest) {
                 let key = token.substring(with: attr.range(at: 1)).lowercased()
                 let value = (2...4).map { attr.range(at: $0) }.first { $0.location != NSNotFound }
-                if fields[key] == nil { fields[key] = value.map { Self.decodeEntities(token.substring(with: $0)) } ?? "" }
+                guard fields[key] == nil else { continue }
+                fields[key] = value.map { Self.decodeEntities(token.substring(with: $0)) } ?? ""
+                if key == "alt", let value {
+                    altRange = NSRange(location: match.range.location + value.location, length: value.length)
+                }
             }
             if !closing, let anchor = fields["id"] ?? (name == "a" ? fields["name"] : nil), !anchor.isEmpty,
                anchors[anchor] == nil { anchors[anchor] = NSRange(location: text.length, length: 0) }
@@ -169,7 +193,7 @@ final class ReaderHTML {
                     if media == "(prefers-color-scheme:dark)" { pictureSources?[true] = url }
                     if media == "(prefers-color-scheme:light)" { pictureSources?[false] = url }
                 }
-            case "sub", "sup", "kbd", "code", "strong", "b", "em", "i", "s", "del":
+            case "sub", "sup", "kbd", "code", "strong", "b", "em", "i", "s", "del", "u", "ins":
                 if !closing { formats.append(name) }
                 else if let i = formats.lastIndex(of: name) { formats.remove(at: i) }
             case "a":
@@ -179,12 +203,16 @@ final class ReaderHTML {
                 }
             case "img" where !closing:
                 let alt = fields["alt"] ?? ""
+                let start = text.length
                 if let path = fields["src"], !path.isEmpty, let url = URL(string: path) {
                     let attrs = styled(base)
                     let width = Self.dimension(fields["width"]), height = Self.dimension(fields["height"])
                     image(Image(url: url, alt: alt, width: width, height: height, variants: pictureSources ?? [:]),
                           link ?? (base[.link] as? URL), attrs)
                 } else if !alt.isEmpty { text.append(NSAttributedString(string: alt, attributes: styled(base))) }
+                if let altRange, !alt.isEmpty, text.length > start, text.mutableString.substring(from: start) == alt {
+                    mapText(altRange, at: start)
+                }
             case "details":
                 endLine()
                 if closing {

@@ -1,0 +1,16 @@
+flowchart TD
+    Web[Website] --> US[US gateway]
+    Web --> EU[EU gateway]
+    Web --> AP[Asia gateway]
+    App[Mobile app] --> US
+    App --> EU
+    App --> AP
+    CLI[Command line] --> US
+    CLI --> EU
+    CLI --> AP
+    US --> Live[Primary database]
+    EU --> Live
+    AP --> Live
+    US --> Mirror[Read replica]
+    EU --> Mirror
+    AP --> Mirror

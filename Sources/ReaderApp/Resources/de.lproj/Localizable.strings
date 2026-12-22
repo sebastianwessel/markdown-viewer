@@ -10,7 +10,7 @@
 "Minimize" = "Im Dock ablegen";
 "Open" = "Öffnen";
 "Open in Editor" = "Im Editor öffnen";
-"Open in %@" = "In %@ öffnen";
+"More" = "Mehr";
 "Open…" = "Öffnen…";
 "Quit %@" = "%@ beenden";
 "Select All" = "Alles auswählen";
@@ -18,8 +18,8 @@
 "Toggle Full Screen" = "Vollbild umschalten";
 "Show Sidebar" = "Seitenleiste einblenden";
 "Hide Sidebar" = "Seitenleiste ausblenden";
-"Show Outline" = "Gliederung anzeigen";
-"Hide Outline" = "Gliederung ausblenden";
+"Show Inspector" = "Informationsbereich einblenden";
+"Hide Inspector" = "Informationsbereich ausblenden";
 "View" = "Darstellung";
 "Window" = "Fenster";
 "Zoom" = "Zoomen";
@@ -82,7 +82,7 @@
 "repository.noFolder" = "Es ist kein Ordner geöffnet.";
 "repository.loading" = "Dateien werden geladen …";
 "repository.unreadable" = "Dieser Ordner konnte nicht gelesen werden.";
-"repository.empty" = "Dieser Ordner enthält keine Markdown-Dateien oder Unterordner.";
+"repository.empty" = "Dieser Ordner enthält keine sichtbaren Dateien oder Unterordner.";
 "Go" = "Navigation";
 "Open Folder…" = "Ordner öffnen …";
 "Open Folder" = "Ordner öffnen";
@@ -112,9 +112,11 @@
 "comparison.modified" = "Geändert";
 "comparison.renamed" = "Umbenannt";
 "comparison.sourceHunk" = "Abschnitt %d";
-"comparison.baseline" = "Seit dem letzten Commit";
+"comparison.baseline" = "Letzte Änderung dieser Datei";
 "comparison.position" = "Änderung %d von %d";
 "properties.yamlSource" = "YAML-Quelltext";
+"reader.unavailableFile" = "Diese Datei ist nicht verfügbar. Prüfe den Speicherort und die Zugriffsrechte oder wähle unter Ablage → Öffnen eine andere Datei.";
+"reader.unsupportedFile" = "Diese Datei konnte nicht als UTF-8-Markdown gelesen werden. Prüfe Kodierung und Dateigröße und öffne die Datei erneut.";
 "comparison.deletedDocument" = "Diese Datei ist in der Arbeitskopie nicht verfügbar. Unter Änderungen findest du eine Version aus Git.";
 "comparison.propertiesChanged" = "Dokumenteigenschaften geändert";
 "properties.empty" = "Diese Version enthält keine Dokumenteigenschaften.";
@@ -140,3 +142,21 @@
 "branchPicker.compareWith" = "Vergleich mit %@";
 
 "comparison.fileAbsent" = "Datei fehlt";
+"toolbar.findCount" = "Treffer %d von %d";
+"Use Selection for Find" = "Auswahl für Suche übernehmen";
+"Hide Others" = "Andere ausblenden";
+"Show All" = "Alle einblenden";
+"Bring All to Front" = "Alle nach vorne bringen";
+"repository.requestAccess" = "Wähle „Ablage → Ordner öffnen…“, um alle Dateien im Ordner zu sehen.";
+"toolbar.findMany" = "Über 999 Treffer. Gib weiteren Text ein, um die Suche einzugrenzen.";
+"Services" = "Dienste";
+"openRecent.authorize" = "Wähle „%@“ aus, um die Datei erneut zu öffnen.";
+"welcome.start" = "Schreibe los, öffne eine Datei oder einen Ordner oder prüfe einen Pull Request in einem lokalen Repository.";
+"welcome.read" = "Schreibe los oder öffne eine Markdown-Datei oder einen Ordner.";
+"welcome.repository" = "Wähle links eine Datei, vergleiche Branches oder öffne einen Pull Request.";
+"welcome.open" = "Datei oder Ordner öffnen…";
+"Find and Replace…" = "Suchen und Ersetzen …";
+"Make Text Bigger" = "Text vergrößern";
+"Make Text Smaller" = "Text verkleinern";
+"Actual Size" = "Originalgröße";
+"New Tab" = "Neuer Tab";

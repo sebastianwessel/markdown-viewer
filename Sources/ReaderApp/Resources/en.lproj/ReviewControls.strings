@@ -1,4 +1,5 @@
 "reviewControls.rendering" = "Rendering";
+"reviewControls.unchanged" = "No changes";
 "reviewControls.rendered" = "Rendered Markdown";
 "reviewControls.raw" = "Raw Markdown";
 "reviewControls.layout" = "Comparison layout";

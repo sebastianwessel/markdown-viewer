@@ -3,11 +3,60 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>User guide — Markdown Viewer for Mac</title>
-  <meta name="description" content="Install Markdown Viewer, compare branches, keep private notes, prepare feedback and check the resulting edits on your Mac.">
+  <title>Markdown Viewer user guide — Install, edit and review on Mac</title>
+  <meta name="description" content="Install Markdown Viewer with Homebrew, write GitHub Markdown, follow a paragraph through Git history and review pull requests with Assistant.">
+  <link rel="canonical" href="https://sebastianwessel.github.io/markdown-viewer/guide.html">
+  <meta name="robots" content="index, follow, max-image-preview:large">
+  <link rel="sitemap" type="application/xml" href="./sitemap.xml">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Markdown Viewer">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:url" content="https://sebastianwessel.github.io/markdown-viewer/guide.html">
+  <meta property="og:title" content="Markdown Viewer user guide — Install, edit and review on Mac">
+  <meta property="og:description" content="Install Markdown Viewer with Homebrew, write GitHub Markdown, follow a paragraph through Git history and review pull requests with Assistant.">
+  <meta property="og:image" content="https://sebastianwessel.github.io/markdown-viewer/assets/share-guide.jpg">
+  <meta property="og:image:secure_url" content="https://sebastianwessel.github.io/markdown-viewer/assets/share-guide.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Markdown Viewer user guide with an Atlas project folder, a rendered diagram and a table of release decisions.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Markdown Viewer user guide — Install, edit and review on Mac">
+  <meta name="twitter:description" content="Install Markdown Viewer with Homebrew, write GitHub Markdown, follow a paragraph through Git history and review pull requests with Assistant.">
+  <meta name="twitter:image" content="https://sebastianwessel.github.io/markdown-viewer/assets/share-guide.jpg">
+  <meta name="twitter:image:alt" content="Markdown Viewer user guide with an Atlas project folder, a rendered diagram and a table of release decisions.">
+  <link rel="apple-touch-icon" href="./assets/icon.png">
   <link rel="icon" href="./assets/icon.png">
   <link rel="preload" href="./assets/inter.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="./product.css">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "WebPage",
+    "@id": "https://sebastianwessel.github.io/markdown-viewer/guide.html#page",
+    "url": "https://sebastianwessel.github.io/markdown-viewer/guide.html",
+    "name": "Markdown Viewer user guide — Install, edit and review on Mac",
+    "description": "Install Markdown Viewer with Homebrew, write GitHub Markdown, follow a paragraph through Git history and review pull requests with Assistant.",
+    "inLanguage": "en",
+    "isPartOf": {
+      "@type": "WebSite",
+      "@id": "https://sebastianwessel.github.io/markdown-viewer/#site",
+      "url": "https://sebastianwessel.github.io/markdown-viewer/",
+      "name": "Markdown Viewer"
+    },
+    "primaryImageOfPage": {
+      "@type": "ImageObject",
+      "url": "https://sebastianwessel.github.io/markdown-viewer/assets/share-guide.jpg",
+      "width": 1200,
+      "height": 630,
+      "caption": "Markdown Viewer user guide with an Atlas project folder, a rendered diagram and a table of release decisions."
+    },
+    "about": {
+      "@id": "https://sebastianwessel.github.io/markdown-viewer/#app",
+      "name": "Markdown Viewer"
+    }
+  }
+  </script>
   <script defer src="./site.js"></script>
 </head>
 <body class="guide">
@@ -17,10 +66,11 @@
     <a class="brand" href="./"><img src="./assets/icon.png" width="40" height="40" alt="">Markdown Viewer</a>
     <div class="links">
       <a href="./#features">Features</a>
+      <a href="./#assistant">Assistant</a>
       <a href="./guide.html" aria-current="page">User guide</a>
       <a href="https://github.com/sebastianwessel/markdown-viewer">GitHub <span aria-hidden="true">↗</span></a>
     </div>
-    <a class="pill small" href="./guide.html#install">Get the app</a>
+    <a class="pill small" href="./guide.html#install">Install</a>
     <button class="menu" aria-label="Menu" aria-expanded="false" hidden><span></span><span></span></button>
   </nav>
 </header>
@@ -33,13 +83,19 @@
       <a href="#updates">Check for updates</a>
       <a href="#navigate">Browse a project</a>
       <a href="#reading">Read and copy</a>
+      <a href="#write">Write Markdown</a>
       <a href="#review">Review Git changes</a>
       <a href="#media">Images and diagrams</a>
       <a href="#notes">Comments and notes</a>
       <a href="#feedback">Prepare a review</a>
       <a href="#check">Check the results</a>
-      <a href="#preview">Preview on main</a>
+      <a href="#pull-requests">Pull requests and replies</a>
+      <a href="#create-pull">Create a pull request</a>
+      <a href="#propose-file">Propose a new file</a>
+      <a href="#assistant">Assistant</a>
+      <a href="#apple-shortcuts">Siri and Writing Tools</a>
       <a href="#share">Print, share and preview</a>
+      <a href="#atlas">Example walkthrough</a>
       <a href="#shortcuts">Keyboard shortcuts</a>
       <a href="#privacy">Privacy and files</a>
       <a href="#troubleshoot">Troubleshooting</a>
@@ -49,14 +105,33 @@
   <article class="guide-content">
     <p class="eyebrow">Markdown Viewer for macOS</p>
     <h1>User guide</h1>
-    <p class="lead">Start with one Markdown file, explore a folder of docs, or <a href="#review">review changes across a branch</a>.</p>
+    <p class="lead"><a href="#navigate">Browse a folder</a> and read formatted pages, <a href="#write">write Markdown</a> with live formatting or <a href="#review">compare revisions</a> side by side. Select a passage to <a href="#notes">leave a note</a>, <a href="#assistant">ask a question</a> or <a href="#feedback">share feedback</a> with the author.</p>
 
     <section id="install">
       <h2>Install and open</h2>
-      <p>Markdown Viewer runs on macOS 14 and later. You can build the app from source now.</p>
-      <details id="build" open>
+      <p>Markdown Viewer is free and open source. This version requires Apple silicon and macOS 26 or later. The ZIP and Homebrew package may still be on an earlier release. Check the <a href="https://github.com/sebastianwessel/markdown-viewer/releases">release notes</a> for its features and system requirements.</p>
+      <details open>
+        <summary>Download from GitHub Releases</summary>
+        <p>Open the <a href="https://github.com/sebastianwessel/markdown-viewer/releases/latest">latest GitHub release</a>. Under <strong>Assets</strong>, choose <a href="https://github.com/sebastianwessel/markdown-viewer/releases/latest/download/MarkdownViewer-macOS-arm64.zip">MarkdownViewer-macOS-arm64.zip</a>.</p>
+        <p>In Finder, double-click the ZIP, drag <strong>Markdown Viewer.app</strong> into <strong>Applications</strong> and open it there. Check the release notes for signing details. Some older archives lack Apple notarization. If macOS blocks it, read <a href="https://support.apple.com/guide/mac-help/open-a-mac-app-from-an-unknown-developer-mh40616/mac">Apple’s guidance about unverified apps</a>. You can <a href="#build">build from source</a> or ask your administrator for a notarized build.</p>
+        <details>
+          <summary>Verify the download before opening it</summary>
+          <p>Keep the original GitHub filename and save <a href="https://github.com/sebastianwessel/markdown-viewer/releases/latest/download/SHA256SUMS.txt">SHA256SUMS.txt</a> beside the ZIP. Downloads made inside the app are already checked and have a different filename. In Terminal, open that folder and run <code>shasum -a 256 -c SHA256SUMS.txt</code>. If the check fails, download both files again from the same release. Open the ZIP only after the check reports <strong>OK</strong>. A matching checksum confirms the transfer but can’t verify the publisher.</p>
+        </details>
+      </details>
+      <details id="homebrew">
+        <summary>Install with Homebrew</summary>
+        <p>With <a href="https://brew.sh/">Homebrew</a> installed, run this command in Terminal. It adds <a href="https://github.com/sebastianwessel/homebrew-tap">our tap</a> and installs the published Apple silicon app. If prompted to trust a cask, check the name against the command below.</p>
+        <div class="terminal">
+          <div><span>Terminal</span><button aria-live="polite" hidden>Copy command</button></div>
+          <pre><code>brew install --cask sebastianwessel/tap/markdown-viewer</code></pre>
+        </div>
+        <p>Open <strong>Markdown Viewer</strong> from Applications. Homebrew uses the same ZIP as GitHub. macOS may block older builds without Apple notarization. You can <a href="#build">build from source</a> instead.</p>
+        <p>Use <a href="#brew-update">Homebrew for upgrades</a> to keep its version record in sync.</p>
+      </details>
+      <details id="build">
         <summary>Build from source</summary>
-        <p>Install Xcode with Swift 6.2 or newer and Git. Open Terminal and run these commands. The first build downloads the diagram renderer.</p>
+        <p>Install Git and Xcode with Swift 6.2 or newer. Check <a href="https://developer.apple.com/xcode/system-requirements/">Apple’s Xcode requirements</a> first. Open Terminal and run these commands. The first build downloads the diagram renderer.</p>
         <div class="terminal">
           <div><span>Terminal</span><button id="copy-build" aria-live="polite" hidden>Copy commands</button></div>
           <pre><code>git clone https://github.com/sebastianwessel/markdown-viewer.git
@@ -66,45 +141,90 @@ open build</code></pre>
         </div>
         <p>In the Finder window that opens, drag <strong>Markdown Viewer.app</strong> into Applications. Try <code>Examples/Field-Notes.md</code> in the project folder for a sample document with a diagram and an image.</p>
       </details>
-      <details>
-        <summary>Install a release when available</summary>
-        <p>On <a href="https://github.com/sebastianwessel/markdown-viewer/releases">GitHub Releases</a>, look under <strong>Assets</strong> for an app ZIP for your Mac. Choose <code>arm64</code> for Apple silicon. Unzip it and drag <strong>Markdown Viewer.app</strong> into Applications. Check the release notes for signing details. macOS may block builds that haven’t been notarized.</p>
-      </details>
-      <p>Open Markdown Viewer and pick a Markdown file. To explore a whole folder, choose <strong>File → Open Folder…</strong> (<kbd>⇧⌘O</kbd>). Return to this page with <strong>Help → Markdown Viewer User Guide</strong>.</p>
+      <p>Choose <a href="#write">New Document</a> (<kbd>⌘N</kbd>) to start writing. To read a file, click <strong>Open File or Folder…</strong> in the center or press <kbd>⌘O</kbd>. On a fresh start, the sidebar also offers <strong>Open Folder…</strong>. In the direct build, use <strong>Locations</strong> to browse Home, Desktop, Documents or Downloads.</p>
+      <p>Choose <strong>Finder Favorites…</strong> in the welcome sidebar or press <kbd>⌘O</kbd>. The system Open dialog shows your Finder favorites. The star in Files saves documents for the current project.</p>
+      <p>To <a href="#github-review">review a pull request</a>, click <strong>Open Pull Request…</strong> (<kbd>⇧⌘P</kbd>) and choose the local repository if prompted. You can start without opening a document.</p>
+      <p>On your next visit, the sidebar shows the last available local folder. Click the folder name at the top to open a file, switch folders or go up to a parent folder. You can also use <strong>File → Open Folder…</strong> (<kbd>⇧⌘O</kbd>). Return to this page with <strong>Help → Markdown Viewer User Guide</strong>.</p>
+      <h3>Keep multiple files open</h3>
+      <p>Press <kbd>⌘T</kbd> for a new tab in the current folder. Control-click a Markdown file to open its local copy in a new tab or window. Use <kbd>Control-Tab</kbd> to switch tabs or drag a tab out to work side by side.</p>
+      <p>When you return to a clean reading tab, the app checks for external file changes. A click in Files normally navigates in place. If your draft is untitled, has unsaved changes or is being saved, clicking another readable local file opens it in a new tab and keeps your draft open.</p>
       <h3>Make Markdown Viewer your default</h3>
       <p>In Finder, select a Markdown file and press <kbd>⌘I</kbd>. Expand <strong>Open with</strong>, choose <strong>Markdown Viewer</strong>, then click <strong>Change All…</strong> to use it for that file type.</p>
     </section>
 
     <section id="updates">
       <h2>Check for updates</h2>
-      <p>Choose <strong>Markdown Viewer → Check for Updates…</strong> to look for a newer stable release on GitHub. By default, the app also checks once a day while it’s open. Choose <strong>Markdown Viewer → Automatically Check for Updates</strong> to turn those checks off or on.</p>
+      <p>Before upgrading, check <strong>Apple menu → About This Mac</strong>. The current app requires macOS 26 or later on Apple silicon. Keep your current version on older Macs.</p>
+      <details>
+        <summary>Upgrading from an older app</summary>
+        <p>Older releases may offer an update your Mac cannot run. Check your macOS version first. If you installed with Homebrew, skip the ZIP and use the upgrade command below.</p>
+        <p>Some older releases show a fixed notarization warning before and after every ZIP download. This message does not reflect the new build’s signature. Check the <a href="https://github.com/sebastianwessel/markdown-viewer/releases/latest">release notes</a> and follow any warnings from macOS itself.</p>
+        <p>In earlier releases, look for <strong>Automatically Check for Updates</strong> in the <strong>Markdown Viewer</strong> menu.</p>
+      </details>
+      <p>If you installed with <a href="#brew-update">Homebrew</a>, use it for upgrades. For a GitHub download, follow these steps.</p>
+      <p>Choose <strong>Markdown Viewer → Check for Updates…</strong> for the latest stable release. The app also checks daily while open. To use manual checks only, turn off <strong>Automatically Check for Updates</strong> in <a href="#settings">Settings → Updates</a> (<kbd>⌘,</kbd>).</p>
       <ol>
         <li>When a new version appears, choose <strong>View Release Notes</strong> to see what changed, or <strong>Download Update…</strong> to get the ZIP. Choose <strong>Not Now</strong> to keep reading.</li>
         <li>Choose a folder and click <strong>Download</strong>. You can cancel while the file downloads. After the app checks the ZIP against the release checksum, choose <strong>Show in Finder</strong>.</li>
         <li>Quit Markdown Viewer. Unzip the archive, drag <strong>Markdown Viewer.app</strong> to Applications, and choose <strong>Replace</strong>. Reopen the app.</li>
       </ol>
       <p>If there’s no compatible download with a checksum, check the <a href="https://github.com/sebastianwessel/markdown-viewer/releases">release notes</a> or <a href="#build">build from source</a>. macOS may block an app that hasn’t been notarized.</p>
+      <details id="brew-update">
+        <summary>Upgrade with Homebrew</summary>
+        <p>If the update alert shows a Homebrew command, you can copy it there. Otherwise, use the commands below.</p>
+        <p>Quit Markdown Viewer. Run these commands in Terminal, then reopen the app.</p>
+        <div class="terminal">
+          <div><span>Terminal</span><button aria-live="polite" hidden>Copy commands</button></div>
+          <pre><code>brew update
+brew upgrade --cask sebastianwessel/tap/markdown-viewer</code></pre>
+        </div>
+        <p>The tap updates automatically after each stable release. If a release just appeared on GitHub, allow a few minutes and try again.</p>
+      </details>
     </section>
 
     <section id="navigate">
       <h2>Browse a project</h2>
       <p>Open a folder and the reader looks for a README or index at the top level. If there isn’t one, choose a document in <strong>Files</strong>. Opening a single file inside a Git repository starts the tree at the repository root.</p>
       <figure>
-        <a href="./assets/reader.webp"><img src="./assets/reader.webp" alt="Enlarge the Markdown Viewer window showing the file tree, document and heading outline" loading="lazy" decoding="async"></a>
-        <figcaption>Choose a file on the left and jump to a heading on the right.</figcaption>
+        <button type="button" data-zoom disabled><img src="./assets/reader.webp" width="2340" height="1510" alt="The Atlas project with an orange dot beside the collapsed operations folder" loading="lazy" decoding="async"></button>
+        <figcaption>The orange dot on the closed operations folder marks changes inside.</figcaption>
+        <details class="variant"><summary>Dark appearance</summary><img src="./assets/reader-dark.webp" width="2340" height="1510" loading="lazy" decoding="async" alt="The Atlas project and its folder change indicator in dark appearance"></details>
       </figure>
+      <p>Filled folders lead to Markdown pages and Mermaid diagrams. Other files use quieter icons. Click a local <code>.mmd</code> or <code>.mermaid</code> file or select it and press <kbd>Return</kbd> to preview the diagram without leaving your draft.</p>
+      <p>In Git projects, follow the orange dots through folders. An orange pencil marks a modified file. A green plus means added, an outlined plus means untracked, a red minus means deleted and a purple arrow means renamed. Hover over a row for the full path and status. Choose <strong>Changed files</strong> to focus on Markdown.</p>
       <ul>
-        <li><strong>Return to a document.</strong> In Files, choose <strong>Recents</strong> for pages you’ve opened in this folder. Click the star to keep the current page in <strong>Favorites</strong>. Click it again to remove it. Choose <strong>All files</strong> for the full tree. In short windows these shortcuts share a menu.</li>
+        <li><strong>Return to a document.</strong> Click the icon between the folder name and the star. Choose <strong>Recents</strong> for pages you’ve opened in this folder. Click the star to keep the current page in <strong>Favorites</strong>. Click it again to remove it. Choose <strong>All files</strong> for the full tree.</li>
         <li><strong>Move between pages.</strong> Follow links to other Markdown files in the same window. Use <strong>Go → Back</strong> or <strong>Forward</strong> to revisit a reading position.</li>
-        <li><strong>Find your place.</strong> Click a folder in the path above the page to reveal it in Files. Click a heading in <strong>Outline</strong> to jump there.</li>
-        <li><strong>Search the current page.</strong> Click <strong>Find in Document</strong> in the toolbar or press <kbd>⌘F</kbd> and enter a phrase. In a split comparison, click the page you want to search first. Move to the next match with <kbd>⌘G</kbd> or the previous one with <kbd>⇧⌘G</kbd>.</li>
+        <li><strong>Find your place.</strong> In <strong>Read</strong> and <strong>Compare</strong>, click a folder under the filename in the toolbar to reveal it in Files. Choose <strong>…</strong> in the path for earlier folders, or use the toolbar overflow menu in a narrow window. Click a heading in <strong>Outline</strong> to jump there.</li>
+        <li><strong>Search the current page.</strong> Press <kbd>⌘F</kbd> and enter a phrase. In a split comparison, click the page to search first. Use <kbd>⌘G</kbd> for the next match or <kbd>⇧⌘G</kbd> for the previous one. Switching files clears the query. Returning from Edit to the same file keeps it.</li>
       </ul>
-      <p>Drag a divider to give a pane more room. Use the buttons at either end of the toolbar to hide or show the sidebar and outline independently.</p>
+      <p>Use the toolbar to switch between <strong>Read</strong>, <a href="#write">Edit</a> and <strong>Compare</strong>. For repeated feedback, choose a <a href="#notes">commenting mode</a> in <strong>Review → Auto-open Comments</strong>. Use the speech bubble for a comment or the sparkles for <a href="#assistant">Assistant</a>. <strong>More (…)</strong> groups external editors, sharing, appearance and document properties. You can also find these commands in <strong>File</strong> and <strong>View</strong>.</p>
+      <p>Keep <strong>Files</strong> open on the left and <strong>Notes</strong> on the right to see each document’s comments as you browse. Switch to <strong>Outline</strong> to jump to a heading. Drag either divider to resize or use the toolbar to hide each pane independently.</p>
+      <p>In a Git checkout, expand <strong>Branches</strong> above the tree to compare your current branch with another local or fetched branch. If a branch is missing, fetch it in your Git client and reopen the section. Expand <strong>Pull Requests</strong> to load open requests from GitHub. Click a title to review the listed revisions without switching branches. The open list refreshes after you commit in the app. After an external push, collapse and reopen the section. Browsing files alone doesn’t request the PR list.</p>
+      <p>With more than 12 branches, type part of a name in <strong>Filter branches</strong>. Filtering keeps your current file selected. Use ↑ or ↓ and press <kbd>Return</kbd> to compare. For your last open review, look for <strong>Resume #…</strong> under Pull Requests. This checks the current revisions again.</p>
+      <h3>Find a phrase again</h3>
+      <p>Select a phrase and press <kbd>⌘E</kbd>, then <kbd>⌘G</kbd> to step through matches. The search field shows your position when there’s room. To search just a draft, Assistant reply, review preview or GitHub review, click inside it and press <kbd>⌘F</kbd>. In a draft, use <kbd>⌥⌘F</kbd> to replace text.</p>
+      <h3 id="files">Manage local files</h3>
+      <p>Drag a local file from <strong>Files</strong> to Finder to copy it. To open another document beside your work, drop one Markdown file on the page in <strong>Read</strong> or <strong>Compare</strong>. Release it when <strong>Open in New Tab</strong> appears.</p>
+      <p>Control-click a local file in <strong>Files</strong>. Choose <strong>Show in Finder</strong> to reveal it or <strong>Copy Pathname</strong> (<kbd>⌥⌘C</kbd>) to copy its full path. The row menu acts on the file you click. The <strong>File</strong> menu acts on the open document. For local Markdown files you can also rename the file or move it to the Trash.</p>
+      <ul>
+        <li><strong>Rename…</strong> (<kbd>Return</kbd> in Files) selects the name before the extension. Enter a new name and press Return. Omit the extension to keep it. Avoid names already used by another file or saved notes. Working-copy notes and entries in Favorites and Recents follow the rename. Git revision notes and saved reviews keep their original paths.</li>
+        <li><strong>Move to Trash</strong> (<kbd>⌘Delete</kbd> in Files) asks for confirmation. To restore the file, open Trash in Finder and choose <strong>Put Back</strong>. Notes stay on this Mac at the original path. They can reappear if a different file uses that path.</li>
+      </ul>
+      <p>To rename or trash a file, open its folder with write access. Switch that file to <strong>Read</strong> in all tabs, finish any waiting review and save or cancel open comments. If Assistant has an unfinished question, keep a copy before closing it. If the file changed during confirmation, reopen its folder and try again.</p>
     </section>
 
     <section id="reading">
       <h2>Read and copy</h2>
-      <p>Use the appearance button in the toolbar or choose <strong>View → Appearance</strong>. <strong>Auto</strong> follows your Mac by default. Choose <strong>Light</strong> or <strong>Dark</strong> to keep the same appearance throughout the day. Choose <strong>View → Text Size</strong> to adjust the type. Both settings apply to all open documents and are remembered next time.</p>
+      <p>Try the <a href="https://github.com/sebastianwessel/markdown-viewer/blob/main/Examples/Rendering/GitHub.md">release checklist</a> from <code>Examples/Rendering</code>. Keep its <code>SVG</code> folder beside it. Follow the rollout link and narrow the window to see the table reflow. Click a footnote number and use the return arrow to get back.</p>
+      <p>Expand <strong>Route marker &amp; keyboard checks</strong> under Release details. Switch between Light and Dark to see the matching picture. Nested tasks, GitHub alerts and code examples stay readable in both appearances.</p>
+      <h3 id="settings">Settings</h3>
+      <p>Choose <strong>Markdown Viewer → Settings…</strong> (<kbd>⌘,</kbd>) and select <strong>Reading</strong>. Check <strong>Appearance</strong> and <strong>Text Size</strong> against the live sample. Use <kbd>⌘[</kbd> and <kbd>⌘]</kbd> to revisit Settings pages. The GitHub build also lets you manage <a href="#assistant-sharing">assistant sharing</a> and <a href="#updates">update checks</a> without opening a file.</p>
+      <figure>
+        <button type="button" data-zoom disabled><img src="./assets/reading-settings.webp" width="1448" height="1040" loading="lazy" decoding="async" alt="Reading settings with an appearance menu, text size and a sample paragraph"></button>
+        <figcaption>Try a text size here before returning to a long document.</figcaption>
+      </figure>
+      <p><strong>Auto</strong> follows your Mac. Choose <strong>Light</strong> or <strong>Dark</strong> to keep one appearance. You can also use <strong>More → Appearance</strong> or the <strong>View</strong> menu. Appearance and text size apply to all open documents and persist across launches.</p>
       <h3 id="code">Highlight and copy code</h3>
       <p>In your Markdown file, put the language after the opening three backticks. Use <code>bash</code> for shell commands and <code>env</code>, <code>dotenv</code> or <code>.env</code> for environment variables. Close each block with three backticks on a line of their own.</p>
       <details>
@@ -126,40 +246,140 @@ ATLAS_DEBUG=true
         </div>
       </details>
       <figure>
-        <a href="./assets/config.webp"><img src="./assets/config.webp" alt="Bash commands and .env settings in two code blocks with colored flags, variables, strings and numbers" loading="lazy" decoding="async"></a>
-        <figcaption>Syntax colors adapt to light and dark appearance. <a href="./assets/config-dark.webp">See the dark version</a>.</figcaption>
+        <button type="button" data-zoom disabled><img src="./assets/config.webp" width="2340" height="1510" alt="The rollout plan with highlighted Bash commands for the timeout and region" loading="lazy" decoding="async"></button>
+        <figcaption>Syntax colors adapt to light and dark appearance.
+          <details class="variant"><summary>View in dark mode</summary><img src="./assets/config-dark.webp" width="2340" height="1510" alt="Shell variables and commands in the rollout plan in dark appearance" loading="lazy" decoding="async"></details>
+        </figcaption>
       </figure>
       <p>Click <strong>Copy</strong> in a code block’s header to keep its indentation and line breaks. A checkmark confirms the copy. To copy just a few lines, select them and press <kbd>⌘C</kbd>.</p>
       <h3>Inspect document properties</h3>
-      <p>For a document with YAML front matter, click the info button or choose <strong>View → Document properties</strong>. Expand nested lists and groups, then select a value to copy it.</p>
-      <h3>Edit the original</h3>
-      <p>Use <strong>File → Open in Editor</strong> to choose an editor. The toolbar button remembers your choice. Use its arrow to switch editors. To check off a task, change <code>- [ ]</code> to <code>- [x]</code> in the source, save and reopen the document.</p>
+      <p>For a document with YAML front matter, choose <strong>More → Document properties</strong> or <strong>View → Document properties</strong>. Expand nested lists and groups, then select a value to copy it.</p>
+      <h3>Open in another app</h3>
+      <p>Choose <strong>More → Open in Editor</strong> or <strong>File → Open in Editor</strong>, then pick an app. If yours is missing, use <strong>Choose Editor…</strong>. Your last editor appears first with a checkmark.</p>
+    </section>
+
+    <section id="write">
+      <h2>Write Markdown</h2>
+      <p>Choose <strong>Edit</strong> (<kbd>⇧⌘E</kbd>) to revise a local file in the same tab. Select a passage first to start there. If the file is already open for editing, its draft comes forward.</p>
+      <p>In the toolbar, choose <strong>Live</strong> to write with formatting or <strong>Source</strong> to see every Markdown character. Press <kbd>⇧⌘R</kbd> to switch. Both modes keep your selection and undo history. Click <strong>Save</strong> or press <kbd>⌘S</kbd> when you’re ready.</p>
+      <p>Switch between <strong>Read</strong>, <strong>Edit</strong> and <strong>Compare</strong> to follow the same passage. If you select text and then scroll away, the app remembers both your selection and where you stopped reading. Select text in <strong>Current</strong> for the closest match. A deleted or repeated phrase in <strong>Previous</strong> may have no clear match.</p>
+      <p>Choose <strong>File → New</strong> (<kbd>⌘N</kbd>) or <strong>New Document</strong> on the welcome screen. An empty reader becomes your editor. With a project file open, the draft starts in another tab.</p>
+      <p>In <strong>Files</strong>, click <strong>New Document</strong> beside the star. To suggest a save location, Control-click a folder or a Markdown file inside it and choose <strong>New Document</strong>. You can change the name and folder when you save.</p>
+      <p>Choose <strong>Edit</strong> directly from a working-copy comparison or the latest local change, even when the file is clean. Branch and pull request snapshots stay read-only. Switch to <strong>Read</strong> to check the local file first.</p>
+      <p>In a narrow window, click the current mode to switch between Read, Edit and Compare. In Edit, choose <strong>Aa</strong> for Live or the code symbol for Source. Additional commands move into the toolbar overflow menu.</p>
+      <details>
+        <summary>When should I use Read, Live or Source?</summary>
+        <p>Use <strong>Read</strong> to view diagrams and images, open collapsible sections and follow footnotes.</p>
+        <p>Choose <strong>Edit → Live</strong> to write with formatted tables, links and alerts. Click an alert title to edit its marker. Diagram code and the contents of collapsible sections stay visible for editing.</p>
+        <p>Choose <strong>Edit → Source</strong> to see every Markdown marker. Both editors share the same draft and undo history.</p>
+      </details>
+      <h3 id="github-alerts">Write a GitHub alert</h3>
+      <p>Type <code>/note</code> on a blank line, press <kbd>Return</kbd> and write the message. Press <kbd>Return</kbd> for another line. Press it again on an empty quote line to finish. Try <code>/tip</code>, <code>/important</code>, <code>/warning</code> or <code>/caution</code>.</p>
+      <p>To highlight existing instructions, select the lines and choose <strong>Format → GitHub Alert → Warning</strong>. Click inside the alert to change its kind or convert it back to a quote or plain text. Switch to Source to see the Markdown. Anyone reading the saved file can see the alert. For a private reminder, use <a href="#notes">Notes</a>.</p>
+      <figure>
+        <button type="button" data-zoom disabled><img src="./assets/writing-alerts.webp" width="2560" height="1680" loading="lazy" decoding="async" alt="Five GitHub alerts in the Atlas handover, each with a distinct title, symbol and colored line."></button>
+        <figcaption>The fictional Atlas handover shows all five alert types in Live.
+          <details class="variant"><summary>View in dark mode</summary><img src="./assets/writing-alerts-dark.webp" width="2560" height="1680" loading="lazy" decoding="async" alt="The same five GitHub alerts in a dark editor."></details>
+        </figcaption>
+      </figure>
+      <h3 id="writing-notes">Follow comments as you edit</h3>
+      <p>Open <strong>Notes</strong> in Edit when the file has open comments. Click a comment to select its passage. Add a line above it and the highlight moves with the text. Turn off <strong>Show highlights</strong> for a clear page while the app keeps track.</p>
+      <p>Change the wording and the note shows <strong>Passage changed</strong> beside the original quote. Undo restores the previous state. If the text disappears or its location is unclear, the note stays in the list without a jump. Return to Read to resolve the comment or attach it again.</p>
+      <figure>
+        <button type="button" data-zoom disabled><img src="./assets/writing-notes.webp" width="2720" height="1620" loading="lazy" decoding="async" alt="An orange highlight marks the clarified timeout. The original instruction and question remain in Notes."></button>
+        <figcaption>The author added “seconds” to the timeout. The two blue passages still have their original wording.
+          <details class="variant"><summary>View in dark mode</summary><img src="./assets/writing-notes-dark.webp" width="2720" height="1620" loading="lazy" decoding="async" alt="An orange highlight marks the clarified timeout. The original instruction and question remain in Notes. Dark appearance."></details>
+        </figcaption>
+      </figure>
+      <h3>Try a checklist</h3>
+      <ol>
+        <li>In <strong>Live</strong>, type <code># Release checklist</code> and press <kbd>Return</kbd>. The heading stays formatted. Move the caret back to the heading marker to edit its syntax.</li>
+        <li>On a new line, type <code>/task</code> and press <kbd>Return</kbd>. Type a task and press <kbd>Return</kbd> for the next checkbox. Press <kbd>Return</kbd> on an empty item to end the list.</li>
+        <li>Put the cursor on a task and press <kbd>⌘Return</kbd> to check or reopen it, even inside a nested list.</li>
+        <li>Switch to <strong>Source</strong> to see how a checked task starts with <code>- [x]</code>. Choose <strong>Save</strong>, then <strong>Read</strong> to check the finished page.</li>
+      </ol>
+      <p><strong>Outline</strong> follows your unsaved headings in both <strong>Live</strong> and <strong>Source</strong>. Click a heading to put the caret there. If you don’t see the outline, choose <strong>View → Show Inspector</strong>.</p>
+      <h3>Format text and insert content</h3>
+      <p>Use <strong>Format</strong> for underlines, superscripts, subscripts and keyboard keys. Select the same words and choose the command again to remove the formatting.</p>
+      <p>Type <code>/footnote</code> to insert a reference and jump to its definition. Replace the selected placeholder. Hover over the reference to read the note. Use <code>/details</code> for a collapsible section, <code>/divider</code> for a horizontal line and <code>/formula</code> for selectable TeX. Sections stay open while you write. Save and choose Read to test the disclosure.</p>
+      <p>Type <code>**</code> and a phrase. Live shows bold as you type. Press <kbd>Tab</kbd> or type the closing marks to continue in plain text.</p>
+      <p>Both Live and Source complete paired markers in prose. Press <kbd>Delete</kbd> inside an empty pair to remove it. In code, type characters literally. Pasting or dropping text leaves <code>/</code> and brackets as written.</p>
+      <p>Select text and press <kbd>⌘B</kbd> for bold or <kbd>⌘I</kbd> for italic. Extra spaces stay outside the marks. Choose <strong>Format → Heading</strong> or press <kbd>⌥⌘1</kbd> through <kbd>⌥⌘6</kbd> to set a heading level. <strong>Format</strong> also offers lists, quotes and code blocks.</p>
+      <p>Type <code>/</code> on a new line or after a space to browse commands. Type a few letters to filter, choose with the arrow keys and press <kbd>Return</kbd> or <kbd>Tab</kbd>. Press <kbd>Escape</kbd> to keep the literal text.</p>
+      <p>Use the <strong>Insert</strong> button (+) in the toolbar for any of these items.</p>
+      <ul>
+        <li><strong>Link</strong> (<kbd>⌘K</kbd>) adds a destination to selected words. Try a web address, <code>#heading</code> or <code>guide.md</code>. Hover to check the destination. Select part of the link and press <kbd>⌘K</kbd> to edit its label, destination or optional title.</li>
+        <li><strong>Table</strong> lets you fill in headers and cells and align each column. A blank table opens in its first header in <strong>Live</strong>. Use <kbd>Tab</kbd> and <kbd>Shift-Tab</kbd> to select adjacent cells. Type to replace a cell. Switch to <strong>Source</strong> to see the Markdown delimiters. You can also start by selecting tab-separated text.</li>
+        <li><strong>Image</strong> adds a reference and alternative text. Save the document first to choose a local image in the same folder or a subfolder.</li>
+        <li><strong>Mermaid Diagram</strong> offers flowchart, sequence and state templates. Enter the diagram code without backticks and check the preview. You can still insert the source if the diagram can’t render.</li>
+      </ul>
+      <p>To revise a link, image, table or diagram, click inside it and choose the same <strong>Insert</strong> command again. For example, click a table cell and choose <strong>Table</strong> to reopen the grid. Check the fields and click <strong>Apply</strong>. If the editor can’t identify an item, switch to <strong>Source</strong> and select it with its Markdown markers. For a diagram, include both lines of backticks.</p>
+      <figure>
+        <button type="button" data-zoom disabled><img src="./assets/link.webp" width="2800" height="1760" loading="lazy" decoding="async" alt="Editing the label, destination and optional title of a local Markdown link"></button>
+        <figcaption>Click a link’s text and press <kbd>⌘K</kbd> to change its label, destination or title.</figcaption>
+      </figure>
+      <h3>Code colors</h3>
+      <p>Add a language name after the opening backticks. Try <code>ts</code> or <code>typescript</code> for TypeScript and <code>tsx</code> for TypeScript with JSX. Live, Source and Read use the same language names. Unknown languages stay in plain monospace.</p>
+      <details>
+        <summary>See the table editor</summary>
+        <figure>
+          <button type="button" data-zoom disabled><img src="./assets/table-editor.webp" width="2240" height="1340" loading="lazy" decoding="async" alt="A three-column table with a separate alignment control above each column"></button>
+        </figure>
+      </details>
+      <details><summary>Which languages get syntax colors?</summary><p>Swift, JavaScript and JSX, TypeScript and TSX, Python, Bash and other shells, PowerShell, dotenv, JSON and JSONL, JSON5 and JSONC, YAML, SQL, C, C++, C#, Objective-C, Kotlin, Scala, Dart, PHP, Ruby, Lua and Luau, R, GraphQL, Terraform and HCL, Java, Rust, Go, HTML, XML, SVG, unified diffs, CSS, SCSS, TOML, INI and Dockerfiles.</p></details>
+      <figure>
+        <button type="button" data-zoom disabled><img src="./assets/live-table.webp" width="2800" height="1760" loading="lazy" decoding="async" alt="Live editor with aligned rollback rules, a link and a highlighted TSX example"></button>
+        <figcaption>Press <kbd>Tab</kbd> or <kbd>⇧Tab</kbd> to move between cells. Switch to Source to see every delimiter.</figcaption>
+        <details class="variant"><summary>Dark appearance</summary><img src="./assets/live-table-dark.webp" width="2800" height="1760" loading="lazy" decoding="async" alt="Live editor with aligned rollback rules, a link and a highlighted TSX example in dark appearance"></details>
+      </figure>
+      <h3>Save your work</h3>
+      <p><strong>Edited</strong> beside the filename marks unsaved changes. In narrow windows look for a colored dot beside the name. Use the toolbar arrows or <strong>Edit → Undo</strong> (<kbd>⌘Z</kbd>) and <strong>Redo</strong> (<kbd>⇧⌘Z</kbd>). The folder path stays available when you switch modes.</p>
+      <p>Click the <strong>Save</strong> icon in the toolbar or choose <strong>File → Save</strong> (<kbd>⌘S</kbd>). The arrow beside Save opens more options. If the Save dialog already shows <code>.md</code>, type just the name in the selected part. Choosing <strong>Read</strong> on an untitled draft also opens the Save dialog. Cancel to keep writing. <strong>Save As</strong> (<kbd>⇧⌘S</kbd>) lets you continue editing a separate copy. If another app changed the original, save under a different name to keep both versions.</p>
+      <p>To start over in Edit, open <strong>File</strong> and choose <strong>Revert to Saved…</strong> to reload the file from disk or <strong>Discard Changes…</strong> to clear an untitled draft. Confirm the choice. You can undo either action.</p>
+      <p>For a saved file, choose <strong>Read</strong> or <strong>Compare</strong> to leave Edit. If you have unsaved changes, save, discard or cancel to keep editing. Compare uses saved content.</p>
+      <p>Use UTF-8 Markdown files up to 32 MiB with the extension <code>.md</code>, <code>.markdown</code>, <code>.mdown</code> or <code>.mkd</code>. If a file mixes line endings, saving edits uses the first line’s ending throughout. For large documents (over 262,144 UTF-16 units), the editor switches to plain source. Save and open the file in <strong>Read</strong> for a formatted view.</p>
     </section>
 
     <section id="review">
       <h2>Review Git changes</h2>
-      <p>Open a local Git repository and select a changed Markdown file in <strong>Files</strong>. To compare the document you’re reading, click <strong>Show Changes</strong> or press <kbd>⇧⌘D</kbd>.</p>
+      <p>Opening a nested file keeps the project tree in place. Follow a link to a different project and use Back to restore the previous folder. Each checkout has its own history, even inside another repository. Local timelines and comparisons work without a remote. Pull request actions require a supported GitHub.com origin.</p>
+      <p>Open a local Git repository and select a changed Markdown file in <strong>Files</strong>. Choose <strong>Read</strong> to browse files without automatically reopening comparisons. To compare the document you’re reading, click <strong>Compare</strong> or press <kbd>⇧⌘D</kbd>.</p>
+      <p>When there’s room, Compare opens Assistant beside the diff. Choose <strong>Analyze Changes</strong> or <strong>Analyze Pull Request</strong> for an explanation. The timeline and comparison work without a model.</p>
+      <h3 id="timeline">Follow a change through time</h3>
+      <p>Look for a ruler at the bottom of <strong>Read</strong> or a local <strong>Compare</strong> view. It appears when your Git checkout has at least two versions of the file. Saved edits count as the newest version. Scroll over the ruler, drag the blue marker or use the arrow keys. Expand it for the author and date.</p>
+      <figure>
+        <button type="button" data-zoom disabled><img src="./assets/read-history.webp" width="3000" height="1620" loading="lazy" decoding="async" alt="The fifth of seven Atlas revisions sets a 15-second timeout. Teal clocks mark the open file and its folder. An orange pencil marks the modified rollout.md file."></button>
+        <figcaption>In this fictional Atlas project, the teal clock marks the revision you’re reading. Orange dots mark folders with changes. A pencil marks each modified file.</figcaption>
+      </figure>
+      <p>Hover over the ruler to bring nearby ticks into focus. Point to a tick to read its date, author and description without changing versions. Select text in the latest version to follow a paragraph. The ruler narrows to that paragraph when it can identify at least two versions. Choose <strong>File</strong> to see every change again. For a question with a traceable source, use <strong>… → Question History</strong> in Assistant.</p>
+      <p>Choose <strong>Compare</strong> on an earlier version to see what changed then. In this separate two-version example, the index worker timeout increases from 20 to 30 seconds. Choose <strong>Analyze Changes</strong> for an explanation.</p>
+      <figure>
+        <button type="button" data-zoom disabled><img src="./assets/timeline.webp" width="2720" height="1620" loading="lazy" decoding="async" alt="Codex explains that ATLAS_TIMEOUT increases from 20 to 30 seconds per copy attempt beside the diff"></button>
+        <figcaption>Codex cites both revisions. Choose Show under each source to check the original and updated values.</figcaption>
+      </figure>
+      <p><strong>Partial</strong> marks limited history or uncertain matches. In Read, choose <strong>Return to latest version</strong> to pick up where you left off. Collapse the details to keep just the ruler. It appears automatically when history is available. Browsing leaves your checkout untouched.</p>
       <h3>Check your local edits</h3>
-      <p>Choose <strong>Since the last commit</strong> at the bottom of Files. The comparison includes staged and unstaged edits together. Select <strong>Changed files</strong> above the tree to focus on added, edited, renamed and removed documents.</p>
+      <p>At the bottom of Files, set <strong>Current</strong> to <strong>Working Copy</strong>. The comparison includes staged and unstaged edits together. In the menu beside the star, choose <strong>Changed files</strong> to see only affected documents, including deleted ones. Choose <strong>All files</strong> to see the full tree again.</p>
       <h3>Compare branches locally</h3>
       <ol>
-        <li>In your Git client, fetch the latest changes and check out the branch you want to review.</li>
-        <li>Open <strong>Show Changes</strong>. At the bottom of Files, choose the branch the changes will merge into, such as <strong>Compare with origin/main</strong>. With the sidebar hidden, use <strong>View → Comparison baseline</strong>.</li>
-        <li>Select <strong>Changed files</strong> and move through the documents. The target stays selected as you switch files.</li>
+        <li>Fetch the latest changes in your Git client. You can stay on your own branch.</li>
+        <li>Choose <strong>Compare</strong>. At the bottom of Files, set <strong>Previous</strong> to the target, such as <code>origin/main</code>. Set <strong>Current</strong> to the branch you want to review. Both menus include local and fetched remote branches. With the sidebar hidden, use <strong>View → Comparison baseline</strong>.</li>
+        <li>Choose <strong>Changed files</strong> beside the star and move through the documents. Both branches stay selected as you switch files.</li>
       </ol>
-      <p><strong>Previous</strong> shows the last commit the branches shared. <strong>Current</strong> shows the latest commit on your checked-out branch. To include uncommitted edits, switch back to <strong>Since the last commit</strong>.</p>
-      <p>For a GitHub pull request, you can also <a href="#github-review">compare the branches and prepare a pending review</a>.</p>
+      <p><strong>Previous</strong> shows the last commit the branches shared. <strong>Current</strong> shows the latest commit on your selected source branch. Choose <strong>Working Copy</strong> to see your own uncommitted edits.</p>
+      <p>For a GitHub pull request, you can also <a href="#github-review">compare the branches and submit a review</a>.</p>
       <figure>
-        <a href="./assets/review.webp"><img src="./assets/review.webp" alt="Enlarge a side-by-side comparison with connected changes between the two versions" loading="lazy" decoding="async"></a>
+        <button type="button" data-zoom disabled><img src="./assets/review.webp" width="2720" height="1620" alt="The seventh revision adds “Keep the previous index until the next handover” to the Atlas runbook." loading="lazy" decoding="async"></button>
         <figcaption>The two pages scroll together. Click a connecting band to jump to that change.</figcaption>
       </figure>
       <h3>Follow the changes</h3>
-      <p>Green bands widen toward additions. Red bands narrow where text was removed. Blue bands join passages that were rewritten. Hover over a band for a description, use the arrows to step through changes, or open the <strong>Change list</strong> to choose one.</p>
+      <p>The layout and navigation controls at the top of the comparison apply to both sides. Green bands widen toward additions. Red bands narrow where text was removed. Blue bands join passages that were rewritten. Hover over a band for a description, use the arrows to step through changes, or open the <strong>Change list</strong> to choose one.</p>
       <h3>Compare the source with the finished page</h3>
+      <p>Raw Markdown preserves punctuation and shows emphasis, strikethrough, underlines and inline code. Copy a passage and its Markdown comes with it. A raw pane shows image links and diagram source without loading that media.</p>
       <p>In <strong>Side-by-side comparison</strong>, switch <strong>Previous</strong> to <strong>Raw Markdown</strong> and leave <strong>Current</strong> rendered. You can inspect a link’s destination or table syntax on one side while reading the result on the other. The <strong>View</strong> menu changes both sides together.</p>
       <figure>
-        <a href="./assets/mixed-dark.webp"><img src="./assets/mixed-dark.webp" alt="Previous Markdown source on the left and the rendered current revision on the right, in dark appearance" loading="lazy" decoding="async"></a>
-        <figcaption>Each version has its own display switch. The connecting bands follow the same edits.</figcaption>
+        <button type="button" data-zoom disabled><img src="./assets/mixed-dark.webp" width="2800" height="1690" alt="Previous Markdown source on the left and the rendered current revision on the right, in dark appearance" loading="lazy" decoding="async"></button>
+        <figcaption>Use the controls beside Previous or Current to change just that pane. The connecting bands follow the same edits.</figcaption>
       </figure>
       <p>Choose <strong>Inline comparison</strong> to see additions underlined and removals struck through on one page. It uses the current version’s display setting, or the previous one for a deleted file.</p>
       <p>Have a question about an edit? <a href="#compare-notes">Comment on either version</a> without leaving the comparison.</p>
@@ -168,8 +388,11 @@ ATLAS_DEBUG=true
 
     <section id="media">
       <h2>Images and diagrams</h2>
+      <p>Use static, self-contained SVGs. Colors stay as drawn. If a transparent image is hard to see, supply light and dark versions in a <code>&lt;picture&gt;</code>. Include alternative text for images that can’t load.</p>
+      <p>When Mermaid can’t show a statement or style, check the message above the source. Line numbers start inside the fence. Math stays readable as selectable TeX source, including inline expressions like <code>$a*b*c$</code>.</p>
       <p>Hover over a Mermaid diagram or unlinked image, or use Tab to focus it. On small images, open the ellipsis menu. Clicking a linked image follows its link.</p>
       <ul>
+        <li><strong>Copy an image or diagram.</strong> Control-click it and choose <strong>Copy</strong>, or focus it and press <kbd>⌘C</kbd>. To copy the Mermaid source, switch to <strong>Source</strong> in Edit.</li>
         <li><strong>Zoom and pan.</strong> Pinch or hold Command while scrolling, then drag to move around. Double-click to fit the whole item again.</li>
         <li><strong>Keep a diagram beside the text.</strong> Choose <strong>Open in Separate Window</strong>. The diagram fits the window as you resize it. After zooming manually, choose <strong>Zoom to Fit</strong> to resume automatic fitting.</li>
         <li><strong>Go full screen.</strong> Choose <strong>Toggle Full Screen</strong>. Leaving full screen returns you to the page or separate window you started from.</li>
@@ -179,38 +402,45 @@ ATLAS_DEBUG=true
 
     <section id="notes">
       <h2>Comments and notes</h2>
+      <h3>Save a passage for later</h3>
+      <p>In <strong>Read</strong> or <strong>Compare</strong>, select a passage and choose <strong>Highlight Privately</strong> beside it or from <strong>Review</strong>. <strong>Notes</strong> opens with the <strong>Private Highlight</strong> selected. The mark stays on your Mac, leaves the Markdown unchanged and stays out of reviews. Marking the same passage again reveals its existing entry.</p>
+      <p>Choose <strong>Review → Show Notes</strong> and click the entry to return to the passage. To turn the highlight into a comment, click <strong>Comment…</strong> or press <kbd>Return</kbd>. Type your text, choose a comment type and press <kbd>⌘Return</kbd>. The saved comment replaces the highlight.</p>
       <h3>Leave a quick note</h3>
       <ol>
-        <li>In <strong>Reading</strong>, drag across a passage and choose <strong>Comment</strong> beside it. You can also select text and press <kbd>⇧⌘M</kbd>. To mark the passage without writing, choose <strong>Highlight</strong>.</li>
+        <li>In <strong>Read</strong>, drag across a passage and choose <strong>Comment</strong> beside it. With text selected, you can also click the <strong>Add Comment</strong> speech bubble in the toolbar or press <kbd>⇧⌘M</kbd>.</li>
         <li>Start typing beside the passage. Keep <strong>Private Note</strong> for yourself or choose <strong>Question</strong>, <strong>Change</strong> or <strong>Preserve</strong> to add a request to your <a href="#feedback">review preview</a>.</li>
         <li>Press <kbd>Return</kbd> for a new line. Choose <strong>Save</strong> or press <kbd>⌘Return</kbd> to save on your Mac. Your sidebar stays in place. Nothing is sent.</li>
       </ol>
       <figure class="composer">
-        <a href="./assets/composer.webp"><img src="./assets/composer.webp" width="796" height="556" loading="lazy" decoding="async" alt="Add Comment with the phrase local server selected on Current and Change chosen as the comment type"></a>
-        <figcaption>Check the passage and version before saving. <a href="./assets/composer-dark.webp">View in dark mode</a></figcaption>
+        <button type="button" data-zoom disabled><img src="./assets/composer.webp" width="832" height="520" loading="lazy" decoding="async" alt="A question about the missing timeout unit with the original passage above it"></button>
+        <figcaption>Check the passage and version before saving.
+          <details class="variant"><summary>View in dark mode</summary><img src="./assets/composer-dark.webp" width="832" height="520" alt="The same question about seconds or milliseconds in dark appearance" loading="lazy" decoding="async"></details>
+        </figcaption>
       </figure>
       <p>For a comment about the whole file, choose <strong>Review → Add Document Comment…</strong>.</p>
       <h3>Make several comments</h3>
-      <p>Open <strong>Reading</strong> in the toolbar or choose <strong>Review → Commenting Mode</strong>. Select <strong>Take Private Notes</strong>, <strong>Ask Questions</strong>, <strong>Request Changes</strong> or <strong>Mark What to Keep</strong>.</p>
-      <p><strong>Notes</strong> opens for you. Drag across a passage to start typing immediately. You can also choose a mode while the selection controls are visible to comment on that passage. You can change the type for just that comment. Switch to <strong>Files</strong> to browse other pages while reviewing. Choose <strong>Done</strong> or <strong>Reading</strong> to stop opening the comment box automatically.</p>
+      <p>To start a comment with each selection, choose <strong>Review → Auto-open Comments</strong>. Select <strong>Take Private Notes</strong>, <strong>Ask Questions</strong>, <strong>Request Changes</strong> or <strong>Mark What to Keep</strong>.</p>
+      <p><strong>Notes</strong> opens on the right. Drag across a passage to start typing immediately. You can also choose a mode while the selection controls are visible to comment on that passage. You can change the type for just that comment. Choose the next document on the left to continue reviewing. Choose <strong>Done</strong> or <strong>Auto-open Comments → Off</strong> to stop opening the comment box automatically.</p>
       <h3 id="compare-notes">Comment on either version</h3>
-      <p>Open <a href="#review">Show Changes</a> to review the current file. To work through a repository, choose <strong>Review Changed Files</strong>. The changed file tree stays visible and selecting a passage starts a change request.</p>
+      <p>Choose <a href="#review">Compare</a> to review the current file. To work through a repository, choose <strong>Review Changed Files</strong>. Select a passage and choose <strong>Comment</strong> on either side.</p>
       <p><strong>To comment on a whole edit,</strong> hover over the colored band between the pages and click <strong>+</strong>. Additions and rewrites attach to <strong>Current</strong>. Deletions attach to <strong>Previous</strong>.</p>
       <p><strong>To quote a specific passage,</strong> select it directly.</p>
       <ol>
-        <li>Drag across the words in either the rendered page or raw Markdown. Inline comparison supports current text. Use side by side for removed text.</li>
+        <li>Drag across the words in either the rendered page or raw Markdown. Use side by side to comment on crossed-out text in a mixed comparison. You can comment on a fully deleted file in either layout.</li>
         <li>Choose <strong>Comment</strong> if the editor hasn’t already opened. Check the version beside the quote, choose a comment type and save.</li>
         <li>Open <strong>Notes</strong> to see both versions’ comments together. Select a note to revisit the passage. Click its margin bubble to edit or resolve it.</li>
       </ol>
       <figure>
-        <a href="./assets/notes.webp"><img src="./assets/notes.webp" loading="lazy" decoding="async" alt="A question about us-east in Previous and a request for a local setup link in Current, with both passages outlined"></a>
-        <figcaption>Two open comments appear in the margins. The resolved checklist note stays in Notes. <a href="./assets/notes-dark.webp">View in dark mode</a></figcaption>
+        <button type="button" data-zoom disabled><img src="./assets/notes.webp" width="2800" height="1690" loading="lazy" decoding="async" alt="A note on the original 2% rollback limit in Previous and a question about the proposed 5% in Current"></button>
+        <figcaption>Select a note to find the passage in the revision you commented on.
+          <details class="variant"><summary>View in dark mode</summary><img src="./assets/notes-dark.webp" width="2800" height="1690" alt="Dark comparison with a comment on each version" loading="lazy" decoding="async"></details>
+        </figcaption>
       </figure>
       <h3>Edit, resolve or delete</h3>
       <ul>
-        <li>Click a margin bubble to edit a comment beside the passage. In <strong>Notes</strong>, double-click an item or select it and press <kbd>Return</kbd>. This also lets you add a comment to a highlight.</li>
+        <li>Click a margin bubble to edit a comment beside the passage. In <strong>Notes</strong>, double-click an item or select it and press <kbd>Return</kbd>.</li>
         <li>Choose <strong>Resolve</strong> to hide the marker. The comment stays in <strong>Notes</strong>, where you can choose <strong>Reopen</strong>.</li>
-        <li>To remove a comment or highlight, click the trash button in the editor or select the item in <strong>Notes</strong> and press <kbd>Delete</kbd>. Confirm the deletion.</li>
+        <li>To remove a comment or highlight, click the trash button beside its entry in Notes or in the editor. You can also select the item in <strong>Notes</strong> and press <kbd>Delete</kbd>. Confirm the deletion.</li>
       </ul>
       <p>Notes are saved by file path on your Mac. If you have an older <code>Guide.md.review.json</code> beside <code>Guide.md</code>, open the document and choose <strong>Review → Import Companion Notes</strong>. The comments become private notes. The original companion file stays in place.</p>
     </section>
@@ -218,104 +448,399 @@ ATLAS_DEBUG=true
     <section id="feedback">
       <h2>Prepare a review</h2>
       <ol>
-        <li>Choose <strong>Review → Prepare Review…</strong>. All open requests in the folder or repository start selected. Private notes and plain highlights stay out of the review.</li>
-        <li>Clear anything you want to leave out. The Markdown shows a relationship only when both requests are included. Choose an optional focus such as <strong>Consistency</strong> to add instructions.</li>
+        <li>Choose <strong>Review → Prepare Review…</strong>. Open requests in the current scope start selected. Branch review includes requests tied to the compared revisions. Private notes and plain highlights stay out of the review.</li>
+        <li>Press <kbd>Space</kbd> on a request to include or exclude it. The Markdown shows a relationship only when both requests are included. Choose an optional focus such as <strong>Consistency</strong> to add instructions.</li>
         <li>Read the <strong>Overview</strong> by file. Switch to <strong>Markdown</strong> to check paths, IDs and quoted passages. Choose <strong>Copy Markdown</strong> for the clipboard or <strong>Export…</strong> to save a separate file.</li>
       </ol>
       <figure>
-        <a href="./assets/handoff.webp"><img src="./assets/handoff.webp" width="1800" height="1130" loading="lazy" decoding="async" alt="Prepare Review with a change request and a question selected for the same document"></a>
-        <figcaption>Check the selected requests before copying, exporting or preparing a GitHub review. <a href="./assets/handoff-dark.webp">View in dark mode</a></figcaption>
+        <button type="button" data-zoom disabled><img src="./assets/handoff.webp" width="1800" height="1130" loading="lazy" decoding="async" alt="Three selected questions grouped by Gateway, Rollback and Rollout"></button>
+        <figcaption>Check the selected requests before copying, exporting or preparing a GitHub review.
+          <details class="variant"><summary>View in dark mode</summary><img src="./assets/handoff-dark.webp" width="1800" height="1130" alt="Selected review requests in dark mode" loading="lazy" decoding="async"></details>
+        </figcaption>
       </figure>
       <p>If two requests belong together, you can link them before preparing a review. Select one in <strong>Notes</strong>, choose <strong>Review → Link to Another Request…</strong>, select the other and click <strong>Link</strong>. Choose <strong>Unlink Request</strong> on the first request to remove the link.</p>
       <h3 id="agent">Reply to a waiting agent</h3>
-      <p>When you see <strong>Agent waiting</strong> in Notes, select a passage to start a <strong>Change</strong> request. Choose <strong>Preview feedback…</strong> to check the selected requests for that file. Only <strong>Return Feedback</strong> sends them to the agent. Use <strong>… → Cancel request</strong> to stop. See the <a href="https://github.com/sebastianwessel/markdown-viewer/blob/main/docs/agent-review.md">Terminal and MCP setup guide</a>.</p>
-      <h3 id="github-review">Create a pending GitHub review</h3>
+      <p>When you see <strong>Agent waiting</strong> in Notes, select a passage to start a <strong>Change</strong> request. Choose <strong>Preview feedback…</strong> to check the selected requests for that file. Only <strong>Return Feedback</strong> sends them to the agent, which may forward them to its model provider. Use <strong>… → Cancel request</strong> to stop. See the <a href="https://github.com/sebastianwessel/markdown-viewer/blob/main/docs/agent-review.md">Terminal and MCP setup guide</a>.</p>
+      <h3 id="github-review">Submit a GitHub review</h3>
       <ol>
-        <li>Use a checkout with a GitHub.com <code>origin</code>. Install GitHub CLI and sign in with <code>gh auth login</code>. Fetch the base branch and check out the pull request’s latest commit in your Git client.</li>
-        <li>Open a Markdown file, choose <strong>Review → Review a Pull Request…</strong>, select the pull request and click <strong>Compare</strong>. The app shows <strong>Changed files</strong> and starts <strong>Request Changes</strong>. Select text on either side to type feedback.</li>
-        <li>In <strong>Prepare Review</strong>, select requests and choose <strong>GitHub PR…</strong>. Check the account, pull request and preview. Comments without a matching line are omitted unless you include them in the summary. Focus instructions apply only to Markdown.</li>
-        <li><strong>Create Pending Review</strong> sends the previewed feedback to GitHub. Choose <strong>Open on GitHub</strong> to check and submit it there. If creation wasn’t confirmed, check GitHub before retrying.</li>
+        <li>Use a checkout with a GitHub.com <code>origin</code>. Install GitHub CLI and sign in with <code>gh auth login</code>. Fetch the latest changes. You can leave your branch and local edits in place.</li>
+        <li>Click <strong>Open Pull Request…</strong> or press <kbd>⇧⌘P</kbd>. If prompted, choose your local checkout or a folder inside it. Confirm the suggested PR or enter its number, then press Return. Select text on either side and choose <strong>Comment</strong>.</li>
+        <li>In <strong>Prepare Review</strong>, select requests and choose <strong>GitHub PR…</strong>. Check the account and pull request. Add a summary and switch between <strong>Preview</strong> and <strong>Markdown</strong> to check your wording. Click the preview and press <kbd>⌘F</kbd> to find a passage. Comments without a matching line are omitted unless you include them in the summary. Focus instructions apply only to Markdown.</li>
+        <li>For an eligible comment on current lines, choose <strong>Suggest Changes…</strong> and edit the complete lines. The author can apply the replacement on GitHub. Closing the review discards unsent suggestions.</li>
+        <li>Choose <strong>Submit Review</strong> to send the review. To submit later on GitHub, select <strong>Save as a pending review instead</strong> and choose <strong>Create Pending Review</strong>. Press <kbd>Escape</kbd> to cancel during checks. Once sending starts, wait for GitHub’s response. If the preview is out of date, reopen the review to check the latest version.</li>
+        <li>Choose <strong>Open on GitHub</strong> to inspect the review and submit it if pending. If delivery wasn’t confirmed, check GitHub before retrying. Delivered requests are unchecked and the local notes stay open.</li>
       </ol>
+      <details>
+        <summary>See a suggested change</summary>
+        <figure class="composer">
+          <button type="button" data-zoom disabled><img src="./assets/suggestion.webp" width="904" height="756" loading="lazy" decoding="async" alt="The proposed replacement for the rollback instructions with the affected lines above it"></button>
+        </figure>
+      </details>
     </section>
 
     <section id="check">
       <h2>Check the results</h2>
       <p>When you copy or export a review, return feedback or create a GitHub draft, the app saves a local snapshot of the reviewed working files. You can compare later edits even outside Git. Look for <strong>Files changed since handoff</strong> in Notes.</p>
       <ol>
-        <li>Choose <strong>Review → Check Changes…</strong> and select a review by date. Compare <strong>At handoff</strong> with <strong>Now</strong>. Choose <strong>Compare File</strong> for the full Markdown or <strong>Refresh</strong> after another edit.</li>
+        <li>After your first handoff, choose <strong>Review → Check Changes…</strong> and select a review by date in the sidebar. Compare <strong>At handoff</strong> with <strong>Now</strong>. Choose <strong>Compare File</strong> for the full Markdown or <strong>Refresh</strong> after another edit.</li>
         <li>For a JSON reply, choose <strong>Import Responses…</strong> and check each answer against the file. Choose <strong>Resolve</strong> or <strong>Keep Open</strong> for each request.</li>
         <li>Under <strong>Other changes</strong>, choose <strong>Reviewed</strong> or <strong>Flag for Follow-up</strong> for edits outside the requested passages. Use <strong>Next Unchecked</strong> to move on. Your decisions leave the Markdown unchanged.</li>
         <li>Choose <strong>Follow-up</strong> to preview outstanding requests and flagged edits. Use <strong>Copy Follow-up</strong> or <strong>Export…</strong> to share them. The original snapshot stays available.</li>
       </ol>
       <figure>
-        <a href="./assets/check.webp"><img src="./assets/check.webp" width="1800" height="1130" loading="lazy" decoding="async" alt="Check Changes comparing the original passage with the new setup link added to the guide"></a>
-        <figcaption>The setup link is in place. Resolve this request, then check the next one.</figcaption>
+        <button type="button" data-zoom disabled><img src="./assets/check.webp" width="1800" height="1130" loading="lazy" decoding="async" alt="Check Changes shows the word seconds added after 30"></button>
+        <figcaption>The author added “seconds” to the timeout. Check the unit against the approved settings before resolving the question.
+          <details class="variant"><summary>View in dark mode</summary><img src="./assets/check-dark.webp" width="1800" height="1130" alt="The same added timeout unit in dark appearance" loading="lazy" decoding="async"></details>
+        </figcaption>
       </figure>
-      <p>To record a decision, select a resolved request in Notes and choose <strong>Review → Create Decision Record…</strong>. Enter a title and rationale, verify the fix and use <strong>Save Proposal…</strong> to create a new Markdown file.</p>
+      <p>Follow-up leaves out changed or unavailable requests. Check those requests in <strong>Notes</strong>. If a review changes in another window, check the latest decisions before copying or exporting.</p>
+      <p>To record a decision, select a resolved request in Notes and choose <strong>Review → Create Decision Record…</strong>. Enter a title and rationale, inspect the Markdown preview, verify the fix and use <strong>Save Proposal…</strong> to create a new Markdown file.</p>
+      <details>
+        <summary>See a decision record before saving</summary>
+        <figure class="composer">
+          <button type="button" data-zoom disabled><img src="./assets/decision.webp" width="1000" height="790" loading="lazy" decoding="async" alt="A rationale for the gateway timeout with a separate verification checkbox"></button>
+        </figure>
+      </details>
     </section>
 
-    <section id="preview">
-      <h2>Preview on main</h2>
-      <p><strong>These features are not included in version 0.3.0.</strong> To try them, <a href="#build">build the app from the main branch</a>.</p>
-      <h3>Review a pull request or prepare your own</h3>
-      <p>In <strong>Review → Review a Pull Request…</strong>, paste a GitHub URL, enter the number or choose a match for the current commit. Check out the latest PR commit and fetch the target branch in your Git client first. When comparing branches, <strong>Prepare Review</strong> includes only open requests that match changed files in those revisions. Leave comparison to prepare a folder review.</p>
-      <p>As an author, use <strong>Open in Editor</strong>, then <strong>View → Refresh Changes</strong>. Commit and push in your Git client. Choose <strong>Review → Create Pull Request…</strong> to continue on GitHub, check the branches and submit.</p>
-      <p>Choose <strong>Review → Pull Request Comments…</strong>, enter a number and click <strong>Load Comments</strong>. Filter inline comments by author, file or text. Use <strong>Show in Diff</strong> for a matching Markdown line. <strong>Open Thread</strong> takes you to GitHub to reply or resolve the discussion. Local checkmarks and notes do not change the pull request.</p>
+    <section id="pull-requests">
+      <h2>Review a pull request and reply</h2>
+      <p>Open your local GitHub checkout. Sign in with <a href="https://cli.github.com/">GitHub CLI</a> using <code>gh auth login</code>.</p>
+      <ol>
+        <li>Expand <strong>Pull Requests</strong> in Files and choose a title. Or press <kbd>⇧⌘P</kbd> in Read or Compare and paste a GitHub URL or enter a number like <code>42</code>. If prompted, choose your local repository.</li>
+        <li>Select <strong>Changes</strong> and click <strong>Compare</strong>. The comparison follows the exact PR revisions without switching your local branch. Reopen the PR after an external push. If commits are missing, <a href="#checkout">check out the PR branch</a> to work on it. To keep your current branch, fetch the target and the PR in your Git client. For example, run <code>git fetch origin</code> and <code>git fetch origin pull/42/head</code> for PR 42.</li>
+        <li>Inline comments load when you compare the pull request. Open the comment count in the toolbar or choose <strong>Review → Pull Request Comments…</strong>. Search by author, file or comment. Choose <strong>Show Full Comment</strong> to read or copy the complete message, even if the line has changed. <strong>Show in Diff</strong> locates a matching Markdown line or range. Choose <strong>Reply…</strong>, check the account, preview your response and choose <strong>Send Reply</strong>. Select <strong>Only open discussions</strong> to hide resolved threads.</li>
+        <li>On a matching <strong>Current</strong> line, choose <a href="#checkout">Check Out &amp; Edit…</a> or, if already on that branch, <strong>Edit Locally</strong>. The app selects the passage in a separate tab or returns to a clean editor already open for that file. For an eligible suggestion, <strong>Apply Suggestion</strong> changes the local draft. Review the result or undo with <kbd>⌘Z</kbd>. Click the comment above the draft to read it in full.</li>
+        <li>Choose <a href="#update-pull">Save &amp; Review…</a> to review and push the edit. Afterward, press <kbd>⌘W</kbd> to close the editing tab. If the comparison still shows the old commit, reopen the PR. Use <strong>Reply…</strong> in Comments to explain the change. If you have permission, open <strong>…</strong> on the first comment and choose <strong>Resolve on GitHub</strong> or <strong>Reopen on GitHub</strong>. If the controls are unavailable, open the thread in your browser.</li>
+      </ol>
+      <p>To <a href="#github-review">send feedback</a>, choose <strong>Review → Prepare Review…</strong>. In a branch comparison, this includes only open requests matched to the changed files and revisions. Leave comparison to prepare a folder review.</p>
+      <details>
+        <summary>Preview a reply before sending</summary>
+        <figure class="composer">
+          <button type="button" data-zoom disabled><img src="./assets/reply-draft.webp" width="836" height="684" loading="lazy" decoding="async" alt="The GitHub reply editor with Markdown and Preview tabs and the recipient above the draft"></button>
+        </figure>
+      </details>
+      <h3 id="checkout">Check out a PR branch</h3>
+      <p>If the branch and both revisions are already on your Mac and the PR head is checked out, choose <strong>Compare</strong>. Otherwise, choose <strong>Check Out Branch…</strong> beside the PR or <strong>Check Out &amp; Edit…</strong> on a current comment. Check the account, project, branch names and commit. Confirm to download missing revisions and switch the files on your Mac. Cancel keeps your current branch.</p>
+      <p>Use a clean project with no active editors. Save your drafts, close the editing tabs and commit or set aside local changes first. The app can create the local branch, reuse it or advance it without a merge. Use your Git client for forks, diverged branches or an unfinished Git operation.</p>
+      <figure>
+        <button type="button" data-zoom disabled><img src="./assets/threads.webp" width="1120" height="1120" loading="lazy" decoding="async" alt="Two comments on the fictional Atlas pilot ask about timeout units and the time zone, with Show in Diff and Edit Locally actions"></button>
+        <figcaption>Show in Diff keeps your branch. Edit Locally opens the matching line in a separate tab.</figcaption>
+      </figure>
+      <h3 id="update-pull">Update an open pull request</h3>
+      <p>Start on the PR’s source branch at its latest pushed commit. You need a tracked Markdown file, a branch in the same repository as <code>origin</code> and permission to push.</p>
+      <ol>
+        <li>Choose <strong>Edit Locally</strong> on a comment, edit the file and press <kbd>⌘S</kbd>. Return to the PR tab to address comments in other files.</li>
+        <li>Choose <strong>Save &amp; Review…</strong> above the last draft, or <strong>Review → Update Pull Request…</strong> in Read, Edit or Compare. This saves only the active editor. If several PRs use the branch, open the one you want first.</li>
+        <li>Click a path or use the arrow keys to compare each saved file with the PR version. Switch either side to raw Markdown to check the source. Only the current file starts checked if eligible.</li>
+        <li>Check each file to include it. Press <kbd>Space</kbd> on a highlighted row to toggle it, or use <strong>All</strong> and <strong>None</strong>. Check the count and paths. The list can include edits unrelated to the comments.</li>
+        <li>Verify the repository, PR number, branch, GitHub account and no-reply address. Edit the summary and choose <strong>Commit and Push</strong> (<kbd>⌘Return</kbd>) to send all saved edits in the checked files as one commit. <strong>Cancel</strong> keeps the edits on your Mac.</li>
+        <li>After GitHub confirms the update, choose <strong>Done</strong>. Unchecked changes stay local for later. Return to Comments to reply or resolve discussions separately.</li>
+      </ol>
+      <figure>
+        <button type="button" data-zoom disabled><img src="./assets/update.webp" width="2064" height="1220" loading="lazy" decoding="async" alt="Two checked Markdown files and a comparison of the rollback threshold before Commit and Push"></button>
+        <figcaption>The highlighted file supplies the preview. Only checked files go into the commit.</figcaption>
+      </figure>
+      <p>Save other drafts first. Only modified, tracked Markdown files are eligible. Staged files and unsaved drafts stay out of the commit. If a checked file changes, open the review again.</p>
+      <p>When you close the sheet, working comparisons in this project reflect the local commit. A clean file can still be waiting for a push. If delivery fails or is unclear, <strong>Retry Push</strong> checks GitHub first and reuses the local commit with its file selection locked. You can reopen <strong>Update Pull Request…</strong> before editing again. If the branch changed, fetch and review the new version.</p>
+      <p>Use your Git client for forks, other unpushed commits, staged files, renames, deletions, merges, or projects that require signing, hooks or special file conversions.</p>
       <h3>Scan a file’s changes</h3>
-      <p>Open a <a href="#review">Git comparison</a> and select <strong>Summary</strong> beside <strong>Outline</strong> in the right sidebar. You can also choose <strong>Review → Show Change Summary</strong>.</p>
-      <p>The app finds highlights locally. Start with <strong>Check first</strong>, then read the full comparison for other edits. Choose <strong>Show</strong> to jump to a passage or <strong>Comment</strong> to ask about it. Check off each item as you go. Your checkmarks are private and reset when you reload.</p>
+      <p>Open a <a href="#review">Git comparison</a>. Choose <strong>Review → Show Change Highlights</strong> to navigate the actual changes.</p>
+      <p>These highlights work offline. Select a card to see its actions. Click a change such as <strong>ATLAS_TIMEOUT · 30 → 60</strong> to read both passages. Scroll through the full list or use the arrows to step through changes. Select <strong>Show</strong> to jump to the original wording or <strong>Comment</strong> to ask about it. One excerpt can represent several edits. Check the full comparison for context.</p>
+      <p>Click the circle to mark the item as reviewed. Choose <strong>… → Dismiss</strong> to set it aside. Select the card again and choose <strong>Reopen</strong> to bring it back. Progress stays private to this window and revision. Checking an item never approves the pull request.</p>
       <figure>
-        <a href="./assets/summary.webp"><img src="./assets/summary.webp" width="2720" height="1716" loading="lazy" decoding="async" alt="The Atlas guide compared side by side, with one of three highlights checked in the Summary sidebar"></a>
-        <figcaption>Review the new link, the change in region and the extra checklist item alongside the full text.</figcaption>
+        <button type="button" data-zoom disabled><img src="./assets/review-dark.webp" width="2720" height="1620" loading="lazy" decoding="async" alt="The handover instruction in the runbook and its matching change in dark mode"></button>
+        <figcaption>Choose Show in Changes to jump to the new handover instruction. Read the surrounding text before marking it as reviewed.</figcaption>
       </figure>
-      <h3>Ask about a passage or a change</h3>
-      <p>Choose <strong>Review → Ask Assistant…</strong>. Select <strong>Ask</strong>, <strong>Summarize</strong> or <strong>Review</strong>. Use the whole document, the Git diff in a comparison or text you selected before opening the sheet.</p>
+    </section>
+
+    <section id="create-pull">
+      <h2>Create a pull request from saved files</h2>
+      <p>Start on the branch that should receive the changes, such as <code>main</code>. Its latest commit must match GitHub. Sign in with GitHub CLI using an account with permission to push. Update Apple’s Command Line Tools if prompted.</p>
+      <ol>
+        <li>Save each new or modified Markdown file with <kbd>⌘S</kbd>. Choose <strong>Review → Create Pull Request…</strong>. This saves only the active editor.</li>
+        <li>Click a path to compare it with the base. A new file has an empty previous side. Check each file you want to commit, or use the arrow keys and <kbd>Space</kbd>. Check the count and paths. Each checked file includes all its saved edits.</li>
+        <li>Choose <strong>Continue</strong>. Check the account and base, name the new branch and edit the commit summary and PR title. Add a description if needed. Use <strong>Preview</strong> to check it or <strong>Back</strong> to change the file selection.</li>
+        <li>Choose <strong>Create Pull Request</strong>. Markdown Viewer switches to the new local branch, makes one commit, pushes it and opens the PR for review. Choose <strong>Open on GitHub</strong> to see it.</li>
+      </ol>
       <figure>
-        <a href="./assets/assistant.webp"><img src="./assets/assistant.webp" width="1520" height="1080" loading="lazy" decoding="async" alt="Ask Assistant previewing a question about the revised setup instructions, with Git diff selected"></a>
-        <figcaption>Read the prompt and the source it includes before sharing it.</figcaption>
+        <button type="button" data-zoom disabled><img src="./assets/publish.webp" width="2064" height="1220" loading="lazy" decoding="async" alt="A modified plan and a new rollback guide selected for one commit, with Ideas unchecked"></button>
+        <figcaption>A new file shows all its content on the right. Leave unrelated edits unchecked.</figcaption>
       </figure>
-      <p>Choose <strong>Copy Prompt</strong> to paste the preview into your assistant. If the app detects a supported Claude Code installation, <strong>Send to Claude</strong> sends the preview through your Claude Code account. Usage may incur charges. Check the answer against the original text.</p>
+      <p>Unchecked edits and unrelated staged changes stay on your Mac. Hidden files, staged files and ignored new files stay out of the list. Use a Git client if your project requires signing, hooks or file conversions.</p>
+      <p>If publication stops, keep the sheet open. <strong>Retry Push</strong> reuses the local commit. <strong>Retry PR Creation</strong> first checks whether GitHub already opened the PR.</p>
+    </section>
+
+    <section id="propose-file">
+      <h2>Propose a new file on GitHub</h2>
+      <p>Use this when you’ve written a new Markdown file in a GitHub checkout. The file must contain text, be untracked and unstaged, and be visible to Git. Sign in with GitHub CLI and fetch the default branch. For tracked files, <a href="#create-pull">create a branch from saved changes</a>.</p>
+      <ol>
+        <li>In <strong>Files</strong>, Control-click the destination folder and choose <strong>New Document</strong>. Write your page in <strong>Live</strong> or <strong>Source</strong>.</li>
+        <li>Press <kbd>⌘S</kbd> to save in the project. Return to <strong>Read</strong> and choose <strong>File → Propose File on GitHub…</strong>. You can also Control-click the saved file in Files.</li>
+        <li>Check the repository, branch, path and saved text. The suggested branch comes from the default recorded for <code>origin</code>, or your local branch if that default is unavailable.</li>
+        <li>Choose <strong>Create Pull Request</strong> to create a branch, add the saved file and open a pull request. If creation cannot be confirmed, check GitHub before trying again.</li>
+        <li>To use your browser instead, choose <strong>Copy Markdown and Open GitHub</strong>. Paste it, commit to a new branch and open a pull request. Your local file stays untracked.</li>
+      </ol>
+      <p>For a pushed branch, choose <strong>Review → Create PR from Pushed Branch…</strong>. Check the title, base and head, write a description and switch between <strong>Markdown</strong> and <strong>Preview</strong>. Choose <strong>Create Pull Request</strong> when ready, or continue on GitHub.</p>
+    </section>
+
+    <section id="assistant">
+      <h2>Use Assistant</h2>
+      <p>Open <strong>Assistant</strong> beside <strong>Outline</strong> and <strong>Notes</strong>, click the sparkles button or choose <strong>Review → Ask Assistant…</strong>. Drag the divider to adjust its width. Compact windows open a separate panel. Opening Assistant sends nothing. Choose <strong>More (…) → Close Assistant</strong> to close it in the sidebar.</p>
+      <h3>Start with a question or an analysis</h3>
+      <p>Check the provider and scope at the bottom of the message box. Ask a specific question for a direct answer, or choose <strong>Analyze Document</strong> for a review of the whole document. <strong>Overview</strong> appears once your assistant returns a review.</p>
+      <p>Use <strong>Outline</strong> to navigate headings. For local Git changes, choose <strong>Review → Show Change Highlights</strong>.</p>
+      <details>
+        <summary>See Assistant before analysis</summary>
+        <figure>
+          <button type="button" data-zoom disabled><img src="./assets/chat.webp" width="2720" height="1620" loading="lazy" decoding="async" alt="Assistant ready for a question or document analysis beside the East Quay pilot"></button>
+        </figure>
+      </details>
+      <h3 id="clarity">Find a missing detail</h3>
+      <p>Open the fictional <a href="https://github.com/sebastianwessel/markdown-viewer/blob/main/Examples/Atlas/product/clarity.md">East Quay pilot</a>. Choose <strong>Analyze Document</strong> and look for the question about “Set the request timeout to 30.” If it is missing, ask which unit is specified. Thirty seconds and thirty milliseconds differ by a factor of 1,000.</p>
+      <p>Use <strong>Show</strong> to check the original passage. Unless an approved source settles it, ask “Is the timeout in seconds or milliseconds?”</p>
+      <p>Check nearby definitions and table headings. When a link points to a saved Markdown file in the open folder, Assistant can suggest it for review. Choose <strong>settings.md</strong> to add the <a href="https://github.com/sebastianwessel/markdown-viewer/blob/main/Examples/Atlas/product/settings.md">approved console settings</a> to the review. If there are more suggestions, click the number beside the filename to see them. Your message stays in the box. Adding a file sends nothing.</p>
+      <p>Choose <strong>Check Consistency</strong> to review both files. Check the exact passages. Use <strong>Compare…</strong> when the same setting has conflicting values. Verify that both refer to the same environment and version. In a selected-files review, choose <strong>Comment</strong> on a source to edit the question for that file, then choose <strong>Copy Question</strong>. Use <strong>Review edit…</strong> where available to check a proposed replacement in its original file.</p>
+      <figure>
+        <button type="button" data-zoom disabled><img src="./assets/clarity.webp" width="2720" height="1620" loading="lazy" decoding="async" alt="Codex asks which unit applies to the gateway request timeout of 30, with Show and Reply actions."></button>
+        <figcaption>Choose Show to inspect the instruction, then Reply to answer in chat.
+          <details class="variant"><summary>View in dark mode</summary><img src="./assets/clarity-dark.webp" width="2720" height="1620" loading="lazy" decoding="async" alt="The missing timeout unit in the East Quay pilot, in dark appearance"></details>
+        </figcaption>
+      </figure>
+      <p>For a focused review, choose <strong>Add context (+) → Check clarity and consistency</strong>. In Compare, select <strong>Current</strong> to include unchanged instructions in the current revision.</p>
+      <h3 id="related-files">Find files that aren’t linked</h3>
+      <p>Open the Atlas folder, select the East Quay pilot and choose <strong>Analyze Document</strong>. After analysis, your Mac looks for related Markdown files using shared phrases, cited passages and, where available, similar meaning. The pilot and rollout plan both describe when to route traffic back, even though the pilot never links to the plan.</p>
+      <p>Click a filename above the message box or choose <strong>Add both</strong>. When answering a question, <strong>Reply with both</strong> keeps the question attached. Review the names before sending. Adding files sends nothing.</p>
+      <figure>
+        <button type="button" data-zoom disabled><img src="./assets/automatic-files.webp" width="2720" height="1620" loading="lazy" decoding="async" alt="The Atlas analysis with two suggested files and Add both above the message box"></button>
+        <figcaption>Choose a file to add it to the review. The number beside the names opens more suggestions.
+          <details class="variant"><summary>View in dark mode</summary><img src="./assets/automatic-files-dark.webp" width="2720" height="1620" loading="lazy" decoding="async" alt="Related files suggested after analyzing the East Quay pilot in dark appearance"></details>
+        </figcaption>
+      </figure>
+      <p>To see more matches, choose <strong>Add context (+) → Find Related Files…</strong>. Check the folder name and any partial results message.</p>
+      <p>Choose <strong>Check with Codex…</strong> or your selected assistant for a second opinion. Check specific files first to narrow the request. Otherwise the app offers the top excerpts. Review the count and <a href="./privacy.html#assistant">sharing details</a>. A model can miss a connection or suggest a file that doesn’t apply.</p>
+      <p>Tick the files you want to review and choose <strong>Include Files</strong> or <strong>Reply with Files</strong>. Check the names and send your question when ready.</p>
+      <figure>
+        <button type="button" data-zoom disabled><img src="./assets/related-files.webp" width="2720" height="1620" loading="lazy" decoding="async" alt="Codex suggests seven of thirteen Atlas files. The console settings and rollout plan are checked."></button>
+        <figcaption>The rollout plan supplies the missing five-minute window. Open the file to check whether the rule applies to this pilot.
+          <details class="variant"><summary>View in dark mode</summary><img src="./assets/related-files-dark.webp" width="2720" height="1620" loading="lazy" decoding="async" alt="Codex suggests seven of thirteen Atlas files. The console settings and rollout plan are checked. Dark appearance."></details>
+        </figcaption>
+      </figure>
+      <h3>Choose a destination</h3>
+      <p><strong>On This Mac</strong> uses Apple’s local model even if you connect Siri to ChatGPT. The GitHub build also supports Claude Code and Codex. Check the destination and scope before sharing.</p>
+      <p>Open <strong>Markdown Viewer → Settings…</strong> (<kbd>⌘,</kbd>) and look under <strong>Assistant</strong>. <strong>Default Assistant</strong> controls new chats. <strong>Last Used</strong> initially prefers <strong>On This Mac</strong> when Apple’s model is ready on a supported Mac running macOS 26 or later. It works offline without a separate account. Choosing a specific default leaves existing chats and drafts with their original provider.</p>
+      <details>
+        <summary>On This Mac isn’t available</summary>
+        <p>Check <a href="https://support.apple.com/en-us/121115">Apple Intelligence availability</a> for your Mac, language and region. Check that Apple Intelligence is enabled in System Settings. If the model is downloading, wait for it to finish and choose <strong>Rescan</strong>.</p>
+        <p>If a question is too long, select a shorter passage and reopen <strong>Ask Assistant</strong>, or choose <strong>New Chat</strong> to clear the conversation. A failed request never switches providers automatically.</p>
+      </details>
+      <h3>Use Claude Code or Codex</h3>
+      <p>In <strong>Settings → Assistant → External Assistants</strong>, open the <strong>Setup Guide</strong> beside the tool you want. Install it, sign in and choose <strong>Rescan</strong>. <strong>Verified</strong> means the app found a supported signed tool. It doesn’t check your sign-in. Select the provider in Assistant and check the scope before sharing. External providers may charge for usage.</p>
+      <h3>Ask a question and follow up</h3>
+      <ol>
+        <li>Select a passage and open <strong>Ask Assistant</strong> or choose <strong>Document</strong> to discuss the whole page. Type a question such as “Which steps are still open?” Press <kbd>Return</kbd> to ask or <kbd>Shift-Return</kbd> for a new line.</li>
+        <li>For an overview, leave the question box empty. Click the review action beside it and confirm sharing if asked. Depending on context, look for <strong>Analyze Document</strong>, <strong>Review Draft</strong>, <strong>Explain Selection</strong>, <strong>Analyze Changes</strong>, <strong>Analyze Pull Request</strong> or <strong>Analyze Feedback</strong>.</li>
+        <li>For an external assistant, enter a question and choose <strong>Review Shared Content</strong> in the lock menu. You can also inspect the question and supporting text when asked to share.</li>
+        <li>After analysis, click <strong>Overview</strong> to fold the findings into a short summary in chat. Click again to return to the same finding. Use the same floating message box for follow-ups. Click inside a reply and press <kbd>⌘F</kbd> to search it.</li>
+      </ol>
+      <p>You may see answers and proposed edits as the assistant writes them. Codex may deliver the entire answer at once. Wait for the finished review before checking sources or applying changes.</p>
+      <h3 id="citations">Check an answer against the document</h3>
+      <p>The reader scrolls to the first passage it can match. Click a numbered citation in the answer to jump to the matching text, temporarily marked in yellow. A citation confirms where the words appear. You still need to check the assistant’s interpretation.</p>
+      <p>During a comparison, following a citation can reveal <strong>Previous</strong> or switch one side to Markdown. The reader leaves missing or ambiguous quotes unmarked. Switching conversations or ending the chat clears the marks. They don’t change your file or add comments.</p>
+      <figure>
+        <button type="button" data-zoom disabled><img src="./assets/assistant.webp" width="2720" height="1620" loading="lazy" decoding="async" alt="Codex cites open questions in the fictional East Quay pilot plan"></button>
+        <figcaption>Codex reviews the fictional pilot document. Select a finding and compare its sources with the original wording.
+          <details class="variant"><summary>View in dark mode</summary><img src="./assets/assistant-dark.webp" width="2720" height="1620" alt="The pilot document and findings from Codex in dark mode" loading="lazy" decoding="async"></details>
+        </figcaption>
+      </figure>
+      <h3 id="assistant-review">Find the change that matters</h3>
+      <p>In <strong>Overview</strong>, select a card for its sources and actions. “1 of 6 · 3 open” means three of the six entries need attention. Risks and conflicts come first, followed by questions and tasks. Look for an orange warning triangle for a risk or red arrows for a conflict. Scroll through the full list or use the arrows to step through it. If a finding cites several passages, expand the one you want to show or comment on. Check the original before acting. A model can miss problems.</p>
+      <p>Choose <strong>Comment</strong> where available to draft a local comment. For a suggested change in a document or draft, choose <strong>Review edit…</strong> to compare the replacement before applying it. Review each edit before saving. To share comments with the author, <a href="#github-review">prepare a review</a>.</p>
+      <h4 id="reply">Answer a question in chat</h4>
+      <p>In the <a href="#clarity">East Quay pilot</a>, select the timeout question. Choose <strong>Reply</strong>, then click <strong>settings.md</strong> above the message box. Check the console settings and answer “The approved East Quay request timeout is 30 seconds. State it explicitly in both files. Only change the two request timeout instructions.” The pilot stays included. Hover over the file count to verify the list before pressing <kbd>Return</kbd>.</p>
+      <p>To include another saved Markdown file, drop it from the open folder into the message box or use the paperclip beside the question.</p>
+      <p>Select each proposal in <strong>Overview</strong>. Compare the old and new wording, dismiss unwanted edits, then choose <strong>Review edit…</strong> and <strong>Apply Edit</strong>. Use <kbd>⌘Z</kbd> to undo. Return to the original tab and apply the other file’s changes before saving either draft.</p>
+      <p>Save both files. In the original review choose <strong>Refresh Context</strong> and ask “Did I fix the missing request timeout unit in both files?” Check that both request timeouts now say 30 seconds. The different export timeouts are a separate question.</p>
+      <details>
+        <summary>See the recheck with both sources</summary>
+        <figure><button type="button" data-zoom disabled><img src="./assets/recheck.webp" width="2720" height="1620" loading="lazy" decoding="async" alt="Codex verifies the 30-second request timeout in both files and flags the separate export discrepancy"></button></figure>
+      </details>
+      <details>
+        <summary>Check which files are included</summary>
+        <figure>
+          <button type="button" data-zoom disabled><img src="./assets/include.webp" width="2720" height="1620" loading="lazy" decoding="async" alt="Replying to the timeout question with clarity.md and settings.md selected"></button>
+        </figure>
+      </details>
+      <details>
+        <summary>Compare the original and suggested wording</summary>
+        <figure>
+          <button type="button" data-zoom disabled><img src="./assets/proposal.webp" width="2720" height="1620" loading="lazy" decoding="async" alt="Proposed request timeout edits for clarity.md and settings.md, with the original and revised wording"></button>
+        </figure>
+      </details>
+      <h4>Check edits since a checkpoint</h4>
+      <p>In Edit, use <strong>Add context (+) → Set Checkpoint</strong> before making changes. Then choose <strong>Review Since Checkpoint</strong>. Check the scope and ask “Did I fix it?” Include the specific requirement if needed. If the source changed, choose <strong>Refresh Context</strong> or reopen the comparison and check again.</p>
+      <h4>Review one file or several in a pull request</h4>
+      <p>In a <a href="#review">comparison</a>, <strong>Analyze File Changes…</strong> uses just this file’s changes, even with text selected. Analysis starts with the selected provider. Confirm sharing if prompted. <strong>Diff excerpts</strong> covers only selected sections. Check the full comparison for omissions.</p>
+      <p>For a <a href="#pull-requests">branch or pull request</a>, open <strong>Review → Show Change Highlights</strong> and choose <strong>Branch overview</strong> or <strong>PR #… overview</strong>. Check the files you want to include in each group of up to five, then choose <strong>Summarize on This Mac</strong>. Clear the checkmarks to skip a group. Apple Intelligence works through committed changes locally. Click a file to compare the original wording. <strong>Stop</strong> keeps completed results for the same revisions in this window. Inspect very large changes, unavailable files and files beyond the first 100 individually.</p>
+      <h3 id="assistant-context">Choose the passage or version</h3>
+      <p>A selection takes priority. Otherwise look for <strong>Document</strong>, <strong>Draft</strong> or <strong>Git diff</strong>. Choose <strong>Previous</strong> or <strong>Current</strong> to discuss one side of a comparison. For a new passage, select it and open <strong>Ask Assistant</strong> again.</p>
+      <p>To ask about a marked passage, select its highlight or comment in <strong>Notes</strong> and open Assistant. Check for <strong>Selection</strong> and verify the highlighted words. To discuss the comments themselves, use <strong>Add context (+) → Include Private Notes</strong>. For loaded PR comments, choose <strong>Include PR Feedback</strong>. Check <strong>Review Shared Content</strong> when asked to share.</p>
+      <h4>Check a project for contradictions</h4>
+      <p>Try <a href="https://github.com/sebastianwessel/markdown-viewer/tree/main/Examples/Atlas">Atlas</a>, a fictional library search project. In <strong>Add context (+) → Choose Markdown Files…</strong>, select <code>operations/rollout.md</code>, <code>architecture/indexing.md</code> and <code>releases/2.4.md</code>. Choose <strong>Check Consistency</strong> or ask “Which settings in these drafts disagree with the approved runbook?” Verify each cited value in both files. You can choose up to 12 saved Markdown files totaling 512 KiB.</p>
+      <p>Save your corrections, then <a href="#update-pull">review the selected files together</a> or <a href="#create-pull">create a pull request</a>. Assistant never publishes on its own. For a coding agent that’s waiting for feedback, use <a href="#agent">Prepare Review</a>.</p>
+      <h3 id="assistant-sharing">Control sharing across documents</h3>
+      <p>In <strong>Markdown Viewer → Settings…</strong> (<kbd>⌘,</kbd>), choose <strong>Assistant → External Assistants</strong> to manage Claude Code and Codex separately, even if a tool is missing. You can also use the lock menu in Assistant. Each choice applies to every document and open chat for that provider. <strong>On This Mac</strong> runs locally.</p>
+      <ul>
+        <li><strong>Ask</strong> (default) prompts you the first time you send a question about a context in a chat. Choose <strong>Send and Allow This Chat</strong> to continue with that context. A separate analysis or reply can ask again.</li>
+        <li><strong>Always Allow</strong> skips routine confirmations. Drafts, editor selections, selected files, notes, PR feedback and checkpoint changes require <strong>Send Once</strong> for each external request.</li>
+        <li><strong>Never Allow</strong> blocks sending to that provider and stops pending requests in open chats. It can’t recall data already sent. You can still write a question locally.</li>
+      </ul>
+      <p>You can also check <strong>Always allow Codex for all documents</strong> in the confirmation dialog and choose <strong>Send and Always Allow</strong>. To bring back confirmation, choose <strong>Ask</strong> in the lock menu. See <a href="./privacy.html#assistant">what the assistant shares</a>.</p>
+      <p>Each provider and context has its own conversation. Follow-ups can include up to six recent exchanges. <strong>New Chat</strong> clears the current conversation and draft and keeps saved sharing settings. <strong>Stop</strong> ends the wait but can’t recall a sent request.</p>
+      <h3 id="chat-drafts">Resume an unfinished question</h3>
+      <p>Switch to <strong>Outline</strong> or <strong>Notes</strong> and back to keep the conversation open. Recent findings can return for a matching file, revision, context and provider in the running app. If you switch files, return in the same tab and open <strong>Ask Assistant</strong> to recover an unsent question. Check the context and provider before sending. Restoring a question does not restore temporary approvals.</p>
+      <p>Each tab can keep eight unsent questions of up to 2 MiB each in memory. Recovery needs a matching local file version. If you rename the file in Markdown Viewer, the question follows it. Moving the file to Trash clears it. Closing Assistant discards the active question. Closing the tab forgets all its questions.</p>
+      <details>
+        <summary>Claude Code or Codex doesn’t appear</summary>
+        <p>The reader looks for supported signed native command-line tools, including those in some desktop apps. A script alone won’t work. Install or update the tool, sign in through Terminal and choose <strong>Rescan</strong>. A failed request never switches providers automatically.</p>
+      </details>
+    </section>
+
+    <section id="apple-shortcuts">
+      <h2>Siri and Writing Tools</h2>
+      <h3>Start a summary with Siri</h3>
+      <p>Save a shortcut once and use its name whenever you want to review the open page.</p>
+      <ol>
+        <li>Open a document in Markdown Viewer. In the Mac <strong>Shortcuts</strong> app, click <strong>+</strong> and search the action list for <strong>Markdown Viewer</strong>.</li>
+        <li>Add <strong>Summarize Document</strong>, name the shortcut “Review my page” and close the editor. Return to the document.</li>
+        <li>With your Mac unlocked, activate Siri and say “Review my page”. The reader prepares a summary request in <a href="#assistant">Assistant</a>. Check the context and provider before you send it.</li>
+      </ol>
+      <p>Try <strong>Ask About Document</strong> to reuse a question like “Which deadlines changed?” or <strong>Show Outline</strong> to jump to the headings without using AI. If the action can’t find a document, open one, close any dialogs and try again.</p>
+      <p>See Apple’s guides to <a href="https://support.apple.com/guide/shortcuts-mac/apd84c576f8c/mac">creating a custom shortcut</a> and <a href="https://support.apple.com/guide/shortcuts-mac/apd07c25bb38/mac">running it with Siri</a>.</p>
+      <h3 id="writing-tools">Polish a comment before saving</h3>
+      <p>Where <a href="https://support.apple.com/guide/mac-help/mchldcd6c260/mac">Writing Tools</a> are available, select text in a comment or question, Control-click and choose <strong>Writing Tools → Show Writing Tools</strong>. Check the edits before saving or sending. On a read-only page, you can request a summary of selected text without changing the file.</p>
+      <p>macOS handles Siri and Writing Tools separately from Assistant. See <a href="./privacy.html#apple-features">what these features share</a>.</p>
     </section>
 
     <section id="share">
       <h2>Print, share and preview</h2>
       <h3>Send a formatted copy</h3>
-      <p>Choose <strong>File → Print…</strong> (<kbd>⌘P</kbd>), check the preview and select <strong>PDF → Save as PDF</strong>. Printing includes document properties and expanded sections. During a comparison, it prints the current version, or the earlier one for a removed file, without the change marks.</p>
+      <p>Choose <strong>File → Print…</strong> (<kbd>⌘P</kbd>), check the preview and select <strong>PDF → Save as PDF</strong>. Printing includes document properties and expanded sections. Unavailable images appear as searchable text labels. A comparison prints the current snapshot, or the earlier one for a removed file, without the change marks.</p>
       <h3>Send editable Markdown</h3>
-      <p>Choose <strong>File → Share</strong> to send the original file through Mail, AirDrop or another macOS service. Include local images separately. To share selected comments, <a href="#feedback">prepare a review</a>.</p>
+      <p>Choose <strong>More → Share</strong> or <strong>File → Share</strong> to send the original file through Mail, AirDrop or another macOS service. Include local images separately. To share selected comments, <a href="#feedback">prepare a review</a>.</p>
       <h3>Preview a file in Finder</h3>
-      <p>Select the file and press <kbd>Space</kbd> for Quick Look. Press it again to close the preview. Open the document in the app to copy code, inspect diagrams or add notes.</p>
+      <p>Select a Markdown file in Finder and press <kbd>Space</kbd> for Quick Look. Use the arrow keys to preview another file or press Space again to close. When you switch files, Quick Look clears the old page while the next file loads. It expands disclosures and renders supported Mermaid diagrams. Finder may only have access to the Markdown file. If you see an image label, open the containing folder in Markdown Viewer. In the GitHub build, HTTPS images can appear as they download. Open the document in the app to copy code, inspect diagrams or add notes.</p>
+    </section>
+
+    <section id="atlas">
+      <h2>Example walkthrough · Review a release plan</h2>
+      <p>Imagine you’re about to release a product. A teammate has edited the plan for what to do if the release goes wrong. You want to check exactly what changed, ask the author about it and put the agreed steps somewhere the team can find them.</p>
+      <video controls playsinline preload="none" width="1920" height="1080" poster="./assets/tour.webp" aria-label="Markdown Viewer in action">
+        <source src="./assets/rollout-review.mp4" type="video/mp4">
+        <track kind="captions" label="English" srclang="en" src="./assets/rollout-review.en.vtt">
+      </video>
+      <p><a href="#tour-transcript">Read the transcript</a> · <a href="./assets/rollout-review.mp4" download>Download the film</a></p>
+      <p>The film uses Atlas, a fictional library project, with simulated GitHub activity and recorded Codex responses. Your answers may differ. Open the <a href="https://github.com/sebastianwessel/markdown-viewer/tree/main/Examples/Atlas">Atlas folder</a> in a local Git checkout to try the timeline. For GitHub actions, use a checkout with an open pull request.</p>
+      <ol>
+        <li><strong>Follow a change.</strong> Select the rollout plan in Finder and press <strong>Space</strong>. Open it in Markdown Viewer, scroll the <a href="#timeline">timeline</a> and select a paragraph to follow just those lines.</li>
+        <li><strong>Clarify an instruction.</strong> In the <a href="#clarity">East Quay pilot</a>, check what “30” means against the approved settings. Choose <strong>Reply</strong> and ask for 30 seconds in both files. Choose <strong>settings.md</strong>, <a href="#reply">review both edits</a> and save both drafts. Refresh the context and ask whether both files now specify the unit.</li>
+        <li><strong>Review the pull request.</strong> <a href="#pull-requests">Open a pull request</a> and choose <strong>Compare</strong>. Choose <strong>Analyze Pull Request</strong> and check the timeout against both sources. The film demonstrates this step in a local comparison, where the action is <strong>Analyze Changes</strong>. Select the passage, add a question and choose <strong>Prepare Review</strong>. <a href="#github-review">Check the lines and account</a> before submitting or saving a pending review.</li>
+        <li><strong>Address the feedback.</strong> As the author, choose <strong>Edit Locally</strong> on a comment. Save each fix and <a href="#update-pull">compare the files together</a>. Check the ones that belong together and choose <strong>Commit and Push</strong>.</li>
+        <li><strong>Publish a guide.</strong> Write the rollback steps in Live and link to them from the plan. <a href="#create-pull">Create a pull request</a>, select both files and name the branch. Check the title and preview the description before creating the pull request.</li>
+      </ol>
+      <details>
+        <summary>Copy the example rollback guide</summary>
+        <div class="terminal">
+          <div><span>Rollback.md</span><button aria-live="polite" hidden>Copy Markdown</button></div>
+          <pre><code># Rollback plan
+
+When the error rate exceeds **2% for five minutes**, route traffic back to **us-east**.
+
+## Restore service
+
+1. Switch traffic back to the existing endpoint.
+2. Run a search and check the first ten results.
+3. Keep the new index for diagnosis.
+
+## Verify recovery
+
+- [ ] Confirm the error rate is below 2%.
+- [ ] Notify the on-call engineer.</code></pre>
+        </div>
+      </details>
+      <details id="tour-transcript">
+        <summary>Film transcript · Markdown Viewer in action (3:00)</summary>
+        <p><strong>0:00 · <a href="#share">Read a plan</a></strong><br>Markdown Viewer brings your documents, diagrams, and reviews together on your Mac. Imagine you're working on Atlas, a fictional library project. In Finder, press Space to preview the rollout plan.</p>
+        <p><strong>0:12 · <a href="#timeline">Browse history</a></strong><br>Open the file. Scroll the timeline to see how the instructions changed, without switching branches. Select a paragraph to follow just those lines.</p>
+        <p><strong>0:21 · <a href="#assistant">Open Assistant</a></strong><br>Open Assistant and choose where to send your question. Your documents stay private until you choose to share them. Choose Analyze Document. Here, Codex reviews the pilot guide and groups the findings into an overview.</p>
+        <p><strong>0:34 · <a href="#clarity">Clarify a unit</a></strong><br>The pilot guide says, set the request timeout to thirty. Seconds or milliseconds? That's a thousand-fold difference.</p>
+        <p><strong>0:41 · <a href="#reply">Answer in chat</a></strong><br>Choose Reply. Confirm the unit with the author, then include the console settings in your answer. Check the filenames. Compare the proposed wording and approve each edit before saving either draft. Refresh the saved files and ask, did I fix it? Both now say thirty seconds. The export timeouts still differ.</p>
+        <p><strong>1:00 · <a href="#related-files">Include related files</a></strong><br>After analysis, Assistant automatically suggests related files. It searches on your Mac, even for files the guide doesn't link to. Choose Add Both to include the suggested files in one click. For a second opinion, open Find Related Files. Codex checks the excerpts only after you approve them.</p>
+        <p><strong>1:20 · <a href="#writing-notes">Follow comments as you edit</a></strong><br>Switch to Edit and open Notes. Add the word seconds. The passage turns orange, and the original wording stays beside the question.</p>
+        <p><strong>1:28 · <a href="#pull-requests">Review a pull request</a></strong><br>Next, a teammate asks you to review a pull request. Open it in Markdown Viewer and choose Compare.</p>
+        <p><strong>1:34 · <a href="#review">Compare revisions</a></strong><br>Assistant opens beside the comparison. Choose Analyze Changes for an explanation. The index worker timeout increased from twenty to thirty seconds per copy attempt. Follow the sources to verify it.</p>
+        <p><strong>1:47 · <a href="#compare-notes">Ask a question</a></strong><br>Select the passage and ask a question. Your comment stays on your Mac until you share it.</p>
+        <p><strong>1:52 · <a href="#feedback">Prepare a review</a></strong><br>In Prepare Review, choose the requests to share. Private notes stay out.</p>
+        <p><strong>1:57 · <a href="#github-review">Suggest an edit</a></strong><br>For the rollback instructions, suggest the exact wording. How long should the error rate stay above two percent? Check the account and the lines you're commenting on. Submit the review, or save it as pending.</p>
+        <p><strong>2:09 · <a href="#checkout">Address feedback</a></strong><br>Now imagine you're the author. Open the comments, find the question, and choose Edit Locally to go straight to the line.</p>
+        <p><strong>2:16 · <a href="#update-pull">Review saved changes</a></strong><br>Save your edits. Compare the files together, and check just the ones that belong in this update. Commit and push once. The existing pull request now includes both fixes.</p>
+        <p><strong>2:27 · <a href="#write">Write a guide</a></strong><br>What if the team needs a new guide? Create a Markdown file. In Live, type the steps and add a checklist. A table makes the limits easy to scan. Code examples keep their syntax highlighting. Choose Source to check the Markdown. Then click Save.</p>
+        <p><strong>2:42 · <a href="#create-pull">Start a pull request</a></strong><br>From Review, choose Create Pull Request. Select the new guide and the existing plan you updated. Name the new branch, check the title, and preview the description. Create the pull request when you're ready. Your teammates can review the two files together. Markdown Viewer for Mac.</p>
+      </details>
     </section>
 
     <section id="shortcuts">
       <h2>Keyboard shortcuts</h2>
       <p>⌘ means Command, ⇧ means Shift and ⌥ means Option.</p>
       <dl class="shortcut-list">
+        <dt>Settings</dt><dd><kbd>⌘,</kbd></dd>
         <dt>Open a file</dt><dd><kbd>⌘O</kbd></dd>
+        <dt>New tab in the current project</dt><dd><kbd>⌘T</kbd></dd>
+        <dt>Show in Finder</dt><dd><kbd>⌘R</kbd></dd>
+        <dt>Rename a local file in Files</dt><dd><kbd>Return</kbd></dd>
+        <dt>Move a file to Trash in Files</dt><dd><kbd>⌘Delete</kbd></dd>
+        <dt>Copy Pathname in Files</dt><dd><kbd>⌥⌘C</kbd></dd>
         <dt>Open a folder</dt><dd><kbd>⇧⌘O</kbd></dd>
+        <dt>Open a pull request in the reader</dt><dd><kbd>⇧⌘P</kbd></dd>
         <dt>Go back or forward</dt><dd><kbd>⌘[</kbd> / <kbd>⌘]</kbd></dd>
         <dt>Toggle the sidebar</dt><dd><kbd>⌘\</kbd></dd>
-        <dt>Toggle the outline</dt><dd><kbd>⌥⌘\</kbd></dd>
+        <dt>Toggle the inspector</dt><dd><kbd>⌥⌘\</kbd></dd>
         <dt>Find text</dt><dd><kbd>⌘F</kbd></dd>
+        <dt>Use Selection for Find</dt><dd><kbd>⌘E</kbd></dd>
         <dt>Next or previous match</dt><dd><kbd>⌘G</kbd> / <kbd>⇧⌘G</kbd></dd>
         <dt>Copy the current code block</dt><dd><kbd>⇧⌘C</kbd></dd>
         <dt>Show or hide changes</dt><dd><kbd>⇧⌘D</kbd></dd>
         <dt>Comment on a selection</dt><dd><kbd>⇧⌘M</kbd></dd>
         <dt>Save a comment</dt><dd><kbd>⌘Return</kbd></dd>
-        <dt>Edit the selected comment in Notes</dt><dd><kbd>Return</kbd></dd>
+        <dt>Edit a comment or add one to a highlight in Notes</dt><dd><kbd>Return</kbd></dd>
         <dt>Delete a comment or highlight in Notes</dt><dd><kbd>Delete</kbd></dd>
         <dt>Print or save a PDF</dt><dd><kbd>⌘P</kbd></dd>
+      </dl>
+      <h3>Writing Markdown</h3>
+      <dl class="shortcut-list">
+        <dt>New document</dt><dd><kbd>⌘N</kbd></dd>
+        <dt>Switch between Read and Edit</dt><dd><kbd>⇧⌘E</kbd></dd>
+        <dt>Find and replace</dt><dd><kbd>⌥⌘F</kbd></dd>
+        <dt>Bold or italic</dt><dd><kbd>⌘B</kbd> / <kbd>⌘I</kbd></dd>
+        <dt>Choose heading level</dt><dd><kbd>⌥⌘1</kbd> – <kbd>⌥⌘6</kbd></dd>
+        <dt>Insert a link</dt><dd><kbd>⌘K</kbd></dd>
+        <dt>Toggle Live and Source</dt><dd><kbd>⇧⌘R</kbd></dd>
+        <dt>Complete or reopen a task</dt><dd><kbd>⌘Return</kbd></dd>
+        <dt>Move past an automatic closing mark</dt><dd><kbd>Tab</kbd></dd>
+        <dt>Save or Save As</dt><dd><kbd>⌘S</kbd> / <kbd>⇧⌘S</kbd></dd>
       </dl>
     </section>
 
     <section id="privacy">
       <h2>Privacy and files</h2>
+      <p>Choose <strong>File → Open Recent → Clear Menu</strong> to clear the sidebar and system recents and forget the startup folder. See the <a href="./privacy.html">privacy policy</a> for network requests, sharing and how to remove local review data.</p>
       <p>Mermaid diagrams render locally. Git comparisons use the history on your Mac. Relative images in earlier versions come from your current working folder, so an image may differ from the one originally committed.</p>
-      <p>The app and Quick Look automatically request remote HTTPS images referenced by a document. The image host can see the request and your IP address. Remote images larger than 10 MiB and redirects to non-HTTPS addresses are blocked.</p>
-      <p>Recents and Favorites are saved in the app’s preferences on your Mac, separately for each folder.</p>
+      <p>The reader and Quick Look automatically request remote HTTPS images referenced by a document. The image host can see the request and your IP address. The editor skips these downloads. Remote images must use HTTPS and stay within 10 MiB. Avoid embedded credentials, IP addresses and local hostnames. These checks also apply to redirects. The reader accepts Markdown files up to 32 MiB and local images up to 64 MiB.</p>
+      <p>The app stores the last local folder path in preferences on your Mac. Recents and Favorites are saved separately for each folder.</p>
       <p><a href="#updates">Update checks</a> contact GitHub for public release information. GitHub can see your IP address. The app compares versions on your Mac. <a href="#report">Problem reports</a> stay on your Mac until you choose to open GitHub.</p>
       <p>Notes and review history live in Application Support on your Mac. Snapshots include the full available text of reviewed working files. In <strong>Check Changes</strong>, choose <strong>Delete Review…</strong> to remove a review’s snapshots, replies and decisions. Your documents, notes and shared copies remain. Check for older <code>*.review.json</code> files before committing or sharing a folder.</p>
       <p>GitHub pull request commands contact GitHub using your GitHub CLI account. A waiting agent can pass returned feedback to its model provider. Check the preview before sending.</p>
+      <p><a href="#assistant">Ask Assistant</a> can work locally. Only Claude Code and Codex use an external provider account. Review <a href="./privacy.html#assistant">the sharing details</a> before sending sensitive text.</p>
     </section>
 
     <section id="troubleshoot">
@@ -326,15 +851,15 @@ ATLAS_DEBUG=true
       </details>
       <details>
         <summary>I can’t save a comment</summary>
-        <p>Select nonblank text in one revision. For removed text, switch to side by side. For the whole file, use <strong>Review → Add Document Comment…</strong>. Enter a comment to enable <strong>Save</strong>. If a note changed in another window, reopen it to see the latest version.</p>
+        <p>Select nonblank text in one revision. For a removal mixed with current text, switch to side by side. For the whole file, use <strong>Review → Add Document Comment…</strong>. Enter a comment to enable <strong>Save</strong>. If a note changed in another window, reopen it to see the latest version.</p>
       </details>
       <details>
         <summary>A note says “Passage unavailable”</summary>
-        <p>After editing the source, reopen the document. If Markdown Viewer can’t locate the passage, switch to <strong>Reading</strong>, select the note in <strong>Notes</strong>, select the intended text, then choose <strong>Review → Attach to Selection</strong>.</p>
+        <p>After editing the source, reopen the document. If Markdown Viewer can’t locate the passage, switch to <strong>Read</strong>, select the note in <strong>Notes</strong>, select the intended text, then choose <strong>Review → Attach to Selection</strong>.</p>
       </details>
       <details>
         <summary>Finder shows source text or a missing image</summary>
-        <p>Search System Settings for “Extensions” and check that Markdown Viewer’s Quick Look extension is enabled. Finder may only have access to the Markdown file. Open it in the app to view adjacent images.</p>
+        <p>Search System Settings for “Extensions” and check that Markdown Viewer’s Quick Look extension is enabled.</p>
       </details>
       <details>
         <summary>A diagram appears as source code</summary>
@@ -351,7 +876,7 @@ ATLAS_DEBUG=true
         <li>Read the preview on your Mac. It shows the app version and build, macOS version, processor architecture, affected area and, for some file errors, a short error code. The app leaves out filenames, paths, document text, logs and error messages. Choose <strong>Cancel</strong> to stop here.</li>
         <li>Choose <strong>Open GitHub</strong> to send those details to GitHub and open an editable draft in your browser. Add a title, steps to reproduce the bug, what you expected and what happened. Remove private details and secrets before submitting.</li>
       </ol>
-      <p>If the app won’t open, use the <a href="https://github.com/sebastianwessel/markdown-viewer/issues/new/choose">GitHub issue form</a> directly.</p>
+      <p>For a security concern, use the <a href="https://github.com/sebastianwessel/markdown-viewer/security/advisories/new">private reporting form</a>. If the app won’t open, use the <a href="https://github.com/sebastianwessel/markdown-viewer/issues/new/choose">GitHub issue form</a> directly.</p>
     </section>
   </article>
 </main>
@@ -361,6 +886,7 @@ ATLAS_DEBUG=true
     <nav aria-label="Footer"><a href="./#features">Features</a>
       <a href="./guide.html">User guide</a>
       <a href="https://github.com/sebastianwessel/markdown-viewer">GitHub <span aria-hidden="true">↗</span></a>
+      <a href="./privacy.html">Privacy</a>
       <a href="https://github.com/sponsors/sebastianwessel">Sponsor ↗</a>
     </nav>
   </div>

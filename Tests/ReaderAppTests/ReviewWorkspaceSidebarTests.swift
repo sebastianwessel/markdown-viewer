@@ -9,19 +9,26 @@ final class ReviewWorkspaceSidebarTests: XCTestCase {
     private let root = URL(fileURLWithPath: "/sample-project")
     private var file: URL { root.appendingPathComponent("Guide.md") }
 
-    private func fixture() throws -> (ReviewSidebar, NSWindow, NSSegmentedControl) {
+    private func fixture() throws -> (ReviewSidebar, NSWindow) {
         _ = NSApplication.shared
         let sidebar = ReviewSidebar()
-        let window = NSWindow(contentViewController: sidebar)
-        window.setContentSize(NSSize(width: 260, height: 525))
+        let host = NSViewController()
+        host.addChild(sidebar)
+        let panes = NSStackView(views: [sidebar.view, sidebar.notesView])
+        panes.orientation = .horizontal
+        panes.alignment = .height
+        panes.distribution = .fillEqually
+        panes.spacing = 0
+        host.view = panes
+        let window = NSWindow(contentViewController: host)
+        window.setContentSize(NSSize(width: 520, height: 525))
         sidebar.setRepositoryRoot(root)
         sidebar.revealFile(file)
-        sidebar.setChangedFiles([(file, "Modified")], root: root)
+        sidebar.setChangedFiles([(file, .modified)], root: root)
         sidebar.isComparisonActive = true
         sidebar.addDocumentComment = {}
         sidebar.attachSelected = {}
-        let tabs = try XCTUnwrap(sidebar.view.subviews.compactMap { $0 as? NSSegmentedControl }.first)
-        return (sidebar, window, tabs)
+        return (sidebar, window)
     }
 
     private func note(previous: Bool, resolved: Bool = false) throws -> ReviewNote {
@@ -46,36 +53,37 @@ final class ReviewWorkspaceSidebarTests: XCTestCase {
         XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(control.action), to: control.target, from: control))
     }
 
-    func testOpenCountReflectsCurrentDocumentWithoutSwitchingTabs() throws {
-        let (sidebar, window, tabs) = try fixture()
+    func testOpenCountReflectsCurrentDocumentWithoutOpeningInspector() throws {
+        let (sidebar, window) = try fixture()
         defer { window.close() }
         var previous = try note(previous: true)
         let resolved = try note(previous: false, resolved: true)
+        var count = -1
+        var changed = false
+        sidebar.onNotesUpdate = {
+            count = $0
+            changed = $1
+        }
+        XCTAssertEqual(count, 0)
         sidebar.indicateChanges(true)
         sidebar.display([previous, resolved], ranges: [:])
         XCTAssertFalse(sidebar.isShowingNotes)
-        XCTAssertEqual(tabs.label(forSegment: 1), sidebarString("Notes") + " 1")
-        XCTAssertTrue(tabs.toolTip(forSegment: 1)?.contains(sidebarString("Files changed since handoff")) == true)
+        XCTAssertEqual(count, 1)
+        XCTAssertTrue(changed)
         previous.resolved = true
         sidebar.display([previous, resolved], ranges: [:])
-        XCTAssertEqual(tabs.label(forSegment: 1), sidebarString("Notes"))
+        XCTAssertEqual(count, 0)
         sidebar.indicateChanges(false)
         sidebar.display(try (0..<101).map { _ in try note(previous: true) }, ranges: [:])
-        XCTAssertTrue(tabs.label(forSegment: 1)?.hasSuffix("99+") == true)
-        XCTAssertTrue(tabs.toolTip(forSegment: 1)?.contains("101") == true)
-        for width in [205, 260, 340] {
-            window.setContentSize(NSSize(width: width, height: 500))
-            sidebar.view.layoutSubtreeIfNeeded()
-            XCTAssertLessThanOrEqual(tabs.frame.maxX, sidebar.view.bounds.maxX)
-            XCTAssertGreaterThanOrEqual(tabs.frame.minX, 0)
-        }
+        XCTAssertEqual(count, 101)
+        XCTAssertFalse(changed)
         sidebar.display([], ranges: [:])
-        XCTAssertEqual(tabs.label(forSegment: 1), sidebarString("Notes"))
+        XCTAssertEqual(count, 0)
         XCTAssertFalse(sidebar.isShowingNotes)
     }
 
     func testHiddenRevisionIsRevealableAndDistinctFromMissingText() throws {
-        let (sidebar, window, _) = try fixture()
+        let (sidebar, window) = try fixture()
         defer { window.close() }
         let previous = try note(previous: true)
         let current = try note(previous: false)
@@ -83,11 +91,11 @@ final class ReviewWorkspaceSidebarTests: XCTestCase {
         var revealed: [UUID] = []
         sidebar.selectNote = { revealed.append($0.id) }
         sidebar.display([previous, current], ranges: ranges, reveal: previous.id, revealable: [previous.id])
-        sidebar.view.layoutSubtreeIfNeeded()
+        window.contentView?.layoutSubtreeIfNeeded()
         let details = try XCTUnwrap(
-            controls(NSTextView.self, in: sidebar.view).first { !$0.isHiddenOrHasHiddenAncestor })
+            controls(NSTextView.self, in: sidebar.notesView).first { !$0.isHiddenOrHasHiddenAncestor })
         let table = try XCTUnwrap(
-            controls(NSTableView.self, in: sidebar.view).first { !$0.isHiddenOrHasHiddenAncestor })
+            controls(NSTableView.self, in: sidebar.notesView).first { !$0.isHiddenOrHasHiddenAncestor })
         func label(_ row: Int) throws -> String {
             let cell = try XCTUnwrap(sidebar.tableView(table, viewFor: table.tableColumns.first, row: row))
             return try XCTUnwrap(cell.accessibilityLabel())
@@ -106,8 +114,8 @@ final class ReviewWorkspaceSidebarTests: XCTestCase {
         XCTAssertEqual(revealed, [previous.id])
     }
 
-    func testOneClickToChangedFilesPreservesTheCurrentBaselineAndNote() throws {
-        let (sidebar, window, tabs) = try fixture()
+    func testFileScopeAndNotesRemainIndependentWithoutChangingTheBaseline() throws {
+        let (sidebar, window) = try fixture()
         defer { window.close() }
         let target = GitComparisonBranch(ref: "refs/heads/main", name: "main", isRemote: false)
         let baseline = GitComparisonBaseline.branch(target.ref)
@@ -117,26 +125,24 @@ final class ReviewWorkspaceSidebarTests: XCTestCase {
         sidebar.display([request], ranges: [request.id: NSRange(location: 0, length: 1)], reveal: request.id)
         sidebar.onOpenFile = { _ in XCTFail("Changing the sidebar must preserve the open document.") }
         sidebar.comparisonFooter.onBaselineChange = { _ in XCTFail("The comparison baseline must stay pinned.") }
-        var tabsChosen: [Bool] = []
-        sidebar.onTabChange = { tabsChosen.append($0) }
-        window.setContentSize(NSSize(width: 205, height: 420))
-        sidebar.view.layoutSubtreeIfNeeded()
-        let buttons = controls(NSButton.self, in: sidebar.view).filter { !$0.isHiddenOrHasHiddenAncestor }
-        let shortcut = try XCTUnwrap(buttons.first { $0.toolTip == workspaceNoteString("Show Changed Files") })
-        let add = try XCTUnwrap(buttons.first { $0.toolTip == reviewString("Add Document Comment…") })
-        XCTAssertLessThanOrEqual(shortcut.frame.maxX, add.frame.minX)
-        try press(shortcut)
-        XCTAssertFalse(sidebar.isShowingNotes)
+        var scopeChanges = 0
+        sidebar.onScopeChange = { scopeChanges += 1 }
+        window.setContentSize(NSSize(width: 410, height: 420))
+        window.contentView?.layoutSubtreeIfNeeded()
+        let scope = try XCTUnwrap(sidebar.view.subviews.compactMap { $0 as? NSPopUpButton }.first)
+        XCTAssertFalse(scope.isHidden)
+        scope.selectItem(withTitle: sidebarString("Changed files"))
+        try press(scope)
+        XCTAssertEqual(scopeChanges, 1)
+        XCTAssertTrue(sidebar.isShowingNotes)
         XCTAssertTrue(sidebar.isShowingChangedFiles)
-        XCTAssertEqual(tabs.toolTip(forSegment: 0), workspaceNoteString("Show Changed Files"))
-        tabs.selectedSegment = 1
-        try press(tabs)
-        XCTAssertTrue(shortcut.isHiddenOrHasHiddenAncestor)
         XCTAssertEqual(sidebar.selectedNote?.id, request.id)
-        tabs.selectedSegment = 0
-        try press(tabs)
-        XCTAssertEqual(tabsChosen, [false, true, false])
+        sidebar.setNotesVisible(false)
+        XCTAssertNil(sidebar.selectedNote)
         XCTAssertTrue(sidebar.isShowingChangedFiles)
+        sidebar.setNotesVisible(true)
+        XCTAssertEqual(sidebar.selectedNote?.id, request.id)
+        XCTAssertEqual(scopeChanges, 1)
         let selected = sidebar.comparisonFooter.makeBaselineMenu().items.first { $0.state == .on }
         XCTAssertEqual(selected?.representedObject as? GitComparisonBaseline, baseline)
     }

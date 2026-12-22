@@ -2,8 +2,7 @@ import Foundation
 import ReaderRendering
 
 func gitHubReviewString(_ key: String) -> String {
-    let bundle: Bundle = Bundle.main.bundleURL.pathExtension == "app" ? .main : .module
-    return bundle.localizedString(forKey: key, value: nil, table: "GitHubReview")
+    localized(key, table: "GitHubReview")
 }
 
 struct GitHubReviewPreview {
@@ -17,7 +16,7 @@ struct GitHubReviewPreview {
         let patch: String?
     }
 
-    // Omitting event creates one pending review. There is deliberately no submission option.
+    // GitHub saves a pending review when the event is omitted.
     struct Payload: Encodable {
         struct Comment: Encodable {
             enum CodingKeys: String, CodingKey {
@@ -26,27 +25,31 @@ struct GitHubReviewPreview {
                 case startSide = "start_side"
             }
             let path: String
-            let body: String
+            var body: String
             let side: String
             let line: Int
             let startLine: Int?
             let startSide: String?
+
+            var location: String {
+                let revision = gitHubReviewString(side == "LEFT" ? "Previous" : "Current")
+                let start = startLine.map { "\($0)–" } ?? ""
+                return "\(path) · \(revision) · \(start)\(line)"
+            }
         }
         enum CodingKeys: String, CodingKey {
-            case comments, body
+            case comments, body, event
             case commitID = "commit_id"
         }
+        enum Event: String, Encodable { case comment = "COMMENT" }
+        let event: Event?
         let commitID: String
         let comments: [Comment]
         let body: String?
 
         var text: String {
-            var blocks = comments.map { item in
-                let side = gitHubReviewString(item.side == "LEFT" ? "Previous" : "Current")
-                let start = item.startLine.map { "\($0)–" } ?? ""
-                return "\(item.path) · \(side) · \(start)\(item.line)\n\(item.body)"
-            }
-            if let body { blocks.append(gitHubReviewString("Review summary") + "\n" + body) }
+            var blocks = comments.map { $0.location + "\n" + $0.body }
+            if let body { blocks.insert(gitHubReviewString("Review summary") + "\n" + body, at: 0) }
             return blocks.joined(separator: "\n\n")
         }
     }
@@ -66,7 +69,10 @@ struct GitHubReviewPreview {
         readBlob: (String, String) -> Data?
     ) {
         self.head = head
-        var fingerprints: [String: String] = [:]
+        var fingerprints: [Data: String] = [:]
+        // Git paths are byte sequences. Swift String equality would collapse distinct
+        // filenames that use different Unicode normalization forms.
+        let byPath = Dictionary(grouping: files, by: { Data($0.filename.utf8) })
         for draft in drafts where ReviewDraft.shareable(draft.note) {
             let note = draft.note
             guard let path = CheckpointFile.path(of: draft.url.standardizedFileURL, in: root) else { continue }
@@ -84,12 +90,14 @@ struct GitHubReviewPreview {
                 else { return nil }
                 let previous = anchor.side == "previous"
                 guard let commit = previous ? mergeBase : head,
+                    anchor.comparisonHead == head || (!previous && anchor.comparisonHead == nil),
                     anchor.commit == commit || (!previous && anchor.commit == nil),
-                    let file = files.first(where: { $0.filename == path }), let patch = file.patch
+                    let candidates = byPath[Data(path.utf8)], candidates.count == 1,
+                    let file = candidates.first, let patch = file.patch
                 else { return nil }
                 let original = previous ? file.previousFilename ?? path : path
-                guard anchor.path == nil || anchor.path == original else { return nil }
-                let key = commit + ":" + original
+                if let path = anchor.path, !path.utf8.elementsEqual(original.utf8) { return nil }
+                let key = Data((commit + ":" + original).utf8)
                 if fingerprints[key] == nil, let bytes = readBlob(commit, original),
                     let source = String(data: bytes, encoding: .utf8)
                 {
@@ -114,10 +122,61 @@ struct GitHubReviewPreview {
         }
     }
 
-    func payload(includeSummary: Bool) -> Payload? {
+    // Keep replacements local to this preview. A new PR or refreshed head gets a fresh preview.
+    private(set) var replacements: [Int: String] = [:]
+
+    func originalLines(at index: Int) -> String? {
+        guard comments.indices.contains(index), comments[index].side == "RIGHT",
+            let text = matchedDrafts[index].source, let range = matchedDrafts[index].note.source?.range
+        else { return nil }
+        // GitHub replaces entire lines, even when the reviewer selected just one word.
+        let source = text as NSString
+        let prefix = NSRange(location: 0, length: range.location)
+        let previous = source.range(of: "\n", options: [.literal, .backwards], range: prefix)
+        let start = previous.location == NSNotFound ? 0 : NSMaxRange(previous)
+        let last = NSMaxRange(range) - 1
+        let next = source.range(of: "\n", options: .literal, range: NSRange(last..<source.length))
+        let end = next.location == NSNotFound ? source.length : next.location
+        guard end >= start, end - start <= 65_536 else { return nil }
+        var original = source.substring(with: NSRange(start..<end))
+        if original.hasSuffix("\r") { original.removeLast() }
+        return original.replacingOccurrences(of: "\r\n", with: "\n")
+    }
+
+    mutating func suggest(_ replacement: String?, at index: Int) -> Bool {
+        guard let original = originalLines(at: index) else { return false }
+        guard let replacement else {
+            replacements[index] = nil
+            return true
+        }
+        let value = replacement.replacingOccurrences(of: "\r\n", with: "\n")
+        guard !value.utf8.elementsEqual(original.utf8), !value.contains("\r"),
+            !value.contains("\0"), value.utf8.count + comments[index].body.utf8.count < 65_000
+        else { return false }
+        replacements[index] = value
+        return true
+    }
+
+    private func outgoingComments() -> [Payload.Comment] {
+        var result = comments
+        for (index, replacement) in replacements {
+            // A Markdown example may contain its own closing backticks.
+            let longest = replacement.utf8.split { $0 != 96 }.map(\.count).max() ?? 0
+            let fence = String(repeating: "`", count: max(3, longest + 1))
+            let lines = replacement.isEmpty ? "" : replacement + "\n"
+            result[index].body += "\n\n" + fence + "suggestion\n" + lines + fence
+        }
+        return result
+    }
+
+    func payload(includeSummary: Bool, submit: Bool = false, introduction: String = "") -> Payload? {
         let summary = includeSummary && !unmatched.isEmpty ? unmatched.joined(separator: "\n\n") : nil
         guard !comments.isEmpty || summary != nil else { return nil }
-        return Payload(commitID: head, comments: comments, body: summary)
+        let message = introduction.trimmingCharacters(in: .whitespacesAndNewlines)
+        let body = [message.isEmpty ? nil : message, summary].compactMap { $0 }.joined(separator: "\n\n")
+        return Payload(
+            event: submit ? .comment : nil, commitID: head, comments: outgoingComments(),
+            body: body.isEmpty ? (submit ? gitHubReviewString("defaultSummary") : nil) : body)
     }
 
     // Git and the GitHub patch use LF line numbers. NSString offsets count UTF-16,
@@ -131,6 +190,10 @@ struct GitHubReviewPreview {
         let end = start + units.dropFirst(range.location).prefix(range.length - 1).count { $0 == 10 }
         let sourceLines = (source as NSString).components(separatedBy: "\n")
         let cr = CharacterSet(charactersIn: "\r")
+        // The diff prefix is one ASCII byte, even before a combining mark.
+        let space = UInt8(ascii: " ")
+        let deletion = UInt8(ascii: "-")
+        let change = previous ? deletion : UInt8(ascii: "+")
         var cursor = 0
         var matched = 0
         for line in (patch as NSString).components(separatedBy: "\n") {
@@ -144,12 +207,13 @@ struct GitHubReviewPreview {
                 matched = 0
                 continue
             }
-            guard let marker = line.first, marker == " " || marker == (previous ? "-" : "+") else { continue }
+            guard let marker = line.utf8.first, marker == space || marker == change else { continue }
             if (start...end).contains(cursor) {
                 // Only deletions belong on LEFT. Unchanged context belongs on RIGHT.
-                guard !previous || marker == "-", cursor <= sourceLines.count,
-                    line.dropFirst().trimmingCharacters(in: cr).utf8.elementsEqual(
-                        sourceLines[cursor - 1].trimmingCharacters(in: cr).utf8)
+                guard !previous || marker == deletion, cursor <= sourceLines.count,
+                    String(decoding: line.utf8.dropFirst(), as: UTF8.self).trimmingCharacters(in: cr).utf8
+                        .elementsEqual(
+                            sourceLines[cursor - 1].trimmingCharacters(in: cr).utf8)
                 else { return nil }
                 matched += 1
                 if matched == end - start + 1 { return start...end }

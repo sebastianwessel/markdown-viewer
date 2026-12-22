@@ -13,9 +13,34 @@ final class RawCodeHighlightTests: XCTestCase {
         return try XCTUnwrap(text.attribute(.foregroundColor, at: start, effectiveRange: nil) as? NSColor)
     }
 
-    func testBashAndEnvRetainColorsCopyTextAndOffsetsAcrossReviewModes() throws {
+    func testRawParseSkipsMediaBeforeProjectingSourceStyles() throws {
+        let source = """
+            # ![Map](https://example.org/atlas.png)
+
+            ```mermaid
+            graph TD
+              A --> B
+            ```
+            """
+        let parsed = try MarkdownDocument(source: source, directory: nil)
+        XCTAssertTrue(parsed.downloads.isEmpty)
+        XCTAssertTrue(parsed.themedMedia.isEmpty)
+        XCTAssertFalse(parsed.text.string.contains("\u{fffc}"))
+        XCTAssertTrue(parsed.text.string.contains("A --> B"))
+        let raw = try MarkdownDocument(raw: source)
+        XCTAssertEqual(raw.headings.map(\.title), ["Map"])
+        XCTAssertEqual(raw.text.string, source)
+        XCTAssertNotEqual(try ink("# !", in: raw.text), .labelColor)
+    }
+
+    func testHighlightedFencesRetainColorsCopyTextAndOffsetsAcrossReviewModes() throws {
         _ = NSApplication.shared
         let snippets = [
+            (
+                "language-TSX:Example.tsx", "tsx",
+                "const card = (name: string) => <span data-label=\"winter 🦊\">{name}</span>;\r\n",
+                ["const", "card", "name:", "string", "<span", "data-label", "\"winter"]
+            ),
             (
                 "{.Bash linenos}", "bash", "export VERSION=\"winter 🦊\"\r\ngit status --short\r\n# note\r\n",
                 ["export", "VERSION", "\"winter", "git", "--short", "# note"]

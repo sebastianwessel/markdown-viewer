@@ -92,6 +92,7 @@ extension ReaderView {
         }
         selectionToolbar = toolbar
         textView.addSubview(toolbar)
+        toolbar.layoutSubtreeIfNeeded()
         NSAccessibility.post(element: self, notification: .layoutChanged)
     }
 
@@ -145,6 +146,13 @@ extension ReaderView {
                 range: range, perform: index == 0 ? actions.comment : actions.highlight)
             result.insertItem(item, at: index)
         }
+        if let history = selectionHistory?() {
+            let item = NSMenuItem(title: history.title, action: #selector(useSelectionMenu(_:)), keyEquivalent: "")
+            item.image = NSImage(systemSymbolName: "clock.arrow.circlepath", accessibilityDescription: nil)
+            item.target = self
+            item.representedObject = MenuSelection(range: range, perform: history.perform)
+            result.insertItem(item, at: 2)
+        }
         return result
     }
 
@@ -169,7 +177,7 @@ extension Array where Element == NSRect {
 }
 
 @MainActor
-final class SelectionToolbar: NSVisualEffectView {
+final class SelectionToolbar: NSView {
     let viewport: NSRect
     let selection: NSRange
     let buttons: [NSButton]
@@ -182,13 +190,11 @@ final class SelectionToolbar: NSVisualEffectView {
         selection = reader.textView.selectedRange()
         buttons = [NSButton(), NSButton()]
         super.init(frame: .zero)
-        material = .popover
-        blendingMode = .withinWindow
-        wantsLayer = true
-        layer?.cornerRadius = 9
-        layer?.cornerCurve = .continuous
-        layer?.borderWidth = 1
-        layer?.borderColor = NSColor.separatorColor.cgColor
+        let content = NSView()
+        let background = ReaderChrome.glass(around: content)
+        background.frame = bounds
+        background.autoresizingMask = [.width, .height]
+        addSubview(background)
         for (index, button) in buttons.enumerated() {
             let title = index == 0 ? actions.commentTitle : actions.highlightTitle
             let symbol = index == 0 ? "text.bubble" : "highlighter"
@@ -205,7 +211,7 @@ final class SelectionToolbar: NSVisualEffectView {
             button.showsBorderOnlyWhileMouseInside = true
             button.target = self
             button.action = #selector(activate(_:))
-            addSubview(button)
+            content.addSubview(button)
         }
     }
 
@@ -219,7 +225,7 @@ final class SelectionToolbar: NSVisualEffectView {
             widths[index] = 32
         }
         let width = widths.reduce(10, +)
-        let height: CGFloat = 34
+        let height: CGFloat = ReaderChrome.actionSize + 8
         guard area.width >= width, area.height >= height else { return false }
         let center = min(max(pointer?.x ?? anchor.midX, anchor.minX), anchor.maxX)
         let x = min(max(area.minX, center - width / 2), area.maxX - width)

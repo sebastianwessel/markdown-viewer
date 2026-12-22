@@ -19,6 +19,7 @@ final class ReaderReviewFlow {
     var onRefresh: (() -> Void)?
     var onHandoffStatusChange: (() -> Void)?
     var branchScope: (() -> ReviewBranchScope?)?
+    var hasGitHubOrigin: ((URL) -> Bool)?
     var preferredPull: (() -> GitHubReviewClient.Pull?)?
 
     func bind(window: NSWindow, sidebar: ReviewSidebar, controller: ReviewController) {
@@ -42,7 +43,7 @@ final class ReaderReviewFlow {
         controller?.reviewRoot = request == nil ? root : nil
         if self.root != root {
             self.root = root
-            reflectChange(false)
+            reflectChange((exists: false, changed: false))
             inspect()
         }
     }
@@ -102,25 +103,31 @@ final class ReaderReviewFlow {
         guard let root else { return }
         inspection?.cancel()
         inspection = Task { [weak self] in
-            let check = Task.detached(priority: .utility) { Self.hasOutstandingChanges(root: root) }
-            let changed = await withTaskCancellationHandler(
+            let check = Task.detached(priority: .utility) { Self.historyStatus(root: root) }
+            let status = await withTaskCancellationHandler(
                 operation: { await check.value }, onCancel: { check.cancel() })
             guard !Task.isCancelled else { return }
-            self?.reflectChange(changed)
-            if returning && changed { self?.onRefresh?() }
+            self?.reflectChange(status)
+            if returning && status.changed { self?.onRefresh?() }
         }
     }
 
-    nonisolated static func hasOutstandingChanges(root: URL) -> Bool {
+    nonisolated static func historyStatus(root: URL) -> (exists: Bool, changed: Bool) {
         let store = ReviewCheckpointStore(root: root)
-        guard let latest = try? store.latest() else { return false }
-        return store.needsReview(latest)
+        // Keep history reachable for diagnostics even if no saved snapshot could be read.
+        var unreadable = false
+        do {
+            guard let latest = try store.latest(onUnreadable: { unreadable = true }) else { return (unreadable, false) }
+            return (true, store.needsReview(latest))
+        } catch { return (true, false) }
     }
 
-    private func reflectChange(_ changed: Bool) {
+    private func reflectChange(_ status: (exists: Bool, changed: Bool)) {
+        let changed = status.changed
         let notify = hasChanges != changed
         hasChanges = changed
-        sidebar?.actions.setChanged(changed)
+        controller?.hasReviewHistory = status.exists
+        sidebar?.actions.setChanged(changed, historyAvailable: status.exists)
         sidebar?.indicateChanges(changed)
         if notify { onHandoffStatusChange?() }
     }
@@ -152,7 +159,9 @@ final class ReaderReviewFlow {
 
     func makeWorkspace(root: URL, drafts: [ReviewDraft], checking: Bool) -> ReviewWorkspace {
         let branch = request == nil ? branchScope?() : nil
-        let workspace = ReviewWorkspace(root: root, drafts: drafts, checking: checking, branch: branch)
+        let pull = branch?.isReady == true ? preferredPull?() : nil
+        let workspace = ReviewWorkspace(
+            root: root, drafts: drafts, checking: checking, branch: branch, prefersGitHub: pull != nil)
         workspace.activeDocumentURL = document
         if let request {
             workspace.onReturnFeedback = { [weak self, weak request] text in
@@ -161,8 +170,7 @@ final class ReaderReviewFlow {
                 cancelRequest()
             }
         }
-        if FileManager.default.fileExists(atPath: root.appendingPathComponent(".git").path) {
-            let pull = branch?.isReady == true ? preferredPull?() : nil
+        if ReaderDistribution.current.supportsExternalTools, hasGitHubOrigin?(root) == true {
             workspace.onGitHub = { parent, selection, completion in
                 GitHubReviewSheet.present(
                     on: parent, root: root, drafts: selection, preferredPull: pull, completion: completion)

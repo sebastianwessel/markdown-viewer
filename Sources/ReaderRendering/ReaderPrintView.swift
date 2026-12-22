@@ -60,19 +60,16 @@ final class ReaderPrintView: NSView {
         typesetter.textContainer?.size = NSSize(width: width, height: .greatestFiniteMagnitude)
         storage.setAttributedString(document.text)
         ReaderTextStyle.apply(size, original: document.text, to: storage)
-        let all = NSRange(location: 0, length: storage.length)
-        document.text.enumerateAttribute(.attachment, in: all) { value, range, _ in
-            guard let media = value as? MediaAttachment else { return }
-            let image = media.media?.image(for: self.paperAppearance) ?? media.image
-            let copy = MediaAttachment(image: image, title: media.title)
-            copy.displayWidth = media.displayWidth ?? image?.size.width
-            copy.displayHeight = min(media.displayHeight ?? height, height * 0.9)
-            storage.addAttribute(.attachment, value: copy, range: range)
-        }
         for item in document.disclosures {
             // Disclosure controls are screen affordances. Retain the summary and
             // all body paragraphs in the printed document.
             storage.removeAttribute(.link, range: item.summary)
+            if let style = storage.attribute(.paragraphStyle, at: item.summary.location, effectiveRange: nil)
+                as? NSParagraphStyle, let heading = style.mutableCopy() as? NSMutableParagraphStyle
+            {
+                heading.headerLevel = 3
+                storage.addAttribute(.paragraphStyle, value: heading, range: item.summary)
+            }
             if let marker = storage.attribute(.attachment, at: item.summary.location, effectiveRange: nil) as? NSTextAttachment,
                marker === item.marker {
                 let position = NSRange(location: item.summary.location, length: 1)
@@ -89,6 +86,22 @@ final class ReaderPrintView: NSView {
             }
         }
 
+        // Expand unresolved image labels into searchable text after processing
+        // the document's fixed disclosure and table ranges.
+        let all = NSRange(location: 0, length: storage.length)
+        storage.enumerateAttribute(.attachment, in: all, options: .reverse) { value, range, _ in
+            guard let media = value as? MediaAttachment else { return }
+            guard let image = media.media?.image(for: self.paperAppearance) else {
+                storage.removeAttribute(.attachment, range: range)
+                storage.replaceCharacters(in: range, with: media.title)
+                return
+            }
+            let copy = MediaAttachment(image: image, title: media.title)
+            copy.displayWidth = media.displayWidth ?? image.size.width
+            copy.displayHeight = min(media.displayHeight ?? height, height * 0.9)
+            storage.addAttribute(.attachment, value: copy, range: range)
+        }
+
         if let properties = document.detachedFrontMatter {
             let prefix = NSTextStorage()
             let disclosure = DocumentProperties.append(properties, source: document.source, to: prefix) { _, _, _ in }
@@ -100,17 +113,30 @@ final class ReaderPrintView: NSView {
 
         layout.ensureLayout(for: content.documentRange)
         fragments.removeAll(keepingCapacity: true)
-        var boundaries: [CGFloat] = [0]
+        // Prefer a new paragraph or table row over splitting a short block.
+        // Retain every line as a fallback for content taller than a page.
+        var boundaries: [(y: CGFloat, preferred: Bool)] = []
+        var previousGroup: Int?
+        var followsHeading = false
         var bottom: CGFloat = 0
         layout.enumerateTextLayoutFragments(from: content.documentRange.location, options: [.ensuresLayout]) { fragment in
             self.fragments.append(fragment)
             let frame = fragment.layoutFragmentFrame
             bottom = max(bottom, frame.maxY)
+            guard let text = (fragment.textElement as? NSTextParagraph)?.attributedString, text.length > 0
+            else { return true }
+            let attributes = text.attributes(at: 0, effectiveRange: nil)
+            let group = (attributes[ReaderTextStyle.codeBlock] ?? attributes[ReaderTextStyle.displayMath]) as? Int
+            let startsBlock = group == nil || group != previousGroup
+            let row = attributes[ReaderTextStyle.tableRow] as? ReaderTableRow
+            let style = attributes[.paragraphStyle] as? NSParagraphStyle
             for line in fragment.textLineFragments where line.characterRange.length > 0 {
-                let top = frame.minY + line.typographicBounds.minY
-                // The first line's leading space belongs with it (including a code header).
-                boundaries.append(line === fragment.textLineFragments.first ? frame.minY : top)
+                let first = line === fragment.textLineFragments.first
+                let y = first ? frame.minY : frame.minY + line.typographicBounds.minY
+                boundaries.append((y, first && startsBlock && !followsHeading))
             }
+            previousGroup = group
+            followsHeading = (style?.headerLevel ?? 0) > 0 || row?.number == 0
             return true
         }
         bottom = max(1, ceil(bottom))
@@ -119,8 +145,14 @@ final class ReaderPrintView: NSView {
         var next = 0
         while top < bottom {
             let limit = min(bottom, top + height)
-            while next < boundaries.count && boundaries[next] <= limit { next += 1 }
-            let lastBreak = next > 0 ? boundaries[next - 1] : limit
+            var preferred: CGFloat?
+            while next < boundaries.count && boundaries[next].y <= limit {
+                if boundaries[next].preferred { preferred = boundaries[next].y }
+                next += 1
+            }
+            // Avoid leaving more than a third of a page empty for long blocks.
+            let lineBreak = next > 0 ? boundaries[next - 1].y : limit
+            let lastBreak = preferred.flatMap { $0 >= limit - height / 3 ? $0 : nil } ?? lineBreak
             let end = limit == bottom || lastBreak <= top ? limit : lastBreak
             pages.append(CGRect(x: 0, y: top, width: width, height: end - top))
             top = end

@@ -1,0 +1,274 @@
+import AppKit
+import XCTest
+
+@testable import ReaderApp
+
+@MainActor
+final class TimelineBarTests: XCTestCase {
+    private let items = (0..<9).map { index in
+        TimelineBar.Item(
+            date: Date(timeIntervalSince1970: 1_748_880_000 + Double(index * 86400)),
+            title: "Rollout limit \(index)", author: "Mira West", commit: index < 8 ? "1234abcd56" : nil)
+    }
+
+    private func controls(_ view: NSView) -> [NSControl] {
+        view.subviews.flatMap { child in
+            if let control = child as? NSControl { return [control] }
+            return controls(child)
+        }
+    }
+
+    private func button(_ key: String, in bar: TimelineBar) throws -> NSButton {
+        let label = localized(key, table: "TimelineBar")
+        return try XCTUnwrap(controls(bar).compactMap { $0 as? NSButton }.first { $0.accessibilityLabel() == label })
+    }
+
+    func testReadingRulerLeavesRoomForButtonsAndHidesOnlyTheCompactScopePicker() throws {
+        _ = NSApplication.shared
+        for width: CGFloat in [350, 520, 800] {
+            let bar = TimelineBar(frame: NSRect(x: 0, y: 0, width: width, height: 32))
+            bar.reading = true
+            bar.update(items: items, selected: 1, scope: "Frage", focused: true, partial: false)
+            bar.layoutSubtreeIfNeeded()
+            XCTAssertEqual(bar.intrinsicContentSize.height, 32)
+            let picker = try XCTUnwrap(controls(bar).compactMap { $0 as? NSSegmentedControl }.first)
+            XCTAssertEqual(picker.isHidden, width < 380 + picker.intrinsicContentSize.width)
+            let slider = try XCTUnwrap(controls(bar).compactMap { $0 as? NSSlider }.first)
+            XCTAssertGreaterThan(slider.frame.width, 90)
+            let visible = controls(bar).filter { !$0.isHiddenOrHasHiddenAncestor }
+            for (index, control) in visible.enumerated() {
+                let frame = control.convert(control.bounds, to: bar)
+                XCTAssertTrue(bar.bounds.contains(frame))
+                for other in visible.dropFirst(index + 1) {
+                    XCTAssertFalse(frame.intersects(other.convert(other.bounds, to: bar)))
+                }
+            }
+            let labels = visible.compactMap { $0 as? NSTextField }
+            XCTAssertTrue(labels.contains { $0.stringValue == "2 / \(items.count)" })
+            bar.update(items: items, selected: 2, scope: "Frage", focused: true, partial: true)
+            bar.layoutSubtreeIfNeeded()
+            XCTAssertTrue(labels.contains { $0.stringValue == "3 / \(items.count)" })
+            XCTAssertTrue(labels.contains { $0.stringValue == localized("partialLabel", table: "TimelineBar") })
+            try button("latest", in: bar).performClick(nil)
+            XCTAssertEqual(slider.integerValue, items.count - 1)
+        }
+    }
+
+    func testCompactAndExpandedTimelineKeepNavigationAndScopeVisible() throws {
+        _ = NSApplication.shared
+        let view = NSView(frame: NSRect(x: 0, y: 0, width: 400, height: 150))
+        let controller = NSViewController()
+        controller.view = view
+        let window = NSWindow(contentViewController: controller)
+        defer { window.close() }
+        let bar = TimelineBar()
+        bar.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(bar)
+        NSLayoutConstraint.activate([
+            bar.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -8),
+            bar.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 12),
+            bar.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -12),
+        ])
+        let slider = try XCTUnwrap(controls(bar).compactMap { $0 as? NSSlider }.first)
+        let picker = try XCTUnwrap(controls(bar).compactMap { $0 as? NSSegmentedControl }.first)
+        var focus: [Bool] = []
+        bar.onFocus = { focus.append($0) }
+        bar.update(items: items, selected: 3, scope: "Absatz", focused: true, partial: true)
+        for width: CGFloat in [400, 760] {
+            window.setContentSize(NSSize(width: width, height: 150))
+            window.appearance = NSAppearance(named: width == 400 ? .darkAqua : .aqua)
+            view.layoutSubtreeIfNeeded()
+            XCTAssertEqual(bar.bounds.height, 48)
+            XCTAssertTrue(picker.isHidden)
+            let ruler = slider.convert(slider.bounds, to: bar)
+            XCTAssertGreaterThan(ruler.width, 100)
+            try button("expand", in: bar).performClick(nil)
+            view.layoutSubtreeIfNeeded()
+            XCTAssertEqual(bar.bounds.height, 96)
+            XCTAssertEqual(slider.convert(slider.bounds, to: bar), ruler)
+            XCTAssertFalse(picker.isHidden)
+            XCTAssertEqual(picker.label(forSegment: 1), "Absatz")
+            let visible = controls(bar).filter { !$0.isHiddenOrHasHiddenAncestor }
+            for (index, control) in visible.enumerated() {
+                let frame = control.convert(control.bounds, to: bar)
+                XCTAssertTrue(bar.bounds.contains(frame))
+                for other in visible.dropFirst(index + 1) {
+                    XCTAssertFalse(frame.intersects(other.convert(other.bounds, to: bar)))
+                }
+            }
+            picker.selectedSegment = width == 400 ? 0 : 1
+            XCTAssertTrue(picker.sendAction(picker.action, to: picker.target))
+            try button("collapse", in: bar).performClick(nil)
+        }
+        XCTAssertEqual(focus, [false, true])
+        bar.update(items: items, selected: 1, scope: nil, focused: false, partial: false)
+        try button("expand", in: bar).performClick(nil)
+        view.layoutSubtreeIfNeeded()
+        XCTAssertTrue(picker.isHidden)
+    }
+
+    func testDateRulerMouseWheelKeyboardAndAccessibilityFollowTheSameChanges() throws {
+        _ = NSApplication.shared
+        let bar = TimelineBar(frame: NSRect(x: 0, y: 0, width: 400, height: 48))
+        bar.update(items: items, selected: 8, scope: nil, focused: false, partial: true)
+        bar.layoutSubtreeIfNeeded()
+        let slider = try XCTUnwrap(controls(bar).compactMap { $0 as? NSSlider }.first)
+        let summary = try XCTUnwrap(slider.accessibilityValueDescription())
+        XCTAssertTrue(summary.contains(localized("workingCopy", table: "ComparisonFooter")))
+        XCTAssertTrue(summary.contains(localized("partial", table: "TimelineBar")))
+        var selection: [Int] = []
+        bar.onSelect = { selection.append($0) }
+        let hover = try XCTUnwrap(
+            NSEvent.mouseEvent(
+                with: .mouseMoved, location: slider.convert(NSPoint(x: slider.bounds.midX, y: 14), to: nil),
+                modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, eventNumber: 0, clickCount: 0,
+                pressure: 0))
+        slider.mouseMoved(with: hover)
+        XCTAssertTrue(slider.toolTip?.contains(items[4].title) == true)
+        XCTAssertTrue(slider.toolTip?.contains(items[4].author) == true)
+        XCTAssertEqual(slider.integerValue, 8)
+        XCTAssertEqual(slider.accessibilityValueDescription(), summary)
+        XCTAssertTrue(selection.isEmpty)
+        let click = try XCTUnwrap(
+            NSEvent.mouseEvent(
+                with: .leftMouseDown, location: slider.convert(NSPoint(x: -10, y: 14), to: nil), modifierFlags: [],
+                timestamp: 0, windowNumber: 0, context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
+        slider.mouseDown(with: click)
+        XCTAssertEqual(slider.toolTip, timelineString("scrub"))
+        XCTAssertFalse(slider.accessibilityPerformDecrement())
+        XCTAssertFalse(try button("older", in: bar).isEnabled)
+        let drag = try XCTUnwrap(
+            NSEvent.mouseEvent(
+                with: .leftMouseDragged, location: slider.convert(NSPoint(x: slider.bounds.midX, y: 14), to: nil),
+                modifierFlags: [], timestamp: 1, windowNumber: 0, context: nil, eventNumber: 2, clickCount: 1,
+                pressure: 1))
+        slider.mouseDragged(with: drag)
+        slider.mouseDragged(with: drag)
+        XCTAssertEqual(selection, [0, 4])
+        let event = try XCTUnwrap(
+            CGEvent(
+                scrollWheelEvent2Source: nil, units: .line, wheelCount: 1,
+                wheel1: 1, wheel2: 0, wheel3: 0))
+        slider.scrollWheel(with: try XCTUnwrap(NSEvent(cgEvent: event)))
+        let key = try XCTUnwrap(
+            NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [], timestamp: 1,
+                windowNumber: 0, context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: false,
+                keyCode: 123))
+        slider.keyDown(with: key)
+        XCTAssertTrue(slider.accessibilityPerformIncrement())
+        XCTAssertTrue(slider.accessibilityValueDescription()?.contains("1234abcd") == true)
+        try button("newer", in: bar).performClick(nil)
+        try button("last", in: bar).performClick(nil)
+        XCTAssertFalse(slider.accessibilityPerformIncrement())
+        XCTAssertFalse(try button("newer", in: bar).isEnabled)
+        XCTAssertEqual(selection, [0, 4, 5, 4, 5, 6, 8])
+    }
+
+    func testPointerPreviewIsTransientAndDoesNotNavigateOrReplaceCoverage() throws {
+        _ = NSApplication.shared
+        let bar = TimelineBar(frame: NSRect(x: 0, y: 0, width: 440, height: 32))
+        bar.reading = true
+        bar.update(items: items, selected: 8, scope: nil, focused: false, partial: true)
+        bar.layoutSubtreeIfNeeded()
+        bar.onSelect = { _ in XCTFail("Pointer inspection must not select a different revision") }
+        let ruler = try XCTUnwrap(controls(bar).compactMap { $0 as? NSSlider }.first)
+        let value = try XCTUnwrap(ruler.accessibilityValueDescription())
+        XCTAssertTrue(value.contains(timelineString("partial")))
+        let event = try XCTUnwrap(
+            NSEvent.mouseEvent(
+                with: .mouseMoved, location: ruler.convert(NSPoint(x: ruler.bounds.midX, y: 12), to: nil),
+                modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, eventNumber: 0, clickCount: 0,
+                pressure: 0))
+        func render() throws -> Data {
+            let image = try XCTUnwrap(ruler.bitmapImageRepForCachingDisplay(in: ruler.bounds))
+            ruler.cacheDisplay(in: ruler.bounds, to: image)
+            return try XCTUnwrap(image.representation(using: .png, properties: [:]))
+        }
+        let resting = try render()
+        ruler.mouseEntered(with: event)
+        XCTAssertTrue(ruler.toolTip?.contains(items[4].title) == true)
+        XCTAssertNotEqual(try render(), resting)
+        ruler.mouseExited(with: event)
+        XCTAssertEqual(ruler.toolTip, timelineString("scrub"))
+        XCTAssertEqual(try render(), resting)
+        XCTAssertEqual(ruler.accessibilityValueDescription(), value)
+        ruler.mouseEntered(with: event)
+        bar.update(items: [items[0]], selected: 0, scope: nil, focused: false, partial: false)
+        XCTAssertNil(ruler.toolTip)
+        XCTAssertFalse(ruler.isEnabled)
+    }
+
+    func testMinimumWidthAllowsDraggingToEveryStopWithoutLosingScopeOrPosition() throws {
+        _ = NSApplication.shared
+        let history = Array(repeating: items[0], count: 49)
+        for reading in [true, false] {
+            let bar = TimelineBar(frame: NSRect(x: 0, y: 0, width: 286, height: reading ? 32 : 48))
+            bar.reading = reading
+            bar.update(items: history, selected: 0, scope: "Absatz", focused: true, partial: true)
+            bar.layoutSubtreeIfNeeded()
+            let visible = controls(bar).filter { !$0.isHiddenOrHasHiddenAncestor }
+            let slider = try XCTUnwrap(visible.compactMap { $0 as? NSSlider }.first)
+            let buttons = visible.compactMap { $0 as? NSButton }.compactMap { $0.accessibilityLabel() }
+            let commands = ["older", "newer", reading ? "latest" : "last", "expand"]
+            XCTAssertEqual(Set(buttons), Set(commands.map(timelineString)))
+            XCTAssertGreaterThanOrEqual(slider.bounds.width, 100)
+            XCTAssertTrue(slider.accessibilityValueDescription()?.contains("Absatz") == true)
+            XCTAssertTrue(
+                visible.compactMap { $0 as? NSTextField }.contains {
+                    $0.stringValue == localized("partialLabel", table: "TimelineBar")
+                })
+            for (index, control) in visible.enumerated() {
+                let frame = control.convert(control.bounds, to: bar)
+                XCTAssertTrue(bar.bounds.contains(frame))
+                for other in visible.dropFirst(index + 1) {
+                    XCTAssertFalse(frame.intersects(other.convert(other.bounds, to: bar)))
+                }
+            }
+            var positions = [Int]()
+            bar.onSelect = { positions.append($0) }
+            for x in 0...Int(slider.bounds.width) {
+                let event = try XCTUnwrap(
+                    NSEvent.mouseEvent(
+                        with: .leftMouseDragged, location: slider.convert(NSPoint(x: x, y: 12), to: nil),
+                        modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil,
+                        eventNumber: x, clickCount: 1, pressure: 1))
+                slider.mouseDragged(with: event)
+            }
+            XCTAssertEqual(positions, Array(1...48))
+        }
+    }
+
+    func testDenseHistoryStaysNavigableAtCompactWidth() throws {
+        _ = NSApplication.shared
+        let bar = TimelineBar(frame: NSRect(x: 0, y: 0, width: 376, height: 48))
+        let slider = try XCTUnwrap(controls(bar).compactMap { $0 as? NSSlider }.first)
+        let history = Array(repeating: items[0], count: 48)
+        bar.update(items: history, selected: 0, scope: nil, focused: false, partial: true)
+        bar.layoutSubtreeIfNeeded()
+        let bitmap = try XCTUnwrap(slider.bitmapImageRepForCachingDisplay(in: slider.bounds))
+        slider.cacheDisplay(in: slider.bounds, to: bitmap)
+        XCTAssertGreaterThan(bitmap.pixelsWide, 100)
+        var selections: [Int] = []
+        bar.onSelect = { selections.append($0) }
+        for _ in 1..<48 { XCTAssertTrue(slider.accessibilityPerformIncrement()) }
+        XCTAssertFalse(slider.accessibilityPerformIncrement())
+        XCTAssertEqual(selections, Array(1..<48))
+        XCTAssertEqual(slider.integerValue, 47)
+    }
+
+    func testEmptyAndSingleRevisionNeverSendInvalidSelections() throws {
+        _ = NSApplication.shared
+        let bar = TimelineBar()
+        let slider = try XCTUnwrap(controls(bar).compactMap { $0 as? NSSlider }.first)
+        bar.onSelect = { _ in XCTFail("No other changes") }
+        for revisions in [[], [items[0]]] {
+            bar.update(items: revisions, selected: 8, scope: nil, focused: false, partial: false)
+            XCTAssertFalse(slider.isEnabled)
+            XCTAssertFalse(slider.accessibilityPerformIncrement())
+            for key in ["older", "newer", "last"] {
+                XCTAssertFalse(try button(key, in: bar).isEnabled)
+            }
+        }
+    }
+}

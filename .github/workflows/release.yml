@@ -1,69 +1,253 @@
 name: Release
+run-name: ${{ inputs.mode }} Markdown Viewer ${{ inputs.version }}
 
 on:
-  push:
-    tags: ['v*']
   workflow_dispatch:
     inputs:
-      tag:
-        description: Existing version tag (for example v1.2.3)
+      version:
+        description: Version in both Info.plists, without the v prefix
         required: true
+        default: '1.0.0'
         type: string
+      mode:
+        description: Rehearse signs and notarizes without publishing. Publish also updates GitHub and Homebrew.
+        type: choice
+        required: true
+        default: Rehearse
+        options: [Rehearse, Publish]
 
 permissions:
   contents: read
 
+concurrency:
+  group: release-markdown-viewer
+  cancel-in-progress: false
+
 jobs:
+  resolve:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+    steps:
+      - name: Require main, matching app and extension versions, and a new release
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = sebastianwessel/markdown-viewer
+          test "$GITHUB_REF" = refs/heads/main
+          [[ "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          repo="repos/$GITHUB_REPOSITORY"
+          test "$(gh api "$repo/commits/main" --jq .sha)" = "$GITHUB_SHA"
+          for file in App Preview; do
+            gh api "$repo/contents/Packaging/$file-Info.plist?ref=$GITHUB_SHA" --jq .content | base64 -d > info.plist
+            python3 -c 'import os,plistlib,sys; p=plistlib.load(open("info.plist","rb")); sys.exit(p["CFBundleShortVersionString"] != os.environ["VERSION"] or p["LSMinimumSystemVersion"] != "26.0")'
+          done
+          gh api "$repo/contents/docs/releases/v$VERSION.md?ref=$GITHUB_SHA" --jq .size | jq -e '. > 0'
+          latest="$(gh api "$repo/releases/latest" --jq .tag_name)"
+          if [[ "$latest" == "v$VERSION" ]] || ! printf '%s\n' "$latest" "v$VERSION" | sort -VC; then
+            echo "Choose a version newer than $latest." >&2
+            exit 1
+          fi
+          gh api "$repo/git/matching-refs/tags/v$VERSION" | jq -e --arg ref "refs/tags/v$VERSION" 'all(.[]; .ref != $ref)'
+          echo "tag=v$VERSION" >> "$GITHUB_OUTPUT"
   verify:
+    needs: resolve
     uses: ./.github/workflows/verify.yml
-    with:
-      ref: ${{ inputs.tag || github.ref }}
-  release:
-    needs: verify
+  package:
+    needs: [resolve, verify]
     runs-on: macos-26
-    timeout-minutes: 30
+    environment: release-signing
+    timeout-minutes: 60
+    env:
+      APP_VERSION: ${{ inputs.version }}
+      APP_BUILD_NUMBER: ${{ github.run_number }}
+    outputs:
+      artifact-id: ${{ steps.bundle.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the verified main commit
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          ./scripts/build-app.sh
+      - name: Sign, notarize, staple and assess the extracted archive
+        env:
+          DEVELOPER_ID_P12_BASE64: ${{ secrets.DEVELOPER_ID_P12_BASE64 }}
+          DEVELOPER_ID_PASSWORD: ${{ secrets.DEVELOPER_ID_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          NOTARY_KEY_BASE64: ${{ secrets.NOTARY_KEY_BASE64 }}
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
+        run: ./scripts/sign-release.sh
+      - name: Prepare the release and tap from the final archive
+        run: |
+          set -euo pipefail
+          ./scripts/prepare-release.sh
+          MD_RELEASE_VERSION="$APP_VERSION" MD_RELEASE_DIRECTORY="$PWD/build" \
+            xcrun swift test --force-resolved-versions --filter ReleaseDownloadTests
+      - name: Read the current Homebrew cask
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api repos/sebastianwessel/homebrew-tap/contents/Casks/markdown-viewer.rb --jq .content | base64 -D > build/current.rb
+      - name: Verify the Homebrew upgrade and fresh install before publication
+        run: ./scripts/check-homebrew-upgrade.sh build/current.rb
+      - name: Save verified release files
+        id: bundle
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos-release-${{ github.run_attempt }}
+          path: |
+            build/MarkdownViewer-macOS-*.zip
+            build/SHA256SUMS.txt
+            build/markdown-viewer.rb
+            build/release-highlights.md
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  publish:
+    if: inputs.mode == 'Publish'
+    needs: [resolve, package]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          ref: ${{ inputs.tag || github.ref }}
-          fetch-depth: 0
-      - name: Validate version and release source
-        id: version
+          artifact-ids: ${{ needs.package.outputs.artifact-id }}
+          merge-multiple: true
+      - name: Tag the tested commit and publish the verified ZIP and curated notes
         env:
-          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.resolve.outputs.tag }}
         run: |
-          if [[ ! "$RELEASE_TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
-            echo 'Release tags must have the form v1.2.3' >&2
+          set -euo pipefail
+          archive=MarkdownViewer-macOS-arm64.zip
+          sha256sum "$archive" | cmp - SHA256SUMS.txt
+          test -s release-highlights.md
+          repo="repos/$GH_REPO"
+          test "$(gh api "$repo/commits/main" --jq .sha)" = "$GITHUB_SHA"
+          latest="$(gh api "$repo/releases/latest" --jq .tag_name)"
+          if [[ "$latest" == "$RELEASE_TAG" ]] || ! printf '%s\n' "$latest" "$RELEASE_TAG" | sort -VC; then
+            echo "Choose a version newer than $latest." >&2
             exit 1
           fi
-          if [[ "$(git rev-parse "refs/tags/$RELEASE_TAG^{commit}")" != "$(git rev-parse HEAD)" ]]; then
-            echo 'The selected commit must match the release tag.' >&2
-            exit 1
+          # Ref creation refuses existing tags. A failed publication can retry the same commit.
+          ref="refs/tags/$RELEASE_TAG"
+          if ! gh api "$repo/git/refs" -f ref="$ref" -f sha="$GITHUB_SHA" --silent; then
+            test "$(gh api "$repo/git/ref/tags/$RELEASE_TAG" --jq .object.sha)" = "$GITHUB_SHA"
           fi
-          git fetch origin main
-          if ! git merge-base --is-ancestor HEAD origin/main; then
-            echo 'The release tag must point to a commit on main.' >&2
-            exit 1
-          fi
-          echo "version=${RELEASE_TAG#v}" >> "$GITHUB_OUTPUT"
-          echo "tag=$RELEASE_TAG" >> "$GITHUB_OUTPUT"
-      - name: Build release archive
-        env:
-          APP_VERSION: ${{ steps.version.outputs.version }}
-          APP_BUILD_NUMBER: ${{ github.run_number }}
-        run: |
-          ./scripts/build-app.sh
-          codesign --verify --deep --strict 'build/Markdown Viewer.app'
-          unzip -tq build/MarkdownViewer-macOS-*.zip
-          cd build
-          shasum -a 256 MarkdownViewer-macOS-*.zip > SHA256SUMS.txt
-      - name: Create GitHub release
+          gh release create "$RELEASE_TAG" "$archive" SHA256SUMS.txt \
+            --verify-tag --latest --title "Markdown Viewer ${RELEASE_TAG#v}" --notes-file release-highlights.md
+
+  # The environment is restricted to main. Only the push step sees the tap key.
+  homebrew:
+    if: inputs.mode == 'Publish' && github.repository == 'sebastianwessel/markdown-viewer'
+    needs: [resolve, package, publish]
+    runs-on: ubuntu-latest
+    environment: homebrew
+    concurrency: publish-homebrew-cask
+    timeout-minutes: 10
+    env:
+      RELEASE_TAG: ${{ needs.resolve.outputs.tag }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.package.outputs.artifact-id }}
+          merge-multiple: true
+      - name: Verify the published release metadata
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ steps.version.outputs.tag }}
         run: |
-          gh release create "$RELEASE_TAG" build/MarkdownViewer-macOS-*.zip build/SHA256SUMS.txt \
-            --verify-tag --generate-notes --title "$RELEASE_TAG" \
-            --notes 'This build is ad-hoc signed and is not notarized by Apple. macOS Gatekeeper may require explicit approval to open it.'
+          set -euo pipefail
+          archive=MarkdownViewer-macOS-arm64.zip
+          sha="$(sha256sum "$archive" | cut -d' ' -f1)"
+          # GitHub can take a moment to expose the new latest release and its asset digest.
+          for delay in 0 3 8 15; do
+            sleep "$delay"
+            if gh api "repos/$GITHUB_REPOSITORY/releases/latest" | jq -e --arg tag "$RELEASE_TAG" --arg digest "sha256:$sha" --arg name "$archive" \
+              '.tag_name == $tag and (.draft or .prerelease | not) and any(.assets[]; .name == $name and .digest == $digest and .state == "uploaded")'; then
+              break
+            fi
+            if [[ "$delay" == 15 ]]; then
+              echo 'Latest GitHub release does not match the verified tag and archive.' >&2
+              exit 1
+            fi
+          done
+      - name: Check public website and Homebrew downloads against the signed build
+        id: downloads
+        run: |
+          set -euo pipefail
+          base="https://github.com/$GITHUB_REPOSITORY/releases"
+          for route in "download/$RELEASE_TAG" latest/download; do
+            for file in MarkdownViewer-macOS-arm64.zip SHA256SUMS.txt; do
+              echo "Checking $route/$file"
+              curl --proto '=https' --fail --silent --show-error --location \
+                --max-time 60 --retry 3 "$base/$route/$file" | cmp - "$file"
+            done
+          done
+      - name: Read the tap
+        run: git clone --single-branch --branch main --depth 1 https://github.com/sebastianwessel/homebrew-tap.git tap
+      - name: Validate the cask transition
+        id: cask
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib, os, pathlib, re
+          path = pathlib.Path('tap/Casks/markdown-viewer.rb')
+          if path.is_symlink() or path.parent.is_symlink():
+              raise SystemExit('Unexpected cask symlink')
+          current = path.read_bytes()
+          candidate = pathlib.Path('markdown-viewer.rb').read_bytes()
+          version = os.environ['RELEASE_TAG'].removeprefix('v').encode()
+          digest = hashlib.sha256(pathlib.Path('MarkdownViewer-macOS-arm64.zip').read_bytes()).hexdigest().encode()
+          semver = rb'(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}'
+          field = rb'^  version "(' + semver + rb')"\n  sha256 "[0-9a-f]{64}"$'
+          previous = re.findall(field, current, re.M)
+          if len(previous) != 1 or not re.fullmatch(semver, version):
+              raise SystemExit('Invalid cask or release version')
+          fields = b'  version "' + version + b'"\n  sha256 "' + digest + b'"'
+          expected = re.sub(field, fields, current, flags=re.M)
+          # Only the published 0.3.0 archive still supports Sonoma.
+          if previous[0] == b'0.3.0':
+              expected = expected.replace(b'depends_on macos: :sonoma', b'depends_on macos: :tahoe')
+              expected = expected.replace(b'    This build is ad-hoc signed and lacks Apple notarization. macOS may block it.\n', b'')
+          if candidate != expected or b'  depends_on macos: :tahoe\n' not in candidate:
+              raise SystemExit('Unexpected cask content or checksum')
+          if current == candidate:
+              print('Homebrew already matches this release.')
+          elif tuple(map(int, previous[0].split(b'.'))) >= tuple(map(int, version.split(b'.'))):
+              raise SystemExit('Refusing to replace or downgrade a published cask')
+          else:
+              path.write_bytes(candidate)
+              with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
+                  print('changed=true', file=output)
+          PY
+      - name: Publish to the dedicated tap
+        if: steps.cask.outputs.changed == 'true'
+        working-directory: tap
+        env:
+          TAP_KEY: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          key="$(mktemp)"
+          trap 'rm -- "$key" "$key.hosts"' EXIT
+          printf '%s\n' "${TAP_KEY:?Missing tap deploy key}" > "$key"
+          unset TAP_KEY
+          echo 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl' > "$key.hosts"
+          export GIT_SSH_COMMAND="ssh -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$key.hosts -i $key"
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit -m "Update Markdown Viewer to $RELEASE_TAG" -- Casks/markdown-viewer.rb
+          git push git@github.com:sebastianwessel/homebrew-tap.git HEAD:refs/heads/main
+          echo "Published $RELEASE_TAG to [Homebrew](https://github.com/sebastianwessel/homebrew-tap/commit/$(git rev-parse HEAD))." >> "$GITHUB_STEP_SUMMARY"

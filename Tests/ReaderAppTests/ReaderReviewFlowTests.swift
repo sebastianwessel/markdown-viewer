@@ -48,12 +48,13 @@ final class ReaderReviewFlowTests: XCTestCase {
         }
         for excluded in [root.path, "old.md", "Personal reminder"] { XCTAssertFalse(preview.contains(excluded)) }
         XCTAssertEqual(drafts.first?.path(in: other), "Guide.md")
-        let checkpoint = try ReviewCheckpointStore(root: root).capture(drafts)
+        let history = ReviewCheckpointStore(root: root)
+        let checkpoint = try history.capture(drafts)
         XCTAssertNoThrow(try ReviewDraft.validate(drafts))
-        XCTAssertNoThrow(try ReviewDraft.validateFollowUp(checkpoint))
+        XCTAssertTrue(try history.staleRequests(in: checkpoint).isEmpty)
         try ReviewStore(document: url).update { $0[0].intent = .note }
         XCTAssertThrowsError(try ReviewDraft.validate(drafts)) { XCTAssertFalse($0.localizedDescription.isEmpty) }
-        XCTAssertThrowsError(try ReviewDraft.validateFollowUp(checkpoint))
+        XCTAssertEqual(try history.staleRequests(in: checkpoint), [request.id])
         XCTAssertThrowsError(try ReviewDraft.setResolved(true, for: request, at: url))
         XCTAssertEqual(try ReviewDraft.collect(root: root).count, 2)
         XCTAssertEqual(try Data(contentsOf: url), Data(original.utf8))
@@ -76,12 +77,14 @@ final class ReaderReviewFlowTests: XCTestCase {
         review.openDocument(at: url)
         let drafts = try ReviewDraft.collect(root: root)
         let store = ReviewCheckpointStore(root: root)
+        XCTAssertFalse(ReaderReviewFlow.historyStatus(root: root).exists)
         let handoff = try store.capture(drafts)
-        XCTAssertFalse(ReaderReviewFlow.hasOutstandingChanges(root: root))
+        XCTAssertTrue(ReaderReviewFlow.historyStatus(root: root).exists)
+        XCTAssertFalse(ReaderReviewFlow.historyStatus(root: root).changed)
         let edited = original.replacingOccurrences(of: "7 days", with: "30 days")
             .replacingOccurrences(of: "old.md", with: "new.md")
         try Data(edited.utf8).write(to: url)
-        XCTAssertTrue(ReaderReviewFlow.hasOutstandingChanges(root: root))
+        XCTAssertTrue(ReaderReviewFlow.historyStatus(root: root).changed)
         let workspace = flow.makeWorkspace(root: root, drafts: drafts, checking: true)
         XCTAssertNil(workspace.onGitHub)
         XCTAssertNil(workspace.onReturnFeedback)
@@ -252,6 +255,10 @@ final class ReaderReviewFlowTests: XCTestCase {
         XCTAssertEqual(try ReviewDraft.collect(root: root).count, 6)
         let flow = ReaderReviewFlow()
         flow.branchScope = { scope }
+        let localOnly = flow.makeWorkspace(root: root, drafts: drafts, checking: false)
+        XCTAssertNil(localOnly.onGitHub)
+        localOnly.close()
+        flow.hasGitHubOrigin = { $0 == root }
         let panel = flow.makeWorkspace(root: root, drafts: drafts, checking: false)
         XCTAssertNotNil(panel.onGitHub)
         panel.close()
@@ -285,13 +292,14 @@ final class ReaderReviewFlowTests: XCTestCase {
         let sidebar = try XCTUnwrap(split.splitViewItems.first?.viewController as? ReviewSidebar)
         sidebar.revealNote(request.id)
         let action = try XCTUnwrap(menu.item(withTitle: decisionRecordString("Create Decision Record…")))
+        XCTAssertTrue(action.isHidden)
         XCTAssertFalse(controller.validateMenuItem(action))
         try ReviewDraft.setResolved(true, for: XCTUnwrap(drafts.first).note, at: url)
         controller.refreshChanges(nil)
         sidebar.revealNote(request.id)
         XCTAssertTrue(controller.validateMenuItem(action))
-        XCTAssertNotNil(menu.item(withTitle: sidebarString("Review a Pull Request…")))
+        XCTAssertNil(menu.item(withTitle: PullRequestWorkspace.Action.open.title))
         controller.populateReviewMenu(menu)
-        XCTAssertEqual(menu.items.filter { $0.action == action.action }.count, 1)
+        XCTAssertEqual(menu.items.filter { !$0.isHidden && $0.action == action.action }.count, 1)
     }
 }

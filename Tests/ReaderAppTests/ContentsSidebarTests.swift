@@ -5,6 +5,175 @@ import XCTest
 
 @MainActor
 final class ContentsSidebarTests: XCTestCase {
+    func testNotesSelectionSurvivesComparisonChangesAndChat() throws {
+        _ = NSApplication.shared
+        let sidebar = ContentsSidebar()
+        let notes = NSView()
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 440, height: 600),
+            styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.contentView?.addSubview(sidebar.view)
+        sidebar.view.setFrameSize(NSSize(width: 440, height: 600))
+        var changes: [Bool] = []
+        var manual = 0
+        sidebar.onNavigationChange = { manual += 1 }
+        sidebar.onNotesVisibility = { [weak sidebar] visible in
+            XCTAssertEqual(notes.isHidden, !visible)
+            changes.append(visible)
+            sidebar?.updateNotes(count: 103, changed: true)
+        }
+        sidebar.attachNotes(notes)
+        let tabs = try XCTUnwrap(sidebar.view.subviews.compactMap { $0 as? NSSegmentedControl }.first)
+        let action = try XCTUnwrap(tabs.action)
+        XCTAssertTrue(notes.isHidden)
+        XCTAssertTrue(notes.window === window)
+        XCTAssertEqual(tabs.segmentCount, 3)
+        XCTAssertEqual(tabs.selectedSegment, 0)
+        tabs.selectedSegment = 1
+        XCTAssertTrue(NSApp.sendAction(action, to: tabs.target, from: tabs))
+        XCTAssertTrue(sidebar.showsNotes)
+        XCTAssertEqual(tabs.label(forSegment: 1), "99+")
+        let help = try XCTUnwrap(tabs.toolTip(forSegment: 1))
+        XCTAssertTrue(help.contains("103"))
+        XCTAssertTrue(help.contains(sidebarString("Files changed since handoff")))
+        XCTAssertEqual(tabs.accessibilityHelp(), help)
+        let change = GitChange(root: URL(fileURLWithPath: "/sample"), path: "Plan.md", oldPath: nil, status: .modified)
+        let snapshot = GitSnapshot(
+            change: change, changes: [change], baseCommit: "base", currentCommit: nil,
+            old: Data("Old".utf8), new: Data("New".utf8), diff: "")
+        sidebar.updateSummary(SummaryInput(id: UUID(), snapshot: snapshot))
+        sidebar.update([])
+        XCTAssertEqual(tabs.selectedSegment, 1)
+        XCTAssertEqual(tabs.toolTip(forSegment: 2), assistantString("Assistant"))
+        sidebar.attachChat(NSTextField(string: "Keep me"))
+        XCTAssertTrue(notes.isHidden)
+        XCTAssertEqual(tabs.selectedSegment, 2)
+        sidebar.showNotes()
+        sidebar.showNotes()
+        sidebar.view.setFrameSize(NSSize(width: 180, height: 600))
+        sidebar.view.layoutSubtreeIfNeeded()
+        XCTAssertEqual(tabs.selectedSegment, 1)
+        XCTAssertTrue(sidebar.view.bounds.contains(tabs.frame))
+        XCTAssertEqual(tabs.label(forSegment: 1), "99+")
+        for index in 0..<3 {
+            XCTAssertEqual(tabs.image(forSegment: index)?.accessibilityDescription, tabs.toolTip(forSegment: index))
+        }
+        tabs.selectedSegment = 2
+        XCTAssertTrue(NSApp.sendAction(action, to: tabs.target, from: tabs))
+        sidebar.updateSummary(nil)
+        XCTAssertEqual(tabs.selectedSegment, 2)
+        sidebar.detachChat()
+        XCTAssertTrue(sidebar.showsNotes)
+        XCTAssertFalse(notes.isHidden)
+        XCTAssertEqual(tabs.selectedSegment, 1)
+        sidebar.showOutline()
+        XCTAssertTrue(notes.isHidden)
+        XCTAssertEqual(changes, [true, false, true, false, true, false])
+        XCTAssertEqual(manual, 2)
+    }
+
+    func testAssistantIsAvailableBeforeChatInReadAndEditAndDeferredHighlightsRespectNavigation() throws {
+        _ = NSApplication.shared
+        let sidebar = ContentsSidebar()
+        sidebar.attachNotes(NSView())
+        sidebar.view.setFrameSize(NSSize(width: 440, height: 600))
+        sidebar.view.layoutSubtreeIfNeeded()
+        let tabs = try XCTUnwrap(sidebar.view.subviews.compactMap { $0 as? NSSegmentedControl }.first)
+        var requests = 0
+        sidebar.onOpenAssistant = { requests += 1 }
+        XCTAssertEqual(tabs.segmentCount, 3)
+        XCTAssertEqual(tabs.toolTip(forSegment: 2), assistantString("Assistant"))
+        XCTAssertEqual(requests, 0)
+        tabs.selectedSegment = 2
+        XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(tabs.action), to: tabs.target, from: tabs))
+        XCTAssertEqual(requests, 1)
+        XCTAssertEqual(tabs.selectedSegment, 0, "A floating panel must leave the visible outline selected")
+        sidebar.isEditingDocument = true
+        XCTAssertEqual(tabs.segmentCount, 2)
+        XCTAssertEqual(tabs.toolTip(forSegment: 1), assistantString("Assistant"))
+        tabs.selectedSegment = 1
+        XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(tabs.action), to: tabs.target, from: tabs))
+        XCTAssertEqual(requests, 2)
+        sidebar.isEditingDocument = false
+        let change = GitChange(root: URL(fileURLWithPath: "/sample"), path: "Plan.md", oldPath: nil, status: .modified)
+        let snapshot = GitSnapshot(
+            change: change, changes: [change], baseCommit: "base", currentCommit: nil,
+            old: Data("Old".utf8), new: Data("New".utf8), diff: "")
+        sidebar.showSummary()
+        sidebar.showNotes()
+        sidebar.updateSummary(SummaryInput(id: UUID(), snapshot: snapshot))
+        XCTAssertEqual(requests, 2)
+        XCTAssertTrue(sidebar.showsNotes)
+        sidebar.updateSummary(nil)
+        sidebar.showSummary()
+        XCTAssertEqual(requests, 2)
+        sidebar.updateSummary(SummaryInput(id: UUID(), snapshot: snapshot))
+        XCTAssertEqual(requests, 3)
+        XCTAssertEqual(tabs.segmentCount, 3)
+    }
+
+    func testInspectorRetainsChatDraftWithoutMovingTabsOrKeepingWideLayout() throws {
+        _ = NSApplication.shared
+        let sidebar = ContentsSidebar()
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 440, height: 600),
+            styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView?.addSubview(sidebar.view)
+        defer { window.close() }
+        let tabs = try XCTUnwrap(sidebar.view.subviews.compactMap { $0 as? NSSegmentedControl }.first)
+        let draft = NSTextField(string: "Do the new steps cover rollback?")
+        draft.widthAnchor.constraint(greaterThanOrEqualToConstant: 400).isActive = true
+        var changes: [Bool] = []
+        sidebar.onChatVisibility = { visible in
+            XCTAssertEqual(draft.superview != nil, visible)
+            changes.append(visible)
+        }
+        sidebar.view.setFrameSize(NSSize(width: 440, height: 600))
+        sidebar.attachChat(draft)
+        sidebar.view.layoutSubtreeIfNeeded()
+        let tabFrame = tabs.frame
+        XCTAssertFalse(sidebar.view.subviews.contains { $0 is NSButton })
+        XCTAssertEqual(tabs.controlSize, .regular)
+        XCTAssertEqual(tabs.segmentDistribution, .fillEqually)
+        XCTAssertEqual(tabs.accessibilityLabel(), sidebarString("Inspector view"))
+        XCTAssertEqual(tabs.toolTip(forSegment: 1), assistantString("Assistant"))
+        let change = GitChange(root: URL(fileURLWithPath: "/sample"), path: "Plan.md", oldPath: nil, status: .modified)
+        let snapshot = GitSnapshot(
+            change: change, changes: [change], baseCommit: "base", currentCommit: nil,
+            old: Data("Old".utf8), new: Data("New".utf8), diff: "")
+        sidebar.updateSummary(SummaryInput(id: UUID(), snapshot: snapshot))
+        XCTAssertEqual(tabs.selectedSegment, 1)
+        XCTAssertEqual(tabs.toolTip(forSegment: 1), assistantString("Assistant"))
+        sidebar.showOutline()
+        sidebar.view.layoutSubtreeIfNeeded()
+        XCTAssertEqual(tabs.frame, tabFrame)
+        XCTAssertNil(draft.window)
+        sidebar.view.setFrameSize(NSSize(width: 180, height: 600))
+        sidebar.view.layoutSubtreeIfNeeded()
+        XCTAssertEqual(sidebar.view.bounds.width, 180, accuracy: 1)
+        XCTAssertTrue(sidebar.view.bounds.contains(tabs.frame))
+        for index in 0..<tabs.segmentCount {
+            XCTAssertEqual(tabs.image(forSegment: index)?.accessibilityDescription, tabs.toolTip(forSegment: index))
+            XCTAssertNotNil(tabs.image(forSegment: index))
+        }
+        sidebar.view.setFrameSize(NSSize(width: 440, height: 600))
+        sidebar.view.layoutSubtreeIfNeeded()
+        XCTAssertEqual(tabs.toolTip(forSegment: 1), assistantString("Assistant"))
+        XCTAssertNotNil(tabs.image(forSegment: 1))
+        tabs.selectedSegment = 1
+        XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(tabs.action), to: tabs.target, from: tabs))
+        XCTAssertEqual(draft.stringValue, "Do the new steps cover rollback?")
+        XCTAssertTrue(draft.window === window)
+        XCTAssertEqual(changes, [true, false, true])
+        sidebar.detachChat()
+        XCTAssertNil(draft.superview)
+        XCTAssertEqual(tabs.segmentCount, 2)
+        XCTAssertEqual(tabs.selectedSegment, 0)
+    }
+
     func testOutlineUpdatesAreSilentAndReturnRevisitsTheSelectedHeading() throws {
         _ = NSApplication.shared
         let reader = ReaderView()

@@ -6,6 +6,208 @@ import XCTest
 
 @MainActor
 final class DocumentReviewSessionTests: XCTestCase {
+    func testAssistantHighlightsFollowEachDiffSideAndRejectReplacedSnapshots() async throws {
+        _ = NSApplication.shared
+        let root = try makeRepository()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let session = DocumentReviewSession(reader: ReaderView())
+        let window = NSWindow(contentViewController: session)
+        defer { window.close() }
+        session.toggle(for: root.appendingPathComponent("First.md"), root: root)
+        try await waitForLoad(session)
+        #if APP_STORE
+            // The sandboxed reader must never acquire live Git context.
+            XCTAssertFalse(session.isReady)
+            XCTAssertNil(session.summaryInput)
+            XCTAssertNil(session.assistantDiffPassage(NSRange(location: 0, length: 1), revision: UUID()))
+        #else
+            let input = try XCTUnwrap(session.summaryInput)
+            let patch = input.snapshot.diff as NSString
+            let ranges = try ["+# Current First", "Previous First"].map {
+                try XCTUnwrap(session.assistantDiffPassage(patch.range(of: $0), revision: input.id))
+            }
+            XCTAssertFalse(ranges[0].previous)
+            XCTAssertTrue(ranges[1].previous)
+            XCTAssertEqual(ranges[0].range, NSRange(location: 0, length: 15))
+            XCTAssertEqual(ranges[1].range, NSRange(location: 2, length: 14))
+            let current = try XCTUnwrap(session.reviewContexts.last)
+            let selection = (current.reader.textView.string as NSString).range(of: "Updated")
+            current.reader.textView.setSelectedRange(selection)
+            XCTAssertTrue(session.showAssistantHighlights(ranges, revision: input.id))
+            XCTAssertEqual(current.reader.textView.selectedRange(), selection)
+            XCTAssertEqual(session.renderMode, .rendered)
+            session.setDisplayMode(.inline)
+            XCTAssertFalse(session.showAssistantHighlights(ranges, revision: input.id, selected: 1, scroll: false))
+            XCTAssertEqual(session.displayMode, .inline)
+            session.canLeaveRevision = { false }
+            XCTAssertFalse(session.showAssistantHighlights(ranges, revision: input.id, selected: 1))
+            XCTAssertEqual(session.displayMode, .inline)
+            session.canLeaveRevision = { true }
+            XCTAssertTrue(session.showAssistantHighlights(ranges, revision: input.id, selected: 1))
+            XCTAssertEqual(session.displayMode, .sideBySide)
+            XCTAssertEqual(current.reader.textView.selectedRange(), selection)
+            session.clearAssistantHighlights()
+            session.refresh(for: root.appendingPathComponent("Second.md"), root: root)
+            try await waitForLoad(session)
+            XCTAssertNil(session.assistantDiffPassage(patch.range(of: "Previous First"), revision: input.id))
+            XCTAssertFalse(session.showAssistantHighlights(ranges, revision: input.id))
+        #endif
+    }
+
+    func testAssistantDiffPassageVerifiesHunksUnicodeLineEndingsAndRepeatedText() throws {
+        let change = GitChange(
+            root: FileManager.default.temporaryDirectory, path: "Guide.md", oldPath: nil, status: .modified)
+        let before = "Repeat\r\n🦊 Old\r\nContext\r\nRepeat\r\nEnd"
+        let after = "Repeat\r\n🦊 New\r\nContext\r\nRewritten\r\nEnd"
+        let diff =
+            "--- a/Guide.md\n+++ b/Guide.md\n@@ -2,2 +2,2 @@\n-🦊 Old\r\n+🦊 New\r\n Context\r\n"
+            + "@@ -4,1 +4,1 @@\n-Repeat\r\n+Rewritten\r\n"
+        let snapshot = GitSnapshot(
+            change: change, changes: [change], baseCommit: nil, currentCommit: nil,
+            old: Data(before.utf8), new: Data(after.utf8), diff: diff)
+        let patch = diff as NSString
+        func resolve(_ quote: String) -> (range: NSRange, previous: Bool)? {
+            snapshot.assistantDiffPassage(patch.range(of: quote))
+        }
+        XCTAssertEqual(resolve("New")?.range, (after as NSString).range(of: "New"))
+        XCTAssertEqual(resolve("Repeat")?.range, (before as NSString).range(of: "Repeat", options: .backwards))
+        XCTAssertEqual(resolve("-🦊 Old")?.range, (before as NSString).range(of: "🦊 Old"))
+        XCTAssertEqual(resolve("Context")?.previous, false)
+        XCTAssertNil(resolve("Guide.md"))
+        XCTAssertNil(resolve("@@ -2"))
+        XCTAssertNil(resolve("Old\r\n+🦊 New"))
+        XCTAssertNil(snapshot.assistantDiffPassage(NSRange(location: 1, length: Int.max)))
+        let mismatch = GitSnapshot(
+            change: change, changes: [change], baseCommit: nil, currentCommit: nil,
+            old: Data(before.utf8), new: Data(before.utf8), diff: diff)
+        XCTAssertNil(mismatch.assistantDiffPassage(patch.range(of: "New")))
+    }
+
+    func testInlineRemovalKeepsCommentsAndSelectionOnTheIntactPreviousRevision() async throws {
+        _ = NSApplication.shared
+        let root = try makeRepository()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let removed = root.appendingPathComponent("Removed.md")
+        let session = DocumentReviewSession(reader: ReaderView())
+        let window = NSWindow(contentViewController: session)
+        defer { window.close() }
+        session.canStartComment = { true }
+        session.toggle(for: removed, root: root)
+        try await waitForLoad(session)
+        let previous = try XCTUnwrap(session.reviewContexts.first)
+        let passage = (previous.reader.textView.string as NSString).range(of: "Former text")
+        previous.reader.textView.setSelectedRange(passage)
+        let note = try XCTUnwrap(previous.capture())
+        session.setDisplayMode(.inline)
+        XCTAssertEqual(session.reviewContexts.map(\.side), ["previous"])
+        let inline = try XCTUnwrap(session.reviewContexts.first)
+        XCTAssertTrue(inline.reader === session.focusedReader)
+        XCTAssertEqual(session.focusedReader.headings.first?.title, "Removed heading")
+        XCTAssertEqual(inline.capture()?.source, note.source)
+        XCTAssertEqual(inline.range(for: note, comparing: true), inline.selection)
+        XCTAssertEqual(session.commentTitle(at: 0), reviewControlsString("reviewControls.commentPrevious"))
+        session.setRenderMode(.raw)
+        XCTAssertEqual(session.reviewContexts.first?.capture()?.source, note.source)
+        session.setDisplayMode(.sideBySide)
+        XCTAssertTrue(session.focusedReader === previous.reader)
+        XCTAssertEqual(session.reviewContexts.first?.capture()?.source, note.source)
+        session.refresh(for: root.appendingPathComponent("First.md"), root: root)
+        try await waitForLoad(session)
+        XCTAssertFalse(session.reviewContexts.contains { $0.selection != nil })
+    }
+
+    func testCurrentSelectionSurvivesRenderingAndLayoutSwitchesWithoutBorrowingOtherPaneOffsets() async throws {
+        _ = NSApplication.shared
+        let root = try makeRepository()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let footer = ComparisonFooter()
+        let session = DocumentReviewSession(reader: ReaderView(), footer: footer)
+        let window = NSWindow(contentViewController: session)
+        defer { window.close() }
+        session.toggle(for: root.appendingPathComponent("First.md"), root: root)
+        try await waitForLoad(session)
+        let earlier = try XCTUnwrap(session.reviewContexts.first)
+        let current = try XCTUnwrap(session.reviewContexts.last)
+        for (context, quote) in [(earlier, "Previous First"), (current, "Current First")] {
+            context.reader.textView.setSelectedRange((context.reader.textView.string as NSString).range(of: quote))
+        }
+        let source = try XCTUnwrap(current.capture()?.source)
+        // A dirty comment stays anchored if the user declines to leave it.
+        session.canLeaveRevision = { false }
+        footer.onBaselineChange?(.branch("refs/heads/another"))
+        XCTAssertFalse(session.isLoading)
+        XCTAssertEqual(session.baseline, .workingTree)
+        session.setDisplayMode(.inline)
+        XCTAssertEqual(session.displayMode, .sideBySide)
+        session.setRenderMode(.raw)
+        XCTAssertEqual(session.renderMode, .rendered)
+        let switcher = try revisionChoice("changes.before", in: session.view)
+        switcher.selectedSegment = DocumentChangesView.RenderMode.raw.rawValue
+        XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(switcher.action), to: switcher.target, from: switcher))
+        XCTAssertEqual(switcher.selectedSegment, DocumentChangesView.RenderMode.rendered.rawValue)
+        XCTAssertFalse(session.hasMixedRendering)
+        session.canLeaveRevision = { true }
+        session.setRenderMode(.raw)
+        XCTAssertEqual(session.reviewContexts.first?.capture()?.anchor.quote, "Previous First")
+        XCTAssertEqual(session.reviewContexts.last?.capture()?.source, source)
+        session.setDisplayMode(.inline)
+        XCTAssertEqual(session.reviewContexts.first?.capture()?.source, source)
+        session.setDisplayMode(.sideBySide)
+        XCTAssertNil(session.reviewContexts.first?.selection)
+        XCTAssertEqual(session.reviewContexts.last?.capture()?.source, source)
+    }
+
+    func testCleanComparisonKeepsOneFullWidthHeaderAndRestoresNavigation() async throws {
+        _ = NSApplication.shared
+        let root = try makeRepository()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let url = root.appendingPathComponent("First.md")
+        try Data("# Previous First\n\nOriginal text".utf8).write(to: url)
+        let navigator = ReaderNavigationToolbar()
+        navigator.update(documentURL: url, rootURL: root, canGoBack: false, canGoForward: false)
+        let path = navigator.makePathHeader()
+        let session = DocumentReviewSession(reader: ReaderView(), headerView: path)
+        let window = NSWindow(contentViewController: session)
+        defer { window.close() }
+        window.setContentSize(NSSize(width: 940, height: 490))
+        let header = try XCTUnwrap(path.superview)
+        XCTAssertFalse(descendants(header).contains { $0 is NSSegmentedControl })
+        session.toggle(for: url, root: root)
+        try await waitForLoad(session)
+        XCTAssertTrue(session.isReady)
+        for width in [CGFloat(624), 310, 940] {
+            window.setContentSize(NSSize(width: width, height: 490))
+            session.view.layoutSubtreeIfNeeded()
+            let visible = descendants(header).filter { !$0.isHiddenOrHasHiddenAncestor }
+            let message = try XCTUnwrap(
+                visible.compactMap { $0 as? NSTextField }.first {
+                    $0.stringValue == reviewControlsString("reviewControls.unchanged")
+                })
+            XCTAssertEqual(message.toolTip, localized("comparison.clean"))
+            XCTAssertEqual(message.accessibilityLabel(), message.toolTip)
+            XCTAssertGreaterThanOrEqual(message.frame.width + 2, message.intrinsicContentSize.width)
+            XCTAssertFalse(visible.contains { $0.toolTip == localized("changes.list") })
+            let separators = visible.compactMap { $0 as? NSBox }.filter { $0.boxType == .separator }
+            XCTAssertEqual(separators.count, 1)
+            XCTAssertEqual(try XCTUnwrap(separators.first).frame.width, width, accuracy: 1)
+            let status = header.convert(message.bounds, from: message)
+            if width >= 624 {
+                XCTAssertEqual(header.frame.height, path.frame.height, accuracy: 1)
+                XCTAssertEqual(status.midY, path.frame.midY, accuracy: 2)
+            } else {
+                XCTAssertLessThan(status.maxY, path.frame.minY)
+            }
+        }
+        session.refresh(for: root.appendingPathComponent("Second.md"), root: root)
+        try await waitForLoad(session)
+        session.view.layoutSubtreeIfNeeded()
+        XCTAssertEqual(header.frame.height, path.frame.height, accuracy: 1)
+        XCTAssertTrue(
+            descendants(header).contains {
+                $0.toolTip == localized("changes.list") && !$0.isHiddenOrHasHiddenAncestor
+            })
+    }
+
     func testMountedRevisionTextHeadersAndControlsSurviveFileAndModeSwitches() async throws {
         _ = NSApplication.shared
         let root = try makeRepository()
@@ -77,7 +279,7 @@ final class DocumentReviewSessionTests: XCTestCase {
                     XCTAssertLessThan(labelFrame.maxX, choiceFrame.minX)
                     XCTAssertLessThanOrEqual(choiceFrame.maxX, body.maxX)
                     XCTAssertEqual(choiceFrame.midY, labelFrame.midY, accuracy: 2)
-                    XCTAssertEqual(labelFrame.midY, body.maxY + 16, accuracy: 1)
+                    XCTAssertEqual(labelFrame.midY, body.maxY + 18, accuracy: 1)
                     XCTAssertLessThanOrEqual(labelFrame.maxY, view.convert(gutter.bounds, from: gutter).maxY)
                     let hit = view.hitTest(view.convert(NSPoint(x: body.midX, y: body.maxY - 38), to: view.superview))
                     XCTAssertTrue(hit === pane || hit?.isDescendant(of: pane) == true)
@@ -112,6 +314,7 @@ final class DocumentReviewSessionTests: XCTestCase {
             if index == 1 { session.toggle(for: url) }
         }
         session.toggle(for: second)
+        XCTAssertFalse(descendants(view).contains { $0 is NSSegmentedControl && !$0.isHiddenOrHasHiddenAncestor })
         XCTAssertFalse(reader.isHidden)
         XCTAssertFalse(session.isReady)
     }
@@ -150,7 +353,12 @@ final class DocumentReviewSessionTests: XCTestCase {
         XCTAssertTrue(session.canPrint)
         XCTAssertEqual(outline, ["Removed heading"])
         XCTAssertTrue(session.focusedReader.textView.string.contains("Removed heading"))
-        XCTAssertNotNil(visibleLabel("changes.current", absent: true, in: session.view))
+        XCTAssertNotNil(visibleLabel("changes.current", in: session.view))
+        let missing = " · " + localized("comparison.fileAbsent")
+        XCTAssertTrue(
+            descendants(session.view).compactMap { $0 as? ReaderView }.contains {
+                $0.accessibilityLabel() == localized("changes.current") + missing
+            })
         XCTAssertFalse(try revisionChoice("changes.current", in: session.view).isEnabled)
         XCTAssertTrue(try revisionChoice("changes.before", in: session.view).isEnabled)
         XCTAssertNotNil(visibleLabel("comparison.fileAbsent", in: session.view))
@@ -161,11 +369,15 @@ final class DocumentReviewSessionTests: XCTestCase {
         try await waitForLoad(session)
         XCTAssertEqual(outline, ["Added heading"])
         XCTAssertTrue(session.focusedReader.textView.string.contains("Added heading"))
-        XCTAssertNotNil(visibleLabel("changes.before", absent: true, in: session.view))
+        XCTAssertNotNil(visibleLabel("changes.before", in: session.view))
+        XCTAssertTrue(
+            descendants(session.view).compactMap { $0 as? ReaderView }.contains {
+                $0.accessibilityLabel() == localized("changes.before") + missing
+            })
         XCTAssertTrue(try revisionChoice("changes.current", in: session.view).isEnabled)
         XCTAssertFalse(try revisionChoice("changes.before", in: session.view).isEnabled)
         XCTAssertNotNil(visibleLabel("comparison.fileAbsent", in: session.view))
-        XCTAssertNil(visibleLabel("changes.current", absent: true, in: session.view))
+        XCTAssertEqual(session.focusedReader.accessibilityLabel(), localized("changes.current"))
         session.refresh(for: removed)
         session.toggle(for: removed)
         XCTAssertFalse(session.isActive)
@@ -201,6 +413,89 @@ final class DocumentReviewSessionTests: XCTestCase {
         XCTAssertEqual(
             current.contentView.bounds.minY,
             try XCTUnwrap(current.verticalPosition(forHeading: "finish")), accuracy: 3)
+    }
+
+    func testReadingPassageStaysOnSecondOccurrenceAcrossComparisonReflows() async throws {
+        _ = NSApplication.shared
+        let root = try makeRepository()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let url = root.appendingPathComponent("Long.md")
+        let source = try String(contentsOf: url, encoding: .utf8)
+        let reader = ReaderView()
+        let session = DocumentReviewSession(reader: reader)
+        let window = ReaderHostWindow(contentViewController: session)
+        defer { window.close() }
+        window.setContentSize(NSSize(width: 720, height: 410))
+        try reader.showDocument(source, at: url)
+        session.view.layoutSubtreeIfNeeded()
+        let quote = "Step 11"
+        let range = (reader.textView.string as NSString).range(of: quote, options: .backwards)
+        reader.textView.setSelectedRange(range)
+        let y = try XCTUnwrap(reader.verticalPosition(for: range))
+        reader.restoreScrollPosition(CGPoint(x: 0, y: y - 70))
+        let position = PassagePosition.capture(reader)
+        XCTAssertEqual(position.selection, (source as NSString).range(of: quote, options: .backwards))
+        session.restorePassageOnEntry(position, source: source)
+        session.toggle(for: url, root: root)
+        try await waitForLoad(session)
+        let current = session.focusedReader
+        func checkPassage(file: StaticString = #filePath, line: UInt = #line) throws {
+            let displayed = current.textView.selectedRange()
+            XCTAssertEqual(current.sourceRange(for: displayed), position.selection, file: file, line: line)
+            let top = current.contentView.bounds.minY + current.contentInsets.top
+            XCTAssertEqual(
+                try XCTUnwrap(current.verticalPosition(for: displayed)) - top, 70, accuracy: 3,
+                file: file, line: line)
+        }
+        try checkPassage()
+        session.setRenderMode(.raw)
+        try checkPassage()
+        session.setDisplayMode(.inline)
+        try checkPassage()
+        session.setRenderMode(.rendered)
+        session.setDisplayMode(.sideBySide)
+        try await Task.sleep(for: .milliseconds(200))
+        try checkPassage()
+        XCTAssertTrue(window.makeFirstResponder(current.textView))
+        XCTAssertEqual(session.capturePassage(source: source)?.selection, position.selection)
+        XCTAssertNil(session.capturePassage(source: "External edit\n" + source))
+        let previous = try XCTUnwrap(session.reviewContexts.first?.reader)
+        XCTAssertGreaterThan(previous.contentView.bounds.minY, 500)
+        XCTAssertTrue(window.makeFirstResponder(previous.textView))
+        let old = previous.textView.string as NSString
+        previous.textView.setSelectedRange(old.range(of: "Finish"))
+        XCTAssertEqual(session.capturePassage(source: source)?.selection, (source as NSString).range(of: "Finish"))
+        // A duplicate in Previous must neither guess an occurrence nor revive
+        // Current's stale selection. The linked viewport still carries over.
+        previous.textView.setSelectedRange(old.range(of: quote))
+        let mapped = try XCTUnwrap(session.capturePassage(source: source))
+        XCTAssertNil(mapped.selection)
+        XCTAssertNotNil(mapped.anchor)
+    }
+
+    func testStaleAndCancelledComparisonEntriesNeverReplaySelections() async throws {
+        _ = NSApplication.shared
+        let root = try makeRepository()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let url = root.appendingPathComponent("First.md")
+        let source = try String(contentsOf: url, encoding: .utf8)
+        let reader = ReaderView()
+        let session = DocumentReviewSession(reader: reader)
+        let window = NSWindow(contentViewController: session)
+        defer { window.close() }
+        try reader.showDocument(source, at: url)
+        reader.textView.setSelectedRange((reader.textView.string as NSString).range(of: "Updated"))
+        let position = PassagePosition.capture(reader)
+        session.restorePassageOnEntry(position, source: source + " stale")
+        session.toggle(for: url, root: root)
+        try await waitForLoad(session)
+        XCTAssertNil(session.focusedReader.selectedPassageRange)
+        session.toggle(for: url)
+        session.restorePassageOnEntry(position, source: source)
+        session.toggle(for: url, root: root)
+        session.refresh(for: url, root: root)
+        try await waitForLoad(session)
+        XCTAssertNil(session.focusedReader.selectedPassageRange)
     }
 
     func testMixedRenderingKeepsPartnerInPlaceAndFollowsTheWindowAcrossFiles() async throws {
@@ -318,8 +613,8 @@ final class DocumentReviewSessionTests: XCTestCase {
         XCTAssertFalse(session.isLoading)
     }
 
-    private func visibleLabel(_ key: String, absent: Bool = false, in view: NSView) -> NSTextField? {
-        let title = localized(key) + (absent ? " · " + localized("comparison.fileAbsent") : "")
+    private func visibleLabel(_ key: String, in view: NSView) -> NSTextField? {
+        let title = localized(key)
         return descendants(view).compactMap { $0 as? NSTextField }.first {
             $0.stringValue == title && !$0.isHiddenOrHasHiddenAncestor
         }

@@ -1,0 +1,12 @@
+"renameTitle" = "„%@“ umbenennen";
+"name" = "Name";
+"folder" = "Im Ordner „%@“";
+"rename" = "Umbenennen";
+"trashTitle" = "„%@“ in den Papierkorb legen?";
+"trashDetail" = "Du kannst die Datei im Finder zurücklegen. Notizen bleiben auf diesem Mac unter dem ursprünglichen Dateipfad gespeichert.";
+"invalidName" = "Gib einen sichtbaren Markdown-Dateinamen ohne Schrägstrich oder Doppelpunkt ein. Behalte die Endung bei oder verwende .md, .markdown, .mdown oder .mkd.";
+"unavailable" = "Die Datei wurde geändert oder ist nicht mehr verfügbar. Öffne den Ordner erneut und versuche es noch einmal.";
+"busy" = "Wechsle für dieses Dokument in allen Tabs zu „Lesen“ und schließe offene Kommentare oder Fragen ab. Versuche es dann erneut.";
+"duplicate" = "Eine Datei mit diesem Namen ist bereits vorhanden. Wähle einen anderen Namen.";
+"retainedNotes" = "Für diesen Namen sind bereits Notizen gespeichert. Wähle einen anderen Namen, damit die Notizen getrennt bleiben.";
+"cleanup" = "Die Datei wurde umbenannt. Einige Notizen sind noch unter dem alten Pfad gespeichert.";

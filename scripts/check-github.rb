@@ -1,0 +1,84 @@
+# Use the system YAML parser. Never deserialize tagged objects or follow aliases.
+require 'yaml'
+
+def validate_release(config)
+  # Psych can read the unquoted YAML key "on" as true.
+  triggers = config['on'] || config[true]
+  raise 'Release must be manual' unless triggers.keys == ['workflow_dispatch']
+  mode = triggers.dig('workflow_dispatch', 'inputs', 'mode')
+  unless mode['default'] == 'Rehearse' && mode['options'] == %w[Rehearse Publish]
+    raise 'Release must default to a non-publishing rehearsal'
+  end
+  jobs = config.fetch('jobs')
+  steps = jobs.fetch('package').fetch('steps')
+  upgrade = steps.index { |step| step['run'] == './scripts/check-homebrew-upgrade.sh build/current.rb' }
+  upload = steps.index { |step| step['id'] == 'bundle' }
+  unless upgrade && upload && upgrade < upload && !steps[upgrade]['continue-on-error'] && !steps[upgrade]['if']
+    raise 'Require the Homebrew installation and upgrade checks before saving release artifacts'
+  end
+  unless jobs.dig('package', 'environment') == 'release-signing' &&
+         jobs.dig('package', 'needs') == %w[resolve verify] &&
+         jobs.dig('publish', 'needs') == %w[resolve package] &&
+         jobs.dig('publish', 'if') == "inputs.mode == 'Publish'" &&
+         jobs.dig('homebrew', 'needs') == %w[resolve package publish] &&
+         jobs.dig('homebrew', 'environment') == 'homebrew' &&
+         jobs.dig('homebrew', 'if') == "inputs.mode == 'Publish' && github.repository == 'sebastianwessel/markdown-viewer'"
+    raise 'Require verified signing, explicit publication and the protected tap in that order'
+  end
+  jobs.each do |name, job|
+    next if name == 'publish'
+    raise "Unexpected release write permission for #{name}" if job.fetch('permissions', {}).value?('write')
+  end
+end
+
+def validate_workflow(path, config)
+  raise "#{path}: set read-only workflow permissions" unless config['permissions'] == { 'contents' => 'read' }
+  validate_release(config) if path == '.github/workflows/release.yml'
+
+  config.fetch('jobs').each do |name, job|
+    steps = job.fetch('steps', [])
+    actions = [job['uses']] + steps.map { |step| step['uses'] }
+    actions.compact.each do |action|
+      next if action.start_with?('./')
+      unless action.match?(/\A[^@]+@[0-9a-f]{40}\z/)
+        raise "#{path}: pin #{action} to the upstream release commit"
+      end
+    end
+
+    steps.each do |step|
+      next unless step['uses'].to_s.start_with?('actions/checkout@')
+      unless step.dig('with', 'ref').nil?
+        raise "#{path}: unexpected checkout revision in #{name}"
+      end
+      if step.dig('with', 'persist-credentials') != false
+        raise "#{path}: disable checkout credential persistence in #{name}"
+      end
+      if job.fetch('permissions', {}).value?('write')
+        raise "#{path}: separate #{name} publication permissions from source checkout"
+      end
+    end
+  end
+end
+
+Dir['.github/**/*.{yml,yaml}'].sort.each do |path|
+  source = File.read(path)
+  stream = YAML.parse_stream(source)
+  raise "#{path}: expected one YAML document" unless stream.children.size == 1
+  stream.each do |node|
+    next unless node.mapping?
+    keys = node.children.each_slice(2).map { |key, _| key.value }
+    raise "#{path}: duplicate key near line #{node.start_line + 1}" unless keys.uniq == keys
+  end
+  config = YAML.safe_load(source)
+  raise "#{path}: expected a YAML mapping" unless config.is_a?(Hash)
+  validate_workflow(path, config) if path.start_with?('.github/workflows/')
+  next unless path.start_with?('.github/ISSUE_TEMPLATE/') && !path.end_with?('/config.yml')
+
+  ids = config.fetch('body').map { |field| field['id'] }.compact
+  raise "#{path}: duplicate field ID" unless ids.uniq == ids
+  # The app opens this form with a minimal, user-reviewed diagnostic summary.
+  if path.end_with?('/bug_report.yml') && !(%w[version macos context] - ids).empty?
+    raise "#{path}: retain the fields used by Help → Report a Problem"
+  end
+end
+puts 'GitHub YAML, action pins and issue form checks passed.'

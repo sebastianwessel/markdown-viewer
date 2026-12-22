@@ -4,8 +4,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 func decisionRecordString(_ key: String) -> String {
-    let bundle: Bundle = Bundle.main.bundleURL.pathExtension == "app" ? .main : .module
-    return bundle.localizedString(forKey: key, value: nil, table: "DecisionRecord")
+    localized(key, table: "DecisionRecord")
 }
 
 /// A proposal about one resolved request. Never include the document excerpt,
@@ -121,21 +120,32 @@ struct ReviewDecisionRecord {
 
 private struct DecisionEditor: View {
     @State var record: ReviewDecisionRecord
+    @State private var preview = false
     let finish: (ReviewDecisionRecord?) -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 14) {
             TextField(decisionRecordString("Decision title"), text: $record.title)
-            Text(decisionRecordString("Decision and rationale")).font(.headline)
-            TextEditor(text: $record.decision)
-                .accessibilityLabel(decisionRecordString("Decision and rationale"))
-                .frame(height: 88).border(.separator)
-            Text(decisionRecordString("Markdown preview")).font(.headline)
-            ScrollView {
-                Text(verbatim: record.markdown).font(.system(.body, design: .monospaced))
-                    .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+                .textFieldStyle(.roundedBorder).font(.headline)
+                .accessibilityLabel(decisionRecordString("Decision title"))
+            Picker(decisionRecordString("Create Decision Record…"), selection: $preview) {
+                Text(decisionRecordString("Decision and rationale")).tag(false)
+                Text(decisionRecordString("Markdown preview")).tag(true)
+            }.pickerStyle(.segmented).labelsHidden()
+            Group {
+                if preview {
+                    ScrollView {
+                        Text(verbatim: record.markdown).font(.system(.body, design: .monospaced))
+                            .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+                    }.accessibilityLabel(decisionRecordString("Markdown preview"))
+                } else {
+                    TextEditor(text: $record.decision).scrollContentBackground(.hidden)
+                        .accessibilityLabel(decisionRecordString("Decision and rationale"))
+                }
             }
-            .frame(height: 170)
+            .padding(10).frame(height: 210)
+            .background(.background, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(.separator, lineWidth: 0.5))
             Toggle(decisionRecordString("I verified the fix in the document."), isOn: $record.verified)
             HStack {
                 Spacer()

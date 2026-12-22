@@ -10,7 +10,7 @@
 "Minimize" = "Minimize";
 "Open" = "Open";
 "Open in Editor" = "Open in Editor";
-"Open in %@" = "Open in %@";
+"More" = "More";
 "Open…" = "Open…";
 "Quit %@" = "Quit %@";
 "Select All" = "Select All";
@@ -18,8 +18,8 @@
 "Toggle Full Screen" = "Toggle Full Screen";
 "Show Sidebar" = "Show Sidebar";
 "Hide Sidebar" = "Hide Sidebar";
-"Show Outline" = "Show Outline";
-"Hide Outline" = "Hide Outline";
+"Show Inspector" = "Show Inspector";
+"Hide Inspector" = "Hide Inspector";
 "View" = "View";
 "Window" = "Window";
 "Zoom" = "Zoom";
@@ -82,7 +82,7 @@
 "repository.noFolder" = "No folder is open.";
 "repository.loading" = "Loading files…";
 "repository.unreadable" = "This folder could not be read.";
-"repository.empty" = "This folder has no Markdown files or subfolders.";
+"repository.empty" = "This folder has no visible files or subfolders.";
 "Go" = "Go";
 "Open Folder…" = "Open Folder…";
 "Open Folder" = "Open Folder";
@@ -112,9 +112,11 @@
 "comparison.modified" = "Changed";
 "comparison.renamed" = "Renamed";
 "comparison.sourceHunk" = "Section %d";
-"comparison.baseline" = "Since the last commit";
+"comparison.baseline" = "Latest change to this file";
 "comparison.position" = "Change %d of %d";
 "properties.yamlSource" = "YAML source";
+"reader.unavailableFile" = "This file is unavailable. Check its location and permissions, or choose another file with File → Open.";
+"reader.unsupportedFile" = "This file could not be read as UTF-8 Markdown. Check its encoding and size, then reopen it.";
 "comparison.deletedDocument" = "This file is unavailable in the working copy. Open Changes to read a committed version.";
 "comparison.propertiesChanged" = "Document properties changed";
 "properties.empty" = "This version has no document properties.";
@@ -140,3 +142,21 @@
 "branchPicker.compareWith" = "Compare with %@";
 
 "comparison.fileAbsent" = "File absent";
+"toolbar.findCount" = "Match %d of %d";
+"Use Selection for Find" = "Use Selection for Find";
+"Hide Others" = "Hide Others";
+"Show All" = "Show All";
+"Bring All to Front" = "Bring All to Front";
+"repository.requestAccess" = "Choose File → Open Folder… to browse nearby files.";
+"toolbar.findMany" = "More than 999 matches. Type more to narrow the search.";
+"Services" = "Services";
+"openRecent.authorize" = "Select “%@” to reopen this file.";
+"welcome.start" = "Start writing, open a file or folder, or review a pull request in a local repository.";
+"welcome.read" = "Start writing or open a Markdown file or folder.";
+"welcome.repository" = "Choose a file in the sidebar, compare branches or open a pull request.";
+"welcome.open" = "Open File or Folder…";
+"Find and Replace…" = "Find and Replace…";
+"Make Text Bigger" = "Make Text Bigger";
+"Make Text Smaller" = "Make Text Smaller";
+"Actual Size" = "Actual Size";
+"New Tab" = "New Tab";

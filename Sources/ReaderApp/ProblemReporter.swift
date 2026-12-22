@@ -1,8 +1,7 @@
 import AppKit
 
 private func reportString(_ key: String) -> String {
-    let bundle: Bundle = Bundle.main.bundleURL.pathExtension == "app" ? .main : .module
-    return bundle.localizedString(forKey: key, value: nil, table: "ProblemReporter")
+    localized(key, table: "ProblemReporter")
 }
 
 /// The only information allowed to cross the browser boundary. Keep this
@@ -77,7 +76,7 @@ struct ProblemReport {
 
     var preview: String {
         "Markdown Viewer \(version)\n\(system)\n\(reportString(area.rawValue))"
-            + (diagnosticID.map { " · \($0)" } ?? "")
+            + (diagnosticID.map { "\n\($0)" } ?? "")
     }
 
     var issueURL: URL {
@@ -117,6 +116,8 @@ final class ProblemReporter: NSObject {
             withTitle: reportString("Markdown Viewer User Guide"), action: #selector(openGuide), keyEquivalent: ""
         )
         .target = self
+        menu.addItem(withTitle: reportString("Privacy Policy"), action: #selector(openPrivacy), keyEquivalent: "")
+            .target = self
         menu.addItem(.separator())
         menu.addItem(withTitle: reportString("Report a Problem…"), action: #selector(reportProblem), keyEquivalent: "")
             .target = self
@@ -125,6 +126,11 @@ final class ProblemReporter: NSObject {
     @objc private func openGuide() {
         let guide = URL(string: "https://sebastianwessel.github.io/markdown-viewer/guide.html")!
         openBrowser(guide, fallback: guide)
+    }
+
+    @objc private func openPrivacy() {
+        let policy = URL(string: "https://sebastianwessel.github.io/markdown-viewer/privacy.html")!
+        openBrowser(policy, fallback: policy)
     }
 
     @objc private func reportProblem() {

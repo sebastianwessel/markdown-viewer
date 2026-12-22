@@ -27,17 +27,44 @@ final class CommentModeTests: XCTestCase {
         return try XCTUnwrap(controller.reader.selectionActions?())
     }
 
-    func testToolbarOpensNotesAndReadingRestoresFiles() throws {
+    func testCommentGuidanceKeepsActionsVisibleAndCollapsesWhenDone() throws {
+        let (window, _, _) = try fixture()
+        defer { window.close() }
+        let split = try XCTUnwrap(window.window?.contentViewController as? NSSplitViewController)
+        let session = try XCTUnwrap(split.splitViewItems[1].viewController as? DocumentReviewSession)
+        let bar = session.guidance
+        func buttons(_ node: NSView) -> [NSButton] {
+            node.subviews.flatMap { view in
+                if let button = view as? NSButton { return [button] }
+                return buttons(view)
+            }
+        }
+        let title = reviewString("Prepare Review…")
+        for width: CGFloat in [670, 1380] {
+            window.window?.setContentSize(NSSize(width: width, height: 600))
+            bar.update(.question, action: title)
+            split.view.layoutSubtreeIfNeeded()
+            let visible = buttons(bar).filter { !$0.isHiddenOrHasHiddenAncestor }
+            let next = try XCTUnwrap(visible.first { $0.accessibilityLabel() == title })
+            let done = try XCTUnwrap(visible.first { $0.title == sidebarString("Done") })
+            let nextFrame = next.convert(next.bounds, to: bar)
+            let doneFrame = done.convert(done.bounds, to: bar)
+            XCTAssertTrue(bar.bounds.contains(nextFrame))
+            XCTAssertTrue(bar.bounds.contains(doneFrame))
+            XCTAssertGreaterThanOrEqual(nextFrame.height, ReaderChrome.actionSize)
+            XCTAssertLessThan(nextFrame.maxX, doneFrame.minX)
+            bar.update(nil)
+            split.view.layoutSubtreeIfNeeded()
+            XCTAssertTrue(bar.isHidden)
+            XCTAssertEqual(bar.bounds.height, 0)
+        }
+    }
+
+    func testOptionalAutomaticCommentsOpenNotesAndStoppingRestoresFiles() throws {
         let (window, sidebar, _) = try fixture()
         defer { window.close() }
-        let toolbar = try XCTUnwrap(window.window?.toolbar)
-        let button = try XCTUnwrap(
-            toolbar.items.first { $0.itemIdentifier.rawValue == "commentMode" }?.view as? NSPopUpButton)
-        XCTAssertTrue(button.isEnabled)
-        XCTAssertEqual(button.item(at: 0)?.title, guidanceString("Reading"))
         XCTAssertFalse(try select(window).autoCompose)
-        let list = try XCTUnwrap(button.menu)
-        list.delegate?.menuNeedsUpdate?(list)
+        let list = window.makeCommentMenu()
         let ask = try XCTUnwrap(list.item(withTitle: ReviewIntent.question.modeTitle))
         XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(ask.action), to: ask.target, from: ask))
         XCTAssertTrue(sidebar.isShowingNotes)
@@ -47,7 +74,7 @@ final class CommentModeTests: XCTestCase {
         window.populateReviewMenu(review)
         let modes = try XCTUnwrap(review.item(withTitle: guidanceString("Commenting Mode"))?.submenu)
         XCTAssertEqual(modes.item(withTitle: ReviewIntent.question.modeTitle)?.state, .on)
-        let stop = try XCTUnwrap(modes.item(withTitle: guidanceString("Reading")))
+        let stop = try XCTUnwrap(modes.item(withTitle: guidanceString("Off")))
         XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(stop.action), to: stop.target, from: stop))
         XCTAssertNil(window.activeCommentIntent)
         XCTAssertFalse(sidebar.isShowingNotes)
@@ -61,8 +88,11 @@ final class CommentModeTests: XCTestCase {
         defer { other.close() }
         sidebar.showNotes()
         window.chooseCommentMode(.preserve)
-        sidebar.showFiles()
-        sidebar.onTabChange?(false)
+        let split = try XCTUnwrap(window.window?.contentViewController as? NSSplitViewController)
+        let inspector = try XCTUnwrap(split.splitViewItems.last?.viewController as? ContentsSidebar)
+        let tabs = try XCTUnwrap(inspector.view.subviews.compactMap { $0 as? NSSegmentedControl }.first)
+        tabs.selectedSegment = 0
+        XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(tabs.action), to: tabs.target, from: tabs))
         let next = url.deletingLastPathComponent().appendingPathComponent("Second.md")
         try Data("Read this again".utf8).write(to: next)
         window.navigate(to: next)
@@ -111,9 +141,12 @@ final class CommentModeTests: XCTestCase {
         let fromSecond = try select(window)
         fromFirst.highlight()
         XCTAssertTrue(try ReviewStore(document: other).load().isEmpty)
-        fromSecond.highlight()
-        XCTAssertEqual(try ReviewStore(document: other).load().count, 1)
         XCTAssertFalse(sidebar.isShowingNotes)
+        XCTAssertEqual(fromSecond.highlightTitle, reviewString("Highlight Privately"))
+        fromSecond.highlight()
+        XCTAssertTrue(sidebar.isShowingNotes)
+        let saved = try XCTUnwrap(sidebar.selectedNote)
+        XCTAssertEqual(try ReviewStore(document: other).load(), [saved])
         try ReviewStore(document: other).update { $0.removeAll() }
     }
 

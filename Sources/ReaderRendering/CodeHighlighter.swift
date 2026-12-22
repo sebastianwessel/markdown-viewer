@@ -36,26 +36,43 @@ enum CodeHighlighter {
     private enum Language: Hashable {
         case swift, javascript, typescript, python, shell, json, yaml, sql, c, cpp, java, rust, go, markup
         case diff, css, toml, ini, dockerfile, jsonc
+        case csharp, objectiveC, kotlin, scala, dart, php, ruby, lua, r, powershell, graphql, hcl, scss
 
         init?(_ hint: String) {
             switch hint {
             case "swift": self = .swift
-            case "js", "javascript", "jsx", "mjs", "cjs", "javascriptreact": self = .javascript
-            case "ts", "typescript", "tsx", "mts", "cts", "typescriptreact": self = .typescript
+            case "js", "javascript", "jsx", "mjs", "cjs", "javascriptreact", "javascript-react", "js-react",
+                "react", "node", "nodejs":
+                self = .javascript
+            case "ts", "typescript", "tsx", "mts", "cts", "typescriptreact", "typescript-react", "ts-react", "ts-node":
+                self = .typescript
             case "python", "python3", "py", "py3": self = .python
             case "shell", "sh", "bash", "zsh", "console", "shell-session", "bash-session": self = .shell
             case "json", "jsonl", "ndjson": self = .json
-            case "json5", "jsonc": self = .jsonc
+            case "json5", "jsonc", "json-with-comments": self = .jsonc
             case "yaml", "yml": self = .yaml
             case "sql", "sqlite", "mysql", "pgsql", "postgres", "postgresql": self = .sql
             case "c", "h": self = .c
-            case "c++", "cpp", "cxx", "hpp": self = .cpp
+            case "c++", "cpp", "cxx", "cc", "hh", "hxx", "hpp": self = .cpp
+            case "c#", "cs", "csharp": self = .csharp
+            case "objective-c", "objc", "objectivec", "obj-c": self = .objectiveC
+            case "kotlin", "kt", "kts": self = .kotlin
+            case "scala", "sc": self = .scala
+            case "dart": self = .dart
+            case "php", "php8": self = .php
+            case "ruby", "rb": self = .ruby
+            case "lua", "luau": self = .lua
+            case "r", "rscript": self = .r
+            case "powershell", "pwsh", "ps1", "psm1": self = .powershell
+            case "graphql", "gql": self = .graphql
+            case "hcl", "terraform", "tf", "tfvars": self = .hcl
             case "java": self = .java
             case "rust", "rs": self = .rust
             case "go", "golang": self = .go
             case "html", "html5", "xml", "xhtml", "svg": self = .markup
             case "diff", "patch", "udiff": self = .diff
             case "css": self = .css
+            case "scss": self = .scss
             case "toml": self = .toml
             case "ini", "cfg", "dosini": self = .ini
             case "dockerfile", "docker", "containerfile": self = .dockerfile
@@ -73,7 +90,7 @@ enum CodeHighlighter {
                     "as async await break case catch class const continue debugger default delete do else export extends finally for from function get if import in instanceof let new of return set static super switch this throw try typeof var void while yield"
                 return self == .typescript
                     ? js
-                        + " abstract any boolean declare enum implements infer interface keyof namespace never number private protected public readonly satisfies string symbol type unknown override asserts bigint"
+                        + " abstract accessor asserts constructor declare enum implements infer interface is keyof module namespace override private protected public readonly satisfies type unique using"
                     : js
             case .python:
                 return
@@ -84,13 +101,44 @@ enum CodeHighlighter {
             case .sql:
                 return
                     "alter and as asc begin between by case commit constraint create database default delete desc distinct drop else end exists from full group having in index inner insert into is join left like limit not on or order outer over partition primary references right rollback returning select set table then union unique update values when where with"
-            case .c, .cpp:
+            case .c, .cpp, .objectiveC:
                 let c =
                     "auto break case char const continue default do double else enum extern float for goto if inline int long register return short signed sizeof static struct switch typedef union unsigned void volatile while"
                 return self == .cpp
                     ? c
                         + " bool catch class constexpr delete friend namespace new noexcept operator private protected public template this throw try typename using virtual"
                     : c
+            case .csharp:
+                return
+                    "abstract as async await base bool break byte case catch char class const continue decimal default delegate do double else enum event explicit extern finally fixed float for foreach get if implicit in init int interface internal is lock long namespace new object operator out override params partial private protected public readonly record ref return sealed set short static string struct switch this throw try typeof uint ulong unsafe using var virtual void when where while yield"
+            case .kotlin:
+                return
+                    "abstract actual as break by catch class companion const constructor continue data do else enum expect finally for fun if import in infix init inline interface internal is lateinit object open operator out override package private protected public reified return sealed suspend this throw try typealias val var when where while"
+            case .scala:
+                return
+                    "abstract case catch class def do else end enum export extends final finally for given if implicit import inline lazy match new object opaque override package private protected return sealed super then this throw trait try type using val var while with yield"
+            case .dart:
+                return
+                    "abstract as async await break case catch class const continue default do dynamic else enum export extends extension factory final finally for get if implements import in interface is late library mixin new on override part required return set static super switch this throw try typedef var void while with yield"
+            case .php:
+                return
+                    "abstract as break case catch class const continue declare default do echo else elseif enum extends final finally fn for foreach function if implements include instanceof interface match namespace new private protected public readonly require require_once return static switch throw trait try use while yield"
+            case .ruby:
+                return
+                    "alias and begin break case class def defined do else elsif end ensure for if in module next not or private protected public redo require require_relative rescue retry return self super then undef unless until when while yield"
+            case .lua:
+                return
+                    "and break do else elseif end for function goto if in local not or repeat return then until while"
+            case .r:
+                return "break else for function if in next repeat return while"
+            case .powershell:
+                return
+                    "begin break catch class continue data do dynamicparam else elseif end enum exit filter finally for foreach function if in param process return switch throw trap try until using while"
+            case .graphql:
+                return
+                    "directive enum extend fragment implements input interface mutation on query scalar schema subscription type union"
+            case .hcl:
+                return "data dynamic for if in locals module output provider resource terraform variable"
             case .java:
                 return
                     "abstract boolean break byte case catch char class const continue default do double else enum extends final finally float for if implements import instanceof int interface long new package private protected public return short static super switch synchronized this throw throws try void while"
@@ -100,7 +148,7 @@ enum CodeHighlighter {
             case .go:
                 return
                     "break case chan const continue default defer else fallthrough for func go goto if import interface map package range return select struct switch type var"
-            case .json, .jsonc, .yaml, .markup, .diff, .css, .toml, .ini, .dockerfile:
+            case .json, .jsonc, .yaml, .markup, .diff, .css, .scss, .toml, .ini, .dockerfile:
                 return ""
             }
         }
@@ -122,8 +170,13 @@ enum CodeHighlighter {
                     (.addition, #"(?m)^\+[^\r\n]*"#),
                     (.deletion, #"(?m)^-[^\r\n]*"#),
                 ]
-            case .css:
-                return [
+            case .css, .scss:
+                var styles: [Rule] = []
+                if self == .scss {
+                    styles.append((.comment, #"(?<!:)//[^\r\n]*"#))
+                    styles.append((.field, #"\$[\w-]+"#))
+                }
+                return styles + [
                     (.comment, #"/\*[\s\S]*?(?:\*/|\z)"#),
                     (.string, quoted + "|" + singleQuoted),
                     (.number, #"#(?:[\da-fA-F]{8}|[\da-fA-F]{6}|[\da-fA-F]{3,4})(?![\w-])(?=[ \t]*(?:[;})!,]|\z))"#),
@@ -168,7 +221,12 @@ enum CodeHighlighter {
             }
             var result: [Rule] = []
             switch self {
-            case .python, .yaml: result.append((.comment, #"#[^\r\n]*"#))
+            case .python, .yaml, .ruby, .graphql, .r: result.append((.comment, #"#[^\r\n]*"#))
+            case .powershell: result.append((.comment, #"<#[\s\S]*?(?:#>|\z)|#[^\r\n]*"#))
+            case .php, .hcl: result.append((.comment, #"#(?!\[)[^\r\n]*|//[^\r\n]*|/\*[\s\S]*?(?:\*/|\z)"#))
+            case .lua:
+                result.append((.comment, #"--(?:\[\[[\s\S]*?(?:\]\]|\z)|[^\r\n]*)"#))
+                result.append((.string, #"\[\[[\s\S]*?(?:\]\]|\z)"#))
             case .shell: result.append((.comment, #"(?<![^\s;|&])#[^\r\n]*"#))
             case .sql: result.append((.comment, #"--[^\r\n]*|/\*[\s\S]*?(?:\*/|\z)"#))
             case .json: break
@@ -184,10 +242,21 @@ enum CodeHighlighter {
             if self == .yaml {
                 result.append((.field, #"(?m)^[ \t]*(?:-[ \t]+)?[\p{L}_][\w. -]*(?=:(?:\s|$))"#))
             }
-            if self == .python || self == .swift {
+            if [.javascript, .typescript].contains(self) {
+                // Colors for JSX elements, custom attributes and quoted object keys. Match
+                // the tag boundary so generic calls keep their own function/type colors.
+                result.append((.type, #"(?<![\w$])</?[\p{L}_$][\w.$:-]*+(?=[\s/>])"#))
+                result.append((.field, #"(?<!\S)[a-zA-Z_][\w]*+(?:-[\w-]++)(?=[ \t]*=)"#))
+                result.append((.field, "(?:" + quoted + "|" + singleQuoted + #")(?=[ \t]*:)"#))
+                if self == .typescript {
+                    result.append(
+                        (.type, #"(?<!\.)\b(?:any|bigint|boolean|never|number|object|string|symbol|unknown|void)\b"#))
+                }
+            }
+            if [.python, .swift, .kotlin, .scala, .dart, .csharp, .graphql].contains(self) {
                 result.append((.string, #"\"\"\"[\s\S]*?(?:\"\"\"|\z)"#))
             }
-            if self == .python {
+            if self == .python || self == .dart {
                 result.append((.string, #"'''[\s\S]*?(?:'''|\z)"#))
             }
             if [.javascript, .typescript, .go, .shell].contains(self) {
@@ -195,6 +264,13 @@ enum CodeHighlighter {
             }
             if self == .sql {
                 result.append((.string, #"'(?:''|[^'])*'?"#))
+            }
+            if self == .csharp {
+                result.append((.string, #"@\"(?:\"\"|[^\"])*\"?"#))
+            }
+            if self == .powershell {
+                result.append((.function, #"\b[a-z]+-[a-z][\w-]*"#))
+                result.append((.type, #"(?<!\S)-[a-z][\w-]*"#))
             }
             result.append((.string, self == .json ? quoted : quoted + "|" + singleQuoted))
             if !keywords.isEmpty {
@@ -204,10 +280,12 @@ enum CodeHighlighter {
             let literals: String
             switch self {
             case .python: literals = "None|True|False"
-            case .swift, .go: literals = "nil|true|false"
+            case .swift, .go, .ruby, .lua: literals = "nil|true|false"
             case .c, .cpp: literals = "NULL|nullptr|true|false"
+            case .objectiveC: literals = "NULL|nil|YES|NO|true|false"
+            case .r: literals = "NULL|TRUE|FALSE|NA|NaN|Inf"
             case .rust, .shell: literals = "true|false"
-            case .javascript, .typescript: literals = "null|true|false|undefined"
+            case .javascript, .typescript: literals = "null|true|false|undefined|NaN|Infinity"
             default: literals = "null|true|false"
             }
             result.append(
@@ -238,22 +316,49 @@ enum CodeHighlighter {
                 ]
             case .sql:
                 return [(.function, name + #"(?=[ \t]*\()"#)]
-            case .javascript, .typescript, .swift, .python, .c, .cpp, .java, .go, .rust:
+            case .powershell:
+                return [(.field, Self.parameter), (.type, #"\[[\w.]+\]"#)]
+            case .javascript, .typescript, .swift, .python, .c, .cpp, .java, .go, .rust, .csharp, .objectiveC,
+                .kotlin, .scala, .dart, .php, .ruby, .lua, .r, .graphql, .hcl:
                 var rules: [Rule] = []
-                if [.swift, .python, .java, .typescript].contains(self) {
+                if [.swift, .python, .java, .typescript, .kotlin, .scala, .objectiveC, .graphql, .dart].contains(self) {
                     rules.append((.keyword, #"@[\p{L}_][\w.]*"#))
+                }
+                if [.c, .cpp, .objectiveC, .csharp].contains(self) {
+                    rules.append((.keyword, #"(?m)^[ \t]*#[ \t]*\w+"#))
+                }
+                if self == .php || self == .graphql { rules.append((.field, #"\$[a-zA-Z_]\w*"#)) }
+                if self == .ruby {
+                    rules.append((.field, #"@@?[\p{L}_]\w*|(?<!:):[\p{L}_]\w*"#))
+                    rules.append((.function, #"\b(?:puts|print|warn|raise|attr_reader|attr_writer|attr_accessor)\b"#))
+                }
+                if self == .r { rules.append((.keyword, #"<-|->|%>%|\|>"#)) }
+                if self == .javascript || self == .typescript {
+                    rules.append((.type, #"\b(?:console|document|window|globalThis|process|module|exports)\b"#))
+                    rules.append(
+                        (
+                            .function,
+                            #"\b[a-zA-Z_$][\w$]*+(?=[ \t]*=[ \t]*(?:async[ \t]+)?(?:function\b|\([^()\r\n]{0,120}\)[ \t]*=>))"#
+                        ))
                 }
                 if self == .python {
                     rules.append((.type, #"\b(?:str|int|float|bool|bytes|tuple|dict|set|list|object)\b"#))
                 }
                 rules.append((.type, #"\b\p{Lu}\w*+"#))
-                if [.javascript, .typescript, .swift, .python].contains(self) {
+                if [
+                    .javascript, .typescript, .swift, .python, .kotlin, .scala, .dart, .csharp, .graphql, .hcl, .ruby,
+                    .lua, .r,
+                ].contains(self) {
                     rules.append((.field, name + #"(?=[ \t]*(?:\??:(?!:)|=(?![=>])))"#))
                 }
                 // Bound generic lookahead so a '<' comparison can't scan the rest of the block.
                 let generic = #"(?:<[\w., \t\[\]?|&]{1,120}>)?"#
-                let suffix = [Language.typescript, .swift, .cpp, .java].contains(self) ? generic : ""
+                let suffix =
+                    [Language.typescript, .swift, .cpp, .java, .kotlin, .dart, .csharp].contains(self) ? generic : ""
                 rules.append((.function, name + #"(?="# + suffix + #"[ \t]*\()"#))
+                if [.javascript, .typescript, .kotlin, .dart, .scala, .hcl, .csharp].contains(self) {
+                    rules.append((.field, #"(?<=\.)[\p{L}_$][\w$]*+"#))
+                }
                 rules.append((.keyword, #"=>|->|\?\?"#))
                 return rules
             default:
@@ -271,7 +376,8 @@ enum CodeHighlighter {
             let rules = language.rules
             let pattern = rules.map { "(" + $0.pattern + ")" }.joined(separator: "|")
             // Each outer capture indexes one rule. Patterns are constants owned by the renderer.
-            expression = try! NSRegularExpression(pattern: pattern, options: language == .sql ? [.caseInsensitive] : [])
+            let insensitive = language == .sql || language == .powershell
+            expression = try! NSRegularExpression(pattern: pattern, options: insensitive ? [.caseInsensitive] : [])
             inks = rules.map(\.ink)
 
             // Interpolate only inside the language's matching string delimiter.
@@ -279,9 +385,12 @@ enum CodeHighlighter {
             let patternForValue: String
             let delimiter: unichar
             switch language {
-            case .shell:
+            case .shell, .powershell, .kotlin, .dart, .php:
                 delimiter = 34  // double quote
                 patternForValue = Language.parameter
+            case .ruby:
+                delimiter = 34
+                patternForValue = #"#\{[^{}\r\n]++\}"#
             case .javascript, .typescript:
                 delimiter = 96  // backtick
                 patternForValue = #"\$\{[^{}\r\n]++\}"#
@@ -314,7 +423,8 @@ enum CodeHighlighter {
                 text.addAttribute(.foregroundColor, value: Ink.colors[ink]!, range: token)
                 if ink == .string, let interpolation = lexer.interpolation,
                     source.character(at: match.range.location) == interpolation.delimiter,
-                    source.range(of: "$", options: .literal, range: match.range).location != NSNotFound
+                    source.range(of: language == .ruby ? "#" : "$", options: .literal, range: match.range).location
+                        != NSNotFound
                 {
                     let literal = source.substring(with: match.range)
                     let local = NSRange(location: 0, length: match.range.length)

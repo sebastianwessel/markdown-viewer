@@ -53,11 +53,12 @@ final class ComparisonScrollLink: NSObject {
         withoutLink {
             rebuildIfNeeded(earlier, current)
             let pairs = reader === earlier ? anchors : anchors.map { ($0.1, $0.0) }
-            let y = Self.map(reader.contentView.bounds.origin.y, through: pairs,
-                             from: Self.maximumOffset(reader), to: Self.maximumOffset(other))
+            let y = Self.map(
+                reader.contentView.bounds.minY + reader.contentInsets.top, through: pairs,
+                from: Self.maximumOffset(reader), to: Self.maximumOffset(other))
             // Avoid reflowing TextKit on every wheel event. The clip view already
             // constrains positions to its current document geometry.
-            let target = CGPoint(x: other.contentView.bounds.origin.x, y: y)
+            let target = CGPoint(x: other.contentView.bounds.origin.x, y: y - other.contentInsets.top)
             if abs(target.y - other.contentView.bounds.origin.y) > 0.5 {
                 other.contentView.scroll(to: target)
                 other.reflectScrolledClipView(other.contentView)
@@ -75,7 +76,9 @@ final class ComparisonScrollLink: NSObject {
         func metrics() -> [CGFloat] {
             [left, right].flatMap { reader in
                 [reader.contentView.bounds.width, reader.contentView.bounds.height,
-                 reader.textView.frame.width, reader.textView.frame.height, CGFloat(reader.textSize.rawValue)]
+                    reader.textView.frame.width, reader.textView.frame.height, reader.contentInsets.top,
+                    reader.contentInsets.bottom, CGFloat(reader.textSize.rawValue),
+                ]
             }
         }
         guard geometry != metrics() else { return }
@@ -120,8 +123,20 @@ final class ComparisonScrollLink: NSObject {
         geometry = metrics()
     }
 
+    // Express landmarks in document coordinates, with zero at the first
+    // unobscured line. The clip view itself begins at -contentInsets.top.
     static func maximumOffset(_ reader: ReaderView) -> CGFloat {
-        max(0, reader.textView.frame.height - reader.contentView.bounds.height)
+        let insets = reader.contentInsets
+        return max(0, reader.textView.frame.height - reader.contentView.bounds.height + insets.top + insets.bottom)
+    }
+
+    static func fraction(_ reader: ReaderView) -> CGFloat {
+        let distance = reader.contentView.bounds.minY + reader.contentInsets.top
+        return min(1, max(0, distance / max(1, maximumOffset(reader))))
+    }
+
+    static func position(_ reader: ReaderView, fraction: CGFloat = 0) -> CGPoint {
+        CGPoint(x: 0, y: fraction * maximumOffset(reader) - reader.contentInsets.top)
     }
 
     /// Piecewise interpolation preserves matching hunk locations, endpoints,

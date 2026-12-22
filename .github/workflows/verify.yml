@@ -5,10 +5,6 @@ on:
     branches: [main]
   pull_request:
   workflow_call:
-    inputs:
-      ref:
-        required: false
-        type: string
   workflow_dispatch:
 
 permissions:
@@ -24,15 +20,25 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.ref || github.ref }}
+          persist-credentials: false
           fetch-depth: 0
       - name: Check Swift version and shell syntax
         run: |
           xcrun swift --version
           python3 -c 'import re, subprocess, sys; s = subprocess.check_output(["xcrun", "swift", "--version"], text=True); m = re.search(r"Swift version (\d+)\.(\d+)", s); sys.exit(0 if m and tuple(map(int, m.groups())) >= (6, 2) else "Swift 6.2 or newer is required")'
-          bash -n scripts/build-app.sh
+          for script in scripts/*.sh; do bash -n "$script"; done
+      - name: Lint GitHub Actions workflows
+        run: |
+          tool="$RUNNER_TEMP/actionlint-1.7.12"
+          mkdir -p "$tool"
+          curl --fail --silent --show-error --location --retry 3 \
+            https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_darwin_arm64.tar.gz \
+            --output "$tool/actionlint.tar.gz"
+          echo "aba9ced2dee8d27fecca3dc7feb1a7f9a52caefa1eb46f3271ea66b6e0e6953f  $tool/actionlint.tar.gz" | shasum -a 256 -c -
+          tar -xzf "$tool/actionlint.tar.gz" -C "$tool" actionlint
+          "$tool/actionlint" .github/workflows/*.yml
       - name: Lint changed Swift lines
         if: github.event_name == 'pull_request'
         env:
@@ -41,21 +47,29 @@ jobs:
       - name: Validate workflow and localization files
         run: |
           node scripts/check-workflow.mjs
-          find Sources -name '*.strings' -exec plutil -lint {} +
-          for plist in Packaging/*.plist; do plutil -lint "$plist"; done
+          ./scripts/test-release.sh
+          while IFS= read -r -d '' strings; do
+            plutil -lint "$strings"
+          done < <(find Sources -name '*.strings' -print0)
+          for plist in Packaging/*.plist Packaging/*.entitlements; do plutil -lint "$plist"; done
       - name: Compile and run tests
-        run: xcrun swift test --enable-code-coverage
+        run: xcrun swift test --force-resolved-versions --enable-code-coverage
+      - name: Check resolved dependency licenses and lockfile
+        run: |
+          cmp Packaging/Licenses/MermaidKit-LICENSE .build/checkouts/MermaidKit/LICENSE
+          git diff --exit-code -- Package.resolved
       - name: Enforce production line coverage
         run: |
           test_dir=.build/debug
           unified="$test_dir/MarkdownViewerPackageTests.xctest/Contents/MacOS/MarkdownViewerPackageTests"
           app_tests="$test_dir/ReaderAppTests.xctest/Contents/MacOS/ReaderAppTests"
+          menu_tests="$test_dir/ReaderFileMenuTests.xctest/Contents/MacOS/ReaderFileMenuTests"
           rendering_tests="$test_dir/ReaderRenderingTests.xctest/Contents/MacOS/ReaderRenderingTests"
           cli_tests="$test_dir/ReviewCLITests.xctest/Contents/MacOS/ReviewCLITests"
           if [[ -f "$unified" ]]; then
             test_binaries=("$unified")
-          elif [[ -f "$app_tests" && -f "$rendering_tests" ]]; then
-            test_binaries=("$app_tests" "$rendering_tests" "$cli_tests")
+          elif [[ -f "$app_tests" && -f "$menu_tests" && -f "$rendering_tests" && -f "$cli_tests" ]]; then
+            test_binaries=("$app_tests" "$menu_tests" "$rendering_tests" "$cli_tests")
           else
             echo 'Could not locate unified or split XCTest binaries.' >&2
             exit 1
@@ -69,4 +83,11 @@ jobs:
         run: |
           ./scripts/build-app.sh
           codesign --verify --deep --strict 'build/Markdown Viewer.app'
-          unzip -tq build/MarkdownViewer-macOS-*.zip
+          ./scripts/prepare-release.sh
+          MD_RELEASE_VERSION="$(plutil -extract CFBundleShortVersionString raw Packaging/App-Info.plist)" \
+            MD_RELEASE_DIRECTORY="$PWD/build" xcrun swift test --skip-build --filter ReleaseDownloadTests
+      - name: Build and verify the App Store variant
+        run: |
+          MDVIEWER_CHANNEL=app-store ./scripts/build-app.sh
+          ./scripts/check-store-build.sh
+          xcrun swift test --force-resolved-versions -Xswiftc -DAPP_STORE --filter 'ReaderDistributionTests|ProblemReporterTests|Assistant|ReaderRenderingTests|Shortcut|DocumentToolbarTests'
