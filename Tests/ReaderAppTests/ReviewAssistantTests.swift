@@ -388,6 +388,38 @@ final class ReviewAssistantTests: XCTestCase {
         }
     #endif
 
+    func testSelectingOneCheckpointChangeExcludesUnrelatedChangesFromTheRequest() async throws {
+        let before = "First value\nPrivate material\nSecond value"
+        let after = "New first\nPrivate material\nNew second"
+        let chat = try await localChat(markdown: before)
+        defer { chat.close() }
+        chat.configure(summary: nil, revision: "", pull: false, writer: false)
+        chat.currentSource = { $0 == .document ? after : nil }
+        chat.restoreCheckpoint(before)
+        let menu = try XCTUnwrap(chat.panel.scopeMenu.menu)
+        chat.menuNeedsUpdate(menu)
+        try press(XCTUnwrap(menu.item(withTag: 4)))
+        let preview = try XCTUnwrap(chat.proposalReview)
+        XCTAssertTrue(preview.isCheckpoint)
+        XCTAssertEqual(preview.selected.count, 2)
+        preview.selected = [1]
+        preview.close(.OK)
+        try await wait { chat.proposalReview == nil }
+        var sent = false
+        chat.services.localAnswer = { prompt in
+            sent = true
+            XCTAssertTrue(prompt.contains("Second value"))
+            XCTAssertTrue(prompt.contains("New second"))
+            XCTAssertFalse(prompt.contains("First value"))
+            XCTAssertFalse(prompt.contains("New first"))
+            XCTAssertFalse(prompt.contains("Private material"))
+            return "The second value changed."
+        }
+        try press(XCTUnwrap(chat.panel.suggestions.arrangedSubviews.first as? NSButton))
+        try await wait { chat.panel.ready }
+        XCTAssertTrue(sent)
+    }
+
     func testRevertedCheckpointDoesNotOfferEmptyRefresh() async throws {
         let chat = try await localChat()
         defer { chat.close() }

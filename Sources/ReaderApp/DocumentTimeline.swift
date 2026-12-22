@@ -24,7 +24,7 @@ struct DocumentTimeline: Sendable {
 
     private let file: URL
     private let head: String?
-    private let branch: String?
+    let branch: String?
     let root: URL
     private let exists: Bool
 

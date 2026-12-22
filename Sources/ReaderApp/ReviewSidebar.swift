@@ -465,7 +465,8 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
     }
 
     private static func isRecentKey(_ key: String) -> Bool {
-        key.hasPrefix(WorkspaceFiles.recentPrefix) || key.hasPrefix(RepositoryNavigation.recentPrefix)
+        key == TimelineVisits.key || key.hasPrefix(WorkspaceFiles.recentPrefix)
+            || key.hasPrefix(RepositoryNavigation.recentPrefix)
     }
 
     static func hasRecents(defaults: UserDefaults = .standard) -> Bool {
@@ -479,6 +480,7 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
             defaults.removeObject(forKey: key)
         }
         NotificationCenter.default.post(name: WorkspaceFiles.recentsCleared, object: defaults)
+        NotificationCenter.default.post(name: TimelineVisits.cleared, object: defaults)
     }
 
     @objc private func recentsCleared() {

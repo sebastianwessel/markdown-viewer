@@ -93,3 +93,5 @@
 "No requests in this comparison" = "この比較に依頼はありません";
 "Add a question, change or preserve request on a changed file. Leave Compare to prepare a review for the whole folder." = "変更されたファイルに質問、変更または維持の依頼を追加してください。フォルダ全体のレビューを準備するには「比較」を終了します。";
 "Wait for the comparison to load, then reopen Prepare Review." = "比較の読み込みを待って「レビューを準備」を開き直してください。";
+"Linked requests" = "関連する依頼";
+"Check linked passages" = "関連する箇所を確認";

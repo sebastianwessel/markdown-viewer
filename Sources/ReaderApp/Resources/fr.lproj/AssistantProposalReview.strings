@@ -1,0 +1,9 @@
+"title" = "Examiner les modifications…";
+"all" = "Toutes les modifications";
+"selected" = "Sélection (%ld)";
+"hint" = "Chaque fichier sélectionné s’ouvre en tant que brouillon. Vous pouvez annuler les modifications dans chaque fichier avant l’enregistrement.";
+"apply" = "Ouvrir les brouillons (%ld)";
+"excerpts" = "Passages sélectionnés";
+"line" = "Ligne %ld";
+"scope" = "Seules les modifications sélectionnées seront incluses. Rien ne sera envoyé pour le moment.";
+"include" = "Inclure les modifications";

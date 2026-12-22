@@ -1,0 +1,16 @@
+"related" = "Related Passages";
+"impact" = "Review Impact";
+"linked" = "Linked here";
+"backlink" = "Links back here";
+"possible" = "Possible match";
+"ambiguous" = "Ambiguous link";
+"selection" = "Current selection";
+"local" = "On this Mac only. Check passages to add them to Assistant without sending.";
+"empty" = "No related passages found in this folder.";
+"refresh" = "Check again";
+"changed" = "The source changed. Check again before continuing.";
+"open" = "Open Source";
+"attach" = "Add to Assistant";
+"excerpt" = "Source passage";
+"localImpact" = "On this Mac only. Check each source before changing it.";
+"capacity" = "Choose up to 12 passages, one per file. The files must total 512 KB or less.";

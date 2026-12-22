@@ -83,9 +83,11 @@
       <a href="#updates">Check for updates</a>
       <a href="#optional-tools">Optional tools</a>
       <a href="#navigate">Browse a project</a>
+      <a href="#passages">Follow a decision</a>
       <a href="#reading">Read and copy</a>
       <a href="#write">Write Markdown</a>
       <a href="#review">Review Git changes</a>
+      <a href="#together">Check two branches</a>
       <a href="#media">Images and diagrams</a>
       <a href="#notes">Comments and notes</a>
       <a href="#feedback">Prepare a review</a>
@@ -236,6 +238,34 @@ brew upgrade --cask sebastianwessel/tap/markdown-viewer</code></pre>
       <p>To rename or trash a file, open its folder with write access. Switch that file to <strong>Read</strong> in all tabs, finish any waiting review and save or cancel open comments. If Assistant has an unfinished question, keep a copy before closing it. If the file changed during confirmation, reopen its folder and try again.</p>
     </section>
 
+    <section id="passages">
+      <h2>What else changes if you change one word?</h2>
+      <p>In the fictional <a href="https://github.com/sebastianwessel/markdown-viewer/tree/main/Examples/Atlas">Atlas project</a>, an alarm sounds after five minutes <em>above</em> 2%. What happens if you write <em>at least</em> 2%?</p>
+      <ol>
+        <li>Open the Atlas folder and choose <strong>operations/rollback.md</strong>. Select “above 2%” and choose <strong>Review → Related Passages</strong>.</li>
+        <li>Inspect the rollout plan, decision and recovery diagram. A possible match is a clue. Check its release and purpose. Choose <strong>Open Source</strong> to read it, then go back.</li>
+        <li>Want another opinion? Check only the passages you need and choose <strong>Add to Assistant</strong>. Check the destination before sending. You can also finish the review offline.</li>
+        <li>Change the rule in Edit. Before saving, choose <strong>Review → Review Impact</strong>. Check the table and formula against the new wording. Keep the historical incident as it happened.</li>
+      </ol>
+      <figure>
+        <button type="button" data-zoom disabled><img src="./assets/passages-light.webp" width="2612" height="1852" loading="lazy" decoding="async" alt="The Atlas rollback rule with the current selection, decision record and rollout instructions checked in Related Passages"></button>
+        <figcaption>Three checked passages can go to Assistant. The diagram and search specification stay out.
+          <details class="variant"><summary>View in dark mode</summary><img src="./assets/passages-dark.webp" width="2612" height="1852" loading="lazy" decoding="async" alt="Related Passages in dark mode with three excerpts checked"></details>
+        </figcaption>
+      </figure>
+      <p>At 09:01 UTC, 12 of 600 requests failed. That’s exactly 2%. Counting that minute moves the first action from <strong>09:07 to 09:05 UTC</strong>. Confirm the intended rule with the author before changing the instructions.</p>
+      <details>
+        <summary>Review the proposed changes across files</summary>
+        <p>Open the rollback and rollout documents together in Assistant. Confirm that equality counts for this exercise. Ask for the affected instructions, then choose <strong>Review Changes…</strong>. Uncheck a proposed edit to leave it out. Save only after checking the other affected passages.</p>
+        <figure>
+          <button type="button" data-zoom disabled><img src="./assets/edits-light.webp" width="1250" height="1160" loading="lazy" decoding="async" alt="Three suggested edits to rollback.md and rollout.md grouped by file, ready to open as two drafts"></button>
+          <figcaption>Example suggestions in the review sheet. Check the streak, times and formula separately.
+            <details class="variant"><summary>View a narrower selection in dark mode</summary><img src="./assets/edits-dark.webp" width="828" height="960" loading="lazy" decoding="async" alt="A narrow review sheet with one change unchecked and two left in the selection"></details>
+          </figcaption>
+        </figure>
+      </details>
+    </section>
+
     <section id="reading">
       <h2>Read and copy</h2>
       <p>Try the <a href="https://github.com/sebastianwessel/markdown-viewer/blob/main/Examples/Rendering/GitHub.md">release checklist</a> from <code>Examples/Rendering</code>. Keep its <code>SVG</code> folder beside it. Follow the rollout link and narrow the window to see the table reflow. Click a footnote number and use the return arrow to get back.</p>
@@ -368,6 +398,7 @@ ATLAS_DEBUG=true
       <p>Open a local Git repository and select a changed Markdown file in <strong>Files</strong>. Choose <strong>Read</strong> to browse files without automatically reopening comparisons. To compare the document you’re reading, click <strong>Compare</strong> or press <kbd>⇧⌘D</kbd>.</p>
       <p>When there’s room, Compare opens Assistant beside the diff. Choose <strong>Analyze Changes</strong> or <strong>Analyze Pull Request</strong> for an explanation. The timeline and comparison work without a model.</p>
       <h3 id="timeline">Follow a change through time</h3>
+      <p>Returning to a file? In Read choose <strong>Review → Changes Since Last Visit</strong> when the same Git branch still contains the exact earlier version. This shortcut compares text. It never approves a review.</p>
       <p>Look for a ruler at the bottom of <strong>Read</strong> or a local <strong>Compare</strong> view. It appears when your Git checkout has at least two versions of the file. Saved edits count as the newest version. Scroll over the ruler, drag the blue marker or use the arrow keys. Expand it for the author and date.</p>
       <figure>
         <button type="button" data-zoom disabled><img src="./assets/read-history.webp" width="3000" height="1620" loading="lazy" decoding="async" alt="The fifth of seven Atlas revisions sets a 15-second timeout. Teal clocks mark the open file and its folder. An orange pencil marks the modified rollout.md file."></button>
@@ -406,6 +437,21 @@ ATLAS_DEBUG=true
       <p>Choose <strong>Inline comparison</strong> to see additions underlined and removals struck through on one page. It uses the current version’s display setting, or the previous one for a deleted file.</p>
       <p>Have a question about an edit? <a href="#compare-notes">Comment on either version</a> without leaving the comparison.</p>
       <p>After saving, committing or fetching, choose <strong>View → Refresh Changes</strong>. Click <strong>Hide Changes</strong> or press <kbd>⇧⌘D</kbd> to resume reading at your previous position.</p>
+    </section>
+
+    <section id="together">
+      <h2>Check two changes together</h2>
+      <p>One branch removes an old page. Another adds a link to it. Each change works on its own. Together they break the link.</p>
+      <p>In a branch comparison choose <strong>Review → Check Together…</strong>. Pick the second branch. For pull requests, load the list from GitHub and choose one with the same target revision. Both heads must be available on this Mac.</p>
+      <p>Compare the target, each change separately and the combined result. Open the sources for <strong>Only together</strong>. Check uncertain matches yourself before copying a question for the author. A conflict or incomplete history may prevent the check. The preview leaves your checkout and GitHub reviews unchanged.</p>
+      <details>
+        <summary>See the Atlas training example</summary>
+        <p>Imagine a second branch adds a training page that still says 09:07. Check that the training and rollback instructions refer to the same counters. If they do, ask the author to teach 09:05 and link to the current drill.</p>
+        <figure class="composer">
+          <button type="button" data-zoom disabled><img src="./assets/together.webp" width="760" height="1280" loading="lazy" decoding="async" alt="Check Together shows a calculated action at 09:05 and a training instruction at 09:07 with links to both sources"></button>
+          <figcaption>Verify that both exercises use the same counters before treating the difference as a conflict.</figcaption>
+        </figure>
+      </details>
     </section>
 
     <section id="media">
@@ -469,6 +515,7 @@ ATLAS_DEBUG=true
 
     <section id="feedback">
       <h2>Prepare a review</h2>
+      <p>In Notes, choose <strong>Review → Link to Another Request…</strong> to connect a decision across files. The overview keeps included requests together. If one passage changes later, check both decisions again in <strong>Check Changes…</strong>.</p>
       <ol>
         <li>Choose <strong>Review → Prepare Review…</strong>. Open requests in the current scope start selected. Branch review includes requests tied to the compared revisions. Private notes and plain highlights stay out of the review.</li>
         <li>Press <kbd>Space</kbd> on a request to include or exclude it. The Markdown shows a relationship only when both requests are included. Choose an optional focus such as <strong>Consistency</strong> to add instructions.</li>
@@ -688,8 +735,8 @@ ATLAS_DEBUG=true
       <h4 id="reply">Answer a question in chat</h4>
       <p>In the <a href="#clarity">East Quay pilot</a>, select the timeout question. Choose <strong>Reply</strong>, then click <strong>settings.md</strong> above the message box. Check the console settings and answer “The approved East Quay request timeout is 30 seconds. State it explicitly in both files. Only change the two request timeout instructions.” The pilot stays included. Hover over the file count to verify the list before pressing <kbd>Return</kbd>.</p>
       <p>To include another saved Markdown file, drop it from the open folder into the message box or use the paperclip beside the question.</p>
-      <p>Select each proposal in <strong>Overview</strong>. Compare the old and new wording, dismiss unwanted edits, then choose <strong>Review edit…</strong> and <strong>Apply Edit</strong>. Use <kbd>⌘Z</kbd> to undo. Return to the original tab and apply the other file’s changes before saving either draft.</p>
-      <p>Save both files. In the original review choose <strong>Refresh Context</strong> and ask “Did I fix the missing request timeout unit in both files?” Check that both request timeouts now say 30 seconds. The different export timeouts are a separate question.</p>
+      <p>For a group of edits choose <strong>Review Changes…</strong>. Compare the wording in each file and uncheck edits you don’t want. Choose <strong>Selected</strong> to verify the remaining changes, then <strong>Open drafts</strong>. Use <kbd>⌘Z</kbd> in a draft to undo that file’s edits. Nothing is saved automatically.</p>
+      <p>Save both files. In the original review choose <strong>Refresh Context</strong> if needed and ask “Did I fix the missing request timeout unit in both files?” Check that both request timeouts now say 30 seconds. To check specific edits in a document, choose <strong>Review Since Checkpoint</strong> and select the changes to include when prompted.</p>
       <details>
         <summary>See the recheck with both sources</summary>
         <figure><button type="button" data-zoom disabled><img src="./assets/recheck.webp" width="2720" height="1620" loading="lazy" decoding="async" alt="Codex verifies the 30-second request timeout in both files and flags the separate export discrepancy"></button></figure>

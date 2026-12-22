@@ -16,6 +16,21 @@ final class TimelineBar: NSView {
     }
 
     var onSelect: ((Int) -> Void)?
+    var onVisit: (() -> Void)? {
+        didSet {
+            if onVisit != nil {
+                button(visit, "clock.badge.checkmark", "sinceVisit", #selector(compareVisit))
+                visit.imagePosition = .imageOnly
+                visit.contentTintColor = .controlAccentColor
+            } else {
+                visit.removeFromSuperview()
+            }
+            needsLayout = true
+        }
+    }
+    private let visit = ReaderActionButton()
+    @objc private func compareVisit() { onVisit?() }
+
     var onWillExpand: (() -> Void)?
     var onFocus: ((Bool) -> Void)?
 
@@ -173,7 +188,11 @@ final class TimelineBar: NSView {
         let lastWidth = compact ? size : ceil(last.intrinsicContentSize.width) + 10
         details.frame = NSRect(x: width - edge - size, y: y, width: size, height: size)
         last.frame = NSRect(x: details.frame.minX - lastWidth, y: y, width: lastWidth, height: size)
-        layoutPosition(endingAt: last.frame.minX - gap, center: 24, width: narrow ? 58 : 64)
+        visit.isHidden = width < 325
+        visit.frame = last.frame.offsetBy(dx: -size - gap, dy: 0)
+        visit.frame.size.width = size
+        let end = onVisit == nil || visit.isHidden ? last.frame.minX : visit.frame.minX
+        layoutPosition(endingAt: end - gap, center: 24, width: narrow ? 58 : 64)
         layoutRuler(start: edge, end: position.frame.minX - gap, height: 48, size: size)
         subject.isHidden = !expanded
         metadata.isHidden = !expanded
@@ -194,6 +213,9 @@ final class TimelineBar: NSView {
         details.frame = NSRect(x: width - size - 4, y: 2, width: size, height: size)
         last.imagePosition = .imageOnly
         last.frame = details.frame.offsetBy(dx: -size, dy: 0)
+        visit.frame = last.frame.offsetBy(dx: -size, dy: 0)
+        visit.isHidden = width < 325
+        let end = onVisit == nil || visit.isHidden ? last.frame.minX : visit.frame.minX
 
         // The ruler stays put as dates, digit counts and the selected change
         // vary. Extended metadata remains available by expansion and VoiceOver.
@@ -206,11 +228,11 @@ final class TimelineBar: NSView {
             date.stringValue = scopePicker.label(forSegment: focused ? 1 : 0) ?? ""
         }
         if width < 350 {
-            layoutPosition(endingAt: last.frame.minX, center: 16, width: 58)
+            layoutPosition(endingAt: end, center: 16, width: 58)
         } else {
             let dateWidth: CGFloat = scoped || partial || width >= 400 ? 58 : 0
             date.isHidden = dateWidth == 0
-            date.frame = NSRect(x: last.frame.minX - dateWidth, y: 8, width: dateWidth, height: 16)
+            date.frame = NSRect(x: end - dateWidth, y: 8, width: dateWidth, height: 16)
             position.frame = NSRect(x: date.frame.minX - 52, y: 8, width: 52, height: 16)
         }
         layoutRuler(

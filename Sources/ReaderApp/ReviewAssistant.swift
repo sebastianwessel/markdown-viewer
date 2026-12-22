@@ -109,7 +109,10 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
     var questionRevisions: String? { summary == nil ? nil : revision }
     private var analyzing = false
     private var isPull = false
-    private var checkpoint: String?
+    private var checkpoint: String? {
+        didSet { checkpointSelection = nil }
+    }
+    private var checkpointSelection: (source: String, patch: String)?
     private var stale = false
     private var isWriter = false
     private var needsFileSelection = false
@@ -233,7 +236,7 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
             updateControls()
         case 4:
             guard let checkpoint, let latest = currentSource?(base) else { return }
-            useContext(AssistantCheckpoint.changes(from: checkpoint, to: latest), for: .checkpoint)
+            chooseCheckpoint(checkpoint, latest: latest)
         case 6: feedback?.run()
         case 7: publish?.run()
         case 8:
@@ -247,7 +250,7 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
     private var canRefreshContext: Bool {
         guard stale, !comparing else { return false }
         switch scope {
-        case .project: return project != nil
+        case .project: return project?.excerptsOnly == false
         case .checkpoint: return checkpoint != nil && currentSource?(isWriter ? .draft : .document) != nil
         case .selection: return onRefreshSelection != nil && currentSource?(.selection) != nil
         case .excerpt, .document: return onRefreshDocument != nil || currentSource?(.document) != nil
@@ -290,7 +293,7 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
             useContext(next.source, for: .project)
         } else if scope == .checkpoint {
             if let checkpoint, let latest = currentSource?(base) {
-                useContext(AssistantCheckpoint.changes(from: checkpoint, to: latest), for: .checkpoint)
+                chooseCheckpoint(checkpoint, latest: latest)
             }
         } else {
             switch scope {
@@ -313,7 +316,7 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
     }
 
     private var canIncludeReplyFiles: Bool {
-        replying != nil && (scope == .document || scope == .project)
+        replying != nil && (scope == .document || (scope == .project && project?.excerptsOnly == false))
     }
 
     @objc private func includeReplyFiles() {
@@ -341,6 +344,26 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
                 self.updateControls()
             }
         }
+    }
+
+    /// Prepare a fresh sensitive scope, without inheriting the question, model
+    /// history, or any previous full-file sharing approval.
+    @discardableResult
+    func includePassages(_ passages: [AssistantPassage]) -> Bool {
+        guard !closed, !isWriter, !comparing, request == nil, !editingDraft, !stale,
+            canReplaceDraft, isCurrent, let root = relatedRoot?(), allowsProjectSuggestions(),
+            let source = conversation.contexts[.document],
+            AssistantRelatedContext(document: sourceURL, source: source, root: root, included: [])
+                .accepts(passages.map(\.url), allowMermaid: true),
+            let selection = AssistantProject(passages: passages)
+        else { return false }
+        project = selection
+        useContext(selection.source, for: .project)
+        return true
+    }
+
+    private var allowsProposals: Bool {
+        scope == .document || scope == .draft || (scope == .project && project?.editable == true)
     }
 
     func includeFilesInReply(_ urls: [URL]) {
@@ -450,7 +473,7 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
     private var canExtendContext: Bool {
         guard !isWriter, !stale, !closed, let document = conversation.contexts[.document] else { return false }
         if scope == .document { return true }
-        return scope == .project
+        return scope == .project && project?.excerptsOnly == false
             && project?.files.contains { $0.url == sourceURL && $0.bytes.elementsEqual(document.utf8) } == true
     }
 
@@ -494,7 +517,7 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         // send a local finding outside the visible scope.
         guard target == scope,
             let reply = AssistantReply(
-                item, source: fullSource, canEdit: [.document, .draft, .project].contains(scope),
+                item, source: fullSource, canEdit: allowsProposals,
                 project: scope == .project ? project : nil)
         else { return }
         replying = reply
@@ -551,6 +574,7 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
             updateControls()
             return
         }
+        let previous = scope == next && [.draft, .project, .document].contains(next) ? analysis : nil
         if next == .draft, scope == .draft, let provider, analysis.isAnalysis {
             priorDraftFindings[provider] = openFindings
         }
@@ -564,6 +588,36 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         memoryKey = nil
         page = .chat
         changeSource()
+        if let previous { analysis.inheritJudgments(from: previous) }
+    }
+
+    private func chooseCheckpoint(_ before: String, latest: String) {
+        guard let host = panel.question.window, host.attachedSheet == nil, proposalReview == nil else { return }
+        let hunks = AssistantCheckpoint.hunks(from: before, to: latest)
+        func include(_ patch: String?) {
+            guard let patch else {
+                useContext(nil, for: .checkpoint)
+                return
+            }
+            checkpointSelection = (latest, patch)
+            useContext(patch, for: .checkpoint)
+        }
+        guard hunks.count > 1 else {
+            include(hunks.first?.patch)
+            return
+        }
+        let sheet = AssistantProposalReview(changes: hunks, document: sourceURL)
+        proposalReview = sheet
+        let key = memoryKey
+        sheet.present(on: host) { [weak self] confirmed in
+            guard let self else { return }
+            self.proposalReview = nil
+            guard confirmed, !self.closed, self.memoryKey == key, self.request == nil,
+                self.checkpoint?.utf8.elementsEqual(before.utf8) == true,
+                self.currentSource?(self.isWriter ? .draft : .document)?.utf8.elementsEqual(latest.utf8) == true
+            else { return }
+            include(sheet.selectedPatch)
+        }
     }
 
     func restoreCheckpoint(_ before: String) {
@@ -583,12 +637,78 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         if !isCurrent { invalidate() }
     }
 
+    private struct ApprovedDraft {
+        weak var writer: WritingWindow?
+        let original: Data
+        let text: String
+        let revision: UUID
+    }
+
+    private var approvedDrafts = [URL: ApprovedDraft]()
+    private var approvedSelection: (url: URL, item: AssistantEvidence, replacement: String)?
+
+    /// Valid only during synchronous dispatch from the confirmed grouped preview.
+    /// Other commands still go through the ordinary per-file confirmation.
+    func approvedSelection(at url: URL?, item: AssistantEvidence, replacement: String) -> Bool {
+        guard let approval = approvedSelection, url == approval.url, item == approval.item,
+            item.quote.utf8.elementsEqual(approval.item.quote.utf8),
+            replacement.utf8.elementsEqual(approval.replacement.utf8)
+        else { return false }
+        approvedSelection = nil
+        return true
+    }
+
+    func registerApprovedDraft(url: URL?, writer: WritingWindow) {
+        guard scope == .project, let url, let project, writer.draft.fileURL == url,
+            let original = project.files.first(where: { $0.url == url })?.bytes, writer.draft.savedBytes == original,
+            writer.hasChanges, !stale
+        else { return }
+        approvedDrafts[url] = ApprovedDraft(
+            writer: writer, original: original, text: writer.editor.string,
+            revision: analysis.revision)
+    }
+
     func savedProjectFile(_ url: URL) {
         guard scope == .project,
             project?.files.contains(where: { $0.url.standardizedFileURL == url.standardizedFileURL }) == true,
             !isCurrent
         else { return }
+        if resumeRemaining(afterSaving: url) { return }
         invalidate()
+    }
+
+    /// Accept only a save from the same writer with the approved text. Undo,
+    /// intervening edits, external writes and changes to other files invalidate.
+    private func resumeRemaining(afterSaving url: URL) -> Bool {
+        guard canReplaceDraft, !stale, proposalReview == nil, let old = project,
+            !old.excerptsOnly, let approved = approvedDrafts.removeValue(forKey: url),
+            approved.revision == analysis.revision, let writer = approved.writer,
+            writer.draft.fileURL == url, writer.draft.text.utf8.elementsEqual(approved.text.utf8),
+            writer.editor.string.utf8.elementsEqual(approved.text.utf8),
+            let next = AssistantProject(old.files.map(\.url)),
+            zip(old.files, next.files).allSatisfy({ before, after in
+                before.url == url
+                    ? before.bytes == approved.original && after.bytes == writer.draft.savedBytes
+                    : before.bytes == after.bytes
+            })
+        else { return false }
+        let opened = Set(
+            approvedDrafts.compactMap { path, draft in
+                draft.revision == analysis.revision && draft.writer?.hasChanges == true ? path : nil
+            })
+        var remaining = AssistantFindings()
+        for (index, item) in analysis.findings.items.enumerated() where analysis.status[index] == nil {
+            remaining.appendRemaining(item, previous: old, current: next, excluding: opened.union([url]))
+        }
+        guard !remaining.items.isEmpty else { return false }
+        remaining.partial = true
+        analysis.stale = true
+        project = next
+        useContext(next.source, for: .project)
+        analysis.resume(remaining)
+        page = .analysis
+        render()
+        return true
     }
 
     /// Keep a selected-files review through a reload of its own document.
@@ -620,6 +740,10 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         switch scope {
         case .checkpoint:
             guard let checkpoint, let latest = currentSource(isWriter ? .draft : .document) else { return false }
+            if let checkpointSelection {
+                return checkpointSelection.source.utf8.elementsEqual(latest.utf8)
+                    && checkpointSelection.patch.utf8.elementsEqual(selectedSource.utf8)
+            }
             return AssistantCheckpoint.changes(from: checkpoint, to: latest)?.utf8.elementsEqual(selectedSource.utf8)
                 == true
         case .excerpt: return currentSource(.document)?.utf8.starts(with: selectedSource.utf8) == true
@@ -631,6 +755,7 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
     private func invalidate() {
         if stale { return }
         searchSheet?.close()
+        proposalReview?.close()
         stale = true
         analysis.stale = true
         consent[scope] = nil
@@ -666,12 +791,68 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         render()
     }
 
+    private(set) var proposalReview: AssistantProposalReview?
+
+    func reviewProposals(at index: Int) {
+        guard let host = panel.question.window, host.attachedSheet == nil, proposalReview == nil,
+            request == nil, allowsProposals, !closed, !stale
+        else { return }
+        guard isCurrent else {
+            invalidate()
+            return
+        }
+        let project = scope == .project ? project : nil
+        let model = analysis
+        guard
+            let sheet = AssistantProposalReview(
+                model: model, index: index, project: project,
+                document: sourceURL, source: fullSource)
+        else { return }
+        proposalReview = sheet
+        sheet.present(on: host) { [weak self, weak model] confirmed in
+            guard let self else { return }
+            self.proposalReview = nil
+            guard confirmed, let model else { return }
+            Task { @MainActor [weak self] in
+                guard let self, self.analysis === model, !self.closed, self.request == nil,
+                    !self.stale, model.revision == sheet.revision
+                else { return }
+                guard self.isCurrent else {
+                    self.invalidate()
+                    return
+                }
+                model.approveSelection(sheet) { index in
+                    let item = model.findings.items[index]
+                    guard let passage = item.evidence.first, let replacement = item.replacement else { return }
+                    if let project {
+                        let group = model.proposals(for: passage)
+                        guard !group.isEmpty,
+                            let edit = AssistantFileEdit(
+                                passage: passage, replacement: replacement, proposals: group, source: project.source),
+                            let (url, range) = project.resolve(edit.item)
+                        else { return }
+                        let local = AssistantEvidence(
+                            number: edit.item.number, quote: edit.item.quote,
+                            sourceRange: range, markerRange: edit.item.markerRange)
+                        self.approvedSelection = (url, local, edit.replacement)
+                    }
+                    model.perform(.propose, at: index, revision: sheet.revision)
+                    self.approvedSelection = nil
+                }
+            }
+        }
+    }
+
     private func host(_ model: AssistantOverview) -> NSView {
         let view = InspectorHost(rootView: AssistantOverviewPane(model: model))
         view.sizingOptions = []
-        model.canEdit = [.draft, .document, .project].contains(scope)
+        model.canEdit = allowsProposals
         model.timeline = scope == .document ? timeline : nil
         model.canComment = [.document, .current, .previous, .diff, .diffExcerpts, .project].contains(scope)
+        model.onReview = { [weak self, weak model] index in
+            guard let self, self.analysis === model else { return }
+            self.reviewProposals(at: index)
+        }
         model.onChange = { [weak self] in
             self?.updateProgress()
             self?.updateRelated()
@@ -713,6 +894,10 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         if scope == .project, let project {
             for file in project.files {
                 digest.update(data: Data(file.url.absoluteString.utf8))
+                if let excerpt = file.excerpt {
+                    digest.update(data: Data("\(excerpt.location):\(excerpt.length)".utf8))
+                    digest.update(data: Data(SHA256.hash(data: file.bytes)))
+                }
                 digest.update(data: Data([0]))
             }
         }
@@ -1029,6 +1214,7 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         panel.related.cancel()
         inclusion?.cancel()
         searchSheet?.close()
+        proposalReview?.close()
         onClearHighlights?()
         #if !APP_STORE
             NotificationCenter.default.removeObserver(self, name: AssistantPermission.changed, object: nil)
@@ -1287,7 +1473,9 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
                 detail = assistantString("welcome.question")
             }
         }
-        panel.heading.stringValue = assistantString(heading)
+        panel.heading.stringValue =
+            showingFiles && heading == "Selected files" && project?.excerptsOnly == true
+            ? proposalReviewString("excerpts") : assistantString(heading)
         panel.detail.maximumNumberOfLines = showingFiles && heading == "Selected files" ? 4 : 0
         panel.detail.toolTip = showingFiles ? selectedFileNames : nil
         panel.detail.stringValue = detail
@@ -1808,7 +1996,8 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
             if analyzing, let turn = conversation.turns(scope: scope, provider: model).last, turn.question == question {
                 analysis.load(
                     source: fullSource, turn: turn,
-                    partial: scope == .diffExcerpts || scope == .excerpt || scope == .checkpoint,
+                    partial: scope == .diffExcerpts || scope == .excerpt || scope == .checkpoint
+                        || (scope == .project && project?.excerptsOnly == true),
                     project: scope == .project ? project : nil, background: true)
                 page = .analysis
             }

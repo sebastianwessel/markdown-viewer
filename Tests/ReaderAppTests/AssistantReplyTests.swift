@@ -392,5 +392,194 @@ final class AssistantReplyTests: XCTestCase {
             XCTAssertTrue(chat.analysis.stale)
             XCTAssertFalse(chat.analysis.isAnalysis)
         }
+
+        func testExcerptApprovalCannotExpandToFullFilesOrSurviveAFileReplacement() async throws {
+            let urls = try fixtures()
+            let assistant = try await chat(urls.first, external: true)
+            assistant.relatedRoot = { urls.first.deletingLastPathComponent() }
+            AssistantPermission(provider: .codex, defaults: assistant.services.defaults).mode = .always
+            let bytes = try Data(contentsOf: urls.other)
+            let range = (String(decoding: bytes, as: UTF8.self) as NSString).range(of: line)
+            XCTAssertTrue(assistant.includePassages([.init(url: urls.other, bytes: bytes, range: range)]))
+            let panel = assistant.panel
+            XCTAssertEqual(panel.heading.stringValue, proposalReviewString("excerpts"))
+            var confirmations = 0
+            var sent = 0
+            assistant.services.confirm = { _, _ in
+                confirmations += 1
+                if confirmations == 1 { return .cancel }
+                if confirmations == 3 { try? Data("Changed".utf8).write(to: urls.other) }
+                return .alertFirstButtonReturn
+            }
+            assistant.services.answer = { prompt, _ in
+                sent += 1
+                XCTAssertTrue(prompt.contains(self.line))
+                XCTAssertFalse(prompt.contains("Common"))
+                XCTAssertFalse(prompt.contains("Café"))
+                return "Please specify the unit."
+            }
+            XCTAssertTrue(assistant.prepareDraft("Check this setting"))
+            try send(panel.submit)
+            try await wait { panel.ready }
+            XCTAssertEqual(panel.question.string, "Check this setting")
+            XCTAssertEqual(sent, 0)
+            try send(panel.submit)
+            try await wait { panel.ready }
+            XCTAssertEqual(sent, 1)
+            XCTAssertTrue(assistant.prepareDraft("Any other issues?"))
+            try send(panel.submit)
+            try await wait { panel.ready }
+            XCTAssertEqual(confirmations, 3)
+            XCTAssertEqual(sent, 1)
+            XCTAssertTrue(assistant.analysis.stale)
+            XCTAssertTrue(panel.recovery.isHidden)
+        }
     #endif
+
+    func testCombinedPreviewAppliesOnlySelectedHunksToSiblingDrafts() async throws {
+        try await reviewTogether(saveFirst: false)
+    }
+
+    func testCombinedPreviewCanSaveOneFileThenReviewTheRemainingProposal() async throws {
+        try await reviewTogether(saveFirst: true)
+    }
+
+    func testAtlasPilotAnswerReviewSaveAndRecheckBothSources() async throws {
+        try await reviewTogether(saveFirst: false, atlas: true)
+    }
+
+    private func reviewTogether(saveFirst: Bool, atlas: Bool = false) async throws {
+        try XCTSkipIf(CGSessionCopyCurrentDictionary() == nil, "AppKit sheets require a desktop session.")
+        _ = NSApplication.shared
+        var urls = try fixtures()
+        if atlas {
+            let origin = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+                .deletingLastPathComponent().appendingPathComponent("Examples/Atlas/product")
+            let folder = urls.first.deletingLastPathComponent()
+            urls = (folder.appendingPathComponent("clarity.md"), folder.appendingPathComponent("settings.md"))
+            for file in [urls.first, urls.other] {
+                try FileManager.default.copyItem(at: origin.appendingPathComponent(file.lastPathComponent), to: file)
+            }
+        }
+        let sessions = WritingSessions()
+        func mounted(_ url: URL) throws -> ReaderWindow {
+            let controller = try ReaderWindow(url: url)
+            controller.writingSessions = sessions
+            controller.onEditMarkdown = { _, _, _ in }
+            let window = try XCTUnwrap(controller.window)
+            window.setContentSize(NSSize(width: 1080, height: 675))
+            window.makeKeyAndOrderFront(nil)
+            return controller
+        }
+        let owner = try mounted(urls.first)
+        var siblings = [ReaderWindow]()
+        defer {
+            owner.onOpenSourceTab = nil
+            for sibling in siblings { sibling.close() }
+            owner.close()
+        }
+        sessions.onSave = { [weak owner] url in owner?.markdownSaved(at: url) }
+        owner.onOpenSourceTab = { url in
+            guard let target = try? mounted(url) else { return nil }
+            siblings.append(target)
+            return target
+        }
+        XCTAssertTrue(owner.performShortcut(.ask("")))
+        let assistant = try XCTUnwrap(owner.activeAssistant)
+        try await wait { assistant.panel.ready }
+        assistant.services.defaults = try XCTUnwrap(UserDefaults(suiteName: UUID().uuidString))
+        assistant.services.availability = { .available }
+        #if !APP_STORE
+            assistant.services.discover = { [] }
+        #endif
+        assistant.rescan()
+        try await wait { assistant.panel.ready }
+        assistant.panel.providers.selectItem(withTitle: AssistantModel.onDevice.title)
+        try send(assistant.panel.providers)
+        try start(assistant)
+        assistant.includeFilesInReply([urls.other])
+        let project = try XCTUnwrap(assistant.project)
+        let original = "The request timeout is measured in seconds."
+        let setting = "The request timeout is 30 seconds."
+        let json = try json(
+            atlas
+                ? [
+                    change(1), change(2, before: original, after: setting),
+                    change(2, before: "Set the export timeout to 20 seconds.", after: "Hidden"),
+                ] : [change(1), change(2), change(2, before: "Café", after: "Hidden")])
+        assistant.services.localProposal = { _ in json }
+        try send(assistant.panel.submit)
+        try await wait { assistant.panel.ready }
+        assistant.reviewProposals(at: 0)
+        let cancelled = try XCTUnwrap(assistant.proposalReview)
+        cancelled.close()
+        try await wait { assistant.proposalReview == nil }
+        XCTAssertTrue(siblings.isEmpty)
+        assistant.reviewProposals(at: 0)
+        let preview = try XCTUnwrap(assistant.proposalReview)
+        XCTAssertEqual(preview.files.map(\.id), [urls.first, urls.other])
+        XCTAssertEqual(preview.files[1].hunks.count, 2)
+        XCTAssertTrue(preview.summary.contains(answer))
+        preview.selected = saveFirst ? [0] : [0, 1]
+        preview.close(.OK)
+        try await wait { siblings.first?.writer?.hasChanges == true }
+        if saveFirst {
+            XCTAssertEqual(siblings.count, 1)
+            let writer = try XCTUnwrap(siblings.first?.writer)
+            var saved: Bool?
+            writer.save(asCopy: false) { saved = $0 }
+            try await wait { saved != nil }
+            XCTAssertEqual(saved, true)
+            XCTAssertTrue(assistant.project?.current == true)
+            XCTAssertFalse(assistant.analysis.stale)
+            assistant.reviewProposals(at: 0)
+            let remaining = try XCTUnwrap(assistant.proposalReview)
+            XCTAssertEqual(remaining.files.map(\.id), [urls.other])
+            remaining.selected = [0]
+            remaining.close(.OK)
+        }
+        try await wait { siblings.count == 2 && siblings[1].writer?.hasChanges == true }
+        let second = try XCTUnwrap(siblings[1].writer)
+        if atlas {
+            let first = try XCTUnwrap(siblings[0].writer)
+            XCTAssertTrue(first.editor.string.contains(fix))
+            XCTAssertTrue(second.editor.string.contains(setting))
+            XCTAssertTrue(second.editor.string.contains("Set the export timeout to 20 seconds."))
+            XCTAssertFalse(second.editor.string.contains("Hidden"))
+            for writer in [first, second] {
+                var saved: Bool?
+                writer.save(asCopy: false) { saved = $0 }
+                try await wait { saved != nil }
+                XCTAssertEqual(saved, true)
+            }
+            XCTAssertTrue(assistant.analysis.stale)
+            try send(assistant.panel.recovery)
+            let current = try XCTUnwrap(assistant.project)
+            XCTAssertTrue(current.current)
+            XCTAssertEqual(current.files.map(\.url), [urls.first, urls.other])
+            var rechecked = false
+            let expected = fix
+            assistant.services.localAnswer = { prompt in
+                XCTAssertTrue(prompt.contains(expected))
+                XCTAssertTrue(prompt.contains(setting))
+                XCTAssertFalse(prompt.contains(original))
+                rechecked = true
+                return "Both say 30 seconds. [[cite:" + expected + "]] [[cite:" + setting + "]]"
+            }
+            assistant.panel.question.string = "Did I fix both request timeout instructions?"
+            assistant.textDidChange(Notification(name: NSText.didChangeNotification, object: assistant.panel.question))
+            try send(assistant.panel.submit)
+            try await wait { assistant.panel.ready }
+            XCTAssertTrue(rechecked)
+            XCTAssertTrue(assistant.panel.transcript.textView.string.contains("Both say 30 seconds."))
+            return
+        }
+        XCTAssertTrue(second.editor.string.contains(fix))
+        XCTAssertTrue(second.editor.string.contains("Café"))
+        XCTAssertFalse(second.editor.string.contains("Hidden"))
+        XCTAssertEqual(try Data(contentsOf: urls.other), project.files[1].bytes)
+        second.editor.undoManager?.undo()
+        XCTAssertFalse(second.hasChanges)
+        XCTAssertTrue(second.editor.string.contains(line))
+    }
 }

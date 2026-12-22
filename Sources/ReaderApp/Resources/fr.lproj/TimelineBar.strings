@@ -22,3 +22,5 @@
 "created" = "Nouveau fichier";
 "latest" = "Revenir à la dernière version";
 "earlier" = "Version antérieure";
+"sinceVisit" = "Modifications depuis la dernière visite";
+"previousVisit" = "Dernière visite";

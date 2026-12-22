@@ -93,3 +93,5 @@
 "No requests in this comparison" = "本次比较没有请求";
 "Add a question, change or preserve request on a changed file. Leave Compare to prepare a review for the whole folder." = "在已更改的文件中添加问题、更改或保留请求。要准备整个文件夹的审查，请退出“比较”。";
 "Wait for the comparison to load, then reopen Prepare Review." = "请等比较载入后再重新打开“准备审查”。";
+"Linked requests" = "关联请求";
+"Check linked passages" = "检查关联段落";

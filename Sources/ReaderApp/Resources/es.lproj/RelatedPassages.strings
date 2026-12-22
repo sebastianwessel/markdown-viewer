@@ -1,0 +1,16 @@
+"related" = "Pasajes relacionados";
+"impact" = "Revisar el impacto";
+"linked" = "Enlace desde aquí";
+"backlink" = "Enlace a esta página";
+"possible" = "Posible coincidencia";
+"ambiguous" = "Enlace ambiguo";
+"selection" = "Selección actual";
+"local" = "Solo en este Mac. Marca los pasajes para añadirlos al Asistente sin enviarlos.";
+"empty" = "No se han encontrado pasajes relacionados en esta carpeta.";
+"refresh" = "Volver a comprobar";
+"changed" = "La fuente ha cambiado. Vuelve a comprobarla antes de continuar.";
+"open" = "Abrir fuente";
+"attach" = "Añadir al Asistente";
+"excerpt" = "Pasaje original";
+"localImpact" = "Solo en este Mac. Revisa cada fuente antes de modificarla.";
+"capacity" = "Elige hasta 12 pasajes, uno por archivo. El tamaño total no debe superar los 512 KB.";

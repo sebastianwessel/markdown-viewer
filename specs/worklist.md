@@ -85,3 +85,10 @@ See [verification](verification.md) for results from all eight checks. Keep rele
 1. Turn accepted feedback into a testable outcome in [acceptance.yaml](acceptance.yaml). Keep one entry for the work, even if it spans several views.
 2. Update the reader guide in `docs/reader-guide.md` when the steps change. Record what passed and what is still unverified in [verification.md](verification.md).
 3. Move completed work out of the active list. Keep any outstanding checks or follow-up ideas visible here.
+
+## Connected review
+
+- [x] Find local sources from a passage or draft. Check Atlas excerpts and review selected proposals in one sheet.
+- [x] Recheck linked requests across files and compare against a recoverable previous visit.
+- [x] Preview two pinned changes in isolation and distinguish combination-only effects from existing evidence.
+- [ ] Repeat [the pilot](connected-review-concept.md#how-to-decide-whether-to-ship) with independent reviewers, real parallel GitHub requests and explicitly approved provider sessions. Test all nine spoken-language workflows with assistive technology and larger projects.

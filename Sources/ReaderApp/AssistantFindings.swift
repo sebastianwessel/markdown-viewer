@@ -22,6 +22,8 @@ struct AssistantFindings: Sendable {
         var acceptsReply: Bool {
             kind == .question || (!evidence.isEmpty && (kind == .risk || kind == .conflict))
         }
+        var judgment: String?
+        var question: String?
         var proposalBatch: UUID?
         var isProposal: Bool { proposalBatch != nil }
         var needsReview: Bool {
@@ -43,6 +45,30 @@ struct AssistantFindings: Sendable {
         for citation in item.evidence {
             if let label = previous.fileLabel(for: citation) { fileLabels[citation.sourceRange] = label }
         }
+    }
+
+    /// Recompute offsets solely for unchanged siblings. Never relocate a proposed
+    /// edit in the edited document by matching a similarly worded passage.
+    mutating func appendRemaining(
+        _ item: Item, previous: AssistantProject, current: AssistantProject, excluding: Set<URL>
+    ) {
+        guard item.isProposal, let citation = item.evidence.first,
+            let (url, span) = previous.resolve(citation), !excluding.contains(url),
+            let index = current.files.firstIndex(where: { $0.url == url }),
+            previous.files.first(where: { $0.url == url })?.bytes == current.files[index].bytes
+        else { return }
+        let file = current.files[index]
+        let range = NSRange(
+            location: file.range.location + span.location - (file.excerpt?.location ?? 0), length: span.length)
+        let updated = AssistantEvidence(
+            number: citation.number, quote: citation.quote, sourceRange: range,
+            markerRange: citation.markerRange)
+        guard current.resolve(updated)?.0 == url else { return }
+        items.append(
+            Item(
+                kind: item.kind, text: item.text, evidence: [updated], replacement: item.replacement,
+                question: item.question, proposalBatch: item.proposalBatch))
+        fileLabels[range] = "\(index + 1) · \(url.lastPathComponent)"
     }
 
     /// Process complete lines only, with bounded cost even when called from the inspector
@@ -105,7 +131,7 @@ struct AssistantFindings: Sendable {
                     result.items.append(
                         Item(
                             kind: .interpretation, text: body, evidence: [citation], replacement: replacement,
-                            proposalBatch: batch))
+                            question: String(turn.question.prefix(1200)), proposalBatch: batch))
                 } else if range.location == 0 {
                     result.summary = body
                 }
@@ -163,6 +189,65 @@ struct AssistantFindings: Sendable {
                 result.items[index].replacement = nil
             }
         }
+        if turn.proposals.isEmpty {
+            for index in result.items.indices {
+                result.items[index].judgment = result.items[index].evidenceKey(in: source, project: project)
+            }
+        }
         return result
+    }
+}
+
+extension AssistantFindings.Item {
+    /// A disposition is a judgment about this wording, all its dependencies
+    /// and their context, never a vote on the next item at the same index.
+    func evidenceKey(in source: String, project: AssistantProject?) -> String? {
+        guard !evidence.isEmpty, !isProposal else { return nil }
+        var parts = [kind.rawValue, text, replacement ?? ""]
+        for citation in evidence {
+            let path: String
+            let raw: NSString
+            let location: Int
+            if let project {
+                guard
+                    let file = project.files.first(where: {
+                        NSIntersectionRange($0.range, citation.sourceRange) == citation.sourceRange
+                    }),
+                    let content = String(data: file.bytes, encoding: .utf8)
+                else { return nil }
+                path = file.url.absoluteString
+                raw = content as NSString
+                location = citation.sourceRange.location - file.range.location + (file.excerpt?.location ?? 0)
+            } else {
+                path = ""
+                raw = source as NSString
+                location = citation.sourceRange.location
+            }
+            guard let match = raw.uniqueRange(of: citation.quote), match.location == location else { return nil }
+            let line = raw.lineRange(for: match)
+            let start =
+                line.location == 0 ? 0 : raw.lineRange(for: NSRange(location: line.location - 1, length: 0)).location
+            let end =
+                line.upperBound == raw.length
+                ? raw.length : raw.lineRange(for: NSRange(location: line.upperBound, length: 0)).upperBound
+            let heading = Self.heading(in: raw, before: line.location)
+            parts += [path, heading, citation.quote, raw.substring(with: NSRange(start..<end))]
+        }
+        return ReviewEvidence.key(parts)
+    }
+
+    static func heading(in text: NSString, before offset: Int) -> String {
+        var index = offset
+        while index > 0 {
+            let line = text.lineRange(for: NSRange(location: index - 1, length: 0))
+            guard line.location < index else { break }
+            let value = text.substring(with: line).trimmingCharacters(in: .whitespacesAndNewlines)
+            let marker = value.prefix(while: { $0 == "#" })
+            if (1...6).contains(marker.count) && value.dropFirst(marker.count).first?.isWhitespace == true {
+                return String(value.dropFirst(marker.count).drop(while: { $0.isWhitespace }))
+            }
+            index = line.location
+        }
+        return ""
     }
 }

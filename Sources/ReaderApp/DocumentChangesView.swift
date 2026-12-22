@@ -51,6 +51,19 @@ final class DocumentChangesView: NSViewController, NSTableViewDataSource, NSTabl
     var onNext: (() -> Void)?
     var onSelectChange: ((Int) -> Void)?
 
+    #if !APP_STORE
+        var onCheckTogether: (() -> Void)? {
+            didSet { together.isHidden = onCheckTogether == nil }
+        }
+        private lazy var together = NSButton(
+            title: parallelString("together"), target: self, action: #selector(checkTogether))
+
+        @objc private func checkTogether() {
+            list.performClose(nil)
+            onCheckTogether?()
+        }
+    #endif
+
     private let rendering = NSSegmentedControl()
     private let display = NSSegmentedControl()
     private let previous = ReaderActionButton()
@@ -176,7 +189,18 @@ final class DocumentChangesView: NSViewController, NSTableViewDataSource, NSTabl
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
         let controller = NSViewController()
-        controller.view = scroll
+        #if !APP_STORE
+            together.isHidden = onCheckTogether == nil
+            let stack = NSStackView(views: [scroll, together])
+            stack.orientation = .vertical
+            stack.alignment = .centerX
+            stack.spacing = ReaderChrome.gap
+            stack.edgeInsets.bottom = ReaderChrome.gap
+            scroll.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+            controller.view = stack
+        #else
+            controller.view = scroll
+        #endif
         list.contentViewController = controller
         list.behavior = .transient
         list.delegate = self
@@ -264,8 +288,11 @@ final class DocumentChangesView: NSViewController, NSTableViewDataSource, NSTabl
 
     private var preferredListSize: NSSize {
         let rowHeight = table.rowHeight + table.intercellSpacing.height
-        return NSSize(width: min(390, max(240, view.bounds.width - 24)),
-                      height: CGFloat(min(changes.count, 8)) * rowHeight + 8)
+        var height = CGFloat(min(changes.count, 8)) * rowHeight + 8
+        #if !APP_STORE
+            if !together.isHidden { height += together.fittingSize.height + 2 * ReaderChrome.gap }
+        #endif
+        return NSSize(width: min(390, max(240, view.bounds.width - 24)), height: height)
     }
 
     func popoverDidClose(_ notification: Notification) {

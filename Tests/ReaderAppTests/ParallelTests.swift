@@ -1,0 +1,292 @@
+#if !APP_STORE
+    import Foundation
+    import XCTest
+    @testable import ReaderApp
+
+    final class ParallelTests: XCTestCase {
+        private let root = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        private let git = GitInspection()
+
+        @discardableResult private func command(_ args: String...) throws -> String {
+            let data = try git.run(["-c", "user.name=Test", "-c", "user.email=test@example.invalid"] + args, in: root)
+            return String(decoding: data, as: UTF8.self).trimmingCharacters(in: .newlines)
+        }
+
+        override func setUpWithError() throws {
+            try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+            try command("init", "-q", "--initial-branch=main", "--template=")
+        }
+
+        override func tearDownWithError() throws { try FileManager.default.removeItem(at: root) }
+
+        private func write(_ path: String, _ text: String) throws {
+            let url = root.appendingPathComponent(path)
+            try FileManager.default.createDirectory(
+                at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data(text.utf8).write(to: url)
+        }
+
+        private func commit(_ note: String) throws -> String {
+            try command("add", "-A")
+            try command("commit", "-qm", note)
+            return try command("rev-parse", "HEAD")
+        }
+
+        private func checkoutBytes() throws -> [String: Data] {
+            var bytes = [String: Data]()
+            let manager = FileManager.default
+            for path in try manager.subpathsOfDirectory(atPath: root.path) {
+                let item = root.appendingPathComponent(path)
+                if try item.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true {
+                    bytes[path] = try Data(contentsOf: item)
+                }
+            }
+            return bytes
+        }
+
+        func testIndependentChangesAndTargetDriftLeaveEveryFileUnchanged() throws {
+            try write("guide.md", "Intro")
+            let origin = try commit("base")
+            try command("checkout", "-qb", "feature")
+            try write("guide.md", "Revised")
+            let a = try commit("A")
+            try command("checkout", "-qb", "other", origin)
+            try write("docs/peer.md", "Added in B")
+            let b = try commit("B")
+            try command("checkout", "-q", "main")
+            try write("target.md", "Added in target")
+            let target = try commit("T")
+            try write("guide.md", "staged")
+            try command("add", "guide.md")
+            try write("guide.md", "unstaged")
+            let before = try checkoutBytes()
+            let result = try ParallelGit(root: root).compare(target: target, a: a, b: b)
+            XCTAssertEqual(result.baseA, origin)
+            XCTAssertEqual(result.baseB, origin)
+            XCTAssertEqual(result.views.count, 4)
+            XCTAssertEqual(result.views.map { $0.texts["guide.md"] }, ["Intro", "Revised", "Intro", "Revised"])
+            XCTAssertTrue(result.views.allSatisfy { $0.texts["target.md"] == "Added in target" })
+            XCTAssertEqual(result.views.map { $0.texts["docs/peer.md"] }, [nil, nil, "Added in B", "Added in B"])
+            XCTAssertEqual(result.results[2].tree, result.results[3].tree)
+            XCTAssertFalse(result.partial)
+            XCTAssertEqual(try checkoutBytes(), before)
+        }
+
+        func testConflictsAndStackedHeadsAreNotCleanPreviews() throws {
+            try write("guide.md", "Intro")
+            let target = try commit("T")
+            try command("checkout", "-qb", "feature")
+            try write("guide.md", "Choice A")
+            let a = try commit("A")
+            try command("checkout", "-qb", "other", target)
+            try write("guide.md", "Choice B")
+            let b = try commit("B")
+            let before = try checkoutBytes()
+            let pair = try ParallelGit(root: root).compare(target: target, a: a, b: b)
+            XCTAssertEqual(pair.views.count, 3)
+            XCTAssertEqual(pair.results.map(\.conflict), [false, false, true, true])
+            XCTAssertEqual(pair.results.last?.paths, ["guide.md"])
+            XCTAssertEqual(try checkoutBytes(), before)
+            try write("extra.md", "child")
+            let child = try commit("child")
+            XCTAssertThrowsError(try ParallelGit(root: root).compare(target: target, a: b, b: child)) {
+                XCTAssertEqual($0 as? ParallelComparison.Failure, .stacked)
+            }
+        }
+
+        func testUnsafeInputsRefusedBeforeDriverExecution() throws {
+            try write("guide.md", "Intro")
+            let target = try commit("T")
+            try command("checkout", "-qb", "feature")
+            try write("guide.md", "Choice A")
+            try write(".gitattributes", "*.md merge=driver")
+            let a = try commit("A")
+            try command("checkout", "-qb", "other", target)
+            try write("guide.md", "Choice B")
+            let b = try commit("B")
+            try command("config", "merge.driver.driver", "touch " + root.appendingPathComponent("driverRan").path)
+            let before = try checkoutBytes()
+            XCTAssertThrowsError(try ParallelGit(root: root).compare(target: target, a: a, b: b)) {
+                XCTAssertEqual($0 as? ParallelComparison.Failure, .unsupported)
+            }
+            XCTAssertThrowsError(
+                try ParallelGit(root: root).compare(target: target, a: a, b: String(repeating: "a", count: 40)))
+            XCTAssertEqual(try checkoutBytes(), before)
+        }
+
+        func testAtlasRecomputesCountersAndRequiresExerciseConfirmation() throws {
+            let path = "operations/rollback.md"
+            let peer = "training/shift-drill.md"
+            let fixture = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+                .deletingLastPathComponent().appendingPathComponent("Examples/Atlas/" + path)
+            let strict = try String(contentsOf: fixture, encoding: .utf8)
+            try write("README.md", "title: Atlas\nrelease: \"2.4\"\n# Atlas")
+            for file in ["operations/rollout.md", "diagrams/recovery.mmd", "product/search.md"] {
+                try write(file, "# Reference")
+            }
+            try write(path, strict)
+            let target = try commit("strict")
+            try command("checkout", "-qb", "policy")
+            var inclusive = strict.replacingOccurrences(of: "minutes above 2%", with: "minutes at least 2%")
+                .replacingOccurrences(of: "> 0.02", with: #"\ge 0.02"#)
+                .replacingOccurrences(of: "exactly 2% breaks", with: "exactly 2% continues")
+                .replacingOccurrences(of: "09:07 UTC", with: "09:05 UTC")
+                .replacingOccurrences(of: "09:06 bucket", with: "09:04 bucket")
+                .replacingOccurrences(
+                    of: "One five-minute average would have sounded the alarm too early.",
+                    with: "An average cannot prove a streak. Later rows are hypothetical.")
+            for (old, new) in [
+                ("2.0% | 0", "2.0% | 2"), ("2.5% | 1", "2.5% | 3"), ("3.2% | 2", "3.2% | 4"),
+                ("3.0% | 3", "3.0% | 5"), ("3.0% | 4", "3.0% | 6"), ("3.2% | 5", "3.2% | 7"),
+            ] { inclusive = inclusive.replacingOccurrences(of: old, with: new) }
+            try write(path, inclusive)
+            let a = try commit("include equality")
+            try command("checkout", "-qb", "training", target)
+            let exercise =
+                "For the Atlas 2.4 eu-west exercise starting at 09:00 UTC, switch back at 09:07 UTC after five complete minutes."
+            try write(peer, exercise)
+            try write("other.md", exercise.replacingOccurrences(of: "2.4", with: "2.5"))
+            let b = try commit("training")
+            let comparison = try ParallelGit(root: root).compare(target: target, a: a, b: b)
+            let checks = try ParallelEvidence(comparison)
+            let exercises = checks.findings.filter { $0.topic == "training" }
+            XCTAssertEqual(exercises.count, 1)
+            let timing = try XCTUnwrap(exercises.first)
+            XCTAssertEqual(timing.topic, "training")
+            XCTAssertEqual(timing.status(), .clarify)
+            XCTAssertEqual(timing.status(confirmed: true), .combined)
+            XCTAssertEqual(timing.observations.map(\.test), [.absent, .absent, .agrees, .disagrees])
+            XCTAssertEqual(timing.observations[3].expected, "09:05 UTC")
+            XCTAssertEqual(timing.observations[3].given, "09:07 UTC")
+            XCTAssertEqual(timing.observations[3].sources.dropFirst().first?.text, exercise)
+            var second = comparison.views
+            for index in second.indices {
+                let rewrite: (String) -> String = {
+                    $0.replacingOccurrences(of: "Atlas", with: "Delta").replacingOccurrences(
+                        of: "eu-west", with: "ap-south"
+                    )
+                    .replacingOccurrences(of: "2.4", with: "7.1").replacingOccurrences(of: " 2%", with: " 4%")
+                    .replacingOccurrences(of: "0.02", with: "0.04").replacingOccurrences(
+                        of: " | 600 |", with: " | 300 |"
+                    )
+                    .replacingOccurrences(of: " | 700 |", with: " | 350 |").replacingOccurrences(
+                        of: " | 500 |", with: " | 250 |")
+                }
+                second[index] = ParallelView(
+                    tree: second[index].tree,
+                    blobs: ["manual.md": "one", "project.md": "two"],
+                    texts: [
+                        "manual.md": rewrite(try XCTUnwrap(second[index].texts[path])),
+                        "project.md": rewrite(try XCTUnwrap(second[index].texts["README.md"])),
+                    ])
+                if index >= 2 {
+                    second[index] = ParallelView(
+                        tree: second[index].tree,
+                        blobs: second[index].blobs.merging(["lesson.md": "three"]) { _, rhs in rhs },
+                        texts: second[index].texts.merging(["lesson.md": rewrite(exercise)]) { _, rhs in rhs })
+                }
+            }
+            let scenario = try ParallelDrill.findings(second, changed: ["manual.md", "lesson.md"])
+            XCTAssertEqual(scenario.first { $0.topic == "training" }?.status(confirmed: true), .combined)
+            var controls = comparison.views
+            controls[1].texts[path] = inclusive.replacingOccurrences(of: #"\ge 0.02"#, with: "> 0.02")
+            controls[3].texts[path] = controls[1].texts[path]
+            let independent = try ParallelDrill.findings(controls, changed: [path, peer])
+            XCTAssertEqual(independent.first { $0.topic == "formula" }?.status(), .onlyA)
+            XCTAssertFalse(independent.contains { $0.status(confirmed: true) == .combined })
+            controls[1].texts[path] = inclusive.replacingOccurrences(of: "12 | 600", with: "0 | 0")
+            controls[3].texts[path] = controls[1].texts[path]
+            let invalid = try ParallelDrill.findings(controls, changed: [path, peer])
+            XCTAssertFalse(invalid.contains { $0.status(confirmed: true) == .combined })
+        }
+
+        func testLinksDistinguishIndependentExistingAndCombinedCausesAndIgnoreCode() throws {
+            try write("ready.md", "Ready")
+            try write("start.md", "[Old](lost.md)")
+            let target = try commit("T")
+            try command("checkout", "-qb", "feature")
+            try command("rm", "ready.md")
+            try write("start.md", "[Old](lost.md)\n[From A](a.md)")
+            let a = try commit("A")
+            try command("checkout", "-qb", "docs", target)
+            try write("intro/tour.md", "[Start](../ready.md)\n[From B](b.md)\n\n`[sample](unreal.md)`")
+            let b = try commit("B")
+            let result = try ParallelGit(root: root).compare(target: target, a: a, b: b)
+            let evidence = try ParallelEvidence(result)
+            let causes = Dictionary(uniqueKeysWithValues: evidence.findings.map { ($0.subject, $0.status()) })
+            XCTAssertEqual(causes, ["lost.md": .existing, "a.md": .onlyA, "intro/b.md": .onlyB, "ready.md": .combined])
+            XCTAssertEqual(evidence.findings.first?.observations.last?.sources.first?.path, "intro/tour.md")
+        }
+
+        func testReadOnlyPRPeerSelectionUsesLocalObjectsAndRejectsRetargeting() async throws {
+            let path = "guide.md"
+            try write(path, "The regional authentication gateway waits for 15 seconds before retrying.")
+            let target = try commit("target")
+            try command("checkout", "-qb", "feature")
+            try write(path, "The regional authentication gateway waits for 30 seconds before retrying.")
+            let a = try commit("A")
+            try command("checkout", "-qb", "other", target)
+            try write("training.md", "Wait for 15 seconds before retrying the regional authentication gateway.")
+            let b = try commit("B")
+            let before = try checkoutBytes()
+            let origin = "editor/docs"
+            func response(_ number: Int, _ head: String, base: String = "main") -> String {
+                """
+                {"number":\(number),"title":"Test","state":"open",
+                 "head":{"ref":"topic-\(number)","sha":"\(head)","repo":{"full_name":"editor/docs"}},
+                 "base":{"ref":"\(base)","sha":"\(target)","repo":{"full_name":"editor/docs"}}}
+                """
+            }
+            let first = response(1, a)
+            let second = response(2, b)
+            let pull = try JSONDecoder().decode(GitHubReviewClient.Pull.self, from: Data(first.utf8))
+            let item = GitChange(root: root, path: path, oldPath: nil, status: .modified)
+            let context = try XCTUnwrap(
+                ParallelContext(
+                    options: .init(root: root, source: nil, branches: []),
+                    baseline: .pair(
+                        source: .init(ref: "refs/pull/1/head", name: "topic-1", isRemote: true, pinnedCommit: a),
+                        target: .init(
+                            ref: "refs/remotes/origin/main", name: "origin/main", isRemote: true, pinnedCommit: target)),
+                    snapshot: .init(
+                        change: item, changes: [item], baseCommit: target, currentCommit: a,
+                        old: nil, new: nil, diff: "", targetCommit: target), pull: pull))
+            func fixture(_ current: String) -> GitHubReviewClient {
+                GitHubReviewClient(root: root) { command in
+                    switch command {
+                    case .git(let args) where args.first == "config":
+                        return Data("git@github.com:editor/docs.git\n".utf8)
+                    case .git(let args):
+                        return try self.git.run(args, in: self.root)
+                    case .api(let path, nil):
+                        if path == "user" { return Data(#"{"login":"reviewer"}"#.utf8) }
+                        if path == "repos/\(origin)/pulls/1" { return Data(first.utf8) }
+                        if path == "repos/\(origin)/pulls/2" { return Data(current.utf8) }
+                        guard path.hasPrefix("repos/\(origin)/pulls?state=open") else { throw GitHubReviewError.stale }
+                        return Data("[\(first),\(second)]".utf8)
+                    default:
+                        XCTFail("No network writes")
+                        throw GitHubReviewError.rejected
+                    }
+                }
+            }
+            let client = fixture(second)
+            let (choices, login) = try await context.peers(using: client)
+            XCTAssertEqual(choices.count, 1)
+            let peer = try XCTUnwrap(choices.first)
+            let result = try await context.compare(peer, login: login, client: client)
+            XCTAssertEqual(result.viewLabels, ["T", "T + A", "T + B", "T + A + B"])
+            let topic = try XCTUnwrap(try ParallelEvidence(result).findings.first)
+            XCTAssertEqual(topic.topic, "related")
+            XCTAssertEqual(topic.status(), .clarify)
+            for replacement in [response(2, a), response(2, b, base: "other")] {
+                do {
+                    _ = try await context.verify(peer, expected: b, login: login, client: fixture(replacement))
+                    XCTFail("Stale evidence")
+                } catch GitHubReviewError.stale {}
+            }
+            XCTAssertEqual(try checkoutBytes(), before)
+        }
+    }
+#endif

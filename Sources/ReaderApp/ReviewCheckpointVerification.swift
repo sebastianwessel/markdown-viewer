@@ -19,13 +19,17 @@ struct ReviewEvidence: Identifiable, Sendable {
     let original: String?
     let current: String?
 
+    var discussion: String?
+    var passages: [ReviewDiscussion.Passage] = []
+
     /// Scope a human decision to exactly the evidence shown, even if the
     /// request ID survives a later revision. Preserve byte-level differences.
     var fingerprint: String {
-        Self.key([
-            path, previousPath ?? "", status.rawValue, before, after,
-            status == .uncertain ? current ?? "" : "",
-        ])
+        discussion
+            ?? Self.key([
+                path, previousPath ?? "", status.rawValue, before, after,
+                status == .uncertain ? current ?? "" : "",
+            ])
     }
 
     func matches(_ text: String?) -> Bool {

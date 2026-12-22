@@ -22,3 +22,5 @@
 "created" = "新規ファイル";
 "latest" = "最新版に戻る";
 "earlier" = "以前の版";
+"sinceVisit" = "前回の表示からの変更";
+"previousVisit" = "前回の表示";

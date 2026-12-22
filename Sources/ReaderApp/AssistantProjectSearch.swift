@@ -46,7 +46,7 @@ struct AssistantProjectSearch: Sendable {
         return result
     }
 
-    private static func inventory(_ root: URL) throws -> Set<String>? {
+    static func inventory(_ root: URL) throws -> Set<String>? {
         #if !APP_STORE
             if let repo = GitInspection.root(containing: root) {
                 let relative = root.standardizedFileURL.pathComponents.dropFirst(repo.pathComponents.count).joined(
@@ -87,14 +87,8 @@ struct AssistantProjectSearch: Sendable {
     static func scan(_ context: AssistantRelatedContext, focus: String?, limit: Int = 512, evidence: [String] = [])
         throws -> Self
     {
-        guard context.accepts([], allowExisting: true),
-            let files = FileManager.default.enumerator(
-                at: context.root,
-                includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey, .isPackageKey],
-                options: [.skipsHiddenFiles, .skipsPackageDescendants])
-        else { throw CocoaError(.fileReadNoPermission) }
         let checkout = GitInspection.root(containing: context.root)
-        let allowed = try inventory(context.root)
+        let inventory = try RelatedPassageInventory.scan(context, limit: limit)
         let topic = String((focus ?? context.source).prefix(600))
         let words = terms(focus ?? context.source)
         // Only verified quotes in the current document can influence the ranking.
@@ -102,52 +96,10 @@ struct AssistantProjectSearch: Sendable {
         let cited = terms(evidence.prefix(12).map { String($0.prefix(300)) }.joined(separator: " ")).intersection(words)
         var frequency = [String: Int]()
         var candidates = [Candidate]()
-        var partial = false
-        var budget = 16 * 1024 * 1024
-        var visited = 0
-        let base = try ReaderFileData.physicalPath(context.root) + "/"
-        for case let entry as URL in files {
-            let path = try ReaderFileData.physicalPath(entry)
-            guard path.hasPrefix(base) else {
-                files.skipDescendants()
-                continue
-            }
-            let file = context.root.appendingPathComponent(
-                String(path.dropFirst(base.count)), isDirectory: entry.hasDirectoryPath)
+        var partial = inventory.partial
+        for document in inventory.documents {
             try Task.checkCancellation()
-            visited += 1
-            if visited > 16_384 || candidates.count >= limit || budget <= 0 {
-                partial = true
-                break
-            }
-            guard let info = try? file.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey, .isPackageKey]),
-                info.isSymbolicLink != true, info.isPackage != true
-            else {
-                files.skipDescendants()
-                continue
-            }
-            if info.isDirectory == true {
-                if ProjectDocumentIndex.ignoredDirectories.contains(file.lastPathComponent.lowercased())
-                    || FileManager.default.fileExists(atPath: file.appendingPathComponent(".git").path)
-                {
-                    files.skipDescendants()
-                }
-                continue
-            }
-            guard ["md", "markdown", "mkd", "mdown"].contains(file.pathExtension.lowercased()),
-                !context.included.contains(where: { $0.path == file.path }),
-                allowed?.contains(file.standardizedFileURL.path) != false
-            else { continue }
-            let cloud = try? entry.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey])
-            guard cloud?.ubiquitousItemDownloadingStatus != .notDownloaded, context.accepts([file]),
-                let data = try? ReaderFileData.read(
-                    file, maximumBytes: min(budget, 512 * 1024), requireSingleLink: true),
-                let text = String(data: data, encoding: .utf8), !text.contains("\0")
-            else {
-                partial = true
-                continue
-            }
-            budget -= data.count
+            let (file, data, text) = (document.file, document.data, document.text)
             var passages = [(String, Set<String>)]()
             var termsFound = Set<String>()
             lines: for line in text.split(whereSeparator: \.isNewline) {

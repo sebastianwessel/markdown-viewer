@@ -192,6 +192,14 @@ struct ReviewCheckpointStore: Sendable {
 
     func needsReview(_ checkpoint: ReviewCheckpoint) -> Bool {
         guard checkpoint.snapshot.root == root.path else { return false }
+        if checkpoint.items.contains(where: { $0.note.relatedID != nil }) {
+            return verify(checkpoint).contains { row in
+                if let key = checkpoint.state.fingerprints[row.id], key != row.fingerprint { return true }
+                let choice = checkpoint.decisions[row.id] ?? .pending
+                return (choice == .pending || choice == .reopen)
+                    && (row.status != .unchanged || row.previousPath != nil)
+            }
+        }
         let byPath = Dictionary(grouping: checkpoint.items, by: \.path)
         for (path, items) in byPath {
             guard !Task.isCancelled, let file = checkpoint.snapshot.files[path] else { return false }
@@ -251,6 +259,11 @@ struct ReviewCheckpointStore: Sendable {
                 let (currentPath, current) = try? file.current(path: path, root: root),
                 currentPath == row.path, row.matches(current)
             else { throw CocoaError(.fileWriteFileExists) }
+            if row.discussion != nil {
+                guard let fresh = verify(checkpoint).first(where: { $0.id == row.id }),
+                    fresh.fingerprint == row.fingerprint
+                else { throw CocoaError(.fileWriteFileExists) }
+            }
             next.fingerprints[row.id] = row.fingerprint
         }
         next.fingerprints = next.fingerprints.filter { next.decisions[$0.key] != nil }
@@ -295,7 +308,9 @@ struct ReviewCheckpointStore: Sendable {
             for item in items { results[item.note.id] = comparison.verify(item) }
             others += comparison.otherChanges()
         }
-        return checkpoint.items.compactMap { results[$0.note.id] } + others
+        var rows = checkpoint.items.compactMap { results[$0.note.id] }
+        ReviewDiscussion.connect(&rows)
+        return rows + others
     }
 
     private func snapshotURL(_ id: UUID) -> URL { directory.appendingPathComponent(id.uuidString + ".json") }

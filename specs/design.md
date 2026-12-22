@@ -2,6 +2,12 @@
 
 The document is the largest and most legible surface. Readers can navigate to a document, read it, edit it and review local edits or branch changes in the same window. The reading position and selection survive entering or leaving comparison.
 
+## Connected review
+
+Start at the passage. Offer a transient lookup on a selection or heading, with the folder, a reason for each match and a readable excerpt. Keep the primary action next to the evidence. Selection previews the source, checking controls disclosure, and sending remains in Assistant. Restore focus on dismissal. Hide discovery outside an open folder and keep the last-visit shortcut contextual to the document timeline.
+
+Use the existing review overview for linked requests. The path travels with each request. Put exact text before decisions. For multi-file edits and checkpoint hunks use one resizable sheet with a single scroll surface, file headings, checkboxes and All changes / Selected. Put counts in the confirmation. For two branches, show sources and uncertainty on demand. Use native selection, semantic labels and system colors, including in dark appearance. Keep commands reachable from Review without relying on pointer hover or color.
+
 ## Getting started
 
 Keep the first useful action in the reader. A short set of tips can be skipped or reopened without locking the document. Use the existing grouped Settings form for optional tools. Pair status text with a system symbol, wrap instructions, keep each check with its tool and expose cancellation in the same position. Give repeated controls accessible names that include the tool. Keep sign-in separate from document sharing.

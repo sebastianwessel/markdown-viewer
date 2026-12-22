@@ -13,6 +13,7 @@ private final class NotesHost: NSView {
 
 @MainActor
 final class ContentsSidebar: NSViewController, NSTableViewDataSource, NSTableViewDelegate {
+    var relatedForHeading: ((String) -> (title: String, perform: () -> Void)?)?
     private let table = SidebarTableView()
     private let empty = NSTextField(wrappingLabelWithString: localized("This document has no headings."))
     private var headings: [ReaderHeading] = []
@@ -246,6 +247,10 @@ final class ContentsSidebar: NSViewController, NSTableViewDataSource, NSTableVie
         table.target = self
         table.action = #selector(jumpToSelection)
         table.activateSelection = { [weak self] in self?.jumpToSelection() }
+        table.relatedAction = { [weak self] row in
+            guard let self, headings.indices.contains(row) else { return nil }
+            return relatedForHeading?(headings[row].id)
+        }
         scroll.documentView = table
         empty.textColor = .secondaryLabelColor
         for child in [scroll, empty, tabs] as [NSView] {
@@ -404,11 +409,35 @@ final class ContentsSidebar: NSViewController, NSTableViewDataSource, NSTableVie
 
 @MainActor
 final class SidebarTableView: NSTableView {
+    var relatedAction: ((Int) -> (title: String, perform: () -> Void)?)?
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        let row = row(at: convert(event.locationInWindow, from: nil))
+        guard let action = relatedAction?(row) else { return super.menu(for: event) }
+        let menu = NSMenu()
+        let item = menu.addItem(withTitle: action.title, action: #selector(showRelated(_:)), keyEquivalent: "")
+        item.target = self
+        item.representedObject = action.perform
+        return menu
+    }
+
+    @objc private func showRelated(_ item: NSMenuItem) {
+        (item.representedObject as? () -> Void)?()
+    }
+
     var activateSelection: (() -> Void)?
+    var toggleSelection: (() -> Void)?
 
     override func keyDown(with event: NSEvent) {
-        if event.keyCode == 36 || event.keyCode == 76 { activateSelection?() }
-        else { super.keyDown(with: event) }
+        if event.charactersIgnoringModifiers == " ", let toggleSelection,
+            event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty
+        {
+            toggleSelection()
+        } else if event.keyCode == 36 || event.keyCode == 76 {
+            activateSelection?()
+        } else {
+            super.keyDown(with: event)
+        }
     }
 }
 

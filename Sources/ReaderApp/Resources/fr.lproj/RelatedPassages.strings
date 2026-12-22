@@ -1,0 +1,16 @@
+"related" = "Passages associés";
+"impact" = "Examiner les répercussions";
+"linked" = "Lien depuis cette page";
+"backlink" = "Lien vers cette page";
+"possible" = "Correspondance possible";
+"ambiguous" = "Lien ambigu";
+"selection" = "Sélection actuelle";
+"local" = "Sur ce Mac uniquement. Cochez les passages à ajouter à l’Assistant sans les envoyer.";
+"empty" = "Aucun passage associé dans ce dossier.";
+"refresh" = "Vérifier à nouveau";
+"changed" = "La source a changé. Vérifiez-la à nouveau avant de continuer.";
+"open" = "Ouvrir la source";
+"attach" = "Ajouter à l’Assistant";
+"excerpt" = "Passage d’origine";
+"localImpact" = "Sur ce Mac uniquement. Vérifiez chaque source avant de la modifier.";
+"capacity" = "Choisissez jusqu’à 12 passages, un par fichier. La taille totale des fichiers ne doit pas dépasser 512 Ko.";

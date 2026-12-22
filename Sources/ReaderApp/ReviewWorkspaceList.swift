@@ -116,13 +116,13 @@ final class ReviewWorkspaceList: NSTableView, NSTableViewDataSource, NSTableView
     required init?(coder: NSCoder) { nil }
 
     func display(_ selection: ReviewSelection) {
-        let groups = Dictionary(grouping: selection.drafts.indices) { selection.drafts[$0].path(in: selection.root) }
         var entries: [Row] = []
-        for path in groups.keys.sorted(by: { $0.localizedStandardCompare($1) == .orderedAscending }) {
-            entries.append(.group(path))
-            for index in groups[path] ?? [] {
+        for (path, indices) in ReviewDiscussion.sections(selection.drafts, root: selection.root) {
+            entries.append(.group(path ?? workspaceString("Linked requests")))
+            for index in indices {
                 let note = selection.drafts[index].note
-                let detail = [note.intent.reviewTitle, note.source?.heading].compactMap { $0 }
+                let file = path == nil ? selection.drafts[index].path(in: selection.root) : nil
+                let detail = [file, note.intent.reviewTitle, note.source?.heading].compactMap { $0 }
                     .filter { !$0.isEmpty }.joined(separator: " · ")
                 entries.append(.request(index, note.id, note.comment, detail, selection.included.contains(index)))
             }

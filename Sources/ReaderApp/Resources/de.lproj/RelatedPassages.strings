@@ -1,0 +1,16 @@
+"related" = "Verwandte Textstellen";
+"impact" = "Auswirkungen prüfen";
+"linked" = "Von hier verlinkt";
+"backlink" = "Verweist hierher";
+"possible" = "Möglicher Treffer";
+"ambiguous" = "Mehrdeutiger Link";
+"selection" = "Aktuelle Auswahl";
+"local" = "Nur auf diesem Mac. Markierte Textstellen lassen sich dem Assistenten hinzufügen, ohne sie zu senden.";
+"empty" = "In diesem Ordner wurden keine verwandten Textstellen gefunden.";
+"refresh" = "Erneut prüfen";
+"changed" = "Die Quelle hat sich geändert. Prüfe sie erneut, bevor du fortfährst.";
+"open" = "Quelle öffnen";
+"attach" = "Zum Assistenten hinzufügen";
+"excerpt" = "Textstelle im Original";
+"localImpact" = "Nur auf diesem Mac. Prüfe jede Quelle, bevor du sie änderst.";
+"capacity" = "Wähle bis zu 12 Textstellen, eine pro Datei. Die Dateien dürfen zusammen höchstens 512 KB groß sein.";

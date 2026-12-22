@@ -77,10 +77,46 @@ final class AssistantOverview: ObservableObject {
     }
     @Published private(set) var selection = 0
     @Published private(set) var status = [Int: Status]()
+    private var inherited = [String: Status]()
+    private var judgments: [String: Status] {
+        let keys = findings.items.compactMap(\.judgment)
+        let groups = Dictionary(grouping: keys) { $0 }
+        var result: [String: Status] = [:]
+        for (index, disposition) in status {
+            if let key = findings.items[index].judgment, groups[key]?.count == 1 { result[key] = disposition }
+        }
+        return result
+    }
+
+    func inheritJudgments(from previous: AssistantOverview) {
+        guard !isAnalysis, !loading else { return }
+        inherited = previous.judgments
+    }
+
+    private func settle(_ next: AssistantFindings) {
+        let groups = Dictionary(grouping: next.items.compactMap(\.judgment)) { $0 }
+        for (index, item) in next.items.enumerated() {
+            if let key = item.judgment, groups[key]?.count == 1 { status[index] = inherited[key] }
+        }
+        inherited = [:]
+        findings = next
+    }
+
     private(set) var revision = UUID()
     private(set) var isAnalysis = false
     private(set) var fullAnalysis = false
     var onAction: ((Action) -> Void)?
+    var onReview: ((Int) -> Void)?
+    private var chosen: Set<Int>?
+
+    func approveSelection(_ review: AssistantProposalReview, dispatch: (Int) -> Void) {
+        guard canEdit, !stale, revision == review.revision else { return }
+        let included = review.selected
+        guard !included.isEmpty else { return }
+        chosen = included
+        for anchor in review.anchors { dispatch(anchor) }
+    }
+
     var onChange: (() -> Void)?
 
     /// Only data and local progress travel between tabs. The destination
@@ -92,6 +128,7 @@ final class AssistantOverview: ObservableObject {
         copy.findings = findings
         copy.selection = selection
         copy.status = status
+        copy.inherited = inherited
         copy.stale = stale
         if let scan { copy.observe(scan) }
         return copy
@@ -130,11 +167,20 @@ final class AssistantOverview: ObservableObject {
         else { return [] }
         let file = findings.fileLabel(for: passage)
         return findings.items.enumerated().compactMap { offset, item in
-            guard item.proposalBatch == batch, status[offset] == nil, let evidence = item.evidence.first,
+            guard item.proposalBatch == batch, status[offset] == nil,
+                chosen == nil || chosen?.contains(offset) == true, let evidence = item.evidence.first,
                 findings.fileLabel(for: evidence) == file
             else { return nil }
             return item
         }
+    }
+
+    func resume(_ remaining: AssistantFindings) {
+        guard !isAnalysis, !remaining.items.isEmpty else { return }
+        revision = UUID()
+        isAnalysis = true
+        findings = remaining
+        onChange?()
     }
 
     /// Add suggestions to this exact revision without clearing
@@ -164,6 +210,7 @@ final class AssistantOverview: ObservableObject {
             retained[next.items.count] = status[index]
             next.append(item, from: findings)
         }
+        chosen = nil
         scan = nil
         revision = UUID()
         loading = false
@@ -179,10 +226,12 @@ final class AssistantOverview: ObservableObject {
         project: AssistantProject? = nil,
         background: Bool = false
     ) {
+        chosen = nil
         scan = nil
         revision = UUID()
         isAnalysis = true
         fullAnalysis = !partial && project == nil
+        if !status.isEmpty { inherited = judgments }
         status.removeAll()
         selection = 0
         stale = false
@@ -200,7 +249,7 @@ final class AssistantOverview: ObservableObject {
             observe(Scan(calculate))
         } else {
             loading = false
-            findings = calculate()
+            settle(calculate())
         }
         onChange?()
     }
@@ -214,7 +263,7 @@ final class AssistantOverview: ObservableObject {
             let result = await task.value
             guard let self, self.revision == token, !task.isCancelled else { return }
             self.scan = nil
-            self.findings = result
+            self.settle(result)
             self.loading = false
             self.onChange?()
         }
@@ -230,6 +279,7 @@ final class AssistantOverview: ObservableObject {
 
     func mark(_ index: Int, _ value: Status?, revision: UUID) {
         guard !stale, revision == self.revision, findings.items.indices.contains(index) else { return }
+        chosen = nil
         status[index] = value
         go(to: index)
     }
@@ -451,9 +501,14 @@ struct AssistantOverviewPane: InspectorAppearance {
         if item.kind == .diagram && !item.evidence.isEmpty {
             Button(overviewString("explain")) { model.perform(.explain, at: index, revision: revision) }
         } else if model.canEdit && item.replacement != nil {
-            let count = item.isProposal ? item.evidence.first.map { model.proposals(for: $0).count } ?? 0 : 0
-            let title = count > 1 ? String(format: overviewString("fileEdits"), count) : overviewString("fix")
-            Button(title) { model.perform(.propose, at: index, revision: revision) }
+            if item.isProposal, let onReview = model.onReview {
+                Button(proposalReviewString("title")) {
+                    guard revision == model.revision else { return }
+                    onReview(index)
+                }
+            } else {
+                Button(overviewString("fix")) { model.perform(.propose, at: index, revision: revision) }
+            }
         } else if model.canReply(to: item) {
             Button(overviewString("reply"), systemImage: "arrowshape.turn.up.left") {
                 model.perform(.reply, at: index, revision: revision)

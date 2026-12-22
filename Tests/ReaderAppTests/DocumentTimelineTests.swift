@@ -1,5 +1,5 @@
 #if !APP_STORE
-    import Foundation
+    import AppKit
     import XCTest
 
     @testable import ReaderApp
@@ -36,6 +36,76 @@
                 try git("commit", "-qm", title)
             }
             return url
+        }
+
+        @MainActor
+        func testPreviousVisitIsFrozenAndScopedToThisCheckoutAndBranch() throws {
+            let suite = UUID().uuidString
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+            defer { defaults.removePersistentDomain(forName: suite) }
+            let visits = TimelineVisits(defaults: defaults)
+            let file = try save(old, as: guide, title: "First")
+            let initial = try XCTUnwrap(TimelineVisit(document: try DocumentTimeline.load(file)))
+            XCTAssertNil(visits.enter(initial))
+            let saved = try XCTUnwrap(defaults.array(forKey: TimelineVisits.key))
+            XCTAssertFalse(String(describing: saved).contains(guide))
+            XCTAssertFalse(String(describing: saved).contains("Delivery"))
+            _ = try save(updated, as: guide, title: "Change timeout")
+            let current = try XCTUnwrap(TimelineVisit(document: try DocumentTimeline.load(file)))
+            XCTAssertNil(visits.enter(current))
+            visits.leave()
+            XCTAssertEqual(visits.enter(current), 0)
+            XCTAssertEqual(visits.enter(current), 0)
+            XCTAssertNil(current.previousIndex("unavailable"))
+            try git("switch", "-qc", "alternate")
+            let alternate = try XCTUnwrap(TimelineVisit(document: try DocumentTimeline.load(file)))
+            XCTAssertNotEqual(current.identity, alternate.identity)
+            XCTAssertNil(visits.enter(alternate))
+            defaults.removeObject(forKey: TimelineVisits.key)
+            XCTAssertNil(visits.enter(current))
+            try git("switch", "-q", "--detach")
+            XCTAssertNil(try TimelineVisit(document: DocumentTimeline.load(file)))
+        }
+
+        @MainActor
+        func testReturningReaderCanInspectTheLastVisitUntilRecentsAreCleared() async throws {
+            try XCTSkipIf(
+                CGSessionCopyCurrentDictionary() == nil, "AppKit sheets and popovers require a desktop session.")
+            final class VisibleReader: NSWindow {
+                override var isKeyWindow: Bool { true }
+            }
+            _ = NSApplication.shared
+            let suite = UUID().uuidString
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+            defer { defaults.removePersistentDomain(forName: suite) }
+            let window = VisibleReader(
+                contentRect: NSRect(x: 0, y: 0, width: 720, height: 520), styleMask: [.titled],
+                backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            defer { window.close() }
+            let timeline = TimelineController(defaults: defaults)
+            timeline.mount(in: try XCTUnwrap(window.contentView))
+            let file = try save(old, as: guide, title: "First")
+            timeline.read(file, source: old)
+            await timeline.discovery?.value
+            XCTAssertFalse(timeline.canCompareVisit)
+            timeline.visits.leave()
+            _ = try save(updated, as: guide)
+            timeline.read(file, source: updated)
+            await timeline.discovery?.value
+            XCTAssertTrue(timeline.canCompareVisit)
+            let inspect = try XCTUnwrap(timeline.bar.onVisit)
+            inspect()
+            for _ in 0..<200 where window.attachedSheet == nil {
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            let sheet = try XCTUnwrap(window.attachedSheet)
+            XCTAssertEqual(sheet.title, timelineString("sinceVisit"))
+            window.endSheet(sheet)
+            ReviewSidebar.clearRecents(defaults: defaults)
+            XCTAssertNil(timeline.bar.onVisit)
+            XCTAssertFalse(timeline.canCompareVisit)
+            XCTAssertFalse(ReviewSidebar.hasRecents(defaults: defaults))
         }
 
         func testMatchingRequiresTheSameFileAndWorkingRevision() async throws {

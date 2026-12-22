@@ -29,6 +29,13 @@ enum ReviewProfile: CaseIterable {
 
 extension ReviewEvidence {
     var statusTitle: String {
+        if status == .unchanged && passages.contains(where: { $0.status != .unchanged }) {
+            return workspaceString("Check linked passages")
+        }
+        return Self.title(for: status)
+    }
+
+    private static func title(for status: ReviewStatus) -> String {
         switch status {
         case .changed: workspaceString("Passage changed")
         case .unchanged: workspaceString("No change detected")
@@ -145,6 +152,13 @@ extension ReviewEvidence {
             paragraph(message, .systemFont(ofSize: 14), .secondaryLabelColor)
         }
         cell = nil
+        if !passages.isEmpty {
+            paragraph(workspaceString("Linked requests"), caption, .controlAccentColor)
+            for passage in passages where passage.id != id {
+                paragraph(passage.path + " · " + Self.title(for: passage.status), caption, .secondaryLabelColor)
+                if !passage.excerpt.isEmpty { paragraph(passage.excerpt, .systemFont(ofSize: 14)) }
+            }
+        }
         if let response {
             paragraph(workspaceString("Imported response · unverified"), caption, .secondaryLabelColor)
             paragraph(response, .systemFont(ofSize: 14))
@@ -178,14 +192,17 @@ struct ReviewOverview {
         if let instructions = selection.instructions {
             line(instructions, .systemFont(ofSize: 14), .secondaryLabelColor, spacing: 16)
         }
-        let groups = Dictionary(grouping: selection.selected) { $0.path(in: selection.root) }
-        for path in groups.keys.sorted(by: { $0.localizedStandardCompare($1) == .orderedAscending }) {
-            line(path, .systemFont(ofSize: 16, weight: .semibold), .labelColor, spacing: 10)
-            for request in groups[path] ?? [] {
+        let drafts = selection.selected
+        for (path, indices) in ReviewDiscussion.sections(drafts, root: selection.root) {
+            let title = path ?? workspaceString("Linked requests")
+            line(title, .systemFont(ofSize: 16, weight: .semibold), .labelColor, spacing: 10)
+            for index in indices {
+                let request = drafts[index]
                 let note = request.note
                 let start = body.length
                 let context = note.isDocument ? reviewString("Whole document") : note.source?.heading
-                let label = [note.intent.reviewTitle, context].compactMap { $0 }.joined(separator: " · ")
+                let file = path == nil ? request.path(in: selection.root) : nil
+                let label = [file, note.intent.reviewTitle, context].compactMap { $0 }.joined(separator: " · ")
                 line(label, caption, .controlAccentColor, spacing: 4)
                 line(note.comment, .systemFont(ofSize: 15), .labelColor, spacing: note.isDocument ? 18 : 5)
                 if !note.isDocument {

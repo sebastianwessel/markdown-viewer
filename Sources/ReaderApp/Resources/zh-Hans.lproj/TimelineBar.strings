@@ -22,3 +22,5 @@
 "created" = "新文件";
 "latest" = "返回最新版本";
 "earlier" = "较早版本";
+"sinceVisit" = "上次查看以来的更改";
+"previousVisit" = "上次查看";

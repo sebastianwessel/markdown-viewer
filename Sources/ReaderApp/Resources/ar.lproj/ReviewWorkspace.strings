@@ -93,3 +93,5 @@
 "No requests in this comparison" = "لا توجد طلبات في هذه المقارنة";
 "Add a question, change or preserve request on a changed file. Leave Compare to prepare a review for the whole folder." = "أضف سؤالًا أو طلب تغيير أو إبقاء إلى ملف معدّل. اخرج من «مقارنة» لإعداد مراجعة المجلد بأكمله.";
 "Wait for the comparison to load, then reopen Prepare Review." = "انتظر تحميل المقارنة ثم افتح «إعداد المراجعة» مجددًا.";
+"Linked requests" = "الطلبات المرتبطة";
+"Check linked passages" = "تحقّق من المقاطع المرتبطة";

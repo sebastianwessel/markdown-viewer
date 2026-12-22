@@ -203,15 +203,15 @@ final class ReaderReviewFlow {
 final class CheckpointComparisonSheet: NSWindowController {
     let session = DocumentReviewSession(reader: ReaderView())
 
-    init(root: URL, evidence: ReviewEvidence) {
+    init(root: URL, evidence: ReviewEvidence, sinceVisit: Bool = false) {
         let panel = NSPanel(
             contentRect: NSRect(x: 0, y: 0, width: 920, height: 600),
             styleMask: [.titled, .resizable], backing: .buffered, defer: false)
         super.init(window: panel)
         panel.isReleasedWhenClosed = false
         panel.contentMinSize = NSSize(width: 490, height: 320)
-        panel.title = sidebarString("Since handoff")
-        let name = NSTextField(labelWithString: evidence.path)
+        panel.title = sinceVisit ? timelineString("sinceVisit") : sidebarString("Since handoff")
+        let name = NSTextField(labelWithString: sinceVisit ? panel.title + " · " + evidence.path : evidence.path)
         name.lineBreakMode = .byTruncatingMiddle
         name.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         let done = NSButton(title: sidebarString("Done"), target: self, action: #selector(finish))
@@ -237,7 +237,9 @@ final class CheckpointComparisonSheet: NSWindowController {
         body.layoutSubtreeIfNeeded()
         session.showCheckpoint(
             root: root, path: evidence.path, original: evidence.original,
-            current: evidence.current, excerpt: evidence.after)
+            current: evidence.current, excerpt: evidence.after,
+            labels: sinceVisit ? (timelineString("previousVisit"), timelineString("now")) : nil,
+            rendering: sinceVisit ? .rendered : .raw)
     }
 
     required init?(coder: NSCoder) { nil }

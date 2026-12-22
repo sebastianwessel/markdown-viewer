@@ -13,6 +13,28 @@ final class MarkdownWritingTextView: NSTextView {
     }
 
     var onInsert: ((MarkdownInsertController.Kind, NSRange) -> Void)?
+    override func menu(for event: NSEvent) -> NSMenu? {
+        let standard = super.menu(for: event)
+        guard let owner = window?.windowController as? ReaderWindow, owner.writer?.editor === self,
+            owner.canShowRelatedPassages && (selectedRange().length > 0 || owner.canReviewImpact)
+        else { return standard }
+        let result = (standard?.copy() as? NSMenu) ?? NSMenu()
+        if result.numberOfItems > 0 { result.insertItem(.separator(), at: 0) }
+        if owner.canReviewImpact {
+            result.insertItem(
+                withTitle: passageString("impact"), action: #selector(ReaderWindow.reviewImpact(_:)),
+                keyEquivalent: "", at: 0
+            ).target = owner
+        }
+        if selectedRange().length > 0 {
+            result.insertItem(
+                withTitle: passageString("related"), action: #selector(ReaderWindow.showRelatedPassages(_:)),
+                keyEquivalent: "", at: 0
+            ).target = owner
+        }
+        return result
+    }
+
     var documentURL: URL?
     private var chooser: MarkdownWritingChooser?
     private var trigger: NSRange?

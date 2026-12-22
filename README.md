@@ -56,7 +56,7 @@ Edit in Live or Source and switch between them as you work. Navigate table cells
 
 ### Follow a change from sentence to pull request
 
-Compare local edits, branches or a pull request side by side or inline. Follow a document or selected paragraph through its history. Add private notes, prepare line comments and submit a GitHub review. Authors can review changes across files and use the app to commit, push and create a pull request.
+Compare local edits, branches or a pull request side by side or inline. Follow a document or selected paragraph through its history. [Check two changes together](docs/reader-guide.md#check-two-changes-together) before a new link points to a deleted page. Add private notes, prepare line comments and submit a GitHub review. Authors can review changes across files and use the app to commit, push and create a pull request.
 
 ![A rendered Markdown comparison showing changes alongside the source](site/assets/mixed-dark.webp)
 
@@ -74,7 +74,7 @@ Ask about a passage, analyze a document or review changes. Follow source referen
 
 Open **Help → Getting Started** to revisit the tips. Use [Settings → Tools](docs/reader-guide.md#optional-tools) to check Git, GitHub CLI and external assistants. Choose the [model and reasoning level](docs/reader-guide.md#choose-a-model) before sending a question.
 
-[Atlas](Examples/Atlas/README.md) is a fictional library search project in this repository. The app doesn’t install it. Follow the [three-minute film](https://sebastianwessel.github.io/markdown-viewer/assets/rollout-review.mp4), or use the [hands-on walkthrough](docs/reader-guide.md#example-walkthrough-for-a-release-plan) to trace a change and address feedback across files.
+[Atlas](Examples/Atlas/README.md) is a fictional library search project in this repository. The app doesn’t install it. [Try the rollback drill](docs/reader-guide.md#follow-a-decision-across-files) to see how one word moves a decision forward by two minutes. Follow the [three-minute film](https://sebastianwessel.github.io/markdown-viewer/assets/rollout-review.mp4), or use the [hands-on walkthrough](docs/reader-guide.md#example-walkthrough-for-a-release-plan) to trace a change and address feedback across files.
 
 ## Updates and support
 

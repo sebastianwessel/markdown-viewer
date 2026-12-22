@@ -93,3 +93,5 @@
 "No requests in this comparison" = "Δεν υπάρχουν αιτήματα σε αυτή τη σύγκριση";
 "Add a question, change or preserve request on a changed file. Leave Compare to prepare a review for the whole folder." = "Προσθέστε ερώτηση ή αίτημα αλλαγής ή διατήρησης σε τροποποιημένο αρχείο. Βγείτε από τη Σύγκριση για να προετοιμάσετε έλεγχο ολόκληρου του φακέλου.";
 "Wait for the comparison to load, then reopen Prepare Review." = "Περιμένετε να φορτωθεί η σύγκριση και ανοίξτε ξανά την «Προετοιμασία ελέγχου».";
+"Linked requests" = "Συνδεδεμένα αιτήματα";
+"Check linked passages" = "Έλεγχος συνδεδεμένων αποσπασμάτων";

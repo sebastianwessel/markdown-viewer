@@ -115,6 +115,21 @@ final class DocumentReviewSession: NSViewController {
     private let comparison = ReaderView()
     private let previous = ReaderView()
     private let changesView = DocumentChangesView()
+    #if !APP_STORE
+        var parallelPull: (() -> GitHubReviewClient.Pull?)?
+        private var parallelContext: ParallelContext? {
+            guard isReady, !isCheckpoint, let snapshot, let options else { return nil }
+            return ParallelContext(options: options, baseline: baseline, snapshot: snapshot, pull: parallelPull?())
+        }
+        var canCheckTogether: Bool { parallelContext != nil && view.window?.attachedSheet == nil }
+        func checkTogether() {
+            guard let window = view.window, window.attachedSheet == nil, let context = parallelContext else { return }
+            let revision = snapshotID
+            ParallelSheet.present(on: window, context: context) { [weak self] in
+                self?.snapshotID == revision && self?.parallelContext != nil
+            }
+        }
+    #endif
     private lazy var header = ReviewHeader(path: headerView, controls: changesView.view)
     let guidance = CommentGuidance()
     private let reviewSurface = NSView()
@@ -1216,6 +1231,9 @@ final class DocumentReviewSession: NSViewController {
             return localized(key) + " · " + change.title
         }
         if includePropertiesChange { titles.append(localized("comparison.propertiesChanged")) }
+        #if !APP_STORE
+            changesView.onCheckTogether = parallelContext == nil ? nil : { [weak self] in self?.checkTogether() }
+        #endif
         changesView.update(
             renderMode: renderMode, displayMode: displayMode,
             current: titles.isEmpty ? nil : selected, changes: titles)

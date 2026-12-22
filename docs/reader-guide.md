@@ -254,6 +254,19 @@ Relative links to Markdown files and their headings open in the current window. 
 
 Type the first letters of a filename or heading in the focused list to select it. Press **Return** on a folder to expand or collapse it. **File → Open Recent → Clear Menu** clears system and sidebar recents and forgets the startup folder. Favorites and notes remain.
 
+## Follow a decision across files
+
+Open a folder with **File → Open…**. In [Atlas](../Examples/Atlas/README.md), open [rollback.md](../Examples/Atlas/operations/rollback.md) and select “above 2%”.
+
+1. Choose **Review → Related Passages**. You can also use the selection’s context menu or a heading in **Outline**. A link tells you where the author pointed. A possible match shares words with the passage. Check its release, audience and status before relying on it.
+2. Select a result to read its exact words. Choose **Open Source** to inspect the file. Use **Back** to return. Check the rollout instructions and the decision record. An old incident can help explain the rule without prescribing the current response.
+3. To ask about just a few passages, check them, including your selection if you want to share it. Press **Space** to check or uncheck a row. Choose up to 12 passages, one per file, from files totaling at most 512 KB. Choose **Add to Assistant**. Check **Selected passages** and the destination, then ask your question. Adding passages sends nothing. A selection that includes a standalone Mermaid diagram supports questions only. If a source changes, select the passages again.
+4. In **Edit**, change “above” to “at least” without saving. Choose **Review → Review Impact** to look for other instructions that may need attention. Inspect the formula, the minute-by-minute table, the diagram and the training instructions before deciding which ones to update.
+
+In this fictional drill, 12 of 600 requests failed during the minute starting at 09:01 UTC. That’s exactly 2%. If equality counts, the fifth complete minute ends at **09:05 UTC**. The original rule resets the count and triggers at **09:07 UTC**. Confirm which rule is intended. Leave historical accounts intact.
+
+This lookup works offline inside a folder you opened. It skips hidden files and nested repositories and can show partial results in a large folder. Use **Check again** after saving or renaming files. A standalone file needs no folder setup.
+
 ## Find text
 
 Press **⌘F** and type a phrase, or select text and press **⌘E** to use it for Find. In a split comparison, click the version to search first. Find defaults to **Current**, or **Previous** for a removed file. Switching files clears the query. Returning from Edit to the same file keeps it.
@@ -323,7 +336,7 @@ Notes are saved by file path in Application Support on this Mac. Saving leaves t
 ## Prepare a review
 
 1. Choose **Review → Prepare Review…**. Open requests in the active scope start selected. Branch review uses requests tied to the compared revisions. A waiting agent sees only the requested file’s feedback when you send it. Clear a checkbox or press **Space** on a row to leave it out.
-2. Read the **Overview** grouped by file. Optionally add a focus such as **Consistency**. Select a request and switch to **Markdown** to see its exact path, excerpt, ID and comment. Switching back keeps the same request selected.
+2. Read the **Overview**. **Linked requests** keeps related passages together across files. The rest are grouped by file. Optionally add a focus such as **Consistency**. Select a request and switch to **Markdown** to see its exact path, excerpt, ID and comment. Switching back keeps the same request selected.
 3. Choose **Copy Markdown** for the clipboard or **Export…** to save a separate file.
 
 If two requests belong together, select one in **Notes** before preparing the review. Choose **Review → Link to Another Request…**, select the other request and click **Link**. It can be in another file. The Markdown lists the related request’s ID only when both requests are selected. Use **Unlink Request** on the first request to remove the link.
@@ -333,6 +346,8 @@ If **Notes** shows **Agent waiting**, selecting a passage opens a **Change** req
 ## Check changes after a review
 
 When you copy or export a review, return feedback or send a review to GitHub, the app saves a local snapshot of the working files covered by those requests, including their full available text. You can compare later edits even outside Git. Look for **Files changed since handoff** at the bottom of **Notes**.
+
+When two requests were linked and included together, a later change to either passage puts both decisions back up for review. Expand your check to the linked file before resolving the request again. Decisions on unrelated passages stay in place when their evidence is unchanged.
 
 1. After your first handoff, choose **Review → Check Changes…** and select a review by date in the sidebar. Compare **At handoff** with **Now**. Use **Compare File** to inspect the full Markdown or **Refresh** to read the files again. If you received a JSON reply, use **Import Responses…** and verify each reply against the file.
 2. Choose **Resolve** or **Keep Open** for each request. Under **Other changes**, mark edits outside the requested passages **Reviewed** or **Flag for Follow-up**. **Next Unchecked** moves to another undecided item. These decisions leave the files unchanged.
@@ -365,6 +380,10 @@ In inline view, select current text only. Switch to **Side by Side** for deleted
 Files in a Git checkout show their change state directly in the tree. By default, choosing a marked Markdown file opens its comparison. After you explicitly choose **Read**, ordinary file lists keep readable documents in Read. Choose **Changed files** in the menu beside the star and select a file to compare it. Selecting an unchanged document in **All files**, **Recents** or **Favorites** returns you to reading. Compare opens **Assistant** on the right when it fits. Opening Assistant sends nothing. For a list of changes without AI, choose **Review → Show Change Highlights**. Choose **Analyze Changes** or ask a question when you want an interpretation. You can still switch to Outline or Notes. **Read** restores your previous inspector. The left sidebar stays closed if you hid it.
 
 Hover over a tick to bring nearby dates into focus without moving the selected version.
+
+### Compare with your last visit
+
+In Read, choose **Review → Changes Since Last Visit** or the clock in the document timeline. It appears when Git can recover the exact earlier text from the same checkout, branch and path and that text differs from today’s copy. An unsaved draft, a rename or a revision outside the loaded history may leave no match. A visit records what was open. It never marks a review complete. **File → Open Recent → Clear Menu** clears these markers.
 
 ### Trace a change through time
 
@@ -442,6 +461,14 @@ To compare without switching when commits are missing, fetch the target and the 
 For a branch with multiple changed Markdown files, open **Review → Show Change Highlights** and choose **Branch overview** or **PR #… overview**. Check the files you want to include in each group of up to five. Choose **Summarize on This Mac**. To skip a group, clear its checkmarks and choose **Skip these files**. Apple Intelligence uses committed Markdown only. Click a file path to compare its exact wording. **Stop** keeps completed results in this window. A different comparison clears them. Open very large changes, unavailable files or files beyond the first 100 individually. Local highlights and comparisons work without a model.
 
 **Prepare Review** in a branch comparison gathers open requests verified against the changed Markdown files and revisions. Private notes, resolved items and unrelated drafts stay out. Older notes on Previous that lack a branch identity are still accessible in a folder review. Leave comparison before preparing that review. Always check the account and destination in the GitHub preview.
+
+### Check two changes together
+
+In a branch comparison, choose **Review → Check Together…** and select a second branch. For a pull request, load the open requests from GitHub and pick another targeting the same revision. Both heads must already be available locally.
+
+Read the target, each change on its own and the combined result. **Only together** identifies a problem that first appears when both changes land. For example, one author could remove a page while another adds a link to it. Inspect the sources before copying a question to the author. A possible relationship between two exercises still needs your judgment.
+
+A Git conflict, dependent branches, missing history or a partial check can limit the result. Return to Compare for the whole change. The preview leaves your branch, working files, index and GitHub reviews alone.
 
 ### Respond to pull request feedback
 
@@ -550,8 +577,10 @@ In **Overview**, select a card to see its sources and actions. “1 of 6 · 3 op
 1. Open the [East Quay pilot](../Examples/Atlas/product/clarity.md) and choose **Analyze Document**. Select the question about the request timeout and choose **Reply**. Check the [approved settings](../Examples/Atlas/product/settings.md) and answer “The approved East Quay request timeout is 30 seconds. State it explicitly in both files. Only change the two request timeout instructions.”
 2. Click **settings.md** beside your answer. When it’s the only suggestion, the button reads **Include settings.md**. The pilot stays included. You can also drop a saved Markdown file from the open folder into the message box or use the paperclip to choose files. Hover over the file count to verify the list. Duplicate names include their paths.
 3. Press **Return**. For **Document**, **Draft** or **Selected files**, Assistant asks for changes based on your answer. Other contexts support discussion. If no passage matches uniquely, check the text and clarify the answer.
-4. In **Overview**, compare the original and proposed text for each file. Dismiss unwanted suggestions before reviewing the remaining edits together for that file. **Apply Edit** changes an unsaved draft. **⌘Z** undoes that file’s batch.
-5. Return to the review tab and apply each file’s edits before saving either draft. Save the drafts, return to the original review and choose **Refresh Context**. Ask “Did I fix the missing request timeout unit in both files?” Check the two citations. The request timeout should now be 30 seconds in both files. The separate export timeouts still differ. [Review the saved changes together](#update-an-open-pull-request) before committing.
+4. For a set of proposals choose **Review Changes…**. In **All changes**, compare each original passage and replacement. Uncheck changes you don’t want. Choose **Selected** to verify the remaining edits across files, then **Open drafts**. Each file opens with unsaved edits. Use **⌘Z** in that file to undo its batch.
+5. Save the drafts. Return to the original review and use **Refresh Context** for saved files if needed. Ask “Did I fix the missing request timeout unit in both files?” Check the two citations. The separate export timeouts still differ. [Review the saved changes together](#update-an-open-pull-request) before committing.
+
+For a narrower check in the edited document, choose **Review Since Checkpoint**. When there are several separate changes, choose which ones to include, then **Include changes**. Verify the scope before sending. Pull request feedback uses the loaded discussions, including replies, and skips threads known to be resolved. Check **PR Comments…** for the latest status before responding.
 
 ### Check several files or review feedback
 

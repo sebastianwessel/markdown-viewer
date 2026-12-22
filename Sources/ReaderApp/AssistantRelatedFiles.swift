@@ -39,27 +39,50 @@ struct AssistantRelatedContext: Equatable, Sendable {
 
     /// Reject the whole drop if one item is unsuitable. Never resolve a
     /// document-supplied symlink, including in an intermediate directory.
-    func accepts(_ files: [URL], allowExisting: Bool = false) -> Bool {
-        guard !files.isEmpty || (allowExisting && included.contains(document)), included.count + files.count <= 12,
+    func accepts(_ files: [URL], allowExisting: Bool = false, allowMermaid: Bool = false) -> Bool {
+        guard !files.isEmpty || (allowExisting && included.contains(document)),
+            included.count + files.count <= 12, var boundary = boundary(allowMermaid: allowMermaid)
+        else { return false }
+        return files.allSatisfy { boundary.accept($0) }
+    }
+
+    /// Build the same permission boundary once per inventory. Candidate
+    /// admissions are independent copies. A user selection shares one budget.
+    func boundary(allowMermaid: Bool) -> Boundary? {
+        guard included.count <= 12,
             root.isFileURL,
             (root.host ?? "").isEmpty, root.pathComponents.count > 1,
             document.pathComponents.starts(with: root.pathComponents),
             (try? root.resourceValues(forKeys: [.volumeIsLocalKey]).volumeIsLocal) == true
-        else { return false }
-        guard let path = try? ReaderFileData.physicalPath(root) else { return false }
+        else { return nil }
+        guard let path = try? ReaderFileData.physicalPath(root) else { return nil }
         var info = stat()
-        guard lstat(path, &info) == 0, info.st_mode & S_IFMT == S_IFDIR else { return false }
+        guard lstat(path, &info) == 0, info.st_mode & S_IFMT == S_IFDIR else { return nil }
         let device = info.st_dev
+        var boundary = Boundary(root: root.pathComponents, path: path, device: device, allowMermaid: allowMermaid)
+        for file in included where !boundary.accept(file) { return nil }
+        return boundary
+    }
+
+    struct Boundary {
+        let root: [String]
+        let path: String
+        let device: dev_t
+        let allowMermaid: Bool
         var remaining = 512 * 1024
         var identities = Set<ino_t>()
-        for file in included + files {
+
+        mutating func accept(_ file: URL) -> Bool {
+            var info = stat()
+            let components = file.pathComponents
             guard file.isFileURL, (file.host ?? "").isEmpty, file.query == nil, file.fragment == nil,
                 !file.hasDirectoryPath,
-                ["md", "markdown", "mdown", "mkd"].contains(file.pathExtension.lowercased()),
-                file.pathComponents.starts(with: root.pathComponents)
+                ["md", "markdown", "mdown", "mkd"].contains(file.pathExtension.lowercased())
+                    || (allowMermaid && ReaderMedia.isMermaidFile(file)),
+                components.starts(with: root)
             else { return false }
             var candidate = path
-            for part in file.pathComponents.dropFirst(root.pathComponents.count) {
+            for part in components.dropFirst(root.count) {
                 guard !part.hasPrefix("."), part.rangeOfCharacter(from: .controlCharacters) == nil else { return false }
                 candidate += "/" + part
                 guard lstat(candidate, &info) == 0, info.st_dev == device, info.st_mode & S_IFMT != S_IFLNK,
@@ -70,8 +93,8 @@ struct AssistantRelatedContext: Equatable, Sendable {
                 info.st_size <= remaining, access(candidate, R_OK) == 0
             else { return false }
             remaining -= Int(info.st_size)
+            return true
         }
-        return true
     }
 
     func label(_ file: URL) -> String {
