@@ -113,7 +113,8 @@
       <details open>
         <summary>Download from GitHub Releases</summary>
         <p>Open the <a href="https://github.com/sebastianwessel/markdown-viewer/releases/latest">latest GitHub release</a>. Under <strong>Assets</strong>, choose <a href="https://github.com/sebastianwessel/markdown-viewer/releases/latest/download/MarkdownViewer-macOS-arm64.zip">MarkdownViewer-macOS-arm64.zip</a>.</p>
-        <p>In Finder, double-click the ZIP, drag <strong>Markdown Viewer.app</strong> into <strong>Applications</strong> and open it there. Check the release notes for signing details. Some older archives lack Apple notarization. If macOS blocks it, read <a href="https://support.apple.com/guide/mac-help/open-a-mac-app-from-an-unknown-developer-mh40616/mac">Apple’s guidance about unverified apps</a>. You can <a href="#build">build from source</a> or ask your administrator for a notarized build.</p>
+        <p>In Finder, double-click the ZIP, drag <strong>Markdown Viewer.app</strong> into <strong>Applications</strong> and open it there. Check the release notes for signing details. The current release is ad-hoc signed and has not been notarized by Apple. macOS may block it on first launch. If macOS blocks it, read <a href="https://support.apple.com/guide/mac-help/open-a-mac-app-from-an-unknown-developer-mh40616/mac">Apple’s guidance about unverified apps</a>. You can <a href="#build">build from source</a> or ask your administrator for a notarized build.</p>
+        <p>If you trust the source and choose to proceed after macOS blocks the app, look for <strong>Open Anyway</strong> in <strong>System Settings → Privacy &amp; Security</strong>. Apple warns that bypassing its checks carries a security risk. Follow <a href="https://support.apple.com/en-us/102445">Apple’s instructions</a>. A warning that the app is damaged or contains malware needs separate attention.</p>
         <details>
           <summary>Verify the download before opening it</summary>
           <p>Keep the original GitHub filename and save <a href="https://github.com/sebastianwessel/markdown-viewer/releases/latest/download/SHA256SUMS.txt">SHA256SUMS.txt</a> beside the ZIP. Downloads made inside the app are already checked and have a different filename. In Terminal, open that folder and run <code>shasum -a 256 -c SHA256SUMS.txt</code>. If the check fails, download both files again from the same release. Open the ZIP only after the check reports <strong>OK</strong>. A matching checksum confirms the transfer but can’t verify the publisher.</p>
@@ -126,7 +127,7 @@
           <div><span>Terminal</span><button aria-live="polite" hidden>Copy command</button></div>
           <pre><code>brew install --cask sebastianwessel/tap/markdown-viewer</code></pre>
         </div>
-        <p>Open <strong>Markdown Viewer</strong> from Applications. Homebrew uses the same ZIP as GitHub. macOS may block older builds without Apple notarization. You can <a href="#build">build from source</a> instead.</p>
+        <p>Open <strong>Markdown Viewer</strong> from Applications. Homebrew uses the same ZIP as GitHub. The current release is ad-hoc signed and has not been notarized. macOS may block it on first launch. You can <a href="#build">build from source</a> instead.</p>
         <p>Use <a href="#brew-update">Homebrew for upgrades</a> to keep its version record in sync.</p>
       </details>
       <details id="build">

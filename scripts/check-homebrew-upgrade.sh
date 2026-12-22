@@ -31,7 +31,7 @@ test "$(brew --caskroom)" = "$prefix/Caskroom"
 test "$(brew --cache)" = "$prefix/cache"
 
 # Only load the validated casks. The first release transition also changes
-# the minimum OS and removes the ad-hoc signing notice.
+# the minimum OS and adjusts the signing notice for the selected mode.
 old="$(awk -F'"' '/^  version "/ {print $2}' "$previous")"
 if [[ "$old" == 0.3.0 ]]; then
     cmp Tests/Homebrew/markdown-viewer-0.3.0.rb "$previous"

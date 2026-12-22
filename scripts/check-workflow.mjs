@@ -11,7 +11,11 @@ execFileSync('ruby', ['scripts/check-github.rb'], { stdio: 'inherit' });
 check('--check', 'site/site.js');
 check('scripts/check-site.mjs');
 check('Tests/AtlasEvaluation/score.mjs');
-check('scripts/test-cask.mjs');
+for (const mode of ['Signed', 'AdHoc']) {
+  execFileSync(process.execPath, ['scripts/test-cask.mjs'], {
+    stdio: 'inherit', env: { ...process.env, MD_RELEASE_SIGNING: mode },
+  });
+}
 check('skills/spec-driven-workflow/scripts/check_specs.mjs', 'specs');
 check('skills/agent-skill-architect/scripts/check_skill.mjs', 'skills/readerview-change');
 

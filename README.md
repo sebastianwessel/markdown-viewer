@@ -32,7 +32,7 @@ You can also install the same build manually.
 
 To make Markdown Viewer your default for `.md` files, select one in Finder, press **⌘I**, choose **Markdown Viewer** under **Open with**, then click **Change All…**. See [opening files](docs/reader-guide.md#open-a-file).
 
-The 1.0.0 release workflow requires Developer ID signing and Apple notarization. The earlier 0.3.0 build is ad-hoc signed and macOS may block it. For Homebrew updates, follow the [upgrade instructions](docs/reader-guide.md#homebrew-installations).
+Version 1.0.0 is ad-hoc signed and not notarized by Apple. macOS may block it on first launch. Review the [installation warning](docs/reader-guide.md#download-from-github) before deciding whether to open it. For Homebrew updates, follow the [upgrade instructions](docs/reader-guide.md#homebrew-installations).
 
 ## Read, write and review
 

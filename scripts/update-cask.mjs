@@ -20,4 +20,8 @@ const embedded = execFileSync('python3', ['-c',
 ], { input: plist, encoding: 'utf8' });
 assert.equal(embedded.trim(), version + " 26.0", 'The archived app version does not match the release');
 const digest = createHash('sha256').update(readFileSync(archive)).digest('hex');
-process.stdout.write(template.replace('@VERSION@', version).replace('@SHA256@', digest));
+const mode = process.env.MD_RELEASE_SIGNING || 'Signed';
+assert(['Signed', 'AdHoc'].includes(mode), 'Invalid release signing mode');
+const warning = '    This build is ad-hoc signed and lacks Apple notarization. macOS may block it.\n';
+const cask = mode === 'AdHoc' ? template.replace('  caveats <<~EOS\n', '  caveats <<~EOS\n' + warning) : template;
+process.stdout.write(cask.replace('@VERSION@', version).replace('@SHA256@', digest));
