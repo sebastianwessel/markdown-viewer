@@ -377,6 +377,16 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         comparison.canStartComment = { [weak review] in review?.canEditNotes == true }
         review.isSidebarVisible = { [weak outline] in outline?.isCollapsed == false }
         review.showAnnotations = { [weak self] in self?.showNotes() }
+        review.askAboutSelection = { [weak self] surface in
+            guard let self, canAsk, writer == nil, activeAssistant?.canReplaceDraft != false else { return nil }
+            return { [weak self, weak surface] in
+                guard let self, let surface, let window = self.window, surface.window === window,
+                    !surface.isHiddenOrHasHiddenAncestor, surface.selectedPassageRange != nil,
+                    window.makeFirstResponder(surface.textView), findTarget === surface.textView
+                else { return }
+                openAssistant(automatic: false)
+            }
+        }
         review.load()
         reviewFlow.bind(window: window, sidebar: reviewSidebar, controller: review)
         configureCommentModes(review)

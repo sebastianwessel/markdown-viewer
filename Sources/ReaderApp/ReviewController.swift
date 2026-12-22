@@ -47,6 +47,7 @@ final class ReviewController: NSObject, NSMenuItemValidation {
     }
     var isSidebarVisible: () -> Bool = { true }
     var showAnnotations: (() -> Void)?
+    var askAboutSelection: ((ReaderView) -> (() -> Void)?)?
     var canRevealRevision: ((ReviewNote) -> Bool)?
     var revealRevision: ((ReviewNote) -> Void)?
     var onRevealPassage: ((ReaderView, NSRange) -> Void)?
@@ -172,16 +173,21 @@ final class ReviewController: NSObject, NSMenuItemValidation {
         let generation = documentGeneration
         let revision = revisionGeneration
         let detached = isSidebarVisible() && detachedSelection != nil
-        let invoke: (Bool) -> Void = { [weak self, weak surface] comment in
-            guard let self, generation == documentGeneration, revision == revisionGeneration, let surface,
-                let current = selection(in: surface), current.selection == range
-            else { return }
-            if comment { composePassage(in: current) } else { markPassage(in: current) }
+        func validated(_ perform: @escaping (ReviewController, ReviewCaptureContext) -> Void) -> () -> Void {
+            { [weak self, weak surface] in
+                guard let self, generation == documentGeneration, revision == revisionGeneration, let surface,
+                    let current = selection(in: surface), current.selection == range
+                else { return }
+                perform(self, current)
+            }
+        }
+        let ask = askAboutSelection?(surface).map { action in
+            (assistantString("Ask Assistant"), validated { _, _ in action() })
         }
         return ReaderSelectionActions(
             commentTitle: reviewString("Comment"), highlightTitle: reviewString("Highlight Privately"),
-            autoCompose: guidedIntent != nil && !detached,
-            comment: { invoke(true) }, highlight: { invoke(false) })
+            autoCompose: guidedIntent != nil && !detached, askAssistant: ask,
+            comment: validated { $0.composePassage(in: $1) }, highlight: validated { $0.markPassage(in: $1) })
     }
 
     func openDocument(at url: URL) {

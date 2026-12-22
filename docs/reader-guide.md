@@ -258,7 +258,7 @@ Type the first letters of a filename or heading in the focused list to select it
 
 Open a folder with **File → Open…**. In [Atlas](../Examples/Atlas/README.md), open [rollback.md](../Examples/Atlas/operations/rollback.md) and select “above 2%”.
 
-1. Choose **Review → Related Passages**. You can also use the selection’s context menu or a heading in **Outline**. A link tells you where the author pointed. A possible match shares words with the passage. Check its release, audience and status before relying on it.
+1. Choose **Related Passages** beside the selection. You can also use **Review → Related Passages**, the selection’s context menu or a heading in **Outline**. A link tells you where the author pointed. A possible match shares words with the passage. Check its release, audience and status before relying on it.
 2. Select a result to read its exact words. Choose **Open Source** to inspect the file. Use **Back** to return. Check the rollout instructions and the decision record. An old incident can help explain the rule without prescribing the current response.
 3. To ask about just a few passages, check them, including your selection if you want to share it. Press **Space** to check or uncheck a row. Choose up to 12 passages, one per file, from files totaling at most 512 KB. Choose **Add to Assistant**. Check **Selected passages** and the destination, then ask your question. Adding passages sends nothing. A selection that includes a standalone Mermaid diagram supports questions only. If a source changes, select the passages again.
 4. In **Edit**, change “above” to “at least” without saving. Choose **Review → Review Impact** to look for other instructions that may need attention. Inspect the formula, the minute-by-minute table, the diagram and the training instructions before deciding which ones to update.
@@ -523,6 +523,12 @@ If GitHub CLI is unavailable, choose **Copy Markdown and Open GitHub**. Check th
 ## Ask an assistant
 
 Open **Assistant** beside **Outline** and **Notes**, click the sparkles button or choose **Review → Ask Assistant…**. In a compact window it opens in a separate panel. Opening Assistant sends nothing. Check the provider and scope at the bottom of the message box before asking.
+
+### Ask about a passage
+
+In **Read** or **Compare**, drag across the words you want to ask about. Choose **Ask Assistant** beside them. Check **Selection**, type your question and send it when ready. If a question is already in progress, finish it first.
+
+In a narrow pane, hover over a symbol to see its name. The sparkles open Assistant. The connected dots open [Related Passages](#follow-a-decision-across-files) in **Read** when you open a project folder. With a keyboard selection, use the **Review** menu.
 
 ### Start with the text
 

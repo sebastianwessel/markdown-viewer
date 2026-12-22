@@ -88,6 +88,7 @@ See [verification](verification.md) for results from all eight checks. Keep rele
 
 ## Connected review
 
+- [x] Offer Related Passages and Ask Assistant directly beside eligible selections.
 - [x] Find local sources from a passage or draft. Check Atlas excerpts and review selected proposals in one sheet.
 - [x] Recheck linked requests across files and compare against a recoverable previous visit.
 - [x] Preview two pinned changes in isolation and distinguish combination-only effects from existing evidence.

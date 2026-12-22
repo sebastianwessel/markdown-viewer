@@ -27,6 +27,53 @@ final class ReaderSelectionActionsTests: XCTestCase {
         return (window, view)
     }
 
+    func testOptionalActionsFitOneRowAndRevalidateBeforeActing() throws {
+        for width: CGFloat in [1060, 320, 132] {
+            let (window, view) = try reader(width: width, text: "One line.")
+            defer { withExtendedLifetime(window) {} }
+            var related = true
+            var calls: [String] = []
+            view.selectionRelated = {
+                guard related else { return nil }
+                return ("Verwandte Textstellen", { calls.append("related") })
+            }
+            view.selectionActions = {
+                ReaderSelectionActions(
+                    commentTitle: "Kommentar", highlightTitle: "Privat markieren",
+                    askAssistant: ("Assistenten fragen", { calls.append("ask") }),
+                    comment: { calls.append("comment") }, highlight: { calls.append("highlight") })
+            }
+            let range = NSRange(location: 0, length: 3)
+            view.textView.setSelectedRange(range)
+            view.finishSelection()
+            let bar = try XCTUnwrap(view.selectionToolbar, "Width \(width)")
+            let labels = ["Kommentar", "Privat markieren", "Verwandte Textstellen", "Assistenten fragen"]
+            XCTAssertEqual(bar.buttons.map { $0.accessibilityLabel() }, labels)
+            let anchor = try XCTUnwrap(view.selectionAnchorRect(for: range))
+            XCTAssertFalse(anchor.intersects(bar.frame))
+            XCTAssertTrue(view.textView.visibleRect.contains(bar.frame))
+            for button in bar.buttons {
+                XCTAssertNotNil(button.image)
+                XCTAssertEqual(button.toolTip, button.accessibilityLabel())
+                XCTAssertGreaterThanOrEqual(button.frame.width, ReaderChrome.actionSize)
+                if width == 1060 { XCTAssertEqual(button.imagePosition, .imageLeading) }
+                if width == 132 { XCTAssertEqual(button.imagePosition, .imageOnly) }
+                let center = button.convert(NSPoint(x: button.bounds.midX, y: button.bounds.midY), to: view.superview)
+                XCTAssertTrue(view.hitTest(center) === button)
+            }
+            related = false
+            try XCTUnwrap(bar.buttons.first { $0.title == labels[2] }).performClick(nil)
+            XCTAssertTrue(calls.isEmpty)
+            view.finishSelection()
+            let reduced = try XCTUnwrap(view.selectionToolbar)
+            XCTAssertEqual(reduced.buttons.map(\.title), [labels[0], labels[1], labels[3]])
+            try XCTUnwrap(reduced.buttons.last).performClick(nil)
+            XCTAssertEqual(calls, ["ask"])
+            XCTAssertEqual(view.selectedPassageRange, range)
+            XCTAssertNil(view.selectionToolbar)
+        }
+    }
+
     func testActionsPreserveTextSelectionAndDisappearWhenInvalidated() throws {
         let (window, view) = try reader()
         defer { withExtendedLifetime(window) {} }
@@ -170,9 +217,12 @@ final class ReaderSelectionActionsTests: XCTestCase {
         let text = view.textView
         let range = (text.string as NSString).range(of: "example")
         var action = ""
+        view.selectionHistory = { ("History", { action = "history" }) }
+        view.selectionRelated = { ("Related", { action = "related" }) }
         view.selectionActions = {
             ReaderSelectionActions(
                 commentTitle: "Comment", highlightTitle: "Highlight",
+                askAssistant: ("Ask Assistant", { action = "ask assistant" }),
                 comment: { action = "comment" }, highlight: { action = "highlight" })
         }
         text.setSelectedRange(range)
@@ -190,7 +240,7 @@ final class ReaderSelectionActionsTests: XCTestCase {
         XCTAssertTrue(view.selectionMenu(addingTo: original, at: .zero) === original)
         XCTAssertEqual(view.selectionMenu(addingTo: original, at: point)?.items.last?.title, "Original")
         XCTAssertEqual(original.numberOfItems, 1)
-        for label in ["Comment", "Highlight"] {
+        for label in ["Comment", "Highlight", "History", "Related", "Ask Assistant"] {
             let item = try XCTUnwrap(menu.item(withTitle: label))
             let selector = try XCTUnwrap(item.action)
             XCTAssertTrue(NSApp.sendAction(selector, to: item.target, from: item))

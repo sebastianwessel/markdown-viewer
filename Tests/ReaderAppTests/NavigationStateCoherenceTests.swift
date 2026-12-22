@@ -1,8 +1,8 @@
 import AppKit
-import ReaderRendering
 import XCTest
 
 @testable import ReaderApp
+@testable import ReaderRendering
 
 @MainActor
 final class NavigationStateCoherenceTests: XCTestCase {
@@ -55,6 +55,43 @@ final class NavigationStateCoherenceTests: XCTestCase {
 
     private func menuItem(_ selector: Selector) -> NSMenuItem {
         NSMenuItem(title: "", action: selector, keyEquivalent: "")
+    }
+
+    func testAskFromSelectionUsesTheOriginatingComparisonPane() async throws {
+        try XCTSkipIf(CGSessionCopyCurrentDictionary() == nil, "AppKit requires a desktop session.")
+        _ = NSApplication.shared
+        let files = try Fixture()
+        defer { try? FileManager.default.removeItem(at: files.root) }
+        let controller = try ReaderWindow(root: files.root, document: files.edited)
+        defer { controller.close() }
+        let window = try XCTUnwrap(controller.window)
+        window.setContentSize(NSSize(width: 1270, height: 680))
+        controller.showWindow(nil)
+        controller.toggleChanges(nil)
+        let split = try XCTUnwrap(window.contentViewController as? NSSplitViewController)
+        let session = try XCTUnwrap(split.splitViewItems[1].viewController as? DocumentReviewSession)
+        try await waitUntil { session.isReady }
+        window.contentView?.layoutSubtreeIfNeeded()
+        func panes(_ view: NSView) -> [ReaderView] {
+            if view.isHidden { return [] }
+            if let reader = view as? ReaderView { return [reader] }
+            return view.subviews.flatMap(panes)
+        }
+        let visible = panes(session.view)
+        let previous = try XCTUnwrap(visible.first { $0.textView.string.contains("Before") })
+        let current = try XCTUnwrap(visible.first { $0.textView.string.contains("After") })
+        previous.textView.setSelectedRange((previous.textView.string as NSString).range(of: "Before"))
+        current.textView.setSelectedRange((current.textView.string as NSString).range(of: "After"))
+        for (pane, expected) in [(previous, "Before"), (current, "After")] {
+            XCTAssertTrue(window.makeFirstResponder(pane.textView))
+            pane.finishSelection()
+            let bar = try XCTUnwrap(pane.selectionToolbar)
+            XCTAssertFalse(bar.buttons.contains { $0.title == passageString("related") })
+            try XCTUnwrap(bar.buttons.first { $0.title == assistantString("Ask Assistant") }).performClick(nil)
+            let assistant = try XCTUnwrap(controller.activeAssistant)
+            XCTAssertTrue(assistant.sharedContent.hasSuffix(expected), assistant.sharedContent)
+            XCTAssertTrue(assistant.canReplaceDraft)
+        }
     }
 
     func testToolbarFindTracksActiveRevisionAndForgetsHiddenPanes() async throws {

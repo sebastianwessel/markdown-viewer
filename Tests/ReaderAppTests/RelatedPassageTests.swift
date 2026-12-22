@@ -1,8 +1,8 @@
 import AppKit
-import ReaderRendering
 import XCTest
 
 @testable import ReaderApp
+@testable import ReaderRendering
 
 @MainActor
 final class RelatedPassageTests: XCTestCase {
@@ -138,6 +138,37 @@ final class RelatedPassageTests: XCTestCase {
         XCTAssertFalse(owner.canReviewImpact)
     }
 
+    func testStandaloneSelectionOpensOnlyMarkedTextAndProtectsDraft() throws {
+        try XCTSkipIf(CGSessionCopyCurrentDictionary() == nil, "AppKit requires a desktop session.")
+        _ = NSApplication.shared
+        let root = try folder(["main.md": "Deploy on **Friday**. Private context."])
+        let owner = try ReaderWindow(url: root.appendingPathComponent("main.md"))
+        defer { owner.close() }
+        owner.showWindow(nil)
+        owner.window?.contentView?.layoutSubtreeIfNeeded()
+        let view = owner.reader.textView
+        let title = assistantString("Ask Assistant")
+        XCTAssertTrue(owner.window?.makeFirstResponder(view) == true)
+        view.setSelectedRange((view.string as NSString).range(of: "Friday"))
+        owner.reader.finishSelection()
+        let bar = try XCTUnwrap(owner.reader.selectionToolbar)
+        XCTAssertFalse(bar.buttons.contains { $0.title == passageString("related") })
+        try XCTUnwrap(bar.buttons.first { $0.title == title }).performClick(nil)
+        let assistant = try XCTUnwrap(owner.activeAssistant)
+        XCTAssertTrue(assistant.sharedContent.hasSuffix("Friday"))
+        XCTAssertFalse(assistant.sharedContent.contains("Private context"))
+        XCTAssertTrue(assistant.panel.question.string.isEmpty)
+        XCTAssertTrue(assistant.canReplaceDraft)
+        assistant.panel.question.string = "Which time zone?"
+        XCTAssertTrue(owner.window?.makeFirstResponder(view) == true)
+        view.setSelectedRange((view.string as NSString).range(of: "Deploy"))
+        owner.reader.finishSelection()
+        let next = try XCTUnwrap(owner.reader.selectionToolbar)
+        XCTAssertFalse(next.buttons.contains { $0.title == title })
+        XCTAssertEqual(assistant.panel.question.string, "Which time zone?")
+        assistant.panel.question.string = ""
+    }
+
     func testMountedLookupSelectsOnlyExplicitPassagesAndNeverSends() async throws {
         try XCTSkipIf(CGSessionCopyCurrentDictionary() == nil, "AppKit sheets and popovers require a desktop session.")
         _ = NSApplication.shared
@@ -154,8 +185,10 @@ final class RelatedPassageTests: XCTestCase {
         let view = owner.reader.textView
         let selection = (view.string as NSString).range(of: "OLD_TIMEOUT")
         view.setSelectedRange(selection)
-        let action = try XCTUnwrap(owner.relatedPassages.selectionAction())
-        action.perform()
+        XCTAssertTrue(owner.window?.makeFirstResponder(view) == true)
+        owner.reader.finishSelection()
+        let bar = try XCTUnwrap(owner.reader.selectionToolbar)
+        try XCTUnwrap(bar.buttons.first { $0.title == passageString("related") }).performClick(nil)
         let list = try XCTUnwrap(owner.relatedPassages.list)
         for _ in 0..<200 where list.rows.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
         XCTAssertEqual(list.rows.count, 2)
