@@ -30,6 +30,8 @@ You can also install the same build manually.
 2. Double-click the ZIP in Finder, drag **Markdown Viewer.app** into **Applications** and open it there.
 3. Press **⌘O** to open a file or folder from Finder Favorites, or **⌘N** to start a new document.
 
+To make Markdown Viewer your default for `.md` files, select one in Finder, press **⌘I**, choose **Markdown Viewer** under **Open with**, then click **Change All…**. See [opening files](docs/reader-guide.md#open-a-file).
+
 The 1.0.0 release workflow requires Developer ID signing and Apple notarization. The earlier 0.3.0 build is ad-hoc signed and macOS may block it. For Homebrew updates, follow the [upgrade instructions](docs/reader-guide.md#homebrew-installations).
 
 ## Read, write and review
