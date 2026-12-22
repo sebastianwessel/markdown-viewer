@@ -34,6 +34,20 @@ end
 def validate_workflow(path, config)
   raise "#{path}: set read-only workflow permissions" unless config['permissions'] == { 'contents' => 'read' }
   validate_release(config) if path == '.github/workflows/release.yml'
+  if path == '.github/workflows/verify.yml'
+    jobs = config.fetch('jobs')
+    gate = jobs.fetch('verify')
+    unless gate['name'] == 'Build and test' && gate['if'] == 'always()' &&
+           gate['needs'] == %w[direct store] &&
+           gate.dig('steps', 0, 'env') == {
+             'DIRECT_RESULT' => '${{ needs.direct.result }}',
+             'STORE_RESULT' => '${{ needs.store.result }}'
+           } &&
+           gate.dig('steps', 0, 'run').include?('test "$DIRECT_RESULT" = success') &&
+           gate.dig('steps', 0, 'run').include?('test "$STORE_RESULT" = success')
+      raise 'The required verification check must fail unless both macOS jobs succeed'
+    end
+  end
 
   config.fetch('jobs').each do |name, job|
     steps = job.fetch('steps', [])

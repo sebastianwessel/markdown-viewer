@@ -15,8 +15,8 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  verify:
-    name: Build and test
+  direct:
+    name: Direct app and tests
     runs-on: macos-26
     timeout-minutes: 30
     steps:
@@ -86,8 +86,31 @@ jobs:
           ./scripts/prepare-release.sh
           MD_RELEASE_VERSION="$(plutil -extract CFBundleShortVersionString raw Packaging/App-Info.plist)" \
             MD_RELEASE_DIRECTORY="$PWD/build" xcrun swift test --skip-build --filter ReleaseDownloadTests
+  store:
+    name: App Store build and tests
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Build and verify the App Store variant
         run: |
           MDVIEWER_CHANNEL=app-store ./scripts/build-app.sh
           ./scripts/check-store-build.sh
           xcrun swift test --force-resolved-versions -Xswiftc -DAPP_STORE --filter 'ReaderDistributionTests|ProblemReporterTests|Assistant|ReaderRenderingTests|Shortcut|DocumentToolbarTests'
+
+  verify:
+    name: Build and test
+    needs: [direct, store]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require both macOS checks
+        env:
+          DIRECT_RESULT: ${{ needs.direct.result }}
+          STORE_RESULT: ${{ needs.store.result }}
+        run: |
+          test "$DIRECT_RESULT" = success
+          test "$STORE_RESULT" = success
