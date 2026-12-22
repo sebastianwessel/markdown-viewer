@@ -21,8 +21,13 @@
 "noFeedback" = "Select at least one open request to share with this pull request.";
 "noLines" = "No comments match lines in this diff. Include them in the summary to preview them here.";
 "created" = "Your review is pending. Open GitHub to check and submit it.";
-"missingCLI" = "Install GitHub CLI (gh) with Homebrew or MacPorts, then run “gh auth login” in Terminal and try again.";
-"signIn" = "Couldn’t reach your GitHub account. Check your connection and run “gh auth status” in Terminal.";
+"missingCLI" = "GitHub CLI is missing or couldn’t be verified. Open Settings → Tools to check the installation.";
+"missingGit" = "Git is unavailable. Open Settings → Tools to check Apple’s Command Line Tools.";
+"signIn" = "Sign in to GitHub.com with GitHub CLI. Open Settings → Tools for sign-in help.";
+"offline" = "Couldn’t reach GitHub. Check your connection or try again later.";
+"insufficientAccess" = "GitHub denied access. Check that the signed-in account has permission to read this repository.";
+"rateLimited" = "GitHub’s request limit was reached. Wait a few minutes before trying again.";
+"notFound" = "GitHub couldn’t find this repository or pull request. Check the address and whether your account can access it.";
 "noOrigin" = "This folder has no readable GitHub connection. For pull requests, choose a repository with a GitHub origin.";
 "unsupportedOrigin" = "Set origin to a single SSH or HTTPS clone address from github.com.";
 "noCommit" = "The current commit is unreadable. Select a local branch with a commit and try again.";

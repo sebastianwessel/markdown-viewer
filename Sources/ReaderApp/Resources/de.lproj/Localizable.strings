@@ -151,8 +151,6 @@
 "toolbar.findMany" = "Über 999 Treffer. Gib weiteren Text ein, um die Suche einzugrenzen.";
 "Services" = "Dienste";
 "openRecent.authorize" = "Wähle „%@“ aus, um die Datei erneut zu öffnen.";
-"welcome.start" = "Schreibe los, öffne eine Datei oder einen Ordner oder prüfe einen Pull Request in einem lokalen Repository.";
-"welcome.read" = "Schreibe los oder öffne eine Markdown-Datei oder einen Ordner.";
 "welcome.repository" = "Wähle links eine Datei, vergleiche Branches oder öffne einen Pull Request.";
 "welcome.open" = "Datei oder Ordner öffnen…";
 "Find and Replace…" = "Suchen und Ersetzen …";

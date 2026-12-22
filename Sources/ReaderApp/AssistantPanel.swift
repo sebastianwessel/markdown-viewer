@@ -28,6 +28,10 @@ final class AssistantPanel: NSPanel {
     let submit = ReaderActionButton()
     let suggestions = NSStackView()
     let providers = NSPopUpButton()
+    #if !APP_STORE
+        let modelPicker = AssistantModelPicker()
+        let setup = NSButton(title: assistantString("setup.button"), target: nil, action: nil)
+    #endif
     let sharing = ReaderActionButton()
     let more = NSPopUpButton(frame: .zero, pullsDown: true)
     let reset = NSMenuItem(title: assistantString("New Chat"), action: nil, keyEquivalent: "")
@@ -122,6 +126,11 @@ final class AssistantPanel: NSPanel {
         detail.textColor = .secondaryLabelColor
         detail.preferredMaxLayoutWidth = 308
         for view in [icon, heading, detail] { welcome.addArrangedSubview(view) }
+        #if !APP_STORE
+            setup.bezelStyle = .rounded
+            setup.isHidden = true
+            welcome.addArrangedSubview(setup)
+        #endif
         welcome.translatesAutoresizingMaskIntoConstraints = false
         body.addSubview(welcome)
         NSLayoutConstraint.activate([
@@ -228,6 +237,15 @@ final class AssistantPanel: NSPanel {
         submit.widthAnchor.constraint(equalToConstant: 32).isActive = true
         submit.heightAnchor.constraint(equalToConstant: 32).isActive = true
         let actions = NSStackView(views: [scopeMenu, providers, sharing, NSView(), source, more, progress, submit])
+        #if !APP_STORE
+            modelPicker.isHidden = true
+            modelPicker.isBordered = false
+            modelPicker.heightAnchor.constraint(equalToConstant: ReaderChrome.actionSize).isActive = true
+            let minimum = modelPicker.widthAnchor.constraint(greaterThanOrEqualToConstant: 80)
+            minimum.priority = .defaultHigh
+            minimum.isActive = true
+            actions.insertArrangedSubview(modelPicker, at: 2)
+        #endif
         actions.alignment = .centerY
         actions.spacing = 4
         let input = NSStackView(views: [editor, suggestions])

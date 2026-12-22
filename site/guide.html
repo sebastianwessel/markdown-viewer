@@ -81,6 +81,7 @@
     <nav aria-label="Guide sections">
       <a href="#install">Install and open</a>
       <a href="#updates">Check for updates</a>
+      <a href="#optional-tools">Optional tools</a>
       <a href="#navigate">Browse a project</a>
       <a href="#reading">Read and copy</a>
       <a href="#write">Write Markdown</a>
@@ -110,11 +111,12 @@
     <section id="install">
       <h2>Install and open</h2>
       <p>Markdown Viewer is free and open source. This version requires Apple silicon and macOS 26 or later. The ZIP and Homebrew package may still be on an earlier release. Check the <a href="https://github.com/sebastianwessel/markdown-viewer/releases">release notes</a> for its features and system requirements.</p>
+      <p id="first-launch"><strong>Unsigned — Apple has not verified this app.</strong> On first launch, macOS may block Markdown Viewer and say it can’t verify the developer or check the app for malicious software. GitHub and Homebrew use the same locally signed app. It has no Apple Developer ID signature or Apple notarization.</p>
+      <p><strong>If macOS reports damage or malware, do not open the app.</strong> For an unverified developer warning, read <a href="https://support.apple.com/en-us/102445">Apple’s instructions</a>. Opening an unverified app carries a security risk. Only if you trust the source and are sure the app hasn’t been altered, look for <strong>Open Anyway</strong> under <strong>System Settings → Privacy &amp; Security</strong> after the blocked attempt. This option may be unavailable on managed Macs. You can also <a href="#build">build from source</a>.</p>
       <details open>
         <summary>Download from GitHub Releases</summary>
         <p>Open the <a href="https://github.com/sebastianwessel/markdown-viewer/releases/latest">latest GitHub release</a>. Under <strong>Assets</strong>, choose <a href="https://github.com/sebastianwessel/markdown-viewer/releases/latest/download/MarkdownViewer-macOS-arm64.zip">MarkdownViewer-macOS-arm64.zip</a>.</p>
-        <p>In Finder, double-click the ZIP, drag <strong>Markdown Viewer.app</strong> into <strong>Applications</strong> and open it there. Check the release notes for signing details. The current release is ad-hoc signed and has not been notarized by Apple. macOS may block it on first launch. If macOS blocks it, read <a href="https://support.apple.com/guide/mac-help/open-a-mac-app-from-an-unknown-developer-mh40616/mac">Apple’s guidance about unverified apps</a>. You can <a href="#build">build from source</a> or ask your administrator for a notarized build.</p>
-        <p>If you trust the source and choose to proceed after macOS blocks the app, look for <strong>Open Anyway</strong> in <strong>System Settings → Privacy &amp; Security</strong>. Apple warns that bypassing its checks carries a security risk. Follow <a href="https://support.apple.com/en-us/102445">Apple’s instructions</a>. A warning that the app is damaged or contains malware needs separate attention.</p>
+        <p>In Finder, double-click the ZIP, drag <strong>Markdown Viewer.app</strong> into <strong>Applications</strong> and open it there.</p>
         <details>
           <summary>Verify the download before opening it</summary>
           <p>Keep the original GitHub filename and save <a href="https://github.com/sebastianwessel/markdown-viewer/releases/latest/download/SHA256SUMS.txt">SHA256SUMS.txt</a> beside the ZIP. Downloads made inside the app are already checked and have a different filename. In Terminal, open that folder and run <code>shasum -a 256 -c SHA256SUMS.txt</code>. If the check fails, download both files again from the same release. Open the ZIP only after the check reports <strong>OK</strong>. A matching checksum confirms the transfer but can’t verify the publisher.</p>
@@ -127,7 +129,7 @@
           <div><span>Terminal</span><button aria-live="polite" hidden>Copy command</button></div>
           <pre><code>brew install --cask sebastianwessel/tap/markdown-viewer</code></pre>
         </div>
-        <p>Open <strong>Markdown Viewer</strong> from Applications. Homebrew uses the same ZIP as GitHub. The current release is ad-hoc signed and has not been notarized. macOS may block it on first launch. You can <a href="#build">build from source</a> instead.</p>
+        <p>Open <strong>Markdown Viewer</strong> from Applications. If macOS blocks the app, read the <a href="#first-launch">first launch warning</a>.</p>
         <p>Use <a href="#brew-update">Homebrew for upgrades</a> to keep its version record in sync.</p>
       </details>
       <details id="build">
@@ -142,6 +144,12 @@ open build</code></pre>
         </div>
         <p>In the Finder window that opens, drag <strong>Markdown Viewer.app</strong> into Applications. Try <code>Examples/Field-Notes.md</code> in the project folder for a sample document with a diagram and an image.</p>
       </details>
+      <h3 id="getting-started">Start without an account</h3>
+      <p>Open your file right away or start a new document. Jump to a heading in Outline, then select a passage to make a private note. Choose <strong>Skip</strong> to hide the tips. Return with <strong>Help → Getting Started</strong>.</p>
+      <figure>
+        <button type="button" data-zoom disabled><img src="./assets/getting-started.webp" width="2400" height="1520" loading="lazy" decoding="async" alt="Markdown Viewer welcome screen with Open File or Folder, New Document and Open Pull Request beside optional tips"></button>
+        <figcaption>Open a file right away. You can set up GitHub or an external assistant later.</figcaption>
+      </figure>
       <p>Choose <a href="#write">New Document</a> (<kbd>⌘N</kbd>) to start writing. To read a file, click <strong>Open File or Folder…</strong> in the center or press <kbd>⌘O</kbd>. On a fresh start, the sidebar also offers <strong>Open Folder…</strong>. In the direct build, use <strong>Locations</strong> to browse Home, Desktop, Documents or Downloads.</p>
       <p>Choose <strong>Finder Favorites…</strong> in the welcome sidebar or press <kbd>⌘O</kbd>. The system Open dialog shows your Finder favorites. The star in Files saves documents for the current project.</p>
       <p>To <a href="#github-review">review a pull request</a>, click <strong>Open Pull Request…</strong> (<kbd>⇧⌘P</kbd>) and choose the local repository if prompted. You can start without opening a document.</p>
@@ -183,6 +191,18 @@ brew upgrade --cask sebastianwessel/tap/markdown-viewer</code></pre>
       </details>
     </section>
 
+    <section id="optional-tools">
+      <h2>Optional tools</h2>
+      <p>Reading, writing and private notes work without setup. Choose <strong>Optional Setup…</strong> in Getting Started or <strong>Settings → Tools</strong> (<kbd>⌘,</kbd>) when you need more.</p>
+      <ul>
+        <li>Use <strong>Git</strong> for local history and comparisons. If it’s missing, follow <a href="https://developer.apple.com/documentation/xcode/installing-the-command-line-tools/">Apple’s installation instructions</a>.</li>
+        <li>For pull requests, also install <a href="https://cli.github.com/">GitHub CLI</a> and sign in to GitHub.com. Your account needs access to the project.</li>
+        <li>For an external assistant, sign in with <a href="https://developers.openai.com/codex/auth/">Codex</a> or <a href="https://code.claude.com/docs/en/quickstart">Claude Code</a>. Choose what to share under <a href="#assistant">Settings → Assistant</a>.</li>
+      </ul>
+      <p><strong>Already have the desktop app?</strong> Look for a standalone command-line program (CLI) or one included in an app. If you see <strong>Desktop app only</strong>, install <a href="https://developers.openai.com/codex/cli/">Codex CLI</a> or <a href="https://code.claude.com/docs/en/setup">Claude Code CLI</a> and sign in there. Markdown Viewer uses a restricted environment. Credentials set only in your shell may be unavailable.</p>
+      <p><strong>Opening a pull request?</strong> If a check fails, the window explains what to fix. Follow the steps and choose <strong>Try Again</strong>. If asked for a repository, select a <a href="https://docs.github.com/en/repositories/creating-and-managing-repositories/cloning-a-repository">local clone</a> of the project. A ZIP download has no Git history.</p>
+      <p><strong>Rescan</strong> looks locally. If a tool can’t be verified, install a supported native version from its official source. <strong>Check Sign-In</strong> may contact the service without sending your document. Cancel at any time. If offline, reconnect and check again. A successful sign-in doesn’t confirm a subscription. API usage can cost extra.</p>
+    </section>
     <section id="navigate">
       <h2>Browse a project</h2>
       <p>Open a folder and the reader looks for a README or index at the top level. If there isn’t one, choose a document in <strong>Files</strong>. Opening a single file inside a Git repository starts the tree at the repository root.</p>
@@ -636,7 +656,14 @@ ATLAS_DEBUG=true
         <p>If a question is too long, select a shorter passage and reopen <strong>Ask Assistant</strong>, or choose <strong>New Chat</strong> to clear the conversation. A failed request never switches providers automatically.</p>
       </details>
       <h3>Use Claude Code or Codex</h3>
-      <p>In <strong>Settings → Assistant → External Assistants</strong>, open the <strong>Setup Guide</strong> beside the tool you want. Install it, sign in and choose <strong>Rescan</strong>. <strong>Verified</strong> means the app found a supported signed tool. It doesn’t check your sign-in. Select the provider in Assistant and check the scope before sharing. External providers may charge for usage.</p>
+      <p>Use <a href="#optional-tools">Settings → Tools</a> to check installations and sign-in. <strong>Settings → Assistant</strong> shows which provider starts a new chat. Check the provider in the composer for an existing chat.</p>
+      <h3 id="choose-model">Choose a model before sending</h3>
+      <p>Choose Codex or Claude Code. Open the model menu beside the provider, or use <strong>Settings → Assistant</strong>. Select a suggestion or enter a supported ID with <strong>Other Model…</strong>. Use <strong>Reasoning</strong> to adjust effort. These choices apply separately to each provider across windows. They don’t grant permission to share.</p>
+      <p><strong>Provider Default</strong> sends no override for that setting. The CLI’s choice can differ from your desktop or Terminal settings. Check your account for access and pricing. Higher effort may cost more. If a request is rejected, change the combination or choose <strong>Restore Provider Defaults</strong>. The local Apple model has no external model menu.</p>
+      <figure>
+        <button type="button" data-zoom disabled><img src="./assets/assistant-settings.webp" width="1530" height="1040" loading="lazy" decoding="async" alt="Codex model menu with Provider Default, suggested models, Other Model and Reasoning in Assistant settings"></button>
+        <figcaption>Choose the model and reasoning for each provider. Your sharing choices stay the same.</figcaption>
+      </figure>
       <h3>Ask a question and follow up</h3>
       <ol>
         <li>Select a passage and open <strong>Ask Assistant</strong> or choose <strong>Document</strong> to discuss the whole page. Type a question such as “Which steps are still open?” Press <kbd>Return</kbd> to ask or <kbd>Shift-Return</kbd> for a new line.</li>
@@ -690,7 +717,7 @@ ATLAS_DEBUG=true
       <p>Try <a href="https://github.com/sebastianwessel/markdown-viewer/tree/main/Examples/Atlas">Atlas</a>, a fictional library search project. In <strong>Add context (+) → Choose Markdown Files…</strong>, select <code>operations/rollout.md</code>, <code>architecture/indexing.md</code> and <code>releases/2.4.md</code>. Choose <strong>Check Consistency</strong> or ask “Which settings in these drafts disagree with the approved runbook?” Verify each cited value in both files. You can choose up to 12 saved Markdown files totaling 512 KiB.</p>
       <p>Save your corrections, then <a href="#update-pull">review the selected files together</a> or <a href="#create-pull">create a pull request</a>. Assistant never publishes on its own. For a coding agent that’s waiting for feedback, use <a href="#agent">Prepare Review</a>.</p>
       <h3 id="assistant-sharing">Control sharing across documents</h3>
-      <p>In <strong>Markdown Viewer → Settings…</strong> (<kbd>⌘,</kbd>), choose <strong>Assistant → External Assistants</strong> to manage Claude Code and Codex separately, even if a tool is missing. You can also use the lock menu in Assistant. Each choice applies to every document and open chat for that provider. <strong>On This Mac</strong> runs locally.</p>
+      <p>In <strong>Markdown Viewer → Settings…</strong> (<kbd>⌘,</kbd>), choose <strong>Assistant</strong> to manage Claude Code and Codex separately, even if a tool is missing. You can also use the lock menu in Assistant. Each choice applies to every document and open chat for that provider. <strong>On This Mac</strong> runs locally.</p>
       <ul>
         <li><strong>Ask</strong> (default) prompts you the first time you send a question about a context in a chat. Choose <strong>Send and Allow This Chat</strong> to continue with that context. A separate analysis or reply can ask again.</li>
         <li><strong>Always Allow</strong> skips routine confirmations. Drafts, editor selections, selected files, notes, PR feedback and checkpoint changes require <strong>Send Once</strong> for each external request.</li>
@@ -741,7 +768,7 @@ ATLAS_DEBUG=true
         <track kind="captions" label="English" srclang="en" src="./assets/rollout-review.en.vtt">
       </video>
       <p><a href="#tour-transcript">Read the transcript</a> · <a href="./assets/rollout-review.mp4" download>Download the film</a></p>
-      <p>The film uses Atlas, a fictional library project, with simulated GitHub activity and recorded Codex responses. Your answers may differ. Open the <a href="https://github.com/sebastianwessel/markdown-viewer/tree/main/Examples/Atlas">Atlas folder</a> in a local Git checkout to try the timeline. For GitHub actions, use a checkout with an open pull request.</p>
+      <p>The film uses Atlas, a fictional library project, with simulated GitHub activity and recorded Codex responses. Your answers may differ. The example is available separately in the repository. The app doesn’t install any sample files. Open the <a href="https://github.com/sebastianwessel/markdown-viewer/tree/main/Examples/Atlas">Atlas folder</a> in a local Git checkout to try the timeline. For GitHub actions, use a checkout with an open pull request.</p>
       <ol>
         <li><strong>Follow a change.</strong> Select the rollout plan in Finder and press <strong>Space</strong>. Open it in Markdown Viewer, scroll the <a href="#timeline">timeline</a> and select a paragraph to follow just those lines.</li>
         <li><strong>Clarify an instruction.</strong> In the <a href="#clarity">East Quay pilot</a>, check what “30” means against the approved settings. Choose <strong>Reply</strong> and ask for 30 seconds in both files. Choose <strong>settings.md</strong>, <a href="#reply">review both edits</a> and save both drafts. Refresh the context and ask whether both files now specify the unit.</li>

@@ -1,5 +1,6 @@
 import AppKit
 import ReaderRendering
+import SwiftUI
 
 @MainActor
 final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegate, NSMenuItemValidation, NSToolbarItemValidation {
@@ -116,6 +117,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
     private var pendingBranchRefresh: URL?
     var onOpenSourceTab: ((URL) -> ReaderWindow?)?
     var onOpenDocument: (() -> Void)?
+    var onSetup: (() -> Void)?
     var onOpenFile: ((URL, ReaderOpenDestination) -> Void)? {
         didSet { reviewSidebar.onOpenSeparately = onOpenFile }
     }
@@ -159,7 +161,10 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         openedProjectRoot = nil
     }
 
-    init(root: URL? = nil, document: URL? = nil, fragment: String? = nil, textSize: ReaderTextSize = .standard) throws {
+    init(
+        root: URL? = nil, document: URL? = nil, fragment: String? = nil, textSize: ReaderTextSize = .standard,
+        firstSteps: Bool = false
+    ) throws {
         self.root = (root ?? document.map(Self.inferredRoot(for:)))?.standardizedFileURL.resolvingSymlinksInPath()
         let reader = ReaderView()
         self.reader = reader
@@ -382,7 +387,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
             window.title = self.root.map { FileManager.default.displayName(atPath: $0.path) } ?? "Markdown Viewer"
             contents.isCollapsed = false
             outline.isCollapsed = true
-            showWelcome()
+            showWelcome(firstSteps: firstSteps)
         }
 
         properties.hostWindow = window
@@ -403,60 +408,27 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         refreshFileStatuses()
     }
 
-    private func showWelcome() {
-        let icon = NSImageView()
-        icon.image = NSApp.applicationIconImage
-        icon.imageScaling = .scaleProportionallyUpOrDown
-        icon.setAccessibilityElement(false)
-        let title = NSTextField(labelWithString: isWelcome ? "Markdown Viewer" : localized("toolbar.chooseDocument"))
-        title.font = .preferredFont(forTextStyle: .title2)
-        title.alignment = .center
-        title.lineBreakMode = .byTruncatingTail
-        let supportsGit = ReaderDistribution.current.supportsExternalTools
-        let detailKey =
-            isWelcome
-            ? (supportsGit ? "welcome.start" : "welcome.read")
-            : (repositoryRoot == nil ? "toolbar.chooseDocumentDetail" : "welcome.repository")
-        let detail = NSTextField(wrappingLabelWithString: localized(detailKey))
-        detail.alignment = .center
-        detail.textColor = .secondaryLabelColor
-        detail.preferredMaxLayoutWidth = 340
-        detail.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        let stack = NSStackView(views: [icon, title, detail])
-        stack.orientation = .vertical
-        stack.alignment = .centerX
-        stack.spacing = ReaderChrome.gap
-        stack.setCustomSpacing(16, after: detail)
-        func addAction(_ title: String, symbol: String, action: Selector) {
-            let button = NSButton(title: title, target: self, action: action)
-            button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
-            button.imagePosition = .imageLeading
-            button.bezelStyle = .rounded
-            button.controlSize = .large
-            button.widthAnchor.constraint(equalToConstant: 252).isActive = true
-            stack.addArrangedSubview(button)
-        }
-        addAction(writingString("newDocument"), symbol: "square.and.pencil", action: #selector(newMarkdownFromWelcome))
-        addAction(localized("welcome.open"), symbol: "folder", action: #selector(openFromWelcome))
-        if supportsGit && isWelcome {
-            addAction(
-                PullRequestWorkspace.Action.open.title, symbol: "arrow.triangle.pull",
-                action: #selector(reviewPullRequest))
-        }
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        // The scroll view manages its own clip view. Keep the welcome actions above it.
-        comparison.view.addSubview(stack)
+    func showWelcome(firstSteps: Bool = false) {
+        guard writer == nil, documentURL == nil else { return }
+        welcome?.removeFromSuperview()
+        let content = ReaderWelcome(
+            folder: !isWelcome, repository: repositoryRoot != nil, firstSteps: firstSteps,
+            open: { [weak self] in self?.onOpenDocument?() },
+            new: { [weak self] in self?.onNewMarkdown?(self?.draftDirectory) },
+            pullRequest: { [weak self] in self?.reviewPullRequest() },
+            setup: { [weak self] in self?.onSetup?() })
+        let host = NSHostingView(rootView: content)
+        host.sizingOptions = []
+        host.translatesAutoresizingMaskIntoConstraints = false
+        comparison.view.addSubview(host)
         NSLayoutConstraint.activate([
-            icon.widthAnchor.constraint(equalToConstant: 54),
-            icon.heightAnchor.constraint(equalTo: icon.widthAnchor),
-            stack.centerXAnchor.constraint(equalTo: reader.centerXAnchor),
-            stack.centerYAnchor.constraint(equalTo: reader.centerYAnchor),
-            stack.widthAnchor.constraint(lessThanOrEqualTo: reader.widthAnchor, constant: -36),
+            host.leadingAnchor.constraint(equalTo: reader.leadingAnchor),
+            host.trailingAnchor.constraint(equalTo: reader.trailingAnchor),
+            host.topAnchor.constraint(equalTo: comparison.view.safeAreaLayoutGuide.topAnchor),
+            host.bottomAnchor.constraint(equalTo: comparison.view.safeAreaLayoutGuide.bottomAnchor),
         ])
-        welcome = stack
+        welcome = host
     }
-
-    @objc private func newMarkdownFromWelcome() { onNewMarkdown?(draftDirectory) }
 
     private var canEditMarkdown: Bool {
         guard writer == nil, !reviewFlow.isWaiting, review?.isComposing != true,
@@ -695,8 +667,6 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         pendingSaveRefresh = nil
         if documentURL?.path == url.path { refreshAfterReview() }
     }
-
-    @objc private func openFromWelcome() { onOpenDocument?() }
 
     required init?(coder: NSCoder) { nil }
 
@@ -2343,7 +2313,18 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
             cachedComments = nil
         }
         PullRequestWorkspace.present(
-            action, on: window, root: root, preferredPull: activePull, selectedPull: selected,
+            action, on: window, root: root, preferredPull: activePull,
+            recovery: { [weak self, weak window] error in
+                #if !APP_STORE
+                    guard let self, let window, window.isVisible, self.repositoryRoot == root,
+                        self.documentURL == documentURL, let issue = PullRequestGuide.Issue(error)
+                    else { return }
+                    PullRequestGuide.present(issue, on: window) { [weak self] in
+                        guard let self, self.repositoryRoot == root, self.documentURL == documentURL else { return }
+                        if issue.chooseFolder { self.onChoosePullRepository?() } else { self.reviewPullRequest() }
+                    }
+                #endif
+            }, selectedPull: selected,
             initialComments: cachedComments, writers: writingSessions,
             commentsUpdated: { [weak self] target, list in
                 guard let self, self.repositoryRoot == root, self.pullCommentsRoot == root,

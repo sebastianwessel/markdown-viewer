@@ -1,26 +1,28 @@
 name: Release
-run-name: ${{ inputs.mode }} Markdown Viewer ${{ inputs.version }}
+run-name: ${{ inputs.mode }} · Markdown Viewer ${{ inputs.version }} · ${{ inputs.distribution }}
 
 on:
   workflow_dispatch:
     inputs:
       version:
-        description: Version in both Info.plists, without the v prefix
+        description: Version number without v (for example 1.0.0 creates v1.0.0)
         required: true
         default: '1.0.0'
         type: string
       distribution:
-        description: Choose AdHoc until Apple signing credentials are available
+        description: Without an Apple Developer account, choose Unsigned. macOS may block this app.
         required: true
-        default: Signed
+        default: Signed — requires Apple Developer ID
         type: choice
-        options: [AdHoc, Signed]
+        options:
+          - Signed — requires Apple Developer ID
+          - Unsigned — Apple has not verified this app
       mode:
-        description: Rehearse verifies without publishing. Publish also updates GitHub and Homebrew.
+        description: Test only builds and checks. Publish also creates the GitHub release and updates Homebrew.
         type: choice
         required: true
-        default: Rehearse
-        options: [Rehearse, Publish]
+        default: Test release
+        options: [Test release, Publish release]
 
 permissions:
   contents: read
@@ -35,17 +37,29 @@ jobs:
     timeout-minutes: 5
     outputs:
       tag: ${{ steps.version.outputs.tag }}
+      signing: ${{ steps.version.outputs.signing }}
     steps:
       - name: Require main, matching app and extension versions, and a new release
         id: version
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ inputs.version }}
+          DISTRIBUTION: ${{ inputs.distribution }}
+          MODE: ${{ inputs.mode }}
         run: |
           set -euo pipefail
+          case "$DISTRIBUTION" in
+            "Unsigned — Apple has not verified this app") echo signing=AdHoc >> "$GITHUB_OUTPUT" ;;
+            "Signed — requires Apple Developer ID") echo signing=Signed >> "$GITHUB_OUTPUT" ;;
+            *) echo "Choose Signed or Unsigned." >&2; exit 1 ;;
+          esac
+          case "$MODE" in
+            "Test release"|"Publish release") ;;
+            *) echo "Choose Test release or Publish release." >&2; exit 1 ;;
+          esac
           test "$GITHUB_REPOSITORY" = sebastianwessel/markdown-viewer
           test "$GITHUB_REF" = refs/heads/main
-          [[ "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          [[ "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || exit 1
           repo="repos/$GITHUB_REPOSITORY"
           test "$(gh api "$repo/commits/main" --jq .sha)" = "$GITHUB_SHA"
           for file in App Preview; do
@@ -67,7 +81,7 @@ jobs:
     timeout-minutes: 5
     steps:
       - name: Check that signing credentials are configured
-        if: inputs.distribution == 'Signed'
+        if: needs.resolve.outputs.signing == 'Signed'
         env:
           DEVELOPER_ID_P12_BASE64: ${{ secrets.DEVELOPER_ID_P12_BASE64 }}
           DEVELOPER_ID_PASSWORD: ${{ secrets.DEVELOPER_ID_PASSWORD }}
@@ -79,7 +93,7 @@ jobs:
           set -euo pipefail
           for name in DEVELOPER_ID_P12_BASE64 DEVELOPER_ID_PASSWORD APPLE_TEAM_ID NOTARY_KEY_BASE64 NOTARY_KEY_ID NOTARY_ISSUER_ID; do
             if [[ -z "${!name:-}" ]]; then
-              echo "Missing required signing secret: $name" >&2
+              echo "Missing signing secret $name. Configure Apple signing or start a new run and choose Unsigned." >&2
               exit 1
             fi
           done
@@ -93,7 +107,7 @@ jobs:
     timeout-minutes: 60
     env:
       APP_VERSION: ${{ inputs.version }}
-      MD_RELEASE_SIGNING: ${{ inputs.distribution }}
+      MD_RELEASE_SIGNING: ${{ needs.resolve.outputs.signing }}
       APP_BUILD_NUMBER: ${{ github.run_number }}
     outputs:
       artifact-id: ${{ steps.bundle.outputs.artifact-id }}
@@ -114,9 +128,9 @@ jobs:
           test "$(cat build/verified-commit.txt)" = "$GITHUB_SHA"
           (cd build && test "$(cat unsigned-sha256.txt)" = "$(shasum -a 256 MarkdownViewer-macOS-arm64.zip)")
           ditto -x -k build/MarkdownViewer-macOS-arm64.zip build
-          ./scripts/prepare-release.sh
+          ./scripts/prepare-release.sh --check-input
       - name: Sign, notarize, staple and assess the extracted archive
-        if: inputs.distribution == 'Signed'
+        if: needs.resolve.outputs.signing == 'Signed'
         env:
           DEVELOPER_ID_P12_BASE64: ${{ secrets.DEVELOPER_ID_P12_BASE64 }}
           DEVELOPER_ID_PASSWORD: ${{ secrets.DEVELOPER_ID_PASSWORD }}
@@ -125,8 +139,8 @@ jobs:
           NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
           NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
         run: ./scripts/sign-release.sh
-      - name: Verify ad-hoc signature
-        if: inputs.distribution == 'AdHoc'
+      - name: Verify the local signature for an unsigned release
+        if: needs.resolve.outputs.signing == 'AdHoc'
         run: |
           set -euo pipefail
           app='build/Markdown Viewer.app'
@@ -162,7 +176,7 @@ jobs:
           retention-days: 7
 
   publish:
-    if: inputs.mode == 'Publish'
+    if: inputs.mode == 'Publish release'
     needs: [resolve, package]
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -200,7 +214,7 @@ jobs:
 
   # The environment is restricted to main. Only the push step sees the tap key.
   homebrew:
-    if: inputs.mode == 'Publish' && github.repository == 'sebastianwessel/markdown-viewer'
+    if: inputs.mode == 'Publish release' && github.repository == 'sebastianwessel/markdown-viewer'
     needs: [resolve, package, publish]
     runs-on: ubuntu-latest
     environment: homebrew
@@ -208,7 +222,7 @@ jobs:
     timeout-minutes: 10
     env:
       RELEASE_TAG: ${{ needs.resolve.outputs.tag }}
-      MD_RELEASE_SIGNING: ${{ inputs.distribution }}
+      MD_RELEASE_SIGNING: ${{ needs.resolve.outputs.signing }}
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -270,8 +284,11 @@ jobs:
           # Only the published 0.3.0 archive still supports Sonoma.
           if previous[0] == b'0.3.0':
               expected = expected.replace(b'depends_on macos: :sonoma', b'depends_on macos: :tahoe')
-          warning = b'    This build is ad-hoc signed and lacks Apple notarization. macOS may block it.\n'
-          mode = os.environ.get('MD_RELEASE_SIGNING', 'Signed')
+          # Earlier releases used a one-line warning. Replace only this exact text.
+          expected = expected.replace(b'    This build is ad-hoc signed and lacks Apple notarization. macOS may block it.\n', b'')
+          warning = (b'    Unsigned: Apple has not verified this app. macOS may block it on first launch.\n'
+                     b'    Before opening it, read https://support.apple.com/en-us/102445\n')
+          mode = os.environ['MD_RELEASE_SIGNING']
           if mode == 'Signed':
               expected = expected.replace(warning, b'')
           elif mode == 'AdHoc':

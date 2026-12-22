@@ -83,12 +83,13 @@ final class ReaderSettingsTests: XCTestCase {
             _ = try controls(settings, .assistant)
             XCTAssertGreaterThanOrEqual(local.bounds.height, local.intrinsicContentSize.height)
             #if APP_STORE
-                XCTAssertFalse(buttons.contains { $0.title == localized("guide", table: "Settings") })
+                XCTAssertFalse(buttons.contains { $0.title == localized("checkTools", table: "Settings") })
             #else
                 for provider in AssistantProvider.allCases {
                     let status = try XCTUnwrap(fields.first { $0.accessibilityLabel() == provider.title })
                     let found = provider == .codex && availability == .available
-                    XCTAssertEqual(status.stringValue, localized(found ? "verified" : "notFound", table: "Settings"))
+                    let source = AssistantInstallation.source(of: provider, executable: found ? tool.executable : nil)
+                    XCTAssertEqual(status.stringValue, source?.label ?? localized("notFound", table: "Settings"))
                     XCTAssertEqual(status.toolTip, found ? tool.executable.path : nil)
                     XCTAssertGreaterThanOrEqual(status.frame.width, status.intrinsicContentSize.width)
                 }
@@ -96,6 +97,42 @@ final class ReaderSettingsTests: XCTestCase {
         }
         XCTAssertTrue(defaults.persistentDomain(forName: suite)?.isEmpty ?? true)
     }
+
+    #if !APP_STORE
+        func testNewChatStatusRespectsMissingAndBlockedProviders() async throws {
+            _ = NSApplication.shared
+            let suite = UUID().uuidString
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+            defer { defaults.removePersistentDomain(forName: suite) }
+            defaults.set(AssistantModel.external(.codex).preference, forKey: AssistantModel.lastUsedKey)
+            defaults.set(AssistantModel.external(.claude).preference, forKey: AssistantModel.defaultKey)
+            let settings = ReaderSettings(preferences: ReadingPreferences(defaults: defaults))
+            defer { settings.window.close() }
+            let tool = AssistantInstallation(provider: .codex, executable: URL(fileURLWithPath: "/stub/codex"))
+            settings.scan = { (.available, [tool]) }
+            let buttons = try controls(settings, .assistant)
+            let rescan = try XCTUnwrap(buttons.first { $0.title == assistantString("Rescan") })
+            XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(rescan.action), to: rescan.target, from: rescan))
+            for _ in 0..<100 where !rescan.isEnabled { await Task.yield() }
+            XCTAssertTrue(rescan.isEnabled)
+            let fields = descendants(try XCTUnwrap(settings.window.contentView)).compactMap { $0 as? NSTextField }
+            let status = try XCTUnwrap(
+                fields.first { $0.accessibilityLabel() == localized("newChat", table: "Settings") })
+            XCTAssertEqual(status.stringValue, localized("noDestination", table: "Settings"))
+            let picker = try XCTUnwrap(
+                buttons.compactMap { $0 as? NSPopUpButton }.first {
+                    $0.accessibilityLabel() == localized("defaultAssistant", table: "Settings")
+                })
+            picker.selectItem(at: 0)
+            XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(picker.action), to: picker.target, from: picker))
+            let codex = AssistantProvider.codex.title
+            XCTAssertEqual(
+                status.stringValue, String(format: localized("newChatDestination", table: "Settings"), codex))
+            AssistantPermission(provider: .codex, defaults: defaults).mode = .never
+            XCTAssertEqual(
+                status.stringValue, String(format: localized("blockedDestination", table: "Settings"), codex))
+        }
+    #endif
 
     func testReadingSettingsUseTheSameActionsAsTheViewMenu() throws {
         _ = NSApplication.shared
@@ -147,7 +184,7 @@ final class ReaderSettingsTests: XCTestCase {
     }
 
     #if !APP_STORE
-        func testDefaultAndSetupGuidesNeverGrantSharingOrLaunchATool() throws {
+        func testDefaultAndModelPickersNeverGrantSharingOrLaunchATool() throws {
             _ = NSApplication.shared
             let suite = UUID().uuidString
             let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -160,19 +197,13 @@ final class ReaderSettingsTests: XCTestCase {
                 } as? NSPopUpButton)
             XCTAssertEqual(picker.titleOfSelectedItem, localized("lastUsed", table: "Settings"))
             XCTAssertEqual(picker.numberOfItems, 4)
-            var opened = [URL]()
-            settings.openGuide = {
-                opened.append($0)
-                return true
-            }
             for provider in AssistantProvider.allCases {
                 picker.selectItem(withTitle: provider.title)
                 XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(picker.action), to: picker.target, from: picker))
                 XCTAssertEqual(defaults.string(forKey: AssistantModel.defaultKey), provider.rawValue)
-                let guide = try XCTUnwrap(buttons.first { $0.identifier?.rawValue == provider.rawValue })
-                guide.performClick(nil)
-                XCTAssertEqual(opened.last?.scheme, "https")
-                XCTAssertEqual(opened.last?.host, provider == .claude ? "code.claude.com" : "developers.openai.com")
+                let model = try XCTUnwrap(
+                    buttons.first { $0.identifier?.rawValue == provider.rawValue } as? AssistantModelPicker)
+                XCTAssertEqual(model.options, .init())
                 XCTAssertEqual(AssistantPermission(provider: provider, defaults: defaults).mode, .ask)
             }
             picker.selectItem(at: 0)

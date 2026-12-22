@@ -41,13 +41,17 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
     private var preferredModel: String?
     private var copyOnly = false
     private var rescanNeeded = false
+    private var setupNeeded = false
     private var pending: String?
     private var replying: AssistantReply?
     private var summaryAfterDiscovery = false
     private var runningCommand = false
     private var oversized: Bool { panel.question.string.utf8.count > 2 * 1024 * 1024 }
     private var notice: String? {
-        didSet { rescanNeeded = false }
+        didSet {
+            rescanNeeded = false
+            setupNeeded = false
+        }
     }
     #if APP_STORE
         var writeClipboard: (String) -> Bool = { text in
@@ -251,9 +255,22 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         }
     }
 
+    #if !APP_STORE
+        @objc private func showToolSetup() {
+            guard !closed, panel.ready, request == nil else { return }
+            NotificationCenter.default.post(name: .readerShowToolSetup, object: nil)
+        }
+    #endif
+
     @objc private func recover() {
         guard !closed, panel.ready, !panel.recovery.isHidden else { return }
         if !stale {
+            #if !APP_STORE
+                if setupNeeded {
+                    showToolSetup()
+                    return
+                }
+            #endif
             rescan()
             return
         }
@@ -364,7 +381,8 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
                     guard let permission = self.permission, permission.mode != .never, let selected = self.selected
                     else { return nil }
                     let alert = permission.alert(
-                        context: relatedString(check.selected ? "chosenScope" : "scope", check.candidates.count),
+                        context: relatedString(check.selected ? "chosenScope" : "scope", check.candidates.count)
+                            + "\n" + AssistantModelPicker.description(for: selected.options),
                         content: check.prompt, once: true)
                     guard await self.services.confirm(alert, window) == .alertFirstButtonReturn,
                         permission.mode != .never, self.selected == selected
@@ -855,7 +873,10 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
             provider?.externalProvider.map { AssistantPermission(provider: $0, defaults: services.defaults) }
         }
         private var selected: AssistantInstallation? {
-            installations.first { $0.provider == provider?.externalProvider }
+            guard var selected = installations.first(where: { $0.provider == provider?.externalProvider })
+            else { return nil }
+            selected.options = panel.modelPicker.options
+            return selected
         }
     #endif
 
@@ -902,6 +923,15 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         }
         #if !APP_STORE
             connect(panel.sharing, #selector(showSharing))
+            connect(panel.setup, #selector(showToolSetup))
+            panel.modelPicker.onChange = { [weak self] in
+                guard let self, self.request == nil, !self.closed else { return }
+                if self.notice == assistantString("model.rejected") {
+                    self.notice = nil
+                    self.updateControls()
+                }
+                self.panel.question.window?.makeFirstResponder(self.panel.question)
+            }
             NotificationCenter.default.addObserver(
                 self, selector: #selector(sharingChanged(_:)), name: AssistantPermission.changed, object: nil)
         #endif
@@ -1266,6 +1296,15 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         renderReply()
         panel.sharing.isHidden = provider?.externalProvider == nil
         #if !APP_STORE
+            let missingExternal = provider == nil && preferredModel != AssistantModel.onDevice.preference
+            panel.setup.isHidden =
+                busy || discovery != nil || showingFiles && provider != nil
+                || !(missingExternal || installations.isEmpty)
+            panel.modelPicker.isHidden = provider?.externalProvider == nil
+            panel.modelPicker.isEnabled = !busy && discovery == nil
+            if !busy, let external = provider?.externalProvider {
+                panel.modelPicker.configure(provider: external, defaults: services.defaults)
+            }
             updateSharingControl()
         #endif
         panel.setReady(!busy && discovery == nil)
@@ -1365,6 +1404,12 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
             panel.recovery.title = assistantString("Rescan")
             panel.recovery.isHidden = false
         }
+        #if !APP_STORE
+            if panel.ready && setupNeeded && !blocked {
+                panel.recovery.title = assistantString("setup.open")
+                panel.recovery.isHidden = false
+            }
+        #endif
         if provider == nil {
             if copyOnly {
                 panel.status.stringValue =
@@ -1662,8 +1707,11 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
             let restricted = scope.sensitive || (isWriter && scope == .selection)
             let chatApproved = !analyzing && replying == nil && consent[scope]?.contains(provider) == true
             let approved = !restricted && (chatApproved || permission.mode == .always)
-            let context = [assistantString(scope.rawValue), selectedFileNames]
-                .filter { !$0.isEmpty }.joined(separator: "\n")
+            let context = [
+                assistantString(scope.rawValue), selectedFileNames,
+                AssistantModelPicker.description(for: selected.options),
+            ]
+            .filter { !$0.isEmpty }.joined(separator: "\n")
             let alert = approved ? nil : permission.alert(context: context, content: sharedContent, once: restricted)
             activeAlert = alert
             request = Task { [weak self] in
@@ -1782,21 +1830,23 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
                     finish("Installation changed. Rescan to continue.", rescan: true)
                 case AssistantRunner.Failure.timeout: finish("Timed out. Try again.")
                 case AssistantRunner.Failure.permissionDenied:
-                    finish("Access denied. Check that the assistant can start in Terminal.")
+                    finish("setup.denied", setup: true)
                 case AssistantRunner.Failure.signIn:
-                    finish("Sign in to the selected assistant in Terminal, then try again.")
+                    finish("setup.signIn", setup: true)
                 case AssistantRunner.Failure.network: finish("Check your connection, then try again.")
                 case AssistantRunner.Failure.usageLimit:
                     finish("Usage limit reached. Try later or choose another assistant.")
+                case AssistantRunner.Failure.unsupportedModel:
+                    finish("model.rejected")
                 case AssistantRunner.Failure.unsupportedCLI:
-                    finish("Update the command-line tool, then rescan.", rescan: true)
+                    finish("setup.update", setup: true)
             #endif
             default: finish("No answer received. Try again or choose another assistant.")
             }
         }
     }
 
-    private func finish(_ key: String?, rescan: Bool = false) {
+    private func finish(_ key: String?, rescan: Bool = false, setup: Bool = false) {
         generation = nil
         activeAlert = nil
         request = nil
@@ -1811,6 +1861,7 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         pending = nil
         notice = key.map(assistantString)
         rescanNeeded = rescan
+        setupNeeded = setup
         render()
         if isShowingChat, !isDocked || panel.question.window?.firstResponder === panel.question {
             panel.question.window?.makeFirstResponder(panel.question)

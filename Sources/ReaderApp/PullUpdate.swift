@@ -174,9 +174,16 @@ extension GitHubReviewClient {
         let remote: String
         do {
             remote = try remoteHead()
-        } catch GitHubReviewError.cannotRead {
-            if let pending { return .uncertain(pending) }
-            throw GitHubReviewError.cannotRead
+        } catch let failure as GitHubReviewError {
+            // The previous push may already have succeeded. A failed read is
+            // never permission to send it again or create a second commit.
+            if let pending,
+                [.cannotRead, .offline, .rateLimited, .insufficientAccess, .notFound, .signIn, .missingCLI]
+                    .contains(failure)
+            {
+                return .uncertain(pending)
+            }
+            throw failure
         }
         try local.validate(preview, commit: pending)
         let tracking = local.trackingTip(preview)

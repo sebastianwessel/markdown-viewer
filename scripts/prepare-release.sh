@@ -2,11 +2,25 @@
 # Prepare the same files locally and in CI. Publication remains in the release workflow.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-app='build/Markdown Viewer.app'
+archive=MarkdownViewer-macOS-arm64.zip
+test "$(stat -f %z "build/$archive")" -le 67108864
+unzip -tq "build/$archive"
+case "${1-}" in
+    --check-input) app='build/Markdown Viewer.app' ;;
+    "")
+        # Inspect the actual download, even if a different app exists alongside it.
+        work="$(mktemp -d)"
+        trap 'rm -r -- "$work"' EXIT
+        ditto -x -k "build/$archive" "$work"
+        app="$work/Markdown Viewer.app"
+        ;;
+    *) echo 'Usage: prepare-release.sh [--check-input]' >&2; exit 1 ;;
+esac
 version="$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")"
 build="$(plutil -extract CFBundleVersion raw "$app/Contents/Info.plist")"
-[[ "$version" == "${APP_VERSION:-$version}" && "$build" == "${APP_BUILD_NUMBER:-$build}" ]]
-[[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+test "$version" = "${APP_VERSION:-$version}"
+test "$build" = "${APP_BUILD_NUMBER:-$build}"
+[[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || exit 1
 codesign --verify --deep --strict "$app"
 for bundle in "$app" "$app/Contents/PlugIns/Markdown Preview.appex"; do
     info="$bundle/Contents/Info.plist"
@@ -17,21 +31,27 @@ for bundle in "$app" "$app/Contents/PlugIns/Markdown Preview.appex"; do
     test "$(lipo -archs "$bundle/Contents/MacOS/$executable")" = arm64
 done
 test "$(lipo -archs "$app/Contents/MacOS/md-viewer")" = arm64
-archive=MarkdownViewer-macOS-arm64.zip
-unzip -tq "build/$archive"
-test "$(stat -f %z "build/$archive")" -le 67108864
-node scripts/update-cask.mjs "$version" "build/$archive" > build/markdown-viewer.rb
-ruby -c build/markdown-viewer.rb
+# Before signing, verify the input only. Never mark this archive as notarized.
+if [[ "${1-}" == --check-input ]]; then exit 0; fi
 notes="docs/releases/v$version.md"
 test -s "$notes"
-case "${MD_RELEASE_SIGNING:-Signed}" in
+export MD_RELEASE_SIGNING="${MD_RELEASE_SIGNING-AdHoc}"
+case "$MD_RELEASE_SIGNING" in
     AdHoc)
-        printf '%s\n\n' '**This release is ad-hoc signed and has not been notarized by Apple. macOS may block it. Verify the source and review [Apple’s security guidance](https://support.apple.com/en-us/102445) before opening it.**' > build/release-highlights.md
+        codesign -dv "$app" 2>&1 | grep -Fx 'Signature=adhoc'
+        codesign -dv "$app" 2>&1 | grep -Fx 'TeamIdentifier=not set'
+        notice='**Unsigned — Apple has not verified this app.** macOS may block it on first launch, including after a Homebrew installation. The app is locally signed without an Apple Developer ID and has not been notarized. [Read Apple’s guidance](https://support.apple.com/en-us/102445) before deciding whether to open it. Do not open it if macOS reports damage or malware.'
         ;;
     Signed)
-        printf '%s\n\n' '**This release is Developer ID signed and notarized by Apple.**' > build/release-highlights.md
+        codesign -dvvv "$app" 2>&1 | grep -F 'Authority=Developer ID Application:'
+        xcrun stapler validate "$app"
+        spctl --assess --type execute "$app"
+        notice='**Signed with an Apple Developer ID and notarized by Apple.**'
         ;;
     *) echo 'Invalid release signing mode' >&2; exit 1 ;;
 esac
+node scripts/update-cask.mjs "$version" "build/$archive" > build/markdown-viewer.rb
+ruby -c build/markdown-viewer.rb
+printf '%s\n\n' "$notice" > build/release-highlights.md
 cat "$notes" >> build/release-highlights.md
 (cd build && shasum -a 256 "$archive" > SHA256SUMS.txt)

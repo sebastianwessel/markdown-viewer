@@ -2,6 +2,14 @@
 
 The document is the largest and most legible surface. Readers can navigate to a document, read it, edit it and review local edits or branch changes in the same window. The reading position and selection survive entering or leaving comparison.
 
+## Getting started
+
+Keep the first useful action in the reader. A short set of tips can be skipped or reopened without locking the document. Use the existing grouped Settings form for optional tools. Pair status text with a system symbol, wrap instructions, keep each check with its tool and expose cancellation in the same position. Give repeated controls accessible names that include the tool. Keep sign-in separate from document sharing.
+
+Show the destination for new chats below the default provider in Settings. Identify a missing or blocked choice there. In an open chat keep the current destination and a single model and reasoning menu beside the question. Hide that menu for the on-device model. Preserve the full selection in accessibility text and the sharing sheet even when the visible label truncates.
+
+For a blocked pull request, put the reason beside two numbered steps and official help. Stack them at narrow widths. Offer a folder choice for a missing repository, or Try Again for a recoverable lookup. Keep Tools available while following setup steps.
+
 ## Controls and secondary surfaces
 
 Follow [Meet Liquid Glass](https://developer.apple.com/videos/play/wwdc2025/219/) for responsive controls. Let the system handle glass optics. Emphasize nearby timeline ticks without shifting hit targets or changing the selected date. Keep the ruler free of a close button. Its actions move through history, return to the latest version or expand and collapse details. Honor reduced motion. Name the drop target and keep its preview steady. Give the entire collapsed finding a hit target.

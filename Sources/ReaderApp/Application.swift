@@ -9,6 +9,12 @@ func localized(_ key: String, table: String? = nil) -> String {
     appStringsBundle.localizedString(forKey: key, value: nil, table: table)
 }
 
+#if !APP_STORE
+    extension Notification.Name {
+        static let readerShowToolSetup = Notification.Name("ReaderShowToolSetup")
+    }
+#endif
+
 @main
 @MainActor
 final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
@@ -21,7 +27,8 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let preferences = ReadingPreferences.shared
     private let settings = ReaderSettings()
     #if !APP_STORE
-    private let updates = UpdateController()
+        private let updates = UpdateController()
+        private var pullChecks = [ObjectIdentifier: Task<Void, Never>]()
     #endif
     private let workspace = ReaderLaunchWorkspace()
     private weak var startupWindow: ReaderWindow?
@@ -72,6 +79,10 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self?.writing.textSize = size
             self?.readers.values.forEach { $0.setTextSize(size) }
         }
+        #if !APP_STORE
+            NotificationCenter.default.addObserver(
+                self, selector: #selector(showToolSetup), name: .readerShowToolSetup, object: nil)
+        #endif
         NSApp.mainMenu = makeMenu()
         NotificationCenter.default.addObserver(self, selector: #selector(windowBecameKey(_:)),
                                                name: NSWindow.didBecomeKeyNotification, object: nil)
@@ -120,14 +131,32 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return
         }
         do {
-            let root = workspace.restore(recentDocuments: NSDocumentController.shared.recentDocumentURLs)
+            let recents = NSDocumentController.shared.recentDocumentURLs
+            let showTips = workspace.shouldShowFirstSteps(recentDocuments: recents)
+            let root = workspace.restore(recentDocuments: recents)
             let reader: ReaderWindow
             if let root, let restored = try? ReaderWindow(root: root, textSize: preferences.textSize) {
                 reader = restored
             } else {
-                reader = try ReaderWindow(textSize: preferences.textSize)
+                reader = try ReaderWindow(textSize: preferences.textSize, firstSteps: showTips)
             }
             startupWindow = reader
+            register(reader)
+            reader.showWindow(nil)
+        } catch {
+            ProblemReporter.shared.present(error, during: .opening)
+        }
+    }
+
+    @objc private func gettingStarted() {
+        if let reader = readers.values.first(where: { $0.isWelcome && $0.canReplaceEmptyWindow }) {
+            reader.showWelcome(firstSteps: true)
+            reader.window?.deminiaturize(nil)
+            reader.showWindow(nil)
+            return
+        }
+        do {
+            let reader = try ReaderWindow(textSize: preferences.textSize, firstSteps: true)
             register(reader)
             reader.showWindow(nil)
         } catch {
@@ -246,7 +275,6 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
             case .pullRequest:
                 panel.prompt = workspaceLaunchString("chooseRepository")
                 panel.message = workspaceLaunchString("repositoryHint")
-                panel.delegate = self
         #endif
         }
         openPanel = panel
@@ -266,8 +294,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 self?.openFolder(url, openLandingDocument: false, replacing: origin)
             #if !APP_STORE
                 case .pullRequest:
-                    guard let root = ReaderLaunchWorkspace.repositoryRoot(for: url) else { return }
-                    self?.openFolder(root, openLandingDocument: false, replacing: origin)?.reviewPullRequest()
+                    if let origin { self?.preparePullRequest(from: origin, folder: url) }
             #endif
             }
         }
@@ -368,6 +395,8 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func register(_ reader: ReaderWindow) {
         let id = ObjectIdentifier(reader)
+        workspace.recordLaunch()
+        reader.onSetup = { [weak self] in self?.settings.showSetup() }
         reader.writingSessions = writing
         reader.onFileAction = { [weak self, weak reader] action, url in
             guard let reader else { return }
@@ -410,7 +439,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         #if !APP_STORE
             reader.onChoosePullRepository = { [weak self, weak reader] in
-                self?.choose(.pullRequest, from: reader)
+                if let reader { self?.preparePullRequest(from: reader) }
             }
             reader.onEditPullComment = { [weak self, weak reader] edit in
                 guard let self, let reader else { return }
@@ -427,6 +456,9 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if NSApp.keyWindow?.windowController === reader { self?.updateDocumentMenus(for: reader) }
         }
         reader.didClose = { [weak self, weak reader] in
+            #if !APP_STORE
+                self?.pullChecks.removeValue(forKey: id)?.cancel()
+            #endif
             self?.readers.removeValue(forKey: id)
             if NSApp.keyWindow?.windowController === reader { self?.updateDocumentMenus(for: nil) }
         }
@@ -739,6 +771,10 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
             keyEquivalent: "")
         NSApp.windowsMenu = window
         let help = section(ProblemReporter.helpTitle)
+        help.addItem(
+            withTitle: welcomeString("title"), action: #selector(gettingStarted), keyEquivalent: ""
+        ).target = self
+        help.addItem(.separator())
         ProblemReporter.shared.addItems(to: help)
         NSApp.helpMenu = help
         return menu
@@ -750,14 +786,35 @@ private func workspaceLaunchString(_ key: String) -> String {
 }
 
 #if !APP_STORE
-    private struct RepositoryRequired: LocalizedError {
-        var errorDescription: String? { workspaceLaunchString("notRepository") }
-    }
+    extension Application {
+        @objc private func showToolSetup() { settings.showSetup() }
 
-    extension Application: NSOpenSavePanelDelegate {
-        func panel(_ sender: Any, validate url: URL) throws {
-            guard ReaderLaunchWorkspace.repositoryRoot(for: url) != nil else {
-                throw RepositoryRequired()
+        /// Only check local prerequisites. Account and repository access are
+        /// checked by the actual review, after the reader chooses a folder.
+        private func preparePullRequest(from reader: ReaderWindow, folder: URL? = nil) {
+            guard let window = reader.window, window.attachedSheet == nil else { return }
+            let document = reader.documentURL
+            let project = reader.treeRoot
+            let id = ObjectIdentifier(reader)
+            pullChecks[id]?.cancel()
+            pullChecks[id] = Task { [weak self, weak reader, weak window] in
+                let result = await PullRequestGuide.prepare(folder: folder)
+                guard !Task.isCancelled, let self else { return }
+                pullChecks[id] = nil
+                guard let reader, readers[id] === reader, let window, window.isVisible,
+                    reader.writer == nil, reader.documentURL == document, reader.treeRoot == project,
+                    window.attachedSheet == nil, openPanel == nil
+                else { return }
+                switch result {
+                case .choose: choose(.pullRequest, from: reader)
+                case .open(let root):
+                    openFolder(root, openLandingDocument: false, replacing: reader)?.reviewPullRequest()
+                case .help(let issue):
+                    PullRequestGuide.present(issue, on: window) { [weak self, weak reader] in
+                        guard let self, let reader, self.readers[id] === reader else { return }
+                        self.preparePullRequest(from: reader, folder: issue.chooseFolder ? nil : folder)
+                    }
+                }
             }
         }
     }

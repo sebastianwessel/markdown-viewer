@@ -12,6 +12,17 @@ struct ReaderLaunchWorkspace {
         self.defaults = defaults
     }
 
+    // Check before restoring, which can discard an expired workspace on upgrade.
+    func shouldShowFirstSteps(recentDocuments: [URL]) -> Bool {
+        !defaults.bool(forKey: "ReaderHasOpenedWindow") && !hasSavedRoot && recentDocuments.isEmpty
+            && defaults.object(forKey: "NSWindow Frame Reader") == nil
+            && defaults.object(forKey: "ReaderTheme") == nil && defaults.object(forKey: "ReaderTextSize") == nil
+    }
+
+    func recordLaunch() {
+        defaults.set(true, forKey: "ReaderHasOpenedWindow")
+    }
+
     var hasSavedRoot: Bool { defaults.string(forKey: Self.key) != nil }
 
     func clear() { defaults.removeObject(forKey: Self.key) }
@@ -50,7 +61,7 @@ struct ReaderLaunchWorkspace {
     }
 
     #if !APP_STORE
-        static func repositoryRoot(for folder: URL) -> URL? {
+        nonisolated static func repositoryRoot(for folder: URL) -> URL? {
             guard folder.isFileURL, (try? folder.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
             else { return nil }
             return GitInspection.root(containing: folder)

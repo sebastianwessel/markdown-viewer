@@ -1,12 +1,16 @@
 # Releasing Markdown Viewer
 
-Use [Actions → Release](https://github.com/sebastianwessel/markdown-viewer/actions/workflows/release.yml) on `main`. A push to `main` runs verification and can deploy the website. Only a manual **Publish** run creates a public app release.
+Use [Actions → Release](https://github.com/sebastianwessel/markdown-viewer/actions/workflows/release.yml) on `main`. A push to `main` runs verification and can deploy the website. Only a manual **Publish release** run creates a public app release.
+
+Without an Apple Developer account, select **Unsigned — Apple has not verified this app** and **Test release**. No Apple credentials are needed. This builds and tests the app, including Homebrew installation, without creating a tag, GitHub release or tap commit. Review the results before choosing **Publish release**. Both choices verify the ZIP. macOS may still block an unsigned app on first launch. See the [installation warning](reader-guide.md#install-markdown-viewer).
+
+The signing choice defaults to **Signed — requires Apple Developer ID** to prevent an accidental unsigned release. Missing Apple credentials stop a signed run. The workflow never switches to unsigned on failure.
 
 [Signing setup](#signing-setup) · [Local checks](#check-both-builds) · [Release](#publish-a-version) · [Homebrew](#homebrew) · [Recovery](#recover-from-a-failed-run) · [Website](#publish-documentation)
 
 ## Signing setup
 
-The `release-signing` GitHub environment must allow only `main`. Open **Settings → Environments → release-signing**. Prepare the following environment secrets. Never attach credentials to a pull request, build artifact or chat.
+The `release-signing` GitHub environment must allow only `main`. Open **Settings → Environments → release-signing**. Only the **Signed** option needs the following environment secrets. Never attach credentials to a pull request, build artifact or chat.
 
 | Secret | Value |
 | --- | --- |
@@ -31,13 +35,13 @@ gh secret set NOTARY_ISSUER_ID --env release-signing
 gh secret list --env release-signing
 ```
 
-When **Signed** is selected, the release checks that all six secrets are present before starting verification and macOS builds. This check does not validate the credentials. **AdHoc** does not require these secrets and produces a build that Apple has not notarized. The signing step uses a temporary keychain, signs the CLI, Quick Look extension and app with hardened runtime and secure timestamps, submits to Apple, staples the accepted ticket and assesses a fresh extraction with Gatekeeper. Missing credentials or failed verification stop publication. The local build script uses ad-hoc signing for testing.
+When **Signed** is selected, the release checks that all six secrets are present before starting verification and macOS builds. This check does not validate the credentials. The signing step uses a temporary keychain, signs the CLI, Quick Look extension and app with hardened runtime and secure timestamps, submits to Apple, staples the accepted ticket and assesses a fresh extraction with Gatekeeper. Missing credentials or failed verification stop publication. Local builds use a local signature without an Apple Developer ID.
 
-Verification creates an ad-hoc-signed archive using the release run's build number. The packaging job receives that archive by its artifact ID from the same workflow run and checks the commit, checksum, versions, architecture and signature. It does not restore a build cache. For **Signed**, the workflow signs and notarizes the app, creates a new archive and verifies it again. For **AdHoc**, it verifies the ad-hoc signature and keeps the original archive.
+Verification creates a locally signed archive using the release run's build number. The packaging job receives that archive by its artifact ID from the same workflow run and checks the commit, checksum, versions, architecture and signature. It does not restore a build cache. For **Signed**, the workflow signs and notarizes the app, creates a new archive and verifies it again. For **Unsigned**, it checks the local signature and keeps the original archive. The final check extracts the ZIP and validates the selected signature before generating release notes and Homebrew instructions.
 
 ## Check both builds
 
-Run these checks in a logged-in Mac session. The local rehearsal creates a candidate cask for inspection only. Select the same distribution mode as the intended release. A signed archive changes when Apple signing and stapling run.
+Run these checks in a logged-in Mac session. The local test uses the unsigned build and creates a candidate cask for inspection only. The scripts call this mode `AdHoc`. A signed release gets a new archive during the GitHub workflow.
 
 ```sh
 node scripts/check-workflow.mjs
@@ -60,16 +64,16 @@ Use the [verification record](../specs/verification.md) for manual checks. Confi
 
 1. Set the same three-part version in both Info.plists under `Packaging/`. Update the workflow input default, [release notes](releases/v1.0.0.md), setup instructions and system requirements together. Confirm both the app and tap are ready for a version newer than the latest stable release.
 2. Merge the reviewed branch. Let **Verify** and **Publish documentation** succeed on `main`. Confirm the site links and the release notes under `docs/releases/vX.Y.Z.md`.
-3. Choose **Actions → Release → Run workflow** on **main**, enter **1.0.0** without a leading v and choose **Rehearse**. Select **AdHoc** for the unnotarized release, or **Signed** when credentials are configured. The rehearsal checks the chosen signature, tests the Homebrew upgrade and fresh install, then saves a seven-day artifact. It creates no tag, GitHub Release or tap commit.
+3. Choose **Actions → Release → Run workflow** on **main**, enter **1.0.0** without a leading v and choose **Test release**. Select **Unsigned — Apple has not verified this app** for the current release, or **Signed — requires Apple Developer ID** once credentials are configured. The test checks the chosen signature, tests the Homebrew upgrade and fresh install, then saves a seven-day artifact. It creates no tag, GitHub Release or tap commit.
 4. Inspect the artifact. Verify the checksum, launch on a clean eligible Mac and check Finder preview. Test a direct upgrade from the previous version with an existing review. Reopen the document and check the notes, permissions and **About Markdown Viewer**.
-5. On the same commit choose **Publish** with the same distribution mode. This runs the checks again. It creates the tag on the tested commit, publishes the curated notes, final ZIP and SHA256SUMS.txt, then updates Homebrew. A moving main branch, existing tag or non-increasing version stops a new run. No manual tag push is needed.
+5. On the same commit choose **Publish release** with the same distribution mode. This runs the checks again. It creates the tag (for example `v1.0.0`) on the tested commit, publishes the curated notes, final ZIP and SHA256SUMS.txt, then updates Homebrew. A moving main branch, existing tag or non-increasing version stops a new run. No manual tag push is needed.
 6. Verify [the published release](https://github.com/sebastianwessel/markdown-viewer/releases/latest). Download both assets into one folder and run `shasum -a 256 -c SHA256SUMS.txt`. From the previous version on macOS 26 or later exercise **Check for Updates…** and the Finder replacement. The installed version should then report current. Test Homebrew separately.
 
 ## Homebrew
 
 Before publication, both modes use Homebrew to install the previous public ZIP, upgrade to the candidate, uninstall it and install it again. The check uses a temporary prefix, Applications folder, cache and trust store. It needs Homebrew and network access. The nonstandard prefix warning is expected. The candidate ZIP goes in the cache under its future download URL. Homebrew checks its digest, and the script verifies the installed version, signature and upgrade status. After publication, separately check that the public URL serves those bytes.
 
-The [tap](https://github.com/sebastianwessel/homebrew-tap) contains the live cask. The [template](../Packaging/Homebrew/markdown-viewer.rb.in) supplies the next release. Before updating the cask, the job checks GitHub’s latest stable tag and asset digest. It also downloads the ZIP and checksum without credentials through both the versioned Homebrew URL and the website’s latest-release URL. Both copies must match the verified release files byte for byte. The transition from 0.3.0 raises the macOS requirement from Sonoma to Tahoe. AdHoc retains the signing warning. Signed removes it. Other Ruby changes fail validation. A matching retry is a no-op.
+The [tap](https://github.com/sebastianwessel/homebrew-tap) contains the live cask. The [template](../Packaging/Homebrew/markdown-viewer.rb.in) supplies the next release. Before updating the cask, the job checks GitHub’s latest stable tag and asset digest. It also downloads the ZIP and checksum without credentials through both the versioned Homebrew URL and the website’s latest-release URL. Both copies must match the verified release files byte for byte. The transition from 0.3.0 raises the macOS requirement from Sonoma to Tahoe. Unsigned releases include a warning and link to Apple’s instructions, replacing the older one-line warning. Signed releases remove it. Other Ruby changes fail validation. A matching retry is a no-op.
 
 The `homebrew` GitHub environment allows only `main`. Its `HOMEBREW_TAP_DEPLOY_KEY` grants SSH write access to the tap alone. Only the push step receives the key. Rotate by registering a new public deploy key on the tap, replacing the environment secret, verifying a dry run and revoking the old key. Verify any change to GitHub’s pinned [SSH host key](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/githubs-ssh-key-fingerprints) independently.
 
@@ -78,7 +82,7 @@ Check the [install](reader-guide.md#install-with-homebrew) and [upgrade](reader-
 ## Recover from a failed run
 
 - Before publication, inspect the failed step. Correct missing credentials or connectivity, then rerun the failed jobs. Check for an existing tag or draft before retrying publication. If tag creation succeeded but publication failed, inspect any unpublished draft and rerun only the failed publish job in the original run while main still points to that commit. A fresh dispatch rejects an existing tag. Never move a published tag or overwrite public assets.
-- If the release exists and only Homebrew failed, rerun the failed Homebrew job. If another release superseded this one, check the newer release instead. If the artifact expired, verify the published ZIP and checksum, then generate the candidate from the matching tag with `MD_RELEASE_SIGNING=AdHoc node scripts/update-cask.mjs 1.0.0 /path/to/MarkdownViewer-macOS-arm64.zip` for an ad-hoc release. Use `MD_RELEASE_SIGNING=Signed` for a notarized release. Review the output against the dedicated tap and submit the update there. Never use a local rebuild for the checksum.
+- If the release exists and only Homebrew failed, rerun the failed Homebrew job. If another release superseded this one, check the newer release instead. If the artifact expired, verify the published ZIP and checksum, then generate the candidate from the matching tag with `MD_RELEASE_SIGNING=AdHoc node scripts/update-cask.mjs 1.0.0 /path/to/MarkdownViewer-macOS-arm64.zip` for an unsigned release. Use `MD_RELEASE_SIGNING=Signed` for a notarized release. Review the output against the dedicated tap and submit the update there. Never use a local rebuild for the checksum.
 
 ## Publish documentation
 

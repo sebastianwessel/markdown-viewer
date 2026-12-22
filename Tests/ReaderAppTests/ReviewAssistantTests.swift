@@ -669,6 +669,77 @@ final class ReviewAssistantTests: XCTestCase {
             return chat
         }
 
+        func testModelChoicesStayWithTheirProviderAndPreserveDraftAndSharing() async throws {
+            let chat = try await makeChat([codex, claude])
+            let panel = chat.panel
+            let picker = panel.modelPicker
+            let defaults = chat.services.defaults
+            let sharing = AssistantPermission(provider: .codex, defaults: defaults)
+            type("Which section?", in: chat)
+            XCTAssertFalse(picker.isHidden)
+            XCTAssertEqual(picker.title, assistantString("model.default"))
+            let model = try XCTUnwrap(AssistantModelOptions.suggestedModels(for: .codex).first)
+            try press(XCTUnwrap(picker.menu?.item(withTitle: model)))
+            let reasoning = try XCTUnwrap(picker.menu?.items.compactMap(\.submenu).first)
+            try press(XCTUnwrap(reasoning.item(withTitle: assistantString("effort.high"))))
+            let chosen = AssistantModelOptions(model: model, effort: "high")
+            XCTAssertEqual(picker.options, chosen)
+            XCTAssertTrue(picker.title.contains(model))
+            XCTAssertTrue(picker.title.contains(assistantString("effort.high")))
+            XCTAssertEqual(sharing.mode, .ask)
+            XCTAssertEqual(panel.question.string, "Which section?")
+            panel.providers.selectItem(withTitle: claude.provider.title)
+            try press(panel.providers)
+            XCTAssertEqual(picker.options, AssistantModelOptions())
+            XCTAssertNil(picker.menu?.item(withTitle: model))
+            panel.providers.selectItem(withTitle: codex.provider.title)
+            try press(panel.providers)
+            XCTAssertEqual(picker.options, chosen)
+            XCTAssertEqual(panel.question.string, "Which section?")
+            try press(XCTUnwrap(picker.menu?.item(withTitle: assistantString("model.reset"))))
+            XCTAssertEqual(AssistantModelOptions.load(for: .codex, defaults: defaults), AssistantModelOptions())
+            XCTAssertEqual(sharing.mode, .ask)
+        }
+
+        func testPermissionDisplaysTheRequestedModelAndFreezesItUntilCompletion() async throws {
+            let chat = try await makeChat([codex])
+            let panel = chat.panel
+            let other = AssistantModelPicker()
+            other.configure(provider: .codex, defaults: chat.services.defaults)
+            let model = try XCTUnwrap(AssistantModelOptions.suggestedModels(for: .codex).first)
+            try press(XCTUnwrap(other.menu?.item(withTitle: model)))
+            XCTAssertEqual(panel.modelPicker.options.model, model)
+            var submitted: [AssistantModelOptions] = []
+            chat.services.confirm = { alert, _ in
+                XCTAssertTrue(alert.informativeText.contains(model))
+                XCTAssertFalse(panel.modelPicker.isEnabled)
+                guard let reset = other.menu?.item(withTitle: assistantString("model.reset")),
+                    let action = reset.action
+                else {
+                    XCTFail("Missing reset")
+                    return .alertSecondButtonReturn
+                }
+                XCTAssertTrue(NSApp.sendAction(action, to: reset.target, from: reset))
+                XCTAssertNil(other.options.model)
+                return .alertFirstButtonReturn
+            }
+            chat.services.answer = { _, selected in
+                submitted.append(selected.options)
+                return "Answer"
+            }
+            type("Why?", in: chat)
+            try press(panel.submit)
+            try await wait { panel.ready }
+            XCTAssertEqual(submitted, [AssistantModelOptions(model: model)])
+            XCTAssertEqual(panel.modelPicker.options, AssistantModelOptions())
+        }
+
+        func testOnDeviceDoesNotOfferExternalModelOptions() async throws {
+            let chat = try await localChat()
+            defer { chat.close() }
+            XCTAssertTrue(chat.panel.modelPicker.isHidden)
+        }
+
         func testToolbarAndMenuReuseOneWindowUntilNavigation() throws {
             _ = NSApplication.shared
             let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -977,7 +1048,7 @@ final class ReviewAssistantTests: XCTestCase {
             XCTAssertEqual(sidebar.view.frame.width, 400, accuracy: 1)
             XCTAssertEqual(panel.source.toolTip, assistantString("Diff excerpts"))
             XCTAssertEqual(panel.providers.titleOfSelectedItem, claude.provider.title)
-            for button in [panel.providers, panel.sharing, panel.source, panel.more] {
+            for button in [panel.providers, panel.modelPicker, panel.sharing, panel.source, panel.more] {
                 XCTAssertFalse(button.isHiddenOrHasHiddenAncestor)
                 XCTAssertGreaterThanOrEqual(button.frame.width, 22)
                 XCTAssertTrue(sidebar.view.bounds.contains(button.convert(button.bounds, to: sidebar.view)))
@@ -1172,17 +1243,51 @@ final class ReviewAssistantTests: XCTestCase {
             XCTAssertEqual(attempts, 4)
         }
 
+        func testSetupAndSignInHelpKeepDraftPrivateAndNeverRetryAutomatically() async throws {
+            let chat = try await makeChat([])
+            let panel = chat.panel
+            type("Private draft", in: chat)
+            XCTAssertFalse(panel.setup.isHiddenOrHasHiddenAncestor)
+            let setup = expectation(forNotification: .readerShowToolSetup, object: nil) {
+                $0.object == nil && $0.userInfo == nil
+            }
+            try press(panel.setup)
+            await fulfillment(of: [setup], timeout: 1)
+            XCTAssertFalse(panel.submit.isEnabled)
+            XCTAssertEqual(panel.question.string, "Private draft")
+
+            chat.services.discover = { [codex] in [codex] }
+            try press(panel.recovery)
+            try await wait { panel.ready }
+            XCTAssertTrue(panel.setup.isHidden)
+            var requests = 0
+            chat.services.answer = { _, _ in
+                requests += 1
+                throw AssistantRunner.Failure.signIn
+            }
+            try press(panel.submit)
+            try await wait { panel.ready }
+            XCTAssertEqual(panel.recovery.title, assistantString("setup.open"))
+            let signIn = expectation(forNotification: .readerShowToolSetup, object: nil)
+            try press(panel.recovery)
+            await fulfillment(of: [signIn], timeout: 1)
+            XCTAssertEqual(requests, 1)
+            XCTAssertEqual(panel.question.string, "Private draft")
+            XCTAssertEqual(AssistantPermission(provider: .codex, defaults: chat.services.defaults).mode, .ask)
+        }
+
         func testFailuresKeepTheQuestionAndOfferSpecificRecovery() async throws {
             let chat = try await makeChat([codex])
             let panel = chat.panel
             type("What triggers a rollback?", in: chat)
             let cases: [(AssistantRunner.Failure, String)] = [
-                (.permissionDenied, "Access denied. Check that the assistant can start in Terminal."),
-                (.signIn, "Sign in to the selected assistant in Terminal, then try again."),
+                (.permissionDenied, "setup.denied"),
+                (.signIn, "setup.signIn"),
                 (.network, "Check your connection, then try again."),
                 (.usageLimit, "Usage limit reached. Try later or choose another assistant."),
                 (.installation, "Installation changed. Rescan to continue."),
-                (.unsupportedCLI, "Update the command-line tool, then rescan."),
+                (.unsupportedCLI, "setup.update"),
+                (.unsupportedModel, "model.rejected"),
                 (.process, "No answer received. Try again or choose another assistant."),
             ]
             for (failure, message) in cases {
@@ -1191,7 +1296,10 @@ final class ReviewAssistantTests: XCTestCase {
                 try await wait { panel.question.isEditable }
                 XCTAssertEqual(panel.status.stringValue, assistantString(message))
                 switch failure {
-                case .unsupportedCLI, .installation:
+                case .signIn, .permissionDenied, .unsupportedCLI:
+                    XCTAssertFalse(panel.recovery.isHidden)
+                    XCTAssertEqual(panel.recovery.title, assistantString("setup.open"))
+                case .installation:
                     XCTAssertFalse(panel.recovery.isHidden)
                     XCTAssertEqual(panel.recovery.title, assistantString("Rescan"))
                 default:

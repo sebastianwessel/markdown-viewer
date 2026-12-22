@@ -9,6 +9,7 @@ export GH_REPO=sebastianwessel/markdown-viewer GITHUB_REPOSITORY=sebastianwessel
 export GITHUB_REF=refs/heads/main GITHUB_SHA=verified-commit GITHUB_OUTPUT="$work/output"
 VERSION="$(plutil -extract CFBundleShortVersionString raw Packaging/App-Info.plist)"
 export VERSION RELEASE_TAG="v$VERSION"
+export DISTRIBUTION="Unsigned — Apple has not verified this app" MODE="Test release"
 step() {
     ruby -ryaml -e 'puts YAML.safe_load(File.read(".github/workflows/release.yml")).fetch("jobs").fetch(ARGV.first).fetch("steps").last.fetch("run")' "$1"
 }
@@ -30,12 +31,12 @@ cat >bin/gh <<'COMMAND'
 #!/bin/bash
 set -euo pipefail
 if [[ "$1" == release && "$2" == create ]]; then
-    [[ "$3" == "$RELEASE_TAG" && "$4" == MarkdownViewer-macOS-arm64.zip && "$5" == SHA256SUMS.txt ]]
-    [[ "$*" == *" --verify-tag --latest "* && "$*" == *" --notes-file release-highlights.md" ]]
+    [[ "$3" == "$RELEASE_TAG" && "$4" == MarkdownViewer-macOS-arm64.zip && "$5" == SHA256SUMS.txt ]] || exit 1
+    [[ "$*" == *" --verify-tag --latest "* && "$*" == *" --notes-file release-highlights.md" ]] || exit 1
     touch published
     exit 0
 fi
-[[ "$1" == api ]]
+[[ "$1" == api ]] || exit 1
 case "$2" in
     */commits/main) echo "${HEAD_FIXTURE:-$GITHUB_SHA}" ;;
     */contents/Packaging/*) base64 -i "$RELEASE_FIXTURE_ROOT/Packaging/$(basename "${2%%\?*}")" ;;
@@ -98,6 +99,13 @@ DIRECT_RESULT=success STORE_RESULT=failure STORE_ENABLED=true reject gate
 DIRECT_RESULT=success STORE_RESULT=cancelled STORE_ENABLED=false reject gate
 run resolve
 grep -qx "tag=$RELEASE_TAG" output
+grep -qx 'signing=AdHoc' output
+: > output
+DISTRIBUTION="Signed — requires Apple Developer ID" MODE="Publish release" run resolve
+grep -qx 'signing=Signed' output
+MODE=Publish reject resolve
+DISTRIBUTION=AdHoc reject resolve
+DISTRIBUTION='' reject resolve
 GITHUB_REF=refs/heads/feature reject resolve
 VERSION=1.0.0-beta reject resolve
 VERSION=1.0.99 reject resolve

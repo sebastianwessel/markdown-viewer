@@ -79,7 +79,7 @@
                     case .git(let args): return try GitInspection().run(args, in: root)
                     case .api(let path, let input):
                         XCTAssertNil(input)
-                        if offline { throw GitHubReviewError.cannotRead }
+                        if offline { throw GitHubReviewError.offline }
                         if path == "user" { return Data("{\"login\":\"\(login)\",\"id\":42}".utf8) }
                         if path == "repos/editor/docs/git/ref/heads/docs/topic" {
                             return Data("{\"object\":{\"sha\":\"\(head)\"}}".utf8)

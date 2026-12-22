@@ -1,5 +1,7 @@
 # Reader development
 
+See the [first steps and release plan](first-steps.md) and [verification record](verification.md#first-steps-and-assistant-controls) for onboarding, optional tools, model choice and distribution checks.
+
 Capture new feedback here while work is in progress. Use [GitHub Issues](https://github.com/sebastianwessel/markdown-viewer/issues) for the discussion and link the issue here when one exists. Keep private documents, branch names and logs out of public reports.
 
 ## High priority · Rendering quality and GitHub compatibility
@@ -23,10 +25,15 @@ See [verification](verification.md) for results from all eight checks. Keep rele
 ## Version 1.0.0 release checks
 
 - [x] [Verify packaging and updater behavior](verification.md#version-100-release-rehearsal) against the release ZIP, check the tap transition, validate release notes and reject invalid publication attempts offline.
-- [x] Rehearse a real Homebrew install, upgrade and clean reinstall with the published previous version and a local candidate. Check both public asset routes against the published release.
-- [ ] After merge, check Pages, run an **AdHoc Rehearse** on main and verify the macOS warning, Quick Look, Shortcuts and existing reviews on a clean eligible Mac.
+- [x] Test a Homebrew installation, upgrade and clean reinstall with the published previous version and a local candidate. Test both public download routes against fixtures.
+- [ ] After merge, check Pages, run **Test release** with **Unsigned** on main and verify the macOS warning, Quick Look, Shortcuts and existing reviews on a clean eligible Mac.
 - [ ] When Apple Developer membership becomes available, configure the signing secrets described in `docs/releasing.md` and rehearse a notarized release.
-- [ ] After **Publish**, confirm the exact GitHub asset and checksum, install from a prior direct version and upgrade the separate Homebrew installation. Check live search access, social previews and the sitemap after deployment.
+- [ ] After **Publish release**, check both public download URLs, confirm the exact GitHub asset and checksum, install from a prior direct version and upgrade the separate Homebrew installation. Check live search access, social previews and the sitemap after deployment.
+
+## Getting started and model choices
+
+- [x] Keep Atlas out of the installation. Offer skippable first steps, separate installed tools from account checks and expose the model and reasoning effort before sending.
+- [ ] Repeat sign-in expiry, model rejection and permission checks with authorized live test accounts. Check VoiceOver, keyboard navigation and a clean Mac without developer tools.
 
 ## Recent changes
 

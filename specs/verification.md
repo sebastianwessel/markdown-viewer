@@ -1,5 +1,21 @@
 # Verification
 
+## First steps and Assistant controls
+
+December 22, 2026 · Apple silicon · macOS 27.2.1 · Swift 6.4.4
+
+**First run.** Tested an isolated English launch, skipping with Escape and returning through Help while a README remained open. Inspected German dark mode and a sandboxed setup with only local assistance. Earlier development builds included an Atlas trial. Removed that path and added a packaging guard for both editions. The repository fixtures remain available for testing.
+
+**Tools and Assistant.** Local discovery found Git, GitHub CLI, Codex and Claude Code. Check Git reached Ready. No provider account checks or paid model calls were made for this work. Fixtures exercise native standalone and bundled binaries, desktop-only detection, unsupported and untrusted executables, cancelled checks and account failures. AppKit tests cover the new-chat destination, separate model and reasoning preferences, permissions, a pending approval, rejection and recovery with a retained draft. Tested missing dependencies, a non-repository, missing origin and nested folders before lookup. Measured both sizes of all eight recovery guides. Verified the public project’s read-only GitHub CLI response included HTTP 200 and a JSON list. Authentication, failure status and pending-write recovery use fixtures.
+
+**Checks.** All 901 tests passed with 43,764 of 48,712 first-party Swift lines covered (89.84%). The sandboxed build and 345 selected tests passed. A packaged English welcome opened the repository picker. Choosing a non-Git folder showed the two-column help sheet. Return reopened the picker and Escape restored the welcome screen. The Tools pane identified both standalone CLIs. Choosing a Codex model by keyboard retained Claude’s default and Ask for both providers. This pass exposed interleaved accessibility text in the two-column help sheet. Grouped the columns and shortened duplicate CLI guidance. On retest the German accessibility tree presented the reason, first step, second step and link in order. Checked Anbieterstandard in German dark mode and Provider Default in English light mode. The focused run after these UI changes passed 123 tests. Extracting the local origin lookup to silence a Swift warning passed 13 focused tests.
+
+**Packaging and documentation.** Checked both app bundles and the ZIP for Atlas resources. Verified local signatures, launch, unsigned release notes, rejection of the same archive in signed mode, release fixtures and Homebrew caveats. An isolated Homebrew prefix upgraded the public 0.3.0 cask to the local 1.0.0 candidate and passed fresh installation. Verified the site in Chrome at 320, 768 and 1440 pixels. The landing page, getting started, setup, model choice and privacy sections fit without horizontal overflow. Inspected new captures of the actual welcome and Assistant settings windows.
+
+**Distribution.** The [test on main](https://github.com/sebastianwessel/markdown-viewer/actions/runs/51004161621) passed version and unsigned signing checks. GitHub cancelled both attempts before assigning an arm64 Mac because of runner capacity. The new input labels still require a test on main after merge.
+
+**Remaining.** Check VoiceOver navigation, a fresh Mac without developer tools, expired real credentials, actual provider model availability and billing, Gatekeeper on a clean machine, and a real upgrade with existing reviews. No public release, tap update, Developer ID signing or notarization was performed during this work.
+
 ## Ad-hoc release rehearsal
 
 December 22, 2026 · Apple silicon · macOS 27.2.1

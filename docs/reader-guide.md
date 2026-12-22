@@ -17,6 +17,10 @@ You can read, write and review without an AI account. If you [ask an assistant](
 
 This version requires an Apple silicon Mac running macOS 26 or later. The ZIP and Homebrew package may still be on an earlier release. Check the [release notes](https://github.com/sebastianwessel/markdown-viewer/releases) for its features and system requirements.
 
+**Unsigned — Apple has not verified this app.** On first launch, macOS may block Markdown Viewer and say it can’t verify the developer or check the app for malicious software. GitHub and Homebrew install the same locally signed app. It has no Apple Developer ID signature or Apple notarization. A matching checksum confirms the transfer but can’t verify the publisher.
+
+**If macOS reports damage or malware, do not open the app.** For an unverified developer warning, read [Apple’s instructions](https://support.apple.com/en-us/102445). Opening an unverified app carries a security risk. Only if you trust the source and are sure the app hasn’t been altered, look for **Open Anyway** under **System Settings → Privacy & Security** after the blocked attempt. This option may be unavailable on managed Macs. You can also [build from source](../README.md#build-from-source).
+
 Choose either the ZIP or [Homebrew](#install-with-homebrew). Keep using the same method for upgrades.
 
 ### Download from GitHub
@@ -24,10 +28,6 @@ Choose either the ZIP or [Homebrew](#install-with-homebrew). Keep using the same
 1. Under **Assets**, download [MarkdownViewer-macOS-arm64.zip](https://github.com/sebastianwessel/markdown-viewer/releases/latest/download/MarkdownViewer-macOS-arm64.zip).
 2. To verify the ZIP, follow the checksum instructions below before unzipping. Double-click the ZIP in Finder and drag **Markdown Viewer.app** into **Applications**.
 3. Open **Markdown Viewer** from Applications. Press **⌘O** to browse or **⌘N** to start a document.
-
-Version 1.0.0 is an ad-hoc-signed build without Apple notarization. macOS may block it on first launch. Homebrew installs the same ZIP and preserves the security check. A matching checksum confirms the transfer but can’t verify the publisher. If macOS blocks the app, review [Apple’s guidance about unverified apps](https://support.apple.com/guide/mac-help/open-a-mac-app-from-an-unknown-developer-mh40616/mac). You can [build from source](../README.md#build-from-source) or ask your administrator for a notarized build.
-
-If you trust the source and choose to proceed after macOS blocks the app, open **System Settings → Privacy & Security** and look for **Open Anyway**. Apple warns that bypassing this check carries a security risk. Follow [Apple’s instructions](https://support.apple.com/en-us/102445). A security warning that the app is damaged or contains malware needs separate attention.
 
 To check the download yourself, save [SHA256SUMS.txt](https://github.com/sebastianwessel/markdown-viewer/releases/latest/download/SHA256SUMS.txt) beside the unopened ZIP. In Terminal, open that folder and run `shasum -a 256 -c SHA256SUMS.txt`. Continue only if it prints `MarkdownViewer-macOS-arm64.zip: OK`. If it fails, download both files again from the same [release](https://github.com/sebastianwessel/markdown-viewer/releases).
 
@@ -40,6 +40,24 @@ brew install --cask sebastianwessel/tap/markdown-viewer
 ```
 
 Open the app from Applications and [use Homebrew for upgrades](#homebrew-installations). The tap can lag behind a GitHub release. If Homebrew can’t find the cask, use the [release ZIP](#download-from-github).
+
+## Get started without an account
+
+Open a document right away, jump to a heading in **Outline** and select a sentence to make a private note. Choose **Edit** to write in Live or Source. The fictional [Atlas example](../Examples/Atlas/README.md) is available separately in the project repository. The app doesn’t install or download sample files.
+
+Choose **Skip** or press Escape to hide the tips. **Help → Getting Started** brings them back without closing your document. Opening a file from Finder or returning to a saved project takes you straight to your work.
+
+### Optional tools
+
+In the GitHub or Homebrew edition, choose **Optional Setup…** in Getting Started or **Markdown Viewer → Settings… → Tools** (⌘,). Reading, writing and private notes need none of these tools.
+
+- **Git** enables the history of a local checkout. If missing, use the [Apple Command Line Tools instructions](https://developer.apple.com/documentation/xcode/installing-the-command-line-tools/). Choose **Check Git** to verify the version.
+- **GitHub CLI** lets you review pull requests and publish changes with Git. [Sign in to GitHub.com](https://cli.github.com/manual/gh_auth_login) with the account you use for the project. Each repository still has its own permissions.
+- **Codex CLI** and **Claude Code CLI** let you ask an external assistant. Follow the [Codex](https://developers.openai.com/codex/cli/) or [Claude Code](https://code.claude.com/docs/en/setup) setup guide. Use **Settings → Assistant** to choose what you share. For a local model check **On This Mac** there. The sandboxed test edition offers only the local option.
+
+**Opening a pull request for the first time?** Choose **Open Pull Request…**. If setup is incomplete, follow the two steps in the window. **Tools…** opens the checks. Return and choose **Try Again** when ready. For a folder with no GitHub connection, choose **Choose Repository** and select a [local clone](https://docs.github.com/en/repositories/creating-and-managing-repositories/cloning-a-repository) of the project. A ZIP download has no Git history.
+
+**Rescan** looks on your Mac. If a tool is missing, unsupported or cannot be verified, install or update the native version from its official source and rescan. A shell shortcut alone won’t work. **Installed** only means a tool was found. **Check Sign-In** runs that tool and may contact its service without sending your document. You can cancel. If the check fails, reconnect, sign in again if needed, and retry. A sign-in doesn’t establish an active subscription or remaining usage. API access can have separate charges.
 
 ## Open a file
 
@@ -543,9 +561,21 @@ Use **Include Private Notes** for open comments with their quoted passages, or *
 
 **If On This Mac is unavailable**, check [Apple Intelligence support](https://support.apple.com/en-us/121115) for your Mac, language and region. Check that Apple Intelligence is enabled in System Settings. If the model is downloading, wait for it to finish and choose **Rescan** beside the message. For a question that’s too long, select a shorter passage or use **New Chat** to clear earlier exchanges. The reader never redirects a failed request to another provider.
 
-**Set up Claude Code or Codex.** In **Settings → Assistant → External Assistants**, open the **Setup Guide** beside your preferred tool. Install it and sign in, then choose **Rescan**. **Verified** means the app found a supported signed tool. It doesn’t check your sign-in. Choose the provider in Assistant and check the scope before sharing. External providers may charge for usage.
+**Set up Claude Code or Codex.** Open [Settings → Tools](#optional-tools) for installation and sign-in checks. Under **Settings → Assistant**, the text below **Default Assistant** shows which provider will start a new chat. If the choice is unavailable or sharing is blocked, change it there. The provider shown in an open chat is the destination for that chat.
 
-**Control sharing across documents.** In **Settings → Assistant → External Assistants**, set permissions separately for Claude Code and Codex, even when a tool is missing. You can also use the lock menu in Assistant. Each choice applies across documents and open chats.
+### Choose a model
+
+Select **Codex** or **Claude Code** in Assistant. Open the model menu beside the provider before you send. You can also use **Settings → Assistant** to set each provider’s choices.
+
+- **Provider Default** sends no override for that setting. The CLI chooses for this request. It can differ from your desktop or Terminal settings and may cost more than you expect.
+- Choose a suggested model or **Other Model…** and enter a supported model ID. Check available models in [Codex](https://developers.openai.com/codex/models/) or [Claude Code](https://code.claude.com/docs/en/model-config). Suggestions don’t establish account access or price.
+- Under **Reasoning**, choose the effort level. Higher effort may use more time and paid usage. If a combination is rejected, choose another or use **Restore Provider Defaults**.
+
+Choices are saved separately on this Mac for each provider and apply to subsequent requests across windows. Changing them doesn’t send a message or approve sharing. On This Mac uses Apple’s local model and has no external model picker.
+
+### Control sharing across documents
+
+In **Settings → Assistant**, set permissions separately for Claude Code and Codex, even when a tool is missing. You can also use the lock menu in Assistant. Each choice applies across documents and open chats.
 
 - **Ask** (default) prompts you the first time you send a question about a context in a chat. Choose **Send and Allow This Chat** to continue with that context. A separate analysis or reply can ask again.
 - **Always Allow** skips routine confirmations. Drafts, editor selections, selected files, notes, PR feedback and checkpoint changes require **Send Once** for each external request. You still send each question yourself.
@@ -561,7 +591,9 @@ Each tab keeps up to eight unsent questions of up to 2 MiB each in memory. Recov
 
 **Start over.** Each provider and context has a separate conversation. Follow-ups can include up to six recent exchanges. **New Chat** clears the current conversation and draft and keeps saved sharing settings. Closing Assistant ends the session. **Stop** ends the wait but can’t recall a sent request.
 
-**If Claude Code or Codex is missing**, check for a current native command-line tool signed by its developer. The reader checks common installation locations, including Homebrew, local and npm directories and some desktop apps. A shell alias or script alone won’t work. If the tool appears but requests fail, check its sign-in and version. Older tools may reject the options the reader uses to restrict tools and session storage.
+**If you already use the desktop app**, check **Settings → Tools**. A CLI is a command-line program. Markdown Viewer starts that program directly. **Standalone** means it found a separate installation. **In ChatGPT**, **In Codex** or **In Claude** identifies an eligible program inside an app. With **Desktop app only**, install the [Codex CLI](https://developers.openai.com/codex/cli/) or [Claude Code CLI](https://code.claude.com/docs/en/setup), then choose **Rescan**. A shell shortcut alone won’t work.
+
+**If a CLI needs sign-in**, use the provider’s own instructions for [Codex](https://developers.openai.com/codex/auth/) or [Claude Code](https://code.claude.com/docs/en/authentication). For a standalone installation, run `codex login` or `claude auth login` in Terminal. Choose **Check Sign-In** for that CLI. Keep credentials out of chat. The reader uses a restricted environment, so access that depends on shell variables, custom profiles or a different CLI may be unavailable. If your version rejects the safety options, update the CLI and rescan.
 
 ## Siri and Writing Tools
 

@@ -9,7 +9,7 @@ cd "$(dirname "$0")/.."
 : "${NOTARY_KEY_BASE64:?Missing App Store Connect team key}"
 : "${NOTARY_KEY_ID:?Missing App Store Connect key ID}"
 : "${NOTARY_ISSUER_ID:?Missing App Store Connect issuer ID}"
-[[ "$APPLE_TEAM_ID" =~ ^[A-Z0-9]{10}$ ]]
+[[ "$APPLE_TEAM_ID" =~ ^[A-Z0-9]{10}$ ]] || exit 1
 work="$(mktemp -d "${RUNNER_TEMP:?}/signing.XXXXXXXX")"
 keychain="$work/release.keychain-db"
 cleanup() {

@@ -2,7 +2,7 @@ import Foundation
 
 enum GitHubReviewError: String, Error {
     case missingCLI, signIn, noOrigin, unsupportedOrigin, noCommit, noPull, missingRevisions, stale, pending,
-        cannotRead,
+        cannotRead, missingGit, offline, insufficientAccess, rateLimited, notFound,
         tooLarge, uncertain, checkpoint, rejected
 
     var message: String { gitHubReviewString(rawValue) }
@@ -100,19 +100,30 @@ actor GitHubReviewClient {
     func origin() throws -> String {
         // --get returns only the last URL, which can differ from Git's fetch
         // destination. Multiple destinations aren't a single review target.
-        guard let remote = try? git(["config", "--local", "--no-includes", "--get-all", "remote.origin.url"]),
-            !remote.isEmpty
-        else { throw GitHubReviewError.noOrigin }
+        let remote = try requiredGit(
+            ["config", "--local", "--no-includes", "--get-all", "remote.origin.url"], missing: .noOrigin)
         guard let repository = Self.repository(remote) else { throw GitHubReviewError.unsupportedOrigin }
         return repository
     }
 
     func checkout() throws -> (repository: String, head: String) {
         let repository = try origin()
-        guard let head = try? git(["rev-parse", "--verify", "HEAD^{commit}"]), !head.isEmpty else {
-            throw GitHubReviewError.noCommit
-        }
+        let head = try requiredGit(["rev-parse", "--verify", "HEAD^{commit}"], missing: .noCommit)
         return (repository, head)
+    }
+
+    private func requiredGit(_ args: [String], missing: GitHubReviewError) throws -> String {
+        do {
+            let value = try git(args)
+            guard !value.isEmpty else { throw missing }
+            return value
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch GitInspectionError.unavailable {
+            throw GitHubReviewError.missingGit
+        } catch let reason as GitHubReviewError {
+            throw reason
+        } catch { throw missing }
     }
 
     func git(_ args: [String]) throws -> String {
@@ -156,12 +167,7 @@ actor GitHubReviewClient {
         if let preferred, !preferred.belongs(to: repository) {
             throw GitHubReviewError.stale
         }
-        let login: String
-        do { login = try signedInLogin() } catch GitHubReviewError.missingCLI {
-            throw GitHubReviewError.missingCLI
-        } catch {
-            throw GitHubReviewError.signIn
-        }
+        let login = try signedInLogin()
         if let preferred {
             // A known destination needs one lookup, even for repositories with thousands of open PRs.
             let target = try PullRequestTarget(input: String(preferred.number), repository: repository)
@@ -240,7 +246,9 @@ actor GitHubReviewClient {
         else { throw GitHubReviewError.stale }
         for id in ids {
             let args = ["rev-parse", "--verify", "--quiet", "--end-of-options", "\(id)^{commit}"]
-            guard (try? git(args)) == id else { throw GitHubReviewError.missingRevisions }
+            guard try requiredGit(args, missing: .missingRevisions) == id else {
+                throw GitHubReviewError.missingRevisions
+            }
         }
     }
 
@@ -327,11 +335,8 @@ actor GitHubReviewClient {
 
     #if !APP_STORE
         static func githubCLI() throws -> URL {
-            let locations = ["/opt/homebrew/bin/gh", "/usr/local/bin/gh", "/opt/local/bin/gh"]
-            guard let gh = locations.first(where: FileManager.default.isExecutableFile(atPath:)) else {
-                throw GitHubReviewError.missingCLI
-            }
-            return URL(fileURLWithPath: gh)
+            guard case .installed(let cli) = ToolLocation.github() else { throw GitHubReviewError.missingCLI }
+            return cli
         }
     #endif
 
@@ -350,17 +355,17 @@ actor GitHubReviewClient {
                 let process = Process()
                 process.environment = [
                     "PATH": "/usr/bin:/bin", "HOME": NSHomeDirectory(),
-                    "GH_PROMPT_DISABLED": "1", "GH_NO_UPDATE_NOTIFIER": "1",
+                    "GH_PROMPT_DISABLED": "1", "GH_NO_UPDATE_NOTIFIER": "1", "NO_COLOR": "1", "LC_ALL": "C",
                 ]
                 process.currentDirectoryURL = URL(fileURLWithPath: "/")
                 process.executableURL = try githubCLI()
                 process.arguments =
-                    ["api", "--hostname", "github.com", path]
-                    + (body == nil ? ["--method", "GET"] : ["--method", "POST", "--input", "-", "--include"])
+                    ["api", "--hostname", "github.com", path, "--include"]
+                    + (body == nil ? ["--method", "GET"] : ["--method", "POST", "--input", "-"])
                 let data: Data
                 do {
                     data = try GitInspection(timeout: .seconds(45), outputLimit: 16 * 1_024 * 1_024)
-                        .runBounded(process, input: body)
+                        .runBounded(process, input: body, includeDiagnostics: body == nil)
                 } catch {
                     // After launch even cancellation can race a successful POST.
                     if body != nil {
@@ -368,13 +373,52 @@ actor GitHubReviewClient {
                     }
                     if error is CancellationError { throw error }
                     if case GitInspectionError.unsupported = error { throw GitHubReviewError.tooLarge }
+                    if case GitInspectionError.unavailable = error { throw GitHubReviewError.missingCLI }
                     throw GitHubReviewError.cannotRead
                 }
                 if body != nil { return try postResponse(data, exitStatus: process.terminationStatus) }
-                guard process.terminationStatus == 0 else { throw GitHubReviewError.cannotRead }
-                return data
+                return try getResponse(data, exitStatus: process.terminationStatus)
             }
         #endif
+    }
+
+    /// Read errors never include command output, response bodies or account details.
+    /// Keep writes on the separate conservative path below, even for the same HTTP status.
+    static func getResponse(_ data: Data, exitStatus: Int32) throws -> Data {
+        if exitStatus == 4 { throw GitHubReviewError.signIn }
+        let status = String(decoding: data.prefix(512).prefix { $0 != 10 }, as: UTF8.self)
+            .split(whereSeparator: \.isWhitespace)
+        guard status.count >= 2, status[0].hasPrefix("HTTP/"), let code = Int(status[1]) else {
+            guard exitStatus != 0 else { throw GitHubReviewError.cannotRead }
+            let text = String(decoding: data.prefix(4096), as: UTF8.self).lowercased()
+            if text.contains("gh auth login") || text.contains("not logged in") {
+                throw GitHubReviewError.signIn
+            }
+            if [
+                "error connecting to", "network is unreachable", "no such host", "connection refused",
+                "connection reset", "timed out", "i/o timeout", "context deadline exceeded",
+            ].contains(where: text.contains) {
+                throw GitHubReviewError.offline
+            }
+            throw GitHubReviewError.cannotRead
+        }
+        let end = data.range(of: Data("\r\n\r\n".utf8)) ?? data.range(of: Data("\n\n".utf8))
+        switch code {
+        case 200..<300:
+            guard exitStatus == 0, let end else { throw GitHubReviewError.cannotRead }
+            return data.subdata(in: end.upperBound..<data.endIndex)
+        case 401: throw GitHubReviewError.signIn
+        case 403:
+            let headers = String(decoding: data.prefix(end?.lowerBound ?? 0), as: UTF8.self).lowercased()
+            if headers.contains("x-ratelimit-remaining: 0") || headers.contains("retry-after:") {
+                throw GitHubReviewError.rateLimited
+            }
+            throw GitHubReviewError.insufficientAccess
+        case 404: throw GitHubReviewError.notFound
+        case 429: throw GitHubReviewError.rateLimited
+        case 502...504: throw GitHubReviewError.offline
+        default: throw GitHubReviewError.cannotRead
+        }
     }
 
     // gh api --include prints a status line and headers before the JSON.

@@ -15,8 +15,10 @@ final class ReaderSettings: NSObject, NSWindowDelegate, NSMenuItemValidation {
     private let progress = NSProgressIndicator.smallSpinner()
     private var discovery: Task<Void, Never>?
     #if !APP_STORE
+        let toolSetup = ToolSetup()
         var updates: UpdateController?
-        var openGuide: (URL) -> Bool = { NSWorkspace.shared.open($0) }
+        private let nextAssistant = NSTextField(wrappingLabelWithString: "")
+        private var available = [AssistantModel]()
         private let defaultAssistant = NSPopUpButton()
         private var toolStatus = [AssistantProvider: NSTextField]()
         private var sharingChoices = [(AssistantPermission, NSPopUpButton)]()
@@ -35,8 +37,20 @@ final class ReaderSettings: NSObject, NSWindowDelegate, NSMenuItemValidation {
     }
 
     @objc private func show() {
+        #if !APP_STORE
+            if navigation.selected == .setup && !window.isVisible { toolSetup.rescan() }
+        #endif
         window.makeKeyAndOrderFront(nil)
         if !window.isKeyWindow { scanAssistants() }
+    }
+
+    func showSetup() {
+        #if APP_STORE
+            navigation.visit(.assistant)
+        #else
+            navigation.visit(.setup)
+        #endif
+        show()
     }
 
     let navigation = SettingsNavigation()
@@ -85,7 +99,12 @@ final class ReaderSettings: NSObject, NSWindowDelegate, NSMenuItemValidation {
             defaultAssistant.target = self
             defaultAssistant.action = #selector(setDefaultAssistant)
             defaultAssistant.setAccessibilityLabel(localized("defaultAssistant", table: "Settings"))
+            root.toolSetup = toolSetup
             root.defaultAssistant = defaultAssistant
+            nextAssistant.font = .preferredFont(forTextStyle: .callout)
+            nextAssistant.textColor = .secondaryLabelColor
+            nextAssistant.setAccessibilityLabel(localized("newChat", table: "Settings"))
+            root.nextAssistant = nextAssistant
             for provider in AssistantProvider.allCases {
                 let permission = AssistantPermission(provider: provider, defaults: preferences.defaults)
                 let picker = NSPopUpButton()
@@ -101,14 +120,12 @@ final class ReaderSettings: NSObject, NSWindowDelegate, NSMenuItemValidation {
                 status.textColor = .secondaryLabelColor
                 status.setAccessibilityLabel(provider.title)
                 toolStatus[provider] = status
-                let setup = NSButton(
-                    title: localized("guide", table: "Settings"), target: self, action: #selector(setupGuide(_:)))
-                setup.identifier = NSUserInterfaceItemIdentifier(provider.rawValue)
-                setup.setAccessibilityLabel(provider.title + " · " + setup.title)
-                setup.toolTip = provider.setupGuide.absoluteString
+                let model = AssistantModelPicker()
+                model.configure(provider: provider, defaults: preferences.defaults)
+                model.identifier = NSUserInterfaceItemIdentifier(provider.rawValue)
                 picker.setAccessibilityHelp(assistantString("All documents"))
                 picker.setAccessibilityLabel(permission.menuTitle)
-                root.providers.append(.init(provider: provider, status: status, guide: setup, sharing: picker))
+                root.providers.append(.init(provider: provider, status: status, model: model, sharing: picker))
             }
             center.addObserver(
                 self, selector: #selector(refresh), name: AssistantPermission.changed, object: preferences.defaults)
@@ -147,6 +164,10 @@ final class ReaderSettings: NSObject, NSWindowDelegate, NSMenuItemValidation {
         center.addObserver(
             self, selector: #selector(scanAssistants), name: NSWindow.didBecomeKeyNotification, object: panel)
         center.addObserver(self, selector: #selector(stopScan), name: NSWindow.willCloseNotification, object: panel)
+        #if !APP_STORE
+            center.addObserver(
+                self, selector: #selector(stopSetup), name: NSWindow.willCloseNotification, object: panel)
+        #endif
         return panel
     }
 
@@ -160,9 +181,13 @@ final class ReaderSettings: NSObject, NSWindowDelegate, NSMenuItemValidation {
             guard !Task.isCancelled, let self else { return }
             localStatus.stringValue = availability.hint
             #if !APP_STORE
+                available =
+                    (availability == .available ? [.onDevice] : []) + installations.map { .external($0.provider) }
+                refreshDestination()
                 for (provider, status) in toolStatus {
                     let tool = installations.first { $0.provider == provider }
-                    status.stringValue = localized(tool == nil ? "notFound" : "verified", table: "Settings")
+                    let source = AssistantInstallation.source(of: provider, executable: tool?.executable)
+                    status.stringValue = source?.label ?? localized("notFound", table: "Settings")
                     status.toolTip = tool?.executable.path
                 }
             #endif
@@ -183,6 +208,7 @@ final class ReaderSettings: NSObject, NSWindowDelegate, NSMenuItemValidation {
             picker.select(picker.itemArray.first { preferences.validateMenuItem($0) && $0.state == .on })
         }
         #if !APP_STORE
+            refreshDestination()
             let pinned = preferences.defaults.string(forKey: AssistantModel.defaultKey)
             defaultAssistant.select(defaultAssistant.itemArray.first { $0.representedObject as? String == pinned })
             for (permission, picker) in sharingChoices {
@@ -197,18 +223,31 @@ final class ReaderSettings: NSObject, NSWindowDelegate, NSMenuItemValidation {
     }
 
     #if !APP_STORE
+        @objc private func stopSetup() { toolSetup.cancel() }
+
         @objc private func setDefaultAssistant() {
             preferences.defaults.set(
                 defaultAssistant.selectedItem?.representedObject as? String, forKey: AssistantModel.defaultKey)
+            refreshDestination()
         }
 
-        @objc private func setupGuide(_ button: NSButton) {
-            guard let name = button.identifier?.rawValue, let provider = AssistantProvider(rawValue: name) else {
+        private func refreshDestination() {
+            let defaults = preferences.defaults
+            let preferred =
+                defaults.string(forKey: AssistantModel.defaultKey)
+                ?? defaults.string(forKey: AssistantModel.lastUsedKey)
+            let destination = preferred.map { id in available.first { $0.preference == id } } ?? available.first
+            guard let destination else {
+                nextAssistant.stringValue = localized("noDestination", table: "Settings")
                 return
             }
-            if !openGuide(provider.setupGuide) {
-                toolStatus[provider]?.stringValue = localized("guideError", table: "Settings")
-            }
+            let blocked =
+                destination.externalProvider.map {
+                    AssistantPermission(provider: $0, defaults: defaults).mode == .never
+                } ?? false
+            nextAssistant.stringValue = String(
+                format: localized(blocked ? "blockedDestination" : "newChatDestination", table: "Settings"),
+                destination.title)
         }
 
         @objc private func setPermission(_ item: NSMenuItem) {
@@ -224,7 +263,7 @@ final class SettingsNavigation: ObservableObject {
     enum Pane: CaseIterable {
         case reading, assistant
         #if !APP_STORE
-            case updates
+            case setup, updates
         #endif
 
         var title: String {
@@ -232,6 +271,7 @@ final class SettingsNavigation: ObservableObject {
             case .reading: return localized("reading", table: "Settings")
             case .assistant: return assistantString("Assistant")
             #if !APP_STORE
+                case .setup: return localized("tools", table: "Settings")
                 case .updates: return localized("updates", table: "Settings")
             #endif
             }
@@ -242,6 +282,7 @@ final class SettingsNavigation: ObservableObject {
             case .reading: return "textformat.size"
             case .assistant: return "sparkles"
             #if !APP_STORE
+                case .setup: return "wrench.and.screwdriver"
                 case .updates: return "arrow.triangle.2.circlepath"
             #endif
             }
@@ -285,11 +326,13 @@ private struct SettingsView: View {
         struct Provider {
             let provider: AssistantProvider
             let status: NSTextField
-            let guide: NSButton
+            let model: AssistantModelPicker
             let sharing: NSPopUpButton
         }
 
+        var toolSetup: ToolSetup?
         var defaultAssistant: NSPopUpButton?
+        var nextAssistant: NSTextField?
         var providers: [Provider] = []
         var automatic: NSButton?
         var manual: NSButton?
@@ -306,7 +349,7 @@ private struct SettingsView: View {
     var body: some View {
         NavigationSplitView(columnVisibility: .constant(.all)) {
             sidebar
-                .navigationSplitViewColumnWidth(min: 154, ideal: 168, max: 180)
+                .navigationSplitViewColumnWidth(min: 138, ideal: 150, max: 162)
                 .toolbar(removing: .sidebarToggle)
                 .navigationTitle(localized("title", table: "Settings"))
         } detail: {
@@ -324,6 +367,8 @@ private struct SettingsView: View {
                     }
                 case .assistant: assistant
                 #if !APP_STORE
+                    case .setup:
+                        if let toolSetup { ToolSetupPane(model: toolSetup) }
                     case .updates:
                         if let automatic, let manual {
                             Section {
@@ -340,6 +385,15 @@ private struct SettingsView: View {
             .scrollContentBackground(.hidden)
             .contentMargins(.top, 8, for: .scrollContent)
             .navigationTitle(navigation.selected.title)
+            #if !APP_STORE
+                .onChange(of: navigation.selected, initial: true) { _, pane in
+                    if pane == .setup {
+                        if toolSetup?.scanning == false { toolSetup?.rescan() }
+                    } else {
+                        toolSetup?.cancel()
+                    }
+                }
+            #endif
             .id(navigation.selected)
             .toolbar {
                 ToolbarItemGroup(placement: .navigation) {
@@ -371,13 +425,16 @@ private struct SettingsView: View {
 
     @ViewBuilder private var assistant: some View {
         #if !APP_STORE
-            if let defaultAssistant {
+            if let defaultAssistant, let nextAssistant {
                 Section {
-                    LabeledContent(localized("defaultAssistant", table: "Settings")) {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(localized("defaultAssistant", table: "Settings"))
+                            SettingControl(nextAssistant).fixedSize(horizontal: false, vertical: true)
+                        }
+                        Spacer()
                         choice(defaultAssistant)
                     }
-                } footer: {
-                    Text(localized("defaultHelp", table: "Settings"))
                 }
             }
         #endif
@@ -397,22 +454,27 @@ private struct SettingsView: View {
                 ForEach(providers, id: \.provider) { tool in
                     HStack(spacing: 8) {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(tool.provider.title)
+                            Text(tool.provider.cliTitle)
                             SettingControl(tool.status).fixedSize()
                         }
                         Spacer(minLength: 0)
-                        SettingControl(tool.guide).fixedSize()
-                        choice(tool.sharing)
+                        SettingControl(tool.model).frame(width: 174)
+                        SettingControl(tool.sharing).frame(width: 128)
                     }
                 }
             } header: {
                 HStack {
                     Text(localized("sharing", table: "Settings"))
                     Spacer()
-                    Text(assistantString("Sharing")).frame(width: 166, alignment: .leading)
+                    Text(localized("model", table: "Settings")).frame(width: 174, alignment: .leading)
+                    Text(assistantString("Sharing")).frame(width: 128, alignment: .leading)
                 }
             } footer: {
-                Text(localized("sharingHelp", table: "Settings"))
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(localized("sharingHelp", table: "Settings"))
+                    Button(localized("checkTools", table: "Settings")) { navigation.visit(.setup) }
+                        .buttonStyle(.link)
+                }
             }
         #endif
     }

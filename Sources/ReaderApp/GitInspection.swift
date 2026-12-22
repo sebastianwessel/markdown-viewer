@@ -70,12 +70,12 @@ enum GitInspectionError: Error {
 
 /// Nonisolated async entry points keep synchronous file and subprocess IO off the UI actor.
 struct GitInspection: Sendable {
-    private let executable: URL
+    private let executable: URL?
     private let timeout: Duration
     private let outputLimit: Int
 
     init(
-        executable: URL = URL(fileURLWithPath: "/usr/bin/git"), timeout: Duration = .seconds(30),
+        executable: URL? = nil, timeout: Duration = .seconds(30),
         outputLimit: Int = ReaderFileData.markdownLimit
     ) {
         self.executable = executable
@@ -597,7 +597,7 @@ struct GitInspection: Sendable {
         #else
             try Task.checkCancellation()
             let process = Process()
-            process.executableURL = executable
+            process.executableURL = try executable ?? ToolLocation.gitExecutable()
             process.currentDirectoryURL = directory
             var options =
                 [
@@ -635,11 +635,11 @@ struct GitInspection: Sendable {
     #if !APP_STORE
         /// Both Git and GitHub CLI share cancellation and output budgets.
         /// The caller interprets normal exit codes, including rejected reviews.
-        func runBounded(_ process: Process, input: Data? = nil) throws -> Data {
+        func runBounded(_ process: Process, input: Data? = nil, includeDiagnostics: Bool = false) throws -> Data {
             try Task.checkCancellation()
             let pipe = Pipe()
             process.standardOutput = pipe
-            process.standardError = FileHandle.nullDevice
+            process.standardError = includeDiagnostics ? pipe as Any : FileHandle.nullDevice
             do {
                 process.standardInput =
                     try input.map { try PrivateCommandFile.make(contents: $0) }

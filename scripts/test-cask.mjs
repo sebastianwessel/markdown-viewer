@@ -6,6 +6,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+const mode = process.env.MD_RELEASE_SIGNING ?? 'AdHoc';
 const template = readFileSync('Packaging/Homebrew/markdown-viewer.rb.in', 'utf8');
 assert(template.includes('url "https://github.com/sebastianwessel/markdown-viewer/releases/download/v#{version}/MarkdownViewer-macOS-arm64.zip"'));
 assert(template.includes('depends_on macos: :tahoe'));
@@ -36,8 +37,9 @@ try {
   const sha = createHash('sha256').update(readFileSync(archive)).digest('hex');
   const command = 'scripts/update-cask.mjs';
   const candidate = execFileSync(process.execPath, [command, '1.0.0', archive], { encoding: 'utf8' });
-  const expectedTemplate = process.env.MD_RELEASE_SIGNING === 'AdHoc'
-    ? template.replace('  caveats <<~EOS\n', '  caveats <<~EOS\n    This build is ad-hoc signed and lacks Apple notarization. macOS may block it.\n')
+  const warning = '    Unsigned: Apple has not verified this app. macOS may block it on first launch.\n    Before opening it, read https://support.apple.com/en-us/102445\n';
+  const expectedTemplate = mode === 'AdHoc'
+    ? template.replace('  caveats <<~EOS\n', '  caveats <<~EOS\n' + warning)
     : template;
   assert.equal(candidate, expectedTemplate.replace('@VERSION@', '1.0.0').replace('@SHA256@', sha));
   execFileSync('ruby', ['-c'], { input: candidate });
@@ -51,21 +53,22 @@ try {
     writeFileSync(output, '');
     const result = spawnSync('bash', ['--noprofile', '--norc', '-c', validation], {
       cwd: directory, encoding: 'utf8',
-      env: { PATH: process.env.PATH, RELEASE_TAG: 'v' + version, GITHUB_OUTPUT: output, MD_RELEASE_SIGNING: process.env.MD_RELEASE_SIGNING || 'Signed' },
+      env: { PATH: process.env.PATH, RELEASE_TAG: 'v' + version, GITHUB_OUTPUT: output, MD_RELEASE_SIGNING: mode },
     });
     assert.equal(result.status, outcome === 'reject' ? 1 : 0, result.stderr);
     assert.equal(readFileSync(output, 'utf8'), outcome === 'publish' ? 'changed=true\n' : '');
     assert.equal(readFileSync(published, 'utf8'), outcome === 'publish' ? proposed : before);
   }
   const old = candidate.replace(sha, 'a'.repeat(64));
-  const warning = '    This build is ad-hoc signed and lacks Apple notarization. macOS may block it.\n';
   // Published tap commit ace70b6. Keep the fixture independent of the release template.
   const sonoma = readFileSync('Tests/Homebrew/markdown-viewer-0.3.0.rb', 'utf8');
   transition(sonoma, candidate, 'publish');
+  transition(sonoma.replace('0.3.0', '0.9.9').replace(':sonoma', ':tahoe'), candidate, 'publish');
   transition(old.replace('1.0.0', '0.9.9'), candidate, 'publish');
-  if (process.env.MD_RELEASE_SIGNING === 'AdHoc') {
+  if (mode === 'AdHoc') {
     transition(old.replace('1.0.0', '0.9.9').replace(warning, ''), candidate, 'publish');
     transition(sonoma, candidate.replace(warning, ''), 'reject');
+    transition(sonoma, candidate.replace('https://support.apple.com/en-us/102445', 'https://other.example'), 'reject');
   } else {
     transition(old.replace('1.0.0', '0.9.9').replace('  caveats <<~EOS\n', '  caveats <<~EOS\n' + warning), candidate, 'publish');
     transition(sonoma, candidate.replace('  caveats <<~EOS\n', '  caveats <<~EOS\n' + warning), 'reject');

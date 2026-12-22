@@ -151,8 +151,6 @@
 "toolbar.findMany" = "More than 999 matches. Type more to narrow the search.";
 "Services" = "Services";
 "openRecent.authorize" = "Select “%@” to reopen this file.";
-"welcome.start" = "Start writing, open a file or folder, or review a pull request in a local repository.";
-"welcome.read" = "Start writing or open a Markdown file or folder.";
 "welcome.repository" = "Choose a file in the sidebar, compare branches or open a pull request.";
 "welcome.open" = "Open File or Folder…";
 "Find and Replace…" = "Find and Replace…";

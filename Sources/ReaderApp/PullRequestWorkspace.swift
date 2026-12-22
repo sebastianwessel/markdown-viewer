@@ -22,6 +22,8 @@ final class PullRequestWorkspace: NSObject, NSTextFieldDelegate, NSWindowDelegat
         case edit(PullRequestEdit)
     }
 
+    private var recovery: ((GitHubReviewError) -> Void)?
+    private var issue: GitHubReviewError?
     private var action: Action
     private let client: GitHubReviewClient
     let panel = NSPanel(
@@ -70,6 +72,7 @@ final class PullRequestWorkspace: NSObject, NSTextFieldDelegate, NSWindowDelegat
 
     static func present(
         _ action: Action, on window: NSWindow, root: URL, preferredPull: GitHubReviewClient.Pull? = nil,
+        recovery: ((GitHubReviewError) -> Void)? = nil,
         selectedPull: GitHubReviewClient.Pull? = nil,
         initialComments: PullRequestComments? = nil, writers: WritingSessions? = nil,
         commentsUpdated: ((PullRequestTarget, PullRequestComments?) -> Void)? = nil,
@@ -81,6 +84,7 @@ final class PullRequestWorkspace: NSObject, NSTextFieldDelegate, NSWindowDelegat
         let sheet = PullRequestWorkspace(
             action: action, client: GitHubReviewClient(root: root), preferredPull: preferredPull,
             initialComments: initialComments)
+        sheet.recovery = recovery
         sheet.selectedPull = selectedPull
         sheet.commentsUpdated = commentsUpdated
         sheet.begin(on: window, writers: writers, canReveal: showComment != nil, editComment: editComment) {
@@ -109,7 +113,8 @@ final class PullRequestWorkspace: NSObject, NSTextFieldDelegate, NSWindowDelegat
             case .edit(let edit):
                 // Wait until AppKit detaches the sheet before adding a tab.
                 DispatchQueue.main.async { editComment?(edit) }
-            case nil: break
+            case nil:
+                if let issue, let recovery { DispatchQueue.main.async { recovery(issue) } }
             }
         }
         load()
@@ -331,6 +336,17 @@ final class PullRequestWorkspace: NSObject, NSTextFieldDelegate, NSWindowDelegat
                 }
             } catch {
                 guard !Task.isCancelled else { return }
+                #if !APP_STORE
+                    // Only hand off initial read failures. Keep edits, drafts and writes in place.
+                    if action == .open, recovery != nil, !edited, input.stringValue.isEmpty,
+                        request == nil, let reason = error as? GitHubReviewError,
+                        PullRequestGuide.Issue(reason) != nil
+                    {
+                        issue = reason
+                        close()
+                        return
+                    }
+                #endif
                 if repository == nil {
                     entry.isHidden = true
                     heading.stringValue = action.title
