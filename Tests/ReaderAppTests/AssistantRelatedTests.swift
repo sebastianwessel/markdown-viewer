@@ -45,6 +45,7 @@ final class AssistantRelatedTests: XCTestCase {
         XCTAssertGreaterThan(button.visibleRect.width, 60)
         XCTAssertGreaterThan(panel.question.visibleRect.height, 20)
         button.performClick(nil)
+        for _ in 0..<300 where included.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
         XCTAssertEqual(included, [settings])
         XCTAssertEqual(panel.question.string, "30 seconds")
         related.update(document: current, source: source, root: nil, included: [current, settings], enabled: true)
@@ -52,6 +53,62 @@ final class AssistantRelatedTests: XCTestCase {
         related.update(document: current, source: nil, root: nil, included: [current], enabled: true)
         XCTAssertTrue(related.isHidden)
         XCTAssertFalse(related.add([settings]))
+    }
+
+    #if !APP_STORE
+        func testLinkClickRejectsNewIgnoreRuleOrNestedCheckoutWithoutChangingDropScope() async throws {
+            _ = NSApplication.shared
+            for ignore in [true, false] {
+                let context = try sample("[policy](../ops/rule.md)")
+                let file = context.root.appendingPathComponent("ops/rule.md")
+                let folder = file.deletingLastPathComponent()
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+                try Data("Policy".utf8).write(to: file)
+                _ = try GitInspection().run(["init", "--quiet", "--template="], in: context.root)
+                let inventory = try AssistantProjectSearch.inventory(context.root, limitingTo: [file])
+                XCTAssertEqual(inventory, [file.standardizedFileURL.path])
+                let row = AssistantRelatedFiles(frame: .zero)
+                row.onInclude = { _, _ in
+                    XCTFail("No longer eligible")
+                    return false
+                }
+                row.update(
+                    document: context.document, source: context.source, root: context.root, included: context.included,
+                    enabled: true)
+                for _ in 0..<300 where row.options.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+                XCTAssertEqual(row.options, [file])
+                if ignore {
+                    try Data("ops/\n".utf8).write(to: context.root.appendingPathComponent(".gitignore"))
+                } else {
+                    _ = try GitInspection().run(["init", "--quiet", "--template="], in: folder)
+                }
+                try XCTUnwrap(row.arrangedSubviews.first as? NSButton).performClick(nil)
+                for _ in 0..<300 where !row.options.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+                XCTAssertTrue(row.options.isEmpty)
+                XCTAssertTrue(row.accepts([file]))
+                let refreshed = await context.suggestions()
+                XCTAssertTrue(refreshed.isEmpty)
+            }
+        }
+    #endif
+
+    func testAnalysisDoesNotRestoreLinkedFilesExcludedFromScan() async throws {
+        _ = NSApplication.shared
+        let context = try sample("Set ATLAS_TIMEOUT on the gateway. [Old](old.md)")
+        let invalid = context.root.appendingPathComponent("product/old.md")
+        try Data([0xff]).write(to: invalid)
+        let policy = context.root.appendingPathComponent("policy.md")
+        try Data("Set ATLAS_TIMEOUT on the gateway.".utf8).write(to: policy)
+        let links = await context.suggestions()
+        XCTAssertEqual(links, [invalid])
+        let row = AssistantRelatedFiles(frame: .zero)
+        row.update(
+            document: context.document, source: context.source, root: context.root, included: context.included,
+            enabled: true, analysis: UUID())
+        for _ in 0..<300 where !row.options.contains(policy) { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(row.options, [policy])
+        row.clearRecommendations()
+        XCTAssertTrue(row.options.isEmpty)
     }
 
     func testMarkdownLinksAreBoundedToTheCurrentRootAndNeverFollowSymlinks() async throws {

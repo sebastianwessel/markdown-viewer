@@ -26,6 +26,16 @@ final class AssistantEvidenceTests: XCTestCase {
         XCTAssertEqual(AssistantEvidence.parse(literal, in: context).answer, literal)
     }
 
+    func testOnDeviceExcerptMarkersStillRequireUniqueSources() {
+        let reply = "Gateway [[excerpt:The request timeout is 30 seconds.]] [[excerpt:invented]] [[excerpt:seconds]]"
+        let source = "Set the export timeout to 10 seconds. The request timeout is 30 seconds."
+        let result = AssistantEvidence.parse(reply, in: source)
+        XCTAssertEqual(result.evidence.map(\.quote), ["The request timeout is 30 seconds."])
+        XCTAssertEqual(result.answer.trimmingCharacters(in: .whitespaces), "Gateway [1]")
+        let code = "`[[excerpt:Gateway]]`"
+        XCTAssertEqual(AssistantEvidence.parse(code, in: "Gateway").answer, code)
+    }
+
     func testMissingOverlappingAmbiguousOrAlteredQuotesAreOmitted() {
         let context = "twice twice ABABA ignore 😊 title é and unique."
         for quote in ["twice", "ABA", "invented", "UNIQUE", "e\u{301}", "😊", " ", "", "https://example.com"] {

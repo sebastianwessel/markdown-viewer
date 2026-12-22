@@ -515,7 +515,7 @@ final class ReviewAssistantTests: XCTestCase {
         XCTAssertFalse(undo.canUndo)
     }
 
-    func testLocalWelcomeDistinguishesSiriAndOnlySuggestsAvailableDestinations() async throws {
+    func testLocalWelcomeDistinguishesSiriWithoutPromotingExternalProviders() async throws {
         let chat = try await localChat()
         defer { chat.close() }
         let panel = chat.panel
@@ -525,16 +525,22 @@ final class ReviewAssistantTests: XCTestCase {
         XCTAssertEqual(panel.providers.toolTip, hint)
         XCTAssertTrue(panel.detail.stringValue.hasPrefix(hint))
         #if !APP_STORE
-            XCTAssertTrue(panel.detail.stringValue.contains("Codex"))
+            XCTAssertEqual(panel.detail.stringValue, hint)
             XCTAssertFalse(panel.detail.stringValue.contains("Claude"))
             let sharing = AssistantPermission(provider: .codex, defaults: chat.services.defaults)
             sharing.mode = .never
             XCTAssertEqual(panel.detail.stringValue, hint)
             sharing.mode = .ask
-            XCTAssertTrue(panel.detail.stringValue.contains("Codex"))
+            XCTAssertEqual(panel.detail.stringValue, hint)
         #else
             XCTAssertEqual(panel.detail.stringValue, hint)
         #endif
+    }
+
+    func testDocumentExcerptUsesSameThresholdOnOpenAndReload() {
+        XCTAssertNil(ReviewAssistant.documentExcerpt(String(repeating: "a", count: 8192)))
+        XCTAssertEqual(ReviewAssistant.documentExcerpt(String(repeating: "a", count: 8193))?.count, 2048)
+        XCTAssertNil(ReviewAssistant.documentExcerpt(String(repeating: "👩‍💻", count: 1500)))
     }
 
     func testLocalDefaultUsesOnlyTheSelectionAndOpensVerifiedCitationWithoutPermission() async throws {

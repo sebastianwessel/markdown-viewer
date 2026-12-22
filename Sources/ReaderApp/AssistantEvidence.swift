@@ -15,10 +15,10 @@ struct AssistantEvidence: Equatable, Sendable {
     // quote as one token, stopping before a nested marker or a code fence.
     // Recover unclosed markers on their own line. Tolerate spacing,
     // upper case and omitted closing brackets without exposing control text.
-    // The local model also returns [cite:quote]. Exclude Markdown link labels.
+    // The local model also returns [[excerpt:quote]] or [cite:quote]. Exclude Markdown link labels.
     private static let tokens = try? NSRegularExpression(
         pattern:
-            #"(?im)^ {0,3}(`{3,}|~{3,})[^\r\n]*|`[^`\r\n]*`|\[\[\h*cite\h*:\h*((?:(?!\[\[|\]\](?!\])|^ {0,3}(?:```|~~~))[\s\S]){0,1024}(?=\]\](?!\]))|[^\r\n]*?)(?:\]\](?!\])|(?=\R|\z))|(?<!\[)\[\h*cite\h*:\h*([^\]\r\n]*)\](?![\](\[])"#
+            #"(?im)^ {0,3}(`{3,}|~{3,})[^\r\n]*|`[^`\r\n]*`|\[\[\h*(?:cite|excerpt)\h*:\h*((?:(?!\[\[|\]\](?!\])|^ {0,3}(?:```|~~~))[\s\S]){0,1024}(?=\]\](?!\]))|[^\r\n]*?)(?:\]\](?!\])|(?=\R|\z))|(?<!\[)\[\h*cite\h*:\h*([^\]\r\n]*)\](?![\](\[])"#
     )
 
     private static let separators = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: ".,:;!?"))

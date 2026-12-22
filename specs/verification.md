@@ -1,5 +1,19 @@
 # Verification
 
+## Local discovery and Apple Intelligence
+
+December 22, 2026 · M1 Max · macOS 27.2.1 · SDK 27.3 · MD-CONNECTED-REVIEW
+
+**Discovery.** On disposable Atlas copies, tested both “above 2%” and the longer selection. The decision, rollout and recovery diagram led the actual folder results. An injected training consequence at 09:07 UTC was found after a single draft correction too. An unrelated battery instruction stayed out of automatic suggestions. The English paraphrase was found on this machine. A German translation did not match the English query. Mounted local lookup took 1.47 seconds cold and 0.18 seconds warm in a debug run. A separate 500-file identifier lookup took 0.14 and 0.09 seconds. The latter does not measure large prose retrieval.
+
+**Map.** Inspected mounted AppKit captures in light and dark appearances. Tested checked items, return to list, source selection, navigation, stale selection and Git exclusions. The Atlas lookup exceeded the semantic sample budget and showed partial results. The guide uses the actual map captures.
+
+**On This Mac.** With external providers disabled in an isolated test session, analyzed the fictional pilot and answered a question by explicitly providing the unit and edits. The app presented two correct replacements despite additional unchanged model entries. Verified the selected hunks, both drafts, original bytes before save, independent undo and redo, saved bytes and refreshed source. Analysis, proposal and recheck took 16.25, 25.91 and 5.66 seconds respectively. The model raised a unit question but did not explain the factor of 1,000. Its recheck incorrectly cited the export instruction for the second request setting and confused the collector values. This fails the grounded-answer criterion even though the edits passed. Added regression checks for the local excerpt marker. The [Apple evaluation](apple-on-device.md) includes the repeatable network-denied relationship experiment and limitations.
+
+**Checks.** All 949 tests passed after updating a UI test to await asynchronous file revalidation. First-party Swift coverage was 47,512 of 53,618 lines (88.61%). Workflow, changed-line formatting, localization, site and Atlas checks passed. Chrome checked eight routes at 320, 768 and 1,440 CSS pixels with no horizontal overflow. Both map images opened in the zoom dialog and closed with Escape. Rebuilt 0.4.0 from a fresh release build directory, verified the locally signed ZIP, macOS 26 floor and SDK 27.3. No Atlas directory in the archive. Verified Launch Services with Field Notes and visually checked a separate German reader window on an isolated Atlas Git copy. Both standalone probes ran with network access blocked.
+
+**Remaining.** Repeat with VoiceOver, a broader multilingual corpus, large independent projects and supported Macs without cached language assets. Verify decision quality separately from app behavior. No new external provider request or release was needed for these checks.
+
 ## Version 0.4.0 test installation
 
 December 22, 2026 · Apple silicon · macOS 27.2.1 · MD-START and MD-UPDATE

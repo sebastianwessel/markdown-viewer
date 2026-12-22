@@ -74,7 +74,7 @@ final class RelatedPassageTests: XCTestCase {
     func testUnlinkedImpactAndExclusions() throws {
         let before = "Heading\n\nSet OLD_TIMEOUT to 2%."
         let changed = "Heading\n\nSet NEW_LIMIT to 3%."
-        let focus = RelatedPassageIndex.impact(before: before, current: changed)
+        let focus = RelatedPassageIndex.impact(before: before, current: changed).focus
         XCTAssertTrue(focus.contains("OLD_TIMEOUT"))
         XCTAssertTrue(focus.contains("NEW_LIMIT"))
         let root = try folder([

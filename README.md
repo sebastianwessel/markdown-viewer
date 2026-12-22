@@ -64,7 +64,9 @@ Compare local edits, branches or a pull request side by side or inline. Follow a
 
 ### Ask Assistant
 
-Ask about a passage, analyze a document or review changes. Follow source references, answer questions in chat and inspect suggested edits before applying them. Choose your provider and what to share in **Settings → Assistant**. Local notes and offline review remain available without a model.
+Select a sentence to trace related instructions in a [local relationship map](docs/reader-guide.md#follow-a-decision-across-files). No account or model setup is required.
+
+With Apple Intelligence available, choose **On This Mac** to ask about a passage, analyze a document or review changes. Follow source references, answer questions in chat and inspect suggested edits before applying them. Choose your provider and what to share in **Settings → Assistant**. Local notes and offline review remain available without a model.
 
 ![Assistant reviewing the Atlas pilot with matching source highlights](site/assets/assistant.webp)
 

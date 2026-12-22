@@ -51,6 +51,36 @@ final class AssistantProjectSearchTests: XCTestCase {
     }
 
     #if !APP_STORE
+        func testManualInclusionRechecksGitAndKeepsIgnoredFilesOutOfChat() async throws {
+            _ = NSApplication.shared
+            let context = try sample()
+            _ = try GitInspection().run(["init", "--quiet", "--template="], in: context.root)
+            let host = NSWindow(
+                contentRect: .init(x: 0, y: 0, width: 720, height: 540), styleMask: [.titled], backing: .buffered,
+                defer: false)
+            host.isReleasedWhenClosed = false
+            let sheet = AssistantProjectSearchSheet(
+                context: context, provider: .onDevice, reply: false, assess: nil
+            ) { _ in
+                XCTFail("An ignored file should not be included")
+                return true
+            }
+            defer {
+                sheet.close()
+                host.close()
+            }
+            sheet.present(on: host, focus: "ATLAS_TIMEOUT") {}
+            for _ in 0..<300 where sheet.search == nil { try await Task.sleep(for: .milliseconds(10)) }
+            let match = try XCTUnwrap(sheet.search?.matches.first { $0.id.lastPathComponent == "budget.md" })
+            sheet.selection = [match.id]
+            try Data("ops/\n".utf8).write(to: context.root.appendingPathComponent(".gitignore"))
+            XCTAssertTrue(match.current)
+            sheet.add()
+            for _ in 0..<300 where sheet.adding { try await Task.sleep(for: .milliseconds(10)) }
+            XCTAssertEqual(sheet.error, passageString("unavailable"))
+            XCTAssertTrue(sheet.window.sheetParent === host)
+        }
+
         func testGitInventoryRechecksIgnoredFilesBeforeSharing() async throws {
             let context = try sample()
             let git = GitInspection()
@@ -119,6 +149,8 @@ final class AssistantProjectSearchTests: XCTestCase {
             }
             XCTAssertNotNil(sheet.error)
             sheet.add()
+            for _ in 0..<300 where sheet.adding { try await Task.sleep(for: .milliseconds(10)) }
+            XCTAssertEqual(sheet.error, passageString("unavailable"))
             XCTAssertNil(chat.project)
             permission.mode = .never
             XCTAssertFalse(sheet.window.isVisible && sheet.window.sheetParent != nil)
@@ -167,6 +199,7 @@ final class AssistantProjectSearchTests: XCTestCase {
         let file = try XCTUnwrap(sheet.reasons?.keys.first)
         sheet.selection = [file]
         sheet.add()
+        for _ in 0..<300 where sheet.adding { try await Task.sleep(for: .milliseconds(10)) }
         XCTAssertEqual(chat.project?.files.map(\.url), [context.document, file])
         XCTAssertEqual(panel.question.string, "private answer")
         XCTAssertEqual(calls, 1)

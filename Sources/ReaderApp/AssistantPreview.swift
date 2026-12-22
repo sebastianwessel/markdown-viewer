@@ -7,9 +7,9 @@ enum AssistantPreview {
         guard text.utf8.count <= 256 * 1024 else { return "" }
         // A provider can stop anywhere inside a control token. Hold back the
         // unfinished part, even when the quote contains several source lines.
-        var body = text.replacing(#/(?is)\[\[\h*cite\h*:\h*.*?(?:\]\]|\z)/#, with: "")
+        var body = text.replacing(#/(?is)\[\[\h*(?:cite|excerpt)\h*:\h*.*?(?:\]\]|\z)/#, with: "")
             .replacing(#/(?i)\[\h*cite\h*:[^\]]*(?:\]|\z)/#, with: "")
-            .replacing(#/(?i)\[{1,2}\h*(?:c(?:i(?:t(?:e)?)?)?)?\h*\z/#, with: "")
+            .replacing(#/(?i)\[{1,2}\h*(?:c(?:i(?:t(?:e)?)?)?|e(?:x(?:c(?:e(?:r(?:p(?:t)?)?)?)?)?)?)?\h*\z/#, with: "")
         if analysis {
             body = body.replacing(
                 #/(?im)^\h*(?:[-*+]\h+|\d+[.)]\h+)?\[(?:risk|conflict|task|decision|question|diagram|fact)\]\h*/#,

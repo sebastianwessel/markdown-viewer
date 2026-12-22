@@ -13,6 +13,7 @@ final class AssistantProjectSearchSheet: ObservableObject {
     let reply: Bool
     @Published private(set) var search: Search?
     @Published private(set) var checking = false
+    @Published private(set) var adding = false
     @Published private(set) var reasons: [URL: String]?
     @Published private(set) var error: String?
     @Published var selection = Set<URL>()
@@ -68,7 +69,7 @@ final class AssistantProjectSearchSheet: ObservableObject {
     var count: Int { checkedCount ?? search?.candidates(local: provider == .onDevice, selection: selection).count ?? 0 }
 
     func check() {
-        guard let search, let assess, canCheck, !checking else { return }
+        guard let search, let assess, canCheck, !checking, !adding else { return }
         error = nil
         checking = true
         work = Task {
@@ -86,14 +87,30 @@ final class AssistantProjectSearchSheet: ObservableObject {
     }
 
     func add() {
+        guard !checking, !adding, let search else { return }
         let files = selected
-        guard !checking, !files.isEmpty, context.accepts(files.map(\.id)), files.allSatisfy(\.current),
-            include(files)
-        else {
+        let paths = selection
+        guard !files.isEmpty, files.count == paths.count, context.accepts(files.map(\.id)) else {
             error = relatedString("changed")
             return
         }
-        close()
+        adding = true
+        error = nil
+        work = Task {
+            defer { adding = false }
+            do {
+                // A new ignore rule or nested checkout can remove access without changing file bytes.
+                try await Search.validate(files, checkout: search.checkout, in: context)
+                try Task.checkCancellation()
+                guard window.sheetParent != nil, selection == paths, include(files) else {
+                    self.error = relatedString("changed")
+                    return
+                }
+                close()
+            } catch is CancellationError {} catch {
+                self.error = passageString("unavailable")
+            }
+        }
     }
 
     private struct Results: View {
@@ -157,7 +174,7 @@ final class AssistantProjectSearchSheet: ObservableObject {
                                     Text(verbatim: match.excerpt).foregroundStyle(.secondary).lineLimit(2).help(
                                         match.excerpt)
                                 }.padding(.vertical, 5)
-                            }.toggleStyle(.checkbox).disabled(model.checking)
+                            }.toggleStyle(.checkbox).disabled(model.checking || model.adding)
                         }.listStyle(.inset).clipShape(RoundedRectangle(cornerRadius: 10))
                     }
                 } else if model.error == nil {
@@ -177,7 +194,7 @@ final class AssistantProjectSearchSheet: ObservableObject {
                             Button(
                                 model.provider == .onDevice
                                     ? relatedString("localCheck") : relatedString("check", model.provider.title)
-                            ) { model.check() }
+                            ) { model.check() }.disabled(model.adding)
                             Text(relatedString(model.selection.isEmpty ? "scope" : "chosenScope", model.count)).font(
                                 .callout
                             ).foregroundStyle(.secondary)
@@ -185,6 +202,7 @@ final class AssistantProjectSearchSheet: ObservableObject {
                     }
                 }
                 HStack {
+                    if model.adding { ProgressView().controlSize(.small) }
                     if !model.selection.isEmpty {
                         Text(relatedString("limit", model.selection.count + model.context.included.count)).font(
                             .callout)
@@ -193,7 +211,7 @@ final class AssistantProjectSearchSheet: ObservableObject {
                     Button(assistantString("Cancel")) { model.close() }.keyboardShortcut(.cancelAction)
                     Button(relatedString(model.reply ? "reply" : "add")) { model.add() }
                         .disabled(
-                            model.checking || model.selection.isEmpty
+                            model.checking || model.adding || model.selection.isEmpty
                                 || model.selection.count + model.context.included.count > 12
                         )
                         .keyboardShortcut(.defaultAction)

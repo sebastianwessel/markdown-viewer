@@ -258,10 +258,12 @@ Type the first letters of a filename or heading in the focused list to select it
 
 Open a folder with **File → Open…**. In [Atlas](../Examples/Atlas/README.md), open [rollback.md](../Examples/Atlas/operations/rollback.md) and select “above 2%”.
 
-1. Choose **Related Passages** beside the selection. You can also use **Review → Related Passages**, the selection’s context menu or a heading in **Outline**. A link tells you where the author pointed. A possible match shares words with the passage. Check its release, audience and status before relying on it.
-2. Select a result to read its exact words. Choose **Open Source** to inspect the file. Use **Back** to return. Check the rollout instructions and the decision record. An old incident can help explain the rule without prescribing the current response.
+1. Choose **Related Passages** beside the selection. You can also use **Review → Related Passages**, the selection’s context menu or a heading in **Outline**. A link tells you where the author pointed. **Similar wording** and **Similar topic** are suggestions. Check the release, audience and status before relying on one.
+2. With two or more matches, choose **Show relationship map** to see how the files connect. Solid lines show links. Dotted lines mark possible matches. Look for a shared value such as **2%** beside the filename. **Show passage list** takes you back with your checks intact. Select a result to read its exact words. Choose **Open Source** to inspect the file. Use **Back** to return. Check the rollout instructions and the decision record. An old incident can help explain the rule without prescribing the current response.
 3. To ask about just a few passages, check them, including your selection if you want to share it. Press **Space** to check or uncheck a row. Choose up to 12 passages, one per file, from files totaling at most 512 KB. Choose **Add to Assistant**. Check **Selected passages** and the destination, then ask your question. Adding passages sends nothing. A selection that includes a standalone Mermaid diagram supports questions only. If a source changes, select the passages again.
 4. In **Edit**, change “above” to “at least” without saving. Choose **Review → Review Impact** to look for other instructions that may need attention. Inspect the formula, the minute-by-minute table, the diagram and the training instructions before deciding which ones to update.
+
+You can do this without a provider account or Apple Intelligence. Your Mac checks links, names, exact values and nearby wording in the open folder. It can also compare meaning in languages with a matching Apple sentence model. A partial-results message means some files or passages may have been missed.
 
 In this fictional drill, 12 of 600 requests failed during the minute starting at 09:01 UTC. That’s exactly 2%. If equality counts, the fifth complete minute ends at **09:05 UTC**. The original rule resets the count and triggers at **09:07 UTC**. Confirm which rule is intended. Leave historical accounts intact.
 
@@ -540,7 +542,7 @@ Ask a specific question for a direct answer. Choose **Analyze Document** when yo
 
 Open the fictional [East Quay pilot](../Examples/Atlas/product/clarity.md) and choose **Analyze Document**. Look for a question about “Set the request timeout to 30.” If the model misses it, ask which unit is specified. Thirty seconds and thirty milliseconds differ by a factor of 1,000.
 
-Use **Show** to check the original passage. Without an approved definition, ask the author “Is the timeout in seconds or milliseconds?” The model may miss a gap or suggest an incorrect answer.
+Use **Show** to check the original passage. When reviewing several files, follow the source numbers and check that each quote describes the right setting. The request timeout and export timeout are different. Without an approved definition, ask the author “Is the timeout in seconds or milliseconds?” The model may miss a gap or suggest an incorrect answer.
 
 A table heading or nearby definition can supply the unit. Click **settings.md** above the message box to include the [approved console settings](../Examples/Atlas/product/settings.md). Links in the current document can appear here even before analysis.
 

@@ -55,14 +55,15 @@ final class RelatedPassageController: NSObject, NSPopoverDelegate {
     }
 
     func selectionAction() -> (title: String, perform: () -> Void)? {
-        guard root != nil, let owner, owner.writer == nil, let selection = owner.reader.selectedPassageRange else {
-            return nil
-        }
+        guard let root, let owner, owner.writer == nil, let selection = owner.reader.selectedPassageRange,
+            owner.reader.sourceRange(for: selection) != nil
+        else { return nil }
         let url = owner.documentURL
         return (
             passageString("related"),
             { [weak self] in
-                guard let self, self.owner?.documentURL == url, self.owner?.reader.selectedPassageRange == selection
+                guard let self, self.root == root, self.owner?.documentURL == url, self.owner?.writer == nil,
+                    self.owner?.reader.selectedPassageRange == selection
                 else { return }
                 self.show()
             }
@@ -70,12 +71,12 @@ final class RelatedPassageController: NSObject, NSPopoverDelegate {
     }
 
     func headingAction(id: String) -> (title: String, perform: () -> Void)? {
-        guard root != nil, let owner else { return nil }
+        guard let root, let owner else { return nil }
         let url = owner.documentURL
         return (
             passageString("related"),
             { [weak self] in
-                guard let self, self.owner?.documentURL == url else { return }
+                guard let self, self.root == root, self.owner?.documentURL == url else { return }
                 self.show(heading: id)
             }
         )
@@ -100,6 +101,9 @@ final class RelatedPassageController: NSObject, NSPopoverDelegate {
         revision = UUID()
         worker?.cancel()
         worker = nil
+        list?.reload = nil
+        list?.open = nil
+        list?.include = nil
         let old = popover
         popover = nil
         old?.close()
@@ -132,18 +136,31 @@ final class RelatedPassageController: NSObject, NSPopoverDelegate {
             else {
                 throw CocoaError(.fileReadUnknown)
             }
-            let selected = heading.flatMap { ReaderDraftOutline(source: source).range(for: $0) } ?? range
-            let span = selected.flatMap { Range($0, in: source) }
-            let subject: String
-            if impact {
-                subject = RelatedPassageIndex.impact(before: baseline, current: source)
+            // A stale heading must never fall back to an unrelated text selection.
+            let selected: NSRange?
+            if let heading {
+                guard let headingRange = ReaderDraftOutline(source: source).range(for: heading) else {
+                    throw CocoaError(.fileReadUnknown)
+                }
+                selected = headingRange
             } else {
-                subject = span.map { String(source[$0]) } ?? ""
+                selected = range
             }
+            let span = selected.flatMap { Range($0, in: source) }
+            if selected != nil && span == nil { throw CocoaError(.fileReadUnknown) }
+            if impact {
+                let change = RelatedPassageIndex.impact(before: baseline, current: source)
+                return (
+                    try RelatedPassageIndex.scan(
+                        root: root, document: document, source: source,
+                        focus: change.focus, focusRange: change.anchor, previous: previous), nil
+                )
+            }
+            let subject = span.map { String(source[$0]) } ?? ""
             let result = try RelatedPassageIndex.scan(
                 root: root, document: document, source: source,
-                focus: subject, previous: previous)
-            guard !impact, saved == nil, let selected, let span, !span.isEmpty else { return (result, nil) }
+                focus: subject, focusRange: selected, previous: previous)
+            guard saved == nil, let selected, let span, !span.isEmpty else { return (result, nil) }
             return (
                 result,
                 RelatedPassage(
@@ -153,14 +170,26 @@ final class RelatedPassageController: NSObject, NSPopoverDelegate {
         }
     }
 
+    private var canAttach: Bool {
+        guard let owner, owner.writer == nil, owner.canAsk, owner.allowsProjectSuggestions else { return false }
+        return owner.activeAssistant?.canReplaceDraft != false
+    }
+
     func show(heading: String? = nil, impact: Bool = false) {
         guard let owner, let root, let document = owner.documentURL, let original = owner.readingSource else { return }
         let writer = owner.writer
         let text = writer?.editor ?? owner.reader.textView
         guard text.window != nil else { return }
         let selection = text.selectedRange()
-        let range =
-            writer == nil ? owner.reader.selectedPassageRange.flatMap { owner.reader.sourceRange(for: $0) } : selection
+        var range: NSRange?
+        if !impact && heading == nil && selection.length > 0 {
+            if writer != nil {
+                range = selection
+            } else {
+                range = owner.reader.selectedPassageRange.flatMap { owner.reader.sourceRange(for: $0) }
+                guard range != nil else { return }
+            }
+        }
         let request = Request(
             root: root, document: document, source: writer?.editor.string ?? original,
             saved: writer?.draft.text, range: range, heading: heading, impact: impact)
@@ -169,7 +198,7 @@ final class RelatedPassageController: NSObject, NSPopoverDelegate {
         let panel = NSPopover()
         list = content
         popover = panel
-        content.configure(root: root, impact: impact, canAttach: owner.canAsk && writer == nil)
+        content.configure(root: root, impact: impact, canAttach: canAttach, document: document)
         content.reload = { [weak self] in self?.load(request) }
         content.open = { [weak self] passage in self?.validate(request, chosen: [passage], attach: false) }
         content.include = { [weak self] passages in self?.validate(request, chosen: passages, attach: true) }
@@ -190,7 +219,10 @@ final class RelatedPassageController: NSObject, NSPopoverDelegate {
             (owner.writer == nil) == (request.saved == nil),
             let active = owner.writer?.editor.string ?? owner.readingSource
         else { return false }
-        return active.utf8.elementsEqual(request.source.utf8)
+        guard active.utf8.elementsEqual(request.source.utf8) else { return false }
+        guard let range = request.range else { return true }
+        if let writer = owner.writer { return writer.editor.selectedRange() == range }
+        return owner.reader.selectedPassageRange.flatMap { owner.reader.sourceRange(for: $0) } == range
     }
 
     private func run(_ request: Request, completion: @escaping (RelatedPassageIndex, RelatedPassage?) -> Void) {
@@ -245,7 +277,7 @@ final class RelatedPassageController: NSObject, NSPopoverDelegate {
                 return
             }
             if attach {
-                guard owner.writer == nil, owner.canAsk else {
+                guard self.canAttach else {
                     self.list?.fail(relatedString("changed"))
                     return
                 }

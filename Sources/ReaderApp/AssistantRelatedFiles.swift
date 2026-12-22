@@ -34,7 +34,22 @@ struct AssistantRelatedContext: Equatable, Sendable {
             let file = directory.appendingPathComponent(parts.joined(separator: "/"), isDirectory: false)
             if seen.insert(file).inserted, accepts([file]) { files.append(file) }
         }
-        return files
+        return await eligibleLinks(files, checkout: GitInspection.root(containing: root))
+    }
+
+    /// Resolve only the named links, without enumerating the folder or opening their content.
+    func eligibleLinks(_ files: [URL], checkout: URL?) async -> [URL] {
+        guard !Task.isCancelled, !files.isEmpty, GitInspection.root(containing: root) == checkout else { return [] }
+        let candidates = files.filter { file in
+            let folders = file.pathComponents.dropFirst(root.pathComponents.count).dropLast()
+            return !folders.contains { ProjectDocumentIndex.ignoredDirectories.contains($0.lowercased()) }
+                && accepts([file]) && GitInspection.root(containing: file.deletingLastPathComponent()) == checkout
+        }
+        guard !candidates.isEmpty else { return [] }
+        do {
+            let allowed = try AssistantProjectSearch.inventory(root, limitingTo: candidates)
+            return candidates.filter { allowed?.contains($0.standardizedFileURL.path) != false }
+        } catch { return [] }
     }
 
     /// Reject the whole drop if one item is unsuitable. Never resolve a
@@ -122,6 +137,7 @@ final class AssistantRelatedFiles: NSStackView {
     private let others = NSPopUpButton(frame: .zero, pullsDown: true)
     private(set) var context: AssistantRelatedContext?
     private var discovery: Task<Void, Never>?
+    private var inclusion: Task<Void, Never>?
     private var enabled = false
 
     override init(frame: NSRect) {
@@ -161,6 +177,7 @@ final class AssistantRelatedFiles: NSStackView {
     ) {
         let analysis = root == nil ? nil : analysis
         let changed = self.offerReply != offerReply
+        if changed || !enabled { inclusion?.cancel() }
         self.offerReply = offerReply
         self.enabled = enabled
         isHidden = !enabled || options.isEmpty
@@ -172,6 +189,7 @@ final class AssistantRelatedFiles: NSStackView {
             if changed { updateTitles() }
             return
         }
+        inclusion?.cancel()
         // Keep the remaining choices while the user adds files one at a time.
         // Never carry them to a different document or a new analysis.
         if let next, let context, next.root == context.root, next.source == context.source,
@@ -191,15 +209,17 @@ final class AssistantRelatedFiles: NSStackView {
         revision = analysis
         recommendations = []
         canIncludeBoth = false
-        checkout = nil
+        if retained.isEmpty { checkout = nil }
         discovery?.cancel()
         options.removeAll()
         others.removeAllItems()
         show(retained)
         guard let next else { return }
         discovery = Task { [weak self] in
+            let initialCheckout = GitInspection.root(containing: next.root)
             let files = await next.suggestions()
             guard !Task.isCancelled else { return }
+            self?.checkout = initialCheckout
             self?.links = Set(files)
             self?.show(files)
             guard analysis != nil, root != nil, AssistantProjectSearch.canSuggest(in: next.root) else { return }
@@ -218,7 +238,8 @@ final class AssistantRelatedFiles: NSStackView {
                 combined.append(match.id)
                 if combined.count == 4 { break }
             }
-            combined += files.filter { !combined.contains($0) }
+            links = Set(linked.map(\.id))
+            combined += files.filter { links.contains($0) && !combined.contains($0) }
             checkout = search.checkout
             recommendations = search.matches.filter { combined.contains($0.id) }
             show(combined)
@@ -228,9 +249,12 @@ final class AssistantRelatedFiles: NSStackView {
     func cancel() {
         discovery?.cancel()
         discovery = nil
+        inclusion?.cancel()
+        inclusion = nil
     }
 
     func clearRecommendations() {
+        inclusion?.cancel()
         recommendations.removeAll()
         show(options.filter(links.contains))
     }
@@ -298,12 +322,30 @@ final class AssistantRelatedFiles: NSStackView {
     }
 
     private func choose(_ files: [URL]) {
-        guard enabled else { return }
+        guard enabled, let context else { return }
+        inclusion?.cancel()
         let matches = files.compactMap { file in recommendations.first { $0.id == file } }
-        if matches.count == files.count, let onRecommendation {
-            onRecommendation(matches, checkout, offerReply)
+        if matches.count == files.count {
+            onRecommendation?(matches, checkout, offerReply)
         } else if files.allSatisfy(links.contains) {
-            _ = add(files, asReply: offerReply)
+            inclusion = Task { [weak self, checkout] in
+                let allowed = await context.eligibleLinks(files, checkout: checkout)
+                guard let self, !Task.isCancelled, self.context == context, self.checkout == checkout,
+                    files.allSatisfy(options.contains)
+                else { return }
+                guard allowed == files else {
+                    links.subtract(files)
+                    show(options.filter { !files.contains($0) })
+                    return
+                }
+                // A scan may have finished during the metadata check. Use its pinned bytes when present.
+                let updated = recommendations.filter { files.contains($0.id) }
+                if updated.count == files.count {
+                    onRecommendation?(updated, checkout, offerReply)
+                } else {
+                    _ = add(files, asReply: offerReply)
+                }
+            }
         }
     }
 

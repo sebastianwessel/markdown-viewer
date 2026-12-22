@@ -243,7 +243,7 @@ brew upgrade --cask sebastianwessel/tap/markdown-viewer</code></pre>
       <p>In the fictional <a href="https://github.com/sebastianwessel/markdown-viewer/tree/main/Examples/Atlas">Atlas project</a>, an alarm sounds after five minutes <em>above</em> 2%. What happens if you write <em>at least</em> 2%?</p>
       <ol>
         <li>Open the Atlas folder and choose <strong>operations/rollback.md</strong>. Drag across “above 2%” and choose <strong>Related Passages</strong> beside the selection. In a narrow window, look for the connected dots or use <strong>Review → Related Passages</strong>.</li>
-        <li>Inspect the rollout plan, decision and recovery diagram. A possible match is a clue. Check its release and purpose. Choose <strong>Open Source</strong> to read it, then go back.</li>
+        <li>With two or more matches, choose <strong>Show relationship map</strong>. Solid lines show links. Dotted lines suggest a connection. Check the release and purpose of the rollout plan, decision and recovery diagram. Choose <strong>Open Source</strong> to read it, then go back.</li>
         <li>Want another opinion? Check only the passages you need and choose <strong>Add to Assistant</strong>. Check the destination before sending. You can also finish the review offline.</li>
         <li>Change the rule in Edit. Before saving, choose <strong>Review → Review Impact</strong>. Check the table and formula against the new wording. Keep the historical incident as it happened.</li>
       </ol>
@@ -251,6 +251,12 @@ brew upgrade --cask sebastianwessel/tap/markdown-viewer</code></pre>
         <button type="button" data-zoom disabled><img src="./assets/passages-light.webp" width="2612" height="1852" loading="lazy" decoding="async" alt="The Atlas rollback rule with the current selection, decision record and rollout instructions checked in Related Passages"></button>
         <figcaption>Three checked passages can go to Assistant. The diagram and search specification stay out.
           <details class="variant"><summary>View in dark mode</summary><img src="./assets/passages-dark.webp" width="2612" height="1852" loading="lazy" decoding="async" alt="Related Passages in dark mode with three excerpts checked"></details>
+        </figcaption>
+      </figure>
+      <figure class="passage-map">
+        <button type="button" data-zoom disabled><img src="./assets/passage-map-light.webp" width="990" height="1124" loading="lazy" decoding="async" alt="The Atlas relationship map connects the selected 2% rule to its decision, rollout and recovery diagram"></button>
+        <figcaption>Follow the arrows to see which files link back. Select a row to read its source. Switch back to the list to keep working with the same checked passages.
+          <details class="variant"><summary>View in dark mode</summary><img src="./assets/passage-map-dark.webp" width="990" height="1124" loading="lazy" decoding="async" alt="The relationship map in dark mode with the decision text below the checked files"></details>
         </figcaption>
       </figure>
       <p>At 09:01 UTC, 12 of 600 requests failed. That’s exactly 2%. Counting that minute moves the first action from <strong>09:07 to 09:05 UTC</strong>. Confirm the intended rule with the author before changing the instructions.</p>
@@ -678,7 +684,7 @@ ATLAS_DEBUG=true
       </figure>
       <p>For a focused review, choose <strong>Add context (+) → Check clarity and consistency</strong>. In Compare, select <strong>Current</strong> to include unchanged instructions in the current revision.</p>
       <h3 id="related-files">Find files that aren’t linked</h3>
-      <p>Open the Atlas folder, select the East Quay pilot and choose <strong>Analyze Document</strong>. After analysis, your Mac looks for related Markdown files using shared phrases, cited passages and, where available, similar meaning. The pilot and rollout plan both describe when to route traffic back, even though the pilot never links to the plan.</p>
+      <p>Open the Atlas folder, select the East Quay pilot and choose <strong>Analyze Document</strong>. After analysis, your Mac uses the same local search as Related Passages. It checks shared phrases, names, values and cited passages. Where available, Apple sentence models also help find similar wording in the same language. The pilot and rollout plan both describe when to route traffic back, even though the pilot never links to the plan.</p>
       <p>Click a filename above the message box or choose <strong>Add both</strong>. When answering a question, <strong>Reply with both</strong> keeps the question attached. Review the names before sending. Adding files sends nothing.</p>
       <figure>
         <button type="button" data-zoom disabled><img src="./assets/automatic-files.webp" width="2720" height="1620" loading="lazy" decoding="async" alt="The Atlas analysis with two suggested files and Add both above the message box"></button>

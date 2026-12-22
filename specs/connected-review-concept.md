@@ -187,6 +187,8 @@ The baseline is the local reader contract, the steps in `docs/reader-guide.md` a
 
 ### Local discovery and freshness
 
+**Implemented locally.** Selection, draft impact and Assistant suggestions share a bounded passage index. Its relationship map shows the neighborhood of one passage, including literal evidence. A solid connector denotes a resolved link. Other candidates use dotted connectors. See the [on-device comparison](apple-on-device.md) for measured limitations. The following broader design remains a proposal where it goes beyond the reader contract.
+
 Use a memory-only, per-root index initially. Index an authorized project folder after an explicit folder action or reuse the bounded scan that already follows analysis. Never widen a single-file grant to the whole checkout, user home or a newly discovered vault. Reuse native parsing and file notifications. No new service, database, embedding download, mandatory front matter or project file.
 
 1. **Identify.** Track root identity, authorized folder boundary, working copy or pinned revision, relative path, byte digest, heading trail, block kind, source range, exact quote and limited surrounding context. A draft also carries a tab and generation. A path alone cannot identify a file across worktrees.

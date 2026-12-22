@@ -711,6 +711,12 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         return true
     }
 
+    static func documentExcerpt(_ text: String) -> String? {
+        guard text.utf8.count > 8192 else { return nil }
+        let prefix = String(text.prefix(2048))
+        return prefix.utf8.count < text.utf8.count ? prefix : nil
+    }
+
     /// Keep a selected-files review through a reload of its own document.
     /// Replace the old document and clear selection before another scope can be shared.
     func reloadProjectDocument(_ text: String) -> Bool {
@@ -718,8 +724,7 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         if !isCurrent { invalidate() }
         conversation.setContext(text, for: .document)
         conversation.replaceSelection(nil)
-        let prefix = String(text.prefix(2048))
-        conversation.setContext(prefix.utf8.count < text.utf8.count ? prefix : nil, for: .excerpt)
+        conversation.setContext(Self.documentExcerpt(text), for: .excerpt)
         consent.removeAll()
         panel.source.removeAllItems()
         panel.source.addItems(withTitles: conversation.scopes.map { assistantString($0.rawValue) })
@@ -1073,10 +1078,7 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         conversation = AssistantConversation(
             markdown: markdown, diff: diff, selection: selection, current: current, previous: previous)
         if let draft { conversation.setContext(draft, for: .draft) }
-        if let markdown, markdown.utf8.count > 8192 {
-            let prefix = String(markdown.prefix(2048))
-            if prefix.utf8.count < markdown.utf8.count { conversation.setContext(prefix, for: .excerpt) }
-        }
+        if let markdown { conversation.setContext(Self.documentExcerpt(markdown), for: .excerpt) }
         guard let initial = conversation.scopes.first else { return nil }
         scope = initial
         panel = AssistantPanel(document: document)
@@ -1468,7 +1470,7 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
             case .diff, .diffExcerpts: heading = "Ask about these changes"
             }
             if provider == .onDevice {
-                detail = localWelcome
+                detail = localHint
             } else {
                 detail = assistantString("welcome.question")
             }
@@ -1623,20 +1625,6 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         }
     }
 
-    private var localWelcome: String {
-        #if !APP_STORE
-            let choices = models.compactMap(\.externalProvider).filter {
-                AssistantPermission(provider: $0, defaults: services.defaults).mode != .never
-            }
-            if !choices.isEmpty {
-                let names = choices.map(\.title).formatted(.list(type: .or))
-                return localHint + "\n"
-                    + assistantString("local.reviewHint").replacingOccurrences(of: "%@", with: names)
-            }
-        #endif
-        return localHint
-    }
-
     private var localHint: String { availability.hint }
 
     func rescan() {
@@ -1772,7 +1760,7 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
             else { return }
             for key in Array(consent.keys) { consent[key]?.remove(changed) }
             if provider == .onDevice, discovery == nil {
-                panel.detail.stringValue = localWelcome
+                panel.detail.stringValue = localHint
             }
             guard changed == provider?.externalProvider else { return }
             searchSheet?.close()
