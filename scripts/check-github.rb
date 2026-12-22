@@ -49,6 +49,13 @@ def validate_workflow(path, config)
   validate_release(config) if path == '.github/workflows/release.yml'
   if path == '.github/workflows/verify.yml'
     jobs = config.fetch('jobs')
+    cache_steps = jobs.fetch('direct').fetch('steps').select { |step| step['uses'].to_s.start_with?('actions/cache@') }
+    unless cache_steps.size == 1 &&
+           cache_steps[0]['if'] == "github.event_name == 'push' || github.event_name == 'pull_request'" &&
+           cache_steps[0].dig('with', 'restore-keys').nil? &&
+           jobs.fetch('direct').fetch('steps').any? { |step| step['name'] == 'Clear restored coverage data' && step['if'] == cache_steps[0]['if'] }
+      raise 'Use exact-match caches only for PR and push verification, and clear coverage after restore'
+    end
     unless config.dig(true, 'workflow_call', 'outputs', 'unsigned-artifact-id', 'value') ==
              '${{ jobs.direct.outputs.unsigned-artifact-id }}' &&
            jobs.dig('direct', 'outputs', 'unsigned-artifact-id') == '${{ steps.unsigned.outputs.artifact-id }}' &&

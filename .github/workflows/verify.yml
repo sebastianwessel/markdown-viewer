@@ -36,6 +36,37 @@ jobs:
           xcrun swift --version
           python3 -c 'import re, subprocess, sys; s = subprocess.check_output(["xcrun", "swift", "--version"], text=True); m = re.search(r"Swift version (\d+)\.(\d+)", s); sys.exit(0 if m and tuple(map(int, m.groups())) >= (6, 2) else "Swift 6.2 or newer is required")'
           for script in scripts/*.sh; do bash -n "$script"; done
+      # Only PR and main push verification can use this cache. Release dispatch
+      # always rebuilds on a clean runner before passing an artifact to signing.
+      - name: Identify the build environment
+        if: github.event_name == 'push' || github.event_name == 'pull_request'
+        id: toolchain
+        run: |
+          set -euo pipefail
+          fingerprint=$( { xcodebuild -version; xcrun swift --version; xcrun --sdk macosx --show-sdk-version; printf '%s\n' "$ImageOS" "$ImageVersion"; } | shasum -a 256 | cut -d' ' -f1)
+          echo "fingerprint=$fingerprint" >> "$GITHUB_OUTPUT"
+      - name: Restore Swift build cache
+        if: github.event_name == 'push' || github.event_name == 'pull_request'
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: .build
+          key: direct-swift-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.fingerprint }}-${{ hashFiles('Package.swift', 'Package.resolved', 'Sources/**', 'Tests/**', 'Vendor/**', 'Packaging/**', 'scripts/build-app.sh') }}
+      - name: Clear restored coverage data
+        if: github.event_name == 'push' || github.event_name == 'pull_request'
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import shutil
+          root = Path('.build')
+          if root.exists():
+              for path in root.rglob('codecov'):
+                  if path.is_dir() and not path.is_symlink():
+                      shutil.rmtree(path)
+              for pattern in ('*.profraw', '*.profdata'):
+                  for path in root.rglob(pattern):
+                      if path.is_file() and not path.is_symlink():
+                          path.unlink()
+          PY
       - name: Lint GitHub Actions workflows
         run: |
           tool="$RUNNER_TEMP/actionlint-1.7.12"
