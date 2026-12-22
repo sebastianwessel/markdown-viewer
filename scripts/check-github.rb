@@ -6,6 +6,10 @@ def validate_release(config)
   triggers = config['on'] || config[true]
   raise 'Release must be manual' unless triggers.keys == ['workflow_dispatch']
   mode = triggers.dig('workflow_dispatch', 'inputs', 'mode')
+  distribution = triggers.dig('workflow_dispatch', 'inputs', 'distribution')
+  unless distribution['default'] == 'Signed' && distribution['options'] == %w[AdHoc Signed]
+    raise 'Require an explicit supported distribution mode'
+  end
   unless mode['default'] == 'Rehearse' && mode['options'] == %w[Rehearse Publish]
     raise 'Release must default to a non-publishing rehearsal'
   end
@@ -14,19 +18,29 @@ def validate_release(config)
   download = steps.find { |step| step['name'] == 'Download the verified app from this run' }
   identity = steps.find { |step| step['name'] == 'Verify the build identity and archive before signing' }
   signing = steps.index { |step| step['run'] == './scripts/sign-release.sh' }
+  adhoc = steps.index { |step| step['name'] == 'Verify ad-hoc signature' }
   unless download&.dig('with', 'artifact-ids') == '${{ needs.verify.outputs.unsigned-artifact-id }}' &&
-         identity && signing && steps.index(download) < steps.index(identity) && steps.index(identity) < signing &&
+         identity && signing && adhoc && steps.index(download) < steps.index(identity) &&
+         steps.index(identity) < signing && steps.index(identity) < adhoc &&
+         steps[signing]['if'] == "inputs.distribution == 'Signed'" &&
+         steps[adhoc]['if'] == "inputs.distribution == 'AdHoc'" &&
+         steps[adhoc]['run'].include?("grep -Fx 'Signature=adhoc'") &&
          identity.fetch('run').include?('test "$(cat build/verified-commit.txt)" = "$GITHUB_SHA"') &&
          identity.fetch('run').include?('test "$(cat unsigned-sha256.txt)" = "$(shasum -a 256 MarkdownViewer-macOS-arm64.zip)"') &&
          identity.fetch('run').include?('./scripts/prepare-release.sh')
-    raise 'Sign only the verified archive from this workflow run after rechecking its identity'
+    raise 'Verify the archive identity and apply the chosen signing checks'
   end
   upgrade = steps.index { |step| step['run'] == './scripts/check-homebrew-upgrade.sh build/current.rb' }
   upload = steps.index { |step| step['id'] == 'bundle' }
-  unless upgrade && upload && upgrade < upload && !steps[upgrade]['continue-on-error'] && !steps[upgrade]['if']
+  unless upgrade && upload && upgrade < upload && signing < upload && adhoc < upload &&
+         !steps[signing]['continue-on-error'] && !steps[adhoc]['continue-on-error'] &&
+         !steps[upgrade]['continue-on-error'] && !steps[upgrade]['if']
     raise 'Require the Homebrew installation and upgrade checks before saving release artifacts'
   end
-  unless jobs.dig('signing-preflight', 'environment') == 'release-signing' &&
+  unless jobs.dig('signing-preflight', 'steps', 0, 'if') == "inputs.distribution == 'Signed'" &&
+         jobs.dig('package', 'env', 'MD_RELEASE_SIGNING') == '${{ inputs.distribution }}' &&
+         jobs.dig('homebrew', 'env', 'MD_RELEASE_SIGNING') == '${{ inputs.distribution }}' &&
+         jobs.dig('signing-preflight', 'environment') == 'release-signing' &&
          jobs.dig('signing-preflight', 'needs') == 'resolve' &&
          jobs.dig('verify', 'needs') == %w[resolve signing-preflight] &&
          jobs.dig('package', 'environment') == 'release-signing' &&

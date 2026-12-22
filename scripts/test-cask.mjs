@@ -36,7 +36,10 @@ try {
   const sha = createHash('sha256').update(readFileSync(archive)).digest('hex');
   const command = 'scripts/update-cask.mjs';
   const candidate = execFileSync(process.execPath, [command, '1.0.0', archive], { encoding: 'utf8' });
-  assert.equal(candidate, template.replace('@VERSION@', '1.0.0').replace('@SHA256@', sha));
+  const expectedTemplate = process.env.MD_RELEASE_SIGNING === 'AdHoc'
+    ? template.replace('  caveats <<~EOS\n', '  caveats <<~EOS\n    This build is ad-hoc signed and lacks Apple notarization. macOS may block it.\n')
+    : template;
+  assert.equal(candidate, expectedTemplate.replace('@VERSION@', '1.0.0').replace('@SHA256@', sha));
   execFileSync('ruby', ['-c'], { input: candidate });
 
   const published = join(directory, 'tap/Casks/markdown-viewer.rb');
@@ -48,17 +51,25 @@ try {
     writeFileSync(output, '');
     const result = spawnSync('bash', ['--noprofile', '--norc', '-c', validation], {
       cwd: directory, encoding: 'utf8',
-      env: { PATH: process.env.PATH, RELEASE_TAG: 'v' + version, GITHUB_OUTPUT: output },
+      env: { PATH: process.env.PATH, RELEASE_TAG: 'v' + version, GITHUB_OUTPUT: output, MD_RELEASE_SIGNING: process.env.MD_RELEASE_SIGNING || 'Signed' },
     });
     assert.equal(result.status, outcome === 'reject' ? 1 : 0, result.stderr);
     assert.equal(readFileSync(output, 'utf8'), outcome === 'publish' ? 'changed=true\n' : '');
     assert.equal(readFileSync(published, 'utf8'), outcome === 'publish' ? proposed : before);
   }
   const old = candidate.replace(sha, 'a'.repeat(64));
+  const warning = '    This build is ad-hoc signed and lacks Apple notarization. macOS may block it.\n';
   // Published tap commit ace70b6. Keep the fixture independent of the release template.
   const sonoma = readFileSync('Tests/Homebrew/markdown-viewer-0.3.0.rb', 'utf8');
   transition(sonoma, candidate, 'publish');
   transition(old.replace('1.0.0', '0.9.9'), candidate, 'publish');
+  if (process.env.MD_RELEASE_SIGNING === 'AdHoc') {
+    transition(old.replace('1.0.0', '0.9.9').replace(warning, ''), candidate, 'publish');
+    transition(sonoma, candidate.replace(warning, ''), 'reject');
+  } else {
+    transition(old.replace('1.0.0', '0.9.9').replace('  caveats <<~EOS\n', '  caveats <<~EOS\n' + warning), candidate, 'publish');
+    transition(sonoma, candidate.replace('  caveats <<~EOS\n', '  caveats <<~EOS\n' + warning), 'reject');
+  }
   transition(candidate, candidate, 'retry');
   transition(old, candidate, 'reject');
   transition(old.replace('1.0.0', '1.0.1'), candidate, 'reject');
@@ -76,6 +87,12 @@ try {
   for (const invalid of ['v1.0.0', '01.0.0', '1.0.0-beta.1', '1.0.0"\n']) {
     rejects(invalid, archive, /major.minor.patch/);
   }
+  const invalidMode = spawnSync(process.execPath, [command, '1.0.0', archive], {
+    encoding: 'utf8', env: { ...process.env, MD_RELEASE_SIGNING: 'Unknown' },
+  });
+  assert.notEqual(invalidMode.status, 0);
+  assert.equal(invalidMode.stdout, '');
+  assert.match(invalidMode.stderr, /Invalid release signing mode/);
   rejects('1.0.1', archive, /archived app version/);
   rejects('1.0.0', 'MarkdownViewer-macOS-x86_64.zip', /MarkdownViewer-macOS-arm64.zip/);
   pack('14.0');

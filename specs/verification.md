@@ -1,5 +1,15 @@
 # Verification
 
+## Ad-hoc release rehearsal
+
+December 22, 2026 · Apple silicon · macOS 27.2.1
+
+The direct release archive passed deep signature verification and reports an ad-hoc signature with no team identifier. Gatekeeper assessment rejected a quarantined extracted app on this Mac. Launch Services opened the local packaged reader with Field Notes. The GitHub release-note generator and Homebrew cask both include the unnotarized warning for AdHoc. Signed and AdHoc cask transition tests passed and rejected the wrong warning and an invalid mode.
+
+The full 874-test Swift suite, app build, release preparation and five release-download tests passed. In an isolated Homebrew prefix, installed the public 0.3.0 archive, upgraded to the 1.0.0 ad-hoc candidate, uninstalled and reinstalled it. The cask reported the notarization warning. Checked the website installation warning at 320, 768 and 1440 pixels. Workflow validation, actionlint and release tests passed.
+
+The hosted AdHoc workflow, final GitHub and tap publication, clean-machine warning flow, Finder preview and existing-review upgrade remain unverified. A GitHub tap history ruleset had also restricted updates without a bypass. Removed only that duplicate restriction. The separate release-only ruleset still restricts updates to deploy keys, while history protection retains deletion, non-fast-forward, creation and linear-history restrictions. A real deploy-key push remains to be verified.
+
 ## CI performance experiment
 
 December 22, 2026 · GitHub-hosted macOS 26 arm64 · [benchmark run](https://github.com/sebastianwessel/markdown-viewer/actions/runs/50994220037)
