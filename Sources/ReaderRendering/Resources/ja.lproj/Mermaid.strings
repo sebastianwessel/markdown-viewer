@@ -1,0 +1,10 @@
+"parse" = "Mermaidで図を読み取れませんでした。";
+"draw" = "Mermaidで図を描画できませんでした。";
+"configuration" = "カスタム設定に代わり、アプリのレイアウトとテーマを使用しています。";
+"interaction" = "Mermaidの対話型リンクとアクションは無効です。";
+"missingBrace" = "} でaccDescrブロックを閉じてください。";
+"sequenceStatement" = "シーケンス図に未対応のステートメントがあります。";
+"styling" = "アプリの色と線のスタイルを使用しています。";
+"flowchart" = "フローチャート";
+"sequence" = "シーケンス図";
+"line" = "Mermaid、%d行目";

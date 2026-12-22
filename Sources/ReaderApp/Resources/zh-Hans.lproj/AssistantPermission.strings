@@ -1,0 +1,7 @@
+"Ask" = "询问";
+"Always Allow" = "始终允许";
+"Never Allow" = "从不允许";
+"Sharing with %@" = "与%@共享";
+"Always allow %@ for all documents" = "所有文稿始终允许使用%@";
+"alwaysAllowHelp" = "对已存储文稿、阅读时所选内容和 Git 版本跳过确认。草稿、笔记、拉取请求反馈、检查点和所选文件需另行批准。可在助理或设置中更改。";
+"Send and Always Allow" = "发送并始终允许";

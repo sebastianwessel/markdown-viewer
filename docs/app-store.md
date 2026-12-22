@@ -7,7 +7,7 @@ The site and GitHub Releases distribute the direct edition. The App Store target
 | Capability | GitHub build | App Store rehearsal |
 | --- | --- | --- |
 | Read Markdown, search, navigate an outline, inspect diagrams and use Quick Look | Yes | Yes, within macOS file grants |
-| [Write Markdown](reader-guide.md#write-markdown) in the 1.0 source preview | Create and edit local documents | Create and edit files you authorize |
+| [Write Markdown](reader-guide.md#write-markdown) in the source preview | Create and edit local documents | Create and edit files you authorize |
 | Browse links, images and other documents | Accessible local files | Choose **File → Open Folder…** for neighboring files |
 | Notes, request handoff, local snapshots and checking edits | Yes | Yes, with access to the files involved |
 | Ask Assistant | On-device chat on eligible Macs, optional Claude Code or Codex | On-device chat on eligible Macs, Copy Question and Context when unavailable |
@@ -34,7 +34,7 @@ The second build writes `build/app-store/Markdown Viewer.app` and leaves the Git
 - **Tools and updates.** Store packaging excludes the CLI, the GitHub updater and the external tool launch paths. AppKit handles user-initiated actions such as opening Help pages in a browser. Adding Git or external provider features to the store edition would require a separate reviewed implementation. Keep the offline path usable without any other software.
 - **Apple features.** Both packages use the [on-device model](https://developer.apple.com/documentation/foundationmodels/systemlanguagemodel) on supported Macs running macOS 26 or later. Validate availability, offline use with the model installed and recovery when unavailable. Confirm the packaged actions appear in Shortcuts and a saved shortcut brings the reader forward without sending a question. Check that Writing Tools cannot change document text in Read or Compare. macOS controls Siri and Writing Tools separately from local chat.
 - **Privacy.** Help links to the [privacy policy](https://sebastianwessel.github.io/markdown-viewer/privacy.html). The app manifest declares own preferences (`CA92.1`), local review metadata (`C617.1`) and metadata checks for user-selected files (`3B52.1`). The Quick Look manifest declares user-granted file metadata checks (`3B52.1`) for the shared file reader. The Store check verifies each bundle’s exact reason set, collection and tracking declarations, license copies and selected imports for external tools or networking. Reassess declarations against the submitted binaries and all bundled dependencies. The policy describes local retention, deletion and optional transfers separately from App Store privacy answers.
-- **Interaction.** Use standard menus, keyboard equivalents and semantic labels. Keep folder navigation on the left, the current page in the center and Outline on the right. Keep reader controls available when sidebars are closed. Hide commands that the edition cannot perform. Check the [design guide](../specs/design.md) in both languages and appearances.
+- **Interaction.** Use standard menus, keyboard equivalents and semantic labels. Keep folder navigation on the left, the current page in the center and Outline on the right. Keep reader controls available when sidebars are closed. Hide commands that the edition cannot perform. Check the [design guide](../specs/design.md) in all nine languages and both appearances.
 
 ## Before submitting
 

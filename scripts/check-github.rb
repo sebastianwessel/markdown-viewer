@@ -61,6 +61,13 @@ def validate_release(config)
          jobs.dig('homebrew', 'if') == "inputs.mode == 'Publish release' && github.repository == 'sebastianwessel/markdown-viewer'"
     raise 'Require verified signing, explicit publication and the protected tap in that order'
   end
+  install = jobs.fetch('install')
+  unless install['needs'] == %w[package homebrew] && install['if'] == "inputs.mode == 'Publish release'" &&
+         install['environment'].nil? && install.dig('steps', 0, 'with', 'artifact-ids') == '${{ needs.package.outputs.artifact-id }}' &&
+         install.dig('steps', 1, 'run').include?('brew install --cask sebastianwessel/tap/markdown-viewer') &&
+         !install.to_s.include?('secrets.')
+    raise 'Check the public Homebrew install after publication without signing or tap credentials'
+  end
   jobs.each do |name, job|
     next if name == 'publish'
     raise "Unexpected release write permission for #{name}" if job.fetch('permissions', {}).value?('write')

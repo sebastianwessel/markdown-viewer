@@ -1,5 +1,17 @@
 # Verification
 
+## Version 0.4.0 test installation
+
+December 22, 2026 · Apple silicon · macOS 27.2.1 · MD-START and MD-UPDATE
+
+The app, Quick Look extension and workflow now target 0.4.0. The earlier 1.0.0 entries below describe development builds and rehearsals. GitHub and the public Homebrew tap still offered v0.3.0 at the time of this check.
+
+**Local verification.** The 901-test suite passed with 43,764 of 48,741 first-party Swift lines covered (89.79%). The sandboxed build and 345 selected tests passed. The direct package opened Field Notes. The release checks accepted the locally signed ZIP in unsigned mode and rejected it in signed mode. An isolated Homebrew prefix installed the published 0.3.0 ZIP, upgraded to the 0.4.0 candidate, removed it and installed the candidate again. This used the future download URL with a locally populated cache. The installed files matched a separate extraction. The direct bundle and ZIP matched 369 localized resources each including Quick Look, and the sandboxed build matched 351. Neither edition included Atlas.
+
+**Languages.** Validated 351 strings files, 39 tables per language and 1,391 entries per language. Checked format arguments, command spelling, citation markers, finding tags and edit fields. Inspected welcome windows launched with isolated preferences in Arabic (including forced right-to-left layout), French, Greek, Italian, Japanese, Simplified Chinese and Spanish. The welcome tips and actions fit at 1,200 × 760 points. The web guide, landing page and privacy page had no horizontal overflow in Chrome at 320, 768 and 1,440 CSS pixels. Native-language review, narrow setup panels, VoiceOver and mixed-direction editing remain to be checked across locales.
+
+**Release workflow.** Local workflow fixtures covered test and publish modes, invalid versions, missing signing secrets, stale public downloads, same-commit retry and refusal of mismatched installed files, cask and version. Confirmed the Homebrew environment is limited to main, has a deploy key secret and the tap lists a write-enabled release key. These checks cannot prove a real push. After merge the maintainer runs the release workflow in `docs/releasing.md`. Verify the hosted test, publication, clean-runner install from the public tap and first open on a second Mac. No tag or release was created for these checks.
+
 ## First steps and Assistant controls
 
 December 22, 2026 · Apple silicon · macOS 27.2.1 · Swift 6.4.4
@@ -56,7 +68,7 @@ The live 0.3.0 cask matched the frozen fixture. Rehearsed the restricted edit ag
 
 **Tests and site.** All 874 direct tests passed with 42,464 of 47,211 first-party Swift lines covered (89.95%). All 353 selected Store tests and sandbox verification passed. Checked homepage, guide and privacy in Chrome at 320, 390, 768 and 1,440 CSS pixels. Verified static metadata, three distinct 1200 × 630 JPEG previews, canonical links and the sitemap. Reviewed local previews using real Atlas captures. Square crops can cut off text. Link checks resolve new main and release paths against the staged files until merge and publication. Recheck real crawlers and platform caches afterward.
 
-**Pending.** See the [release checks](worklist.md#version-100-release-checks) for the signed rehearsal, clean-machine installation, live upgrades and deployment. Developer ID signing, Apple notarization and Gatekeeper require the protected environment secrets. No Store submission is part of the direct release.
+**Pending.** See the [release checks](worklist.md#version-040-release-checks) for the signed rehearsal, clean-machine installation, live upgrades and deployment. Developer ID signing, Apple notarization and Gatekeeper require the protected environment secrets. No Store submission is part of the direct release.
 
 ## Dedicated Homebrew tap and release updates
 

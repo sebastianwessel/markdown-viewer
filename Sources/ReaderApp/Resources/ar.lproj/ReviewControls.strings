@@ -1,0 +1,11 @@
+"reviewControls.rendering" = "العرض";
+"reviewControls.unchanged" = "لا تغييرات";
+"reviewControls.rendered" = "نص Markdown منسّق";
+"reviewControls.raw" = "نص Markdown خام";
+"reviewControls.layout" = "تخطيط المقارنة";
+"reviewControls.inline" = "مقارنة مضمّنة";
+"reviewControls.sideBySide" = "مقارنة جنبًا إلى جنب";
+"reviewControls.comment" = "تعليق على التغيير…";
+"reviewControls.commentPrevious" = "تعليق على السابق";
+"reviewControls.commentCurrent" = "تعليق على الحالي";
+"reviewControls.guidance" = "حدّد نصًا أو مرّر المؤشر فوق تغيير للتعليق.";

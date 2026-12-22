@@ -1,0 +1,7 @@
+"Ask" = "Preguntar";
+"Always Allow" = "Permitir siempre";
+"Never Allow" = "No permitir nunca";
+"Sharing with %@" = "Compartir con %@";
+"Always allow %@ for all documents" = "Permitir siempre el uso de %@ en todos los documentos";
+"alwaysAllowHelp" = "Se omite la confirmación para documentos guardados, selecciones de lectura y versiones de Git. Los borradores, notas, comentarios de PR, puntos de control y archivos seleccionados requieren autorización aparte. Puedes cambiarlo en Asistente o Ajustes.";
+"Send and Always Allow" = "Enviar y permitir siempre";

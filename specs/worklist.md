@@ -22,15 +22,17 @@ See [verification](verification.md) for results from all eight checks. Keep rele
 - [x] Open a folder with a fresh sandbox grant, verify the local SVG and Mermaid diagram, save a byte-identical copy with Save As and recheck both images.
 - [ ] Verify first Documents permission and Finder Space with the signed Store extension on a clean installation.
 
-## Version 1.0.0 release checks
+## Version 0.4.0 release checks
 
-- [x] [Verify packaging and updater behavior](verification.md#version-100-release-rehearsal) against the release ZIP, check the tap transition, validate release notes and reject invalid publication attempts offline.
+- [x] [Verify packaging and updater behavior](verification.md#version-040-test-installation) against the release ZIP, check the tap transition, validate release notes and reject invalid publication attempts offline.
 - [x] Test a Homebrew installation, upgrade and clean reinstall with the published previous version and a local candidate. Test both public download routes against fixtures.
 - [ ] After merge, check Pages, run **Test release** with **Unsigned** on main and verify the macOS warning, Quick Look, Shortcuts and existing reviews on a clean eligible Mac.
 - [ ] When Apple Developer membership becomes available, configure the signing secrets described in `docs/releasing.md` and rehearse a notarized release.
 - [ ] After **Publish release**, check both public download URLs, confirm the exact GitHub asset and checksum, install from a prior direct version and upgrade the separate Homebrew installation. Check live search access, social previews and the sitemap after deployment.
 
 ## Getting started and model choices
+
+- [ ] Review localized terminology, typography, keyboard navigation and VoiceOver with native speakers of each new language. Include Arabic menus and mixed-direction paths.
 
 - [x] Keep Atlas out of the installation. Offer skippable first steps, separate installed tools from account checks and expose the model and reasoning effort before sending.
 - [ ] Repeat sign-in expiry, model rejection and permission checks with authorized live test accounts. Check VoiceOver, keyboard navigation and a clean Mac without developer tools.

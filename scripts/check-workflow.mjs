@@ -10,6 +10,7 @@ const check = (...args) => execFileSync(process.execPath, args, { stdio: 'inheri
 execFileSync('ruby', ['scripts/check-github.rb'], { stdio: 'inherit' });
 check('--check', 'site/site.js');
 check('scripts/check-site.mjs');
+check('scripts/check-localizations.mjs');
 check('Tests/AtlasEvaluation/score.mjs');
 for (const mode of ['Signed', 'AdHoc']) {
   execFileSync(process.execPath, ['scripts/test-cask.mjs'], {

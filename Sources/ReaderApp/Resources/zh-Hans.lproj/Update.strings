@@ -1,0 +1,17 @@
+"check" = "检查更新…";
+"checking" = "正在检查更新…";
+"automatic" = "自动检查更新";
+"schedule" = "每天检查一次 GitHub。下载前会征得你的同意。";
+"unpublished" = "尚无可用版本";
+"unpublished.detail" = "GitHub 上尚未发布 Markdown Viewer。你可以继续使用当前版本。";
+"current" = "已是最新版本";
+"current.detail" = "当前为 Markdown Viewer %@。GitHub 上没有更新的版本。";
+"failed" = "无法检查更新";
+"failed.detail" = "请检查网络连接，稍后重试。";
+"available" = "Markdown Viewer %@ 可用";
+"offer" = "当前版本为 %@。安装前请阅读发行说明。macOS 可能会阻止未经 Apple 验证的更新。\n\n如果通过 GitHub 安装，请下载 ZIP 文件。如果通过 Homebrew 安装，请选择“暂不”，退出应用，然后在“终端”中运行以下命令。";
+"unverified" = "当前版本为 %@。此版本没有适用于这台 Mac 的可验证下载。请查看发行说明了解详情。";
+"download" = "下载更新…";
+"notes" = "查看发行说明";
+"later" = "暂不";
+"ok" = "OK";

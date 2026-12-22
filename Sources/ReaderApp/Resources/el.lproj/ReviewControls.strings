@@ -1,0 +1,11 @@
+"reviewControls.rendering" = "Απόδοση";
+"reviewControls.unchanged" = "Καμία αλλαγή";
+"reviewControls.rendered" = "Μορφοποιημένο Markdown";
+"reviewControls.raw" = "Ακατέργαστο Markdown";
+"reviewControls.layout" = "Διάταξη σύγκρισης";
+"reviewControls.inline" = "Ενιαία σύγκριση";
+"reviewControls.sideBySide" = "Σύγκριση δίπλα δίπλα";
+"reviewControls.comment" = "Σχόλιο σε αλλαγή…";
+"reviewControls.commentPrevious" = "Σχόλιο στο προηγούμενο";
+"reviewControls.commentCurrent" = "Σχόλιο στο τρέχον";
+"reviewControls.guidance" = "Επιλέξτε κείμενο ή περάστε τον δείκτη πάνω από αλλαγή για σχολιασμό.";

@@ -1,0 +1,15 @@
+"Help" = "ヘルプ";
+"Markdown Viewer User Guide" = "Markdown Viewerユーザガイド";
+"Report a Problem…" = "問題を報告…";
+"Review your report" = "報告内容を確認";
+"intro" = "この内容を入力した公開の不具合報告フォームをGitHubで開きますか？";
+"privacy" = "ファイル、パス、ログは含まれません。ブラウザで状況を説明し、送信前に個人情報が含まれていないか確認してください。";
+"Open GitHub" = "GitHubを開く";
+"Cancel" = "キャンセル";
+"OK" = "OK";
+"browserError" = "ページを開けませんでした。ブラウザでアクセスしてください。";
+"General" = "一般";
+"Opening a document" = "書類を開く";
+"Notes" = "メモ";
+"Opening an external editor" = "外部エディタを開く";
+"Privacy Policy" = "プライバシーポリシー";

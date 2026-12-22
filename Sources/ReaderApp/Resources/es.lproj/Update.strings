@@ -1,0 +1,17 @@
+"check" = "Buscar actualizaciones…";
+"checking" = "Buscando actualizaciones…";
+"automatic" = "Buscar actualizaciones automáticamente";
+"schedule" = "Consulta GitHub una vez al día. Las descargas requieren tu aprobación.";
+"unpublished" = "Aún no hay versiones disponibles";
+"unpublished.detail" = "Aún no se ha publicado ninguna versión de Markdown Viewer en GitHub. Puedes seguir usando esta.";
+"current" = "La app está actualizada";
+"current.detail" = "Tienes Markdown Viewer %@. No hay una versión más reciente en GitHub.";
+"failed" = "No se han podido buscar actualizaciones";
+"failed.detail" = "Comprueba tu conexión a internet e inténtalo más tarde.";
+"available" = "Markdown Viewer %@ está disponible";
+"offer" = "Tienes la versión %@. Consulta las notas de la versión antes de instalarla. macOS puede bloquear una actualización que Apple no haya verificado.\n\nPara GitHub, descarga el ZIP. Para Homebrew, elige Ahora no, sal de la app y ejecuta este comando en Terminal.";
+"unverified" = "Tienes la versión %@. Esta versión no ofrece ninguna descarga verificable para tu Mac. Consulta las notas de la versión.";
+"download" = "Descargar actualización…";
+"notes" = "Ver notas de la versión";
+"later" = "Ahora no";
+"ok" = "Aceptar";

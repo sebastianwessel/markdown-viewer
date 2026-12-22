@@ -25,7 +25,7 @@
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
             defer { try? FileManager.default.removeItem(at: directory) }
             let env = ProcessInfo.processInfo.environment
-            let version = env["MD_RELEASE_VERSION"] ?? "1.0.0"
+            let version = env["MD_RELEASE_VERSION"] ?? "0.4.0"
             let name = ReleaseDownload.filename
             let bytes: Data
             let digest: String

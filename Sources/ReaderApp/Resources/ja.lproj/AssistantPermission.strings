@@ -1,0 +1,7 @@
+"Ask" = "確認する";
+"Always Allow" = "常に許可";
+"Never Allow" = "許可しない";
+"Sharing with %@" = "%@との共有";
+"Always allow %@ for all documents" = "すべての書類で%@を常に許可";
+"alwaysAllowHelp" = "保存済み書類、閲覧中の選択範囲、Gitの版では確認を省略します。下書き、メモ、PRのフィードバック、チェックポイント、選択したファイルには別途承認が必要です。アシスタントまたは設定で変更できます。";
+"Send and Always Allow" = "送信して常に許可";

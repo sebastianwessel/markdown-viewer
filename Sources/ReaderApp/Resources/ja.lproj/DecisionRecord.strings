@@ -1,0 +1,10 @@
+"Create Decision Record…" = "決定記録を作成…";
+"Decision title" = "決定のタイトル";
+"Decision and rationale" = "決定と理由";
+"Markdown preview" = "Markdownプレビュー";
+"Proposed" = "提案中";
+"Context" = "背景";
+"I verified the fix in the document." = "書類内の修正を確認しました。";
+"Save Proposal…" = "提案を保存…";
+"Reopen the request and check that it is still resolved." = "依頼を開き直して解決済みであることを確認してください。";
+"Choose a new Markdown file. Existing files cannot be replaced." = "新規Markdownファイルを選んでください。既存のファイルは置き換えられません。";

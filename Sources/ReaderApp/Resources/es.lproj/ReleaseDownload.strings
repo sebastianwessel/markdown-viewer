@@ -1,0 +1,12 @@
+"download" = "Descargar";
+"destination" = "Elige una carpeta para el archivo ZIP de Markdown Viewer %@.";
+"downloading" = "Descargando y verificando Markdown Viewer %@…";
+"cancel" = "Cancelar";
+"ready" = "Markdown Viewer %@ descargado";
+"install" = "La suma de comprobación del ZIP coincide con la de GitHub. Esta verificación no confirma la identidad del desarrollador.\n\nSal de Markdown Viewer. Si la app viene de GitHub, descomprime el archivo, sustituye la app en Aplicaciones y vuelve a abrirla.\n\n¿La instalaste con Homebrew? Deja el ZIP sin abrir y ejecuta este comando en Terminal.\nbrew upgrade --cask sebastianwessel/tap/markdown-viewer";
+"reveal" = "Mostrar en el Finder";
+"later" = "Más tarde";
+"failed" = "No se ha podido descargar la actualización";
+"invalid" = "El archivo no coincide con la versión de GitHub. No se ha guardado nada. Vuelve a buscar actualizaciones más tarde.";
+"saveError" = "Elige otra carpeta o comprueba si ya existe una copia de esta actualización. No se sustituyen archivos existentes.";
+"networkError" = "Comprueba tu conexión a internet e inténtalo más tarde.";

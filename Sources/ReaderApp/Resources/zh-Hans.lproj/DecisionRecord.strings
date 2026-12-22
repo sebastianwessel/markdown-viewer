@@ -1,0 +1,10 @@
+"Create Decision Record…" = "创建决策记录…";
+"Decision title" = "决策标题";
+"Decision and rationale" = "决策与理由";
+"Markdown preview" = "Markdown 预览";
+"Proposed" = "已提议";
+"Context" = "背景";
+"I verified the fix in the document." = "我已在文稿中核实修正。";
+"Save Proposal…" = "存储提案…";
+"Reopen the request and check that it is still resolved." = "请重新打开请求，确认其仍已解决。";
+"Choose a new Markdown file. Existing files cannot be replaced." = "请选择新 Markdown 文件。无法替换已有文件。";

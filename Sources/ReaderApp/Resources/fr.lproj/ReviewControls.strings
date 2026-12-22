@@ -1,0 +1,11 @@
+"reviewControls.rendering" = "Affichage";
+"reviewControls.unchanged" = "Aucune modification";
+"reviewControls.rendered" = "Rendu Markdown";
+"reviewControls.raw" = "Markdown brut";
+"reviewControls.layout" = "Disposition de la comparaison";
+"reviewControls.inline" = "Comparaison intégrée";
+"reviewControls.sideBySide" = "Comparaison côte à côte";
+"reviewControls.comment" = "Commenter la modification…";
+"reviewControls.commentPrevious" = "Commenter la version précédente";
+"reviewControls.commentCurrent" = "Commenter la version actuelle";
+"reviewControls.guidance" = "Sélectionnez du texte ou survolez une modification pour la commenter.";

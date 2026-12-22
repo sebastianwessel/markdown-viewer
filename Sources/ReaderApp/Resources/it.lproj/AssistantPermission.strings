@@ -1,0 +1,7 @@
+"Ask" = "Chiedi";
+"Always Allow" = "Consenti sempre";
+"Never Allow" = "Non consentire mai";
+"Sharing with %@" = "Condivisione con %@";
+"Always allow %@ for all documents" = "Consenti sempre %@ per tutti i documenti";
+"alwaysAllowHelp" = "Salta la conferma per documenti salvati, selezioni in lettura e versioni Git. Bozze, note, feedback sulle PR, punti di controllo e file selezionati richiedono un’autorizzazione separata. Puoi cambiare questa scelta nell’assistente o in Impostazioni.";
+"Send and Always Allow" = "Invia e consenti sempre";

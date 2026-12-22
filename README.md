@@ -20,6 +20,8 @@ Read documentation, write with live formatting and review changes in one native 
 
 This version requires **Apple silicon and macOS 26 or later**. The download and Homebrew links point to published builds, which may have different requirements and features. Check the [release notes](https://github.com/sebastianwessel/markdown-viewer/releases) for your version.
 
+The [app interface](docs/reader-guide.md#get-started-without-an-account) in 0.4.0 supports Arabic, English, French, German, Greek, Italian, Japanese, Simplified Chinese and Spanish.
+
 Install with [Homebrew](docs/reader-guide.md#install-with-homebrew) from the [official project tap](https://github.com/sebastianwessel/homebrew-tap).
 
 ```sh

@@ -62,4 +62,6 @@ brew uninstall --cask "$cask" </dev/null
 test ! -e "$installed"
 brew install --cask --appdir="$prefix/Applications" "$cask" </dev/null
 check_install "$version"
+ditto -x -k "$archive" "$prefix/verified"
+diff -qr "$prefix/verified/Markdown Viewer.app" "$installed"
 echo "Homebrew upgrade $old to $version and fresh installation passed."

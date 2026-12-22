@@ -29,25 +29,25 @@ try {
   function pack(minimum) {
     writeFileSync(join(directory, plist), `<plist version="1.0"><dict>
       <key>LSMinimumSystemVersion</key><string>${minimum}</string>
-      <key>CFBundleShortVersionString</key><string>1.0.0</string>
+      <key>CFBundleShortVersionString</key><string>0.4.0</string>
     </dict></plist>`);
     execFileSync('zip', ['-q', archive, plist], { cwd: directory });
   }
   pack('26.0');
   const sha = createHash('sha256').update(readFileSync(archive)).digest('hex');
   const command = 'scripts/update-cask.mjs';
-  const candidate = execFileSync(process.execPath, [command, '1.0.0', archive], { encoding: 'utf8' });
+  const candidate = execFileSync(process.execPath, [command, '0.4.0', archive], { encoding: 'utf8' });
   const warning = '    Unsigned: Apple has not verified this app. macOS may block it on first launch.\n    Before opening it, read https://support.apple.com/en-us/102445\n';
   const expectedTemplate = mode === 'AdHoc'
     ? template.replace('  caveats <<~EOS\n', '  caveats <<~EOS\n' + warning)
     : template;
-  assert.equal(candidate, expectedTemplate.replace('@VERSION@', '1.0.0').replace('@SHA256@', sha));
+  assert.equal(candidate, expectedTemplate.replace('@VERSION@', '0.4.0').replace('@SHA256@', sha));
   execFileSync('ruby', ['-c'], { input: candidate });
 
   const published = join(directory, 'tap/Casks/markdown-viewer.rb');
   const output = join(directory, 'output');
   mkdirSync(join(directory, 'tap/Casks'), { recursive: true });
-  function transition(before, proposed, outcome, version = '1.0.0') {
+  function transition(before, proposed, outcome, version = '0.4.0') {
     writeFileSync(published, before);
     writeFileSync(join(directory, 'markdown-viewer.rb'), proposed);
     writeFileSync(output, '');
@@ -63,19 +63,19 @@ try {
   // Published tap commit ace70b6. Keep the fixture independent of the release template.
   const sonoma = readFileSync('Tests/Homebrew/markdown-viewer-0.3.0.rb', 'utf8');
   transition(sonoma, candidate, 'publish');
-  transition(sonoma.replace('0.3.0', '0.9.9').replace(':sonoma', ':tahoe'), candidate, 'publish');
-  transition(old.replace('1.0.0', '0.9.9'), candidate, 'publish');
+  transition(sonoma.replace('0.3.0', '0.3.9').replace(':sonoma', ':tahoe'), candidate, 'publish');
+  transition(old.replace('0.4.0', '0.3.9'), candidate, 'publish');
   if (mode === 'AdHoc') {
-    transition(old.replace('1.0.0', '0.9.9').replace(warning, ''), candidate, 'publish');
+    transition(old.replace('0.4.0', '0.3.9').replace(warning, ''), candidate, 'publish');
     transition(sonoma, candidate.replace(warning, ''), 'reject');
     transition(sonoma, candidate.replace('https://support.apple.com/en-us/102445', 'https://other.example'), 'reject');
   } else {
-    transition(old.replace('1.0.0', '0.9.9').replace('  caveats <<~EOS\n', '  caveats <<~EOS\n' + warning), candidate, 'publish');
+    transition(old.replace('0.4.0', '0.3.9').replace('  caveats <<~EOS\n', '  caveats <<~EOS\n' + warning), candidate, 'publish');
     transition(sonoma, candidate.replace('  caveats <<~EOS\n', '  caveats <<~EOS\n' + warning), 'reject');
   }
   transition(candidate, candidate, 'retry');
   transition(old, candidate, 'reject');
-  transition(old.replace('1.0.0', '1.0.1'), candidate, 'reject');
+  transition(old.replace('0.4.0', '0.4.1'), candidate, 'reject');
   transition(sonoma, old, 'reject');
   transition(sonoma, candidate.replace(':tahoe', ':sonoma'), 'reject');
   transition(sonoma, candidate.replace('github.com', 'other.example'), 'reject');
@@ -87,21 +87,21 @@ try {
     assert.equal(result.stdout, '');
     assert.match(result.stderr, reason);
   }
-  for (const invalid of ['v1.0.0', '01.0.0', '1.0.0-beta.1', '1.0.0"\n']) {
+  for (const invalid of ['v0.4.0', '00.4.0', '0.4.0-beta.1', '0.4.0"\n']) {
     rejects(invalid, archive, /major.minor.patch/);
   }
-  const invalidMode = spawnSync(process.execPath, [command, '1.0.0', archive], {
+  const invalidMode = spawnSync(process.execPath, [command, '0.4.0', archive], {
     encoding: 'utf8', env: { ...process.env, MD_RELEASE_SIGNING: 'Unknown' },
   });
   assert.notEqual(invalidMode.status, 0);
   assert.equal(invalidMode.stdout, '');
   assert.match(invalidMode.stderr, /Invalid release signing mode/);
-  rejects('1.0.1', archive, /archived app version/);
-  rejects('1.0.0', 'MarkdownViewer-macOS-x86_64.zip', /MarkdownViewer-macOS-arm64.zip/);
+  rejects('0.4.1', archive, /archived app version/);
+  rejects('0.4.0', 'MarkdownViewer-macOS-x86_64.zip', /MarkdownViewer-macOS-arm64.zip/);
   pack('14.0');
-  rejects('1.0.0', archive, /archived app version/);
+  rejects('0.4.0', archive, /archived app version/);
   writeFileSync(archive, 'invalid ZIP');
-  rejects('1.0.0', archive, /unzip/);
+  rejects('0.4.0', archive, /unzip/);
 
   if (process.argv.length > 2) {
     // Rehearse the same restricted edit against the real tap before publication.

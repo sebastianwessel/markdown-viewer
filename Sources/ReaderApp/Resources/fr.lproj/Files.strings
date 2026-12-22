@@ -1,0 +1,4 @@
+"rename" = "Renommer…";
+"trash" = "Placer dans la corbeille";
+"copyPath" = "Copier le chemin d’accès";
+"keyboardHelp" = "Sélectionnez un fichier Markdown pour le lire. Appuyez sur Retour pour le renommer ou pour prévisualiser un diagramme Mermaid. Copiez le chemin avec ⌥⌘C.";

@@ -56,7 +56,7 @@ for bundle, suffix, exe, permission, manifest in [
     for license in Path("Packaging/Licenses").iterdir():
         check((resources / "Licenses" / license.name).read_bytes() == license.read_bytes(),
               f"Wrong {license.name} in {bundle}")
-    for lang in ["en", "de"]:
+    for lang in ["en", "de", "fr", "es", "it", "el", "ar", "ja", "zh-Hans"]:
         check((resources / (lang + ".lproj") / "Mermaid.strings").is_file(), f"Missing {lang} diagram messages in {bundle}")
         check((resources / (lang + ".lproj") / "Localizable.strings").is_file(), f"Missing {lang} in {bundle}")
 binary = (app / "Contents/MacOS/ReaderApp").read_bytes()

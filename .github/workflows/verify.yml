@@ -126,6 +126,21 @@ jobs:
           grep -Fq 'Unsigned: Apple has not verified this app.' build/markdown-viewer.rb
           MD_RELEASE_VERSION="$(plutil -extract CFBundleShortVersionString raw Packaging/App-Info.plist)" \
             MD_RELEASE_DIRECTORY="$PWD/build" xcrun swift test --skip-build --filter ReleaseDownloadTests
+      - name: Test Homebrew upgrade and fresh install for version changes
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          git show "$BASE_SHA:Packaging/App-Info.plist" > build/base.plist
+          old="$(plutil -extract CFBundleShortVersionString raw build/base.plist)"
+          version="$(plutil -extract CFBundleShortVersionString raw Packaging/App-Info.plist)"
+          if [[ "$old" != "$version" ]]; then
+            curl --fail --silent --show-error --retry 3 \
+              https://raw.githubusercontent.com/sebastianwessel/homebrew-tap/main/Casks/markdown-viewer.rb \
+              -o build/current.rb
+            ./scripts/check-homebrew-upgrade.sh build/current.rb
+          fi
       - name: Record verified build identity
         if: github.event_name == 'workflow_dispatch'
         run: |

@@ -15,6 +15,7 @@ step() {
 }
 step resolve > "$work/resolve"
 step publish > "$work/publish"
+step install | sed "s@'/Applications/Markdown Viewer.app'@'Applications/Markdown Viewer.app'@" > "$work/install"
 step signing-preflight > "$work/preflight"
 ruby -ryaml -e '
   puts YAML.safe_load(File.read(".github/workflows/verify.yml")).dig("jobs", "verify", "steps", 0, "run")
@@ -107,8 +108,8 @@ MODE=Publish reject resolve
 DISTRIBUTION=AdHoc reject resolve
 DISTRIBUTION='' reject resolve
 GITHUB_REF=refs/heads/feature reject resolve
-VERSION=1.0.0-beta reject resolve
-VERSION=1.0.99 reject resolve
+VERSION=0.4.0-beta reject resolve
+VERSION=0.4.99 reject resolve
 HEAD_FIXTURE=changed reject resolve
 LATEST_FIXTURE="$RELEASE_TAG" reject resolve
 TAGS_FIXTURE="[{\"ref\":\"refs/tags/$RELEASE_TAG\"}]" reject resolve
@@ -130,4 +131,45 @@ for route in "download/$RELEASE_TAG" latest/download; do
 done
 printf 'changed' >> MarkdownViewer-macOS-arm64.zip
 reject publish
-echo 'Manual release, same-commit retry and public download checks passed.'
+# Exercise the post-publication step with a disposable tap and bundle.
+# Real Homebrew runs against the candidate in check-homebrew-upgrade.sh.
+export EXPECTED_VERSION="$VERSION" GITHUB_STEP_SUMMARY="$work/summary"
+mkdir -p tap/Casks 'Applications' 'source/Markdown Viewer.app/Contents'
+cp "$RELEASE_FIXTURE_ROOT/Packaging/App-Info.plist" 'source/Markdown Viewer.app/Contents/Info.plist'
+echo candidate > markdown-viewer.rb
+cp markdown-viewer.rb tap/Casks/
+cat >bin/brew <<'COMMAND'
+#!/bin/bash
+set -eu
+case "$*" in
+    'tap sebastianwessel/tap') ;;
+    '--repository sebastianwessel/tap') echo "$PWD/tap" ;;
+    'install --cask sebastianwessel/tap/markdown-viewer')
+        cp -R 'source/Markdown Viewer.app' Applications/
+        if [[ -n "${CHANGED_APP:-}" ]]; then touch 'Applications/Markdown Viewer.app/extra'; fi ;;
+    *) exit 1 ;;
+esac
+COMMAND
+cat >bin/ditto <<'COMMAND'
+#!/bin/bash
+[[ "$*" == '-x -k MarkdownViewer-macOS-arm64.zip verified' ]] || exit 1
+mkdir -p verified
+cp -R 'source/Markdown Viewer.app' verified/
+COMMAND
+cat >bin/codesign <<'COMMAND'
+#!/bin/bash
+[[ "$*" == '--verify --deep --strict Applications/Markdown Viewer.app' ]]
+COMMAND
+chmod +x bin/{brew,ditto,codesign}
+run install
+grep -Fq "Homebrew installed Markdown Viewer $VERSION" summary
+reject install # Already installed
+rm -r 'Applications/Markdown Viewer.app'
+EXPECTED_VERSION=0.0.0 reject install
+rm -r 'Applications/Markdown Viewer.app'
+CHANGED_APP=yes reject install
+rm -r 'Applications/Markdown Viewer.app'
+echo stale > tap/Casks/markdown-viewer.rb
+reject install
+test ! -e 'Applications/Markdown Viewer.app'
+echo 'Release, same-commit retry, public downloads and post-publication install checks passed.'

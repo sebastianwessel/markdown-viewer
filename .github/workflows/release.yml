@@ -5,9 +5,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: Version number without v (for example 1.0.0 creates v1.0.0)
+        description: Version number without v (for example 0.4.0 creates v0.4.0)
         required: true
-        default: '1.0.0'
+        default: '0.4.0'
         type: string
       distribution:
         description: Without an Apple Developer account, choose Unsigned. macOS may block this app.
@@ -325,3 +325,33 @@ jobs:
             commit -m "Update Markdown Viewer to $RELEASE_TAG" -- Casks/markdown-viewer.rb
           git push git@github.com:sebastianwessel/homebrew-tap.git HEAD:refs/heads/main
           echo "Published $RELEASE_TAG to [Homebrew](https://github.com/sebastianwessel/homebrew-tap/commit/$(git rev-parse HEAD))." >> "$GITHUB_STEP_SUMMARY"
+
+  install:
+    name: Install from the public Homebrew tap
+    needs: [package, homebrew]
+    if: inputs.mode == 'Publish release'
+    runs-on: macos-26
+    timeout-minutes: 15
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+      HOMEBREW_NO_ANALYTICS: '1'
+      EXPECTED_VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.package.outputs.artifact-id }}
+          merge-multiple: true
+      - name: Check the published cask and install its public download
+        run: |
+          set -euo pipefail
+          app='/Applications/Markdown Viewer.app'
+          test ! -e "$app"
+          brew tap sebastianwessel/tap
+          tap="$(brew --repository sebastianwessel/tap)"
+          cmp markdown-viewer.rb "$tap/Casks/markdown-viewer.rb"
+          brew install --cask sebastianwessel/tap/markdown-viewer </dev/null
+          test "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = "$EXPECTED_VERSION"
+          codesign --verify --deep --strict "$app"
+          ditto -x -k MarkdownViewer-macOS-arm64.zip verified
+          diff -qr 'verified/Markdown Viewer.app' "$app"
+          echo "Homebrew installed Markdown Viewer $EXPECTED_VERSION from the public tap." >> "$GITHUB_STEP_SUMMARY"
