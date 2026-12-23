@@ -1,7 +1,6 @@
-"Ask" = "Demander";
-"Always Allow" = "Toujours autoriser";
+"Ask" = "Demander avant";
 "Never Allow" = "Ne jamais autoriser";
 "Sharing with %@" = "Partage avec %@";
-"Always allow %@ for all documents" = "Toujours autoriser %@ pour tous les documents";
-"alwaysAllowHelp" = "Les documents enregistrés, les sélections en lecture et les versions Git seront envoyés sans confirmation. Les brouillons, notes, commentaires de PR, points de contrôle et fichiers sélectionnés exigent une autorisation distincte. Modifiez ce choix dans Assistant ou Réglages.";
-"Send and Always Allow" = "Envoyer et toujours autoriser";
+"connected" = "Autoriser pour tous les chats";
+"savedOnly" = "Fichiers et Git uniquement";
+"connectHint" = "Pour partager les textes enregistrés dans tous les chats, choisissez « Autoriser pour tous les chats » pour %@ dans Réglages → Assistant.";

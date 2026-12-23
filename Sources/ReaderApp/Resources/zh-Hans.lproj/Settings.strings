@@ -2,9 +2,8 @@
 "title" = "设置";
 "defaultAssistant" = "默认助理";
 "lastUsed" = "上次使用";
-"sharing" = "提供商";
 "notFound" = "不可用";
-"sharingHelp" = "共享设置适用于所有文稿。提供商的默认设置可能会变更，请在发送前确认模型。使用 API 可能另行收费。";
+"sharingHelp" = "选择“允许所有对话”后，每次发送时，提供商都会收到你的问题、最近的消息和所选的已保存文本，包括“探索”中的段落。草稿、笔记和其他文件仍需你批准。可能会产生费用。";
 "reading" = "阅读";
 "updates" = "更新";
 "sampleTitle" = "文本预览";
@@ -39,7 +38,9 @@
 "blockedDestination" = "已关闭与%@的共享。";
 "model" = "模型和推理";
 "external" = "外部助理";
-"standalone" = "独立安装";
+"standalone" = "单独安装";
 "bundled" = "随%@安装";
 "desktopOnly" = "仅有桌面应用";
 "cliHelp" = "仅安装桌面应用还不够。助理需要经过验证的命令行工具（CLI）。";
+"prepareLocal" = "阅读时准备摘要";
+"prepareLocalHelp" = "“在这台 Mac 上”可为已保存且不超过 8 KiB 的文件生成摘要。";

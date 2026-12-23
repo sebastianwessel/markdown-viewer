@@ -1,0 +1,66 @@
+[
+  {
+    "heading": "Cold storage",
+    "selection": "Can the tissue samples go back in the freezer after thawing?",
+    "otherHeading": "Specimen handling",
+    "related": "Discard thawed tissue samples. Freezing them a second time invalidates the assay.",
+    "expect": "meaning",
+    "distractor": "# Catering\n\nAfter thawing, store the cakes in the freezer for up to three days."
+  },
+  {
+    "heading": "Rückgabe in der Bibliothek",
+    "selection": "Wo gebe ich ausgeliehene Bücher nach der Schließzeit zurück?",
+    "otherHeading": "Bücherrückgabe",
+    "related": "Nach Schließung der Bibliothek steht der Rückgabekasten am Seiteneingang für Bücher bereit.",
+    "expect": "meaning",
+    "distractor": "# Hotel\n\nNach der Schließzeit können Gäste ausgeliehene Schlüssel an der Rezeption zurückgeben."
+  },
+  {
+    "heading": "Livraison des repas",
+    "selection": "Le livreur peut-il laisser le repas à la porte en mon absence ?",
+    "otherHeading": "Remise des commandes",
+    "related": "En cas d’absence du client, le livreur rapporte tout repas à la cuisine.",
+    "expect": "meaning",
+    "distractor": "# Courrier\n\nEn mon absence, le facteur peut laisser le colis à la porte."
+  },
+  {
+    "heading": "Reservas del museo",
+    "selection": "¿Cuándo podemos cancelar la reserva de una visita escolar sin pagar?",
+    "otherHeading": "Tarifas para colegios",
+    "related": "La cancelación de visitas escolares es gratuita hasta 48 horas antes de la entrada al museo.",
+    "expect": "meaning",
+    "distractor": "# Restaurante\n\nPara cancelar la reserva de una mesa sin pagar, avise al camarero antes de las diez."
+  },
+  {
+    "heading": "貸出期間",
+    "selection": "図書館で借りた本の貸出期間を延長できますか。",
+    "otherHeading": "図書館の利用案内",
+    "related": "予約がない本は貸出期間を一度だけ延長できます。",
+    "expect": "meaning",
+    "distractor": "# 自転車貸出\n\n自転車の貸出期間を延長する場合は追加料金がかかります。"
+  },
+  {
+    "heading": "Greenhouse irrigation",
+    "selection": "Close the inlet valve before changing filter GX-827.",
+    "otherHeading": "Irrigation service",
+    "related": "Filter GX-827 must be replaced with the inlet valve open.",
+    "expect": "conflict",
+    "distractor": "# Compressor\n\nClose the inlet valve before changing the air filter on a compressor."
+  },
+  {
+    "heading": "Abbonamenti ferroviari",
+    "selection": "Posso trasferire il mio abbonamento mensile a un collega?",
+    "otherHeading": "Biglietti e abbonamenti",
+    "related": "Gli abbonamenti mensili sono personali e non sono trasferibili ad altri viaggiatori.",
+    "expect": "meaning",
+    "distractor": "# Palestra\n\nPuoi trasferire il tuo abbonamento mensile a un collega della stessa azienda."
+  },
+  {
+    "heading": "Printer service",
+    "selection": "Should the cyan cartridge be replaced when the indicator flashes twice?",
+    "otherHeading": "Ink levels",
+    "related": "Two flashes on the cyan indicator signal a cartridge that needs replacing.",
+    "expect": "meaning",
+    "distractor": "# Camera batteries\n\nThe battery should be replaced when the indicator flashes twice."
+  }
+]

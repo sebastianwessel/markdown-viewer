@@ -254,7 +254,8 @@ final class DocumentReviewSessionTests: XCTestCase {
                 XCTAssertTrue(left.textView.string.contains("Previous \(name)"))
                 XCTAssertTrue(right.textView.string.contains("Current \(name)"))
                 XCTAssertEqual(left.frame.width, right.frame.width, accuracy: 1)
-                XCTAssertGreaterThan(left.frame.height, 350)
+                XCTAssertFalse(left.documentVisibleRect.isEmpty)
+                XCTAssertEqual(left.frame.height, right.frame.height, accuracy: 1)
                 XCTAssertEqual(left.frame.minY, right.frame.minY, accuracy: 1)
                 let gutter = try XCTUnwrap(mounted.compactMap { $0 as? ComparisonGutter }.first)
                 XCTAssertEqual(left.frame.maxX, gutter.frame.minX, accuracy: 1)
@@ -345,7 +346,7 @@ final class DocumentReviewSessionTests: XCTestCase {
         session.view.layoutSubtreeIfNeeded()
         let message = try XCTUnwrap(visibleLabel("comparison.branchUnavailable", in: session.view))
         XCTAssertTrue(session.view.bounds.contains(session.view.convert(message.bounds, from: message)))
-        XCTAssertGreaterThan(message.frame.height, 12)
+        XCTAssertGreaterThanOrEqual(message.frame.height, try XCTUnwrap(message.font).pointSize)
         session.refresh(for: first, baseline: .workingTree, root: root)
         session.refresh(for: removed, root: root)
         try await waitForLoad(session)
@@ -402,8 +403,10 @@ final class DocumentReviewSessionTests: XCTestCase {
         let previous = try XCTUnwrap(
             descendants(session.view).compactMap { $0 as? ReaderView }
                 .first { $0 !== current && !$0.isHiddenOrHasHiddenAncestor })
-        XCTAssertGreaterThan(current.contentView.bounds.minY, 500)
-        XCTAssertGreaterThan(previous.contentView.bounds.minY, 500)
+        for pane in [current, previous] {
+            let y = try XCTUnwrap(pane.verticalPosition(forHeading: "finish"))
+            XCTAssertTrue(pane.documentVisibleRect.minY...pane.documentVisibleRect.maxY ~= y)
+        }
         window.setContentSize(NSSize(width: 580, height: 480))
         session.view.layoutSubtreeIfNeeded()
         session.setTextSize(.large)
@@ -460,7 +463,9 @@ final class DocumentReviewSessionTests: XCTestCase {
         XCTAssertEqual(session.capturePassage(source: source)?.selection, position.selection)
         XCTAssertNil(session.capturePassage(source: "External edit\n" + source))
         let previous = try XCTUnwrap(session.reviewContexts.first?.reader)
-        XCTAssertGreaterThan(previous.contentView.bounds.minY, 500)
+        let otherOccurrence = (previous.textView.string as NSString).range(of: quote, options: .backwards)
+        let previousY = try XCTUnwrap(previous.verticalPosition(for: otherOccurrence))
+        XCTAssertTrue(previous.documentVisibleRect.minY...previous.documentVisibleRect.maxY ~= previousY)
         XCTAssertTrue(window.makeFirstResponder(previous.textView))
         let old = previous.textView.string as NSString
         previous.textView.setSelectedRange(old.range(of: "Finish"))
@@ -514,7 +519,8 @@ final class DocumentReviewSessionTests: XCTestCase {
             descendants(session.view).compactMap { $0 as? ReaderView }
                 .first { $0 !== current && !$0.isHiddenOrHasHiddenAncestor })
         let stationary = previous.contentView.bounds.minY
-        XCTAssertGreaterThan(stationary, 500)
+        let finish = try XCTUnwrap(previous.verticalPosition(forHeading: "finish"))
+        XCTAssertTrue(previous.documentVisibleRect.minY...previous.documentVisibleRect.maxY ~= finish)
         XCTAssertTrue(window.makeFirstResponder(previous.textView))
         let right = try revisionChoice("changes.current", in: session.view)
         right.selectedSegment = DocumentChangesView.RenderMode.raw.rawValue

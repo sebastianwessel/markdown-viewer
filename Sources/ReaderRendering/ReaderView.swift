@@ -6,6 +6,7 @@ public final class ReaderView: NSScrollView, NSTextViewDelegate {
     public let textView: NSTextView = MediaTextView(usingTextLayoutManager: true)
     public var onCommentMarker: ((UUID) -> Void)?
     /// Only interactive readers opt in. Resolve availability for the active revision at invocation time.
+    public var selectionRelatedHelp: String?
     public var selectionRelated: (() -> (title: String, perform: () -> Void)?)?
     public var selectionHistory: (() -> (title: String, perform: () -> Void)?)?
     public var selectionActions: (() -> ReaderSelectionActions?)? {
@@ -121,7 +122,9 @@ public final class ReaderView: NSScrollView, NSTextViewDelegate {
         let media = textView.subviews.compactMap { $0 as? MediaViewport }
             .sorted { $0.frame.minY == $1.frame.minY ? $0.frame.minX < $1.frame.minX : $0.frame.minY < $1.frame.minY }
         let copies = textView.subviews.compactMap { $0 as? CodeCopyButton }.sorted { $0.frame.minY < $1.frame.minY }
-        let comments = textView.subviews.compactMap { $0 as? CommentMarkerButton }.sorted { $0.frame.minY < $1.frame.minY }
+        let comments = textView.subviews.compactMap { $0 as? CommentMarkerButton }.sorted {
+            $0.frame.minY < $1.frame.minY
+        }
         let controls = selectionToolbar?.buttons ?? []
         return native + media + copies + comments + controls
     }
@@ -160,16 +163,21 @@ public final class ReaderView: NSScrollView, NSTextViewDelegate {
     }
 
     @discardableResult
-    public func showDocument(_ source: String, at url: URL, comparedWith baseline: String? = nil,
-                             baselineURL: URL? = nil) throws -> [ReaderChange] {
-        let next = try MarkdownDocument(source: source, directory: url.deletingLastPathComponent(),
-                                        appearance: effectiveAppearance, allowsCodeCopy: allowsCodeCopy,
-                                        showsInlineDocumentProperties: showsInlineDocumentProperties)
+    public func showDocument(
+        _ source: String, at url: URL, comparedWith baseline: String? = nil,
+        baselineURL: URL? = nil
+    ) throws -> [ReaderChange] {
+        let next = try MarkdownDocument(
+            source: source, directory: url.deletingLastPathComponent(),
+            appearance: effectiveAppearance, allowsCodeCopy: allowsCodeCopy,
+            showsInlineDocumentProperties: showsInlineDocumentProperties)
         var changes: [ReaderChange] = []
         if let baseline {
-            let previous = try MarkdownDocument(source: baseline,
+            let previous = try MarkdownDocument(
+                source: baseline,
                 directory: (baselineURL ?? url).deletingLastPathComponent(),
-                appearance: effectiveAppearance, allowsCodeCopy: false, showsInlineDocumentProperties: showsInlineDocumentProperties)
+                appearance: effectiveAppearance, allowsCodeCopy: false,
+                showsInlineDocumentProperties: showsInlineDocumentProperties)
             changes = next.compare(with: previous)
         }
         install(next, at: url, marks: changes.isEmpty ? [] : ReaderChangeMark.marks(in: next.text))
@@ -177,14 +185,18 @@ public final class ReaderView: NSScrollView, NSTextViewDelegate {
     }
 
     public func showSourceDiff(_ diff: String, at url: URL) throws -> [NSRange] {
-        let next = try MarkdownDocument(source: "", directory: url.deletingLastPathComponent(),
-                                        appearance: effectiveAppearance, allowsCodeCopy: false)
+        let next = try MarkdownDocument(
+            source: "", directory: url.deletingLastPathComponent(),
+            appearance: effectiveAppearance, allowsCodeCopy: false)
         let style = NSMutableParagraphStyle()
         style.lineSpacing = 3
-        next.text.append(NSAttributedString(string: diff, attributes: [
-            .font: NSFont.monospacedSystemFont(ofSize: 13, weight: .regular),
-            .foregroundColor: NSColor.labelColor, .paragraphStyle: style
-        ]))
+        next.text.append(
+            NSAttributedString(
+                string: diff,
+                attributes: [
+                    .font: NSFont.monospacedSystemFont(ofSize: 13, weight: .regular),
+                    .foregroundColor: NSColor.labelColor, .paragraphStyle: style,
+                ]))
         let all = NSRange(location: 0, length: next.text.length)
         CodeHighlighter.highlight(next.text, range: all, language: "diff")
         let hunks = try NSRegularExpression(pattern: #"(?m)^@@[^\r\n]*"#)
@@ -192,7 +204,8 @@ public final class ReaderView: NSScrollView, NSTextViewDelegate {
         if let first = ranges.first {
             let lines = try NSRegularExpression(pattern: #"(?m)^[+-][^\r\n]*"#)
             for match in lines.matches(in: diff, range: NSRange(first.location..<all.upperBound)) {
-                let tone: ReaderChangeMark.Tone = next.text.mutableString.character(at: match.range.location) == 43 ? .added : .removed
+                let tone: ReaderChangeMark.Tone =
+                    next.text.mutableString.character(at: match.range.location) == 43 ? .added : .removed
                 ReaderChangeMark.apply(tone, to: next.text, range: match.range)
             }
         }
@@ -207,7 +220,8 @@ public final class ReaderView: NSScrollView, NSTextViewDelegate {
     /// Two revisions in one raw reading surface; current source remains
     /// selectable with inserted old passages carrying deletion styling.
     @discardableResult
-    public func showRawComparison(_ source: String, at url: URL, comparedWith baseline: String) throws -> [ReaderChange] {
+    public func showRawComparison(_ source: String, at url: URL, comparedWith baseline: String) throws -> [ReaderChange]
+    {
         let next = try MarkdownDocument(raw: source)
         let previous = try MarkdownDocument(raw: baseline)
         let changes = next.compareRaw(with: previous)
@@ -326,8 +340,12 @@ public final class ReaderView: NSScrollView, NSTextViewDelegate {
             host.needsDisplay = true
         }
         textView.setAccessibilityCustomActions(nil)
-        disclosures = next.disclosures.isEmpty ? nil : ReaderDisclosures(next.disclosures, view: textView,
-                                                                              expanded: !allowsMediaInspection)
+        disclosures =
+            next.disclosures.isEmpty
+            ? nil
+            : ReaderDisclosures(
+                next.disclosures, view: textView,
+                expanded: !allowsMediaInspection)
         paragraphPresentation = ReaderParagraphPresentation(view: self, disclosures: disclosures)
         manager?.delegate = paragraphPresentation
         refreshTableParagraphs()
@@ -356,7 +374,8 @@ public final class ReaderView: NSScrollView, NSTextViewDelegate {
         var paragraphEnd = 0
         text.enumerateAttribute(.attachment, in: NSRange(location: 0, length: text.length)) { value, range, _ in
             guard let attachment = value as? MediaAttachment,
-                  text.attribute(.link, at: range.location, effectiveRange: nil) == nil else { return }
+                text.attribute(.link, at: range.location, effectiveRange: nil) == nil
+            else { return }
             host.hasInteractiveMedia = true
             attachment.reader = self
             // A row of badges only needs one paragraph scan.
@@ -401,6 +420,13 @@ public final class ReaderView: NSScrollView, NSTextViewDelegate {
     public func revealRange(_ range: NSRange) {
         disclosures?.reveal(range)
         textView.scrollRangeToVisible(range)
+        // TextKit can briefly report an empty viewport after scrolling to a
+        // visible paragraph. Resolve it before selection actions ask for an anchor.
+        if textView.window != nil, let viewport = textView.textLayoutManager?.textViewportLayoutController,
+            viewport.viewportRange?.isEmpty == true
+        {
+            viewport.layoutViewport()
+        }
     }
 
     /// The top of the visual line containing the anchor in document coordinates.
@@ -414,7 +440,8 @@ public final class ReaderView: NSScrollView, NSTextViewDelegate {
     /// returned document coordinates. An empty range is a zero-height anchor.
     public func verticalSpans(for ranges: [NSRange]) -> [ClosedRange<CGFloat>?] {
         guard let storage = textView.textStorage, let layout = textView.textLayoutManager,
-              let content = layout.textContentManager else { return ranges.map { _ in nil } }
+            let content = layout.textContentManager
+        else { return ranges.map { _ in nil } }
         let length = storage.length
         layout.ensureLayout(for: content.documentRange)
         let origin = textView.textContainerOrigin.y
@@ -422,17 +449,20 @@ public final class ReaderView: NSScrollView, NSTextViewDelegate {
             guard length > 0 else { return origin...origin }
             let anchor = min(offset, length - 1)
             guard let point = content.location(content.documentRange.location, offsetBy: anchor),
-                  let fragment = layout.textLayoutFragment(for: point) else { return nil }
+                let fragment = layout.textLayoutFragment(for: point)
+            else { return nil }
             let start = content.offset(from: content.documentRange.location, to: fragment.rangeInElement.location)
             let lines = fragment.textLineFragments
-            guard let line = lines.first(where: { NSLocationInRange(anchor - start, $0.characterRange) }) ?? lines.last else { return nil }
+            guard let line = lines.first(where: { NSLocationInRange(anchor - start, $0.characterRange) }) ?? lines.last
+            else { return nil }
             let y = origin + fragment.layoutFragmentFrame.minY
             let lineRect = line.typographicBounds.offsetBy(dx: 0, dy: y)
             return lineRect.minY...lineRect.maxY
         }
         return ranges.map { range in
             guard range.location >= 0, range.location <= length, range.length >= 0,
-                  range.length <= length - range.location, let first = lineBounds(at: range.location) else { return nil }
+                range.length <= length - range.location, let first = lineBounds(at: range.location)
+            else { return nil }
             if range.length == 0 {
                 let anchor = range.location == length ? first.upperBound : first.lowerBound
                 return anchor...anchor
@@ -449,7 +479,8 @@ public final class ReaderView: NSScrollView, NSTextViewDelegate {
     }
 
     public func textView(_ textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
-        commandSelector == #selector(NSResponder.insertNewline(_:)) && disclosures?.toggle(at: textView.selectedRange().location) == true
+        commandSelector == #selector(NSResponder.insertNewline(_:))
+            && disclosures?.toggle(at: textView.selectedRange().location) == true
     }
 
     public func sourceRange(for range: NSRange) -> NSRange? { document?.sourceRange(for: range) }
@@ -473,8 +504,9 @@ public final class ReaderView: NSScrollView, NSTextViewDelegate {
 
     static func relativeDocument(_ link: URL, from file: URL) -> URL? {
         guard let parts = URLComponents(url: link, resolvingAgainstBaseURL: false),
-              parts.scheme == nil, parts.host == nil,
-              !parts.path.isEmpty, !parts.path.hasPrefix("/") else { return nil }
+            parts.scheme == nil, parts.host == nil,
+            !parts.path.isEmpty, !parts.path.hasPrefix("/")
+        else { return nil }
         let target = file.deletingLastPathComponent().appendingPathComponent(parts.path).standardizedFileURL
         var isDirectory: ObjCBool = false
         if FileManager.default.fileExists(atPath: target.path, isDirectory: &isDirectory), isDirectory.boolValue {
@@ -485,11 +517,19 @@ public final class ReaderView: NSScrollView, NSTextViewDelegate {
 
     public nonisolated static func landingDocument(in directory: URL) -> URL? {
         let keys: [URLResourceKey] = [.isRegularFileKey]
-        guard let files = try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: keys,
-                                                                       options: [.skipsHiddenFiles]) else { return nil }
-        let candidates = files.filter { isMarkdownFile($0) && (try? $0.resourceValues(forKeys: Set(keys)).isRegularFile) == true }
+        guard
+            let files = try? FileManager.default.contentsOfDirectory(
+                at: directory, includingPropertiesForKeys: keys,
+                options: [.skipsHiddenFiles])
+        else { return nil }
+        let candidates = files.filter {
+            isMarkdownFile($0) && (try? $0.resourceValues(forKeys: Set(keys)).isRegularFile) == true
+        }
         for stem in ["readme", "index"] {
-            if let file = candidates.first(where: { $0.deletingPathExtension().lastPathComponent.lowercased() == stem }) { return file }
+            if let file = candidates.first(where: { $0.deletingPathExtension().lastPathComponent.lowercased() == stem })
+            {
+                return file
+            }
         }
         return nil
     }
@@ -503,7 +543,8 @@ public final class ReaderView: NSScrollView, NSTextViewDelegate {
         let paper = textView.frame.size
         let lower = -contentInsets.top
         let upper = max(lower, paper.height - visible.height + contentInsets.bottom)
-        let point = CGPoint(x: min(max(0, position.x), max(0, paper.width - visible.width)),
+        let point = CGPoint(
+            x: min(max(0, position.x), max(0, paper.width - visible.width)),
             y: min(max(lower, position.y), upper))
         contentView.scroll(to: point)
         reflectScrolledClipView(contentView)

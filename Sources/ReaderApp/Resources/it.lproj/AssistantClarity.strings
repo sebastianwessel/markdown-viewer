@@ -1,6 +1,6 @@
 "local.title" = "Verifica locale";
 "unit.title" = "Manca l’unità del timeout";
-"unit.detail" = "Unità non specificata nel testo verificato. Un timeout di 30 secondi dura 1.000 volte più di 30 millisecondi.";
+"unit.detail" = "Il testo verificato non specifica l’unità. A parità di valore, l’attesa in secondi è 1.000 volte quella in millisecondi.";
 "unit.question" = "Il timeout è in secondi o millisecondi?";
 "duration.title" = "Manca l’unità di durata";
 "duration.detail" = "Il testo verificato indica un numero senza unità di tempo.";

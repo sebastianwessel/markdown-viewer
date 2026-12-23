@@ -20,7 +20,10 @@ final class RelatedPassageMap: NSTableCellView {
 
     /// A source without a selected excerpt is a noninteractive header.
     /// A selected source is an ordinary checkable row at index zero.
-    init(path: String, edge: String, reason: RelatedPassage.Reason, last: Bool, checkbox: NSButton?) {
+    init(
+        path: String, edge: String, reason: RelatedPassage.Reason, last: Bool, checkbox: NSButton?,
+        heading: String? = nil
+    ) {
         self.isSource = reason == .selection
         self.endsHere = last
         self.inferred = [.possible, .semantic, .ambiguous].contains(reason)
@@ -37,10 +40,11 @@ final class RelatedPassageMap: NSTableCellView {
         node.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
         node.symbolConfiguration = .init(pointSize: 12, weight: .semibold)
         node.setAccessibilityElement(false)
-        titleField.stringValue = "⁨" + path + "⁩"
+        let location = "⁨" + path + "⁩"
+        titleField.stringValue = heading ?? location
         titleField.font = .preferredFont(forTextStyle: .headline)
         titleField.lineBreakMode = .byTruncatingMiddle
-        connection.stringValue = edge
+        connection.stringValue = heading == nil ? edge : location + " · " + edge
         connection.font = .preferredFont(forTextStyle: .caption1)
         connection.lineBreakMode = .byTruncatingTail
         textField = titleField
@@ -74,11 +78,11 @@ final class RelatedPassageMap: NSTableCellView {
             node.centerYAnchor.constraint(equalTo: centerYAnchor),
             node.widthAnchor.constraint(equalToConstant: 16),
             node.heightAnchor.constraint(equalToConstant: 16),
-            titleField.centerYAnchor.constraint(equalTo: centerYAnchor, constant: header ? 0 : (isSource ? -8 : 8)),
-            connection.centerYAnchor.constraint(equalTo: centerYAnchor, constant: isSource ? 10 : -10),
+            titleField.centerYAnchor.constraint(equalTo: centerYAnchor, constant: header ? 0 : -8),
+            connection.centerYAnchor.constraint(equalTo: centerYAnchor, constant: 10),
         ])
         updateAppearance()
-        let spoken = [path, edge].filter { !$0.isEmpty }.joined(separator: " · ")
+        let spoken = [path, heading, edge].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
         setAccessibilityLabel(spoken)
         toolTip = spoken
     }

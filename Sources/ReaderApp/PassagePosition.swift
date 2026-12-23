@@ -5,7 +5,7 @@ import ReaderRendering
 /// line the reader is looking at. Positions are UTF-16 ranges
 /// in the exact source revision, never offsets into another pane's layout.
 @MainActor
-struct PassagePosition {
+struct PassagePosition: Equatable {
     var selection: NSRange?
     private(set) var anchor: NSRange?
     private let distance: CGFloat
@@ -80,7 +80,7 @@ struct PassagePosition {
             Self.project($0, in: source, using: reader.assistantDisplayRange(forSourceRange:))
         }
         if let selected {
-            reader.textView.setSelectedRange(selected)
+            if reader.textView.selectedRange() != selected { reader.textView.setSelectedRange(selected) }
         } else if reader.textView.selectedRange().length > 0 {
             reader.textView.setSelectedRange(NSRange())
         }

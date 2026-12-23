@@ -13,6 +13,67 @@ final class MarkdownWritingTextView: NSTextView {
     }
 
     var onInsert: ((MarkdownInsertController.Kind, NSRange) -> Void)?
+    private(set) var exploreAction: NSView?
+
+    override func mouseDown(with event: NSEvent) {
+        dismissExplore()
+        super.mouseDown(with: event)
+        showExploreAction()
+    }
+
+    /// Like the reader's selection bar, appear only after a pointer selection.
+    /// Keep the same action available in the keyboard and context menus.
+    func showExploreAction() {
+        dismissExplore()
+        guard let window, window.firstResponder === self, trigger == nil,
+            let owner = window.windowController as? ReaderWindow, owner.writer?.editor === self,
+            selectedRanges.count == 1, selectedRange().length > 0, owner.exploreRoot != nil,
+            let span = Range(selectedRange(), in: string), string[span].contains(where: { !$0.isWhitespace })
+        else { return }
+        let label = passageString("related")
+        let button = NSButton(title: label, target: self, action: #selector(exploreSelection))
+        ReaderChrome.configureAction(button, title: label, symbol: "safari")
+        if let help = RelatedPassageController.selectionHelp {
+            button.toolTip = help
+            button.setAccessibilityHelp(help)
+        }
+        button.imagePosition = .imageLeading
+        button.contentTintColor = .controlAccentColor
+        let height = ReaderChrome.actionSize + 6
+        let width = button.fittingSize.width + 16
+        let visible = visibleRect.insetBy(dx: 6, dy: 6)
+        let first = convert(
+            window.convertFromScreen(firstRect(forCharacterRange: selectedRange(), actualRange: nil)), from: nil)
+        guard width <= visible.width, visible.intersects(first) else { return }
+        let x = min(max(first.midX - width / 2, visible.minX), visible.maxX - width)
+        var y = first.minY - height - 6
+        if y < visible.minY {
+            let end = (string as NSString).rangeOfComposedCharacterSequence(at: NSMaxRange(selectedRange()) - 1)
+            let last = convert(window.convertFromScreen(firstRect(forCharacterRange: end, actualRange: nil)), from: nil)
+            y = last.maxY + 6
+        }
+        let frame = NSRect(x: x, y: y, width: width, height: height)
+        guard visible.contains(frame) else { return }
+        let action = ReaderChrome.glass(around: button, radius: height / 2)
+        action.frame = frame
+        addSubview(action)
+        exploreAction = action
+        NSAccessibility.post(element: self, notification: .layoutChanged)
+    }
+
+    @objc private func exploreSelection() {
+        dismissExplore()
+        guard let owner = window?.windowController as? ReaderWindow, owner.writer?.editor === self,
+            selectedRange().length > 0
+        else { return }
+        owner.relatedPassages.show(explainSelection: true)
+    }
+
+    private func dismissExplore() {
+        exploreAction?.removeFromSuperview()
+        exploreAction = nil
+    }
+
     override func menu(for event: NSEvent) -> NSMenu? {
         let standard = super.menu(for: event)
         guard let owner = window?.windowController as? ReaderWindow, owner.writer?.editor === self,
@@ -27,10 +88,11 @@ final class MarkdownWritingTextView: NSTextView {
             ).target = owner
         }
         if selectedRange().length > 0 {
-            result.insertItem(
+            let item = result.insertItem(
                 withTitle: passageString("related"), action: #selector(ReaderWindow.showRelatedPassages(_:)),
-                keyEquivalent: "", at: 0
-            ).target = owner
+                keyEquivalent: "", at: 0)
+            item.target = owner
+            item.toolTip = RelatedPassageController.selectionHelp
         }
         return result
     }
@@ -281,6 +343,10 @@ final class MarkdownWritingTextView: NSTextView {
     }
 
     override func keyDown(with event: NSEvent) {
+        if exploreAction != nil {
+            dismissExplore()
+            if event.keyCode == 53 { return }
+        }
         if let chooser, trigger != nil, !hasMarkedText(),
             event.modifierFlags.intersection([.shift, .option, .control, .command]).isEmpty
         {
@@ -306,21 +372,25 @@ final class MarkdownWritingTextView: NSTextView {
     override func setSelectedRanges(
         _ ranges: [NSValue], affinity: NSSelectionAffinity, stillSelecting flag: Bool
     ) {
+        dismissExplore()
         if trigger != nil, !updatingQuery { dismissChooser() }
         super.setSelectedRanges(ranges, affinity: affinity, stillSelecting: flag)
     }
 
     override func scrollWheel(with event: NSEvent) {
+        dismissExplore()
         dismissChooser()
         super.scrollWheel(with: event)
     }
 
     override func resignFirstResponder() -> Bool {
+        dismissExplore()
         dismissChooser()
         return super.resignFirstResponder()
     }
 
     override func viewWillMove(toWindow newWindow: NSWindow?) {
+        dismissExplore()
         dismissChooser()
         super.viewWillMove(toWindow: newWindow)
     }

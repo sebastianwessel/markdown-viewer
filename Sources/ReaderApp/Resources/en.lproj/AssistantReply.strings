@@ -1,3 +1,5 @@
+"suggest" = "Suggest edits";
+"changeQuestion" = "What should change in the selected passages?";
 "answerPlaceholder" = "Your answer";
 "files" = "Include Files…";
 "count" = "%ld files…";

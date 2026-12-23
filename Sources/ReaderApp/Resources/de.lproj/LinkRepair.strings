@@ -1,0 +1,5 @@
+"moved" = "Links zu „%@“ nach der Umbenennung in „%@“ aktualisieren.";
+"partial" = "Der Ordner konnte nur teilweise geprüft werden.";
+"busy" = "Bearbeitung abschließen oder diese Dateien abgewählt lassen — %@";
+"stale" = "Die Quellen haben sich geändert. Prüfe die aktualisierten Links, bevor du Entwürfe öffnest.";
+"unavailable" = "Einige Links konnten nicht aktualisiert werden. Prüfe die Dateien im Ordner.";

@@ -1,0 +1,13 @@
+"proposals" = "変更案";
+"conflicts" = "矛盾点";
+"questions" = "未解決の質問";
+"actions" = "リスクとタスク";
+"decisions" = "決定事項と補足";
+"facts" = "主な事実と背景";
+"close" = "概要を閉じる";
+"open" = "概要を開く";
+"pull" = "プルリクエスト · 現在のファイル";
+"answer" = "チャットで回答";
+"clarify" = "チャットで明確にする";
+"ask" = "チャットで説明";
+"openCount" = "未確認 %ld 件";

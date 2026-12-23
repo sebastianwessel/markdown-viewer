@@ -1,45 +1,36 @@
 import AppKit
+import CryptoKit
 import ReaderRendering
 import SwiftUI
 
 @MainActor
-final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegate, NSMenuItemValidation, NSToolbarItemValidation {
-    private static let sidebarID = NSToolbarItem.Identifier("filesSidebar")
-    private static let pullID = NSToolbarItem.Identifier("openPullRequest")
-    private static let commentID = NSToolbarItem.Identifier("addComment")
-    private static let pathID = NSToolbarItem.Identifier("documentPath")
-    private static let historyID = NSToolbarItem.Identifier("history")
-    private static let moreID = NSToolbarItem.Identifier("more")
-    private static let assistantID = NSToolbarItem.Identifier("askAssistant")
-    private static let compareID = NSToolbarItem.Identifier("compareDocument")
-    private static let findID = NSToolbarItem.Identifier("findInDocument")
+final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValidation,
+    NSToolbarItemValidation
+{
     private let split = ReaderSplitViewController()
-    private let sidebar = ContentsSidebar()
+    private let inspector: ReaderInspector
+    private var sidebar: ContentsSidebar { inspector.sidebar }
+    private var outline: NSSplitViewItem { inspector.item }
     let reader: ReaderView
-    private let comparison: DocumentReviewSession
-    private lazy var documentActions = DocumentActionToolbar(reader: self)
+    let comparison: DocumentReviewSession
+    var reviewContent: NSView?
+    var onCloseReviewContent: (() -> Void)?
+    private lazy var toolbarController = ReaderToolbar(
+        reader: self, files: contents, find: find, ask: #selector(askAssistant),
+        comment: { [weak self] in self?.review?.makeCommentItem(identifier: $0) })
     private let properties = DocumentPropertiesToolbar()
     private lazy var find = DocumentFindToolbar { [weak self] in self?.findTarget }
-    private enum Mode: Int { case read, edit, compare }
-    private var mode: Mode { writer != nil ? .edit : (comparison.isActive ? .compare : .read) }
-    private lazy var readingToolbar = makeToolbar("DocumentationReader")
-    private lazy var projectToolbar = makeToolbar("DocumentationProject")
-    private var browsingToolbar: NSToolbar { documentURL == nil ? projectToolbar : readingToolbar }
-    private var changesItem: NSToolbarItemGroup? {
-        window?.toolbar?.items.first { $0.itemIdentifier == Self.compareID } as? NSToolbarItemGroup
-    }
+    // Explore keeps its underlying reader, draft or comparison alive.
+    var mode: ReaderDocumentMode { writer != nil ? .edit : (comparison.isActive ? .compare : .read) }
     private(set) var writer: WritingWindow?
-    private var compareInspector: InspectorState?
+    private var compareInspector: ReaderInspector.State?
     private var followComparison = false
-    private var readingInspector: InspectorState?
+    private var readingInspector: ReaderInspector.State?
+    private var readingChat: ReaderAssistantSession.ReadingScope?
     var writingChanged: (() -> Void)?
-    private(set) var changedFiles: [String: GitChange] = [:]
-    private var statusRequest: Task<Void, Never>?
-    private var statusRevision = 0
-    private var statusRoot: URL?
-    private var statusBaseline: GitComparisonBaseline = .workingTree
-    private var loadingStatuses = false
-    private var pendingSidebarSelection: URL?
+    private let repositoryStatus = ReaderRepositoryStatus()
+    var changedFiles: [String: GitChange] { repositoryStatus.files }
+    let localReview = LocalDocumentReview()
     private(set) var readingSource: String?
     lazy var relatedPassages = RelatedPassageController(owner: self)
     var isReadingPassage: Bool {
@@ -49,37 +40,20 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
 
     private typealias FileVersion = WorkspaceFile.Version
 
-    private var chat: (assistant: ReviewAssistant, revision: UUID?, selection: String?, version: FileVersion?)?
-    private var chatDrafts: [(url: URL, version: FileVersion, revisions: String?, question: String)] = []
-    var activeAssistant: ReviewAssistant? { chat?.assistant }
-    private weak var chatSelectionReader: ReaderView?
-    private var chatSelectionRange = NSRange()
-    private var inspectorWasCollapsed: Bool?
-    private var navigationWidth: CGFloat?
-    private var chatWidth: CGFloat?
-    private var suggestedChatLayout: (window: CGFloat, inspector: CGFloat)?
+    private lazy var assistantSession = ReaderAssistantSession(inspector: inspector)
+    var activeAssistant: ReviewAssistant? { assistantSession.active }
     private var inspectorObservation: NSKeyValueObservation?
-    private let navigator: ReaderNavigationToolbar
-    // Each AppKit toolbar owns its view. Sharing the path view would detach
-    // it from the reader the first time this tab enters editing.
-    private var editingNavigator: ReaderNavigationToolbar?
     private weak var welcome: NSView?
     private let reviewSidebar: ReviewSidebar
     private let contents: NSSplitViewItem
-    private let outline: NSSplitViewItem
     private var review: ReviewController?
     private let reviewFlow = ReaderReviewFlow()
     private let gitHub = GitHubAvailability()
     var gitHubOrigin: String? { gitHub.repository(in: repositoryRoot) }
     var canReviewGitHub: Bool { gitHubOrigin != nil }
     private var prefersReading = false
-    private enum InspectorTab { case outline, notes, chat }
-    private struct InspectorState {
-        let collapsed: Bool
-        let tab: InspectorTab
-    }
-    private var previousInspector: InspectorState?
-    private var agentReturn: (intent: ReviewIntent?, inspector: InspectorState)?
+    private var previousInspector: ReaderInspector.State?
+    private var agentReturn: (intent: ReviewIntent?, inspector: ReaderInspector.State)?
     private var reviewingFiles = false
     private var pullContext: (root: URL, baseline: GitComparisonBaseline, pull: GitHubReviewClient.Pull)?
     private var pullCommentsRequest: Task<Void, Never>?
@@ -90,7 +64,10 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
     private var pullCommentsLoading = false
     private var pullCommentsFailed = false
     private var toolbarPullNumber: Int?
-    private var activePull: GitHubReviewClient.Pull? {
+    private var initialPullReport: GitHubReviewClient.Pull?
+    private weak var pullReport: PullReviewReport?
+    private(set) var decisionReview: PullDecisionReview?
+    var activePull: GitHubReviewClient.Pull? {
         guard let context = pullContext, context.root == repositoryRoot, comparison.isActive,
             comparison.baseline == context.baseline,
             let snapshot = comparison.summaryInput?.snapshot,
@@ -98,12 +75,27 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         else { return nil }
         return context.pull
     }
-    private var pendingComment: PullRequestComment.Anchor?
-    private var pendingFileReview: URL? {
-        didSet { if pendingFileReview == nil { pendingComment = nil } }
-    }
-    private var statusUnavailable = false
     private var history = ReaderHistory()
+    private var sourceVisit: (id: UUID, point: PassageReturn)?
+    private var sourceReturn: PassageReturn? {
+        guard let sourceVisit, history.current?.exploreVisit == sourceVisit.id, sourceVisit.point.valid() else {
+            return nil
+        }
+        return sourceVisit.point
+    }
+    private var passageReturn: PassageReturn? {
+        didSet {
+            updateReturnTitle()
+        }
+    }
+    private func updateReturnTitle() {
+        let discovery = relatedPassages.hasReturn(history.current?.discoveryReturn)
+        let title =
+            passageReturn?.title ?? sourceReturn?.title
+            ?? (discovery ? localized("Back") + " · " + passageString("related") : nil)
+        toolbarController.setPassageReturn(title, canGoBack: history.canGoBack)
+    }
+
     private(set) var treeRoot: URL?
     private(set) var root: URL?
     var isWelcome: Bool { root == nil && writer == nil }
@@ -125,13 +117,15 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
     var onOpenFile: ((URL, ReaderOpenDestination) -> Void)? {
         didSet { reviewSidebar.onOpenSeparately = onOpenFile }
     }
+    var onFolderReviewTab: (() -> ReaderWindow?)?
     var onNewTab: (() -> Void)?
 
     var onOpenFolder: (() -> Void)?
     var onBrowseFolder: ((URL) -> Void)?
     var canReplaceEmptyWindow: Bool {
-        writer == nil && documentURL == nil && window?.attachedSheet == nil && !reviewFlow.isWaiting
-            && review?.isComposing != true && !loadingStatuses && pendingFileReview == nil
+        writer == nil && documentURL == nil && reviewContent == nil && window?.attachedSheet == nil
+            && !reviewFlow.isWaiting
+            && review?.isComposing != true && !repositoryStatus.isLoading && !repositoryStatus.awaitingReview
     }
     var onChoosePullRepository: (() -> Void)?
     var onEditPullComment: ((PullRequestEdit) -> Void)?
@@ -154,15 +148,54 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
 
     nonisolated static func isReadableOriginal(_ url: URL) -> Bool {
         guard url.resolvingSymlinksInPath().path == url.path,
-              (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else { return false }
+            (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true
+        else { return false }
         return FileManager.default.isReadableFile(atPath: url.path)
     }
 
-    var openedProjectRoot: URL?
+    var knowledgeSession = KnowledgeSession()
+    private(set) var projectIdentity: ProjectFolderIdentity?
+    var projectAccessCurrent: Bool {
+        projectIdentity != nil && openedProjectRoot.flatMap(ProjectFolderIdentity.init) == projectIdentity
+    }
+
+    func inheritProjectAccess(from origin: ReaderWindow?) {
+        guard let origin, origin.projectAccessCurrent, let grant = origin.openedProjectRoot,
+            let treeRoot, treeRoot.pathComponents.starts(with: grant.pathComponents)
+        else {
+            openedProjectRoot = nil
+            return
+        }
+        openedProjectRoot = grant
+        guard projectIdentity == origin.projectIdentity else {
+            openedProjectRoot = nil
+            return
+        }
+        knowledgeSession = origin.knowledgeSession
+    }
+
+    var openedProjectRoot: URL? {
+        didSet {
+            let identity = openedProjectRoot.flatMap(ProjectFolderIdentity.init)
+            if oldValue != openedProjectRoot || identity != projectIdentity {
+                knowledgeSession = KnowledgeSession()
+                projectIdentity = identity
+                reviewFlow.projectGrant = identity == nil ? nil : openedProjectRoot
+                updateFolderReviewAction()
+                if sourceVisit != nil {
+                    sourceVisit = nil
+                    updateReturnTitle()
+                }
+                relatedPassages.discardWorkspace()
+                refreshModePicker()
+            }
+        }
+    }
 
     convenience init(url: URL, textSize: ReaderTextSize = .standard) throws {
-        try self.init(root: Self.inferredRoot(for: url), document: url, textSize: textSize)
-        openedProjectRoot = nil
+        // The designated initializer infers a browsing root without granting
+        // folder access while the document toolbar is being created.
+        try self.init(document: url, textSize: textSize)
     }
 
     init(
@@ -172,8 +205,6 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         self.root = (root ?? document.map(Self.inferredRoot(for:)))?.standardizedFileURL.resolvingSymlinksInPath()
         let reader = ReaderView()
         self.reader = reader
-        let navigator = ReaderNavigationToolbar()
-        self.navigator = navigator
         reviewSidebar = ReviewSidebar()
         comparison = DocumentReviewSession(
             reader: reader,
@@ -186,28 +217,19 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         contents.canCollapse = true
         contents.canCollapseFromWindowResize = true
         contents.holdingPriority = .init(260)
-        outline = NSSplitViewItem(inspectorWithViewController: sidebar)
-        outline.minimumThickness = 180
-        outline.maximumThickness = 600
-        outline.automaticMaximumThickness = 340
-        outline.preferredThicknessFraction = 0.20
-        outline.canCollapse = true
-        // Opening Assistant for Compare should reflow the document in
-        // place, without enlarging the window to preserve its old width.
-        outline.collapseBehavior = .preferResizingSiblingsWithFixedSplitView
-        outline.canCollapseFromWindowResize = true
-        outline.holdingPriority = .init(255)
         reader.showsInlineDocumentProperties = false
         split.addSplitViewItem(contents)
         let documentPane = NSSplitViewItem(viewController: comparison)
         comparison.installAccessories(on: documentPane)
+        inspector = ReaderInspector(split: split, document: documentPane, files: contents)
         documentPane.minimumThickness = 310
         documentPane.holdingPriority = .defaultLow
         split.addSplitViewItem(documentPane)
-        split.addSplitViewItem(outline)
+        split.addSplitViewItem(inspector.item)
         let window = ReaderHostWindow(contentViewController: split)
         window.styleMask.insert(.fullSizeContentView)
         openedProjectRoot = root?.standardizedFileURL.resolvingSymlinksInPath()
+        projectIdentity = openedProjectRoot.flatMap(ProjectFolderIdentity.init)
         super.init(window: window)
         let visibleFrame = NSScreen.main?.visibleFrame
         let initialWidth = min(1200, visibleFrame?.width ?? 1200)
@@ -221,16 +243,27 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         sidebar.summary.onShow = { [weak comparison] id, item, comment in
             comparison?.revealSummary(id, item: item, comment: comment) == true
         }
-        sidebar.onEndChat = { [weak self] in
-            self?.followComparison = false
-            self?.activeAssistant?.close()
+        sidebar.onLeaveDiscovery = { [weak self] in
+            self?.relatedPassages.cancel(restoreCollapse: false)
+        }
+        sidebar.onDiscoveryVisibility = { [weak self] visible in
+            guard let self else { return }
+            defer { refreshModePicker() }
+            if relatedPassages.isPinned {
+                if !visible { relatedPassages.cancelSelectionExplanation() }
+                let chat = relatedPassages.chat
+                chat?.assistant.setChatVisible(visible && chat?.view.window != nil, focus: false)
+            } else {
+                activeAssistant?.setChatVisible(visible && sidebar.documentChatVisible, focus: false)
+            }
         }
         sidebar.onChatVisibility = { [weak self] visible in
             guard let self else { return }
-            resizeInspector(forChat: visible)
+            inspector.resizeInspector(forChat: visible)
             activeAssistant?.setChatVisible(visible)
         }
         sidebar.onOpenHighlights = { [weak self] in
+            if self?.pullReport != nil { self?.closeReviewBrief() }
             self?.askAssistant()
             self?.activeAssistant?.showLocal()
         }
@@ -245,6 +278,8 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
             guard let self else { return }
             if let pull = pullContext?.pull, !pull.belongs(to: gitHubOrigin ?? "") {
                 pullContext = nil
+                initialPullReport = nil
+                if pullReport != nil { closeReviewBrief() }
                 pullCommentsRequest?.cancel()
                 pullCommentsCache = nil
                 toolbarPullNumber = nil
@@ -277,8 +312,10 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
             guard let self else { return }
             // Opening an already marked file uses the same range as its badge.
             // Don't drop the visible selection while the snapshots load.
-            guard statusRoot != repositoryRoot || statusBaseline != comparison.baseline else { return }
-            pendingSidebarSelection = nil
+            guard repositoryStatus.root != repositoryRoot || repositoryStatus.baseline != comparison.baseline else {
+                return
+            }
+            repositoryStatus.clearSelection()
             setStatuses(nil, root: repositoryRoot, loading: true)
         }
         comparison.onChangedFiles = { [weak self] files in
@@ -290,20 +327,25 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
                 }
             } else {
                 // Branch badges must never activate working-copy comparisons.
-                if statusBaseline != .workingTree { setStatuses(nil, root: repositoryRoot, loading: true) }
+                if repositoryStatus.baseline != .workingTree { setStatuses(nil, root: repositoryRoot, loading: true) }
                 refreshFileStatuses()
             }
         }
         comparison.onShowProperties = { [weak self] in self?.properties.show() }
         comparison.onModeChanged = { [weak self] in
             guard let self else { return }
+            // Reflowing a comparison (including a narrow window) keeps its existing discussion.
+            if !isReadingPassage && !relatedPassages.isPinned && !relatedPassages.showsCurrentComparisonIntroduction {
+                relatedPassages.cancel()
+            }
             if comparison.isActive && compareInspector == nil {
-                compareInspector = inspectorState
+                compareInspector = inspector.state
                 followComparison = true
             }
             self.review?.comparisonContexts = comparison.reviewContexts
-            history.setReview(comparison.isActive ? comparison.baseline : nil,
-                              readingViewport: reader.contentView.bounds.origin)
+            history.setReview(
+                comparison.isActive ? comparison.baseline : nil,
+                readingViewport: reader.contentView.bounds.origin)
             updateDocumentPresentation()
             syncCompareInspector()
             activeAssistant?.refreshHighlights()
@@ -337,8 +379,12 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
             self, selector: #selector(readSelectionChanged),
             name: NSTextView.didChangeSelectionNotification, object: reader.textView)
         NotificationCenter.default.addObserver(
-            self, selector: #selector(updateNavigationLayout),
+            toolbarController, selector: #selector(ReaderToolbar.updateNavigationLayout),
             name: NSSplitView.didResizeSubviewsNotification, object: split.splitView)
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(localReviewChanged), name: LocalDocumentReview.changed, object: nil)
+        comparison.installExploreActions(owner: self)
+        reader.selectionRelatedHelp = RelatedPassageController.selectionHelp
         reader.selectionRelated = { [weak self] in self?.relatedPassages.selectionAction() }
         sidebar.relatedForHeading = { [weak self] id in self?.relatedPassages.headingAction(id: id) }
         reader.selectionHistory = { [weak self] in
@@ -357,12 +403,10 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         reader.onOpenDocument = { [weak self] url, fragment in self?.navigate(to: url, fragment: fragment) }
         reader.onHeadingLink = { [weak self] id in self?.openHeading(id) }
         reader.onExternalLink = { url in NSWorkspace.shared.open(url) }
-        navigator.onBack = { [weak self] in self?.goBack(nil) }
-        navigator.onForward = { [weak self] in self?.goForward(nil) }
-        navigator.onRevealFolder = { [weak self] folder in
+        toolbarController.onRevealFolder = { [weak self] folder in
             self?.contents.isCollapsed = false
             self?.reviewSidebar.revealFolder(folder)
-            self?.pendingFileReview = nil
+            self?.repositoryStatus.clearReview()
         }
         let review = ReviewController(reader: reader, window: window)
         self.review = review
@@ -413,7 +457,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         window.toolbarStyle = .unified
         window.titleVisibility = documentURL == nil ? .visible : .hidden
         guard !isWelcome else { return }
-        window.toolbar = browsingToolbar
+        toolbarController.showBrowser()
         window.initialFirstResponder = documentURL == nil ? reviewSidebar.fileList : reader.textView
         // At launch AppKit can leave both side panes at their minimums even on a wide display.
         let panes = split.splitView
@@ -425,6 +469,25 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         updateNavigation()
         updateDocumentPresentation()
         refreshFileStatuses()
+    }
+
+    func displayFolderReview(_ view: NSView, folder: FolderReview) {
+        if documentURL == nil {
+            // AppKit can copy the source tab's open inspector into this tab.
+            // There is no document outline or chat to show in a folder report.
+            outline.isCollapsed = true
+            welcome?.isHidden = true
+            window?.title = knowledgeString("check") + " · " + folder.root.lastPathComponent
+            window?.tab.toolTip = folder.root.path
+        }
+        presentReviewBrief(view) { [weak self] in self?.relatedPassages.cancel() }
+    }
+
+    func hideFolderReview(_ view: NSView) {
+        dismissReviewBrief(view)
+        guard documentURL == nil, writer == nil else { return }
+        welcome?.isHidden = false
+        if let root { window?.title = FileManager.default.displayName(atPath: root.path) }
     }
 
     func showWelcome(firstSteps: Bool = false) {
@@ -490,27 +553,30 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
             }
         }
         guard canBeginEditing(url) else { return }
-        pendingSidebarSelection = nil
-        pendingFileReview = nil
+        repositoryStatus.clearDestination()
         pendingEditorPosition = position.map { (url, source, $0) }
         onEditMarkdown?(url, position?.selection, source)
     }
 
-    private var pendingEditorPosition: (url: URL, source: String?, position: PassagePosition)?
+    var pendingEditorPosition: (url: URL, source: String?, position: PassagePosition)?
 
     func didBeginEditing(_ editor: WritingWindow) {
-        retireChat()
+        closeReviewBrief()
+        passageReturn = nil
+        let exploring = relatedPassages.isPinned
+        defer { if exploring { relatedPassages.resumeWorkspace() } }
+        relatedPassages.cancel()
+        readingChat = assistantSession.leaveReading(at: documentURL)
         comparison.stopReadingHistory()
         writer = editor
-        pendingSidebarSelection = nil
-        pendingFileReview = nil
+        repositoryStatus.clearDestination()
         review?.guidedIntent = nil
         properties.update(nil)
         welcome?.removeFromSuperview()
-        readingInspector = documentURL == nil ? nil : inspectorState
+        readingInspector = documentURL == nil ? nil : inspector.state
         if let directory = editor.directory, let treeRoot, documentURL == nil {
             window?.tab.toolTip = directory.path
-            navigator.update(documentURL: directory, rootURL: treeRoot, canGoBack: false, canGoForward: false)
+            toolbarController.showDraftDirectory(directory, root: treeRoot)
         }
         sidebar.isEditingDocument = true
         if let file = editor.draft.fileURL, file == documentURL, let saved = editor.draft.savedBytes,
@@ -570,11 +636,17 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
             let position =
                 !writer.hasChanges && writer.draft.fileURL == documentURL
                 ? PassagePosition.captureEditor(writer.editor) : nil
-            self.retireChat()
+            let exploring = relatedPassages.isPinned
+            if exploring { relatedPassages.cancel() }
+            closeReviewBrief()
+            let savedChat = readingChat
+            let sourceBeforeRefresh = readingSource
+            readingChat = nil
+            assistantSession.retire()
             self.writer = nil
             writer.detach()
             sidebar.isEditingDocument = false
-            if let readingInspector { restoreInspector(readingInspector) }
+            if let readingInspector { inspector.restore(readingInspector) }
             readingInspector = nil
             updateModeToolbar()
             window?.makeFirstResponder(reader.textView)
@@ -585,39 +657,20 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
                 position.map { writer.draft.sourceSelection($0, in: source) }.restore(in: reader)
             }
             then()
+            if exploring { return relatedPassages.resumeWorkspace() }
+            guard let savedChat, let sourceBeforeRefresh, writer.draft.fileURL == documentURL,
+                self.writer == nil, activeAssistant == nil, isReadingPassage, canDockAssistant,
+                Self.sameSource(sourceBeforeRefresh, assistantSource(.document)),
+                savedChat.matches(url: documentURL, version: readingVersion, text: reader.textView, focused: findTarget)
+            else { return }
+            openAssistant(automatic: savedChat.automatic)
+            window?.makeFirstResponder(reader.textView)
         }
-    }
-
-    private func makeToolbar(_ identifier: NSToolbar.Identifier) -> NSToolbar {
-        let toolbar = NSToolbar(identifier: identifier)
-        toolbar.delegate = self
-        if identifier == "DocumentationReader" || identifier == "DocumentationEditing" {
-            toolbar.centeredItemIdentifiers = [Self.compareID]
-        }
-        toolbar.displayMode = .iconOnly
-        // Let AppKit group navigation separately from the active document's
-        // commands, and keep the tab strip and title bar on one surface.
-        return toolbar
     }
 
     private func updateModeToolbar() {
-        // AppKit synchronizes items across toolbars with the same identifier.
-        // Leave the reader toolbar and its search field intact while editing.
-        editingNavigator = nil
-        if writer != nil, documentURL != nil {
-            let editing = ReaderNavigationToolbar()
-            editing.onBack = navigator.onBack
-            editing.onForward = navigator.onForward
-            editing.onRevealFolder = navigator.onRevealFolder
-            editingNavigator = editing
-        }
-        window?.titleVisibility = documentURL != nil ? .hidden : .visible
-        window?.toolbar = writer == nil ? browsingToolbar : makeToolbar("DocumentationEditing")
-        if let documentURL, let treeRoot {
-            editingNavigator?.update(
-                documentURL: documentURL, rootURL: treeRoot,
-                canGoBack: history.canGoBack, canGoForward: history.canGoForward)
-        }
+        toolbarController.switchMode(canGoBack: history.canGoBack, canGoForward: history.canGoForward)
+        updateReturnTitle()
         writer?.updateWritingToolbar()
         updatePullToolbar()
         updateReviewActions()
@@ -625,20 +678,16 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
     }
 
     func updateEditingStatus(_ status: String) {
-        editingNavigator?.setEditingStatus(status, edited: writer?.hasChanges == true)
+        toolbarController.updateEditingStatus(status)
     }
 
     func markdownSaved(at url: URL) {
         activeAssistant?.savedProjectFile(url)
+        relatedPassages.chat?.savedProjectFile(url)
+        relatedPassages.folder?.refresh(delayed: true)
         if documentURL?.path == url.path {
-            // Only our own atomic save may carry a pending question across a file-number change.
-            if let index = chatDrafts.firstIndex(where: { $0.url == url && $0.revisions == nil }),
-                chatDrafts[index].version == readingVersion,
-                let saved = FileVersion(url)
-            {
-                chatDrafts[index].version = saved
-            }
-            if chat != nil { chat?.version = FileVersion(url) }
+            let saved = FileVersion(url)
+            assistantSession.didSave(url, replacing: readingVersion, with: saved)
             pendingSaveRefresh = url
             refreshSavedDocument()
         } else if [treeRoot, repositoryRoot].compactMap({ $0 }).contains(where: {
@@ -691,7 +740,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
 
     static func inferredRoot(for file: URL) -> URL {
         let target = file.standardizedFileURL.resolvingSymlinksInPath()
-        return repository(containing: target) ?? target.deletingLastPathComponent()
+        return ReaderRepositoryStatus.repository(containing: target) ?? target.deletingLastPathComponent()
     }
 
     // Keep an explicitly browsed folder, including when it is narrower or
@@ -708,17 +757,10 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         if let documentURL { navigate(to: documentURL, fragment: fragment) }
     }
 
-    private static func repository(containing file: URL) -> URL? {
-        guard ReaderDistribution.current.supportsExternalTools else { return nil }
-        return GitInspection.root(containing: file.deletingLastPathComponent())
-    }
-
     private var repositoryRoot: URL? {
-        guard ReaderDistribution.current.supportsExternalTools, let root else { return nil }
-        if let root = history.current?.snapshotRoot {
-            return GitInspection.root(containing: root)?.path == root.path ? root : nil
-        }
-        return GitInspection.root(containing: documentURL?.deletingLastPathComponent() ?? root)
+        guard let root else { return nil }
+        return ReaderRepositoryStatus.repository(
+            containing: documentURL, folder: root, snapshot: history.current?.snapshotRoot)
     }
 
     private var isInRepository: Bool { documentURL != nil && repositoryRoot != nil }
@@ -726,12 +768,12 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
     // Searching from a file in a nested checkout must neither skip that
     // checkout nor offer documents from its parent or neighboring projects.
     var allowsProjectSuggestions: Bool {
-        guard let treeRoot else { return false }
+        guard openedProjectRoot == nil || projectAccessCurrent, let treeRoot else { return false }
         return openedProjectRoot?.path == treeRoot.path || repositoryRoot != nil
     }
 
     var relatedDocumentRoot: URL? {
-        guard let treeRoot else { return nil }
+        guard openedProjectRoot == nil || projectAccessCurrent, let treeRoot else { return nil }
         if let repositoryRoot, repositoryRoot.pathComponents.starts(with: treeRoot.pathComponents) {
             return repositoryRoot
         }
@@ -739,43 +781,26 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
     }
 
     private func setStatuses(_ project: ProjectChanges?, root: URL?, loading: Bool = false) {
-        let files = project?.markdown
-        statusRoot = root
-        statusBaseline = comparison.isActive ? comparison.baseline : .workingTree
-        loadingStatuses = loading && root != nil
-        statusUnavailable = !loadingStatuses && files == nil && root != nil
-        changedFiles = Dictionary((files ?? []).map { ($0.url.path, $0) }, uniquingKeysWith: { _, latest in latest })
+        repositoryStatus.display(
+            project, in: root, baseline: comparison.isActive ? comparison.baseline : .workingTree, loading: loading)
+        relatedPassages.folder?.updateChanges(Set(changedFiles.keys))
         reviewSidebar.setChangedFiles(
-            files?.map { ($0.url, $0.status) }, root: root, other: project?.other ?? [:], loading: loadingStatuses)
+            project?.markdown.map { ($0.url, $0.status) }, root: root, other: project?.other ?? [:],
+            loading: repositoryStatus.isLoading)
 
         updateGuidance()
-        if !loadingStatuses, let original = pendingFileReview {
-            let comment = pendingComment
-            pendingFileReview = nil
-            if original == documentURL, reviewingFiles, !reviewFlow.isWaiting,
-                review?.isComposing != true, window?.attachedSheet == nil
-            {
-                if let comment { followPullComment(comment) } else { startAtChangedFile(original) }
+        guard let destination = repositoryStatus.takeDestination(for: documentURL),
+            review?.isComposing != true, window?.attachedSheet == nil
+        else { return }
+        switch destination {
+        case .review(let original, let comment):
+            guard reviewingFiles, !reviewFlow.isWaiting else { return }
+            if let comment { followPullComment(comment) } else { startAtChangedFile(original) }
+        case .sidebar(let pending):
+            if (changedFiles[pending.path] != nil) != comparison.isActive {
+                comparison.toggle(for: pending, baseline: .workingTree, root: root)
             }
-            return
         }
-        // The disk tree can finish before Git. Only complete a still-current
-        // sidebar click, never an ordinary link, Back, or an explicit toggle.
-        guard !loadingStatuses, let pending = pendingSidebarSelection else { return }
-        pendingSidebarSelection = nil
-        guard review?.isComposing != true, files != nil, documentURL == pending, window?.attachedSheet == nil else {
-            return
-        }
-        let marked = changedFiles[pending.path] != nil
-        if marked != comparison.isActive {
-            comparison.toggle(for: pending, baseline: .workingTree, root: root)
-        }
-    }
-
-    private func cancelStatusRequest() {
-        statusRequest?.cancel()
-        statusRequest = nil
-        statusRevision &+= 1
     }
 
     func beginSharedPullStatusRefresh(in root: URL, branchesChanged: Bool) -> Int? {
@@ -792,20 +817,19 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         comparison.stopReadingHistory()
         updateDocumentPresentation()
         updateReviewActions()
-        guard !reviewingFiles, pendingFileReview == nil else { return nil }
-        cancelStatusRequest()
-        return statusRevision
+        guard !reviewingFiles, !repositoryStatus.awaitingReview else { return nil }
+        return repositoryStatus.beginSharedRefresh(in: root)
     }
 
     func applySharedPullStatus(_ files: ProjectChanges?, in root: URL, revision: Int) {
         guard repositoryRoot == root, !comparison.isActive, !reviewingFiles,
-            pendingFileReview == nil, statusRevision == revision
+            repositoryStatus.acceptsSharedRefresh(in: root, revision: revision)
         else { return }
         setStatuses(files, root: root)
     }
 
     private func refreshFileStatuses() {
-        cancelStatusRequest()
+        repositoryStatus.cancel()
         guard !comparison.isActive else { return }
         let repo = repositoryRoot
         let shouldDiscover = writer == nil && documentURL != nil && readingSource != nil && repo != nil
@@ -813,17 +837,15 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
             updateDocumentPresentation()
             updateReviewActions()
         }
-        if statusRoot != repo {
+        if repositoryStatus.root != repo {
             // A checkout can appear or disappear while another app has focus,
             // even in a folder-only window that has no document timeline.
             updateNavigation()
             updateRepositoryNavigation()
         }
         guard let repo else { return }
-        statusRequest = Task { [weak self] in
-            let files = try? await GitInspection().projectChanges(in: repo)
-            guard !Task.isCancelled, let self, !comparison.isActive else { return }
-            statusRequest = nil
+        repositoryStatus.refresh(in: repo) { [weak self] files in
+            guard let self, !comparison.isActive else { return }
             guard repositoryRoot == repo else { return refreshFileStatuses() }
             setStatuses(files, root: repo)
         }
@@ -870,14 +892,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
     }
 
     func fileMoved(from source: URL, to destination: URL?) {
-        if let destination {
-            forgetChatDraft(for: destination)
-            for index in chatDrafts.indices where chatDrafts[index].url == source {
-                chatDrafts[index].url = destination
-            }
-        } else {
-            forgetChatDraft(for: source)
-        }
+        assistantSession.move(source, to: destination)
         reviewSidebar.fileMoved(from: source, to: destination)
         let wasCurrent = documentURL?.path == source.path
         var next = history
@@ -903,7 +918,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         history = next
         if wasCurrent {
             // Return to the project without leaving a stale page behind.
-            chat?.assistant.close()
+            activeAssistant?.close()
             review?.closeDocument()
             comparison.stopReadingHistory()
             readingSource = nil
@@ -930,6 +945,30 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
 
     private func openSidebarFile(_ item: URL) {
         guard window?.attachedSheet == nil else { return }
+        if documentURL == nil, exploreActive, let folder = relatedPassages.folder, folder.authorized,
+            !reviewSidebar.isShowingChangedFiles, let onOpenSourceTab, Self.isReadableOriginal(item)
+        {
+            if let target = onOpenSourceTab(item), target !== self {
+                target.rememberPassageReturn(to: self) { [weak folder] in folder?.refresh(delayed: true) }
+            }
+            return
+        }
+        // Keep the investigation visible in its original tab. Changed Files
+        // still has its own revision-aware comparison path.
+        if exploreActive, !reviewSidebar.isShowingChangedFiles, onOpenSourceTab != nil,
+            let documentURL, let root = exploreRoot, ReaderView.isMarkdownFile(item),
+            item.resolvingSymlinksInPath().pathComponents.starts(with: root.pathComponents),
+            Self.isReadableOriginal(item)
+        {
+            reviewSidebar.revealFile(documentURL)
+            guard item.resolvingSymlinksInPath() != documentURL else { return }
+            if let sibling = openExploreFile(item.resolvingSymlinksInPath()) {
+                sibling.rememberPassageReturn(to: self) {}
+            } else {
+                relatedPassages.list?.notice(passageString("unavailable"))
+            }
+            return
+        }
         if let writer {
             if let documentURL { reviewSidebar.revealFile(documentURL) }
             guard item != documentURL else { return }
@@ -951,7 +990,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         if prefersReading && !comparison.isActive && !reviewSidebar.isShowingChangedFiles
             && Self.isReadableOriginal(item) && changedFiles[item.path]?.status != .deleted
         {
-            pendingSidebarSelection = nil
+            repositoryStatus.clearSelection()
             navigate(to: item)
             return
         }
@@ -960,18 +999,18 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         // present, including missing files and replaced parent directories.
         let url = changedFiles[item.path]?.url ?? item.resolvingSymlinksInPath()
         let marked = changedFiles[url.path] != nil
-        let pending = (loadingStatuses || statusRequest != nil) && !marked
+        let pending = repositoryStatus.isBusy && !marked
         if documentURL?.path != url.path {
             navigate(to: url, fromSidebar: true)
         }
         guard documentURL?.path == url.path else { return }
         // Opening a file can itself enter a checkout and start status discovery.
-        if loadingStatuses || (pending && statusRequest != nil) {
-            pendingSidebarSelection = documentURL
+        if repositoryStatus.isLoading || (pending && repositoryStatus.scanning) {
+            repositoryStatus.deferSelection(at: url)
         } else if marked != comparison.isActive {
-            pendingSidebarSelection = nil
+            repositoryStatus.clearSelection()
             guard refreshReadingCopy() else { return }
-            cancelStatusRequest()
+            repositoryStatus.cancel()
             comparison.toggle(for: url, baseline: .workingTree, root: repositoryRoot)
         }
     }
@@ -992,7 +1031,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         if preview || showingEarlierTitle, let url = documentURL {
             let name = FileManager.default.displayName(atPath: url.path)
             window?.title = preview ? name + " — " + timelineString("earlier") : name
-            navigator.setHistoricalTitle(preview ? window?.title : nil)
+            toolbarController.setHistoricalTitle(preview ? window?.title : nil)
             window?.representedURL = preview || readingSource == nil ? nil : url
         }
         showingEarlierTitle = preview
@@ -1004,14 +1043,45 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
             baseline: comparison.isActive ? comparison.baseline : .workingTree, pullNumber: activePull?.number)
     }
 
+    @objc private func localReviewChanged() {
+        localReview.reset()
+        prepareReadingReview()
+    }
+
+    private func prepareReadingReview() {
+        guard mode == .read, activePull == nil, !comparison.isPreviewingHistory else {
+            localReview.cancel()
+            return
+        }
+        guard localReview.enabled, window?.isKeyWindow == true, activeAssistant == nil,
+            let url = documentURL, ProjectDocumentIndex.isDocument(url), !ReaderMedia.isMermaidFile(url),
+            let source = assistantSource(.document)
+        else { return }
+        localReview.schedule(
+            url: url, source: source,
+            current: { [weak self] in
+                guard let self, window?.isKeyWindow == true, window?.attachedSheet == nil,
+                    mode == .read, documentURL == url, activePull == nil,
+                    activeAssistant?.acceptsPreparation != false,
+                    assistantSource(.document)?.utf8.elementsEqual(source.utf8) == true
+                else { return false }
+                return true
+            }, completed: { [weak self] in self?.activeAssistant?.acceptPreparedReview() })
+    }
+
     private func updateDocumentPresentation() {
+        if passageReturn?.valid() == false { passageReturn = nil }
+        prepareReadingReview()
         updateReadHistory()
-        if let chat, chat.revision != comparison.summaryInput?.id || !canAskAboutSnapshot {
-            retireChat()
+        if let citations = assistantSession.citations,
+            citations.revision != comparison.summaryInput?.id || !canAskAboutSnapshot
+        {
+            assistantSession.retire()
         }
         find.update(document: documentURL)
-        properties.update(comparison.displayedProperties, baseline: comparison.propertyBaseline,
-                          comparesVersions: comparison.hasPropertyChanges, showsBefore: comparison.showsBefore)
+        properties.update(
+            comparison.displayedProperties, baseline: comparison.propertyBaseline,
+            comparesVersions: comparison.hasPropertyChanges, showsBefore: comparison.showsBefore)
         sidebar.summary.pullNumber = activePull?.number
         updateRepositoryNavigation()
         if toolbarPullNumber != activePull?.number {
@@ -1020,32 +1090,38 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
             window?.toolbar?.validateVisibleItems()
         }
         sidebar.updateSummary(comparison.summaryInput)
+        if let report = pullReport, report.input.id != comparison.summaryInput?.id {
+            closeReviewBrief()
+        }
+        if let pending = initialPullReport, let pull = activePull, pending.matches(pull),
+            let input = comparison.summaryInput,
+            input.snapshot.changes.contains(where: { $0.url == input.snapshot.change.url })
+        {
+            initialPullReport = nil
+            presentPullReport(input.id)
+        }
         if pullContext?.root != repositoryRoot { pullContext = nil }
         guard writer == nil else { return }
-        sidebar.update(comparison.focusedReader.headings, selected: history.current?.fragment,
-                       status: documentURL == nil ? localized("toolbar.chooseDocument") : nil)
+        sidebar.update(
+            comparison.focusedReader.headings, selected: history.current?.fragment,
+            status: documentURL == nil ? localized("toolbar.chooseDocument") : nil)
         sidebar.follow(comparison.focusedReader)
     }
 
+    func refreshModePicker() {
+        toolbarController.refreshModes(
+            canEdit: canEditMarkdown, inRepository: isInRepository, updatePull: updatePullToolbar)
+    }
+
+    private func updateFolderReviewAction() {
+        let available = knowledgeRoot != nil
+        guard available != (reviewSidebar.checkFolder != nil) else { return }
+        reviewSidebar.checkFolder = available ? { [weak self] in self?.checkFolder(nil) } : nil
+    }
+
     private func updateReviewActions() {
-        if let group = changesItem {
-            updateNavigationLayout()
-            group.selectedIndex = mode.rawValue
-            group.isEnabled = documentURL != nil || writer != nil
-            group.subitems[Mode.read.rawValue].toolTip =
-                writer != nil && documentURL == nil ? writingString("saveToRead") : guidanceString("Read")
-            let edit = group.subitems[Mode.edit.rawValue]
-            edit.isEnabled = writer != nil || canEditMarkdown
-            edit.toolTip =
-                comparison.isActive && !edit.isEnabled
-                ? writingString("snapshotHelp") : writingString("edit") + " (⇧⌘E)"
-            if group.subitems.indices.contains(Mode.compare.rawValue) {
-                let compare = group.subitems[Mode.compare.rawValue]
-                compare.isEnabled = isInRepository || comparison.isActive
-                compare.toolTip =
-                    compare.isEnabled ? guidanceString("Compare") + " (⇧⌘D)" : localized("toolbar.noRepository")
-            }
-        }
+        updateFolderReviewAction()
+        refreshModePicker()
         review?.isComparisonActive = comparison.isActive
         updateGuidance()
     }
@@ -1097,9 +1173,10 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
     }
 
     @objc func toggleChanges(_ sender: Any?) {
-        defer { changesItem?.selectedIndex = mode.rawValue }
+        defer { refreshModePicker() }
         if let group = sender as? NSToolbarItemGroup {
-            guard let choice = Mode(rawValue: group.selectedIndex), choice != mode else { return }
+            guard let choice = toolbarController.choice(in: group) else { return }
+            guard choice != mode else { return }
             if choice == .edit || (choice == .read && writer != nil) { return editMarkdown(nil) }
         }
         if writer != nil {
@@ -1108,15 +1185,16 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         }
         guard window?.attachedSheet == nil, let documentURL, isInRepository || comparison.isActive, canLeaveDocument()
         else { return }
+        closeReviewBrief()
+        if exploreActive { leaveExploreMode() }
         let source = readingSource
         let position =
             comparison.isActive
             ? source.flatMap { comparison.capturePassage(source: $0) }
             : (comparison.isPreviewingHistory ? nil : PassagePosition.capture(reader))
         guard refreshReadingCopy() else { return }
-        cancelStatusRequest()
-        pendingSidebarSelection = nil
-        pendingFileReview = nil
+        repositoryStatus.cancel()
+        repositoryStatus.clearDestination()
         prefersReading = comparison.isActive
         if !reviewFlow.isWaiting {
             previousInspector = nil
@@ -1189,22 +1267,34 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         return comparison.isLoading ? history.current?.viewport : comparison.focusedReader.contentView.bounds.origin
     }
 
-    func navigate(to url: URL, fragment: String? = nil, fromSidebar: Bool = false) {
+    // A selected phrase can lie outside the current viewport. Store both
+    // positions in source coordinates, without retaining whole documents.
+    private func historyLeavingReader() -> ReaderHistory {
+        var next = history
+        if writer == nil, isReadingPassage, reader.textView.selectedRange().length > 0, let readingSource {
+            next.rememberReadingPlace(
+                .init(passage: .capture(reader), digest: Data(SHA256.hash(data: Data(readingSource.utf8)))))
+        } else {
+            next.rememberReadingPlace(nil)
+        }
+        return next
+    }
+
+    func navigate(
+        to url: URL, fragment: String? = nil, fromSidebar: Bool = false, discoveryReturn: UUID? = nil
+    ) {
         guard window?.attachedSheet == nil, canLeaveDocument() else { return }
         // An earlier snapshot may still link to a file by its pre-rename path.
-        let change = fromSidebar || comparison.isActive ? changedFiles[url.path] ?? changedFiles.values.first {
-            guard let old = $0.oldPath else { return false }
-            return $0.root.appendingPathComponent(old).path == url.path
-        } : nil
+        let change = fromSidebar || comparison.isActive ? repositoryStatus.change(at: url) : nil
         let target = change?.url ?? url
         let sameFile = documentURL?.path == target.path
         let snapshotRoot = change?.root ?? (sameFile ? history.current?.snapshotRoot : nil)
         let path = snapshotRoot == nil ? target.resolvingSymlinksInPath() : target.standardizedFileURL
-        let destinationRoot = snapshotRoot ?? Self.repository(containing: path)
+        let destinationRoot = snapshotRoot ?? ReaderRepositoryStatus.repository(containing: path)
         let review: ReaderHistory.Review?
         if sameFile {
             review = history.current?.review
-        } else if fromSidebar && !loadingStatuses && change == nil {
+        } else if fromSidebar && !repositoryStatus.isLoading && change == nil {
             review = nil
         } else if comparison.isActive, let destinationRoot {
             review = .init(baseline: destinationRoot == repositoryRoot ? comparison.baseline : .workingTree)
@@ -1213,31 +1303,58 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         } else {
             review = nil
         }
-        let entry = ReaderHistory.Entry(url: path, fragment: fragment, review: review, snapshotRoot: snapshotRoot)
+        var entry = ReaderHistory.Entry(url: path, fragment: fragment, review: review, snapshotRoot: snapshotRoot)
+        entry.discoveryReturn = discoveryReturn
         if history.current?.url == entry.url && history.current?.fragment == fragment {
             if let fragment {
-                if comparison.isLoading { comparison.updatePendingDestination(entry) }
-                else { comparison.focusedReader.scrollToHeading(id: fragment) }
+                if comparison.isLoading {
+                    comparison.updatePendingDestination(entry)
+                } else {
+                    comparison.focusedReader.scrollToHeading(id: fragment)
+                }
             }
             return
         }
-        var result = history
+        var result = historyLeavingReader()
         if result.navigate(to: entry, leaving: currentViewport, load: load) { finishNavigation(result) }
     }
 
     @objc func goBack(_ sender: Any?) {
+        if let point = passageReturn {
+            guard window?.attachedSheet == nil, review?.isComposing != true,
+                writer?.canPerformCommands != false
+            else { return }
+            passageReturn = nil
+            if point.valid() {
+                point.restore()
+                return
+            }
+        }
+        // A source visit only switches tabs. Keep any unsaved editor, undo
+        // stack and comparison alive in this tab, including during Back.
+        if let point = sourceReturn {
+            guard window?.attachedSheet == nil, review?.isComposing != true,
+                writer?.canPerformCommands != false
+            else { return }
+            sourceVisit = nil
+            updateReturnTitle()
+            point.restore()
+            return
+        }
         guard history.canGoBack else { return }
         if writer != nil { return leaveEditing { [weak self] in self?.goBack(nil) } }
         guard window?.attachedSheet == nil, canLeaveDocument() else { return }
-        var result = history
-        if result.goBack(leaving: currentViewport, load: load) { finishNavigation(result) }
+        var result = historyLeavingReader()
+        if result.goBack(leaving: currentViewport, load: load) {
+            finishNavigation(result, returning: history.current?.discoveryReturn)
+        }
     }
 
     @objc func goForward(_ sender: Any?) {
         guard history.canGoForward else { return }
         if writer != nil { return leaveEditing { [weak self] in self?.goForward(nil) } }
         guard window?.attachedSheet == nil, canLeaveDocument() else { return }
-        var result = history
+        var result = historyLeavingReader()
         if result.goForward(leaving: currentViewport, load: load) { finishNavigation(result) }
     }
 
@@ -1278,7 +1395,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         if reloading, documentURL == entry.url, Self.sameSource(readingSource, original),
             original != nil || readingVersion == version
         {
-            if let chat, chat.version?.file != version?.file { retireChat() }
+            assistantSession.didReloadUnchanged(version)
             readingVersion = version
             if reloadResources, let original {
                 try reader.showDocument(original, at: entry.url)
@@ -1290,19 +1407,16 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         let fallback =
             version != nil
             ? "reader.unsupportedFile"
-            : (entry.snapshotRoot != nil || Self.repository(containing: entry.url) != nil
+            : (entry.snapshotRoot != nil || ReaderRepositoryStatus.repository(containing: entry.url) != nil
                 ? "comparison.deletedDocument" : "reader.unavailableFile")
         try reader.showDocument(original ?? localized(fallback), at: entry.url)
+        closeReviewBrief()
+        passageReturn = nil
         comparison.stopReadingHistory()
-        if reloading, documentURL == entry.url, let original,
-            activeAssistant?.reloadProjectDocument(original) == true
-        {
-            chat?.version = version
-            chat?.selection = nil
-        } else {
-            retireChat()
-        }
+        assistantSession.display(reloading: reloading && documentURL == entry.url ? original : nil, version: version)
+        relatedPassages.cancel()
         readingVersion = version
+        localReview.reset()
         readingSource = original
         welcome?.removeFromSuperview()
         window?.title = FileManager.default.displayName(atPath: entry.url.path)
@@ -1340,7 +1454,11 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
     }
 
     private func restore(_ entry: ReaderHistory.Entry, in target: ReaderView) {
-        if let viewport = entry.viewport {
+        if target === reader, let place = entry.readingPlace, let readingSource,
+            place.digest == Data(SHA256.hash(data: Data(readingSource.utf8)))
+        {
+            place.passage.restore(in: reader)
+        } else if let viewport = entry.viewport {
             target.restoreScrollPosition(viewport)
         } else if let fragment = entry.fragment {
             target.scrollToHeading(id: fragment)
@@ -1349,7 +1467,8 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         }
     }
 
-    private func finishNavigation(_ next: ReaderHistory) {
+    private func finishNavigation(_ next: ReaderHistory, returning: UUID? = nil) {
+        passageReturn = nil
         pendingEditorPosition = nil
         guard let entry = next.current else { return }
         if documentURL == nil, writer == nil, let window, window.contentLayoutRect.width >= 750 {
@@ -1357,12 +1476,11 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         }
         let changed = entry.url != documentURL
         if changed { comparison.timeline.visits.leave() }
-        pendingSidebarSelection = nil
-        pendingFileReview = nil
+        repositoryStatus.clearDestination()
         history = next
         updateNavigation()
         if let review = entry.review {
-            cancelStatusRequest()
+            repositoryStatus.cancel()
             if let position = review.readingViewport { reader.restoreScrollPosition(position) }
             if !comparison.isActive {
                 comparison.toggle(for: entry.url, baseline: review.baseline, restore: entry, root: repositoryRoot)
@@ -1374,32 +1492,30 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
                 restore(entry, in: comparison.focusedReader)
             }
         } else {
-            if comparison.isActive { comparison.toggle(for: entry.url) }
-            else if changed { refreshFileStatuses() }
+            if comparison.isActive { comparison.toggle(for: entry.url) } else if changed { refreshFileStatuses() }
             restore(entry, in: reader)
         }
         updateDocumentPresentation()
         if changed { documentChanged?(entry.url) }
-        relatedPassages.restoreSelection()
+        relatedPassages.restoreSelection(returning: returning)
+        updateReturnTitle()
     }
 
     private func updateNavigation() {
         guard let root else { return }
-        if writer == nil, window?.toolbar !== browsingToolbar {
-            window?.titleVisibility = documentURL == nil ? .visible : .hidden
-            window?.toolbar = browsingToolbar
-        }
+        toolbarController.showBrowser()
         gitHub.refresh(root: repositoryRoot)
         updatePullToolbar()
         let current = documentURL ?? root
-        if statusRoot != repositoryRoot {
-            cancelStatusRequest()
+        if repositoryStatus.root != repositoryRoot {
+            repositoryStatus.cancel()
             setStatuses(nil, root: repositoryRoot, loading: repositoryRoot != nil)
         }
         let visibleRoot = Self.browsingRoot(
             for: current, within: history.current?.browsingRoot ?? treeRoot, project: root,
             snapshotRoot: history.current?.snapshotRoot)
         history.rememberBrowsingRoot(visibleRoot)
+        reviewFlow.projectGrant = projectAccessCurrent ? openedProjectRoot : nil
         reviewFlow.navigate(root: repositoryRoot ?? visibleRoot, document: documentURL)
         if visibleRoot != treeRoot {
             reviewSidebar.setRepositoryRoot(visibleRoot)
@@ -1407,27 +1523,53 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
             window?.tabbingIdentifier = "Reader:" + visibleRoot.path
         }
         if let documentURL { reviewSidebar.revealFile(documentURL) }
-        navigator.update(documentURL: current, rootURL: visibleRoot,
-                         canGoBack: history.canGoBack, canGoForward: history.canGoForward)
-        if writer != nil, documentURL != nil, editingNavigator == nil {
-            // Saving an untitled draft gives it a real path for the first time.
-            updateModeToolbar()
-        }
-        editingNavigator?.update(
-            documentURL: current, rootURL: visibleRoot,
-            canGoBack: history.canGoBack, canGoForward: history.canGoForward)
+        toolbarController.updatePath(
+            current, root: visibleRoot, canGoBack: history.canGoBack, canGoForward: history.canGoForward,
+            savedUntitled: updateModeToolbar)
         updateReviewActions()
     }
 
+    var exploreInspectorVisible: Bool {
+        exploreActive && !outline.isCollapsed && sidebar.discoveryVisible
+    }
+
+    @objc func toggleExploreInspector(_ sender: Any?) {
+        guard window?.attachedSheet == nil else { return }
+        if exploreInspectorVisible {
+            leaveExploreMode()
+        } else if exploreActive {
+            revealExploration()
+        } else {
+            enterExploreMode(sender)
+        }
+        refreshModePicker()
+    }
+
+    @objc func resumeExploration(_ sender: Any?) { relatedPassages.resumeWorkspace() }
+
+    func revealExploration() {
+        guard sidebar.showsDiscovery else { return }
+        outline.isCollapsed = false
+        sidebar.revealDiscovery()
+    }
+
     func populateReviewMenu(_ menu: NSMenu) {
+        menu.removeAllItems()
+        if knowledgeRoot != nil {
+            menu.addItem(withTitle: knowledgeString("check"), action: #selector(checkFolder(_:)), keyEquivalent: "")
+                .target = self
+        }
+        if let pull = activePull, writer == nil, comparison.summaryInput != nil {
+            menu.addItem(
+                withTitle: String(format: summaryString("prFiles"), pull.number),
+                action: #selector(showPullReport), keyEquivalent: ""
+            ).target = self
+        }
+        appendExploreCommands(to: menu)
         if writer != nil {
             if canReviewImpact {
                 menu.addItem(
                     withTitle: passageString("impact"), action: #selector(reviewImpact(_:)), keyEquivalent: ""
-                ).target = self
-            } else if canShowRelatedPassages {
-                menu.addItem(
-                    withTitle: passageString("related"), action: #selector(showRelatedPassages(_:)), keyEquivalent: ""
                 ).target = self
             }
             menu.addItem(
@@ -1440,12 +1582,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
             addGitActions(to: menu)
             return
         }
-        review?.populateMenu(menu)
-        if canShowRelatedPassages {
-            menu.addItem(
-                withTitle: passageString("related"), action: #selector(showRelatedPassages(_:)), keyEquivalent: ""
-            ).target = self
-        }
+        review?.appendCommands(to: menu)
         #if !APP_STORE
             if comparison.canCheckTogether {
                 menu.addItem(
@@ -1552,11 +1689,11 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
     }
 
     private func summarizeChanges(_ id: UUID) {
-        guard canAsk, let window, let input = comparison.summaryInput, input.id == id,
+        guard canAsk, window != nil, let input = comparison.summaryInput, input.id == id,
             input.hasPatch, activeAssistant?.panel.attachedSheet == nil
         else { return }
         if let assistant = activeAssistant, !assistant.canReplaceDraft {
-            revealChat(assistant, in: window)
+            assistantSession.citations?.reveal()
             return
         }
         askAssistant()
@@ -1589,6 +1726,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
             }
             sidebar.showOutline()
             outline.isCollapsed = false
+            inspectorChanged()
             return true
         case .ask(let question):
             draft = question
@@ -1596,25 +1734,17 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
             draft = assistantString("Summarize the main points, decisions and open questions.")
         }
         guard canAsk else { return false }
-        if let chat, chat.revision != comparison.summaryInput?.id { return false }
-        if let chat, !chat.assistant.canReplaceDraft {
+        if let citations = assistantSession.citations, citations.revision != comparison.summaryInput?.id {
+            return false
+        }
+        if let assistant = activeAssistant, !assistant.canReplaceDraft {
             // Reopening via a shortcut must not replace the context of an unsent draft.
-            revealChat(chat.assistant, in: window)
+            assistantSession.citations?.reveal()
         } else {
             // Refresh a changed or cleared selection just like the toolbar does.
             askAssistant()
         }
         return activeAssistant?.prepareDraft(draft) == true
-    }
-
-    private func revealChat(_ assistant: ReviewAssistant, in window: NSWindow) {
-        if assistant.isDocked {
-            outline.isCollapsed = false
-            sidebar.showChat()
-        } else {
-            assistant.present(in: window)
-            assistant.setChatVisible(true)
-        }
     }
 
     private func assistantSource(_ scope: ReviewAssistant.Scope) -> String? {
@@ -1629,10 +1759,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
             guard let writer, !writer.editor.hasMarkedText() else { return nil }
             return writer.editor.string
         case .selection:
-            guard let target = writer?.editor ?? findTarget, target.selectedRange() == chatSelectionRange,
-                let span = Range(chatSelectionRange, in: target.string)
-            else { return nil }
-            return String(target.string[span])
+            return assistantSession.citations?.selection?.current(in: writer?.editor ?? findTarget)
         case .notes:
             guard let review, writer == nil else { return nil }
             let notes = review.notes.filter { !$0.resolved && !$0.comment.isEmpty }
@@ -1647,8 +1774,40 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         }
     }
 
-    private func assistantAction(_ scope: ReviewAssistant.Scope, action: AssistantOverview.Action, source: String) {
-        guard let window, window.attachedSheet == nil, let assistant = activeAssistant else { return }
+    /// Reuse the same note composer as a selection in Read. Keep a project
+    /// conversation intact in its own tab and never attach to a historical side.
+    @discardableResult
+    func draftProjectQuestion(
+        _ item: AssistantEvidence, body: String, project: AssistantProject, from origin: ReviewAssistant?
+    ) -> Bool {
+        guard project.current, let (url, range) = project.resolve(item),
+            let file = project.files.first(where: { $0.url == url }), !file.snapshot,
+            ReaderView.isMarkdownFile(url), let target = onOpenSourceTab?(url),
+            target.documentURL == url, target.writer == nil, target.isReadingPassage,
+            let surface = target.review, surface.canEditNotes,
+            let text = target.readingSource, text.utf8.elementsEqual(file.bytes),
+            let span = Range(range, in: text), text[span].utf8.elementsEqual(item.quote.utf8),
+            let display = target.reader.assistantDisplayRange(forSourceRange: range),
+            let mapped = target.reader.sourceRange(for: display),
+            NSIntersectionRange(mapped, range).length == range.length, project.current
+        else { return false }
+        target.reader.textView.setSelectedRange(display)
+        target.reader.revealRange(display)
+        if let origin, origin === activeAssistant {
+            assistantSession.citations?.rememberReturn(from: target, surface: reader, position: nil)
+        } else if exploreActive {
+            target.rememberPassageReturn(to: self) {}
+        }
+        target.window?.makeFirstResponder(target.reader.textView)
+        surface.draftComment(in: target.reader, body: body)
+        return surface.isComposing
+    }
+
+    func assistantAction(
+        _ scope: ReviewAssistant.Scope, action: AssistantOverview.Action, source: String,
+        from origin: ReviewAssistant? = nil
+    ) {
+        guard let window, window.attachedSheet == nil, let assistant = origin ?? activeAssistant else { return }
         switch action {
         case .history(let item, let question):
             guard scope == .document, Self.sameSource(assistantSource(scope), source),
@@ -1656,209 +1815,63 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
             else { return }
             openTimeline(.init(source: source, range: item.sourceRange, question: question))
         case .compare(let items):
-            guard items.count >= 2 else { return }
-            let alert = NSAlert()
-            alert.messageText = assistantString("Compare passages")
-            let passages = items.prefix(2).compactMap { item -> String? in
-                guard let range = Range(item.sourceRange, in: source), source[range].utf8.elementsEqual(item.quote.utf8)
-                else { return nil }
-                let location: String
-                if scope == .project {
-                    guard let resolved = assistant.project?.resolve(item) else { return nil }
-                    location = resolved.0.lastPathComponent
-                } else {
-                    location = assistantString(scope.rawValue)
-                }
-                return location + "\n" + item.quote
-            }
-            guard passages.count == 2 else { return }
-            alert.accessoryView = Self.passageView(passages.joined(separator: "\n\n"))
-            alert.beginSheetModal(for: window)
+            ReaderPassageSheet.compare(items, in: source, scope: scope, project: assistant.project, window: window)
         case .comment(let item, let body):
-            if scope == .project, let (url, _) = assistant.project?.resolve(item) {
-                let alert = NSAlert()
-                alert.messageText = assistantString("Ask author") + " · " + url.lastPathComponent
-                alert.informativeText = item.quote
-                let field = Self.passageView(body)
-                (field.documentView as? NSTextView)?.isEditable = true
-                alert.accessoryView = field
-                alert.addButton(withTitle: assistantString("Copy Question"))
-                alert.addButton(withTitle: assistantString("Cancel"))
-                alert.beginSheetModal(for: window) { response in
-                    guard response == .alertFirstButtonReturn, let text = field.documentView as? NSTextView else {
-                        return
-                    }
-                    NSPasteboard.general.prepareForNewContents(with: .currentHostOnly)
-                    NSPasteboard.general.setString(text.string, forType: .string)
-                }
-                return
+            if scope == .project {
+                guard let project = assistant.project, project.current,
+                    project.source.utf8.elementsEqual(source.utf8),
+                    let (url, _) = project.resolve(item)
+                else { return }
+                if draftProjectQuestion(item, body: body, project: project, from: assistant) { return }
+                return ReaderPassageSheet.copyQuestion(body, about: item, file: url, in: window)
             }
-            guard writer == nil, showEvidence(scope, items: [item], selected: 0, scroll: true) else { return }
-            var previous = scope == .previous
-            var range = item.sourceRange
-            if scope == .diff || scope == .diffExcerpts {
-                guard let id = chat?.revision, let mapped = comparison.assistantDiffPassage(range, revision: id) else {
-                    return
-                }
-                previous = mapped.previous
-                range = mapped.range
-            }
-            guard
-                let surface = scope == .document
-                    ? reader : comparison.reviewContexts.first(where: { ($0.side == "previous") == previous })?.reader,
-                let display = surface.assistantDisplayRange(forSourceRange: range)
-            else { return }
-            surface.textView.setSelectedRange(display)
+            guard let surface = assistantSession.citations?.selectComment(item, scope: scope) else { return }
             review?.draftComment(in: surface, body: body)
         case .replace(let passage, let value):
-            let review = assistant.analysis
-            let revision = review.revision
-            let proposals = review.proposals(for: passage)
-            guard
-                let edit = AssistantFileEdit(
-                    passage: passage, replacement: value, proposals: proposals, source: source)
-            else { return }
-            let item = edit.item
-            let replacement = edit.replacement
-            let valid = { [weak self, weak assistant] in
-                self?.activeAssistant === assistant && assistant?.analysis === review && review.revision == revision
-                    && !review.stale && proposals == review.proposals(for: passage)
-            }
-            if scope == .project {
-                guard let project = assistant.project, let (url, range) = project.resolve(item),
-                    let file = project.files.first(where: { $0.url == url }),
-                    let text = String(data: file.bytes, encoding: .utf8),
-                    let target = onOpenSourceTab?(url)
-                else { return }
-                let location = AssistantEvidence(
-                    number: item.number, quote: item.quote, sourceRange: range, markerRange: item.markerRange)
-                target.offerEdit(
-                    .document, item: location, replacement: replacement, source: text, assistant: assistant,
-                    changes: edit.review, projectEdit: true
-                ) { [weak assistant] in
-                    valid() && assistant?.project?.files.map(\.url) == project.files.map(\.url)
-                        && project.current
-                }
-            } else {
-                offerEdit(
-                    scope, item: item, replacement: replacement, source: source, assistant: assistant,
-                    changes: edit.review, stillCurrent: valid)
-            }
+            ReaderAssistantEdit.propose(
+                passage, replacement: value, scope: scope, source: source, assistant: assistant, in: self)
         default: break
         }
     }
 
-    private func offerEdit(
-        _ scope: ReviewAssistant.Scope, item: AssistantEvidence, replacement: String, source: String,
-        assistant: ReviewAssistant, changes: String, projectEdit: Bool = false, stillCurrent: @escaping () -> Bool
-    ) {
-        guard let window, window.attachedSheet == nil, scope == .draft || scope == .document,
-            let span = Range(item.sourceRange, in: source),
-            source[span].utf8.elementsEqual(item.quote.utf8), !item.quote.isEmpty,
-            replacement.utf8.count <= ReaderFileData.markdownLimit
-        else { return }
-        let applyApproved: () -> Void = { [weak self, weak assistant] in
-            guard let self, let assistant, stillCurrent() else { return }
-            // AppKit runs the sheet completion before detaching its window.
-            Task { @MainActor [weak self, weak assistant] in
-                guard let self, let assistant, stillCurrent() else { return }
-                guard self.assistantSource(scope)?.utf8.elementsEqual(source.utf8) == true else {
-                    assistant.sourceChanged()
-                    return
-                }
-                let apply: (WritingWindow) -> Void = { [weak self] writer in
-                    guard let self, self.writer === writer, writer.canPerformCommands else { return }
-                    // A different member can change while the editor opens asynchronously.
-                    if projectEdit, !stillCurrent() {
-                        assistant.revalidateSources()
-                        return
-                    }
-                    let match =
-                        scope == .draft ? item.sourceRange : writer.draft.selection(item.sourceRange, in: source)
-                    let before = writer.editor.string
-                    guard let match, let span = Range(match, in: before),
-                        before[span].utf8.elementsEqual(MarkdownDraft.normalized(item.quote).utf8),
-                        scope == .draft
-                            || (writer.draft.savedBytes == Data(source.utf8)
-                                && before.utf8.elementsEqual(writer.draft.text.utf8))
-                    else {
-                        NSSound.beep()
-                        return
-                    }
-                    self.window?.makeFirstResponder(writer.editor)
-                    writer.editor.breakUndoCoalescing()
-                    guard writer.editor.insertLiteral(replacement, replacing: match) else { return }
-                    writer.editor.breakUndoCoalescing()
-                    let applied = NSRange(
-                        location: match.location, length: MarkdownDraft.normalized(replacement).utf16.count)
-                    if projectEdit {
-                        assistant.registerApprovedDraft(url: self.documentURL, writer: writer)
-                    }
-                    if let active = self.activeAssistant {
-                        active.appliedEdit(before: before, after: writer.editor.string, range: applied)
-                    } else {
-                        writer.assistantCheckpoint = before
-                    }
-                }
-                if scope == .document {
-                    guard let url = self.documentURL, self.canBeginEditing(url), let sessions = self.writingSessions,
-                        sessions.existing(for: url) == nil,
-                        (try? ReaderFileData.read(url, maximumBytes: source.utf8.count)) == Data(source.utf8)
-                    else {
-                        NSSound.beep()
-                        return
-                    }
-                    sessions.edit(url, selection: item.sourceRange, source: source, owner: self, afterOpening: apply)
-                } else if let writer = self.writer {
-                    apply(writer)
-                }
+    func matchesAssistantEdit(_ scope: ReviewAssistant.Scope, source: String) -> Bool {
+        (scope == .document || scope == .draft) && assistantSource(scope)?.utf8.elementsEqual(source.utf8) == true
+    }
+
+    func dockDiscovery(_ content: NSView, embedAssistant: ((NSView) -> Void)? = nil) -> Bool {
+        guard canDockAssistant, !sidebar.showsDiscovery else { return false }
+        let shared = relatedPassages.isPinned || embedAssistant != nil
+        inspector.dockDiscovery(content, sharingTabs: shared)
+        if let embedAssistant, canAsk, activeAssistant?.isDocked != false {
+            presentDocumentAssistant(target: nil)
+            if let chat = sidebar.chatView {
+                embedAssistant(chat)
+                activeAssistant?.setChatVisible(true, focus: false)
             }
         }
-        if projectEdit && assistant.approvedSelection(at: documentURL, item: item, replacement: replacement) {
-            applyApproved()
-            return
-        }
-        let alert = NSAlert()
-        alert.messageText = assistantString("Apply to the draft?")
-        let name =
-            documentURL.map { url in
-                if let files = assistant.project?.files,
-                    files.contains(where: { $0.url != url && $0.url.lastPathComponent == url.lastPathComponent })
-                {
-                    return url.path
-                }
-                return url.lastPathComponent
-            } ?? writingString("untitled")
-        alert.informativeText = name + "\n" + assistantString("Review the replacement. You can undo it before saving.")
-        alert.accessoryView = Self.passageView(changes)
-        alert.addButton(withTitle: assistantString("Apply Edit"))
-        alert.addButton(withTitle: assistantString("Cancel"))
-        alert.beginSheetModal(for: window) { response in
-            if response == .alertFirstButtonReturn { applyApproved() }
-        }
+        if mode == .read, let range = reader.selectedPassageRange { reader.revealRange(range) }
+        return true
     }
 
-    private static func passageView(_ value: String) -> NSScrollView {
-        let view = NSTextView.scrollableTextView()
-        view.frame.size = NSSize(width: 360, height: 150)
-        if let text = view.documentView as? NSTextView {
-            text.isEditable = false
-            text.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
-            text.string = value
-        }
-        return view
-    }
+    var canExpandExplore: Bool { inspector.canExpandExplore }
+    func expandExplore(_ expanded: Bool) { inspector.expandExplore(expanded) }
 
-    private let draftIdentity = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent(UUID().uuidString)
-        .appendingPathComponent("Untitled.md")
+    func closeDiscovery(restoreCollapse: Bool) {
+        inspector.closeDiscovery(restoreCollapse: restoreCollapse)
+    }
 
     private var canDockAssistant: Bool {
-        guard let size = window?.contentLayoutRect.size else { return false }
-        return (comparison.isActive || size.width >= (contents.isCollapsed ? 790 : 960)) && size.height >= 480
-            && availableInspectorWidth >= Self.minimumChatWidth
+        inspector.canDock(in: window, comparing: comparison.isActive)
     }
 
     private func syncCompareInspector() {
+        if exploreActive {
+            if !comparison.isActive {
+                compareInspector = nil
+                followComparison = false
+            }
+            return
+        }
         if comparison.isActive {
             guard followComparison, comparison.isReady, writer == nil, activeAssistant == nil,
                 activeCommentIntent == nil, canDockAssistant
@@ -1869,322 +1882,136 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
             followComparison = false
             guard writer == nil, activeCommentIntent == nil, review?.isComposing != true else { return }
             if prior.tab == .chat && !prior.collapsed && canDockAssistant { openAssistant(automatic: true) }
-            restoreInspector(prior)
+            inspector.restore(prior)
         }
     }
 
     @objc private func askAssistant() { openAssistant(automatic: false) }
 
     func openAssistant(automatic: Bool) {
-        guard canAsk, let window else { return }
-        let documentURL = self.documentURL ?? draftIdentity
-        let input = comparison.summaryInput
-        let snapshot = input?.snapshot
-        let target = automatic ? nil : (writer?.editor ?? findTarget)
-        let surface = target?.enclosingScrollView as? ReaderView
-        let range = target?.selectedRange() ?? NSRange()
-        let selected = target.flatMap { view -> String? in
-            let range = view.selectedRange()
-            guard range.length > 0, let slice = Range(range, in: view.string) else { return nil }
-            return String(view.string[slice])
+        if sidebar.showsDiscovery { relatedPassages.cancel(restoreCollapse: false) }
+        guard canAsk else { return }
+        presentDocumentAssistant(target: automatic ? nil : (writer?.editor ?? findTarget))
+    }
+
+    private func presentDocumentAssistant(target: NSTextView?) {
+        assistantSession.open(
+            in: self, target: target, readingVersion: readingVersion, pull: activePull != nil,
+            configure: configureAssistant
+        ) { [weak self] in
+            if self?.passageReturn?.valid() == false { self?.passageReturn = nil }
         }
-        if let chat, chat.revision == input?.id {
-            let moved = selected != nil && (chatSelectionReader !== surface || range != chatSelectionRange)
-            if moved || !Self.sameSource(chat.selection, selected) {
-                let prior = (chatSelectionReader, chatSelectionRange)
-                chatSelectionReader = surface
-                chatSelectionRange = range
-                if chat.assistant.replaceSelection(selected) {
-                    self.chat?.selection = selected
-                } else {
-                    (chatSelectionReader, chatSelectionRange) = prior
-                }
-            } else if selected != nil {
-                chat.assistant.preferSelection()
-            }
-            revealChat(chat.assistant, in: window)
-            return
+    }
+
+    private func configureAssistant(_ assistant: ReviewAssistant) {
+        // A delayed menu or refresh callback belongs to the originating tab
+        // and session, even when the new document contains identical text.
+        let current: () -> ReaderWindow? = { [weak self, weak assistant] in
+            guard let assistant, self?.activeAssistant === assistant else { return nil }
+            return self
         }
-        guard
-            let assistant = ReviewAssistant(
-                document: documentURL, markdown: comparison.isActive || writer != nil ? nil : readingSource,
-                diff: snapshot?.diff, selection: selected,
-                current: snapshot?.new.flatMap { String(data: $0, encoding: .utf8) },
-                previous: snapshot?.old.flatMap { String(data: $0, encoding: .utf8) }, draft: writer?.editor.string)
-        else { return }
-        retireChat()
-        chat = (assistant, input?.id, selected, readingVersion)
-        chatSelectionReader = surface
-        chatSelectionRange = range
-        assistant.onClearHighlights = { [weak comparison] in comparison?.clearAssistantHighlights() }
-        assistant.onEvidence = { [weak self] scope, items, selected, scroll in
-            self?.showEvidence(scope, items: items, selected: selected, scroll: scroll) ?? false
+        assistant.allowsProjectSuggestions = { current()?.allowsProjectSuggestions == true }
+        assistant.relatedRoot = { current()?.relatedDocumentRoot }
+        assistant.onRefreshSelection = {
+            guard let owner = current(), (owner.writer?.editor ?? owner.findTarget)?.selectedRange().length ?? 0 > 0
+            else { return }
+            owner.askAssistant()
         }
-        assistant.onRefreshSelection = { [weak self] in
-            guard let self, (self.writer?.editor ?? self.findTarget)?.selectedRange().length ?? 0 > 0 else { return }
-            self.askAssistant()
+        assistant.onRefreshDocument = {
+            guard let owner = current(), owner.writer == nil, owner.refreshReadingCopy() else { return }
+            owner.askAssistant()
         }
-        assistant.onRefreshDocument = { [weak self] in
-            guard let self, self.writer == nil, self.refreshReadingCopy() else { return }
-            self.askAssistant()
-        }
-        assistant.allowsProjectSuggestions = { [weak self] in self?.allowsProjectSuggestions == true }
-        assistant.relatedRoot = { [weak self] in self?.relatedDocumentRoot }
-        assistant.currentSource = { [weak self] in self?.assistantSource($0) }
-        assistant.onAction = { [weak self] scope, action, source in
-            self?.assistantAction(scope, action: action, source: source)
-        }
-        assistant.timeline =
-            comparison.timeline.available && !comparison.isActive && writer == nil ? comparison.timeline : nil
+        assistant.currentSource = { current()?.assistantSource($0) }
         if isInRepository && !comparison.isHistorical {
             if writer == nil {
                 assistant.feedback = .init(
                     title: "PR Comments…",
-                    available: { [weak self] in self?.canOpenGitHub == true },
-                    perform: { [weak self] in self?.pullComments() })
+                    available: { current()?.canOpenGitHub == true },
+                    perform: { current()?.pullComments() })
             }
             let updating = activePull != nil || writer?.reviewPull != nil
             assistant.publish = .init(
                 title: updating ? "Review PR Changes…" : "Create Pull Request…",
-                available: { [weak self] in
-                    guard let self else { return false }
-                    return updating ? self.canUpdatePullRequest : self.canCreatePullFromFiles
+                available: {
+                    guard let owner = current() else { return false }
+                    return updating ? owner.canUpdatePullRequest : owner.canCreatePullFromFiles
                 },
-                perform: { [weak self] in self?.reviewPullChanges(creating: !updating) })
+                perform: { current()?.reviewPullChanges(creating: !updating) })
         }
-        let revision = [snapshot?.baseCommit, snapshot?.currentCommit].compactMap { $0 }.joined(separator: "/")
-        assistant.configure(
-            summary: input == nil ? nil : sidebar.summary, revision: revision, pull: activePull != nil,
-            writer: writer != nil)
-        if let before = writer?.assistantCheckpoint { assistant.restoreCheckpoint(before) }
-        assistant.onClose = { [weak self] in self?.endChat() }
-        if canDockAssistant {
-            inspectorWasCollapsed = outline.isCollapsed
-            outline.isCollapsed = false
-            assistant.dock(in: sidebar)
-        } else {
-            assistant.present(in: window)
-        }
-        if writer == nil,
-            let index = chatDrafts.firstIndex(where: {
-                $0.url == documentURL && $0.revisions == assistant.questionRevisions
-            })
-        {
-            let saved = chatDrafts.remove(at: index)
-            if saved.version == readingVersion { assistant.restoreQuestion(saved.question) }
-        }
-    }
-
-    // Keep only unsent text for the last eight contexts in this tab. The next
-    // session rebuilds its context, history and permissions from scratch.
-    private func retireChat() {
-        guard let chat else { return }
-        if writer == nil, let version = chat.version,
-            let question = chat.assistant.unsentQuestion
-        {
-            let url = chat.assistant.sourceURL
-            let revisions = chat.assistant.questionRevisions
-            chatDrafts.removeAll { $0.url == url && $0.revisions == revisions }
-            if chatDrafts.count == 8 { chatDrafts.removeFirst() }
-            chatDrafts.append((url, version, revisions, question))
-        }
-        chat.assistant.close()
     }
 
     func forgetChatDraft(for url: URL) {
-        chatDrafts.removeAll { $0.url.path == url.path }
-    }
-
-    private static let minimumChatWidth: CGFloat = 400
-
-    private var availableInspectorWidth: CGFloat {
-        // The sidebar content can be inset from its split item. Measure from
-        // the document's actual leading edge, including any system spacing.
-        let panes = split.splitView
-        let leadingEdge = panes.convert(comparison.view.bounds, from: comparison.view).minX
-        return panes.bounds.maxX - leadingEdge - split.splitViewItems[1].minimumThickness
-    }
-
-    // Let the same available width choose the mode control's representation
-    // in all three modes. AppKit otherwise collapses it for the extra writing
-    // actions before moving any of those actions into overflow.
-    @objc private func updateNavigationLayout() {
-        guard let window, let group = changesItem else { return }
-        let sidebar = contents.isCollapsed ? 0 : contents.viewController.view.frame.width
-        // A full-height Files pane consumes most of a 520 pt title bar. At
-        // narrow widths let AppKit place Files below the shared toolbar.
-        let fullHeight = window.frame.width - sidebar >= 650
-        if contents.allowsFullHeightLayout != fullHeight { contents.allowsFullHeightLayout = fullHeight }
-        let windowButtons: CGFloat = 84
-        let available = window.frame.width - max(windowButtons, fullHeight ? sidebar : 0)
-        group.useCompactSymbols(["book", "pencil", "rectangle.split.2x1"], when: available < 520)
-        let representation: NSToolbarItemGroup.ControlRepresentation = available >= 820 ? .expanded : .collapsed
-        if group.controlRepresentation != representation { group.controlRepresentation = representation }
-        writer?.updateWritingStylePicker(compact: available < 610)
-        // Move the entire history group to overflow before sacrificing
-        // document controls. Keep the path and its edited indicator visible.
-        let history = window.toolbar?.items.first { $0.itemIdentifier == Self.historyID }
-        let priority: NSToolbarItem.VisibilityPriority = available < 640 ? .low : .init(rawValue: 1600)
-        if history?.visibilityPriority != priority { history?.visibilityPriority = priority }
-        // Reserve room for both Live and Source, including longer localized
-        // labels. Use the same path width when returning to Read or Compare.
-        let width: CGFloat
-        switch available {
-        case ..<520: width = 74
-        case ..<680: width = 90
-        case ..<820: width = 150
-        case ..<920: width = 120  // The mode picker expands at 820.
-        default: width = 220
-        }
-        (editingNavigator ?? navigator).setPathWidth(width)
+        assistantSession.forget(url)
     }
 
     func windowDidResize(_ notification: Notification) {
-        updateNavigationLayout()
-        guard let previous = suggestedChatLayout, !outline.isCollapsed, sidebar.showsChat else { return }
-        let panes = split.splitView
-        let width = sidebar.view.frame.width
-        let available = availableInspectorWidth
-        // A divider adjustment is a preference. A width capped by the other
-        // panes is temporary and should not become one.
-        if abs(width - previous.inspector) > 1, width < available - 1 {
-            chatWidth = width
-            suggestedChatLayout = nil
-            return
-        }
-        suggestedChatLayout = (panes.bounds.width, width)
-        guard panes.bounds.width < previous.window, comparison.view.bounds.width < 450 else { return }
-        let suggested = Self.minimumChatWidth
-        guard width > suggested + 1 else { return }
-        panes.setPosition(panes.bounds.maxX - suggested, ofDividerAt: 1)
-        suggestedChatLayout = (panes.bounds.width, sidebar.view.frame.width)
+        toolbarController.updateNavigationLayout()
+        relatedPassages.windowResized()
+        inspector.windowDidResize()
     }
 
-    private func resizeInspector(forChat visible: Bool) {
-        let panes = split.splitView
-        let current = sidebar.view.frame.width
-        let available = availableInspectorWidth
-        let target: CGFloat
-        if visible {
-            // Reopening an existing chat must not overwrite the Outline width.
-            guard navigationWidth == nil else { return }
-            navigationWidth = current > 0 ? current : panes.bounds.width * 0.20
-            outline.automaticMaximumThickness = 580
-            outline.minimumThickness = Self.minimumChatWidth
-            outline.preferredThicknessFraction = 0.37
-            target = chatWidth ?? Self.minimumChatWidth
-        } else {
-            guard let navigationWidth else { return }
-            self.navigationWidth = nil
-            // A narrow window can cap Chat without the user moving its divider.
-            let moved = suggestedChatLayout.map { abs(current - $0.inspector) > 1 && current < available - 1 } ?? true
-            suggestedChatLayout = nil
-            if moved && current >= outline.minimumThickness {
-                chatWidth = current >= available - 1 ? max(chatWidth ?? 0, current) : current
-            }
-            outline.minimumThickness = 180
-            outline.automaticMaximumThickness = 340
-            outline.preferredThicknessFraction = 0.20
-            target = navigationWidth
-        }
-        split.view.layoutSubtreeIfNeeded()
-        guard !outline.isCollapsed else { return }
-        // AppKit accounts for the divider. Subtracting its thickness again
-        // grows the inspector by one point on every tab switch.
-        let position = panes.bounds.maxX - max(outline.minimumThickness, min(available, target))
-        panes.setPosition(position, ofDividerAt: 1)
-        if visible && chatWidth == nil {
-            suggestedChatLayout = (panes.bounds.width, sidebar.view.frame.width)
-        }
+    /// A citation is a visit, not a document change. Keep the live chat and
+    /// its private state in the original tab. Never copy it to a sibling.
+    func canVisitPassage(from origin: ReaderWindow) -> Bool {
+        guard review?.isComposing != true, !reviewFlow.isWaiting, window?.attachedSheet == nil else { return false }
+        if let passageReturn, passageReturn.valid() { return passageReturn.explorer === origin }
+        guard let sourceVisit, sourceVisit.point.valid() else { return true }
+        return sourceReturn?.explorer === origin
     }
 
-    private func endChat() {
-        chat = nil
-        chatSelectionReader = nil
-        guard let inspectorWasCollapsed else { return }
-        sidebar.detachChat()
-        resizeInspector(forChat: false)
-        self.inspectorWasCollapsed = nil
-        if inspectorWasCollapsed && !sidebar.showsNotes { outline.isCollapsed = true }
+    private struct PassageReturn {
+        weak var explorer: ReaderWindow?
+        let title: String
+        let valid: () -> Bool
+        let restore: () -> Void
     }
 
-    private func showEvidence(
-        _ scope: ReviewAssistant.Scope, items: [AssistantEvidence], selected: Int, scroll: Bool
-    ) -> Bool {
-        guard let chat, chat.revision == comparison.summaryInput?.id, items.indices.contains(selected),
-            !chat.assistant.isDocked || (sidebar.showsChat && !outline.isCollapsed)
-        else { return false }
-        let ranges = items.map(\.sourceRange)
-        switch scope {
-        case .draft:
-            guard let writer, let range = Range(ranges[selected], in: writer.editor.string),
-                writer.editor.string[range].utf8.elementsEqual(items[selected].quote.utf8)
-            else { return false }
-            if scroll {
-                writer.editor.setSelectedRange(ranges[selected])
-                writer.editor.scrollRangeToVisible(ranges[selected])
-            }
-            return true
-        case .project, .feedback, .notes, .checkpoint:
-            guard scroll, let window, window.attachedSheet == nil else { return false }
-            let item = items[selected]
-            let target = scope == .project ? chat.assistant.project?.resolve(item) : nil
-            if scope == .project && target == nil { return false }
-            let alert = NSAlert()
-            alert.messageText = target?.0.lastPathComponent ?? assistantString(scope.rawValue)
-            alert.accessoryView = Self.passageView(item.quote)
-            alert.addButton(withTitle: "OK")
-            if target != nil { alert.addButton(withTitle: assistantString("Open in New Tab")) }
-            alert.beginSheetModal(for: window) { [weak self] response in
-                if response == .alertSecondButtonReturn, let target,
-                    self?.activeAssistant?.project?.resolve(item)?.0 == target.0
-                {
-                    if let sibling = self?.onOpenSourceTab?(target.0), let text = sibling.readingSource,
-                        let span = Range(target.1, in: text), text[span].utf8.elementsEqual(item.quote.utf8)
-                    {
-                        _ = sibling.reader.showAssistantHighlights([target.1], selected: 0, scroll: true)
-                    }
+    func rememberPassageReturn(
+        to origin: ReaderWindow, assistant: ReviewAssistant? = nil, restore: @escaping () -> Void
+    ) {
+        let destination = documentURL
+        let destinationMode = mode
+        let from = origin.documentURL
+        let chat = assistant != nil
+        let resumable = origin.relatedPassages.folder?.authorized == true
+        let visit = !chat && self !== origin && (origin.exploreActive || resumable)
+        let context = resumable ? knowledgeString("check") : passageString("related")
+        let title = chat ? assistantString("Back to Assistant") : localized("Back") + " · " + context
+        let investigation = visit ? origin.relatedPassages.investigationIdentity : nil
+        let pinned = investigation != nil
+        let point = PassageReturn(
+            explorer: chat ? nil : origin,
+            title: title,
+            valid: { [weak self, weak origin, weak assistant, weak investigation] in
+                guard let self, let origin, origin.documentURL == from else { return false }
+                if visit {
+                    guard origin.exploreActive || (resumable && origin.relatedPassages.hasWorkspace),
+                        let host = origin.window, host.tabGroup === window?.tabGroup,
+                        host.tabGroup != nil
+                    else { return false }
+                    if pinned && investigation == nil { return false }
+                    return origin.relatedPassages.investigationIdentity === investigation
                 }
-            }
-            return true
-        case .document, .excerpt:
-            guard !comparison.isActive else { return false }
-            return reader.showAssistantHighlights(ranges, selected: selected, scroll: scroll)
-        case .selection:
-            if let writer {
-                let range = NSRange(
-                    location: chatSelectionRange.location + ranges[selected].location, length: ranges[selected].length)
-                guard let span = Range(range, in: writer.editor.string),
-                    writer.editor.string[span].utf8.elementsEqual(items[selected].quote.utf8)
+                guard documentURL == destination, mode == destinationMode, !comparison.isPreviewingHistory
                 else { return false }
-                if scroll { writer.editor.scrollRangeToVisible(range) }
-                return true
-            }
-            guard let surface = chatSelectionReader, !surface.isHiddenOrHasHiddenAncestor,
-                let selection = chat.selection, let span = Range(chatSelectionRange, in: surface.textView.string),
-                surface.textView.string[span].utf8.elementsEqual(selection.utf8)
-            else { return false }
-            let absolute = ranges.map {
-                NSRange(location: $0.location + chatSelectionRange.location, length: $0.length)
-            }
-            let found = surface.showAssistantHighlights(absolute, selected: selected, source: false, scroll: scroll)
-            if found && scroll { comparison.followPassage(surface, range: absolute[selected]) }
-            return found
-        case .diff, .diffExcerpts, .current, .previous:
-            guard let revision = chat.revision else { return false }
-            var passages = [(range: NSRange, previous: Bool)]()
-            var focus: Int?
-            for (index, range) in ranges.enumerated() {
-                let passage =
-                    scope == .diff || scope == .diffExcerpts
-                    ? comparison.assistantDiffPassage(range, revision: revision)
-                    : (range: range, previous: scope == .previous)
-                guard let passage else { continue }
-                if index == selected { focus = passages.count }
-                passages.append(passage)
-            }
-            guard let focus else { return false }
-            return comparison.showAssistantHighlights(passages, revision: revision, selected: focus, scroll: scroll)
+                return !chat || (assistant != nil && origin.activeAssistant === assistant)
+            },
+            restore: { [weak self, weak origin] in
+                guard let origin, let host = origin.window else { return }
+                if self !== origin {
+                    self?.reader.clearAssistantHighlights()
+                    host.tabGroup?.selectedWindow = host
+                    host.makeKeyAndOrderFront(nil)
+                }
+                restore()
+            })
+        if visit {
+            let id = UUID()
+            history.rememberExploreVisit(id)
+            sourceVisit = (id, point)
+            passageReturn = nil
+        } else {
+            passageReturn = point
         }
     }
 
@@ -2208,9 +2035,9 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
     private func updatePullToolbar() {
         // Inserting or removing items would affect every window with this toolbar identifier.
         guard let toolbar = window?.toolbar,
-            let item = toolbar.items.first(where: { $0.itemIdentifier == Self.pullID })
+            let item = toolbar.items.first(where: { $0.itemIdentifier == ReaderToolbar.pullID })
         else { return }
-        item.isHidden = repositoryRoot != nil && !canReviewGitHub
+        item.isHidden = exploreActive || (repositoryRoot != nil && !canReviewGitHub)
         toolbar.validateVisibleItems()
     }
 
@@ -2403,6 +2230,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
                     self.pullCommentsCache = nil
                     self.pullCommentsFailed = true
                 }
+                self.pullReport?.update(self.pullCommentsCache, failed: self.pullCommentsFailed)
                 self.window?.toolbar?.validateVisibleItems()
             },
             editComment: onEditPullComment,
@@ -2418,6 +2246,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         anchor: PullRequestComment.Anchor? = nil
     ) {
         guard repositoryRoot == root, target.pinnedCommit == pull.base.sha else { return }
+        initialPullReport = anchor == nil ? pull : nil
         pullCommentsRequest?.cancel()
         pullCommentsCache = nil
         pullCommentsRoot = root
@@ -2437,6 +2266,9 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
             guard !Task.isCancelled, let self else { return }
             pullCommentsLoading = false
             if let list, list.pull.matches(pull) { pullCommentsCache = list } else { pullCommentsFailed = true }
+            if pullReport?.pull.matches(pull) == true {
+                pullReport?.update(pullCommentsCache, failed: pullCommentsFailed)
+            }
             window?.toolbar?.validateVisibleItems()
         }
         let source = GitComparisonBranch(
@@ -2444,13 +2276,69 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         startComparison(in: root, baseline: .pair(source: source, target: target), pull: pull, anchor: anchor)
     }
 
+    @objc private func showPullReport() {
+        if let id = comparison.summaryInput?.id { presentPullReport(id) }
+    }
+
+    func presentPullReport(_ id: UUID) {
+        guard let pull = activePull, let input = comparison.summaryInput, input.id == id,
+            sidebar.summary.input?.id == id, writer == nil, !reviewFlow.isWaiting,
+            review?.isComposing != true, window?.attachedSheet == nil
+        else { return }
+        let report = PullReviewReport(pull: pull, input: input)
+        report.update(pullCommentsCache, failed: pullCommentsFailed)
+        let current = { [weak self, weak report] () -> ReaderWindow? in
+            guard let self, let report, self.pullReport === report, self.activePull?.matches(pull) == true,
+                self.comparison.summaryInput?.id == id, self.canReviewRepository
+            else { return nil }
+            return self
+        }
+        let host = InspectorHost(
+            rootView: PullReviewReportView(
+                report: report, summary: sidebar.summary,
+                openFile: { url in
+                    guard let owner = current() else { return }
+                    owner.closeReviewBrief()
+                    if url != owner.documentURL { owner.sidebar.summary.onOpenChange?(id, url) }
+                },
+                comments: { current()?.pullComments() },
+                inspect: { comment in
+                    guard let owner = current() else { return }
+                    guard let anchor = comment.location(on: pull) else { return owner.pullComments() }
+                    owner.closeReviewBrief()
+                    owner.followPullComment(anchor)
+                },
+                analyze: canAsk && input.hasPatch
+                    ? {
+                        guard let owner = current() else { return }
+                        owner.closeReviewBrief()
+                        owner.summarizeChanges(id)
+                    } : nil,
+                reply: { [weak report] item, body in
+                    guard let report else { return }
+                    current()?.sendReportReply(body, to: item, report: report)
+                },
+                reviewDecision: { [weak report] reply in
+                    guard let report else { return }
+                    current()?.reviewTeamDecision(reply, in: report)
+                },
+                close: { current()?.closeReviewBrief() }))
+        host.sizingOptions = []
+        host.identifier = NSUserInterfaceItemIdentifier("PullReviewReport")
+        presentReviewBrief(host) { [weak self] in self?.pullReport = nil }
+        pullReport = report
+        if canDockAssistant {
+            openAssistant(automatic: true)
+            activeAssistant?.showReviewChat()
+        }
+    }
+
     private func startComparison(
         in root: URL, baseline: GitComparisonBaseline, pull: GitHubReviewClient.Pull? = nil,
         anchor: PullRequestComment.Anchor? = nil
     ) {
-        cancelStatusRequest()
-        pendingSidebarSelection = nil
-        pendingFileReview = nil
+        repositoryStatus.cancel()
+        repositoryStatus.clearDestination()
         if let documentURL {
             pullContext = pull.map { (root, baseline, $0) }
             if comparison.isActive {
@@ -2459,34 +2347,31 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
                 comparison.toggle(for: documentURL, baseline: baseline, root: root)
             }
             beginFileReview()
-            pendingFileReview = documentURL
-            pendingComment = anchor
+            repositoryStatus.deferReview(at: documentURL, comment: anchor)
             return
         }
 
         // Folder windows can open a PR at a changed file even when it was deleted.
         setStatuses(nil, root: root, loading: true)
-        statusRequest = Task { [weak self] in
-            let files: [GitChange]?
-            if let pull {
-                files = try? await GitInspection().pullRequestFiles(in: root, base: pull.base.sha, head: pull.head.sha)
-            } else if case .branch(let ref) = baseline {
-                files = try? await GitInspection().changes(in: root, against: ref)
-            } else {
-                return
-            }
-            guard !Task.isCancelled, let self else { return }
-            statusRequest = nil
+        repositoryStatus.firstChange(in: root, baseline: baseline, pull: pull, path: anchor?.path) {
+            [weak self] result in
+            guard let self else { return }
             guard documentURL == nil, repositoryRoot == root, let window else { return }
             guard window.attachedSheet == nil else {
                 refreshFileStatuses()
                 return
             }
-            guard let file = files?.first(where: { $0.path == anchor?.path }) ?? files?.first else {
+            let file: GitChange
+            switch result {
+            case .file(let change): file = change
+            case .noMarkdown, .unavailable:
                 refreshFileStatuses()
                 let alert = NSAlert()
-                alert.messageText =
-                    files == nil ? localized("comparison.unavailable") : guidanceString("No Markdown changes")
+                if case .unavailable = result {
+                    alert.messageText = localized("comparison.unavailable")
+                } else {
+                    alert.messageText = guidanceString("No Markdown changes")
+                }
                 alert.beginSheetModal(for: window, completionHandler: nil)
                 return
             }
@@ -2500,8 +2385,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
             pullContext = pull.map { (root, baseline, $0) }
             finishNavigation(next)
             beginFileReview()
-            pendingFileReview = file.url
-            pendingComment = anchor
+            repositoryStatus.deferReview(at: file.url, comment: anchor)
         }
     }
 
@@ -2513,8 +2397,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
             if documentURL?.path != file.url.path {
                 openSidebarFile(file.url)
                 if documentURL?.path == file.url.path && comparison.isLoading {
-                    pendingFileReview = documentURL
-                    pendingComment = anchor
+                    repositoryStatus.deferReview(at: file.url, comment: anchor)
                     return
                 }
             }
@@ -2578,6 +2461,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
             case #selector(checkTogether): return comparison.canCheckTogether
         #endif
         case #selector(showRelatedPassages(_:)): return canShowRelatedPassages
+        case #selector(checkFolder(_:)): return knowledgeRoot != nil
         case #selector(reviewImpact(_:)): return canReviewImpact
         case #selector(sinceVisit): return comparison.timeline.canCompareVisit && canReviewRepository
         case #selector(showFileHistory):
@@ -2597,7 +2481,9 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
             return writer?.validateMenuItem(item) ?? (findTarget?.allowsFindAction(item) == true)
         case #selector(renameDocument(_:)), #selector(trashDocument(_:)): return movableDocument != nil
         case #selector(proposeDocument(_:)): return proposalDocument != nil
-        case #selector(goBack(_:)): return history.canGoBack && writer?.canPerformCommands != false
+        case #selector(goBack(_:)):
+            return (passageReturn?.valid() == true || sourceReturn != nil || history.canGoBack)
+                && writer?.canPerformCommands != false
         case #selector(goForward(_:)): return history.canGoForward && writer?.canPerformCommands != false
         case #selector(printMarkdown(_:)): return canPrint
         case #selector(showInFinder(_:)): return availableOriginalURL != nil
@@ -2663,13 +2549,11 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         comparison.setTextSize(size)
     }
 
-    private var sidebarTitle: String {
-        localized(contents.isCollapsed ? "Show Sidebar" : "Hide Sidebar")
-    }
+    private var sidebarTitle: String { toolbarController.sidebarTitle }
 
     func validateToolbarItem(_ item: NSToolbarItem) -> Bool {
-        if item.itemIdentifier == Self.assistantID { return canAsk }
-        if item.itemIdentifier == Self.pullID {
+        if item.itemIdentifier == ReaderToolbar.assistantID { return canAsk }
+        if item.itemIdentifier == ReaderToolbar.pullID {
             if let pull = activePull {
                 let label: String
                 let samePull = pullCommentsRoot == repositoryRoot && pullCommentsIdentity?.matches(pull) == true
@@ -2697,10 +2581,10 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
             }
             return canOpenGitHub || canChoosePullRepository
         }
-        if item.itemIdentifier == Self.compareID {
+        if item.itemIdentifier == ReaderToolbar.compareID {
             return window?.attachedSheet == nil && (documentURL != nil || writer != nil)
         }
-        if item.itemIdentifier == Self.sidebarID, item.label != sidebarTitle {
+        if item.itemIdentifier == ReaderToolbar.sidebarID, item.label != sidebarTitle {
             item.label = sidebarTitle
             item.toolTip = sidebarTitle
             item.image?.accessibilityDescription = sidebarTitle
@@ -2711,104 +2595,10 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
     @objc func toggleSidebar(_ sender: Any?) {
         guard window?.attachedSheet == nil else { return }
         split.toggleSidebar(sender)
-        pendingFileReview = nil
+        repositoryStatus.clearReview()
         window?.toolbar?.validateVisibleItems()
     }
     @objc func toggleOutline(_ sender: Any?) { split.toggleInspector(sender) }
-
-    func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        if let writer, toolbar.identifier == "DocumentationEditing" {
-            var navigation = [Self.sidebarID]
-            if editingNavigator != nil { navigation += [Self.historyID, Self.pathID] }
-            navigation += [.flexibleSpace, Self.compareID]
-            return navigation + writer.toolbarDefaultItemIdentifiers(toolbar) + [.toggleInspector]
-        }
-        if toolbar.identifier == "DocumentationProject" {
-            return ReaderDistribution.current.supportsExternalTools
-                ? [Self.sidebarID, .flexibleSpace, Self.pullID] : [Self.sidebarID, .flexibleSpace]
-        }
-        var navigation: [NSToolbarItem.Identifier] = [
-            Self.sidebarID, Self.historyID, Self.pathID, .flexibleSpace, Self.compareID, .flexibleSpace,
-        ]
-        if ReaderDistribution.current.supportsExternalTools { navigation.append(Self.pullID) }
-        return navigation + [
-            Self.commentID, Self.assistantID, Self.findID, Self.moreID,
-            .toggleInspector,
-        ]
-    }
-
-    func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        toolbarDefaultItemIdentifiers(toolbar)
-    }
-
-    func toolbar(_ toolbar: NSToolbar, itemForItemIdentifier identifier: NSToolbarItem.Identifier, willBeInsertedIntoToolbar flag: Bool) -> NSToolbarItem? {
-        switch identifier {
-        case Self.sidebarID:
-            // The standard item otherwise moves to the trailing command group
-            // when the system places navigational items before the title.
-            let item = NSToolbarItem(itemIdentifier: identifier)
-            item.isNavigational = true
-            item.visibilityPriority = .init(rawValue: 1700)
-            item.image = NSImage(systemSymbolName: "sidebar.left", accessibilityDescription: sidebarTitle)
-            item.label = sidebarTitle
-            item.paletteLabel = sidebarTitle
-            item.toolTip = sidebarTitle
-            item.target = self
-            item.action = #selector(toggleSidebar(_:))
-            return item
-        case Self.pathID: return (editingNavigator ?? navigator).makePathItem(identifier: identifier)
-        case Self.historyID: return (editingNavigator ?? navigator).makeHistoryItem(identifier: identifier)
-        case Self.moreID: return documentActions.makeItem(identifier: identifier)
-        case Self.findID:
-            let item = find.makeItem(identifier: identifier)
-            item.visibilityPriority = .user
-            return item
-        case Self.pullID:
-            let item = NSToolbarItem(itemIdentifier: identifier)
-            let label = PullRequestWorkspace.Action.open.title
-            item.image =
-                NSImage(systemSymbolName: "arrow.triangle.pull", accessibilityDescription: label)
-                ?? NSImage(systemSymbolName: "arrow.triangle.branch", accessibilityDescription: label)
-            item.label = label
-            item.paletteLabel = label
-            item.toolTip = label + " (⇧⌘P)"
-            item.target = self
-            item.action = #selector(reviewPullRequest)
-            return item
-        case Self.commentID: return review?.makeCommentItem(identifier: identifier)
-        case Self.assistantID:
-            let label = assistantString("Ask Assistant")
-            let item = NSToolbarItem(itemIdentifier: identifier)
-            item.image = NSImage(systemSymbolName: "sparkles", accessibilityDescription: label)
-            item.label = label
-            item.paletteLabel = label
-            item.toolTip = label
-            item.target = self
-            item.action = #selector(askAssistant)
-            item.visibilityPriority = .init(rawValue: 1800)
-            return item
-        case Self.compareID:
-            var titles = [guidanceString("Read"), localized("Edit")]
-            if ReaderDistribution.current.supportsExternalTools { titles.append(guidanceString("Compare")) }
-            let item = NSToolbarItemGroup(
-                itemIdentifier: identifier, titles: titles, selectionMode: .selectOne,
-                labels: titles, target: self, action: #selector(toggleChanges(_:)))
-            #if compiler(>=6.4)
-                if #available(macOS 27, *) { item.role = .valueSelection }
-            #endif
-            item.label = guidanceString("Document view")
-            item.paletteLabel = item.label
-            item.autovalidates = false
-            item.visibilityPriority = .user
-            for (index, segment) in item.subitems.enumerated() {
-                segment.autovalidates = false
-                segment.toolTip = titles[index]
-            }
-            item.selectedIndex = mode.rawValue
-            return item
-        default: return writer?.toolbar(toolbar, itemForItemIdentifier: identifier, willBeInsertedIntoToolbar: flag)
-        }
-    }
 
     private func previewDiagram(_ url: URL) {
         let file = url.standardizedFileURL
@@ -2849,7 +2639,11 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
     }
 
     func windowWillClose(_ notification: Notification) {
-        relatedPassages.cancel()
+        closeReviewBrief()
+        sourceVisit = nil
+        passageReturn = nil
+        localReview.reset()
+        relatedPassages.discardWorkspace()
         comparison.stopReadingHistory()
         writer?.detach()
         writer = nil
@@ -2858,17 +2652,16 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         onFileAction = nil
         sidebar.summary.overview.reset()
         review?.dismissComposer()
-        chat?.assistant.close()
-        chatDrafts.removeAll()
+        assistantSession.close()
         reviewFlow.close()
-        cancelStatusRequest()
+        repositoryStatus.cancel()
         diagramPreview?.cancel()
         for controller in Array(mediaWindows.values) { controller.close() }
         didClose?()
     }
 
     func folderAccessChanged() {
-        relatedPassages.cancel()
+        relatedPassages.discardWorkspace()
         reviewSidebar.refreshFiles()
         if writer == nil && ReaderDistribution.current == .appStore && review?.isComposing != true
             && window?.attachedSheet == nil
@@ -2891,7 +2684,16 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         DispatchQueue.main.async { [weak self] in self?.refreshSavedDocument() }
     }
 
+    func windowDidResignKey(_ notification: Notification) {
+        relatedPassages.cancelSelectionExplanation()
+        localReview.cancel()
+    }
+
     func windowDidBecomeKey(_ notification: Notification) {
+        relatedPassages.folder?.refresh(delayed: true)
+        if passageReturn?.valid() == false { passageReturn = nil }
+        if sourceVisit != nil { updateReturnTitle() }
+        defer { prepareReadingReview() }
         comparison.timeline.recordVisit()
         gitHub.refresh(root: repositoryRoot, force: true)
         refreshSavedDocument()
@@ -2901,7 +2703,9 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegat
         updateReviewActions()
         // Dismissing a PR sheet makes this window key while its first file is still loading.
         // An automatic working-copy refresh would cancel the user's comparison request.
-        if !comparison.isActive, statusRequest == nil || statusRoot != repositoryRoot { refreshFileStatuses() }
+        if !comparison.isActive, !repositoryStatus.scanning || repositoryStatus.root != repositoryRoot {
+            refreshFileStatuses()
+        }
     }
 }
 
@@ -2919,7 +2723,7 @@ extension ReaderWindow {
         reviewSidebar.locations.openFolder = { [weak self] in self?.onOpenFolder?() }
         reviewSidebar.locations.browse = { [weak self] url in self?.onBrowseFolder?(url) }
         reviewSidebar.onScopeChange = { [weak self] in
-            self?.pendingFileReview = nil
+            self?.repositoryStatus.clearReview()
             self?.updateGuidance()
         }
         reviewSidebar.onNotesUpdate = { [weak sidebar] count, changed in
@@ -2939,8 +2743,11 @@ extension ReaderWindow {
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 let visible = !self.outline.isCollapsed
+                if !visible && self.sidebar.showsDiscovery { self.relatedPassages.cancel(restoreCollapse: false) }
                 self.reviewSidebar.setNotesVisible(visible && self.sidebar.showsNotes && self.writer == nil)
-                if self.sidebar.showsChat { self.activeAssistant?.setChatVisible(visible) }
+                if self.sidebar.showsChat && !self.sidebar.showsDiscovery {
+                    self.activeAssistant?.setChatVisible(visible, focus: false)
+                }
                 self.updateGuidance()
             }
         }
@@ -2963,23 +2770,11 @@ extension ReaderWindow {
         reviewFlow.onAgentChange = { [weak self] waiting in self?.agentChanged(waiting) }
     }
 
-    private var inspectorState: InspectorState {
-        let tab: InspectorTab
-        if sidebar.showsChat {
-            tab = .chat
-        } else if sidebar.showsNotes {
-            tab = .notes
-        } else {
-            tab = .outline
-        }
-        return InspectorState(collapsed: outline.isCollapsed, tab: tab)
-    }
-
     private func inspectorChanged() {
         if comparison.isActive { followComparison = sidebar.showsChat }
         previousInspector = nil
-        if agentReturn != nil { agentReturn?.inspector = inspectorState }
-        if inspectorWasCollapsed != nil { inspectorWasCollapsed = false }
+        if agentReturn != nil { agentReturn?.inspector = inspector.state }
+        inspector.navigationChanged()
         updateGuidance()
     }
 
@@ -2994,24 +2789,15 @@ extension ReaderWindow {
         sidebar.showNotes()
     }
 
-    private func restoreInspector(_ state: InspectorState) {
-        switch state.tab {
-        case .chat where activeAssistant?.isDocked == true: sidebar.showChat()
-        case .notes: sidebar.showNotes()
-        default: sidebar.showOutline()
-        }
-        outline.isCollapsed = state.collapsed
-    }
-
     func chooseCommentMode(_ intent: ReviewIntent?) {
         guard let review, canLeaveDocument(), intent == nil || review.canEditNotes else { return }
         let start = activeCommentIntent == nil && intent != nil ? review.pendingSelectionComment : nil
         agentReturn = nil
         if intent != nil {
-            if activeCommentIntent == nil { previousInspector = inspectorState }
+            if activeCommentIntent == nil { previousInspector = inspector.state }
             revealNotes()
         } else {
-            if let previousInspector { restoreInspector(previousInspector) }
+            if let previousInspector { inspector.restore(previousInspector) }
             previousInspector = nil
         }
         review.guidedIntent = intent
@@ -3023,14 +2809,13 @@ extension ReaderWindow {
 
     private func agentChanged(_ waiting: Bool) {
         if waiting {
-            pendingSidebarSelection = nil
-            pendingFileReview = nil
-            agentReturn = (activeCommentIntent, inspectorState)
+            repositoryStatus.clearDestination()
+            agentReturn = (activeCommentIntent, inspector.state)
             revealNotes()
             review?.guidedIntent = .change
         } else if let saved = agentReturn {
             agentReturn = nil
-            restoreInspector(saved.inspector)
+            inspector.restore(saved.inspector)
             review?.guidedIntent = saved.intent
         }
         updateGuidance()
@@ -3039,8 +2824,8 @@ extension ReaderWindow {
     @objc private func reviewChangedFiles() {
         guard !reviewFlow.isWaiting, let documentURL, isInRepository, canLeaveDocument() else { return }
         beginFileReview()
-        if comparison.isLoading || loadingStatuses || statusRequest != nil {
-            pendingFileReview = documentURL
+        if comparison.isLoading || repositoryStatus.isBusy {
+            repositoryStatus.deferReview(at: documentURL)
         } else {
             startAtChangedFile(documentURL)
         }
@@ -3057,11 +2842,11 @@ extension ReaderWindow {
     private func beginFileReview() {
         previousInspector = nil
         reviewingFiles = true
-        pendingSidebarSelection = nil
+        repositoryStatus.clearSelection()
         contents.isCollapsed = false
         reviewSidebar.showChangedFiles()
         outline.isCollapsed = false
-        sidebar.showSummary()
+        if initialPullReport == nil { sidebar.showSummary() }
         prefersReading = false
         review?.guidedIntent = nil
     }
@@ -3090,9 +2875,9 @@ extension ReaderWindow {
         } else if unmappable {
             hint = guidanceString("Select a shorter passage or switch to Markdown.")
         } else if reviewingFiles && !reviewFlow.isWaiting && reviewSidebar.isShowingChangedFiles {
-            if loadingStatuses || comparison.isLoading {
+            if repositoryStatus.isLoading || comparison.isLoading {
                 hint = localized("comparison.loading")
-            } else if statusUnavailable {
+            } else if repositoryStatus.phase == .unavailable {
                 hint = localized("comparison.unavailable")
             } else if changedFiles.isEmpty {
                 hint = sidebarString("No changed files.")
@@ -3106,5 +2891,83 @@ extension ReaderWindow {
             hint = reviewControlsString("reviewControls.guidance")
         }
         comparison.guidance.update(intent, message: hint, action: showNext ? next : nil)
+    }
+}
+
+extension ReaderWindow {
+    private func sendReportReply(_ body: String, to item: PullRequestComment, report: PullReviewReport) {
+        guard let root = repositoryRoot, let list = report.feedback, report.acceptsChanges, !report.sending,
+            let discussion = PullDiscussion(list, root: item.inReplyTo ?? item.id)
+        else { return }
+        report.sending = true
+        report.notice = nil
+        Task { [weak self] in
+            defer { report.sending = false }
+            let client = GitHubReviewClient(root: root)
+            do {
+                try await discussion.verify(client)
+                guard self?.pullReport === report, self?.repositoryRoot == root else { return }
+                try await client.postReply(body, to: item, in: list)
+                if report.drafts.text[item.id]?.trimmingCharacters(in: .whitespacesAndNewlines)
+                    == body.trimmingCharacters(in: .whitespacesAndNewlines)
+                {
+                    report.drafts.text[item.id] = nil
+                }
+                guard let latest = try? await client.feedback(list.target) else {
+                    report.notice = decisionString("posted")
+                    return
+                }
+                guard latest.pull.matches(list.pull), self?.activePull?.matches(list.pull) == true else {
+                    throw GitHubReviewError.stale
+                }
+                self?.pullCommentsCache = latest
+                self?.pullReport?.update(latest, failed: false)
+                report.notice = decisionString("sent")
+            } catch {
+                if let failure = error as? GitHubReviewError, failure != .uncertain {
+                    report.notice = failure.message
+                } else {
+                    report.notice = decisionString("uncertain")
+                }
+            }
+        }
+    }
+
+    private func reviewTeamDecision(_ item: PullRequestComment, in report: PullReviewReport) {
+        guard let root = repositoryRoot, let window, let list = report.feedback, report.canUse(item),
+            let id = item.inReplyTo, let discussion = PullDiscussion(list, root: id),
+            let reply = discussion.replies.first(where: { $0.id == item.id }), decisionReview == nil
+        else { return }
+        if activeAssistant == nil { openAssistant(automatic: false) }
+        guard let chat = activeAssistant, let destination = chat.decisionDestination else {
+            report.notice = decisionString("busy")
+            return
+        }
+        let pull = list.pull
+        let input = report.input
+        let related = relatedDocumentRoot
+        let current = { [weak self, weak chat] in
+            guard let self, let chat else { return false }
+            return self.repositoryRoot == root && self.activePull?.matches(pull) == true
+                && self.activeAssistant === chat
+                && self.comparison.summaryInput?.id == input.id && self.relatedDocumentRoot == related
+        }
+        let sheet = PullDecisionReview(
+            discussion: discussion, reply: reply, root: root, relatedRoot: related,
+            snapshot: input.snapshot, destination: destination, writers: writingSessions, current: current)
+        report.notice = nil
+        decisionReview = sheet
+        sheet.present(on: window) { [weak self, weak chat, weak report] result in
+            self?.decisionReview = nil
+            guard let self, let report, let chat, let (answer, project, check) = result, current(),
+                self.pullReport === report
+            else { return }
+            guard chat.decisionDestination == destination else {
+                report.notice = decisionString("busy")
+                return
+            }
+            self.closeReviewBrief()
+            chat.proposeDecision(question: discussion.question.body, answer: answer, project: project, check: check)
+        }
     }
 }

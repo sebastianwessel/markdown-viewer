@@ -25,6 +25,18 @@ final class AssistantTranscriptTests: XCTestCase {
         }
     }
 
+    func testPartialRecheckNamesTheMissingDocumentOutsideTheAnswer() {
+        let view = makeTranscript()
+        var turn = Turn(question: "Both?", answer: "They agree.")
+        turn.uncitedFiles = ["2 · Handbuch.md"]
+        view.show([turn], provider: "Test", pending: nil)
+        XCTAssertTrue(view.textView.string.contains(String(format: overviewString("uncitedFiles"), "2 · Handbuch.md")))
+        XCTAssertFalse(turn.answer.contains("Handbuch.md"))
+        turn.uncitedFiles = []
+        view.show([turn], provider: "Test", pending: nil)
+        XCTAssertFalse(view.textView.string.contains("Handbuch.md"))
+    }
+
     func testFocusedTranscriptRoutesReaderFindCommandsToNativeFindBar() throws {
         let view = makeTranscript()
         let panel = NSPanel(contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)
@@ -89,7 +101,9 @@ final class AssistantTranscriptTests: XCTestCase {
         XCTAssertTrue(text.string.hasSuffix("Amber\n\n• Run a search.\n• Compare results.\n\n# Literal\n- Example"))
         let start = (text.string as NSString).range(of: "Amber").location
         let font = try XCTUnwrap(text.attribute(.font, at: start, effectiveRange: nil) as? NSFont)
-        XCTAssertGreaterThan(font.pointSize, 14)
+        let body = (text.string as NSString).range(of: "Run a search.").location
+        let bodyFont = try XCTUnwrap(text.attribute(.font, at: body, effectiveRange: nil) as? NSFont)
+        XCTAssertGreaterThan(font.pointSize, bodyFont.pointSize)
         view.showSharedContent(reply)
         XCTAssertEqual(view.textView.string, reply)
     }
@@ -120,7 +134,10 @@ final class AssistantTranscriptTests: XCTestCase {
         XCTAssertTrue(formatted.string.contains("🧭 Amber\n\n• Rollback [1]\n• Check service [2]."))
         var links = [(Any, NSRange)]()
         formatted.enumerateAttribute(.link, in: NSRange(location: 0, length: formatted.length)) { link, range, _ in
-            if let link { links.append((link, range)) }
+            guard let link else { return }
+            if (formatted.string as NSString).substring(with: range) != assistantString("View sources") {
+                links.append((link, range))
+            }
         }
         XCTAssertEqual(links.count, 3)
         guard links.count == 3 else { return }
@@ -175,6 +192,54 @@ final class AssistantTranscriptTests: XCTestCase {
             text.clicked(onLink: token, at: location)
         }
         XCTAssertEqual(clicks, 2)
+    }
+
+    func testSourcePreviewKeepsQuotesLiteralAndPreservesStreamingFollowUp() async throws {
+        let view = makeTranscript()
+        let window = NSWindow(contentRect: view.frame, styleMask: .titled, backing: .buffered, defer: false)
+        window.contentView = view
+        defer { window.orderOut(nil) }
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let url = folder.appendingPathComponent("Refunds.md")
+        let quote = "Retour sous **14 jours**. [Formulaire](https://example.org)"
+        try quote.write(to: url, atomically: true, encoding: .utf8)
+        let project = try XCTUnwrap(AssistantProject([url]))
+        let answer = "Customers have **14 days** to return the item. [1]"
+        let item = AssistantEvidence(
+            number: 1, quote: quote, sourceRange: (project.source as NSString).range(of: quote),
+            markerRange: (answer as NSString).range(of: "[1]"))
+        let turn = Turn(question: "How long do customers have?", answer: answer, evidence: [item])
+        let text = view.textView
+        var opened = [Int]()
+        view.onCitation = { _, number in opened.append(number) }
+        func click(_ label: String) throws {
+            let at = (text.string as NSString).range(of: label).location
+            guard at != NSNotFound else { return XCTFail("Missing " + label) }
+            let link = try XCTUnwrap(text.attributedString().attribute(.link, at: at, effectiveRange: nil))
+            text.clicked(onLink: link, at: at)
+        }
+        view.show([turn], provider: "Codex", pending: nil, project: project)
+        XCTAssertFalse(text.string.contains(quote))
+        try click(assistantString("View sources"))
+        XCTAssertTrue(text.string.contains(quote))
+        XCTAssertNil(
+            text.attributedString().attribute(
+                .link, at: (text.string as NSString).range(of: "https").location, effectiveRange: nil))
+        XCTAssertTrue(opened.isEmpty)
+        try await captureExploreWindow(window, named: "answer-sources")
+        try click("Refunds.md")
+        XCTAssertEqual(opened, [1])
+        view.show([turn], provider: "Codex", pending: "Are there exceptions?", project: project)
+        view.preview("Partial")
+        try click(assistantString("Hide sources"))
+        view.preview("Complete")
+        XCTAssertTrue(text.string.hasSuffix("Complete"))
+        XCTAssertFalse(text.string.contains("Partial"))
+        XCTAssertFalse(text.string.contains(quote))
+        view.show([], provider: "Claude Code", pending: nil)
+        XCTAssertTrue(text.string.isEmpty)
     }
 
     func testInvalidRangesCannotTurnOrdinaryTextIntoActions() {
@@ -262,7 +327,8 @@ final class AssistantTranscriptTests: XCTestCase {
         let opening = try position("Opening line")
         XCTAssertGreaterThan(question, view.documentVisibleRect.minY)
         XCTAssertLessThan(opening, view.documentVisibleRect.maxY)
-        XCTAssertLessThan(opening - view.documentVisibleRect.minY, view.documentVisibleRect.height * 0.75)
+        XCTAssertGreaterThan(opening, question)
+        XCTAssertLessThan(try position("More details."), view.documentVisibleRect.maxY)
         let long = Turn(
             question: String(repeating: "Long question\n", count: 120),
             answer: "Next answer\n" + String(repeating: "Reply\n", count: 30))

@@ -27,6 +27,18 @@ final class AssistantProjectSearchTests: XCTestCase {
         return AssistantRelatedContext(document: doc, source: source, root: root, included: [doc])
     }
 
+    func testCoverageDistinguishesReadLimitsFromSampledSearch() throws {
+        let context = try sample()
+        let bounded = try AssistantProjectSearch.scan(context, focus: nil, limit: 1)
+        XCTAssertTrue(bounded.coverage.limited)
+        XCTAssertFalse(bounded.sampled)
+        XCTAssertTrue(bounded.coverage.summary.contains(knowledgeString("limited")))
+        let coverage = KnowledgeCoverage(checked: 100)
+        XCTAssertFalse(coverage.summary.contains(knowledgeString("sampled")))
+        XCTAssertTrue(coverage.summary(sampled: true).contains(knowledgeString("sampled")))
+        XCTAssertFalse(coverage.summary(sampled: true).contains(knowledgeString("limited")))
+    }
+
     func testRanksUnlinkedFilesAndBindsSuggestionsToReviewedBytes() throws {
         let context = try sample()
         let search = try AssistantProjectSearch.scan(context, focus: "ATLAS_TIMEOUT")
@@ -35,6 +47,9 @@ final class AssistantProjectSearchTests: XCTestCase {
         let first = try XCTUnwrap(search.matches.first)
         XCTAssertTrue(first.excerpt.contains("ATLAS_TIMEOUT"))
         let check = try AssistantProjectSearch.Check(search, local: false)
+        XCTAssertTrue(check.prompt.contains(AssistantLanguage.instruction))
+        let local = try AssistantProjectSearch.Check(search, local: true)
+        XCTAssertTrue(local.prompt.contains(AssistantLanguage.instruction))
         XCTAssertFalse(check.prompt.contains(context.root.path))
         let selected = try AssistantProjectSearch.Check(search, local: false, selection: [first.id])
         XCTAssertFalse(selected.prompt.contains("Prepare for rain"))

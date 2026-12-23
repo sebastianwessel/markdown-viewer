@@ -37,9 +37,7 @@
                                 if fence == nil { fence = prefix } else if fence == prefix { fence = nil }
                                 continue
                             }
-                            guard fence == nil, !other.contains(text), !trimmed.hasPrefix("#"), text.count >= 10,
-                                !text.contains("exercise starting at"),
-                                !text.contains("five consecutive complete minutes")
+                            guard fence == nil, !other.contains(text), !trimmed.hasPrefix("#"), text.count >= 10
                             else { continue }
                             try Task.checkCancellation()
                             guard output.count < 768 else {

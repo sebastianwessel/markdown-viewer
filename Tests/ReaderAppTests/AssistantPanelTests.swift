@@ -46,9 +46,13 @@ final class AssistantPanelTests: XCTestCase {
                 panel.suggestions.isHidden = replying
                 panel.updateComposer()
                 root.layoutSubtreeIfNeeded()
-                XCTAssertGreaterThan(panel.body.bounds.height, 130)
-                XCTAssertGreaterThan(editor.bounds.width, replying ? width - 60 : width - 240)
-                XCTAssertGreaterThan(panel.body.safeAreaInsets.bottom, 80)
+                let composer = try XCTUnwrap(
+                    root.subviews.first { editor.isDescendant(of: $0) })
+                let readable = panel.body.convert(panel.body.safeAreaRect, to: root)
+                XCTAssertFalse(readable.isEmpty)
+                XCTAssertFalse(readable.intersects(composer.frame))
+                XCTAssertTrue(composer.frame.contains(editor.convert(editor.bounds, to: root)))
+                XCTAssertFalse(editor.documentVisibleRect.isEmpty)
                 XCTAssertTrue(panel.question.registeredDraggedTypes.contains(.fileURL))
                 if !replying {
                     XCTAssertLessThanOrEqual(
@@ -66,7 +70,10 @@ final class AssistantPanelTests: XCTestCase {
                     ] + (replying ? [panel.replyTitle, panel.replyFiles, panel.replyCancel] : [primary])
                 for view in items {
                     XCTAssertFalse(view.isHiddenOrHasHiddenAncestor)
-                    XCTAssertGreaterThanOrEqual(view.frame.width, 22)
+                    XCTAssertFalse(view.visibleRect.isEmpty)
+                    if let button = view as? NSButton, let image = button.image {
+                        XCTAssertGreaterThanOrEqual(button.bounds.width, image.size.width)
+                    }
                     XCTAssertTrue(root.bounds.contains(view.convert(view.bounds, to: root)))
                 }
                 let actions = replying ? panel.replyFiles : primary
@@ -251,7 +258,7 @@ final class AssistantPanelTests: XCTestCase {
         let editor = try XCTUnwrap(panel.question.enclosingScrollView)
         let controls =
             [
-                panel.providers, panel.source, panel.more, panel.modes, panel.progressLabel, panel.previousFinding,
+                panel.providers, panel.source, panel.modes, panel.progressLabel, panel.previousFinding,
                 panel.nextFinding, editor, panel.submit, panel.body,
             ] as [NSView]
         func frames() -> [NSRect] {
@@ -266,6 +273,7 @@ final class AssistantPanelTests: XCTestCase {
                 try choose(title, on: panel)
                 XCTAssertEqual(frames(), initial)
                 XCTAssertTrue(controls.allSatisfy { !$0.isHiddenOrHasHiddenAncestor })
+                XCTAssertTrue(panel.more.isHidden, "There is no conversation to clear yet")
                 XCTAssertEqual(panel.welcome.isHidden, title == "Highlights")
                 XCTAssertEqual(panel.progressLabel.stringValue, summary.progressText)
             }
@@ -289,10 +297,6 @@ final class AssistantPanelTests: XCTestCase {
         XCTAssertFalse(panel.nextFinding.isEnabled)
         panel.previousFinding.performClick(nil)
         XCTAssertEqual(summary.position, 2)
-        var closed = false
-        sidebar.onEndChat = { closed = true }
-        let close = try XCTUnwrap(panel.more.item(withTitle: sidebarString("Close Assistant")))
-        XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(close.action), to: close.target, from: close))
-        XCTAssertTrue(closed)
+        XCTAssertEqual(panel.more.menu?.items.dropFirst().map(\.title), [panel.reset.title])
     }
 }

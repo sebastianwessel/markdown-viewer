@@ -10,7 +10,6 @@
 "semantic" = "%ld files in %@ · Meaning and keywords";
 "words" = "%ld files in %@ · Keywords";
 "filter" = "Filter files";
-"partial" = "Partial results. Some files or passages couldn’t be checked.";
 "empty" = "No other eligible Markdown files in this folder.";
 "searching" = "Finding related files on this Mac…";
 "failed" = "Couldn’t read this folder. You can still choose files manually.";

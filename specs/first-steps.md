@@ -2,15 +2,15 @@
 
 Follow MD-START, MD-OPEN, MD-UPDATE and the [reader contract](reader.md#first-steps-and-optional-tools). The [verification record](verification.md) separates observed checks from work requiring another machine or account.
 
-1. **Open without setup.** Prioritize Finder opens and restored projects. Put an optional introduction in the empty reader with a Help entry to return. Keep Atlas in the repository. Check both app packages for accidental examples. Test launch, skipping and the sandbox.
+1. **Open without setup.** Prioritize Finder opens and restored projects. Put an optional introduction in the empty reader with a Help entry to return. Keep Atlas in the repository. Check each package under test for accidental examples. Test launch and skipping. Check sandbox grants in the Store edition.
 2. **Choose a capability.** Share the reader, notes, comparison and Assistant views. Keep local reading independent of all account checks. Add a direct-only tools pane with a common discovery and status interface. Only the chosen tool may check sign-in. Test missing software, wrappers, outdated versions, cancellation, failure, retry and unchanged sharing preferences.
 3. **Use it in context.** Check local history without a remote. For GitHub check the actual repository, account and head before reviewing. For authors keep multi-file selection, diff review and explicit commit and push. For Assistant keep provider consent and source boundaries through a follow-up. Retest a lost connection and an expired sign-in without changing drafts. Make the new-chat provider explicit and offer model and effort settings before sending. Test per-provider isolation, rejected options and cancellation. Review text, keyboard focus and layout in all nine languages, both layout directions and both appearances.
-4. **Test distribution.** Build direct and sandboxed packages. Inspect their entitlements, help, resources and actual launches. Exercise a test release on main. Verify warnings at download, first open and upgrade. Reserve a new vX.Y.Z tag, public ZIP, digest and tap update for explicitly selected publication. Confirm both public download routes after publication.
-5. **Evaluate further integrations separately.** Proceed only after the following checks pass. No additional dependency or account is required for this change.
+4. **Test distribution.** Verify the direct app and its extension, including entitlements, help, resources and launch. The Store rehearsal in `docs/app-store.md` is optional and has separate sandbox checks. Exercise a test release on main. Verify warnings at download, first open and upgrade. Reserve a new vX.Y.Z tag, public ZIP, digest and tap update for explicitly selected publication. Confirm both public download routes after publication.
+5. **Evaluate further integrations separately.** When considering an integration, check the risks in its row. The current reader does not depend on adopting any of these alternatives.
 
 ## Backend decisions
 
-| Capability | Current choice | Gate for a change |
+| Capability | Current choice | What to evaluate if this changes |
 | --- | --- | --- |
 | Local history and publication | Use installed Git in the direct app. Keep the existing repository and revision checks at each action. | Prototype read-only history against [libgit2](https://libgit2.org/) in isolation. Its GPLv2 linking exception needs a notice review. Measure package size and memory, verify maintenance and pin a reviewed release. Compare shallow clones, worktrees, attributes, filters and renames. Retain system Git for writes until hooks, signing, credentials and recovery match. |
 | GitHub | Use [GitHub CLI](https://cli.github.com/manual/gh_auth_status) with the user's account. | Check repository-specific permissions in the requested operation. A login alone cannot prove push access. |

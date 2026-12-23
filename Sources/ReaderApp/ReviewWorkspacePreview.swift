@@ -29,9 +29,13 @@ enum ReviewProfile: CaseIterable {
 
 extension ReviewEvidence {
     var statusTitle: String {
+        if sources.unavailable || linkedSourceUnavailable { return reviewSourceString("unavailable") }
+        if sources.due { return reviewSourceString("due") }
+        if sources.changed || linkedSourceChanged { return reviewSourceString("changed") }
         if status == .unchanged && passages.contains(where: { $0.status != .unchanged }) {
             return workspaceString("Check linked passages")
         }
+        if earlierDecision != nil && status == .unchanged { return reviewSourceString("recheck") }
         return Self.title(for: status)
     }
 
@@ -114,6 +118,32 @@ extension ReviewEvidence {
         } else {
             paragraph(workspaceString("This edit is outside the requested passages."), .systemFont(ofSize: 14))
         }
+        if let earlierDecision {
+            paragraph(reviewSourceString("previous", label(for: earlierDecision)), caption, .secondaryLabelColor)
+        }
+        if let date = sources.upcoming {
+            paragraph(
+                reviewSourceString("reviewDate", date.formatted(date: .abbreviated, time: .omitted)), caption,
+                sources.due ? .controlAccentColor : .secondaryLabelColor)
+        }
+        if !sources.sources.isEmpty {
+            paragraph(reviewSourceString("sources"), caption, .controlAccentColor)
+            for reference in sources.sources {
+                let state =
+                    reference.text == nil
+                    ? reviewSourceString("unavailable")
+                    : reference.changed ? reviewSourceString("changed") : Self.title(for: .unchanged)
+                paragraph(reference.path + " · " + state, caption, .secondaryLabelColor)
+            }
+        }
+        if sources.unavailable || linkedSourceUnavailable {
+            paragraph(reviewSourceString("restore"), caption, .secondaryLabelColor)
+        }
+        if !sources.suggestions.isEmpty {
+            paragraph(reviewSourceString("suggestions"), caption, .controlAccentColor)
+            paragraph(sources.suggestions.joined(separator: " · "), caption, .secondaryLabelColor)
+        }
+        if sources.partial { paragraph(reviewSourceString("partial"), caption, .secondaryLabelColor) }
         let source = NSFont.monospacedSystemFont(ofSize: 13, weight: .regular)
         let changed = status == .changed || status == .removed || status == .other
         let unmapped =

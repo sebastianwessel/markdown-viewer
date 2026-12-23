@@ -15,6 +15,8 @@ final class AssistantOverview: ObservableObject {
         case reply(AssistantFindings.Item)
     }
 
+    var decisionChecks = [UUID: PullDecisionReview.Check]()
+
     enum Status { case reviewed, dismissed }
 
     nonisolated static var instructions: String { overviewString("instructions") }
@@ -22,6 +24,7 @@ final class AssistantOverview: ObservableObject {
     @Published var stale = false {
         didSet {
             guard stale != oldValue else { return }
+            if stale { clearKnowledgeFixes() }
             checkHistory()
             onChange?()
         }
@@ -40,13 +43,99 @@ final class AssistantOverview: ObservableObject {
     @Published private(set) var loading = false
     @Published var dark = false
     @Published var canEdit = false
+    @Published var briefBusy = false
+    @Published var composingReply = false
+    var grouped = false
+    private var choseFinding = false
+
+    /// A cited summary may occupy source index zero but appear below every
+    /// action. Start with the first open row in reading order. Late evidence
+    /// must never move a selection made by the reader.
+    private func selectFirstOpenGroup() {
+        guard grouped, !choseFinding, !composingReply,
+            let first = brief.order.first(where: { status[$0] == nil })
+        else { return }
+        if selection != first { selection = first }
+    }
     weak var timeline: TimelineController? {
         didSet { if oldValue !== timeline { checkHistory() } }
     }
     private var historyTask: Task<Void, Never>?
     @Published private var traceable = Set<NSRange>()
 
-    deinit { historyTask?.cancel() }
+    var knowledgeTask: Task<Void, Never>?
+    @Published private(set) var knowledgeFixes = [Int: KnowledgeFix]()
+    var onKnowledgeFix: ((KnowledgeFix, RelatedPassage?) -> Void)?
+    var onOpenReviewedDraft: ((KnowledgeFix) -> Void)?
+
+    /// Multiple model tags may raise the same missing unit. Keep one review
+    /// action at the highest priority and retain the original answer in chat.
+    func attachKnowledgeFixes(_ matches: [Int: KnowledgeFix]) {
+        guard !matches.isEmpty else { return }
+        var assigned = [NSRange: Int]()
+        var unique = [Int: KnowledgeFix]()
+        var next = findings
+        next.items.removeAll(keepingCapacity: true)
+        var retained = [Int: Status]()
+        var position = 0
+        for (index, item) in findings.items.enumerated() {
+            let newIndex = next.items.count
+            if let fix = matches[index] {
+                if let original = assigned[fix.source.range] {
+                    if index == selection { position = original }
+                    continue
+                }
+                assigned[fix.source.range] = newIndex
+                unique[newIndex] = fix
+            }
+            if index == selection { position = newIndex }
+            retained[newIndex] = status[index]
+            next.items.append(item)
+        }
+        if next.items.count != findings.items.count {
+            revision = UUID()
+            selection = position
+            status = retained
+            findings = next
+        }
+        knowledgeFixes = unique
+        selectFirstOpenGroup()
+        onChange?()
+    }
+
+    func inspectKnowledgeFix(at index: Int, revision: UUID, passage: RelatedPassage? = nil) {
+        guard self.revision == revision, !stale, status[index] == nil, let fix = knowledgeFixes[index] else { return }
+        if let passage, passage.sameSource(as: fix.source) {
+            perform(.show, at: index, revision: revision)
+        } else if passage == nil || passage?.sameSource(as: fix.evidence) == true {
+            onKnowledgeFix?(fix, passage)
+        }
+    }
+
+    func approveCanvasDraft(_ preview: KnowledgeFix, at index: Int, revision: UUID) {
+        guard self.revision == revision, !stale, !briefBusy, status[index] == nil,
+            let fix = knowledgeFixes[index], fix.matches(preview)
+        else { return }
+        onOpenReviewedDraft?(fix)
+    }
+
+    func completedItems() async -> [AssistantFindings.Item] {
+        if let scan { return await scan.task.value.items }
+        return findings.items
+    }
+
+    func clearKnowledgeFixes() {
+        knowledgeTask?.cancel()
+        knowledgeTask = nil
+        onKnowledgeFix = nil
+        onOpenReviewedDraft = nil
+        if !knowledgeFixes.isEmpty { knowledgeFixes = [:] }
+    }
+
+    deinit {
+        historyTask?.cancel()
+        knowledgeTask?.cancel()
+    }
 
     func hasHistory(_ item: AssistantFindings.Item) -> Bool {
         guard !stale, item.evidence.count == 1, let passage = item.evidence.first else { return false }
@@ -72,6 +161,7 @@ final class AssistantOverview: ObservableObject {
         }
     }
     @Published var canComment = false
+    var revealsSourceOnActivation = false
     @Published private(set) var findings = AssistantFindings() {
         didSet { checkHistory() }
     }
@@ -100,6 +190,7 @@ final class AssistantOverview: ObservableObject {
         }
         inherited = [:]
         findings = next
+        selectFirstOpenGroup()
     }
 
     private(set) var revision = UUID()
@@ -126,7 +217,9 @@ final class AssistantOverview: ObservableObject {
         copy.isAnalysis = isAnalysis
         copy.fullAnalysis = fullAnalysis
         copy.findings = findings
+        copy.decisionChecks = decisionChecks
         copy.selection = selection
+        copy.choseFinding = choseFinding
         copy.status = status
         copy.inherited = inherited
         copy.stale = stale
@@ -177,6 +270,7 @@ final class AssistantOverview: ObservableObject {
 
     func resume(_ remaining: AssistantFindings) {
         guard !isAnalysis, !remaining.items.isEmpty else { return }
+        clearKnowledgeFixes()
         revision = UUID()
         isAnalysis = true
         findings = remaining
@@ -212,10 +306,12 @@ final class AssistantOverview: ObservableObject {
         }
         chosen = nil
         scan = nil
+        clearKnowledgeFixes()
         revision = UUID()
         loading = false
         isAnalysis = true
         selection = 0
+        choseFinding = false
         status = retained
         findings = next
         onChange?()
@@ -228,12 +324,14 @@ final class AssistantOverview: ObservableObject {
     ) {
         chosen = nil
         scan = nil
+        clearKnowledgeFixes()
         revision = UUID()
         isAnalysis = true
         fullAnalysis = !partial && project == nil
         if !status.isEmpty { inherited = judgments }
         status.removeAll()
         selection = 0
+        choseFinding = false
         stale = false
         let calculate: @Sendable () -> AssistantFindings = {
             var next = AssistantFindings.analysis(turn, source: source, project: project)
@@ -273,8 +371,29 @@ final class AssistantOverview: ObservableObject {
 
     func go(to index: Int) {
         guard findings.items.indices.contains(index) else { return }
+        choseFinding = true
         selection = index
         onChange?()
+    }
+
+    /// Only a single, verified passage in the current document can follow
+    /// the card. Opening another file or inspecting a proposal stays explicit.
+    func revealsSource(at index: Int) -> Bool {
+        guard revealsSourceOnActivation, !stale, status[index] == nil,
+            findings.items.indices.contains(index)
+        else { return false }
+        let item = findings.items[index]
+        guard !item.isProposal, item.evidence.count == 1, let passage = item.evidence.first else { return false }
+        return findings.fileLabel(for: passage) == nil
+    }
+
+    func activate(_ index: Int, revision: UUID) {
+        guard !stale, self.revision == revision else { return }
+        if revealsSource(at: index) {
+            perform(.show, at: index, revision: revision)
+        } else {
+            go(to: index)
+        }
     }
 
     func mark(_ index: Int, _ value: Status?, revision: UUID) {
@@ -295,7 +414,7 @@ final class AssistantOverview: ObservableObject {
         guard !stale, revision == self.revision, findings.items.indices.contains(index) else { return }
         let item = findings.items[index]
         if intent == .reply {
-            guard canReply(to: item) else { return }
+            guard knowledgeFixes[index] == nil, canReply(to: item) else { return }
             go(to: index)
             if !stale, revision == self.revision { onAction?(.reply(item)) }
             return
@@ -317,7 +436,7 @@ final class AssistantOverview: ObservableObject {
             action = .compare(item.evidence)
         case .explain: action = .explain(passage)
         case .propose:
-            guard canEdit, citation == 0, item.evidence.count == 1,
+            guard knowledgeFixes[index] == nil, canEdit, citation == 0, item.evidence.count == 1,
                 let change = item.replacement
             else { return }
             action = .replace(passage, change)
@@ -329,6 +448,7 @@ final class AssistantOverview: ObservableObject {
 
 struct AssistantOverviewPane: InspectorAppearance {
     @ObservedObject var model: AssistantOverview
+    var briefContext: AssistantBriefContext?
 
     func setDark(_ dark: Bool) {
         if model.dark != dark { model.dark = dark }
@@ -340,62 +460,103 @@ struct AssistantOverviewPane: InspectorAppearance {
     var body: some View {
         let items = model.findings.items
         let revision = model.revision
-        ScrollViewReader { proxy in
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: ReaderChrome.gap) {
-                    if model.stale || model.findings.partial {
-                        Label(
-                            overviewString(model.stale ? "staleHint" : "partialHint"),
-                            systemImage: "exclamationmark.triangle"
-                        )
-                        .font(.callout).foregroundStyle(detail).padding(ReaderChrome.gap)
-                    }
-                    if !model.findings.summary.isEmpty {
-                        Text(verbatim: model.findings.summary).textSelection(.enabled)
-                            .font(.body)
-                            .help(overviewString("verify"))
-                            .foregroundStyle(ink)
-                            .fixedSize(horizontal: false, vertical: true).padding(ReaderChrome.gap)
-                    }
-                    if model.loading {
-                        ProgressView(overviewString("loading")).controlSize(.small).padding(8)
-                    } else if model.total == 0 {
-                        Text(overviewString("empty"))
-                            .font(.callout).foregroundStyle(detail).padding(.horizontal, ReaderChrome.gap).padding(
-                                .bottom, ReaderChrome.gap)
-                    }
-                    ForEach(model.visible, id: \.self) { index in
-                        row(index, item: items[index], revision: revision).id(index)
-                    }
-                }.padding(.vertical, ReaderChrome.gap).frame(maxWidth: .infinity, alignment: .leading)
-            }.onAppear {
-                if model.selection > 0 { proxy.scrollTo(model.selection, anchor: .top) }
-            }.onChange(of: model.selection) { _, selected in
-                proxy.scrollTo(selected)
+        let brief = briefContext.map { _ in model.brief }
+        VStack(spacing: 0) {
+            if let briefContext, let brief {
+                AssistantBriefHeader(context: briefContext, model: model, order: brief.order)
             }
-        }.id(revision)
-            .foregroundStyle(ink)
-            .environment(\.colorScheme, model.dark ? .dark : .light)
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: ReaderChrome.gap) {
+                        if model.stale || model.findings.partial {
+                            Label(
+                                overviewString(model.stale ? "staleHint" : "partialHint"),
+                                systemImage: "exclamationmark.triangle"
+                            )
+                            .font(.callout).foregroundStyle(detail).padding(ReaderChrome.gap)
+                        }
+                        if !model.findings.summary.isEmpty {
+                            Text(verbatim: model.findings.summary).textSelection(.enabled)
+                                .font(.body)
+                                .help(overviewString("verify"))
+                                .foregroundStyle(ink)
+                                .fixedSize(horizontal: false, vertical: true).padding(ReaderChrome.gap)
+                        }
+                        if model.loading {
+                            ProgressView(overviewString("loading")).controlSize(.small).padding(8)
+                        } else if model.total == 0 {
+                            Text(overviewString("empty"))
+                                .font(.callout).foregroundStyle(detail).padding(.horizontal, ReaderChrome.gap).padding(
+                                    .bottom, ReaderChrome.gap)
+                        }
+                        if let brief {
+                            ForEach(brief.sections) { section in
+                                HStack(alignment: .firstTextBaseline) {
+                                    Text(briefString(section.id.rawValue)).font(.headline)
+                                    Text(verbatim: String(section.indices.count))
+                                        .font(.callout).monospacedDigit().foregroundStyle(detail)
+                                }
+                                .accessibilityElement(children: .combine)
+                                .accessibilityAddTraits(.isHeader)
+                                .padding(.top, ReaderChrome.gap)
+                                ForEach(section.indices, id: \.self) { index in
+                                    row(index, item: items[index], revision: revision).id(index)
+                                }
+                            }
+                        } else {
+                            ForEach(model.visible, id: \.self) { index in
+                                row(index, item: items[index], revision: revision).id(index)
+                            }
+                        }
+                    }
+                    .disabled(model.briefBusy)
+                    .padding(.vertical, ReaderChrome.gap)
+                    .padding(.horizontal, brief == nil ? 0 : ReaderChrome.inset)
+                    .frame(maxWidth: brief == nil ? .infinity : 820, alignment: .leading)
+                    .frame(maxWidth: .infinity)
+                }.onAppear {
+                    if model.selection != (brief?.order.first ?? 0) { proxy.scrollTo(model.selection, anchor: .top) }
+                }.onChange(of: model.selection) { _, selected in
+                    proxy.scrollTo(selected)
+                }
+            }.id(revision)
+        }
+        .foregroundStyle(ink)
+        .environment(\.colorScheme, model.dark ? .dark : .light)
     }
 
     @ViewBuilder private func row(_ index: Int, item: AssistantFindings.Item, revision: UUID) -> some View {
         let marker = model.status[index]
+        let fix = model.knowledgeFixes[index]
         let file = item.isProposal ? item.evidence.first.flatMap { model.findings.fileLabel(for: $0) } : nil
-        let label = file ?? overviewString(item.isProposal ? "proposedEdit" : item.kind.rawValue)
+        let label =
+            fix != nil
+            ? localized("local.title", table: "AssistantClarity")
+            : file ?? overviewString(item.isProposal ? "proposedEdit" : item.kind.rawValue)
+        let title = fix.map { Text(verbatim: $0.replacement) } ?? Text(item.displayText)
         let tint = marker == nil ? item.kind.tint : detail
         let active = index == model.selection
-        let symbol = item.isProposal ? "pencil" : item.kind.symbol
+        let symbol = item.isProposal || fix != nil ? "pencil" : item.kind.symbol
+        let singleLineHeader = briefContext != nil && fix == nil && marker == nil && !item.isProposal
         if !active {
             let state =
                 marker == .dismissed
-                ? overviewString("dismissed") : marker == .reviewed ? overviewString("reviewed") : label
+                ? overviewString("dismissed")
+                : marker == .reviewed
+                    ? overviewString("reviewed")
+                    : briefContext == nil && model.revealsSource(at: index)
+                        ? overviewString("show") + " · " + label : label
             ReviewCardButton(
-                title: file.map { Text(verbatim: $0 + " · " + item.text) } ?? Text(item.displayText), context: state,
+                title: file.map { Text(verbatim: $0 + " · " + item.text) } ?? title, context: state,
                 symbol: marker == .dismissed ? "minus.circle" : marker == .reviewed ? "checkmark.circle" : symbol,
                 tint: tint
             ) {
-                guard !model.stale, model.revision == revision else { return }
-                model.go(to: index)
+                guard model.revision == revision, !model.stale else { return }
+                if briefContext != nil {
+                    model.go(to: index)
+                } else {
+                    model.activate(index, revision: revision)
+                }
             }.disabled(model.stale)
         } else {
             VStack(alignment: .leading, spacing: ReaderChrome.gap) {
@@ -404,8 +565,13 @@ struct AssistantOverviewPane: InspectorAppearance {
                         .font(.callout.weight(.medium))
                         .foregroundStyle(tint)
                         .accessibilityHidden(true)
-                    Text(marker == .dismissed ? overviewString("dismissed") : label)
-                        .font(.callout.weight(.medium)).foregroundStyle(detail)
+                    if singleLineHeader {
+                        title.textSelection(.enabled).font(.body).foregroundStyle(ink)
+                            .fixedSize(horizontal: false, vertical: true)
+                    } else {
+                        Text(marker == .dismissed ? overviewString("dismissed") : label)
+                            .font(.callout.weight(.medium)).foregroundStyle(detail)
+                    }
                     Spacer(minLength: 0)
                     ReviewEntryControls(
                         context: label + " \(index + 1)",
@@ -438,44 +604,109 @@ struct AssistantOverviewPane: InspectorAppearance {
                         }
                     }
                 }
-                Text(item.displayText).textSelection(.enabled).lineLimit(marker == nil ? nil : 1)
-                    .font(.body)
-                    .foregroundStyle(marker == nil ? ink : detail)
-                    .fixedSize(horizontal: false, vertical: true)
-                if marker == nil {
-                    if item.evidence.isEmpty {
-                        Label(overviewString("uncited"), systemImage: "questionmark.circle")
-                            .font(.callout).foregroundStyle(detail)
+                if let fix, marker == nil {
+                    Text(knowledgeFixString("check")).font(.callout).fixedSize(horizontal: false, vertical: true)
+                    EvidencePages(
+                        source: fix.source, related: [fix.evidence], suppliesDefinition: true, fix: fix,
+                        onReview: { model.inspectKnowledgeFix(at: index, revision: revision) }, widget: true,
+                        embedded: true,
+                        openDraft: { model.approveCanvasDraft(fix, at: index, revision: revision) }
+                    ) { passage in
+                        model.inspectKnowledgeFix(at: index, revision: revision, passage: passage)
                     }
-                    ForEach(item.evidence.indices, id: \.self) { offset in
-                        let quote = item.evidence[offset]
-                        if !item.isProposal, let file = model.findings.fileLabel(for: quote) {
-                            Text(verbatim: file).font(.callout.weight(.medium)).foregroundStyle(detail)
+                    passage(fix.evidence.quote)
+                    ReviewPassage(text: fix.source.quote, added: false)
+                    ReviewPassage(text: fix.replacement, added: true)
+                    DisclosureGroup(overviewString("interpretation")) {
+                        Text(item.displayText).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                    }.font(.callout)
+                    ReviewCardActions {
+                        show(index, 0, revision)
+                        Button(overviewString("fix")) {
+                            model.inspectKnowledgeFix(at: index, revision: revision)
                         }
-                        if item.replacement != nil {
-                            ReviewPassage(text: quote.quote, added: false)
-                        } else {
-                            DisclosureGroup(String(format: overviewString("source"), quote.number)) {
-                                passage(quote.quote)
-                                if item.evidence.count > 1 {
-                                    ReviewCardActions {
-                                        show(index, offset, revision)
-                                        if model.canComment {
-                                            Button(overviewString("comment"), systemImage: "bubble.left") {
-                                                model.perform(.comment, at: index, citation: offset, revision: revision)
+                    }
+                } else {
+                    if !singleLineHeader {
+                        title.textSelection(.enabled).lineLimit(marker == nil ? nil : 1)
+                            .font(.body)
+                            .foregroundStyle(marker == nil ? ink : detail)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    if marker == nil, let project = briefContext?.project,
+                        let pages = AssistantBrief.conflictPages(item, in: project)
+                    {
+                        conflict(pages, project: project, index: index, revision: revision)
+                    } else if marker == nil {
+                        if item.evidence.isEmpty {
+                            Label(overviewString("uncited"), systemImage: "questionmark.circle")
+                                .font(.callout).foregroundStyle(detail)
+                        }
+                        ForEach(item.evidence.indices, id: \.self) { offset in
+                            let quote = item.evidence[offset]
+                            if !item.isProposal, let file = model.findings.fileLabel(for: quote) {
+                                Text(verbatim: file).font(.callout.weight(.medium)).foregroundStyle(detail)
+                            }
+                            if item.replacement != nil {
+                                ReviewPassage(text: quote.quote, added: false)
+                            } else {
+                                DisclosureGroup(String(format: overviewString("source"), quote.number)) {
+                                    passage(quote.quote)
+                                    if item.evidence.count > 1 {
+                                        ReviewCardActions {
+                                            show(index, offset, revision)
+                                            if model.canComment {
+                                                Button(overviewString("comment"), systemImage: "bubble.left") {
+                                                    model.perform(
+                                                        .comment, at: index, citation: offset, revision: revision)
+                                                }
                                             }
                                         }
                                     }
-                                }
-                            }.font(.callout)
+                                }.font(.callout)
+                            }
                         }
+                        if let proposed = item.replacement {
+                            ReviewPassage(text: proposed, added: true)
+                        }
+                        ReviewCardActions { actions(item, index, revision) }
                     }
-                    if let proposed = item.replacement {
-                        ReviewPassage(text: proposed, added: true)
-                    }
-                    ReviewCardActions { actions(item, index, revision) }
                 }
             }.disabled(model.stale).reviewCard(selected: active && marker == nil)
+        }
+    }
+
+    @ViewBuilder private func conflict(
+        _ pages: [RelatedPassage], project: AssistantProject, index: Int, revision: UUID
+    ) -> some View {
+        let reply = EvidenceAction(title: briefString("clarify"), symbol: "arrowshape.turn.up.left") {
+            model.perform(.reply, at: index, revision: revision)
+        }
+        EvidencePages(
+            source: pages[0], related: Array(pages.dropFirst()),
+            path: { passage in
+                project.files.first(where: { $0.url == passage.url }).map { project.displayName($0) }
+                    ?? passage.url.lastPathComponent
+            },
+            next: model.composingReply ? nil : reply, widget: true, embedded: true,
+            onOpen: { passage in
+                guard let offset = pages.firstIndex(where: { $0.sameSource(as: passage) }) else { return }
+                model.perform(.show, at: index, citation: offset, revision: revision)
+            })
+        ReviewCardActions {
+            if !model.composingReply {
+                Button(reply.title, systemImage: reply.symbol, action: reply.perform)
+            }
+            if model.canComment {
+                Menu(overviewString("comment")) {
+                    ForEach(pages.indices, id: \.self) { offset in
+                        let page = pages[offset]
+                        Button(page.url.lastPathComponent + " · " + page.quote.prefix(48)) {
+                            model.perform(.comment, at: index, citation: offset, revision: revision)
+                        }
+                    }
+                }.fixedSize()
+            }
         }
     }
 
@@ -510,8 +741,21 @@ struct AssistantOverviewPane: InspectorAppearance {
                 Button(overviewString("fix")) { model.perform(.propose, at: index, revision: revision) }
             }
         } else if model.canReply(to: item) {
-            Button(overviewString("reply"), systemImage: "arrowshape.turn.up.left") {
-                model.perform(.reply, at: index, revision: revision)
+            if !model.composingReply {
+                Button(
+                    briefString(item.kind == .question ? "answer" : "clarify"), systemImage: "arrowshape.turn.up.left"
+                ) {
+                    model.perform(.reply, at: index, revision: revision)
+                }
+            }
+        } else if briefContext != nil && item.evidence.count == 1 && !model.composingReply {
+            Button(briefString("ask"), systemImage: "sparkles") {
+                model.perform(.explain, at: index, revision: revision)
+            }
+            if model.canComment {
+                Button(overviewString("comment"), systemImage: "bubble.left") {
+                    model.perform(.comment, at: index, revision: revision)
+                }
             }
         } else if model.canComment && item.evidence.count == 1 {
             Button(overviewString("comment"), systemImage: "bubble.left") {

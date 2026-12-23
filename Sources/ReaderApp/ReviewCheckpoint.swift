@@ -48,14 +48,20 @@ struct ReviewCheckpoint: Sendable {
 
     fileprivate let snapshot: Snapshot
     fileprivate var state = State()
+    fileprivate(set) var sources = ReviewSources()
+    fileprivate var outdated = Set<UUID>()
     var id: UUID { snapshot.id }
     var reviewRoot: URL { URL(fileURLWithPath: snapshot.root, isDirectory: true) }
     var created: Date { snapshot.created }
     var items: [ReviewItem] { snapshot.items }
     var instructions: String? { snapshot.instructions }
     var decisions: [UUID: ReviewDecision] {
-        get { state.decisions }
-        set { state.decisions = newValue }
+        get { outdated.isEmpty ? state.decisions : state.decisions.filter { !outdated.contains($0.key) } }
+        set {
+            let previous = state.decisions.filter { outdated.contains($0.key) }
+            outdated.subtract(newValue.keys)
+            state.decisions = previous.merging(newValue) { _, latest in latest }
+        }
     }
     var responses: [UUID: String] {
         get { state.responses }
@@ -113,9 +119,11 @@ struct ReviewCheckpointStore: Sendable {
     private static let stateLimit = 4 * 1024 * 1024
     private let root: URL
     private let directory: URL
+    let sourceScope: ReviewSources.Scope
 
-    init(root: URL, directory: URL = ReviewStore.directory) {
+    init(root: URL, directory: URL = ReviewStore.directory, projectGrant: URL? = nil) {
         self.root = root.standardizedFileURL.resolvingSymlinksInPath()
+        sourceScope = .init(root: self.root, grant: projectGrant?.standardizedFileURL)
         let key = SHA256.hash(data: Data(self.root.path.utf8)).map { String(format: "%02x", $0) }.joined()
         self.directory = directory.appending(path: "Checkpoints/\(key)", directoryHint: .isDirectory)
     }
@@ -192,12 +200,13 @@ struct ReviewCheckpointStore: Sendable {
 
     func needsReview(_ checkpoint: ReviewCheckpoint) -> Bool {
         guard checkpoint.snapshot.root == root.path else { return false }
-        if checkpoint.items.contains(where: { $0.note.relatedID != nil }) {
-            return verify(checkpoint).contains { row in
+        if !checkpoint.sources.watches.isEmpty || checkpoint.items.contains(where: { $0.note.relatedID != nil }) {
+            return verify(checkpoint, discover: false).contains { row in
                 if let key = checkpoint.state.fingerprints[row.id], key != row.fingerprint { return true }
                 let choice = checkpoint.decisions[row.id] ?? .pending
                 return (choice == .pending || choice == .reopen)
-                    && (row.status != .unchanged || row.previousPath != nil)
+                    && (row.status != .unchanged || row.previousPath != nil || row.sources.changed
+                        || row.linkedSourceChanged)
             }
         }
         let byPath = Dictionary(grouping: checkpoint.items, by: \.path)
@@ -230,13 +239,18 @@ struct ReviewCheckpointStore: Sendable {
         else { throw CocoaError(.fileReadCorruptFile) }
         var checkpoint = ReviewCheckpoint(snapshot: saved)
         if let state = try state(saved.id) { checkpoint.state = state }
+        if let tracked = try sources(saved.id) {
+            try tracked.validate(for: checkpoint)
+            checkpoint.sources = tracked
+        }
         return checkpoint
     }
 
     private func requireCurrent(_ checkpoint: ReviewCheckpoint) throws {
         guard checkpoint.snapshot.root == root.path,
             FileManager.default.fileExists(atPath: snapshotURL(checkpoint.id).path),
-            try state(checkpoint.id)?.revision == checkpoint.state.revision
+            try state(checkpoint.id)?.revision == checkpoint.state.revision,
+            try sources(checkpoint.id)?.revision == checkpoint.sources.revision
         else { throw CocoaError(.fileWriteFileExists) }
     }
 
@@ -259,15 +273,18 @@ struct ReviewCheckpointStore: Sendable {
                 let (currentPath, current) = try? file.current(path: path, root: root),
                 currentPath == row.path, row.matches(current)
             else { throw CocoaError(.fileWriteFileExists) }
-            if row.discussion != nil {
-                guard let fresh = verify(checkpoint).first(where: { $0.id == row.id }),
-                    fresh.fingerprint == row.fingerprint
+            if row.discussion != nil || !checkpoint.sources.watches.isEmpty {
+                guard let fresh = verify(checkpoint, discover: false).first(where: { $0.id == row.id }),
+                    fresh.fingerprint == row.fingerprint,
+                    next.decisions[row.id] != .accepted
+                        || (!fresh.sources.unavailable && !fresh.linkedSourceUnavailable)
                 else { throw CocoaError(.fileWriteFileExists) }
             }
             next.fingerprints[row.id] = row.fingerprint
         }
         next.fingerprints = next.fingerprints.filter { next.decisions[$0.key] != nil }
         try locked {
+            try Task.checkCancellation()
             try requireCurrent(checkpoint)
             next.revision = UUID()
             let data = try JSONEncoder().encode(next)
@@ -277,9 +294,20 @@ struct ReviewCheckpointStore: Sendable {
         }
     }
 
+    /// Roll back both the judgment and its evidence if updating Notes failed.
+    func restore(_ saved: inout ReviewCheckpoint, from previous: ReviewCheckpoint) throws {
+        guard saved.id == previous.id else { throw CocoaError(.fileWriteUnknown) }
+        var restored = previous
+        restored.state.revision = saved.state.revision
+        try save(&restored)
+        saved = restored
+    }
+
     func delete(_ checkpoint: ReviewCheckpoint) throws {
         try locked {
             try requireCurrent(checkpoint)
+            let sources = sourceURL(checkpoint.id)
+            if FileManager.default.fileExists(atPath: sources.path) { try FileManager.default.removeItem(at: sources) }
             let state = stateURL(checkpoint.id)
             if FileManager.default.fileExists(atPath: state.path) { try FileManager.default.removeItem(at: state) }
             try FileManager.default.removeItem(at: snapshotURL(checkpoint.id))
@@ -288,15 +316,17 @@ struct ReviewCheckpointStore: Sendable {
 
     func verify(_ checkpoint: inout ReviewCheckpoint) -> [ReviewEvidence] {
         let rows = verify(checkpoint)
-        for row in rows {
-            guard let key = checkpoint.state.fingerprints[row.id], key != row.fingerprint else { continue }
-            checkpoint.state.decisions.removeValue(forKey: row.id)
-            checkpoint.state.fingerprints.removeValue(forKey: row.id)
-        }
+        // Show stale judgments as pending without erasing them when a
+        // different request is decided or a response is imported.
+        checkpoint.outdated = Set(
+            rows.compactMap { row in
+                guard let key = checkpoint.state.fingerprints[row.id], key != row.fingerprint else { return nil }
+                return row.id
+            })
         return rows
     }
 
-    func verify(_ checkpoint: ReviewCheckpoint) -> [ReviewEvidence] {
+    func verify(_ checkpoint: ReviewCheckpoint, discover: Bool = true) -> [ReviewEvidence] {
         guard checkpoint.snapshot.root == root.path else { return [] }
         var results: [UUID: ReviewEvidence] = [:]
         var others: [ReviewEvidence] = []
@@ -309,8 +339,41 @@ struct ReviewCheckpointStore: Sendable {
             others += comparison.otherChanges()
         }
         var rows = checkpoint.items.compactMap { results[$0.note.id] }
+        checkpoint.sources.apply(to: &rows, scope: sourceScope, discover: discover)
         ReviewDiscussion.connect(&rows)
+        for i in rows.indices {
+            if let key = checkpoint.state.fingerprints[rows[i].id], key != rows[i].fingerprint {
+                rows[i].earlierDecision = checkpoint.state.decisions[rows[i].id]
+            }
+        }
         return rows + others
+    }
+
+    /// A separate versioned record survives writes by older readers.
+    /// Both revisions participate in the same cross-window lock.
+    func track(_ change: ReviewSources.Change, for id: UUID, in checkpoint: ReviewCheckpoint) throws {
+        guard checkpoint.reviewRoot.path == root.path,
+            let item = checkpoint.items.first(where: { $0.note.id == id })
+        else { throw CocoaError(.fileReadNoPermission) }
+        var tracked = checkpoint.sources
+        try tracked.update(change, item: item, scope: sourceScope)
+        try tracked.validate(for: checkpoint)
+        let data = try JSONEncoder().encode(tracked)
+        guard data.count <= Self.stateLimit else { throw CocoaError(.fileWriteOutOfSpace) }
+        try locked {
+            try Task.checkCancellation()
+            try requireCurrent(checkpoint)
+            try data.write(to: sourceURL(checkpoint.id), options: .atomic)
+        }
+    }
+
+    private func sourceURL(_ id: UUID) -> URL { directory.appendingPathComponent(id.uuidString + ".sources") }
+
+    private func sources(_ id: UUID) throws -> ReviewSources? {
+        do {
+            let data = try ReaderFileData.read(sourceURL(id), maximumBytes: Self.stateLimit, requireSingleLink: true)
+            return try JSONDecoder().decode(ReviewSources.self, from: data)
+        } catch CocoaError.fileReadNoSuchFile { return nil }
     }
 
     private func snapshotURL(_ id: UUID) -> URL { directory.appendingPathComponent(id.uuidString + ".json") }

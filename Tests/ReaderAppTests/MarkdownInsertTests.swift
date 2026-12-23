@@ -119,6 +119,18 @@ final class MarkdownInsertTests: XCTestCase {
         XCTAssertEqual(sheet.hint.stringValue, insertString("Remote images aren’t downloaded for this preview."))
     }
 
+    private func checkDiagramSplit(_ sheet: InsertSheet, in root: NSView) throws {
+        let scroll = try XCTUnwrap(sheet.code.enclosingScrollView)
+        let editor = scroll.convert(scroll.bounds, to: root)
+        let preview = sheet.preview.convert(sheet.preview.bounds, to: root)
+        XCTAssertFalse(scroll.documentVisibleRect.isEmpty)
+        XCTAssertTrue(root.bounds.contains(editor))
+        XCTAssertTrue(root.bounds.contains(preview))
+        XCTAssertFalse(editor.intersects(preview))
+        XCTAssertEqual(editor.width, preview.width, accuracy: 1)
+        XCTAssertEqual(editor.height, preview.height, accuracy: 1)
+    }
+
     func testNarrowEditorKeepsInsertionControlsAndConfirmationVisible() throws {
         _ = NSApplication.shared
         let available = NSSize(width: 520, height: 340)
@@ -133,7 +145,13 @@ final class MarkdownInsertTests: XCTestCase {
             switch kind {
             case .link, .image:
                 let end = sheet.address.convert(sheet.address.bounds, to: root)
-                XCTAssertGreaterThan(end.width, 180)
+                XCTAssertTrue(root.bounds.contains(end))
+                let row = try XCTUnwrap(sheet.address.superview as? NSStackView)
+                let browse = try XCTUnwrap(row.arrangedSubviews.last as? NSButton)
+                XCTAssertEqual(row.bounds.width, sheet.label.bounds.width, accuracy: 1)
+                XCTAssertFalse(sheet.address.frame.intersects(browse.frame))
+                XCTAssertGreaterThanOrEqual(browse.bounds.width, browse.intrinsicContentSize.width)
+                XCTAssertGreaterThanOrEqual(end.width, sheet.address.intrinsicContentSize.width)
                 XCTAssertEqual(sheet.label.convert(sheet.label.bounds, to: root).minX, end.minX, accuracy: 1)
             case .table:
                 let grid = try XCTUnwrap(sheet.grid)
@@ -141,8 +159,7 @@ final class MarkdownInsertTests: XCTestCase {
                 XCTAssertEqual(fields.count, 9)
                 XCTAssertLessThanOrEqual(fields[2].frame.maxX, grid.scroll.contentSize.width)
             case .mermaid:
-                XCTAssertGreaterThan(sheet.preview.frame.width, 180)
-                XCTAssertGreaterThan(sheet.code.bounds.width, 180)
+                try checkDiagramSplit(sheet, in: root)
             }
         }
     }
@@ -153,16 +170,16 @@ final class MarkdownInsertTests: XCTestCase {
             let sheet = InsertSheet(kind, url: nil, selection: "A title")
             let root = try XCTUnwrap(sheet.panel.contentView)
             root.layoutSubtreeIfNeeded()
-            XCTAssertLessThanOrEqual(root.bounds.width, 760)
-            XCTAssertGreaterThan(sheet.confirm.bounds.width, 30)
+            XCTAssertTrue(root.bounds.contains(sheet.confirm.convert(sheet.confirm.bounds, to: root)))
+            XCTAssertGreaterThanOrEqual(sheet.confirm.bounds.width, sheet.confirm.intrinsicContentSize.width)
             XCTAssertEqual(sheet.confirm.isEnabled, kind == .mermaid || kind == .table)
             switch kind {
             case .image, .link:
                 XCTAssertEqual(sheet.label.stringValue, "A title")
-                XCTAssertGreaterThan(sheet.address.bounds.width, 200)
+                XCTAssertGreaterThanOrEqual(sheet.address.bounds.width, sheet.address.intrinsicContentSize.width)
+                XCTAssertGreaterThanOrEqual(sheet.label.bounds.width, sheet.label.intrinsicContentSize.width)
             case .mermaid:
-                XCTAssertGreaterThan(sheet.code.bounds.height, 200)
-                XCTAssertGreaterThan(sheet.preview.bounds.height, 200)
+                try checkDiagramSplit(sheet, in: root)
             case .table:
                 XCTAssertEqual(sheet.grid?.firstField?.stringValue, "A title")
             }
@@ -224,7 +241,7 @@ extension MarkdownInsertTests {
         let sheet = InsertSheet(.link, url: nil, selection: link)
         XCTAssertEqual(sheet.address.stringValue, "docs/start(v2).md#intro")
         XCTAssertEqual(sheet.linkTitle.stringValue, "Read this")
-        XCTAssertGreaterThan(sheet.linkTitle.bounds.width, 200)
+        XCTAssertGreaterThanOrEqual(sheet.linkTitle.bounds.width, sheet.linkTitle.intrinsicContentSize.width)
         sheet.label.stringValue = "Guide | Setup"
         sheet.confirm.performClick(nil)
         XCTAssertEqual(sheet.output, #"[Guide \| Setup](docs/start(v2).md#intro 'Read this')"#)

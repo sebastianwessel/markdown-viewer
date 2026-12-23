@@ -109,9 +109,11 @@ struct AssistantFindings: Sendable {
                     && original.substring(with: range).utf8.elementsEqual(item.quote.utf8)
             else { return false }
             if let project {
-                guard let index = project.files.firstIndex(where: { NSIntersectionRange($0.range, range) == range })
+                guard let file = project.sourceFile(for: item),
+                    let first = project.files.firstIndex(where: { $0.url == file.url })
                 else { return false }
-                result.fileLabels[range] = "\(index + 1) · \(project.files[index].url.lastPathComponent)"
+                // The review sheet approves edits per file, including disjoint excerpts.
+                result.fileLabels[range] = "\(first + 1) · \(file.url.lastPathComponent)"
             }
             return true
         }
@@ -131,7 +133,7 @@ struct AssistantFindings: Sendable {
                     result.items.append(
                         Item(
                             kind: .interpretation, text: body, evidence: [citation], replacement: replacement,
-                            question: String(turn.question.prefix(1200)), proposalBatch: batch))
+                            question: turn.question, proposalBatch: batch))
                 } else if range.location == 0 {
                     result.summary = body
                 }
@@ -176,6 +178,7 @@ struct AssistantFindings: Sendable {
                     replacement: kind == .conflict ? nil : replacement))
             return true
         }
+        result.partial = result.partial || !turn.uncitedFiles.isEmpty
         // A model can propose a plausible-looking edit without a verified unit.
         // Veto that action without inserting unrelated local checks into the review.
         if turn.proposals.isEmpty, result.items.contains(where: { $0.replacement != nil }) {

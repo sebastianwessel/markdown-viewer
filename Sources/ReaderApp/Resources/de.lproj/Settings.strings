@@ -2,9 +2,8 @@
 "title" = "Einstellungen";
 "defaultAssistant" = "Standardassistent";
 "lastUsed" = "Zuletzt verwendet";
-"sharing" = "Anbieter";
 "notFound" = "Nicht verfügbar";
-"sharingHelp" = "Die Freigabe gilt für alle Dokumente. Anbieter können ihre Standardeinstellungen ändern. Prüfe das Modell vor dem Senden. API-Nutzung kann extra kosten.";
+"sharingHelp" = "Mit „In allen Chats erlauben“ erhält der Anbieter beim Senden deine Frage, letzte Nachrichten und die ausgewählten gespeicherten Texte, auch aus „Erkunden“. Entwürfe, Notizen und zusätzliche Dateien musst du weiterhin freigeben. Es können Kosten anfallen.";
 "reading" = "Lesen";
 "updates" = "Updates";
 "sampleTitle" = "Textvorschau";
@@ -43,3 +42,5 @@
 "bundled" = "In %@";
 "desktopOnly" = "Nur Desktop-App";
 "cliHelp" = "Die Desktop-App allein reicht nicht aus. Der Assistent benötigt ein verifiziertes Befehlszeilentool (CLI).";
+"prepareLocal" = "Zusammenfassungen beim Lesen vorbereiten";
+"prepareLocalHelp" = "„Auf diesem Mac“ fasst gespeicherte Dateien bis 8 KiB zusammen.";

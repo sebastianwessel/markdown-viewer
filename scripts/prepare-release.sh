@@ -3,7 +3,12 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 archive=MarkdownViewer-macOS-arm64.zip
-test "$(stat -f %z "build/$archive")" -le 67108864
+# Installed readers reject larger assets in ReleaseDownload.swift.
+archive_size="$(stat -f %z "build/$archive")"
+if [[ "$archive_size" -gt 67108864 ]]; then
+    echo "The ZIP exceeds the reader updater’s 64 MiB download limit." >&2
+    exit 1
+fi
 unzip -tq "build/$archive"
 case "${1-}" in
     --check-input) app='build/Markdown Viewer.app' ;;

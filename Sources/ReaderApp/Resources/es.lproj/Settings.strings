@@ -2,9 +2,8 @@
 "title" = "Ajustes";
 "defaultAssistant" = "Asistente por omisión";
 "lastUsed" = "Último usado";
-"sharing" = "Proveedor";
 "notFound" = "No disponible";
-"sharingHelp" = "El permiso para compartir se aplica a todos los documentos. El proveedor puede cambiar los ajustes por omisión. Comprueba el modelo antes de enviar. La API puede tener un coste adicional.";
+"sharingHelp" = "Con «Permitir en todos los chats», cada envío incluye tu pregunta, los mensajes recientes y los textos guardados seleccionados, incluidos los pasajes de Explorar. Los borradores, notas y archivos adicionales siguen requiriendo tu permiso. Puede haber cargos.";
 "reading" = "Lectura";
 "updates" = "Actualizaciones";
 "sampleTitle" = "Vista previa del texto";
@@ -39,7 +38,9 @@
 "blockedDestination" = "No se comparte con %@.";
 "model" = "Modelo y razonamiento";
 "external" = "Asistentes externos";
-"standalone" = "Independiente";
+"standalone" = "Instalación independiente";
 "bundled" = "En %@";
 "desktopOnly" = "Solo app de escritorio";
 "cliHelp" = "La app de escritorio por sí sola no basta. El asistente necesita una herramienta de línea de comandos (CLI) verificada.";
+"prepareLocal" = "Preparar resúmenes al leer";
+"prepareLocalHelp" = "«En este Mac» resume los archivos guardados de hasta 8 KiB.";

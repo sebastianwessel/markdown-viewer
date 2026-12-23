@@ -1,17 +1,272 @@
 import AppKit
+import CryptoKit
 import ReaderRendering
+import SwiftUI
 
 @MainActor
 final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableViewDataSource {
     var open: ((RelatedPassage) -> Void)?
+    var onExplain: (() -> Void)?
+    var explainTitle: String? {
+        didSet { if isViewLoaded && oldValue != explainTitle { updateActions() } }
+    }
+    var canDiscuss = true {
+        didSet {
+            guard canDiscuss != oldValue, pinned else { return }
+            if !canDiscuss { discussing = false }
+            if table.isEnabled && !rows.isEmpty { updateSelectionStatus() }
+            let active = table.selectedRow
+            table.reloadData()
+            if rows.indices.contains(active) {
+                table.selectRowIndexes(IndexSet(integer: active), byExtendingSelection: false)
+            }
+            updateColumns()
+        }
+    }
+    private var canInclude: Bool { canAttach && (!pinned || canDiscuss) }
     var include: (([RelatedPassage]) -> Void)?
+    private var previews = [Int: DiscoverExcerpt]()
+    private(set) var recommended = Set<Int>()
+    private var sharedText: String?
+    private var highlight: String?
+    private var pinRange: NSRange?
+    private var pinRevision: String?
+    private let evidence = NSHostingView<EvidencePages?>(rootView: nil)
+    private let evidenceWidget = NSHostingView<EvidencePages?>(rootView: nil)
+    var reviewFix: ((KnowledgeFix) -> Void)? {
+        didSet { if isViewLoaded { updateWidget() } }
+    }
+    var currentFix: KnowledgeFix? {
+        didSet { if isViewLoaded { updateWidget() } }
+    }
+    private var snapshot = [Bookmark.Row]()
+    private var lastSelection = -1
+    private var canAttach = false
+    private let closeButton = ReaderActionButton()
+    private let disclosure = ReaderActionButton()
+    private let introduction = NSTextField(wrappingLabelWithString: "")
+    private var documentChat = false
+    private var docked = false
+    private lazy var excerptHeight = excerpt.heightAnchor.constraint(equalToConstant: 0)
+    private let separator = NSBox()
+    private lazy var mapPreview = excerpt.heightAnchor.constraint(greaterThanOrEqualToConstant: 94)
+    private lazy var mapHeight = scroll.heightAnchor.constraint(lessThanOrEqualToConstant: 0)
+    private lazy var compactPreview: NSLayoutConstraint = {
+        let fit = excerpt.heightAnchor.constraint(equalToConstant: 94)
+        fit.priority = .init(50)
+        return fit
+    }()
+    private var previewRow: Int?
+    weak var initialFocus: NSResponder?
+    var dismiss: (() -> Void)? {
+        didSet { closeButton.isHidden = docked || dismiss == nil }
+    }
     var reload: (() -> Void)?
+    var returnToPin: (() -> Void)?
+    var expand: (() -> Void)?
+    var end: (() -> Void)?
+    var switchSurface: ((Bool) -> Void)?
+    private let enlarge = NSButton()
+    private let body = NSView()
+    private let transcript = NSView()
+    private let columns = NSView()
+    private var actionsHeight: NSLayoutConstraint?
+    private lazy var singleColumn = [
+        body.trailingAnchor.constraint(equalTo: columns.trailingAnchor, constant: -ReaderChrome.inset),
+        transcript.leadingAnchor.constraint(equalTo: columns.leadingAnchor),
+    ]
+    private lazy var gap = transcript.leadingAnchor.constraint(
+        equalTo: body.trailingAnchor, constant: ReaderChrome.inset)
+    var scopeChanged: (([RelatedPassage]) -> Void)?
+    private lazy var equalWidths: NSLayoutConstraint = {
+        let widths = body.widthAnchor.constraint(equalTo: transcript.widthAnchor)
+        // The split view can still be applying its new divider position. Allow
+        // the composer to keep its minimum width until the columns settle.
+        widths.priority = .init(999)
+        return widths
+    }()
+    private lazy var ask = NSButton(title: passageString("ask"), target: self, action: #selector(startChat))
+    private var pinned = false
+    private var pinTitle = ""
+    private var historical = false
+    private var discussing = false
+    // A pin resolves its local sources before the provider scan completes.
+    // Keep one progress message in place until the first surface is known.
+    var preparingChat = false {
+        didSet { if preparingChat != oldValue { updateColumns() } }
+    }
+    var sourcesReady: Bool { table.isEnabled && !rows.isEmpty }
+    var allowsExpansion = false { didSet { enlarge.isHidden = !allowsExpansion } }
+    var expanded = false {
+        didSet {
+            ReaderChrome.configureAction(
+                enlarge, title: passageString(expanded ? "collapse" : "expand"),
+                symbol: expanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
+            updateColumns()
+        }
+    }
+
+    func pin(_ anchor: ExploreAnchor) {
+        pinned = true
+        historical = anchor.historical
+        highlight = anchor.highlight
+        pinRange = anchor.range
+        pinRevision = anchor.isDraft || anchor.isComparison ? anchor.label : nil
+        pinTitle =
+            "⁨" + anchor.document.lastPathComponent + "⁩"
+            + (anchor.isDraft || anchor.isComparison ? " · " + anchor.label : "")
+        titleField.stringValue = pinTitle
+        titleField.toolTip = pinTitle
+        let menu = NSMenu()
+        menu.addItem(withTitle: passageString("pin"), action: #selector(revealPin), keyEquivalent: "").target = self
+        menu.addItem(withTitle: passageString("reset"), action: #selector(endWorkspace), keyEquivalent: "").target =
+            self
+        closeButton.menu = menu
+        view.menu = menu
+        expanded = false
+    }
+
+    @objc private func revealPin() { returnToPin?() }
+    @objc private func endWorkspace() { end?() }
+    @objc private func toggleExpansion() { expand?() }
+    @objc private func startChat() {
+        guard ask.isEnabled, !ask.isHidden else { return }
+        if compactExplanation != nil { onExplain?() } else { switchSurface?(true) }
+    }
+
+    // The shared tab strip and the window toolbar handle leaving Explore.
+    // A standalone popover still needs its own dismiss action.
+    func didDock() {
+        docked = true
+        closeButton.isHidden = true
+    }
+
+    override func cancelOperation(_ sender: Any?) {
+        if let dismiss { dismiss() } else { super.cancelOperation(sender) }
+    }
+
+    /// Keep the ordinary document conversation attached while viewing local
+    /// matches. No text from those matches is added to the conversation here.
+    func installDocumentChat(_ content: NSView) {
+        guard !pinned else { return }
+        documentChat = true
+        mount(content, discussing: true)
+    }
+
+    @objc private func toggleSources() {
+        let showChat = !body.isHidden
+        if documentChat {
+            discussing = showChat
+            updateColumns()
+        } else {
+            switchSurface?(showChat)
+        }
+        if !body.isHidden { view.window?.makeFirstResponder(table) }
+    }
+
+    func notice(_ message: String) {
+        preparingChat = false
+        if !pinned && rows.isEmpty {
+            emptyHint.stringValue = message
+            emptyHint.isHidden = false
+            status.stringValue = partial ? coverageText : ""
+            NSAccessibility.post(element: emptyHint, notification: .valueChanged)
+            return
+        }
+        status.stringValue = message
+        NSAccessibility.post(element: status, notification: .valueChanged)
+    }
+
+    func mount(_ chat: NSView, discussing: Bool) {
+        if chat.superview !== transcript {
+            chat.translatesAutoresizingMaskIntoConstraints = false
+            transcript.addSubview(chat)
+            NSLayoutConstraint.activate([
+                chat.leadingAnchor.constraint(equalTo: transcript.leadingAnchor),
+                chat.trailingAnchor.constraint(equalTo: transcript.trailingAnchor),
+                chat.topAnchor.constraint(equalTo: transcript.topAnchor),
+                chat.bottomAnchor.constraint(equalTo: transcript.bottomAnchor),
+            ])
+        }
+        self.discussing = discussing
+        if preparingChat { preparingChat = false } else { updateColumns() }
+    }
+
+    func unmount() {
+        for child in transcript.subviews { child.removeFromSuperview() }
+        discussing = false
+        updateColumns()
+    }
+
+    private func updateColumns() {
+        let hasChat = canDiscuss && !transcript.subviews.isEmpty
+        let both = expanded && hasChat
+        if both != gap.isActive {
+            if both {
+                NSLayoutConstraint.deactivate(singleColumn)
+                NSLayoutConstraint.activate([gap, equalWidths])
+            } else {
+                NSLayoutConstraint.deactivate([gap, equalWidths])
+                NSLayoutConstraint.activate(singleColumn)
+            }
+        }
+        body.isHidden = preparingChat || (hasChat && discussing && !both)
+        transcript.isHidden = !hasChat || (!discussing && !both)
+        disclosure.isHidden = !hasChat || both
+        titleField.isHidden = !disclosure.isHidden
+        refresh.isHidden = body.isHidden
+        folderButton.isHidden = checkFolder == nil || body.isHidden
+        switchView.isHidden = body.isHidden || !mapAvailable
+        updateActions()
+    }
+
+    func preview(_ url: URL, _ range: NSRange) {
+        guard let row = rows.firstIndex(where: { $0.url == url && NSIntersectionRange($0.range, range) == range })
+        else {
+            notice(passageString("updated"))
+            return
+        }
+        if !showsMap && mapAvailable { toggleMap() }
+        if !showsMap {
+            excerpt.isHidden = false
+            separator.isHidden = false
+            excerptHeight.constant = 84
+        }
+        table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+        table.scrollRowToVisible(row)
+        if let text = excerpt.documentView as? NSTextView {
+            // Citation offsets refer to original Markdown, never to the styled excerpt.
+            text.textStorage?.setAttributedString(
+                NSAttributedString(
+                    string: rows[row].quote,
+                    attributes: [
+                        .font: NSFont.preferredFont(forTextStyle: .body), .foregroundColor: NSColor.labelColor,
+                    ]))
+            text.setAccessibilityLabel(relativePath(url))
+            let local = NSRange(location: range.location - rows[row].range.location, length: range.length)
+            if Range(local, in: text.string) != nil {
+                text.setSelectedRange(local)
+                text.scrollRangeToVisible(local)
+            }
+        }
+        view.window?.makeFirstResponder(table)
+        NSAccessibility.post(element: table, notification: .selectedRowsChanged)
+    }
+
+    private var mapAvailable: Bool {
+        let selection = rows.first?.reason == .selection
+        return rows.count - (selection ? 1 : 0) >= 2 && (selection || document != nil)
+    }
     private let titleField = NSTextField(labelWithString: "")
     private let status = NSTextField(wrappingLabelWithString: "")
+    private let emptyHint = NSTextField(wrappingLabelWithString: "")
     private let table = SidebarTableView()
     private let scroll = NSScrollView()
     private let excerpt = NSTextView.scrollableTextView()
     private let refresh = NSButton()
+    private let folderButton = NSButton()
+    var checkFolder: (() -> Void)? { didSet { folderButton.isHidden = checkFolder == nil } }
+    @objc private func inspectFolder() { checkFolder?() }
     private let switchView = NSButton()
     private let origin = NSView()
     private lazy var originHeight = origin.heightAnchor.constraint(equalToConstant: 0)
@@ -20,8 +275,23 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
     private lazy var attach = NSButton(title: passageString("attach"), target: self, action: #selector(add))
     private lazy var show = NSButton(title: passageString("open"), target: self, action: #selector(openSource))
     private var folder: URL?
-    private var selected = Set<Int>()
-    private var statusHint = ""
+    private(set) var selected = Set<Int>()
+    private var statusHint: String {
+        var messages = [String]()
+        if historical { messages.append(passageString("historical")) }
+        if partial {
+            messages.append(coverageText)
+        } else if pinned && rows.count == 1 {
+            messages.append(passageString("empty"))
+        } else if !pinned {
+            messages.append(passageString(canAttach ? "local" : "localImpact"))
+        } else if canInclude && rows.indices.contains(where: { eligible($0) }) {
+            messages.append(passageString("local"))
+        }
+        return messages.joined(separator: " ")
+    }
+    private var partial = false
+    private var coverageText = ""
     private(set) var rows = [RelatedPassage]()
 
     func configure(root: URL, impact: Bool, canAttach: Bool, document: URL? = nil) {
@@ -30,7 +300,9 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
         _ = view
         titleField.stringValue = passageString(impact ? "impact" : "related") + " · ⁨" + root.lastPathComponent + "⁩"
         table.setAccessibilityLabel(titleField.stringValue)
-        attach.isHidden = !canAttach
+        self.canAttach = canAttach
+        attach.isHidden = true
+        show.isHidden = true
     }
 
     override func loadView() {
@@ -40,18 +312,30 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
         titleField.lineBreakMode = .byTruncatingMiddle
         titleField.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         ReaderChrome.configureAction(refresh, title: passageString("refresh"), symbol: "arrow.clockwise")
+        ReaderChrome.configureAction(folderButton, title: knowledgeString("check"), symbol: "folder.badge.questionmark")
+        folderButton.target = self
+        folderButton.action = #selector(inspectFolder)
+        folderButton.isHidden = true
         refresh.target = self
         refresh.action = #selector(refreshList)
         switchView.isHidden = true
         switchView.target = self
         switchView.action = #selector(toggleMap)
         switchView.identifier = .init("RelatedPassageMapToggle")
+        ReaderChrome.configureAction(closeButton, title: passageString("close"), symbol: "xmark")
+        closeButton.keyEquivalent = "\u{1b}"
+        closeButton.target = self
+        closeButton.action = #selector(dismissPane)
+        closeButton.isHidden = true
         status.font = .preferredFont(forTextStyle: .caption1)
         status.textColor = .secondaryLabelColor
         status.maximumNumberOfLines = 3
         scroll.hasVerticalScroller = true
         scroll.drawsBackground = false
         scroll.documentView = table
+        scroll.contentView.postsFrameChangedNotifications = true
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(clipResized), name: NSView.frameDidChangeNotification, object: scroll.contentView)
         table.style = .fullWidth
         table.headerView = nil
         table.backgroundColor = .clear
@@ -66,9 +350,10 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
         table.doubleAction = #selector(openSource)
         table.activateSelection = { [weak self] in self?.openSource() }
         table.toggleSelection = { [weak self] in
-            guard let self, table.isEnabled, !attach.isHidden, rows.indices.contains(table.selectedRow) else { return }
+            guard let self, table.isEnabled, canInclude, eligible(table.selectedRow) else { return }
             let row = table.selectedRow
             setIncluded(!selected.contains(row), row: row)
+            notifyScope()
             table.reloadData(forRowIndexes: IndexSet(integer: row), columnIndexes: IndexSet(integer: 0))
         }
         excerpt.drawsBackground = false
@@ -79,53 +364,243 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
             text.isSelectable = true
             text.drawsBackground = false
             text.font = .preferredFont(forTextStyle: .body)
-            text.textContainerInset = NSSize(width: 0, height: 4)
+            text.textContainerInset = NSSize(width: 0, height: 8)
             text.setAccessibilityLabel(passageString("excerpt"))
         }
-        let actions = NSStackView(views: [attach, NSView(), show])
-        let heading = NSStackView(views: [titleField, NSView(), switchView, refresh])
+        ask.isHidden = true
+        disclosure.identifier = .init("ExploreSources")
+        disclosure.target = self
+        disclosure.action = #selector(toggleSources)
+        disclosure.isHidden = true
+        disclosure.contentTintColor = .controlAccentColor
+        disclosure.lineBreakMode = .byTruncatingTail
+        disclosure.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        disclosure.heightAnchor.constraint(equalToConstant: ReaderChrome.actionSize).isActive = true
+        introduction.font = .preferredFont(forTextStyle: .callout)
+        introduction.textColor = .secondaryLabelColor
+        introduction.isHidden = true
+        ReaderChrome.configureAction(show, title: passageString("open"), symbol: "arrow.up.forward.square")
+        for button in [ask, attach] {
+            button.lineBreakMode = .byTruncatingTail
+            button.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        }
+        enlarge.target = self
+        enlarge.action = #selector(toggleExpansion)
+        enlarge.isHidden = true
+        enlarge.widthAnchor.constraint(equalToConstant: ReaderChrome.actionSize).isActive = true
+        enlarge.heightAnchor.constraint(equalToConstant: ReaderChrome.actionSize).isActive = true
+        evidence.identifier = .init("ExploreEvidence")
+        evidence.sizingOptions = []
+        evidence.widthAnchor.constraint(equalToConstant: ReaderChrome.actionSize).isActive = true
+        evidence.heightAnchor.constraint(equalToConstant: ReaderChrome.actionSize).isActive = true
+        evidence.isHidden = true
+        let actions = NSStackView(views: [attach, ask, NSView(), evidence, show])
+        actionsHeight = actions.heightAnchor.constraint(equalToConstant: 30)
+        // AppKit detaches hidden arranged views on its next layout pass.
+        // Collapsing this row cannot require a 28-point button to be zero high.
+        actionsHeight?.priority = .defaultHigh
+        actionsHeight?.isActive = true
+        let heading = NSStackView(views: [
+            disclosure, titleField, NSView(), folderButton, switchView, refresh, enlarge, closeButton,
+        ])
         heading.spacing = 4
-        let divider = NSBox()
-        divider.boxType = .separator
-        for item in [heading, status, origin, scroll, divider, excerpt, actions] {
-            item.translatesAutoresizingMaskIntoConstraints = false
-            root.addSubview(item)
+        for child in [body, transcript] {
+            child.translatesAutoresizingMaskIntoConstraints = false
+            columns.addSubview(child)
             NSLayoutConstraint.activate([
-                item.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 14),
-                item.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -14),
+                child.topAnchor.constraint(equalTo: columns.topAnchor),
+                child.bottomAnchor.constraint(
+                    equalTo: columns.bottomAnchor, constant: child === body ? -ReaderChrome.inset : 0),
             ])
         }
+        NSLayoutConstraint.activate(singleColumn)
+        // The shared Assistant already insets its own composer. Only the
+        // source column and the disclosure need an additional margin.
+        body.leadingAnchor.constraint(equalTo: columns.leadingAnchor, constant: ReaderChrome.inset).isActive = true
+        transcript.trailingAnchor.constraint(equalTo: columns.trailingAnchor).isActive = true
+        transcript.isHidden = true
+        evidenceWidget.identifier = .init("ExploreEvidenceWidget")
+        evidenceWidget.sizingOptions = []
+        evidenceWidget.heightAnchor.constraint(equalToConstant: 55).isActive = true
+        evidenceWidget.isHidden = true
+        let header = NSStackView(views: [heading, introduction, evidenceWidget])
+        header.orientation = .vertical
+        header.alignment = .leading
+        header.spacing = 4
+        heading.widthAnchor.constraint(equalTo: header.widthAnchor).isActive = true
+        evidenceWidget.widthAnchor.constraint(equalTo: header.widthAnchor).isActive = true
+        introduction.widthAnchor.constraint(equalTo: header.widthAnchor).isActive = true
+        for item in [header, columns] {
+            item.translatesAutoresizingMaskIntoConstraints = false
+            root.addSubview(item)
+            let inset: CGFloat = item === header ? ReaderChrome.inset : 0
+            NSLayoutConstraint.activate([
+                item.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: inset),
+                item.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -inset),
+            ])
+        }
+        for item in [status, origin, scroll, excerpt, actions] {
+            item.translatesAutoresizingMaskIntoConstraints = false
+            body.addSubview(item)
+            NSLayoutConstraint.activate([
+                item.leadingAnchor.constraint(equalTo: body.leadingAnchor),
+                item.trailingAnchor.constraint(equalTo: body.trailingAnchor),
+            ])
+        }
+        separator.boxType = .separator
+        separator.isHidden = true
+        separator.translatesAutoresizingMaskIntoConstraints = false
+        body.addSubview(separator)
         NSLayoutConstraint.activate([
-            heading.topAnchor.constraint(equalTo: root.topAnchor, constant: 12),
+            separator.leadingAnchor.constraint(equalTo: excerpt.leadingAnchor),
+            separator.trailingAnchor.constraint(equalTo: excerpt.trailingAnchor),
+            separator.topAnchor.constraint(equalTo: excerpt.topAnchor),
+        ])
+        emptyHint.translatesAutoresizingMaskIntoConstraints = false
+        emptyHint.font = .preferredFont(forTextStyle: .body)
+        emptyHint.alignment = .center
+        emptyHint.textColor = .labelColor
+        emptyHint.isHidden = true
+        body.addSubview(emptyHint)
+        let preferredWidth = emptyHint.widthAnchor.constraint(equalToConstant: 300)
+        preferredWidth.priority = .defaultHigh
+        NSLayoutConstraint.activate([
+            emptyHint.centerYAnchor.constraint(equalTo: scroll.centerYAnchor),
+            emptyHint.centerXAnchor.constraint(equalTo: scroll.centerXAnchor),
+            emptyHint.widthAnchor.constraint(lessThanOrEqualTo: scroll.widthAnchor, constant: -32),
+            preferredWidth,
+            closeButton.widthAnchor.constraint(equalToConstant: ReaderChrome.actionSize),
+            closeButton.heightAnchor.constraint(equalToConstant: ReaderChrome.actionSize),
+            columns.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 4),
+            columns.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+            header.topAnchor.constraint(equalTo: root.topAnchor, constant: 8),
             switchView.widthAnchor.constraint(equalToConstant: ReaderChrome.actionSize),
             switchView.heightAnchor.constraint(equalToConstant: ReaderChrome.actionSize),
             refresh.widthAnchor.constraint(equalToConstant: ReaderChrome.actionSize),
             refresh.heightAnchor.constraint(equalToConstant: ReaderChrome.actionSize),
-            status.topAnchor.constraint(equalTo: heading.bottomAnchor, constant: 2),
+            status.topAnchor.constraint(equalTo: body.topAnchor),
             origin.topAnchor.constraint(equalTo: status.bottomAnchor, constant: 6),
             originHeight,
             scroll.topAnchor.constraint(equalTo: origin.bottomAnchor),
-            divider.topAnchor.constraint(equalTo: scroll.bottomAnchor, constant: 6),
-            excerpt.topAnchor.constraint(equalTo: divider.bottomAnchor, constant: 5),
-            excerpt.heightAnchor.constraint(equalToConstant: 84),
+            excerpt.topAnchor.constraint(equalTo: scroll.bottomAnchor),
+            excerptHeight,
             actions.topAnchor.constraint(equalTo: excerpt.bottomAnchor, constant: 8),
-            actions.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -12),
+            actions.bottomAnchor.constraint(equalTo: body.bottomAnchor),
         ])
     }
 
+    // Keep a lightweight navigation bookmark, never the source files or a live view.
+    struct Bookmark {
+        struct Row: Equatable {
+            let url: URL
+            let range: NSRange
+            let reason: RelatedPassage.Reason
+            let digest: SHA256.Digest
+
+            init(_ item: RelatedPassage, digest: SHA256.Digest) {
+                url = item.url
+                range = item.range
+                reason = item.reason
+                self.digest = digest
+            }
+        }
+
+        let rows: [Row]
+        let map: Bool
+        let position: CGPoint
+        let row: Int
+        let included: Set<Int>
+    }
+
+    private func identities() -> [Bookmark.Row] {
+        if snapshot.count != rows.count {
+            // All rows for one file in a scan share its immutable source.
+            var hashes = [URL: SHA256.Digest]()
+            snapshot = rows.map { row in
+                let digest = hashes[row.url] ?? SHA256.hash(data: row.bytes)
+                hashes[row.url] = digest
+                return Bookmark.Row(row, digest: digest)
+            }
+        }
+        return snapshot
+    }
+
+    func bookmark() -> Bookmark {
+        Bookmark(
+            rows: identities(), map: showsMap, position: scroll.contentView.bounds.origin,
+            row: table.selectedRow, included: selected)
+    }
+
+    @discardableResult
+    func restore(_ bookmark: Bookmark) -> Bool {
+        guard !rows.isEmpty else { return false }
+        let current = identities()
+        let unchanged = current == bookmark.rows
+        func restored(_ index: Int) -> Int? {
+            guard bookmark.rows.indices.contains(index) else { return nil }
+            if unchanged { return index }
+            let item = bookmark.rows[index]
+            guard let hit = current.firstIndex(of: item), current.lastIndex(of: item) == hit else { return nil }
+            return hit
+        }
+        // A new match in another file must not erase the reader's decisions.
+        // Never carry permissions across a changed pin or an ambiguous remap.
+        guard !pinned || restored(0) == 0 else { return false }
+        if showsMap != bookmark.map && mapAvailable {
+            showsMap = bookmark.map
+            updatePresentation()
+            table.reloadData()
+        }
+        let checks = Set(bookmark.included.compactMap(restored))
+        suggest(checks)
+        if let row = restored(bookmark.row) {
+            table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+            if !unchanged { table.scrollRowToVisible(row) }
+        }
+        if unchanged {
+            view.layoutSubtreeIfNeeded()
+            scroll.contentView.scroll(to: bookmark.position)
+        }
+        updateActions()
+        return checks.count == bookmark.included.count
+    }
+
+    /// Preset checks without treating them as a user change of conversation scope.
+    func suggest(_ included: Set<Int>) {
+        guard table.isEnabled, !rows.isEmpty else { return }
+        let next = included.filter { eligible($0) }
+        let changed = selected.symmetricDifference(next)
+        selected = next
+        updateSelectionStatus()
+        updateActions()
+        if !changed.isEmpty {
+            table.reloadData(forRowIndexes: IndexSet(changed), columnIndexes: IndexSet(integer: 0))
+        }
+    }
+
     func wait() {
+        emptyHint.isHidden = true
+        partial = false
         status.stringValue = relatedString("searching")
         table.isEnabled = false
-        table.reloadData()
+        // Do not tear down the list while refreshing the same evidence.
+        table.enumerateAvailableRowViews { row, _ in
+            for case let button as NSButton in row.subviews.flatMap(\.subviews) { button.isEnabled = false }
+        }
         refresh.isEnabled = false
         switchView.isEnabled = false
-        attach.isEnabled = false
-        show.isEnabled = false
+        updateActions()
     }
 
     func fail(_ message: String) {
+        preparingChat = false
+        emptyHint.isHidden = true
         selected.removeAll()
         rows = []
+        previews.removeAll()
+        recommended.removeAll()
+        snapshot.removeAll()
+        sharedText = nil
         updatePresentation()
         table.reloadData()
         refresh.isEnabled = true
@@ -135,24 +610,52 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
     }
 
     func display(_ index: RelatedPassageIndex, selection: RelatedPassage?) {
-        guard !index.matches.isEmpty else {
-            fail((index.partial || index.sampled) ? relatedString("partial") : passageString("empty"))
+        emptyHint.isHidden = true
+        partial = index.partial || index.sampled
+        coverageText = index.coverage.summary(sampled: index.sampled)
+        status.toolTip = coverageText
+        status.setAccessibilityHelp(coverageText)
+        guard !index.matches.isEmpty || (selection != nil && pinned) else {
+            fail(partial ? coverageText : passageString("empty"))
             return
         }
-        rows = [selection].compactMap { $0 } + index.matches
+        let candidates = [selection].compactMap { $0 } + index.matches
+        snapshot.removeAll()
+        previews.removeAll(keepingCapacity: true)
+        recommended.removeAll()
+        sharedText = nil
+        if pinned, let selection {
+            // Group strong matches first. Display and disclosure use exactly
+            // the same ordered rows. A manual check never moves its target.
+            let choices = RelatedPassageIndex.suggestedRows(in: candidates)
+            let first = choices.sorted().map { candidates[$0] }
+            rows = [selection] + first
+            rows += candidates.indices.dropFirst().filter { !choices.contains($0) }.map { candidates[$0] }
+            recommended = Set(rows.indices.dropFirst().prefix(first.count))
+            sharedText =
+                highlight
+                ?? first.lazy.compactMap {
+                    DiscoverExcerpt.sharedPhrase(in: $0.quote, selection: selection.quote)
+                }.first
+        } else {
+            rows = candidates
+        }
         selected = []
         table.isEnabled = true
         updatePresentation()
         refresh.isEnabled = true
-        statusHint =
-            (index.partial || index.sampled)
-            ? relatedString("partial") : passageString(attach.isHidden ? "localImpact" : "local")
         status.stringValue = statusHint
         table.reloadData()
-        table.selectRowIndexes(IndexSet(integer: selection == nil ? 0 : 1), byExtendingSelection: false)
+        table.selectRowIndexes(
+            IndexSet(integer: selection == nil || index.matches.isEmpty ? 0 : 1), byExtendingSelection: false)
         updateActions()
-        view.window?.makeFirstResponder(table)
-        NSAccessibility.post(element: table, notification: .layoutChanged)
+        if !body.isHiddenOrHasHiddenAncestor,
+            dismiss == nil || (initialFocus != nil && view.window?.firstResponder === initialFocus)
+        {
+            view.window?.makeFirstResponder(table)
+        }
+        initialFocus = nil
+        if !body.isHiddenOrHasHiddenAncestor { NSAccessibility.post(element: table, notification: .layoutChanged) }
     }
 
     private func relativePath(_ url: URL) -> String {
@@ -161,14 +664,30 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
 
     private func updatePresentation() {
         let hasSelection = rows.first?.reason == .selection
-        let available = rows.count - (hasSelection ? 1 : 0) >= 2 && (hasSelection || document != nil)
-        switchView.isHidden = !available
+        let available = mapAvailable
+        switchView.isHidden = body.isHidden || !available
         switchView.isEnabled = available
         if !available { showsMap = false }
         ReaderChrome.configureAction(
             switchView, title: passageString(showsMap ? "showList" : "showMap"),
             symbol: showsMap ? "list.bullet" : "point.3.connected.trianglepath.dotted")
         table.setAccessibilityLabel(showsMap ? passageString("map") : titleField.stringValue)
+        table.selectionHighlightStyle = showsMap ? .regular : .none
+        excerpt.isHidden = !showsMap
+        separator.isHidden = !showsMap
+        // Keep the selected source directly under short maps. On a longer
+        // map the nodes scroll independently and the quotation stays visible.
+        excerptHeight.isActive = false
+        mapHeight.constant = CGFloat(rows.count) * 64 + 8
+        mapHeight.isActive = showsMap
+        mapPreview.isActive = showsMap
+        compactPreview.isActive = showsMap
+        previewRow = nil
+        if !showsMap {
+            excerptHeight.constant = 0
+            excerptHeight.isActive = true
+        }
+        show.isHidden = !showsMap
         table.intercellSpacing = NSSize(width: 0, height: 0)
         for item in origin.subviews { item.removeFromSuperview() }
         originHeight.constant = 0
@@ -184,11 +703,14 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
 
     @objc private func toggleMap() {
         guard switchView.isEnabled, !switchView.isHidden else { return }
-        let row = table.selectedRow
+        let row =
+            rows.indices.contains(table.selectedRow)
+            ? table.selectedRow : (selected.min() ?? (pinned && rows.count > 1 ? 1 : 0))
         let first = scroll.contentView.bounds.origin
         let quotePosition = excerpt.contentView.bounds.origin
         let wasVisible = rows.indices.contains(row) && table.visibleRect.intersects(table.rect(ofRow: row))
         showsMap.toggle()
+        if !selected.isEmpty { updateSelectionStatus() }
         updatePresentation()
         table.reloadData()
         view.layoutSubtreeIfNeeded()
@@ -209,88 +731,290 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
         let item = rows[row]
         let path = relativePath(item.url)
         let reason = passageString(item.reason.rawValue)
-        let label = [reason, item.metadata, item.heading ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
         let box = NSButton(checkboxWithTitle: "", target: self, action: #selector(toggle(_:)))
         box.tag = row
         box.state = selected.contains(row) ? .on : .off
         box.isEnabled = table.isEnabled
-        box.isHidden = attach.isHidden
-        box.setAccessibilityLabel(passageString("attach") + " · " + path)
+        box.isHidden = !canInclude || !eligible(row)
+        box.setAccessibilityLabel(passageString(pinned ? "discussPassages" : "attach") + " · " + path)
         if showsMap {
-            let evidence = item.reason == .selection ? String(item.quote.prefix(100)) : item.evidence
-            let edge = [reason, evidence.map { "⁨" + $0 + "⁩" }, item.metadata, item.heading]
+            let evidence =
+                item.reason == .selection ? String(item.quote.prefix(100)) : previewForRow(row).shared ?? item.evidence
+            let edge = [reason, evidence.map { "⁨" + $0 + "⁩" }, item.metadata]
                 .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+            let duplicate = rows.indices.contains {
+                $0 != row && rows[$0].url == item.url && rows[$0].heading == item.heading
+            }
+            let heading: String?
+            if duplicate, let line = item.sourceLine {
+                heading = (item.heading ?? item.url.lastPathComponent) + " · " + proposalReviewString("line", line)
+            } else {
+                heading = item.heading
+            }
             return RelatedPassageMap(
-                path: path, edge: edge, reason: item.reason, last: row == rows.count - 1, checkbox: box)
+                path: path, edge: edge, reason: item.reason, last: row == rows.count - 1, checkbox: box,
+                heading: heading)
         }
-        let name = NSTextField(labelWithString: "⁨" + path + "⁩")
-        name.font = .preferredFont(forTextStyle: .headline)
-        name.lineBreakMode = .byTruncatingMiddle
-        let detail = NSTextField(labelWithString: label)
-        detail.font = .preferredFont(forTextStyle: .caption1)
-        detail.textColor = .secondaryLabelColor
-        detail.lineBreakMode = .byTruncatingTail
-        let snippet = NSTextField(labelWithString: String(item.quote.prefix(160)))
-        snippet.font = .preferredFont(forTextStyle: .body)
-        snippet.lineBreakMode = .byTruncatingTail
-        snippet.maximumNumberOfLines = 1
-        let cell = NSTableCellView()
-        cell.textField = name
-        for item in [name, detail, snippet, box] {
-            item.translatesAutoresizingMaskIntoConstraints = false
-            cell.addSubview(item)
+        return DiscoverPassageCell(previewForRow(row), check: box) { [weak self] in
+            guard let self, table.isEnabled else { return }
+            open?(item)
         }
-        NSLayoutConstraint.activate([
-            box.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 4),
-            box.widthAnchor.constraint(equalToConstant: box.isHidden ? 0 : 20),
-            box.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
-            detail.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
-            name.bottomAnchor.constraint(equalTo: detail.topAnchor, constant: -2),
-            snippet.topAnchor.constraint(equalTo: detail.bottomAnchor, constant: 2),
-        ])
-        for field in [name, detail, snippet] {
-            field.setContentCompressionResistancePriority(.init(200), for: .horizontal)
-            field.leadingAnchor.constraint(equalTo: box.trailingAnchor, constant: box.isHidden ? 0 : 8).isActive = true
-            field.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -4).isActive = true
-        }
-        cell.toolTip = path + "\n" + label
-        cell.setAccessibilityLabel(path + " · " + label + " · " + snippet.stringValue)
-        return cell
     }
 
-    func tableViewSelectionDidChange(_ notification: Notification) { updateActions() }
+    private func previewForRow(_ row: Int) -> DiscoverExcerpt {
+        if let preview = previews[row] { return preview }
+        let item = rows[row]
+        let shared =
+            row == 0
+            ? sharedText
+            : recommended.contains(row)
+                ? DiscoverExcerpt.sharedPhrase(in: item.quote, selection: rows[0].quote) : nil
+        let preview = DiscoverExcerpt(
+            item, path: relativePath(item.url), shared: shared,
+            startsMore: pinned && !recommended.isEmpty && row == recommended.count + 1)
+        previews[row] = preview
+        return preview
+    }
+
+    private var lastWidth: CGFloat = 0
+
+    @objc private func clipResized(_ notification: Notification) {
+        if scroll.contentSize.width != lastWidth { view.needsLayout = true }
+    }
+
+    override func viewDidLayout() {
+        super.viewDidLayout()
+        let width = scroll.contentSize.width
+        guard width > 0, lastWidth != width else { return }
+        lastWidth = width
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0
+            table.setFrameSize(NSSize(width: width, height: table.frame.height))
+            table.sizeLastColumnToFit()
+            if !showsMap { table.noteHeightOfRows(withIndexesChanged: IndexSet(rows.indices)) }
+        }
+    }
+
+    func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat {
+        guard !showsMap, rows.indices.contains(row) else { return 64 }
+        let width = tableView.tableColumns.first?.width ?? tableView.bounds.width
+        return previewForRow(row).height(width: width)
+    }
+
+    func tableViewSelectionDidChange(_ notification: Notification) {
+        for row in [lastSelection, table.selectedRow] where rows.indices.contains(row) {
+            table.view(atColumn: 0, row: row, makeIfNecessary: false)?.needsDisplay = true
+        }
+        lastSelection = table.selectedRow
+        updateActions()
+    }
+
+    @objc private func dismissPane() { dismiss?() }
+
+    private var compactExplanation: String? {
+        pinned && canDiscuss && !expanded && !transcript.subviews.isEmpty ? explainTitle : nil
+    }
 
     private func updateActions() {
+        updateScopeTitle()
+        updateWidget()
         let row = table.selectedRow
         show.isEnabled = rows.indices.contains(row) && table.isEnabled
-        attach.isEnabled =
-            !attach.isHidden && !selected.isEmpty && selected.count <= 12 && table.isEnabled
-            && selected.reduce(0) { $0 + rows[$1].bytes.count } <= 512 * 1024
-        if let text = excerpt.documentView as? NSTextView {
-            text.string = rows.indices.contains(row) ? rows[row].quote : ""
-            text.scrollToBeginningOfDocument(nil)
+        let mounted = !transcript.subviews.isEmpty
+        let visible =
+            canInclude && !body.isHidden && !(expanded && mounted) && !rows.isEmpty
+            && (!pinned || !mounted || compactExplanation != nil)
+        let title = compactExplanation
+        let ready = visible && table.isEnabled && fits(selected)
+        ask.isHidden = !visible || !pinned || !selected.isEmpty
+        ask.isEnabled = ready
+        ask.title = !ask.isHidden ? title ?? passageString(mounted ? "continue" : "ask") : passageString("ask")
+        attach.isHidden = !visible || selected.isEmpty
+        let attachTitle = passageString(pinned ? "discussPassages" : "attach")
+        attach.title = !attach.isHidden ? title ?? attachTitle : attachTitle
+        attach.isEnabled = ready
+
+        updateEvidence(row)
+        actionsHeight?.constant = attach.isHidden && ask.isHidden && show.isHidden && evidence.isHidden ? 0 : 30
+        guard !excerpt.isHidden else { return }
+        guard previewRow != row, let text = excerpt.documentView as? NSTextView else { return }
+        previewRow = row
+        guard rows.indices.contains(row) else {
+            text.string = ""
+            return
         }
+        let preview = previewForRow(row)
+        text.setAccessibilityLabel(preview.path)
+        text.textStorage?.setAttributedString(preview.body)
+        text.scrollToBeginningOfDocument(nil)
+    }
+
+    /// Keep a compact page comparison beside the conversation. The checkbox
+    /// set is the sole source of chat scope. A local fix never adds a file.
+    private func updateWidget() {
+        guard pinned, !transcript.isHidden, !preparingChat, table.isEnabled,
+            let source = rows.first, source.reason == .selection
+        else { return hideWidget() }
+        let matches = selected.sorted().compactMap { rows.indices.contains($0) ? rows[$0] : nil }
+        guard !matches.isEmpty else { return hideWidget() }
+        // The controller already verified the pin and its definition. A row
+        // can still be unchecked before the next asynchronous lookup starts.
+        let proposal = currentFix.flatMap { fix in
+            reviewFix != nil && source.overlaps(fix.source) && matches.contains(where: { $0.overlaps(fix.evidence) })
+                ? fix : nil
+        }
+        let pages = proposal.map { [$0.evidence] } ?? matches
+        let first = proposal?.source ?? source
+        let review = proposal.map { fix in
+            { [weak self] in
+                guard let self, table.isEnabled, currentFix?.matches(fix) == true else { return }
+                reviewFix?(fix)
+            }
+        }
+        let ask = EvidenceAction(title: passageString("ask"), symbol: "bubble.left") { [weak self] in
+            // Return to the existing composer, preserving the question and
+            // checked sources. Only an explicit send contacts the provider.
+            guard let self, table.isEnabled, canDiscuss else { return }
+            switchSurface?(true)
+        }
+        evidenceWidget.rootView = EvidencePages(
+            source: first, related: pages,
+            path: { [weak self] item in self?.relativePath(item.url) ?? item.url.lastPathComponent },
+            focus: proposal == nil ? pinRange : nil, revision: pinRevision,
+            suppliesDefinition: proposal != nil, fix: proposal,
+            next: proposal == nil && switchSurface != nil ? ask : nil, widget: true, openDraft: review,
+            onOpen: { [weak self] item in
+                guard let self, table.isEnabled else { return }
+                guard let match = rows.first(where: { $0.overlaps(item) }) else { return }
+                open?(match)
+            })
+        evidenceWidget.isHidden = false
+    }
+
+    private func hideWidget() {
+        evidenceWidget.isHidden = true
+        evidenceWidget.rootView = nil
+    }
+
+    private func updateEvidence(_ row: Int) {
+        guard !body.isHidden, table.isEnabled, rows.indices.contains(row) else {
+            evidence.rootView = nil
+            evidence.isHidden = true
+            return
+        }
+        let selection = rows.first?.reason == .selection
+        let source = selection ? rows[0] : rows[row]
+        evidence.rootView = EvidencePages(
+            source: source, related: selection ? Array(rows.dropFirst()) : [],
+            path: { [weak self] item in self?.relativePath(item.url) ?? item.url.lastPathComponent },
+            focus: selection ? pinRange : nil, revision: selection ? pinRevision : nil,
+            launcherOnly: true, initialIndex: max(0, row - 1),
+            onOpen: { [weak self] item in
+                guard let self, table.isEnabled, rows.contains(where: { $0.sameSource(as: item) }) else { return }
+                open?(item)
+            })
+        evidence.isHidden = false
     }
 
     @objc private func toggle(_ button: NSButton) {
-        guard table.isEnabled, rows.indices.contains(button.tag) else { return }
+        guard table.isEnabled, canInclude, eligible(button.tag) else { return }
         setIncluded(button.state == .on, row: button.tag)
+        notifyScope()
+    }
+
+    private func notifyScope() {
+        scopeChanged?(selected.sorted().map { rows[$0] })
+    }
+
+    private func fits(_ chosen: Set<Int>) -> Bool {
+        let scope = pinned && !rows.isEmpty ? chosen.union([0]) : chosen
+        guard scope.count <= AssistantProject.maxItems else { return false }
+        var seen = Set<URL>()
+        return scope.reduce(0) { $0 + (seen.insert(rows[$1].url).inserted ? rows[$1].bytes.count : 0) }
+            <= AssistantProject.maxBytes
+    }
+
+    // A single, labelled disclosure keeps evidence discoverable without
+    // displacing the shared composer or opening a second conversation.
+    private func updateScopeTitle() {
+        guard !disclosure.isHidden else {
+            if preparingChat { introduction.stringValue = relatedString("searching") }
+            introduction.isHidden = !preparingChat
+            return
+        }
+        let showSources = body.isHidden
+        let title: String
+        var hint = ""
+        if showSources {
+            if documentChat {
+                title = passageString("sources") + (rows.isEmpty ? "" : " (\(rows.count))")
+                hint = passageString("choosePassage")
+            } else {
+                let scope: String
+                if selected.count == 1, let row = selected.first, rows.indices.contains(row) {
+                    scope = rows[row].url.lastPathComponent
+                } else if selected.isEmpty {
+                    scope = passageString("selection")
+                } else {
+                    scope = String.localizedStringWithFormat(passageString("includedPassages"), selected.count)
+                }
+                title = passageString("sources") + " · " + scope
+                if historical { hint = passageString("historical") }
+            }
+        } else {
+            title = passageString("backToChat")
+        }
+        introduction.stringValue = hint
+        introduction.isHidden = hint.isEmpty
+        ReaderChrome.configureAction(
+            disclosure, title: title, symbol: showSources ? "doc.on.doc" : "chevron.backward")
+        disclosure.title = title
+        disclosure.imagePosition = .imageLeading
+        if showSources, pinned {
+            let paths =
+                [pinTitle]
+                + selected.sorted().compactMap {
+                    rows.indices.contains($0) ? relativePath(rows[$0].url) : nil
+                }
+            let context = passageString(selected.isEmpty ? "explainPinHint" : "explainHint")
+            disclosure.toolTip = ([context] + paths).joined(separator: "\n")
+        }
+        disclosure.setAccessibilityHelp(disclosure.toolTip)
+    }
+
+    private func updateSelectionStatus() {
+        if canInclude && !fits(selected) {
+            status.stringValue = passageString("capacity")
+        } else if !canInclude || selected.isEmpty {
+            status.stringValue = statusHint
+        } else {
+            var hint: String
+            if pinned, selected.count == 1, let row = selected.first {
+                hint = passageString("selection") + " + ⁨" + rows[row].url.lastPathComponent + "⁩"
+            } else {
+                hint = pinned ? relatedString("chosenScope", selected.count) : relatedString("limit", selected.count)
+            }
+            status.stringValue = (historical || partial) ? hint + "\n" + statusHint : hint
+        }
+    }
+
+    private func eligible(_ row: Int) -> Bool {
+        canAttach && rows.indices.contains(row) && rows[row].reason != .ambiguous && (!pinned || row != 0)
     }
 
     private func setIncluded(_ include: Bool, row: Int) {
         if include { selected.insert(row) } else { selected.remove(row) }
         table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
-        let size = selected.reduce(0) { $0 + rows[$1].bytes.count }
-        let limit = selected.count > 12 || size > 512 * 1024
-        status.stringValue =
-            limit
-            ? passageString("capacity")
-            : selected.isEmpty ? statusHint : relatedString("limit", selected.count) + " · " + statusHint
+        updateSelectionStatus()
         updateActions()
     }
 
     @objc private func add() {
-        guard attach.isEnabled else { return }
+        guard attach.isEnabled, !attach.isHidden else { return }
+        if compactExplanation != nil {
+            onExplain?()
+            return
+        }
         include?(selected.sorted().map { rows[$0] })
     }
 
@@ -299,5 +1023,12 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
     @objc private func openSource() {
         guard show.isEnabled, rows.indices.contains(table.selectedRow) else { return }
         open?(rows[table.selectedRow])
+    }
+}
+
+extension RelatedPassage {
+    fileprivate func overlaps(_ item: RelatedPassage) -> Bool {
+        reason != .ambiguous && url == item.url && bytes == item.bytes
+            && NSIntersectionRange(range, item.range).length > 0
     }
 }

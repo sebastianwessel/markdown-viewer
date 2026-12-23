@@ -73,8 +73,11 @@ final class DocumentChangesViewTests: XCTestCase {
             var previous: NSRect?
             for control in controls {
                 let frame = accessory.view.convert(control.bounds, from: control)
-                XCTAssertGreaterThanOrEqual(frame.width, 20)
-                XCTAssertGreaterThanOrEqual(frame.height, 18)
+                XCTAssertFalse(frame.isEmpty)
+                if let button = control as? NSButton, let image = button.image {
+                    XCTAssertGreaterThanOrEqual(frame.width, image.size.width)
+                    XCTAssertGreaterThanOrEqual(frame.height, image.size.height)
+                }
                 XCTAssertGreaterThanOrEqual(frame.minX, 0)
                 XCTAssertLessThanOrEqual(frame.maxX, accessory.view.bounds.width)
                 XCTAssertGreaterThanOrEqual(frame.minY, 0)

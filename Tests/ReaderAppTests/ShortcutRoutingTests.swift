@@ -21,6 +21,31 @@ final class ShortcutRoutingTests: XCTestCase {
         return controller
     }
 
+    func testDraftCacheIsBoundedAndFollowsOnlyTheMatchingVersionAndRevision() throws {
+        let reader = try reader()
+        defer { reader.close() }
+        let url = try XCTUnwrap(reader.documentURL)
+        let version = try XCTUnwrap(WorkspaceFile.Version(url))
+        var drafts = AssistantDrafts()
+        let question = ReviewAssistant.QuestionDraft(
+            text: "What happens on Friday?", scope: .document, destination: "onDevice", confirmScope: true)
+        for index in 0..<8 {
+            drafts.save(question, at: url, version: version, revisions: "pair-\(index)")
+        }
+        drafts.save(question, at: url, version: version, revisions: nil)
+        XCTAssertNil(drafts.take(at: url, version: version, revisions: "pair-0"))
+        let moved = url.deletingLastPathComponent().appendingPathComponent("Calendar.md")
+        drafts.move(url, to: moved)
+        XCTAssertNil(drafts.take(at: url, version: version, revisions: nil))
+        XCTAssertEqual(drafts.take(at: moved, version: version, revisions: nil)?.destination, "onDevice")
+        XCTAssertNil(drafts.take(at: moved, version: version, revisions: nil))
+        XCTAssertNil(drafts.take(at: moved, version: nil, revisions: "pair-1"))
+        XCTAssertNil(drafts.take(at: moved, version: version, revisions: "pair-1"))
+        XCTAssertEqual(drafts.take(at: moved, version: version, revisions: "pair-2")?.confirmScope, true)
+        drafts.move(moved, to: nil)
+        XCTAssertNil(drafts.take(at: moved, version: version, revisions: "pair-3"))
+    }
+
     func testAskTargetsOneReaderAndPreservesAnUnsentSelectionDraft() throws {
         let first = try reader()
         defer { first.close() }
@@ -100,7 +125,12 @@ final class ShortcutRoutingTests: XCTestCase {
         XCTAssertFalse(reader.performShortcut(.summarize))
         let restored = try XCTUnwrap(reader.activeAssistant)
         XCTAssertFalse(restored === first)
-        XCTAssertEqual(restored.panel.source.titleOfSelectedItem, assistantString("Document"))
+        // Back restored a matching revision and the reader's selection. Rebuild
+        // the scope from that selection, without broadening to the whole file.
+        XCTAssertEqual((text.string as NSString).substring(with: text.selectedRange()), "Friday")
+        XCTAssertEqual(restored.panel.source.titleOfSelectedItem, assistantString("Selection"))
+        XCTAssertTrue(restored.sharedContent.hasSuffix("Friday"))
+        XCTAssertFalse(restored.sharedContent.contains("Deploy on Friday."))
         XCTAssertEqual(restored.panel.question.string, question)
         XCTAssertEqual(restored.panel.question.undoManager?.canUndo, false)
         XCTAssertEqual(

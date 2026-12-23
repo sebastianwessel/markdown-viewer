@@ -17,13 +17,13 @@
 "unavailable" = "Impossible d’afficher ce passage. Essayez la comparaison complète.";
 "summarize" = "Analyser les modifications du fichier…";
 "backToFile" = "Revenir à ce fichier";
-"overview" = "Aperçu de la branche";
-"prOverview" = "Aperçu de la PR nº %d";
+"branchFiles" = "Fichiers modifiés sur cette branche";
+"prFiles" = "Fichiers modifiés dans la PR nº %d";
 "localOnly" = "Sélectionnez les fichiers à résumer avec Apple Intelligence. Vos modifications restent sur ce Mac.";
 "batch" = "Choisir parmi les %d fichiers suivants";
 "oneFile" = "Afficher le fichier restant";
 "stop" = "Arrêter";
-"processed" = "%d fichiers traités sur %d";
+"summarized" = "%d fichiers résumés sur %d";
 "inspect" = "Ouvrez ce fichier pour examiner directement ses modifications.";
 "noText" = "Aucun changement de texte.";
 "limit" = "Seuls les 100 premiers fichiers peuvent être résumés ici.";

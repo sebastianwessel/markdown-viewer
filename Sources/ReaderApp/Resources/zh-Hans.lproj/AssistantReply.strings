@@ -1,3 +1,5 @@
+"suggest" = "建议修改";
+"changeQuestion" = "所选段落需要如何修改？";
 "answerPlaceholder" = "你的回答";
 "files" = "包含文件…";
 "count" = "%ld 个文件…";

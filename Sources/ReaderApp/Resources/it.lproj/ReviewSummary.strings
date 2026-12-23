@@ -17,13 +17,13 @@
 "unavailable" = "Impossibile mostrare il passaggio. Prova il confronto completo.";
 "summarize" = "Analizza modifiche al file…";
 "backToFile" = "Torna al file";
-"overview" = "Panoramica del branch";
-"prOverview" = "Panoramica della PR n. %d";
+"branchFiles" = "File modificati in questo branch";
+"prFiles" = "File modificati nella PR n. %d";
 "localOnly" = "Seleziona i file da riassumere con Apple Intelligence. Le modifiche restano su questo Mac.";
 "batch" = "Scegli tra i prossimi %d file";
 "oneFile" = "Mostra il file rimanente";
 "stop" = "Interrompi";
-"processed" = "%d di %d file elaborati";
+"summarized" = "%d di %d file riepilogati";
 "inspect" = "Apri questo file per rivedere direttamente le modifiche.";
 "noText" = "Testo invariato.";
 "limit" = "Qui puoi riassumere solo i primi 100 file.";

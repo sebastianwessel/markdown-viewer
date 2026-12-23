@@ -32,7 +32,8 @@ final class MarkdownWritingStyleTests: XCTestCase {
         XCTAssertEqual(try attribute(.foregroundColor, "**", in: view) as NSColor, .clear)
         XCTAssertEqual(try attribute(.foregroundColor, "a.md", in: view) as NSColor, .clear)
         XCTAssertEqual(try attribute(.foregroundColor, "Guide", in: view) as NSColor, .linkColor)
-        XCTAssertGreaterThan((try attribute(.font, "Café", in: view) as NSFont).pointSize, 20)
+        let body: NSFont = try attribute(.font, "Edit", in: view)
+        XCTAssertGreaterThan((try attribute(.font, "Café", in: view) as NSFont).pointSize, body.pointSize)
         XCTAssertTrue(NSFontManager.shared.traits(of: try attribute(.font, "bold", in: view)).contains(.boldFontMask))
         XCTAssertTrue(
             NSFontManager.shared.traits(of: try attribute(.font, "italic", in: view)).contains(.italicFontMask))

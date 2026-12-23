@@ -1,9 +1,29 @@
 import Foundation
 import NaturalLanguage
 import ReaderRendering
+import Synchronization
 
 /// Local ranking evidence. None of the context assembled here goes into an Assistant prompt.
 struct PassageQuery {
+    /// Only a small prefix of each admitted page gets this storage. Different
+    /// selections can share the immutable words, never the subject or score.
+    final class Prepared: Sendable {
+        private let text: String
+        private let cache = Mutex<(Words, PassageTopic.Field?)?>(nil)
+
+        init(_ text: String) { self.text = text }
+
+        func features() -> (Words, PassageTopic.Field?) {
+            cache.withLock { cached in
+                if let cached { return cached }
+                let result = (Words(text), text.hasPrefix("#") ? nil : PassageTopic.Field(text))
+                // A cancelled language tokenizer may return a partial set.
+                if !Task.isCancelled { cached = result }
+                return result
+            }
+        }
+    }
+
     struct Words {
         let terms: Set<String>
         let phrases: Set<String>
@@ -32,11 +52,14 @@ struct PassageQuery {
     struct Rank {
         var score: Int
         let supportsTopic: Bool
-        let numericOverlapOnly: Bool
+        let incidental: Bool
         let matchesFocus: Bool
+        var secondary = false
     }
 
+    let topic: PassageTopic?
     private let focus: Words
+    private let termPair: String?
     private let line: Words
     private let section: Words
     private let cited: Set<String>
@@ -48,7 +71,10 @@ struct PassageQuery {
     var graph: PassageGraph
     private var relatedTerms = Set<String>()
 
-    init(source: String, subject: String?, range: NSRange?, outline: ReaderDraftOutline, evidence: [String]) {
+    init(
+        source: String, subject: String?, range: NSRange?, outline: ReaderDraftOutline, evidence: [String],
+        isolateTask: Bool = false
+    ) {
         let selection = subject ?? source
         partial = subject != nil && selection.utf8.count > 8192
         let phrase = partial ? String(decoding: selection.utf8.prefix(8192), as: UTF8.self) : selection
@@ -101,12 +127,29 @@ struct PassageQuery {
                 }
             }
         }
+        if isolateTask { nearby = "" }
         focus = localFocus
+        // A selected instruction can reduce to just two distinctive words after
+        // quantities and short words are removed. A definition often preserves
+        // that phrase verbatim even if it gives the unit in different wording.
+        // Require an actual contiguous pair in both passages, never a loose bag
+        // of words or a number shared by two unrelated instructions.
+        if subject != nil, !partial, words.terms.count == 2, words.terms.allSatisfy({ $0.allSatisfy(\.isLetter) }) {
+            let lower = phrase.lowercased()
+            let pair = words.terms.sorted()
+            termPair = [pair.joined(separator: " "), pair.reversed().joined(separator: " ")]
+                .first { lower.contains($0) }
+        } else {
+            termPair = nil
+        }
         line = subject == nil ? words : Words(context)
         graph = PassageGraph(subject: phrase, context: title + "\n" + context, section: nearby)
         section = Words(nearby)
         numeric = subject != nil && phrase.contains(where: \.isNumber)
         identifiersOnly = !words.terms.isEmpty && words.terms.allSatisfy { $0.contains("_") }
+        topic =
+            subject != nil && !partial && !identifiersOnly && !phrase.isEmpty
+            ? PassageTopic(text: phrase, heading: title) : nil
         let query = String((quotes.isEmpty ? title + " " + context : quotes.joined(separator: "\n")).prefix(600))
         embeddings =
             !identifiersOnly && !words.terms.isEmpty && query.filter(\.isLetter).count >= 16
@@ -128,8 +171,12 @@ struct PassageQuery {
         relatedTerms.formUnion(words.terms.subtracting(line.terms).filter { $0.count >= 5 })
     }
 
-    func rank(_ text: String, linked: Bool, edge: PassageGraph.Edge?) -> Rank {
-        let words = Words(text)
+    func rank(
+        _ text: String, linked: Bool, edge: PassageGraph.Edge?, heading: PassageTopic.Field?,
+        prepared: Prepared? = nil
+    ) -> Rank {
+        let features = prepared?.features()
+        let words = features?.0 ?? Words(text)
         let shared = words.terms.intersection(focus.terms)
         let common = words.terms.intersection(line.terms).filter { $0.contains(where: \.isLetter) }
         let identifier =
@@ -137,13 +184,15 @@ struct PassageQuery {
         let literal = literals.contains {
             text.localizedCaseInsensitiveContains($0) && (linked || focus.terms.count > 1 || $0.count > 8)
         }
+        let exactPair = shared.count == 2 && termPair.map { text.lowercased().contains($0) } == true
         let phrases = words.phrases.intersection(line.phrases)
         let adjacent =
             !identifiersOnly && !words.phrases.isDisjoint(with: section.phrases)
             && words.terms.intersection(section.terms).filter { $0.contains(where: \.isLetter) }.count >= 3
         let additional = !words.terms.isDisjoint(with: relatedTerms)
         let anchor = common.contains { $0.contains("-") || $0.contains("_") }
-        let supportsTopic = additional || adjacent || anchor
+        let contextual = text.hasPrefix("#") ? nil : topic?.compare(text, under: heading, prepared: features?.1)
+        let supportsTopic = additional || adjacent || anchor || contextual?.supporting == true
         // A shared measurement can swamp sentence similarity. Require some independent
         // overlap outside the measurement, or an exact setting, before suggesting it.
         let measurement = numeric && shared.contains { $0.contains("%") }
@@ -152,7 +201,7 @@ struct PassageQuery {
             && !line.terms.isSubset(of: focus.terms) && common.isSubset(of: focus.terms)
         var score = 0
         if !unsupported
-            && (literal || identifier || common.count >= 3 || (linked && !shared.isEmpty)
+            && (literal || identifier || exactPair || common.count >= 3 || (linked && !shared.isEmpty)
                 || shared.intersection(cited).count >= 2)
         {
             score =
@@ -160,10 +209,18 @@ struct PassageQuery {
                 + min(5, shared.count * 2) + (measurement ? 16 : 0)
                 + min(9, phrases.count * 3) + min(48, shared.intersection(cited).count * 6)
         }
+        if exactPair && !unsupported { score += 14 }
         if adjacent && !unsupported { score = max(score, 18) }
+        if !unsupported, !measurement, contextual?.corroborated == true {
+            score = max(10, score)
+        }
         if score > 0, let edge { score += edge.weight }
+        let differentScope =
+            contextual?.differentScope == true && !literal && !identifier && !exactPair && !anchor && edge == nil
+            && !adjacent && !additional
+        if differentScope && score > 0 { score = linked ? 1 : 5 }
         return Rank(
-            score: score, supportsTopic: supportsTopic, numericOverlapOnly: unsupported,
-            matchesFocus: !shared.isEmpty)
+            score: score, supportsTopic: supportsTopic, incidental: unsupported || differentScope,
+            matchesFocus: !shared.isEmpty || contextual?.supporting == true, secondary: contextual?.secondary == true)
     }
 }

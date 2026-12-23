@@ -143,7 +143,7 @@ final class MarkdownWritingInputTests: XCTestCase {
         func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
         let list = try XCTUnwrap(descendants(panel).compactMap { $0 as? NSTableView }.first)
         XCTAssertEqual(list.rowHeight, ReaderChrome.actionSize)
-        XCTAssertGreaterThanOrEqual(list.bounds.width, 200)
+        XCTAssertTrue(list.visibleRect.intersects(list.rect(ofRow: 0)))
         let row = try XCTUnwrap(list.view(atColumn: 0, row: 0, makeIfNecessary: true))
         XCTAssertNotNil(descendants(row).compactMap { $0 as? NSImageView }.first?.image)
         try key(53)

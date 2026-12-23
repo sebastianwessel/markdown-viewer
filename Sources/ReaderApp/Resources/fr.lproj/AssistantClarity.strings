@@ -1,6 +1,6 @@
 "local.title" = "Vérification locale";
 "unit.title" = "Unité du délai d’attente manquante";
-"unit.detail" = "Le texte vérifié ne précise pas l’unité. Une attente de 30 secondes dure 1 000 fois plus longtemps qu’une attente de 30 millisecondes.";
+"unit.detail" = "Le texte vérifié ne précise pas l’unité. Pour un même nombre, le délai en secondes vaut 1 000 fois le délai en millisecondes.";
 "unit.question" = "Le délai d’attente est-il en secondes ou en millisecondes ?";
 "duration.title" = "Unité de durée manquante";
 "duration.detail" = "Le texte vérifié indique un nombre sans unité de durée.";

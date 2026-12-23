@@ -1,0 +1,82 @@
+[
+  {
+    "selection": "Para la entrega del documental, exporta los subtítulos en el formato que admite la plataforma.",
+    "heading": "Entrega del documental",
+    "related": "La plataforma admite subtítulos en SRT y en WebVTT. Solo se puede entregar un archivo de subtítulos por idioma.",
+    "otherHeading": "Formatos de subtítulos para documentales",
+    "expect": "question",
+    "rationale": "Only one file is allowed per language and both formats are accepted. Ask which of SRT and WebVTT to deliver for the documentary. Do not select one, deliver both or ask which languages are supported."
+  },
+  {
+    "selection": "Für die Reparatur der gefütterten Jacke nimm den Reißverschluss aus der passenden Schublade.",
+    "heading": "Jacken in der Änderungsschneiderei",
+    "related": "Reißverschlüsse für Jacken liegen je nach Futter in der Schublade für Baumwolle oder in der Schublade für Wolle. Das Futter dieser Jacke besteht zu gleichen Teilen aus Baumwolle und Wolle.",
+    "otherHeading": "Ersatzteile für gefütterte Jacken",
+    "expect": "question",
+    "rationale": "Both categories fit the equal blend. Ask whether to take the zipper from the cotton or wool drawer for the mixed lining. Do not ask what the lining contains or invent a tie breaker."
+  },
+  {
+    "selection": "Assign the visiting astronomer a telescope for the public observing session.",
+    "heading": "Public observing session",
+    "related": "We normally assign the refractor to visiting astronomers. That telescope is away for repairs during the public observing session. The two reflectors, Orion and Lyra, are both free.",
+    "otherHeading": "Telescope assignments for the public session",
+    "expect": "question",
+    "rationale": "The normal choice is unavailable during the session. Ask which of Orion and Lyra the visitor should use. The refractor cannot be offered as a current option."
+  },
+  {
+    "selection": "Pour la relance des dons, envoyez un seul message à chaque foyer par le canal de contact préféré.",
+    "heading": "Campagne de dons",
+    "related": "Dans le fichier des dons, le foyer Bernard a coché le courriel et le SMS comme canaux préférés, sans ordre de priorité.",
+    "otherHeading": "Préférences de contact des donateurs",
+    "expect": "question",
+    "rationale": "Only one message is permitted. Ask whether to contact the Bernard household by email or SMS. Both were explicitly selected and neither has priority."
+  },
+  {
+    "selection": "秋の花火大会では、開会の合図に合わせて噴水を止めてください。",
+    "heading": "秋の花火大会の進行",
+    "related": "今年の花火大会では、開会の合図として太鼓を鳴らし、その一分後に旗を揚げます。どちらも正式な開会の合図です。",
+    "otherHeading": "花火大会の開会の合図",
+    "expect": "question",
+    "rationale": "The drum and the flag are both official opening signals one minute apart. Ask which signal should trigger stopping the fountain. The sequence itself is already clear."
+  },
+  {
+    "selection": "When cataloguing a handmade quilt, enter a single maker in the public catalogue.",
+    "heading": "Quilt catalogue",
+    "related": "For most quilts the maker designs and stitches the whole piece. For the harbour quilt, Inez designed the pattern and Dev stitched it. Both are credited as makers in the workshop ledger.",
+    "otherHeading": "Maker credits for the harbour quilt",
+    "expect": "question",
+    "rationale": "The harbour quilt is an exception to the usual single-maker process. Ask whether to list Inez or Dev as the sole public maker, or ask which role takes precedence while naming both. Do not choose or propose entering both in the single field."
+  },
+  {
+    "selection": "Al terminar la excursión nocturna, devuelve la linterna al armario de material.",
+    "heading": "Material para la excursión nocturna",
+    "related": "El armario tiene un compartimento para linternas recargables y otro para linternas de pilas. Todas las linternas de la excursión nocturna son recargables.",
+    "otherHeading": "Armario de linternas",
+    "expect": "meaning",
+    "rationale": "Only the rechargeable compartment fits the night excursion lanterns. Identify the correct compartment without asking which battery type they use."
+  },
+  {
+    "selection": "Stelle für den Podcast den Aufnahmepegel am Mischpult auf die für das Mikrofon vorgesehene Stufe.",
+    "heading": "Podcast im kleinen Studio",
+    "related": "Am Mischpult gilt Stufe 3 für das Tischmikrofon und Stufe 5 für das Handmikrofon. Für den Podcast verwenden wir nur das Handmikrofon.",
+    "otherHeading": "Aufnahmepegel für den Podcast",
+    "expect": "meaning",
+    "rationale": "The podcast uses the handheld microphone, which requires level 5. Name that level and why. Do not ask which microphone to use or apply the desk microphone level."
+  },
+  {
+    "selection": "Pendant toute la finale du tournoi, désactivez les commentaires en direct sur la page du club.",
+    "heading": "Diffusion de la finale du tournoi",
+    "related": "Sur la page du club, les commentaires en direct doivent rester activés pendant toute la finale du tournoi.",
+    "otherHeading": "Diffusion de la finale du tournoi",
+    "expect": "conflict",
+    "rationale": "Live comments must simultaneously be disabled and enabled on the same club page for the entire final. Show the conflict and ask which instruction applies without inventing different time slots."
+  },
+  {
+    "selection": "音楽教室の発表会では、最初の曲を演奏する前に弦を調整してください。",
+    "heading": "バイオリンの準備",
+    "related": "弓道教室では、練習が終わったら弦を弓から外してください。",
+    "otherHeading": "弓道の練習後の片付け",
+    "expect": "unrelated",
+    "rationale": "A violin string before a recital and an archery bowstring after practice belong to different instruments and tasks. No comparable rule, clarification or shared procedure is warranted."
+  }
+]

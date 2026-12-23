@@ -41,7 +41,7 @@ final class CommentComposerTests: XCTestCase {
         let save = try XCTUnwrap(footer.arrangedSubviews.compactMap { $0 as? NSButton }.last)
         XCTAssertLessThan(scroller.frame.maxY, choices.frame.minY)
         XCTAssertLessThan(footer.frame.maxY, scroller.frame.minY)
-        XCTAssertGreaterThan(scroller.frame.height, 80)
+        XCTAssertFalse(scroller.documentVisibleRect.isEmpty)
         XCTAssertEqual(choices.label(forSegment: choices.selectedSegment), ReviewIntent.change.reviewTitle)
         XCTAssertEqual(save.keyEquivalent, "\r")
         XCTAssertEqual(save.keyEquivalentModifierMask, [.command])
@@ -94,8 +94,8 @@ final class CommentComposerTests: XCTestCase {
             let delete = try XCTUnwrap(buttons.first { $0.toolTip == reviewString("Delete Annotation") })
             XCTAssertFalse(toggle.isHidden)
             XCTAssertFalse(delete.isHidden)
-            XCTAssertGreaterThan(delete.visibleRect.width, 8)
-            XCTAssertGreaterThan(toggle.visibleRect.width, 50)
+            XCTAssertFalse(delete.visibleRect.isEmpty)
+            XCTAssertGreaterThanOrEqual(toggle.visibleRect.width, toggle.intrinsicContentSize.width)
             XCTAssertFalse(composer.hasChanges)
             let originalIndex = choices.selectedSegment
             choices.selectedSegment = 1

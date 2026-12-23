@@ -1,7 +1,6 @@
 "Ask" = "Nachfragen";
-"Always Allow" = "Immer erlauben";
 "Never Allow" = "Nie erlauben";
 "Sharing with %@" = "Freigabe für %@";
-"Always allow %@ for all documents" = "%@ für alle Dokumente immer erlauben";
-"alwaysAllowHelp" = "Ohne Rückfrage für gespeicherte Dokumente, Textauswahlen im Lesemodus und Git-Versionen. Entwürfe, Notizen, PR-Feedback, Prüfpunkte und ausgewählte Dateien erfordern eine eigene Freigabe. Ändere dies im Assistenten oder in den Einstellungen.";
-"Send and Always Allow" = "Senden und immer erlauben";
+"connected" = "In allen Chats erlauben";
+"savedOnly" = "Nur Dateien und Git";
+"connectHint" = "Um gespeicherte Texte in allen Chats freizugeben, wähle für %@ unter Einstellungen → Assistent „In allen Chats erlauben“.";

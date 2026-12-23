@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>Explore an Atlas review · Markdown Viewer concept</title>
+<style>
+:root{color-scheme:light dark;--paper:light-dark(#fff,#212326);--ink:light-dark(#20242a,#f3f5f8);--quiet:light-dark(#586370,#bac2d0);--accent:light-dark(#085bc7,#87bdff);--line:light-dark(#101a281b,#ffffff21);--wash:light-dark(#f4f6fa,#2a2d32);--pick:light-dark(#deebff,#223f63)}
+*{box-sizing:border-box}
+body{margin:0 auto;max-width:1070px;padding:7vh 4vw;background:linear-gradient(120deg,light-dark(#e2ecfe,#111b29),light-dark(#f6f7fa,#121317));color:var(--ink);font:16px/1.52 -apple-system,BlinkMacSystemFont,system-ui,sans-serif;min-height:100vh}
+header,footer,.bar,.actions{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header,footer,small,.eyebrow{font-size:13px;font-weight:500;color:var(--quiet)}
+header{margin-bottom:20px} header strong{color:var(--ink);font-size:15px}
+main{border-radius:24px;overflow:hidden;border:1px solid var(--line);background:var(--paper);box-shadow:0 20px 60px #102f6020}
+.bar{padding:16px 24px;border-bottom:1px solid var(--line);font-size:14px;background:var(--wash)}
+.bar span{font-weight:600}.bar i{font-style:normal;color:var(--quiet);margin:0 8px}
+.layout{display:grid;grid-template-columns:29% 1fr}
+nav{padding:28px 12px;border-right:1px solid var(--line);background:var(--wash)}
+nav p{margin:0 10px 12px}
+button{color:var(--accent);font:inherit;font-weight:550;font-size:14px;background:none;border:0;border-radius:10px;padding:8px 12px;cursor:pointer}
+button:hover{background:var(--line)}button:focus-visible,textarea:focus-visible{outline:3px solid var(--accent);outline-offset:1px}
+nav button{text-align:left;display:block;width:100%;margin-bottom:4px;padding:12px;color:var(--ink)}
+nav small{display:block;font-size:12px;margin-top:3px}
+nav button[aria-current=true]{background:var(--pick);color:var(--accent)}
+article{padding:clamp(22px,4.4vw,54px);min-height:490px;min-width:0;overflow-wrap:anywhere}
+h1{font-size:clamp(24px,3vw,32px);line-height:1.16;letter-spacing:-.03em;margin:10px 0 20px;text-wrap:balance}
+p{margin:0 0 12px}
+.primary{color:white;background:#0963d4;border-radius:24px;padding:10px 18px}
+.primary:hover{background:#054fad}
+.sources{border-top:1px solid var(--line);margin:24px 0 20px}
+.sources button{border-bottom:1px solid var(--line);border-radius:0;text-align:left;width:100%;padding:12px 0;font-weight:400;color:var(--ink)}
+.sources strong{display:block;font-size:13px;font-weight:600;color:var(--accent);margin-bottom:4px}
+.sources strong:after{content:"›";float:right}
+.actions{justify-content:flex-start}
+mark,ins{background:var(--pick);color:var(--ink);text-decoration:none;padding:2px}
+textarea{width:100%;min-height:110px;resize:vertical;font:inherit;color:inherit;background:var(--paper);padding:12px;border-radius:12px;border:1px solid var(--quiet);margin:12px 0}
+blockquote{border-left:3px solid var(--accent);padding:4px 16px;margin:26px 0}
+details{margin-top:22px;border-radius:16px;background:var(--paper);border:1px solid var(--line);font-size:15px}
+summary{cursor:pointer;padding:14px 20px;font-weight:600;color:var(--accent)}
+details div{padding:2px 20px 8px}details a{color:var(--accent)}
+footer{padding:18px 4px}footer button{padding:6px}
+@media(max-width:680px){body{padding:18px 12px}.layout{grid-template-columns:1fr}nav{display:flex;flex-wrap:wrap;gap:4px;padding:10px;border-right:0;border-bottom:1px solid var(--line)}nav p,nav small{display:none}nav button{width:auto;font-size:13px;margin:0;padding:8px}article{min-height:360px}.bar{padding:12px 18px}.bar i{margin:0 3px}}
+</style>
+<header><strong>Markdown Viewer</strong><span>Interactive concept · Fictional Atlas project</span></header>
+<main>
+<div class="bar"><span>Explore <i>›</i> Atlas <i>›</i> East Quay pilot</span><small>6 sample passages</small></div>
+<div class="layout"><nav aria-label="Review questions"></nav><article></article></div>
+</main>
+<details>
+<summary>How to try these examples in the Mac app</summary>
+<div>
+<p>The example above is a simulation. In Markdown Viewer, open a writable copy of the fictional Atlas folder with ⇧⌘O and click <strong>Review documents</strong> (Dokumente prüfen) under the project name in the sidebar. These checks work offline.</p>
+<p><strong>Request timeout.</strong> Open the timeout under <strong>Suggested fixes</strong>, then enlarge its page preview. Drag to pan, click a page to focus it or choose <strong>Zoom to Fit</strong> to see both. Follow the arrow from the definition in settings.md to the instruction in clarity.md. Check the number separately. Choose <strong>Open draft</strong> to try “30 seconds”, undo or save, then return to the folder review.</p>
+<p><strong>Report export.</strong> Under <strong>Decisions to make</strong>, look for “export timeout”. Compare 10 seconds with 20 seconds. Choose <strong>Ask the team</strong> and ask whether the pilot has an exception. <strong>Save Markdown</strong> writes the names, discussion and source links into the folder. Share that file yourself. Open <strong>Team questions</strong> to reply, resolve or recheck.</p>
+<p><strong>Evening handoff.</strong> Filter <strong>Open tasks</strong> for “evening shift”. Choose <strong>Open task</strong> to read the duty lead’s existing task in tasks.md. The app does not assign or notify anyone.</p>
+<p><a href="../site/guide.html#check-folder">Open the reader guide</a></p>
+
+</div>
+</details>
+<footer><span>Simulation only. Nothing is saved to disk or sent to a provider.</span><button id="reset">Reset example</button></footer>
+<script>
+const draft='product/clarity.md', policy='product/settings.md'
+const items=[
+ {topic:'Request timeout',label:'Unit available',title:'Which unit does 30 use?',
+  text:'The draft gives the value. The console settings define the unit as seconds. Adding the unit would make this step usable on its own.',
+  refs:[[draft,13,'Set the request timeout to 30.','Prepare the gateway'],[policy,13,'The request timeout is measured in seconds.','Prepare the gateway']],
+  action:'Review fix', view:'fix'},
+ {topic:'Report export',label:'Two instructions differ',title:'How long should the desk wait?',
+  text:'The draft allows 10 seconds. The console settings allow 20. A desk operator following the draft could give up too early.',
+  refs:[[draft,30,'Set the export timeout to 10 seconds.','Export a report'],[policy,42,'Set the export timeout to 20 seconds.','Export a report']],
+  action:'Ask author', view:'ask'},
+ {topic:'Evening handoff',label:'Awaiting confirmation',title:'Who covers the evening shift?',
+  text:'The duty lead already has a task to confirm coverage. Neither source names the branch that will cover the shift.',
+  refs:[['operations/rollout.md',51,'Which branch will cover the evening shift if the ramp runs late?','Handoff'],['tasks.md',17,'Duty lead — confirm who will cover the evening shift','Before opening']],
+  action:'Open existing task', view:'source1'}
+]
+let active=0, step='overview', fixed=false, question='', savedQuestion=''
+const article=document.querySelector('article'), nav=document.querySelector('nav')
+function reset(){active=0;fixed=false;savedQuestion='';question='Is the 10-second export timeout intentional for East Quay, or should the draft use the console setting of 20 seconds?';render('overview',false)}
+function render(next,focus=true){
+ step=next
+ const item=items[active], done=fixed&&active===0
+ nav.innerHTML='<p class="eyebrow">Review questions</p>'+items.map((it,i)=>'<button data-row="'+i+'" aria-current="'+(i===active)+'">'+it.topic+'<small>'+(i===0&&fixed?'Unit added':i===1&&savedQuestion?'Comment drafted':it.label)+'</small></button>').join('')
+ const refs=item.refs.map(([file,line,quote,heading],i)=>({file,line,quote:done&&i===0?'Set the request timeout to 30 seconds.':quote,heading}))
+ const heading=(label,title)=>'<div class="eyebrow">'+label+'</div><h1 tabindex="-1">'+title+'</h1>'
+ const button=(label,view,primary=false)=>'<button data-view="'+view+'" class="'+(primary?'primary':'')+'">'+label+'</button>'
+ const back=button('Back to question','overview')
+ let content='',actions=''
+ if(step==='overview'){
+   content=heading(done?'Rechecked · Draft wording':item.label,done?'The draft now says 30 seconds.':item.title)+'<p>'+(done?'The unit matches the console definition. The setting of 30 still comes from the draft.':item.text)+'</p>'
+   content+='<div class="sources">'+refs.map((r,i)=>'<button data-view="source'+i+'"><strong>'+r.file+' · '+r.line+'</strong>'+r.quote+'</button>').join('')+'</div>'
+   actions=done?button('Next question','next',true)+button('Undo change','undo'):button(active===1&&savedQuestion?'Edit draft comment':item.action,item.view,true)
+ }else if(step.startsWith('source')){
+   const r=refs[Number(step.at(-1))]
+   content=heading(r.file+' · Line '+r.line,r.heading)+'<blockquote>'+(r.file==='tasks.md'?'☐ ':'')+r.quote+'</blockquote>'
+   actions=back
+ }else if(step==='fix'){
+   content=heading(draft+' · Line 13','Add the missing unit')+'<p>Set the request timeout to 30<ins> seconds</ins>.</p><p><small>One draft changes. The console settings stay untouched.</small></p>'
+   actions=button('Simulate save and recheck','apply',true)+back
+ }else if(step==='ask'){
+   content=heading(draft+' · Line 30','Ask about the difference')+'<label for="comment">Draft comment</label><textarea id="comment"></textarea><p><small>Only the author can confirm the intent. This example never posts a comment.</small></p>'
+   actions=button('Keep draft','keep',true)+back
+ }
+ article.innerHTML=content+'<div class="actions">'+actions+'</div>'
+ if(step==='ask'){const area=article.querySelector('textarea');area.value=question;area.oninput=()=>{question=area.value}}
+ if(focus) article.querySelector('h1').focus()
+}
+nav.onclick=e=>{const b=e.target.closest('button');if(b){active=Number(b.dataset.row);render('overview')}}
+article.onclick=e=>{
+ const b=e.target.closest('button');if(!b)return
+ const v=b.dataset.view
+ if(v==='apply'||v==='undo')fixed=v==='apply'
+ else if(v==='next')active=1
+ else if(v==='keep')savedQuestion=question.trim()
+ else return render(v)
+ render('overview')
+}
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&step!=='overview')render('overview')})
+document.querySelector('#reset').onclick=reset
+reset()
+</script>
+</html>

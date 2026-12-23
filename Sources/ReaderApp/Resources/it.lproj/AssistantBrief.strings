@@ -1,0 +1,13 @@
+"proposals" = "Modifiche proposte";
+"conflicts" = "Contraddizioni";
+"questions" = "Domande aperte";
+"actions" = "Rischi e attività";
+"decisions" = "Decisioni e chiarimenti";
+"facts" = "Fatti principali e contesto";
+"close" = "Chiudi riepilogo";
+"open" = "Apri riepilogo";
+"pull" = "Pull request · File attuale";
+"answer" = "Rispondi nella chat";
+"clarify" = "Chiarisci nella chat";
+"ask" = "Spiega nella chat";
+"openCount" = "%ld in sospeso";

@@ -10,7 +10,6 @@
 "semantic" = "%ld file in %@ · Significato e parole chiave";
 "words" = "%ld file in %@ · Parole chiave";
 "filter" = "Filtra file";
-"partial" = "Risultati parziali. Impossibile verificare alcuni file o passaggi.";
 "empty" = "Nessun altro file Markdown idoneo in questa cartella.";
 "searching" = "Ricerca dei file correlati su questo Mac…";
 "failed" = "Impossibile leggere la cartella. Puoi scegliere i file manualmente.";

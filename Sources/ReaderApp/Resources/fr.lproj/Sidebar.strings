@@ -50,6 +50,5 @@
 "containsChanges" = "Contient des modifications";
 "untrackedFile" = "Non suivi";
 "previewDiagram" = "Aperçu du diagramme";
-"Close Assistant" = "Fermer l’Assistant";
 "historicalFile" = "Révision Git affichée";
 "containsHistoricalFile" = "Contient le fichier affiché dans l’historique Git";

@@ -141,17 +141,24 @@ final class ReadingContinuityTests: XCTestCase {
         let first = try await load("first")
         XCTAssertEqual(model.visibleCount, 12)
         var visited = [String]()
-        model.onShow = { _, item, _ in
+        model.onShow = { snapshot, item, comment in
+            XCTAssertEqual(snapshot, first)
+            XCTAssertFalse(comment)
             visited.append(item.section)
             return true
         }
-        model.focus(1, snapshot: UUID())
+        model.activate(1, snapshot: UUID())
+        model.available = false
+        model.activate(1, snapshot: first)
+        model.available = true
         XCTAssertNil(model.selected)
-        model.focus(2, snapshot: first)
+        model.activate(2, snapshot: first)
         XCTAssertEqual(model.position, 2)
-        XCTAssertTrue(visited.isEmpty)
+        XCTAssertEqual(visited, ["Step 2"])
+        XCTAssertTrue(model.checked.isEmpty)
+        visited.removeAll()
         for index in 0..<12 {
-            model.show(index, comment: false, snapshot: first)
+            model.activate(index, snapshot: first)
             XCTAssertEqual(model.position, index)
             XCTAssertGreaterThan(model.visibleCount, index)
         }
@@ -159,10 +166,18 @@ final class ReadingContinuityTests: XCTestCase {
         model.show(10, comment: false, snapshot: first)
         model.checked = [2, 10]
         model.toggleDismissed(10, snapshot: first)
+        visited.removeAll()
+        model.activate(2, snapshot: first)
+        XCTAssertEqual(model.position, 2)
+        model.activate(10, snapshot: first)
+        XCTAssertEqual(model.position, 10)
+        XCTAssertTrue(visited.isEmpty)
         XCTAssertEqual(model.checked, [2])
         XCTAssertEqual(model.dismissed, [10])
         XCTAssertTrue(model.progressText.contains("12"))
         _ = try await load("second")
+        model.activate(2, snapshot: first)
+        XCTAssertTrue(visited.isEmpty)
         model.toggleDismissed(2, snapshot: first)
         XCTAssertEqual(model.visibleCount, 12)
         XCTAssertNil(model.position)

@@ -330,6 +330,27 @@ struct PullUpdateGit {
         return snapshot
     }
 
+    /// Return only files whose saved bytes, mode and index agree with the reviewed commit.
+    /// Unrelated staged work may stay in place while preparing a suggestion.
+    func unchangedMarkdown(_ files: [URL], at commit: String, contents: (URL) -> Data?) throws -> [URL: Int] {
+        let paths = try files.map { try path(of: $0) }
+        let pinned = try entries(paths, at: commit)
+        let index = try inspectIndex(paths)
+        var sizes = [URL: Int]()
+        for (file, path) in zip(files, paths) {
+            try Task.checkCancellation()
+            guard let entry = pinned[Data(path.utf8)],
+                git.executableBit(of: file) == (entry.mode == "100755"),
+                let bytes = contents(file),
+                git.matchesBlob(bytes, id: entry.blob),
+                let text = String(data: bytes, encoding: .utf8),
+                (try? index.validate(path: path, current: text, expected: entry, adding: false)) != nil
+            else { continue }
+            sizes[file] = bytes.count
+        }
+        return sizes
+    }
+
     func validate(_ preview: PullUpdatePreview, commit: String?) throws {
         let selected = preview.selectedFiles
         guard !selected.isEmpty, Set(selected.map { Data($0.path.utf8) }).count == selected.count else {

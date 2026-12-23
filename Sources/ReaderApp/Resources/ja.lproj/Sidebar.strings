@@ -50,6 +50,5 @@
 "containsChanges" = "変更あり";
 "untrackedFile" = "未追跡";
 "previewDiagram" = "図をプレビュー";
-"Close Assistant" = "アシスタントを閉じる";
 "historicalFile" = "Gitの過去の版を表示中";
 "containsHistoricalFile" = "Git履歴で表示中のファイルを含む";

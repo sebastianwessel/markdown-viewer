@@ -59,9 +59,10 @@ final class ReaderImageTests: XCTestCase {
                 glyphPosition: .zero, characterIndex: 0)
         }
         XCTAssertEqual(frame().size, try XCTUnwrap(badge.image?.size))
-        XCTAssertGreaterThan(frame().height, 10)
+        let placeholder = frame()
         badge.install(NSImage(size: NSSize(width: 80, height: 40)))
         XCTAssertEqual(frame().size, NSSize(width: 12, height: 6))
+        XCTAssertGreaterThan(placeholder.height, frame().height)
     }
 
     func testPixelLimitsAndOverflow() {

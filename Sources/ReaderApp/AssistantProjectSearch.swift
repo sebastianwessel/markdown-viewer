@@ -15,7 +15,7 @@ struct AssistantProjectSearch: Sendable {
         let suggested: Bool
 
         var current: Bool {
-            (try? ReaderFileData.read(id, maximumBytes: bytes.count, requireSingleLink: true)) == bytes
+            ReaderFileData.matchesSingleLink(id, bytes: bytes)
         }
     }
 
@@ -23,7 +23,9 @@ struct AssistantProjectSearch: Sendable {
     let topic: String
     let matches: [Match]
     let semantic: Bool
-    let partial: Bool
+    let coverage: KnowledgeCoverage
+    let sampled: Bool
+    var partial: Bool { coverage.partial || sampled }
 
     static func inventory(_ root: URL, limitingTo links: [URL]? = nil) throws -> Set<String>? {
         #if !APP_STORE
@@ -84,7 +86,7 @@ struct AssistantProjectSearch: Sendable {
         }
         return Self(
             checkout: checkout, topic: String((focus ?? context.source).prefix(600)), matches: matches,
-            semantic: index.semantic, partial: index.partial || index.sampled)
+            semantic: index.semantic, coverage: index.coverage, sampled: index.sampled)
     }
 
     func candidates(local: Bool, selection: Set<URL>) -> [Match] {
@@ -129,7 +131,8 @@ struct AssistantProjectSearch: Sendable {
             encoder.outputFormatting = [.sortedKeys]
             let data = try encoder.encode(snippets)
             prompt =
-                relatedString("instructions") + "\n" + String(decoding: try encoder.encode(search.topic), as: UTF8.self)
+                AssistantLanguage.instruction + " " + relatedString("instructions") + "\n"
+                + String(decoding: try encoder.encode(search.topic), as: UTF8.self)
                 + "\n" + String(decoding: data, as: UTF8.self)
         }
 

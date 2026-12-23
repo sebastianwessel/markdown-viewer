@@ -7,3 +7,5 @@
 "line" = "Zeile %ld";
 "scope" = "Nur ausgewählte Änderungen werden einbezogen. Es wird noch nichts gesendet.";
 "include" = "Änderungen hinzufügen";
+"separator" = "Auch das Trennzeichen zwischen den Zahlen ändert sich.";
+"draft" = "Entwurf öffnen";

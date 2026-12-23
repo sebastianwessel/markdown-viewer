@@ -4,13 +4,46 @@ See the [first steps and release plan](first-steps.md) and [verification record]
 
 Capture new feedback here while work is in progress. Use [GitHub Issues](https://github.com/sebastianwessel/markdown-viewer/issues) for the discussion and link the issue here when one exists. Keep private documents, branch names and logs out of public reports.
 
+## Team knowledge maintenance
+
+[Research](knowledge-maintenance.md) · [Plan](knowledge-refactor.md) · [Results and remaining checks](verification.md#folder-review)
+
+- [x] [Explain a selection in one step](verification.md#selection-actions-and-source-navigation) and reveal a unique verified source when opening a review card. Keep the compass local and respect provider choices.
+- [x] [Explore in the inspector](verification.md#exploring-a-phrase) without switching modes. Keep the marked words distinct from the supporting sentence and avoid flashing the sources list while checking for chat.
+- [x] [Resume Explore without replacing a conversation](verification.md#explore-sharing-and-regression-checks), keep the same inspector tabs and show the question field with suggested sources. Separate sharing permission from installation status. Check behavior and evidence rather than arbitrary time or coverage targets.
+- [x] [Align the inspector and sharing controls](verification.md#shared-inspector-and-connected-assistants) across modes. Check local evidence previews, provider-specific connections and a stopped question on return.
+- [x] [Compare marked pages, review a unit correction and track a team decision](verification.md#page-canvas-and-team-questions). Start from Files and follow a reply across two local Git copies. Keep shared discussion out of automatic suggestions.
+- [x] [Use the main pane for grouped reviews](verification.md#actionable-reviews-and-terra) with a folder tab, PR overview, evidence in chat, proposed edits, approval and recheck.
+- [x] Review incoming Markdown link repairs after a rename. Check stale files before opening undoable drafts.
+- [x] Recheck bounded excerpts, track review dependencies and dates, suggest new mentions and draft a shared question.
+- [x] [Compare search quality and live Terra results](verification.md#explore-evidence-and-terra) on independent libraries. Retain all previous useful checks. Verify exact citations and recheck translated durations, clock times and a follow-up.
+- [x] Measure warm and new queries on larger folders, cancellation and memory. Verify keyboard filter actions, narrow windows and sandbox boundaries.
+- [x] [Separate controller responsibilities and narrow suggested checks](verification.md#controller-boundaries-and-passage-relevance). Repeat Atlas review, two-file editing and recheck with Terra. Keep every mandatory passage discoverable in the measured libraries.
+- [x] [Exercise a live Atlas handover on GitHub](verification.md#atlas-handover-on-github) with two review rounds, approved edits, publication and independent rechecks.
+- [x] [Turn a team reply into a multi-file review](verification.md#from-decision-to-drafts) without copying. Show the selected replies, speakers, files and assistant before preparing edits. Keep public replies separate from private chat.
+- [x] [Verify identical quotations in different documents](verification.md#from-decision-to-drafts) by file and revision. Show missing sources and recheck saved documents.
+- [ ] Repeat the handover with two people using different accounts. Check access, notifications and whether both can reach the right decision unaided.
+- [ ] Check whether Explore finds the evidence needed for a decision on unfamiliar folders. Compare missed sources, unrelated suggestions and unsupported answers with [the earlier runs](verification.md#local-evidence). Keep evaluation labels outside the search folder and get an independent judgment where relevance is unclear.
+- [ ] Observe readers completing a task in a larger folder. Record where waiting, losing context or correcting a suggestion interrupts the work. Compare with the [recorded measurements](verification.md#integrated-checks) under comparable conditions.
+- [ ] Complete the manual accessibility, localization, low-memory and sandbox interaction matrix in the delivery plan.
+
+## On-device review and focused questions
+
+Explore now uses [local discovery and optional reasoning](verification.md#explore-suggested-passages). The [paired checks](verification.md#explore-reasoning-providers) informed the retirement of on-device explanations in Explore. Ordinary Assistant keeps its local option.
+
+[Explore context and navigation](verification.md#explore-context-and-navigation) covers local ranking, source visits, checked passages and stricter evidence checks. Keep the independent library as regression material.
+
+**Open · Evidence quality.** Check more folders where multiple passages matter for a single decision. Keep measuring unrelated inclusions, especially overlapping operational instructions. The Terra follow-up passed after a correction. Repeat with separately authorized Claude Code material. Check native-speaker interpretation, VoiceOver, the unlocked window chrome and the sandboxed build.
+
+The [refactor plan](assistant-refactor.md) tracks default local preparation with opt-out, citations and reduced context. [Verification](verification.md#local-review-and-focused-questions) separates live Apple results from simulated provider transport. Measure multilingual answer quality, energy use and missed exceptions on independent documents before expanding automatic retrieval. Compare provider token counts only with permission to share the evaluation material.
+
 ## High priority · Rendering quality and GitHub compatibility
 
-Keep [cross-surface rendering](rendering-quality.md) alongside the release and interaction checks below. Re-run the corpus and compare [diagram geometry](mermaid-baseline.md) before changing any rendering dependency. Record remaining layout, accessibility, offline and fidelity gaps in the verification record.
+Use the [rendering corpus](rendering-quality.md) to compare affected surfaces before and after a rendering change. Compare [diagram geometry](mermaid-baseline.md) when diagrams could change. Record remaining layout, accessibility, offline and fidelity gaps in the verification record.
 
 ## Local checks and remaining evidence
 
-See [verification](verification.md) for results from all eight checks. Keep release and hardware checks open until observed.
+See [verification](verification.md) for completed checks and their limitations. Track device and account checks separately from the direct release workflow.
 
 - [x] Inspect the six-page large-text print PDF. Paper inspection was replaced by PDF review.
 - [x] Recheck [math feasibility](math-evaluation.md) and selectable TeX. Defer typesetting until supported font loading and distribution notices are available.
@@ -18,17 +51,17 @@ See [verification](verification.md) for results from all eight checks. Keep rele
 - [x] Compare On This Mac and Codex on a public timeout and rollback diff. Both got the facts right. Only Codex returned linked references in this run.
 - [x] Exercise all three tab preferences, detachment, dirty Quit and a pinned review beside a local save.
 - [x] Exercise marked text, coordinated replacement, conflict recovery and large-file fallback.
-- [ ] Repeat [interaction checks](native-review.md) on a second Mac with hardware IME, iCloud conflict, physical divider drags, Full Keyboard Access, VoiceOver and Increase Contrast. Include spoken file statuses.
+- [ ] Repeat [interaction checks](native-review.md) with a physical keyboard and an input method. Cover iCloud conflicts, divider drags, Full Keyboard Access, VoiceOver and Increase Contrast. Include spoken file statuses.
 - [x] Open a folder with a fresh sandbox grant, verify the local SVG and Mermaid diagram, save a byte-identical copy with Save As and recheck both images.
-- [ ] Verify first Documents permission and Finder Space with the signed Store extension on a clean installation.
+- [ ] When testing the optional Store edition, verify first Documents permission and Finder Space with its signed extension on a clean installation.
 
 ## Version 0.4.0 release checks
 
 - [x] [Verify packaging and updater behavior](verification.md#version-040-test-installation) against the release ZIP, check the tap transition, validate release notes and reject invalid publication attempts offline.
 - [x] Test a Homebrew installation, upgrade and clean reinstall with the published previous version and a local candidate. Test both public download routes against fixtures.
-- [ ] After merge, check Pages, run **Test release** with **Unsigned** on main and verify the macOS warning, Quick Look, Shortcuts and existing reviews on a clean eligible Mac.
-- [ ] When Apple Developer membership becomes available, configure the signing secrets described in `docs/releasing.md` and rehearse a notarized release.
-- [ ] After **Publish release**, check both public download URLs, confirm the exact GitHub asset and checksum, install from a prior direct version and upgrade the separate Homebrew installation. Check live search access, social previews and the sitemap after deployment.
+- [ ] After merge, check Pages. Use **Test release** with **Unsigned** on main for a rehearsal without publishing. Verify the macOS warning, Quick Look, Shortcuts and existing reviews on a clean eligible Mac.
+- [ ] If switching to Developer ID distribution, configure the signing secrets described in `docs/releasing.md` and rehearse a notarized release.
+- [ ] After the maintainer runs **Publish release**, check both public download URLs, confirm the exact GitHub asset and checksum, install from a prior direct version and upgrade the separate Homebrew installation. Check live search access, social previews and the sitemap after deployment.
 
 ## Getting started and model choices
 
@@ -88,10 +121,10 @@ See [verification](verification.md) for results from all eight checks. Keep rele
 
 ## Connected review
 
-- [x] Offer Related Passages and Ask Assistant directly beside eligible selections.
+- [x] Offer Explore and Ask Assistant directly beside eligible selections. Keep private highlighting distinct.
 - [x] Share local passage lookup across selection, draft impact and Assistant suggestions. Show source evidence in the optional map. [Compare Apple-only approaches](apple-on-device.md) on Atlas, including incorrect answers.
 - [ ] Measure multilingual retrieval and multi-file recheck accuracy on larger independent examples before relying on model-generated relationships.
 - [x] Find local sources from a passage or draft. Check Atlas excerpts and review selected proposals in one sheet.
 - [x] Recheck linked requests across files and compare against a recoverable previous visit.
 - [x] Preview two pinned changes in isolation and distinguish combination-only effects from existing evidence.
-- [ ] Repeat [the pilot](connected-review-concept.md#how-to-decide-whether-to-ship) with independent reviewers, real parallel GitHub requests and explicitly approved provider sessions. Test all nine spoken-language workflows with assistive technology and larger projects.
+- [ ] Evaluate [connected review](connected-review-concept.md#how-to-decide-whether-to-ship) with reviewers on unfamiliar changes. Use pinned local revisions for reproducible comparisons. Use authorized GitHub or provider sessions for behavior that requires a live service. Include assistive technology and the supported interface languages.

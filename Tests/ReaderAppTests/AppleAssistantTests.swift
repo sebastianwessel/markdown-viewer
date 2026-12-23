@@ -4,6 +4,78 @@ import XCTest
 @testable import ReaderApp
 
 final class AppleAssistantTests: XCTestCase {
+    func testOverviewKeepsClarificationAndDropsUnsupportedPrecision() {
+        let instruction = "Die Pumpe läuft für 45."
+        let question = "Which unit applies to the pump duration?"
+        let response = AppleAssistant.Overview(
+            questions: [.init(excerpt: instruction, question: question)], overview: "Pump settings.",
+            findings: [
+                .init(kind: "decision", excerpt: instruction, claim: "Run for 45 seconds.", otherExcerpt: nil),
+                .init(kind: "task", excerpt: "Pause: 12 Sekunden.", claim: "Pause for 12 seconds.", otherExcerpt: nil),
+                .init(kind: "fact", excerpt: "Load: 14 kg.", claim: "Load is 14 kg.", otherExcerpt: nil),
+            ])
+        let result = response.rendered(input: instruction + "\nPause: 12 Sekunden.")
+        XCTAssertTrue(result.contains(question))
+        XCTAssertTrue(result.contains("Pause for 12 seconds."))
+        XCTAssertFalse(result.contains("45 seconds"))
+        XCTAssertFalse(result.contains("14 kg"))
+    }
+
+    func testMultiPartEvidenceKeepsIndependentMeasurementsTogether() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let first = directory.appendingPathComponent("North.md")
+        let second = directory.appendingPathComponent("South.md")
+        try Data("Motor speed: 500.\nCooling period: 8 s.\nHeating period: 44 s.".utf8).write(to: first)
+        try Data("Cooling period: 9 s.\nMotor speed: 800.\nHeating period: 17 s.".utf8).write(to: second)
+        let project = try XCTUnwrap(AssistantProject([first, second]))
+        let groups = project.correspondingPassages(for: "Compare motor speeds. Do the cooling periods differ?")
+        XCTAssertEqual(
+            groups, ["Motor speed: 500.\nMotor speed: 800.", "Cooling period: 8 s.\nCooling period: 9 s."])
+        let answer = AppleAssistant.Parts(parts: [
+            .init(quotes: ["Cooling period: 8 s.", "Cooling period: 9 s."], text: "Cooling takes 44 s."),
+            .init(quotes: ["Motor speed: 500.", "Motor speed: 800."], text: "The speeds are 500 and 800."),
+        ])
+        let result = AppleAssistant.$projectSource.withValue(project.source) { answer.markdown }
+        XCTAssertFalse(result.contains("44 s"))
+        XCTAssertTrue(result.hasPrefix(overviewString("partialHint")))
+        XCTAssertTrue(result.contains("500 and 800"))
+        XCTAssertTrue(result.contains("[[cite:Motor speed: 800.]]"))
+    }
+
+    func testSeparateUnitIsNeverSilentlyJoinedToABareValue() {
+        let amount = "Set the settling interval to 25."
+        let definition = "The settling interval is measured in minutes."
+        func reply(_ reference: String, number: String = "25") -> String {
+            let response = AppleAssistant.Parts(parts: [
+                .init(quotes: [amount], text: "The interval is " + number + " minutes.")
+            ])
+            return AppleAssistant.$projectSource.withValue(amount + "\n" + reference) { response.markdown }
+        }
+        let answer = reply(definition)
+        XCTAssertTrue(answer.contains("[[cite:" + amount + "]]"))
+        XCTAssertTrue(answer.contains("[[cite:" + definition + "]]"))
+        XCTAssertFalse(answer.contains("25 minutes"))
+        for unsafe in [
+            definition + "\n" + definition, "The settling interval is measured in seconds.",
+            "The sampling interval is measured in minutes.", definition + " [link](https://example.com)",
+        ] {
+            XCTAssertFalse(reply(unsafe).contains("[[cite:"))
+        }
+        XCTAssertFalse(reply(definition, number: "52").contains("[[cite:"))
+    }
+
+    func testQuantitySupportIsBoundToTheCitedValueAndUnit() {
+        let evidence = ["Retry **7**, cooldown 6 s, load 14 kg.", "Restart at 08:15. Error limit ٣٪."]
+        for unsupported in ["7 seconds", "6 ms", "7 kg", "14%", "08:15 UTC", "$14", "12 seconds"] {
+            XCTAssertFalse(PassageFacts.supportsQuantities(in: unsupported, excerpts: evidence), unsupported)
+        }
+        for supported in ["6 Sekunden", "14 kg", "3 percent", "08:15", "6秒"] {
+            XCTAssertTrue(PassageFacts.supportsQuantities(in: supported, excerpts: evidence), supported)
+        }
+    }
+
     @MainActor
     func testStreamPreviewsAreBoundedAndStopAtCancellation() async throws {
         var previews = [String]()
@@ -66,8 +138,10 @@ final class AppleAssistantTests: XCTestCase {
         let text = chat.prompt(question, scope: .document, provider: .onDevice)
         let previous = try XCTUnwrap(text.range(of: "Old answer"))
         let current = try XCTUnwrap(text.range(of: question))
-        XCTAssertLessThan(previous.upperBound, current.lowerBound)
+        XCTAssertLessThan(current.upperBound, previous.lowerBound)
         XCTAssertTrue(text.hasSuffix(source))
+        XCTAssertEqual(text.components(separatedBy: source).count, 2)
+        XCTAssertLessThan(current.upperBound, try XCTUnwrap(text.range(of: source)).lowerBound)
         XCTAssertFalse(text.contains(AppleAssistant.instructions))
         let external = chat.prompt(question, scope: .document, provider: .external(.codex))
         XCTAssertFalse(external.contains(AppleAssistant.instructions))

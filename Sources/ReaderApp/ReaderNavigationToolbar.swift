@@ -1,6 +1,28 @@
 import AppKit
 import ReaderRendering
 
+/// Segment indices depend on the edition.
+/// Keep each label, symbol and action tied to the same mode in every layout.
+enum ReaderDocumentMode {
+    case read, edit, compare
+
+    var title: String {
+        switch self {
+        case .read: guidanceString("Read")
+        case .edit: localized("Edit")
+        case .compare: guidanceString("Compare")
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .read: "book"
+        case .edit: "pencil"
+        case .compare: "rectangle.split.2x1"
+        }
+    }
+}
+
 extension NSToolbarItemGroup {
     /// Keep the native picker, its selected segment and its localized menu
     /// labels. Only the visible face of each segment changes as space permits.
@@ -26,6 +48,7 @@ final class ReaderNavigationToolbar: NSObject {
     var onRevealFolder: ((URL) -> Void)?
 
     private weak var history: NSToolbarItemGroup?
+    private var returnTitle: String?
     private let pathControl = ReaderBreadcrumb()
     private weak var pathItem: NSToolbarItem?
 
@@ -104,8 +127,20 @@ final class ReaderNavigationToolbar: NSObject {
         return header
     }
 
+    func setPassageReturn(_ title: String?, canGoBack: Bool) {
+        returnTitle = title
+        guard let back = history?.subitems.first else { return }
+        let label = title ?? localized("Back")
+        if back.label != label {
+            back.label = label
+            back.toolTip = label + " (⌘[)"
+        }
+        let enabled = title != nil || canGoBack
+        if back.isEnabled != enabled { back.isEnabled = enabled }
+    }
+
     func update(documentURL: URL, rootURL: URL, canGoBack: Bool, canGoForward: Bool) {
-        history?.subitems[0].isEnabled = canGoBack
+        history?.subitems[0].isEnabled = canGoBack || returnTitle != nil
         history?.subitems[1].isEnabled = canGoForward
         let urls = Self.pathURLs(documentURL: documentURL, rootURL: rootURL)
         guard pathControl.update(urls: urls) else { return }
@@ -175,7 +210,7 @@ final class ReaderBreadcrumb: NSView {
 
     required init?(coder: NSCoder) { nil }
 
-    var historicalTitle: String? { didSet { updateTitle() } }
+    var historicalTitle: String? { didSet { if historicalTitle != oldValue { updateTitle() } } }
     var edited = false
     var editingStatus = "" { didSet { if editingStatus != oldValue { updateTitle() } } }
 
@@ -237,7 +272,9 @@ final class ReaderBreadcrumb: NSView {
             let button = ReaderActionButton(title: name, target: self, action: #selector(selectFolder(_:)))
             configure(button)
             button.tag = index
-            button.attributedTitle = NSAttributedString(string: name, attributes: [
+            button.attributedTitle = NSAttributedString(
+                string: name,
+                attributes: [
                     .font: NSFont.systemFont(ofSize: inToolbar ? 11 : 12),
                     .foregroundColor: NSColor.secondaryLabelColor,
                 ])
@@ -245,7 +282,8 @@ final class ReaderBreadcrumb: NSView {
             button.setAccessibilityLabel(String(format: localized("Reveal %@ in Files"), name))
             addSubview(button)
             folders.append(button)
-            let separator = NSImageView(image: NSImage(systemSymbolName: "chevron.right", accessibilityDescription: nil) ?? NSImage())
+            let separator = NSImageView(
+                image: NSImage(systemSymbolName: "chevron.right", accessibilityDescription: nil) ?? NSImage())
             separator.symbolConfiguration = .init(pointSize: 8, weight: .medium)
             separator.contentTintColor = .tertiaryLabelColor
             separator.setAccessibilityElement(false)

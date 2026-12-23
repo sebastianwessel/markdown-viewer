@@ -42,3 +42,4 @@
 "moreDetail" = "显示措辞";
 "reviewed" = "已审查";
 "proposedEdit" = "建议编辑";
+"uncitedFiles" = "%@ 缺少已核实的引文。请先查阅原文再做决定。";

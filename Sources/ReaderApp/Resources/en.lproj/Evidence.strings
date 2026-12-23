@@ -1,0 +1,8 @@
+"compare" = "Compare passages";
+"context" = "Show context";
+"review" = "Under review";
+"related" = "Related passage";
+"previous" = "Previous related passage";
+"next" = "Next related passage";
+"position" = "Related passage %1$ld of %2$ld";
+"definition" = "Definition";

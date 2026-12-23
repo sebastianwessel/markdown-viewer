@@ -48,4 +48,38 @@ final class ReaderFileDataTests: XCTestCase {
         XCTAssertThrowsError(try ReaderFileData.text(pipe))
         XCTAssertThrowsError(try ReaderFileData.text(root))
     }
+
+    func testSnapshotRequiresExactBytesAndOneUnredirectedLink() throws {
+        let file = root.appendingPathComponent("Guide.md")
+        let bytes = Data("Café\r\n".utf8)
+        try bytes.write(to: file)
+        XCTAssertTrue(ReaderFileData.matchesSingleLink(file, bytes: bytes))
+        for replacement in ["Café\n", "Cafè\r\n", "Cafe\u{301}\r\n", "Café\r\nmore"] {
+            try Data(replacement.utf8).write(to: file)
+            XCTAssertFalse(ReaderFileData.matchesSingleLink(file, bytes: bytes))
+        }
+        try bytes.write(to: file)
+        let alias = root.appendingPathComponent("copy.md")
+        try FileManager.default.linkItem(at: file, to: alias)
+        XCTAssertFalse(ReaderFileData.matchesSingleLink(file, bytes: bytes))
+        try FileManager.default.removeItem(at: alias)
+        try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: file)
+        XCTAssertFalse(ReaderFileData.matchesSingleLink(alias, bytes: bytes))
+        XCTAssertTrue(ReaderFileData.matchesSingleLink(file, bytes: bytes))
+        try Data().write(to: file)
+        XCTAssertTrue(ReaderFileData.matchesSingleLink(file, bytes: Data()))
+        try FileManager.default.removeItem(at: file)
+        XCTAssertFalse(ReaderFileData.matchesSingleLink(file, bytes: Data()))
+    }
+
+    func testCancelledSnapshotCheckFailsClosed() async throws {
+        let file = root.appendingPathComponent("Guide.md")
+        let bytes = Data("Before".utf8)
+        try bytes.write(to: file)
+        let matches = await Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return ReaderFileData.matchesSingleLink(file, bytes: bytes)
+        }.value
+        XCTAssertFalse(matches)
+    }
 }

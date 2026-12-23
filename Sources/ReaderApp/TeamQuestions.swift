@@ -1,0 +1,302 @@
+import CryptoKit
+import Foundation
+import ReaderRendering
+
+func teamString(_ key: String) -> String { localized(key, table: "TeamQuestions") }
+
+/// Only admitted saved files participate. A link in a question can never expand the scan.
+struct TeamQuestions: Sendable {
+    let records: [TeamQuestion]
+    var count: Int { records.count }
+    var isEmpty: Bool { records.isEmpty }
+
+    /// Metadata-only suggestions must not read an unselected file to inspect its header.
+    static func hasRecordName(_ url: URL) -> Bool {
+        url.lastPathComponent.wholeMatch(of: #/Review-[a-f0-9]{20}\.md/#) != nil
+    }
+
+    static func isRecord(_ file: URL, bytes: Data) -> Bool {
+        hasRecordName(file) && bytes.starts(with: "# Review question".utf8)
+    }
+
+    static func isRecord(_ page: PassageLibrary.Page, root: URL) -> Bool {
+        page.url.pathComponents.starts(with: root.pathComponents) && isRecord(page.url, bytes: page.bytes)
+    }
+
+    init(library: PassageLibrary) {
+        let pages = library.pages.values.filter {
+            $0.url.deletingLastPathComponent().path == library.root.path && Self.isRecord($0.url, bytes: $0.bytes)
+        }
+        var versions = [URL: String]()
+        records = pages.compactMap { TeamQuestion(page: $0, library: library, versions: &versions) }
+            .sorted { ($0.priority, $0.id) < ($1.priority, $1.id) }
+    }
+
+    func existing(for issue: KnowledgeIndex.Issue) -> TeamQuestion? {
+        guard let root = records.first?.root, issue.kind != .task, issue.kind != .clarification else { return nil }
+        let locations = TeamQuestion.locations(issue, in: root)
+        let name = TeamQuestion.filename(issue, locations: locations)
+        let matches = records.filter { item in
+            item.sources.count == locations.count && item.sources.map(\.label).sorted() == locations
+        }
+        if let match = matches.first(where: { $0.id == name }) { return match }
+        // The same instructions may now agree after a correction. Only offer
+        // the prior discussion if it still covers exactly this group.
+        guard issue.kind == .changedCopy || issue.kind == .repeated else { return nil }
+        return matches.count == 1 ? matches.first : nil
+    }
+
+    func status(for issue: KnowledgeIndex.Issue) -> String? { existing(for: issue)?.status }
+}
+
+struct TeamQuestion: Identifiable, Sendable {
+    struct Source: Sendable {
+        let path: String
+        let line: Int
+        let revision: String
+        let passage: RelatedPassage?
+        let current: String?
+        var changed: Bool { current != revision }
+
+        // If a line now contains different text, accept it for human review only
+        // when all surrounding bytes are unchanged. Never silently follow a move.
+        static func mark(_ passage: RelatedPassage, version: String) -> String? {
+            guard let body = String(data: passage.bytes, encoding: .utf8), let span = Range(passage.range, in: body),
+                body[span].utf8.elementsEqual(passage.quote.utf8)
+            else { return nil }
+            let context = body.replacingCharacters(in: span, with: "\0")
+            return version + ":" + digest(Data(context.utf8)) + ":" + digest(Data(passage.quote.utf8))
+        }
+
+        var label: String { "\(path) · L\(line)" }
+        var markdown: String {
+            let allowed = CharacterSet(
+                charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~/")
+            let link = path.addingPercentEncoding(withAllowedCharacters: allowed) ?? ""
+            return "- [\(escaped(label))](\(link)) <!-- \(revision) -->"
+        }
+    }
+
+    enum Action: String, Sendable {
+        case reply = "Reply"
+        case resolve = "Resolve"
+        case reopen = "Reopen"
+    }
+
+    struct Message: Sendable {
+        let action: Action
+        let author: String
+        let text: String
+        var markdown: String { "- **\(action.rawValue)** · \(escaped(author)) · \(escaped(text))" }
+    }
+
+    let root: URL
+    let id: String
+    var file: URL { root.appendingPathComponent(id, isDirectory: false) }
+    let bytes: Data?
+    private(set) var sources: [Source]
+    var question = ""
+    var owner = ""
+    var askedBy = ""
+    private(set) var messages = [Message]()
+    var resolved: Bool { messages.last?.action == .resolve }
+    var needsCheck: Bool { sources.contains(where: \.changed) }
+    var available: Bool { sources.allSatisfy { $0.passage != nil } }
+    var priority: Int { needsCheck ? 0 : resolved ? 2 : 1 }
+    var status: String {
+        let key =
+            needsCheck ? "recheck" : resolved ? "resolved" : messages.last?.action == .reply ? "answered" : "waiting"
+        return teamString(key) + " · " + owner
+    }
+
+    fileprivate static func locations(_ issue: KnowledgeIndex.Issue, in root: URL) -> [String] {
+        ([issue.source] + issue.related).map { row in
+            let path = row.url.pathComponents.dropFirst(root.pathComponents.count).joined(separator: "/")
+            return "\(path) · L\(row.sourceLine ?? 0)"
+        }.sorted()
+    }
+
+    fileprivate static func filename(_ issue: KnowledgeIndex.Issue, locations: [String]) -> String {
+        // A seed alone cannot distinguish a new third passage or a split group.
+        // Never use the absolute checkout path or the discovery order here.
+        let key = ([issue.id] + locations).joined(separator: "\0").precomposedStringWithCanonicalMapping
+        return "Review-" + digest(Data(key.utf8)).prefix(20) + ".md"
+    }
+
+    init?(issue: KnowledgeIndex.Issue, root: URL) {
+        guard issue.kind != .task else { return nil }
+        self.root = root
+        id = Self.filename(issue, locations: Self.locations(issue, in: root))
+        bytes = nil
+        var list = [Source]()
+        for row in [issue.source] + issue.related {
+            guard row.url.pathComponents.starts(with: root.pathComponents), let line = row.sourceLine else {
+                return nil
+            }
+            let path = row.url.pathComponents.dropFirst(root.pathComponents.count).joined(separator: "/")
+            guard safePath(path), let mark = Source.mark(row, version: digest(row.bytes)) else { return nil }
+            list.append(Source(path: path, line: line, revision: mark, passage: row, current: mark))
+        }
+        guard list.count <= 9 else { return nil }
+        sources = list
+    }
+
+    /// The English structure is portable between locales. Refuse to rewrite
+    /// unknown sections, merge markers, malformed links or inconsistent checkboxes.
+    fileprivate init?(page: PassageLibrary.Page, library: PassageLibrary, versions: inout [URL: String]) {
+        guard page.bytes.count <= 64 * 1024, let body = String(data: page.bytes, encoding: .utf8) else { return nil }
+        let text = MarkdownDraft.normalized(body)
+        let lines = text.split(separator: "\n", omittingEmptySubsequences: false)
+        guard lines.count >= 13, lines[2].hasPrefix("- [ ] ") || lines[2].hasPrefix("- [x] "),
+            let end = lines.firstIndex(of: "## Discussion"), (10...18).contains(end)
+        else { return nil }
+        root = library.root
+        id = page.url.lastPathComponent
+        bytes = page.bytes
+        question = unescaped(lines[2].dropFirst(6))
+        owner = unescaped(lines[3].dropFirst("- Owner · ".count))
+        askedBy = unescaped(lines[4].dropFirst("- Asked by · ".count))
+        var list = [Source]()
+        for line in lines[8..<(end - 1)] {
+            guard
+                let m = line.wholeMatch(
+                    of: #/- \[.+ · L([0-9]+)\]\(([^)]+)\) <!-- ([a-f0-9]{64}:[a-f0-9]{64}:[a-f0-9]{64}) -->/#),
+                let number = Int(m.1), number > 0, let path = m.2.removingPercentEncoding, safePath(path)
+            else { return nil }
+            let url = root.appendingPathComponent(path, isDirectory: false)
+            guard url != page.url else { return nil }
+            var passage: RelatedPassage?
+            var current: String?
+            if let source = library.pages[url] {
+                if versions[url] == nil { versions[url] = digest(source.bytes) }
+                let matches = source.lines.lazy.filter { $0.number == number }.prefix(2)
+                if matches.count == 1, let row = matches.first, let version = versions[url] {
+                    let candidate = source.excerpt(row)
+                    if let mark = Source.mark(candidate, version: version) {
+                        let old = m.3.split(separator: ":")
+                        let now = mark.split(separator: ":")
+                        if old[1] == now[1] || old[2] == now[2] {
+                            passage = candidate
+                            current = mark
+                        }
+                    }
+                }
+            }
+            list.append(
+                Source(
+                    path: path, line: number, revision: String(m.3), passage: passage,
+                    current: current))
+        }
+        sources = list
+        for line in lines.dropFirst(end + 2).dropLast() {
+            let fields = line.components(separatedBy: " · ")
+            guard fields.count >= 3, let action = Action(rawValue: String(fields[0].dropFirst(4).dropLast(2)))
+            else { return nil }
+            messages.append(
+                Message(
+                    action: action, author: unescaped(fields[1]),
+                    text: unescaped(fields.dropFirst(2).joined(separator: " · "))))
+        }
+        guard valid, text.utf8.elementsEqual(markdown.utf8) else { return nil }
+    }
+
+    var markdown: String {
+        let lines = [
+            "# Review question", "", "- [\(resolved ? "x" : " ")] \(escaped(question))",
+            "- Owner · " + escaped(owner), "- Asked by · " + escaped(askedBy), "", "## Sources", "",
+        ]
+        return (lines + sources.map(\.markdown) + ["", "## Discussion", ""] + messages.map(\.markdown))
+            .joined(separator: "\n") + "\n"
+    }
+
+    private var valid: Bool {
+        func name(_ value: String) -> Bool { validText(value) && !value.contains(" · ") }
+        return validText(question) && name(owner) && name(askedBy) && !sources.isEmpty
+            && messages.allSatisfy { name($0.author) && validText($0.text) } && markdown.utf8.count <= 64 * 1024
+    }
+
+    func proposal(author: String, text: String, action: Action, checked: Bool) -> Self? {
+        guard available else { return nil }
+        var updated = self
+        if bytes == nil {
+            updated.askedBy = author
+            updated.question = text
+        } else {
+            guard action != .resolve || checked, action != .reopen || resolved,
+                !resolved || action == .reopen || (needsCheck && action == .resolve)
+            else { return nil }
+            updated.messages.append(Message(action: action, author: author, text: text))
+            if action == .resolve {
+                updated.sources = sources.compactMap { source in
+                    guard let current = source.current else { return nil }
+                    return Source(
+                        path: source.path, line: source.line, revision: current, passage: source.passage,
+                        current: current)
+                }
+            }
+        }
+        return updated.valid ? updated : nil
+    }
+
+    var files: [URL] { Array(Set(sources.compactMap { $0.passage?.url })) + [file] }
+
+    func verify(grant: ProjectFolderIdentity, checkout: URL?, recordOnly: Bool = false) throws {
+        guard ProjectFolderIdentity(root) == grant, GitInspection.root(containing: root) == checkout,
+            !recordOnly || bytes != nil
+        else { throw MarkdownDraft.Failure.conflict }
+        #if !APP_STORE
+            if bytes == nil, let checkout {
+                let relative = file.pathComponents.dropFirst(checkout.pathComponents.count).joined(separator: "/")
+                var options = [String]()
+                if let path = try PullUpdateGit.userIgnoreFile(in: checkout, user: .init()).first {
+                    options = ["-c", "core.excludesFile=" + path.dropFirst("--exclude-from=".count)]
+                }
+                let ignored = try GitInspection().run(
+                    options + ["check-ignore", "--", relative], in: checkout, acceptOne: true)
+                guard ignored.isEmpty else { throw MarkdownDraft.Failure.conflict }
+            }
+        #endif
+        let urls = recordOnly ? [file] : files.filter { $0 != file || bytes != nil }
+        let allowed = try AssistantProjectSearch.inventory(root, limitingTo: urls)
+        let context = AssistantRelatedContext(document: file, source: "", root: root, included: [])
+        guard
+            urls.allSatisfy({ url in
+                context.accepts([url], allowMermaid: true) && allowed?.contains(url.path) != false
+                    && GitInspection.root(containing: url.deletingLastPathComponent()) == checkout
+            }), bytes.map({ ReaderFileData.matchesSingleLink(file, bytes: $0) }) != false,
+            recordOnly || sources.allSatisfy({ $0.passage?.current == true })
+        else { throw MarkdownDraft.Failure.conflict }
+    }
+
+    func save(grant: ProjectFolderIdentity, checkout: URL?) throws {
+        guard valid, available else { throw MarkdownDraft.Failure.conflict }
+        try verify(grant: grant, checkout: checkout)
+        var draft = bytes == nil ? MarkdownDraft() : try MarkdownDraft(contentsOf: file)
+        guard draft.savedBytes == bytes, ProjectFolderIdentity(root) == grant,
+            sources.allSatisfy({ $0.passage?.current == true })
+        else { throw MarkdownDraft.Failure.conflict }
+        try draft.save(markdown, to: file)
+    }
+}
+
+private func digest(_ data: Data) -> String {
+    SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+}
+
+private func validText(_ value: String) -> Bool {
+    !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        && value.rangeOfCharacter(from: .controlCharacters.union(.newlines)) == nil
+}
+
+private func safePath(_ path: String) -> Bool {
+    validText(path) && !path.contains(":") && !path.contains("\\")
+        && path.components(separatedBy: "/").allSatisfy { !$0.isEmpty && !$0.hasPrefix(".") }
+}
+
+private func escaped(_ value: String) -> String {
+    value.replacing(#/([\\\[\]<>*_`~&!])/#) { "\\" + $0.1 }
+}
+
+private func unescaped(_ value: some StringProtocol) -> String {
+    String(value).replacing(#/\\(.)/#) { String($0.1) }
+}

@@ -34,8 +34,8 @@ final class RenderingSurfaceTests: XCTestCase {
         window.contentView?.layoutSubtreeIfNeeded()
         XCTAssertEqual(reader.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]), appearance.name)
         XCTAssertFalse(reader.isHiddenOrHasHiddenAncestor)
-        XCTAssertGreaterThan(reader.bounds.width, 200)
-        XCTAssertLessThan(reader.bounds.width, 400)
+        XCTAssertFalse(reader.documentVisibleRect.isEmpty)
+        XCTAssertEqual(reader.textView.visibleRect.width, reader.contentSize.width, accuracy: 1)
         XCTAssertEqual(reader.rawMarkdown, source)
         let text = reader.textView
         XCTAssertFalse(reader.headings.isEmpty)

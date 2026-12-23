@@ -1,0 +1,13 @@
+"proposals" = "Modifications proposées";
+"conflicts" = "Contradictions";
+"questions" = "Questions ouvertes";
+"actions" = "Risques et tâches";
+"decisions" = "Décisions et précisions";
+"facts" = "Faits clés et contexte";
+"close" = "Fermer la synthèse";
+"open" = "Ouvrir la synthèse";
+"pull" = "Pull request · Fichier actuel";
+"answer" = "Répondre dans le chat";
+"clarify" = "Préciser dans le chat";
+"ask" = "Expliquer dans le chat";
+"openCount" = "%ld en attente";

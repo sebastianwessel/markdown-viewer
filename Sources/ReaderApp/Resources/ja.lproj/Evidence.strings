@@ -1,0 +1,8 @@
+"compare" = "該当箇所を比較";
+"context" = "前後の文を表示";
+"review" = "確認対象";
+"related" = "関連箇所";
+"previous" = "前の関連箇所";
+"next" = "次の関連箇所";
+"position" = "関連箇所 %1$ld / %2$ld";
+"definition" = "定義";

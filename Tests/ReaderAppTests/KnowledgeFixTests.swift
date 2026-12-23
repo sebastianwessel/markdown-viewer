@@ -1,0 +1,217 @@
+import AppKit
+import XCTest
+
+@testable import ReaderApp
+
+@MainActor
+final class KnowledgeFixTests: XCTestCase {
+    private let instruction = "Set the upload timeout to 1."
+    private let definition = "The upload timeout is measured in minutes."
+    private let link = "[Limits](limits.md)"
+
+    private func folder(_ text: String? = nil, evidence: String? = nil) throws -> URL {
+        let root = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+        addTeardownBlock { try FileManager.default.removeItem(at: root) }
+        try Data((text ?? link + "\n\n" + instruction).utf8).write(to: root.appendingPathComponent("pilot.md"))
+        try Data((evidence ?? definition).utf8).write(to: root.appendingPathComponent("limits.md"))
+        return root
+    }
+
+    func testAtlasUsesTheLinkedDefinitionAndOnlyThatInstruction() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Examples/Atlas")
+        let fixes = try KnowledgeIndex.scan(root: root).fixes.filter { $0.source.url.lastPathComponent == "clarity.md" }
+        XCTAssertEqual(fixes.count, 1)
+        let fix = try XCTUnwrap(fixes.first)
+        XCTAssertEqual(fix.source.quote, "Set the request timeout to 30.")
+        XCTAssertEqual(fix.replacement, "Set the request timeout to 30 seconds.")
+        XCTAssertEqual(fix.evidence.url.lastPathComponent, "settings.md")
+        XCTAssertEqual(fix.evidence.quote, "The request timeout is measured in seconds.")
+        for passage in [fix.source, fix.evidence] {
+            let text = try String(contentsOf: passage.url, encoding: .utf8)
+            XCTAssertEqual((text as NSString).substring(with: passage.range), passage.quote)
+        }
+    }
+
+    func testSeparateScopeAndAmbiguousOrConflictingEvidenceCannotAuthorizeAnEdit() throws {
+        for context in [
+            "The download timeout is measured in minutes.", "## Previous\n" + definition,
+            "## Staging\n" + definition, "## Version 5\n" + definition, "## Guests\n" + definition,
+            "---\naudience: tutors\n---\n" + definition, "---\nstatus: draft\n---\n" + definition,
+            definition + "\n" + definition, definition + "\nThe upload timeout is measured in seconds.",
+            definition + "\nThe upload timeout is 10 seconds.", "The upload timeout is measured in seconds or minutes.",
+            "The upload timeout is measured in minutes for production.",
+            "The upload timeout is not measured in minutes.",
+            "## Example\n" + definition, "```text\n" + definition + "\n```", "    " + definition,
+        ] {
+            let root = try folder(evidence: context)
+            XCTAssertTrue(try KnowledgeIndex.scan(root: root).fixes.isEmpty, context)
+        }
+        for source in [
+            instruction, link + "\n" + instruction + "\n" + instruction, link + "\n```\n" + instruction + "\n```",
+            link + "\nThe upload timeout is measured in minutes.\n" + instruction,
+            "[Limits](limits.md#wrong)\n\n" + instruction,
+            link + "\r\n\n" + instruction, link + "\nDo not set the upload timeout to 1.",
+            link + "\nSet the upload timeout to 1–3.",
+        ] {
+            XCTAssertTrue(try KnowledgeIndex.scan(root: folder(source)).fixes.isEmpty, source)
+        }
+        let root = try folder(link + "\n[Contract](contract.md)\n\n" + instruction)
+        try Data("The upload timeout is measured in hours.".utf8).write(to: root.appendingPathComponent("contract.md"))
+        XCTAssertTrue(try KnowledgeIndex.scan(root: root).fixes.isEmpty)
+    }
+
+    func testGermanInstructionUsesMatchingAnchorAndPreservesSourceLanguage() throws {
+        let root = try folder(
+            "[Werte](limits.md#versand)\n\nSetze das Timeout auf 30.",
+            evidence: "## Versand\n\nDas Timeout ist in Sekunden angegeben.")
+        let fix = try XCTUnwrap(KnowledgeIndex.scan(root: root).fixes.first)
+        XCTAssertEqual(fix.replacement, "Setze das Timeout auf 30 Sekunden.")
+        XCTAssertEqual(fix.evidence.quote, "Das Timeout ist in Sekunden angegeben.")
+    }
+
+    func testMatchesOnlyVerifiedCurrentCitationAndKeepsEvidenceOutOfTheModel() throws {
+        let root = try folder()
+        let fix = try XCTUnwrap(KnowledgeIndex.scan(root: root).fixes.first)
+        let change = GitChange(root: root, path: "pilot.md", oldPath: nil, status: .modified)
+        let diff = "@@ -3 +3 @@\n-" + instruction + "\n+" + instruction
+        let patch = GitSnapshot(
+            change: change, changes: [change], baseCommit: "old", currentCommit: nil,
+            old: fix.source.bytes, new: fix.source.bytes, diff: diff)
+        func question(_ quote: String, _ body: String = "Welche Einheit gilt hier?") throws -> AssistantFindings.Item {
+            let parsed = AssistantEvidence.parse(
+                "[question] " + body + " [[cite:" + quote + "]]", in: diff, analysis: true)
+            let turn = AssistantConversation.Turn(question: "Review", answer: parsed.answer, evidence: parsed.evidence)
+            return try XCTUnwrap(AssistantFindings.analysis(turn, source: diff).items.first)
+        }
+        let current = try question("+" + instruction)
+        XCTAssertTrue(fix.answers(current, patch: patch))
+        XCTAssertFalse(fix.answers(try question("-" + instruction), patch: patch))
+        XCTAssertFalse(fix.answers(try question("+" + instruction, "Why was this changed?"), patch: patch))
+        XCTAssertNil(current.replacement)
+        XCTAssertFalse(current.text.contains(definition))
+    }
+
+    func testMountedSheetApprovalProducesOneUndoableDraftAndRecheckResolvesIt() async throws {
+        try XCTSkipUnless(CGSessionCopyCurrentDictionary() != nil, "Requires a window session")
+        _ = NSApplication.shared
+        let previous = "📌 " + link + "\r\n\r\nCheck the account. " + instruction + " Apply the changes.\r\n"
+        let revised = previous.replacingOccurrences(of: instruction, with: "Set the upload timeout to 1 minute.")
+        let root = try folder(previous)
+        let fix = try XCTUnwrap(KnowledgeIndex.scan(root: root).fixes.first)
+        let writing = WritingSessions()
+        let reader = try ReaderWindow(root: root, document: fix.source.url)
+        reader.writingSessions = writing
+        var opened: ReaderWindow?
+        defer {
+            reader.onOpenSourceTab = nil
+            opened?.close()
+            reader.close()
+        }
+        reader.showWindow(nil)
+        reader.onOpenSourceTab = { url in
+            guard let tab = try? ReaderWindow(root: root, document: url) else { return nil }
+            tab.writingSessions = writing
+            tab.onEditMarkdown = { _, _, _ in }
+            tab.showWindow(nil)
+            opened = tab
+            return tab
+        }
+        let host = try XCTUnwrap(reader.window)
+        for response in [NSApplication.ModalResponse.cancel, .OK] {
+            reader.reviewKnowledgeFix(fix)
+            for _ in 0..<250 where host.attachedSheet == nil { try await Task.sleep(for: .milliseconds(10)) }
+            let sheet = try XCTUnwrap(host.attachedSheet)
+            XCTAssertEqual(sheet.title, proposalReviewString("title"))
+            host.endSheet(sheet, returnCode: response)
+            for _ in 0..<100 where host.attachedSheet != nil { try await Task.sleep(for: .milliseconds(10)) }
+            if response == .cancel { XCTAssertNil(opened) }
+        }
+        for _ in 0..<250 where opened?.writer == nil { try await Task.sleep(for: .milliseconds(10)) }
+        let writer = try XCTUnwrap(opened?.writer)
+        XCTAssertFalse(fix.available(in: writing))
+        XCTAssertEqual(writer.editor.string, MarkdownDraft.normalized(revised))
+        XCTAssertEqual(try Data(contentsOf: fix.source.url), Data(previous.utf8))
+        let undo = try XCTUnwrap(writer.editor.undoManager)
+        undo.undo()
+        XCTAssertFalse(writer.hasChanges)
+        XCTAssertEqual(writer.editor.string, MarkdownDraft.normalized(previous))
+        undo.redo()
+        var saved: Bool?
+        writer.save(asCopy: false) { saved = $0 }
+        for _ in 0..<200 where saved == nil { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(saved, true)
+        XCTAssertEqual(try Data(contentsOf: fix.source.url), Data(revised.utf8))
+        XCTAssertEqual(try Data(contentsOf: fix.evidence.url), Data(definition.utf8))
+        XCTAssertTrue(try KnowledgeIndex.scan(root: root).fixes.isEmpty)
+    }
+
+    #if !APP_STORE
+        func testAnalyzeChangesOffersOneLocalReviewWithoutSharingTheDefinition() async throws {
+            try XCTSkipUnless(CGSessionCopyCurrentDictionary() != nil, "Requires a window session")
+            _ = NSApplication.shared
+            let root = try folder()
+            _ = try GitInspection().run(["init", "--quiet", "--template="], in: root)
+            let file = root.appendingPathComponent("pilot.md")
+            let owner = try ReaderWindow(root: root, document: file)
+            defer { owner.close() }
+            owner.localReview.ready = { false }
+            let writing = WritingSessions()
+            owner.writingSessions = writing
+            let host = try XCTUnwrap(owner.window)
+            host.setFrameAutosaveName("")
+            owner.showWindow(nil)
+            owner.toggleChanges(nil)
+            for _ in 0..<500 where !owner.comparison.isReady { try await Task.sleep(for: .milliseconds(10)) }
+            let snapshot = try XCTUnwrap(owner.comparison.summaryInput?.snapshot)
+            let chat = try XCTUnwrap(
+                ReviewAssistant(
+                    document: file, markdown: nil, diff: snapshot.diff, selection: nil,
+                    current: try String(contentsOf: file, encoding: .utf8)))
+            defer { chat.close() }
+            chat.knowledgeOwner = owner
+            chat.services.defaults = UserDefaults(suiteName: UUID().uuidString)!
+            chat.services.availability = { .available }
+            chat.services.discover = { [] }
+            var prompts = [String]()
+            let cite = "[[cite:+" + instruction + "]]"
+            chat.services.localAnswer = { text in
+                prompts.append(text)
+                return "Review\n[risk] Timeout unit missing \(cite)\n[question] Which unit applies? \(cite)"
+            }
+            chat.present(in: host)
+            XCTAssertTrue(chat.prepareChangeSummary())
+            for _ in 0..<400 where chat.analysis.knowledgeFixes.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+            XCTAssertEqual(prompts.count, 1)
+            XCTAssertFalse(try XCTUnwrap(prompts.first).contains(definition))
+            let model = chat.analysis
+            XCTAssertEqual(model.total, 1)
+            let fix = try XCTUnwrap(model.knowledgeFixes[0])
+            XCTAssertEqual(fix.evidence.quote, definition)
+            XCTAssertTrue(model.copyForTab().knowledgeFixes.isEmpty)
+            model.perform(.reply, at: 0, revision: model.revision)
+            XCTAssertTrue(chat.panel.replyBanner.isHidden)
+            model.inspectKnowledgeFix(at: 0, revision: model.revision)
+            for _ in 0..<250 where host.attachedSheet == nil { try await Task.sleep(for: .milliseconds(10)) }
+            let sheet = try XCTUnwrap(host.attachedSheet)
+            XCTAssertEqual(sheet.title, proposalReviewString("title"))
+            try Data("The upload timeout is measured in hours.".utf8).write(to: fix.evidence.url)
+            owner.onOpenSourceTab = { _ in
+                XCTFail("Opened an editor after the linked definition changed")
+                return nil
+            }
+            host.endSheet(sheet, returnCode: .OK)
+            for _ in 0..<250 where host.attachedSheet == nil || host.attachedSheet === sheet {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            let stale = try XCTUnwrap(host.attachedSheet)
+            XCTAssertFalse(stale === sheet)
+            host.endSheet(stale)
+            XCTAssertNil(writing.existing(for: file))
+            XCTAssertEqual(try Data(contentsOf: file), fix.source.bytes)
+            XCTAssertEqual(prompts.count, 1)
+        }
+    #endif
+}

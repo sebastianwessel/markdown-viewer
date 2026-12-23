@@ -15,6 +15,7 @@ struct ReviewDecisionRecord {
     var title = ""
     var decision = ""
     var verified = false
+    var reviewQuestion = ""
 
     init(note: ReviewNote, document: URL, root: URL) throws {
         draft = ReviewDraft(url: document, note: note, source: nil)
@@ -40,7 +41,7 @@ struct ReviewDecisionRecord {
         // line of a path or comment containing markup.
         let request = [draft.path(in: root), draft.note.comment].joined(separator: "\n\n")
             .components(separatedBy: .newlines).map { "    " + $0 }.joined(separator: "\n")
-        return [
+        var sections = [
             "# " + title.trimmingCharacters(in: .whitespacesAndNewlines),
             "**" + decisionRecordString("Proposed") + "**",
             "## " + decisionRecordString("Context"),
@@ -48,7 +49,13 @@ struct ReviewDecisionRecord {
             request,
             "## " + decisionRecordString("Decision and rationale"),
             decision.trimmingCharacters(in: .whitespacesAndNewlines),
-        ].joined(separator: "\n\n") + "\n"
+        ]
+        // A team may opt into one portable question, including Markdown
+        // links they supply. Do not copy personal source watches or chat.
+        let question = reviewQuestion.split(whereSeparator: \.isNewline).joined(separator: " ")
+            .trimmingCharacters(in: .whitespaces)
+        if !question.isEmpty { sections.append("- [ ] " + question) }
+        return sections.joined(separator: "\n\n") + "\n"
     }
 
     func save(to destination: URL) throws {
@@ -146,6 +153,15 @@ private struct DecisionEditor: View {
             .padding(10).frame(height: 210)
             .background(.background, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(.separator, lineWidth: 0.5))
+            if !preview {
+                TextField(reviewSourceString("question"), text: $record.reviewQuestion)
+                    .textFieldStyle(.roundedBorder)
+                    .accessibilityLabel(reviewSourceString("question"))
+                    .help(reviewSourceString("questionHelp"))
+                if !record.reviewQuestion.isEmpty {
+                    Text(reviewSourceString("questionHelp")).font(.caption).foregroundStyle(.secondary)
+                }
+            }
             Toggle(decisionRecordString("I verified the fix in the document."), isOn: $record.verified)
             HStack {
                 Spacer()

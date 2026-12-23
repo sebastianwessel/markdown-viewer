@@ -2,9 +2,8 @@
 "title" = "Réglages";
 "defaultAssistant" = "Assistant par défaut";
 "lastUsed" = "Dernier utilisé";
-"sharing" = "Fournisseur";
 "notFound" = "Indisponible";
-"sharingHelp" = "Le partage s’applique à tous les documents. Le fournisseur peut changer ses réglages par défaut. Vérifiez le modèle avant l’envoi. L’API peut entraîner des frais.";
+"sharingHelp" = "Avec « Autoriser pour tous les chats », chaque envoi inclut votre question, les messages récents et les textes enregistrés sélectionnés, y compris les passages d’Explorer. Les brouillons, les notes et les fichiers supplémentaires nécessitent toujours votre accord. Des frais peuvent s’appliquer.";
 "reading" = "Lecture";
 "updates" = "Mises à jour";
 "sampleTitle" = "Aperçu du texte";
@@ -39,7 +38,9 @@
 "blockedDestination" = "Partage avec %@ désactivé.";
 "model" = "Modèle et raisonnement";
 "external" = "Assistants externes";
-"standalone" = "Autonome";
+"standalone" = "Installation séparée";
 "bundled" = "Dans %@";
 "desktopOnly" = "App de bureau seule";
 "cliHelp" = "L’app de bureau seule ne suffit pas. L’Assistant a besoin d’un outil en ligne de commande (CLI) vérifié.";
+"prepareLocal" = "Préparer des résumés pendant la lecture";
+"prepareLocalHelp" = "« Sur ce Mac » résume les fichiers enregistrés de 8 Kio ou moins.";

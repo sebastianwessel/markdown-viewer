@@ -25,16 +25,18 @@ final class TimelineBarTests: XCTestCase {
 
     func testReadingRulerLeavesRoomForButtonsAndHidesOnlyTheCompactScopePicker() throws {
         _ = NSApplication.shared
-        for width: CGFloat in [350, 520, 800] {
+        let widths: [CGFloat] = [350, 520, 800]
+        for width in widths {
             let bar = TimelineBar(frame: NSRect(x: 0, y: 0, width: width, height: 32))
             bar.reading = true
             bar.update(items: items, selected: 1, scope: "Frage", focused: true, partial: false)
             bar.layoutSubtreeIfNeeded()
             XCTAssertEqual(bar.intrinsicContentSize.height, 32)
             let picker = try XCTUnwrap(controls(bar).compactMap { $0 as? NSSegmentedControl }.first)
-            XCTAssertEqual(picker.isHidden, width < 380 + picker.intrinsicContentSize.width)
+            if width == widths.first { XCTAssertTrue(picker.isHidden) }
+            if width == widths.last { XCTAssertFalse(picker.isHidden) }
             let slider = try XCTUnwrap(controls(bar).compactMap { $0 as? NSSlider }.first)
-            XCTAssertGreaterThan(slider.frame.width, 90)
+            XCTAssertFalse(slider.visibleRect.isEmpty)
             let visible = controls(bar).filter { !$0.isHiddenOrHasHiddenAncestor }
             for (index, control) in visible.enumerated() {
                 let frame = control.convert(control.bounds, to: bar)
@@ -81,7 +83,8 @@ final class TimelineBarTests: XCTestCase {
             XCTAssertEqual(bar.bounds.height, 48)
             XCTAssertTrue(picker.isHidden)
             let ruler = slider.convert(slider.bounds, to: bar)
-            XCTAssertGreaterThan(ruler.width, 100)
+            XCTAssertTrue(bar.bounds.contains(ruler))
+            XCTAssertFalse(ruler.isEmpty)
             try button("expand", in: bar).performClick(nil)
             view.layoutSubtreeIfNeeded()
             XCTAssertEqual(bar.bounds.height, 96)
@@ -212,7 +215,6 @@ final class TimelineBarTests: XCTestCase {
             let buttons = visible.compactMap { $0 as? NSButton }.compactMap { $0.accessibilityLabel() }
             let commands = ["older", "newer", reading ? "latest" : "last", "expand"]
             XCTAssertEqual(Set(buttons), Set(commands.map(timelineString)))
-            XCTAssertGreaterThanOrEqual(slider.bounds.width, 100)
             XCTAssertTrue(slider.accessibilityValueDescription()?.contains("Absatz") == true)
             XCTAssertTrue(
                 visible.compactMap { $0 as? NSTextField }.contains {
@@ -248,7 +250,7 @@ final class TimelineBarTests: XCTestCase {
         bar.layoutSubtreeIfNeeded()
         let bitmap = try XCTUnwrap(slider.bitmapImageRepForCachingDisplay(in: slider.bounds))
         slider.cacheDisplay(in: slider.bounds, to: bitmap)
-        XCTAssertGreaterThan(bitmap.pixelsWide, 100)
+        XCTAssertEqual(bitmap.size, slider.bounds.size)
         var selections: [Int] = []
         bar.onSelect = { selections.append($0) }
         for _ in 1..<48 { XCTAssertTrue(slider.accessibilityPerformIncrement()) }

@@ -14,6 +14,26 @@ private final class Citation: NSObject, NSCopying {
     func copy(with zone: NSZone? = nil) -> Any { self }
 }
 
+/// A disclosure belongs to the attributed answer. It retains only the checked
+/// quotes and their display labels, never a document or an executable URL.
+private final class SourceDisclosure: NSObject, NSCopying {
+    let details: NSAttributedString
+    var expanded = false
+
+    init(_ details: NSAttributedString) { self.details = details }
+    func copy(with zone: NSZone? = nil) -> Any { self }
+
+    @MainActor var label: NSAttributedString {
+        let title = assistantString(expanded ? "Hide sources" : "View sources")
+        let spacing = NSMutableParagraphStyle()
+        spacing.paragraphSpacingBefore = 8
+        spacing.paragraphSpacing = 6
+        return NSAttributedString(
+            string: title,
+            attributes: [.link: self, .paragraphStyle: spacing, .font: NSFont.systemFont(ofSize: 13, weight: .medium)])
+    }
+}
+
 @MainActor
 private final class TranscriptTextView: NSTextView {
     override func drawBackground(in rect: NSRect) {
@@ -108,11 +128,27 @@ final class AssistantTranscript: NSScrollView, NSTextViewDelegate, NSMenuItemVal
     }
 
     func textView(_ textView: NSTextView, clickedOnLink link: Any, at charIndex: Int) -> Bool {
-        guard textView === transcript, let token = link as? Citation,
-            let storage = transcript.textStorage, charIndex >= 0, charIndex < storage.length,
-            storage.attribute(.link, at: charIndex, effectiveRange: nil) as? Citation === token
+        guard textView === transcript, let storage = transcript.textStorage,
+            charIndex >= 0, charIndex < storage.length
         else { return true }
-        onCitation?(token.turn, token.number)
+        var span = NSRange()
+        let current = storage.attribute(.link, at: charIndex, effectiveRange: &span) as AnyObject?
+        if let citation = link as? Citation, current === citation {
+            onCitation?(citation.turn, citation.number)
+        } else if let sources = link as? SourceDisclosure, current === sources {
+            if sources.expanded { span.length += sources.details.length }
+            sources.expanded.toggle()
+            let replacement = NSMutableAttributedString(attributedString: sources.label)
+            if sources.expanded { replacement.append(sources.details) }
+            let delta = replacement.length - span.length
+            // Preserve offsets for subsequent turns and an in-flight reply.
+            if lastQuestion > span.location { lastQuestion += delta }
+            if let previewStart, previewStart > span.location { self.previewStart = previewStart + delta }
+            reveal = nil
+            let origin = documentVisibleRect.origin
+            storage.replaceCharacters(in: span, with: replacement)
+            textView.scroll(origin)
+        }
         return true
     }
 
@@ -127,7 +163,9 @@ final class AssistantTranscript: NSScrollView, NSTextViewDelegate, NSMenuItemVal
         textView.scrollToBeginningOfDocument(nil)
     }
 
-    func show(_ turns: [AssistantConversation.Turn], provider: String, pending: String?) {
+    func show(
+        _ turns: [AssistantConversation.Turn], provider: String, pending: String?, project: AssistantProject? = nil
+    ) {
         textView.setAccessibilityLabel(assistantString("Conversation"))
         let next = Thread(turns: turns, provider: provider, pending: pending)
         guard next != thread, let storage = textView.textStorage else { return }
@@ -170,7 +208,18 @@ final class AssistantTranscript: NSScrollView, NSTextViewDelegate, NSMenuItemVal
                     storage.append(Self.answer(summary, index: index))
                 }
             } else {
-                storage.append(Self.answer(turn, index: index))
+                storage.append(Self.answer(turn, index: index, includeSources: true, project: project))
+            }
+            if !turn.uncitedFiles.isEmpty {
+                let files = ListFormatter.localizedString(byJoining: turn.uncitedFiles)
+                let notice = String(format: overviewString("uncitedFiles"), files)
+                storage.append(
+                    NSAttributedString(
+                        string: "\n" + notice,
+                        attributes: [
+                            .font: NSFont.systemFont(ofSize: 13), .foregroundColor: NSColor.secondaryLabelColor,
+                            .paragraphStyle: Self.quoteStyle,
+                        ]))
             }
         }
         if let pending, !pending.isEmpty {
@@ -283,28 +332,61 @@ final class AssistantTranscript: NSScrollView, NSTextViewDelegate, NSMenuItemVal
         paragraph.paragraphSpacing = 2
         return [.font: NSFont.systemFont(ofSize: 14), .paragraphStyle: paragraph, .foregroundColor: NSColor.textColor]
     }()
+    private static let quoteStyle: NSParagraphStyle = {
+        let style = NSMutableParagraphStyle()
+        style.paragraphSpacing = 8
+        style.lineSpacing = 2
+        return style
+    }()
     private static let code = body.merging([.font: NSFont.monospacedSystemFont(ofSize: 12.5, weight: .regular)]) {
         _, new in new
     }
 
-    private static func answer(_ turn: AssistantConversation.Turn, index: Int) -> NSAttributedString {
+    private static func answer(
+        _ turn: AssistantConversation.Turn, index: Int, includeSources: Bool = false, project: AssistantProject? = nil
+    ) -> NSAttributedString {
         // Mark only verified UTF-16 ranges, before removing any Markdown delimiters.
         // An identical number elsewhere in the answer is always ordinary text.
         let source = turn.answer
         let original = NSMutableAttributedString(string: source, attributes: body)
+        let details = NSMutableAttributedString()
         for evidence in turn.evidence {
             let range = evidence.markerRange
             guard evidence.number > 0, range.location >= 0, range.length > 0,
                 range.location <= original.length - range.length,
                 (source as NSString).substring(with: range) == "[\(evidence.number)]"
             else { continue }
+            let file = project?.sourceFile(for: evidence)
+            if project != nil && file == nil { continue }
             let tooltip = assistantString("Show source") + " · " + evidence.quote
             original.addAttributes(
                 [
                     .link: Citation(turn: index, number: evidence.number), .toolTip: tooltip,
                     .font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .semibold),
                 ], range: range)
+            guard includeSources else { continue }
+            let name = file.flatMap { project?.displayName($0) } ?? ""
+            let link = Citation(turn: index, number: evidence.number)
+            details.append(NSAttributedString(string: "\n", attributes: body))
+            details.append(
+                NSAttributedString(
+                    string: "[\(evidence.number)]" + (name.isEmpty ? "" : " " + name),
+                    attributes: [.link: link, .toolTip: tooltip, .font: NSFont.systemFont(ofSize: 13, weight: .medium)])
+            )
+            // Quoted Markdown is literal. In particular it cannot mint a second link.
+            details.append(
+                NSAttributedString(
+                    string: (name.isEmpty ? "  " : "\n") + evidence.quote,
+                    attributes: [
+                        .font: NSFont.systemFont(ofSize: 13), .foregroundColor: NSColor.secondaryLabelColor,
+                        .paragraphStyle: Self.quoteStyle,
+                    ]))
         }
-        return AssistantMarkdown.render(original)
+        let answer = NSMutableAttributedString(attributedString: AssistantMarkdown.render(original))
+        if details.length > 0 {
+            answer.append(NSAttributedString(string: "\n", attributes: body))
+            answer.append(SourceDisclosure(details).label)
+        }
+        return answer
     }
 }

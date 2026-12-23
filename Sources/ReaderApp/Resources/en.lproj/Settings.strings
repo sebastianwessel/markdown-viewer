@@ -2,9 +2,8 @@
 "title" = "Settings";
 "defaultAssistant" = "Default Assistant";
 "lastUsed" = "Last Used";
-"sharing" = "Provider";
 "notFound" = "Unavailable";
-"sharingHelp" = "Sharing applies across documents. Provider defaults can change. Check the model before sending. API use may cost extra.";
+"sharingHelp" = "“Allow in all chats” sends your question, recent messages and saved text in scope, including Explore passages, when you ask. Drafts, notes and extra files still need approval. Fees may apply.";
 "reading" = "Reading";
 "updates" = "Updates";
 "sampleTitle" = "Text Preview";
@@ -39,7 +38,9 @@
 "blockedDestination" = "Sharing with %@ is off.";
 "model" = "Model and reasoning";
 "external" = "External Assistants";
-"standalone" = "Standalone";
+"standalone" = "Installed separately";
 "bundled" = "In %@";
 "desktopOnly" = "Desktop app only";
 "cliHelp" = "A desktop app alone isn’t enough. Assistant needs a verified command-line tool (CLI).";
+"prepareLocal" = "Prepare summaries while reading";
+"prepareLocalHelp" = "On This Mac summarizes saved files up to 8 KiB.";

@@ -7,3 +7,5 @@
 "line" = "Riga %ld";
 "scope" = "Verranno incluse solo le modifiche selezionate. Non verrà inviato nulla per ora.";
 "include" = "Includi modifiche";
+"separator" = "Cambia anche il separatore tra i numeri.";
+"draft" = "Apri bozza";

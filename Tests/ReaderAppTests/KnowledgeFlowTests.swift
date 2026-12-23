@@ -1,0 +1,543 @@
+import AppKit
+import XCTest
+
+@testable import ReaderApp
+@testable import ReaderRendering
+
+@MainActor
+final class KnowledgeFlowTests: XCTestCase {
+    private func folder() throws -> URL {
+        let root = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+        addTeardownBlock { try FileManager.default.removeItem(at: root) }
+        return root
+    }
+
+    private func wait(until done: () -> Bool) async throws {
+        for _ in 0..<400 {
+            if done() { return }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTFail("No current folder results")
+    }
+
+    func testClarityUsesOnlyAuthorizedRanges() throws {
+        let root = try folder()
+        let url = root.appendingPathComponent("guide.md")
+        let instruction = "Set the request timeout to 30."
+        let source = "# 雪\nThe request timeout is measured in hours.\n\n" + instruction
+        let bytes = Data(source.utf8)
+        try bytes.write(to: url)
+        let project = try XCTUnwrap(
+            AssistantProject(passages: [
+                AssistantPassage(url: url, bytes: bytes, range: (source as NSString).range(of: instruction))
+            ]))
+        let report = AssistantClarity.scan(project.source, project: project)
+        let issue = try XCTUnwrap(report.issues.first { $0.kind == .unit })
+        XCTAssertNil(issue.replacement)
+        let evidence = try XCTUnwrap(issue.evidence.first)
+        XCTAssertEqual(project.resolve(evidence)?.1, (source as NSString).range(of: instruction))
+        XCTAssertFalse(report.issues.flatMap(\.evidence).contains { $0.quote.contains("hours") })
+    }
+}
+
+extension KnowledgeFlowTests {
+    private func reader(_ root: URL, file: URL?, width: CGFloat = 1200) throws -> ReaderWindow {
+        try XCTSkipUnless(CGSessionCopyCurrentDictionary() != nil, "Requires a window session")
+        _ = NSApplication.shared
+        let owner = try ReaderWindow(root: root, document: file)
+        owner.localReview.cancel()
+        owner.localReview.ready = { false }
+        let window = try XCTUnwrap(owner.window)
+        window.setFrameAutosaveName("")
+        window.setContentSize(NSSize(width: width, height: 760))
+        owner.showWindow(nil)
+        window.contentView?.layoutSubtreeIfNeeded()
+        return owner
+    }
+
+    private func capture(_ owner: ReaderWindow, _ name: String) throws {
+        guard let directory = ProcessInfo.processInfo.environment["KNOWLEDGE_CAPTURES"] else { return }
+        let view = try XCTUnwrap(owner.window?.contentView)
+        view.layoutSubtreeIfNeeded()
+        let bitmap = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+        view.cacheDisplay(in: view.bounds, to: bitmap)
+        let png = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
+        try png.write(to: URL(fileURLWithPath: directory).appendingPathComponent(name + ".png"))
+        func pane(in view: NSView) -> NSView? {
+            if view is InspectorHost<FolderReviewPane> { return view }
+            for child in view.subviews { if let match = pane(in: child) { return match } }
+            return nil
+        }
+        if let panel = pane(in: view) {
+            let frame = view.convert(panel.bounds, from: panel).integral
+            let rep = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: frame))
+            view.cacheDisplay(in: frame, to: rep)
+            try rep.representation(using: .png, properties: [:])?.write(
+                to: URL(fileURLWithPath: directory).appendingPathComponent(name + "-panel.png"))
+        }
+    }
+
+    func testEmptyFolderCanStartWithoutInventingASelectionAndRevocationDiscardsIt() async throws {
+        let root = try folder()
+        let owner = try reader(root, file: nil)
+        defer { owner.close() }
+        let menu = NSMenu()
+        owner.populateReviewMenu(menu)
+        let item = try XCTUnwrap(menu.items.first { $0.action == #selector(ReaderWindow.checkFolder(_:)) })
+        XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(item.action), to: item.target, from: item))
+        let review = try XCTUnwrap(owner.relatedPassages.folder)
+        try await wait { review.snapshot != nil }
+        XCTAssertEqual(review.snapshot?.coverage.checked, 0)
+        XCTAssertTrue(owner.exploreActive)
+        XCTAssertNil(owner.documentURL)
+        XCTAssertNil(owner.relatedPassages.chat)
+        owner.openedProjectRoot = nil
+        XCTAssertNil(owner.relatedPassages.folder)
+        XCTAssertFalse(owner.exploreActive)
+        owner.checkFolder(nil)
+        XCTAssertNil(owner.relatedPassages.folder)
+    }
+
+    func testSharedSessionReusesOnlyCurrentDocumentsAndRejectsChangedGrants() async throws {
+        let root = try folder()
+        let current = root.appendingPathComponent("current.md")
+        let detail = root.appendingPathComponent("detail.md")
+        let source = "[Temperatur](detail.md)"
+        try Data(source.utf8).write(to: current)
+        try Data("Thermostat auf 16 °C einstellen.".utf8).write(to: detail)
+        let identity = try XCTUnwrap(ProjectFolderIdentity(root))
+        let session = KnowledgeSession()
+        async let a = session.reconcile(root, authorizedBy: identity)
+        async let b = session.reconcile(root, authorizedBy: identity)
+        let (one, two) = try await (a, b)
+        XCTAssertEqual(one.generation, two.generation)
+        let seed = await session.preparedPages(in: root)
+        XCTAssertNotNil(seed)
+        let context = AssistantRelatedContext(document: current, source: source, root: root, included: [current])
+        let first = try RelatedPassageIndex.scan(
+            root: root, document: current, source: source, focus: "", previous: seed)
+        XCTAssertTrue(try first.stillAdmitted(for: context, range: nil))
+        try Data("Thermostat auf 19 °C einstellen.".utf8).write(to: detail)
+        XCTAssertFalse(try first.stillAdmitted(for: context, range: nil))
+        let next = try await session.reconcile(root, authorizedBy: identity)
+        XCTAssertNotEqual(one.generation, next.generation)
+        let revised = try RelatedPassageIndex.scan(
+            root: root, document: current, source: source, focus: "", previous: seed)
+        XCTAssertFalse(revised.matches.contains { $0.quote.contains("16") })
+        let other = try folder()
+        let denied = await session.preparedPages(in: other)
+        XCTAssertNil(denied)
+        do {
+            _ = try await session.reconcile(other, authorizedBy: identity)
+            XCTFail("Reused an unrelated grant")
+        } catch { XCTAssertEqual((error as? CocoaError)?.code, .fileReadNoPermission) }
+    }
+
+    func testReplacedFolderRequiresNewGrant() async throws {
+        let root = try folder()
+        let moved = try folder().appendingPathComponent("moved")
+        let owner = try reader(root, file: nil)
+        defer { owner.close() }
+        owner.checkFolder(nil)
+        let model = try XCTUnwrap(owner.relatedPassages.folder)
+        try await wait { model.snapshot != nil }
+        try FileManager.default.moveItem(at: root, to: moved)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+        try Data("- [ ] Another project".utf8).write(to: root.appendingPathComponent("new.md"))
+        model.refresh()
+        XCTAssertNil(owner.knowledgeRoot)
+        XCTAssertNil(owner.relatedDocumentRoot)
+        XCTAssertFalse(owner.allowsProjectSuggestions)
+        XCTAssertNil(model.snapshot)
+        XCTAssertFalse(owner.relatedPassages.hasWorkspace)
+        let next = try reader(root, file: root.appendingPathComponent("new.md"))
+        defer { next.close() }
+        next.inheritProjectAccess(from: owner)
+        XCTAssertNil(next.openedProjectRoot)
+        owner.openedProjectRoot = root
+        next.inheritProjectAccess(from: owner)
+        XCTAssertTrue(next.knowledgeSession === owner.knowledgeSession)
+        owner.checkFolder(nil)
+        try await wait { owner.relatedPassages.folder?.snapshot?.coverage.checked == 1 }
+        XCTAssertFalse(owner.relatedPassages.folder === model)
+    }
+
+    func testBackResumesCompactFolderReview() async throws {
+        let root = try folder()
+        let file = root.appendingPathComponent("guide.md")
+        try Data("# Oficina\n\n- [ ] Revisar el calendario".utf8).write(to: file)
+        let owner = try reader(root, file: nil, width: 520)
+        let target = try reader(root, file: file, width: 520)
+        defer {
+            target.close()
+            owner.close()
+        }
+        owner.onOpenSourceTab = { [weak owner] _ in
+            owner?.window?.addTabbedWindow(target.window!, ordered: .above)
+            target.showWindow(nil)
+            return target
+        }
+        owner.checkFolder(nil)
+        let model = try XCTUnwrap(owner.relatedPassages.folder)
+        try await wait { model.snapshot != nil }
+        let issue = try XCTUnwrap(model.issues.first)
+        model.selection = issue.id
+        model.visit(issue, passage: issue.source, explore: false)
+        try await wait { target.reader.selectedPassageRange != nil }
+        owner.leaveExploreMode()
+        target.goBack(nil)
+        try await wait { owner.exploreActive }
+        XCTAssertEqual(model.selection, issue.id)
+        XCTAssertTrue(owner.relatedPassages.folder === model)
+    }
+
+    func testFreshFolderTaskFiltersAndReconcilesOnSaveWithoutOpeningAProvider() async throws {
+        let root = try folder()
+        let origin = root.appendingPathComponent("scène.md")
+        let missing = root.appendingPathComponent("lumière.md")
+        let source = "# Spectacle\n\n- [ ] Qui commande les projecteurs ?\n\n[Procédure](lumière.md)"
+        try Data(source.utf8).write(to: origin)
+        let owner = try reader(root, file: origin)
+        defer { owner.close() }
+        owner.checkFolder(nil)
+        let review = try XCTUnwrap(owner.relatedPassages.folder)
+        try await wait { review.snapshot != nil }
+        review.filter = .changes
+        let checked = review.snapshot?.generation
+        review.updateChanges([origin.path])
+        XCTAssertFalse(review.issues.isEmpty)
+        review.updateChanges([])
+        XCTAssertTrue(review.issues.isEmpty)
+        XCTAssertEqual(review.snapshot?.generation, checked)
+        review.filter = .links
+        let issue = try XCTUnwrap(review.issues.first)
+        XCTAssertEqual(issue.kind, .missingLink)
+        review.selection = issue.id
+        owner.leaveExploreMode()
+        XCTAssertFalse(owner.exploreActive)
+        owner.enterExploreMode(nil)
+        XCTAssertTrue(owner.relatedPassages.folder === review)
+        XCTAssertEqual(review.selection, issue.id)
+        try Data("# Régie\n\nLa régisseuse commande les projecteurs.".utf8).write(to: missing)
+        owner.markdownSaved(at: missing)
+        try await wait { review.issues.isEmpty && review.snapshot?.coverage.checked == 2 }
+        XCTAssertNil(review.selection)
+        review.filter = .task
+        review.query = "projecteurs"
+        XCTAssertEqual(review.issues.count, 1)
+        review.hide(try XCTUnwrap(review.issues.first))
+        XCTAssertTrue(review.issues.isEmpty)
+        review.reset()
+        XCTAssertEqual(review.issues.count, 1)
+        XCTAssertNil(owner.relatedPassages.chat)
+        XCTAssertEqual(try Data(contentsOf: origin), Data(source.utf8))
+    }
+
+    func testAtlasFolderInvestigationOpensExactEvidenceInOwnTab() async throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("Examples/Atlas", isDirectory: true)
+        let owner = try reader(root, file: root.appendingPathComponent("README.md"), width: 1360)
+        var sibling: ReaderWindow?
+        defer {
+            sibling?.close()
+            owner.close()
+        }
+        owner.onOpenSourceTab = { [weak owner] url in
+            guard let owner, let target = try? ReaderWindow(root: root, document: url), let tab = target.window
+            else { return nil }
+            sibling = target
+            target.localReview.ready = { false }
+            owner.window?.addTabbedWindow(tab, ordered: .above)
+            target.showWindow(nil)
+            return target
+        }
+        owner.checkFolder(nil)
+        let model = try XCTUnwrap(owner.relatedPassages.folder)
+        try await wait { model.snapshot != nil }
+        let issue = try XCTUnwrap(model.issues.first { $0.source.quote.contains("export timeout") })
+        model.selection = issue.id
+        try await Task.sleep(for: .milliseconds(210))
+        try capture(owner, "atlas")
+        owner.window?.appearance = NSAppearance(named: .aqua)
+        try await Task.sleep(for: .milliseconds(210))
+        try capture(owner, "atlas-light")
+        model.visit(issue, passage: issue.source, explore: true)
+        try await wait { sibling?.relatedPassages.list?.rows.isEmpty == false }
+        let target = try XCTUnwrap(sibling)
+        XCTAssertTrue(target.relatedPassages.isPinned)
+        let rows = try XCTUnwrap(target.relatedPassages.list?.rows)
+        XCTAssertEqual(rows.first?.range, issue.source.range)
+        XCTAssertEqual(rows.first?.quote, issue.source.quote)
+        XCTAssertTrue(rows.dropFirst().contains(where: { $0.quote.contains("export timeout") }))
+        #if !APP_STORE
+            let selected = try XCTUnwrap(target.relatedPassages.list?.selected)
+            XCTAssertTrue(
+                selected.contains(where: {
+                    rows[$0].quote.contains("export timeout") && rows[$0].url != issue.source.url
+                }))
+        #endif
+        XCTAssertFalse(target.relatedPassages.chat?.hasConversation == true)
+        XCTAssertEqual(model.selection, issue.id)
+        XCTAssertEqual(owner.documentURL?.lastPathComponent, "README.md")
+    }
+}
+
+extension KnowledgeFlowTests {
+    func testRevisitUsesOnlyOriginalExcerptsAndRejectsAmbiguousOrExpandedScope() throws {
+        let root = try folder()
+        let files = ["a.md", "b.md"].map { root.appendingPathComponent($0) }
+        let passages = try files.enumerated().map { index, file -> AssistantPassage in
+            let quote = "送水圧 P_\(index) = 400 kPa"
+            let text = "# 排水 💧\n\n" + quote + "\n\nOther private details"
+            let data = Data(text.utf8)
+            try data.write(to: file)
+            return AssistantPassage(url: file, bytes: data, range: (text as NSString).range(of: quote))
+        }
+        let project = try XCTUnwrap(AssistantProject(passages: passages))
+        try Data("# 排水 💧\n\n送水圧 P_0 = 450 kPa\n\nOther private details".utf8).write(to: files[0])
+        try Data("Moved to another section\n送水圧 P_1 = 400 kPa".utf8).write(to: files[1])
+        let updated = try project.revisited(in: root)
+        XCTAssertEqual(updated.map(\.quote), ["送水圧 P_0 = 450 kPa", "送水圧 P_1 = 400 kPa"])
+        XCTAssertThrowsError(try project.revisited(in: folder()))
+        try Data("# 排水 💧\n\nUnrelated new content\n\nOther private details".utf8).write(to: files[1])
+        XCTAssertThrowsError(try project.revisited(in: root))
+        try Data("送水圧 P_1 = 400 kPa\n送水圧 P_1 = 400 kPa".utf8).write(to: files[1])
+        XCTAssertThrowsError(try project.revisited(in: root))
+        try Data("# 排水 💧\n\n送水圧 P_1 = 450 kPa\nnew secret\n\nOther private details".utf8).write(to: files[1])
+        XCTAssertThrowsError(try project.revisited(in: root))
+    }
+
+    func testRecheckDoesNotReturnAStaleNumericPrefixOrAnUnrelatedOccurrence() throws {
+        let root = try folder()
+        let url = root.appendingPathComponent("depth.md")
+        let quote = "Use depth 10"
+        let old = "# Canal\n" + quote + "\n"
+        try Data(old.utf8).write(to: url)
+        let project = try XCTUnwrap(
+            AssistantProject(passages: [
+                AssistantPassage(url: url, bytes: Data(old.utf8), range: (old as NSString).range(of: quote))
+            ]))
+        for corrected in ["Use depth 100", "Use depth 10 metres"] {
+            try Data(("# Canal\n" + corrected + "\n").utf8).write(to: url)
+            XCTAssertEqual(try project.revisited(in: root).first?.quote, corrected)
+        }
+        try Data("# New page\nHistorical example: Use depth 10 metres.\n".utf8).write(to: url)
+        XCTAssertThrowsError(try project.revisited(in: root))
+    }
+
+    func testProjectQuestionOpensDraftOnExactSourceAndRejectsChangedDocument() throws {
+        let root = try folder()
+        let a = root.appendingPathComponent("order.md")
+        let b = root.appendingPathComponent("supplier.md")
+        try Data("Order the next shipment by Friday.".utf8).write(to: a)
+        let text = "# Cutoffs\n\nContact the freight agent on Wednesday."
+        try Data(text.utf8).write(to: b)
+        let project = try XCTUnwrap(AssistantProject([a, b]))
+        let quote = "freight agent"
+        let item = AssistantEvidence(
+            number: 1, quote: quote, sourceRange: (project.source as NSString).range(of: quote),
+            markerRange: .init(location: 0, length: 0))
+        let owner = try reader(root, file: a)
+        let target = try reader(root, file: b)
+        defer {
+            target.close()
+            owner.close()
+        }
+        var visits = 0
+        owner.onOpenSourceTab = { url in
+            XCTAssertEqual(url, b)
+            visits += 1
+            return target
+        }
+        XCTAssertTrue(owner.draftProjectQuestion(item, body: "Which office?", project: project, from: nil))
+        XCTAssertEqual(
+            target.reader.selectedPassageRange.map { (target.reader.textView.string as NSString).substring(with: $0) },
+            quote)
+        try Data("Archived".utf8).write(to: b)
+        XCTAssertFalse(owner.draftProjectQuestion(item, body: "Which office?", project: project, from: nil))
+        XCTAssertEqual(visits, 1)
+    }
+}
+
+extension KnowledgeFlowTests {
+    func testAtlasSidebarFixAndSavedRecheckKeepOtherDecisionsAndTaskReachable() async throws {
+        let source = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("Examples/Atlas", isDirectory: true)
+        let root = try folder().appendingPathComponent("Atlas", isDirectory: true)
+        try FileManager.default.copyItem(at: source, to: root)
+        let origin = root.appendingPathComponent("product/clarity.md")
+        let owner = try reader(root, file: origin, width: 1360)
+        let host = try XCTUnwrap(owner.window)
+        let sessions = WritingSessions()
+        owner.writingSessions = sessions
+        var opened: ReaderWindow?
+        defer {
+            owner.onOpenSourceTab = nil
+            opened?.close()
+            owner.close()
+        }
+        owner.onOpenSourceTab = { [weak owner] url in
+            guard let target = try? ReaderWindow(root: root, document: url), let tab = target.window else { return nil }
+            target.writingSessions = sessions
+            target.onEditMarkdown = { _, _, _ in }
+            target.localReview.ready = { false }
+            owner?.window?.addTabbedWindow(tab, ordered: .above)
+            target.showWindow(nil)
+            opened = target
+            return target
+        }
+        func action(in view: NSView) -> NSButton? {
+            if view.identifier?.rawValue == "checkFolder" { return view as? NSButton }
+            for child in view.subviews { if let button = action(in: child) { return button } }
+            return nil
+        }
+        let start = try XCTUnwrap(action(in: try XCTUnwrap(host.contentView)))
+        XCTAssertEqual(start.title, knowledgeString("check"))
+        XCTAssertNotNil(start.image)
+        XCTAssertFalse(start.isHiddenOrHasHiddenAncestor)
+        XCTAssertFalse(start.visibleRect.isEmpty)
+        start.performClick(nil)
+        let review = try XCTUnwrap(owner.relatedPassages.folder)
+        try await wait { review.snapshot != nil }
+        let first = try XCTUnwrap(review.issues.first)
+        XCTAssertEqual(first.kind, .clarification)
+        XCTAssertEqual(first.primaryAction, "fix")
+        let proposed = try XCTUnwrap(review.snapshot?.fixes.first)
+        XCTAssertEqual(first.source.url, origin)
+        XCTAssertEqual(first.related.first?.url.lastPathComponent, "settings.md")
+        if ProcessInfo.processInfo.environment["KNOWLEDGE_CAPTURES"] != nil {
+            try await Task.sleep(for: .milliseconds(210))
+            try capture(owner, "start")
+        }
+        review.selection = first.id
+        if ProcessInfo.processInfo.environment["KNOWLEDGE_CAPTURES"] != nil {
+            try await Task.sleep(for: .milliseconds(210))
+            try capture(owner, "clarify")
+        }
+        review.act(on: first)
+        try await wait { host.attachedSheet != nil }
+        let sheet = try XCTUnwrap(host.attachedSheet)
+        XCTAssertEqual(sheet.title, proposalReviewString("title"))
+        host.endSheet(sheet, returnCode: .OK)
+        try await wait { opened?.writer?.hasChanges == true }
+        let writer = try XCTUnwrap(opened?.writer)
+        XCTAssertTrue(writer.editor.string.contains("Set the request timeout to 30 seconds."))
+        XCTAssertEqual(try Data(contentsOf: origin), first.source.bytes)
+        let undo = try XCTUnwrap(writer.editor.undoManager)
+        undo.undo()
+        XCTAssertFalse(writer.hasChanges)
+        undo.redo()
+        var saved: Bool?
+        writer.save(asCopy: false) { saved = $0 }
+        try await wait { saved != nil }
+        XCTAssertEqual(saved, true)
+        XCTAssertTrue(first.related.allSatisfy(\.current))
+        opened?.close()
+        opened = nil
+        owner.showWindow(nil)
+        review.refresh()
+        try await wait { review.snapshot?.fixes.isEmpty == true && review.selection == nil }
+        XCTAssertTrue(try XCTUnwrap(review.snapshot).confirms(proposed))
+        let fix = try XCTUnwrap(KnowledgeIndex.scan(root: source).fixes.first)
+        XCTAssertFalse(try XCTUnwrap(review.snapshot).confirms(fix), "Another root cannot verify this edit.")
+        review.act(on: first)
+        XCTAssertNil(host.attachedSheet)
+        review.query = "export timeout"
+        let disagreement = try XCTUnwrap(review.issues.first)
+        XCTAssertEqual(disagreement.primaryAction, "ask")
+        XCTAssertTrue(disagreement.source.quote.contains("10 seconds"))
+        XCTAssertTrue(disagreement.related.contains { $0.quote.contains("20 seconds") })
+        review.query = "evening shift"
+        let task = try XCTUnwrap(review.issues.first)
+        XCTAssertEqual(task.primaryAction, "openTask")
+        review.selection = task.id
+        review.act(on: task)
+        try await wait { opened?.reader.selectedPassageRange != nil }
+        let target = try XCTUnwrap(opened)
+        XCTAssertEqual(target.documentURL?.lastPathComponent, "tasks.md")
+        target.goBack(nil)
+        try await wait { owner.exploreActive && review.selection == task.id }
+        XCTAssertNil(owner.relatedPassages.chat)
+        XCTAssertEqual(try Data(contentsOf: task.source.url), task.source.bytes)
+        owner.openedProjectRoot = nil
+        XCTAssertTrue(start.isHiddenOrHasHiddenAncestor || start.superview == nil)
+    }
+}
+
+extension KnowledgeFlowTests {
+    func testReviewReusesAnIndependentTabAndPreservesCurrentFindings() async throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("Examples/Atlas", isDirectory: true)
+        let file = root.appendingPathComponent("product/clarity.md")
+        let origin = try reader(root, file: file, width: 1200)
+        let source = origin.readingSource
+        let sibling = try ReaderWindow(root: root, document: nil)
+        sibling.inheritProjectAccess(from: origin)
+        defer {
+            sibling.close()
+            origin.close()
+        }
+        let tab = try XCTUnwrap(sibling.window)
+        let window = try XCTUnwrap(origin.window)
+        var requests = 0
+        origin.onFolderReviewTab = {
+            requests += 1
+            if requests == 1 {
+                window.addTabbedWindow(tab, ordered: .above)
+                sibling.showWindow(nil)
+            }
+            return sibling
+        }
+        origin.checkFolder(nil)
+        let model = try XCTUnwrap(sibling.relatedPassages.folder)
+        try await wait { model.snapshot != nil }
+        XCTAssertFalse(sibling.canReplaceEmptyWindow)
+        XCTAssertNil(sibling.documentURL)
+        XCTAssertNil(origin.reviewContent)
+        XCTAssertNil(origin.relatedPassages.folder)
+        XCTAssertEqual(window.tabGroup?.selectedWindow, tab)
+        XCTAssertTrue(tab.title.contains(knowledgeString("check")))
+        let first = try XCTUnwrap(model.issues.first)
+        XCTAssertEqual(first.group, .ready)
+        XCTAssertNotNil(model.correction(for: first))
+        XCTAssertTrue(model.issues.contains { $0.group == .decisions })
+        XCTAssertTrue(model.issues.contains { $0.group == .task })
+        XCTAssertTrue(model.issues.contains { $0.group == .topic })
+        XCTAssertTrue(model.expandedGroups.contains(.ready))
+        XCTAssertFalse(model.expandedGroups.contains(.topic))
+        let view = try XCTUnwrap(sibling.reviewContent)
+        tab.contentView?.layoutSubtreeIfNeeded()
+        XCTAssertTrue(view.isDescendant(of: sibling.comparison.view))
+        let split = try XCTUnwrap(tab.contentViewController as? NSSplitViewController)
+        XCTAssertTrue(try XCTUnwrap(split.splitViewItems.last).isCollapsed)
+        XCTAssertEqual(view.bounds.width, sibling.comparison.view.safeAreaRect.width, accuracy: 1)
+        if ProcessInfo.processInfo.environment["KNOWLEDGE_CAPTURES"] != nil {
+            for (name, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
+                tab.appearance = NSAppearance(named: appearance)
+                try await Task.sleep(for: .milliseconds(210))
+                try capture(sibling, "review-" + name)
+            }
+            tab.setContentSize(NSSize(width: tab.contentMinSize.width, height: 600))
+            try await Task.sleep(for: .milliseconds(210))
+            try capture(sibling, "review-compact")
+        }
+        model.query = "export timeout"
+        model.selection = try XCTUnwrap(model.issues.first).id
+        let selection = model.selection
+        window.tabGroup?.selectedWindow = window
+        origin.checkFolder(nil)
+        XCTAssertEqual(requests, 1)
+        XCTAssertEqual(window.tabGroup?.selectedWindow, tab)
+        XCTAssertTrue(sibling.reviewContent === view)
+        XCTAssertEqual(model.query, "export timeout")
+        XCTAssertEqual(selection, model.selection)
+        XCTAssertEqual(origin.documentURL, file)
+        XCTAssertEqual(origin.readingSource, source)
+        model.onClose?()
+        try await wait { sibling.reviewContent == nil }
+        XCTAssertNil(origin.relatedPassages.folder)
+        XCTAssertEqual(origin.documentURL, file)
+    }
+}

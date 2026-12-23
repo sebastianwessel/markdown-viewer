@@ -1,0 +1,82 @@
+[
+  {
+    "selection": "At the fork, follow the trail to the shelter.",
+    "heading": "Walking to the shelter",
+    "related": "Both branches reach the refuge. The upper path crosses a scree slope and the lower one fords a stream.",
+    "otherHeading": "Access to the mountain refuge",
+    "expect": "question",
+    "rationale": "Two routes reach the same destination but involve different obstacles. Ask which branch walkers are meant to take."
+  },
+  {
+    "selection": "Pay the second instalment before collecting your wedding rings.",
+    "heading": "Collecting your order",
+    "related": "For wedding rings the second instalment is the remaining half of the agreed price.",
+    "otherHeading": "Payment schedule",
+    "expect": "meaning",
+    "rationale": "The payment schedule makes the amount due before collecting wedding rings explicit. It is half of the agreed price."
+  },
+  {
+    "selection": "Fit the roof panels before you fasten the rear wall.",
+    "heading": "Assembling the garden shed",
+    "related": "Fasten the rear wall before you fit the roof panels.",
+    "otherHeading": "Assembling the garden shed",
+    "expect": "conflict",
+    "rationale": "The two instructions require opposite assembly orders for the same shed components."
+  },
+  {
+    "selection": "Die grüne Tonne wird immer am ersten Montag im Monat geleert.",
+    "heading": "Abfuhrkalender",
+    "related": "Bitte stellen Sie die grüne Tonne am Vorabend der Leerung an den Straßenrand.",
+    "otherHeading": "Grüne Tonne bereitstellen",
+    "expect": "meaning",
+    "rationale": "Die Tonne gehört am Sonntagabend vor dem ersten Montag des Monats an den Straßenrand. Das ist nicht immer der erste Sonntag des Monats."
+  },
+  {
+    "selection": "Enter the case number in the box at the top of the form.",
+    "heading": "Lost luggage claim",
+    "related": "Every violin case has a serial number stamped inside the lid.",
+    "otherHeading": "Instrument care",
+    "expect": "unrelated",
+    "rationale": "An administrative claim number and a musical instrument container's serial number identify different things. No link between them is established."
+  },
+  {
+    "selection": "Submit your pitch to the editor who handles travel stories.",
+    "heading": "Freelance pitches",
+    "related": "Our travel desk has separate editors for domestic trips and overseas trips. Cross-border rail journeys appear in both editions.",
+    "otherHeading": "Travel desk · Cross-border rail pitches",
+    "expect": "question",
+    "rationale": "The guidance leaves two possible editors for a cross-border rail pitch. Ask whether the domestic or overseas editor handles those submissions."
+  },
+  {
+    "selection": "Load exactly 40 sheets into the binding machine for each sample booklet.",
+    "heading": "Sample booklet production",
+    "related": "Each sample booklet must contain exactly 48 sheets when it goes into the binding machine.",
+    "otherHeading": "Binding the sample booklet",
+    "expect": "conflict",
+    "rationale": "The required sheet counts differ for an identical booklet at the same stage. The instructions cannot both be followed."
+  },
+  {
+    "selection": "Wait until the indicator turns amber before lifting the handle.",
+    "heading": "Capsule machine · Cleaning cycle",
+    "related": "An amber indicator during the cleaning cycle means the pressure has equalised.",
+    "otherHeading": "Capsule machine · Cleaning cycle",
+    "expect": "meaning",
+    "rationale": "The indicator definition explains what the operator is waiting for before lifting the handle."
+  },
+  {
+    "selection": "Use the scale printed on the map to estimate the distance between camps.",
+    "heading": "Planning a canoe trip",
+    "related": "Use the scale at the campsite to check the weight of each food bag.",
+    "otherHeading": "Packing for a canoe trip",
+    "expect": "unrelated",
+    "rationale": "One scale represents distance on a map and the other measures weight. The shared trip context does not connect the two instructions."
+  },
+  {
+    "selection": "Remit the outstanding balance to our designated account.",
+    "heading": "Membership renewal",
+    "related": "Two bank details appear below, one for annual dues and another for overdue charges. A late renewal combines both on a single invoice.",
+    "otherHeading": "Late membership renewal",
+    "expect": "question",
+    "rationale": "The invoice combines dues and late charges. Ask where to send the combined payment or whether it must be split between the two accounts."
+  }
+]

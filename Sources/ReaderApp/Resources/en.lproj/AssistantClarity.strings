@@ -1,6 +1,6 @@
 "local.title" = "Local check";
 "unit.title" = "Timeout unit missing";
-"unit.detail" = "Unit unspecified in the checked text. A 30-second timeout waits 1,000 times as long as 30 milliseconds.";
+"unit.detail" = "The checked text leaves out the unit. The same number in seconds means a wait 1,000 times as long as in milliseconds.";
 "unit.question" = "Is the timeout in seconds or milliseconds?";
 "duration.title" = "Duration unit missing";
 "duration.detail" = "The checked text gives a number without a duration unit.";

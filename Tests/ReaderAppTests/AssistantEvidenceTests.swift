@@ -3,6 +3,89 @@ import XCTest
 @testable import ReaderApp
 
 final class AssistantEvidenceTests: XCTestCase {
+    func testExploreChecksEachPointAgainstItsOwnOriginalEvidence() {
+        let source = "🧭 Garden: 9 minutes.\nHarbor: 6 minutes.\nA pass is required.\nA pass is required."
+        func grounded(_ answer: String) -> Bool {
+            let parsed = AssistantEvidence.parse(answer, in: source, requireAllCitations: true)
+            return AssistantEvidence.groundedLines(parsed.answer, evidence: parsed.evidence)
+        }
+        let garden = "[[cite:Garden: 9 minutes.]]"
+        let harbor = "[[cite:Harbor: 6 minutes.]]"
+        XCTAssertTrue(grounded("🧭 **Garten** · 9 Minuten. \(garden)\n\nHafen · 6 Minuten. \(harbor)"))
+        XCTAssertTrue(grounded("Le jardin est à 9 minutes. \(garden)\n\nQuelle entrée préférez-vous ?"))
+        XCTAssertTrue(grounded("Un justificatif est requis. [[cite:Harbor: 6 minutes.\nA pass is required.]]"))
+        XCTAssertFalse(grounded("Un justificatif est requis. [[cite:A pass is required.]] \(garden)"))
+        XCTAssertFalse(grounded("Harbor: 9 minutes. \(harbor)\nGarden: 6 minutes. \(garden)"))
+        XCTAssertFalse(grounded("Garden: 9 seconds. \(garden)"))
+        XCTAssertFalse(grounded("Garden: 9 minutes. \(garden)\nIs it 8 minutes away?"))
+        XCTAssertFalse(grounded("Garden [9]. \(garden)"))
+        XCTAssertFalse(grounded("Garden. \(garden) All other locations are closed."))
+        XCTAssertFalse(grounded("Garden. \(garden) [[cite:wrong"))
+        XCTAssertFalse(grounded(garden))
+    }
+
+    func testExploreSeparateDefinitionKeepsBothSourceLocations() {
+        let value = "Set the wait limit to 30."
+        let unit = "The wait limit is expressed in minutes."
+        let answer = "La limite est de 30 [[cite:\(value)]]. L’unité est la minute [[cite:\(unit)]]."
+        let parsed = AssistantEvidence.parse(answer, in: value + "\n" + unit, requireAllCitations: true)
+        XCTAssertEqual(parsed.evidence.map(\.quote), [value, unit])
+        XCTAssertTrue(AssistantEvidence.groundedLines(parsed.answer, evidence: parsed.evidence))
+        let invalid = "La limite est de 30 secondes. [[cite:\(value)]] [[cite:\(unit)]]"
+        let wrong = AssistantEvidence.parse(invalid, in: value + "\n" + unit, requireAllCitations: true)
+        XCTAssertFalse(AssistantEvidence.groundedLines(wrong.answer, evidence: wrong.evidence))
+    }
+
+    func testExploreCombinesOnlyCompleteMatchingDefinitions() {
+        let value = "Set the settling interval to 17."
+        let definition = "The settling interval is measured in minutes."
+        func accepts(_ claim: String, _ unit: String, extra: String = "") -> Bool {
+            let context = value + "\n" + unit + extra
+            let parsed = AssistantEvidence.parse(
+                claim + " [[cite:\(value)]] [[cite:\(unit)]]", in: context, requireAllCitations: true)
+            let ranges = [value, unit + extra].map { (context as NSString).range(of: $0) }
+            return AssistantEvidence.groundedLines(parsed.answer, evidence: parsed.evidence, passages: ranges)
+        }
+        XCTAssertTrue(accepts("Die Wartezeit beträgt **17 Minuten**.", definition))
+        XCTAssertTrue(accepts("17 Minuten: Der Wert 17 ist vorgegeben.", definition))
+        XCTAssertFalse(accepts("17 Minuten: Der Wert 18 ist vorgegeben.", definition))
+        XCTAssertFalse(accepts("17 minutes or 17 seconds", definition))
+        XCTAssertFalse(accepts("17 seconds", definition))
+        XCTAssertFalse(accepts("18 minutes", definition))
+        XCTAssertFalse(accepts("17 minutes", "The heating interval is measured in minutes."))
+        XCTAssertFalse(accepts("17 minutes", "The staging settling interval is measured in minutes."))
+        XCTAssertFalse(accepts("17 minutes", "The settling interval is not measured in minutes."))
+        XCTAssertFalse(accepts("17 minutes", definition, extra: " This applies only to old hardware."))
+        XCTAssertTrue(
+            PassageFacts.supportsDefinedDuration("8 hours", value: "PAUSE=8", definition: "PAUSE uses hours."))
+        XCTAssertFalse(
+            PassageFacts.supportsDefinedDuration("8 hours", value: "PAUSE=8", definition: "pause uses hours."))
+        XCTAssertFalse(accepts("17 minutes", "The settling interval is measured in minutes or seconds."))
+    }
+
+    func testLocalizedQuotationMarksStillRequireOneExactOriginal() {
+        let source = "Réserver le matin. Reserve in the morning. Repeat. Repeat."
+        let reply = "Verweis [[cite:„Réserver le matin.“]] [[cite:«Repeat.»]] [[cite:„Morgens reservieren.“]]"
+        let parsed = AssistantEvidence.parse(reply, in: source)
+        XCTAssertEqual(parsed.evidence.map(\.quote), ["Réserver le matin."])
+        let literal = AssistantEvidence.parse("Text [[cite:「原文」]]", in: "「原文」")
+        XCTAssertEqual(literal.evidence.first?.quote, "「原文」")
+    }
+
+    func testHeadingLabelRequiresAdjacentOriginalLinesAndApprovedContext() {
+        let reply = "Definition [[cite:## Définitions: Le prix inclut la TVA.]]"
+        let source = "## Définitions\r\nLe prix inclut la TVA."
+        XCTAssertEqual(AssistantEvidence.parse(reply, in: source).evidence.first?.quote, source)
+        for text in [
+            "## Definitions\nLe prix inclut la TVA.", "## Définitions\nException\nLe prix inclut la TVA.",
+            source + "\nLe prix inclut la TVA.", source + " Autre condition.",
+        ] {
+            XCTAssertTrue(AssistantEvidence.parse(reply, in: text).evidence.isEmpty)
+        }
+        let allowed = (source as NSString).range(of: "Le prix inclut la TVA.")
+        XCTAssertTrue(AssistantEvidence.parse(reply, in: source, allowedRanges: [allowed]).evidence.isEmpty)
+    }
+
     func testOnlyExactVerbatimCitationsReceiveNumbersAndUTF16Offsets() {
         let context = "# 🦊\r\nUse **compact mode** or `reset`.\r\nTry 你好世界."
         let reply = "🦊 Enable it. [[ Cite : Use **compact mode** ]] Or reset. [[cite:`reset`]]\n[[cite:你好世界]]"

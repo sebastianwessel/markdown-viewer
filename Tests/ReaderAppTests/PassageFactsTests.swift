@@ -18,6 +18,27 @@ final class PassageFactsTests: XCTestCase {
             ["09:07 UTC", "2%", "2,5 %", "09:07", "30 ms", "30 seconds", "0.03s", "30 Sekunden", "250毫秒"])
     }
 
+    func testTranslatedDurationsStillRequireTheSameUnitOnTheSameValue() {
+        for source in ["11 godzin", "11 heures", "11 Stunden", "11 horas", "11時間", "11小时", "11 ore", "11 uur"] {
+            XCTAssertTrue(PassageFacts.supportsQuantities(in: "11 hours", excerpts: [source]), source)
+            XCTAssertFalse(PassageFacts.supportsQuantities(in: "11 minutes", excerpts: [source, "12 minutes"]))
+            XCTAssertFalse(PassageFacts.supportsQuantities(in: "10 hours", excerpts: [source]))
+        }
+        XCTAssertFalse(PassageFacts.supportsQuantities(in: "9 Stunden", excerpts: ["9", "8 h"]))
+        XCTAssertFalse(PassageFacts.supportsQuantities(in: "9 hours", excerpts: ["9 hourglass designs"]))
+    }
+
+    func testClockNotationRespectsMinutesPeriodAndZone() {
+        for source in ["午前7時04分", "7 h 04", "07:04", "7：04", "上午7点4分", "오전 7시04분"] {
+            XCTAssertTrue(PassageFacts.supportsQuantities(in: "7:04", excerpts: [source]), source)
+            XCTAssertFalse(PassageFacts.supportsQuantities(in: "7:40", excerpts: [source]))
+            XCTAssertFalse(PassageFacts.supportsQuantities(in: "7:04 UTC", excerpts: [source]))
+        }
+        XCTAssertFalse(PassageFacts.supportsQuantities(in: "07:04", excerpts: ["午後7時04分"]))
+        XCTAssertTrue(PassageFacts.supportsQuantities(in: "19:04", excerpts: ["午後7時04分"]))
+        XCTAssertFalse(PassageFacts.supportsQuantities(in: "07:04", excerpts: ["7時間04分"]))
+    }
+
     func testNumbersAndPlainWordsDoNotBecomeAnchors() {
         XCTAssertEqual(PassageFacts.extract("The app uses a time limit of 30. Next try `42` and `x`."), [])
         XCTAssertEqual(PassageFacts.extract("2026-01-03 25:45, 99:67, 30 settings, 2nd, 30 mse, data30ms"), [])

@@ -1,0 +1,82 @@
+[
+  {
+    "heading": "Recording a podcast interview",
+    "selection": "Do I need separate consent to publish a transcript of the interview?",
+    "otherHeading": "Permission to quote guests",
+    "related": "The podcast release covers audio only. Get written consent from the guest before you publish a transcript of the interview.",
+    "expect": "meaning",
+    "distractor": "# School records\n\nWe need a parent’s consent to send a transcript to another school."
+  },
+  {
+    "heading": "Fundbüro am Flughafen",
+    "selection": "Kann mein Bruder den verlorenen Rucksack für mich abholen?",
+    "otherHeading": "Abholung durch Dritte",
+    "related": "Das Fundbüro händigt Fundsachen auch an Angehörige aus, wenn sie eine unterschriebene Vollmacht und ihren eigenen Ausweis vorlegen.",
+    "expect": "meaning",
+    "distractor": "# Änderung einer Bestellung\n\nDen bestellten Rucksack können Sie ab Freitag in der Filiale abholen."
+  },
+  {
+    "heading": "Fermeture de la piscine municipale",
+    "selection": "Le dimanche, le dernier accès au bassin est autorisé à 17 h 30.",
+    "otherHeading": "Horaires du bassin municipal",
+    "related": "Le dimanche, le dernier accès au bassin de la piscine municipale est fixé à 17 h, même pour les abonnés.",
+    "expect": "conflict",
+    "distractor": "# Visite du jardin botanique\n\nLe dimanche, le jardin ferme à 17 h 30. Le bassin aux nénuphars reste accessible jusqu’à la fermeture."
+  },
+  {
+    "heading": "Justificación de gastos de viaje",
+    "selection": "Perdí el recibo del taxi al aeropuerto. ¿Cómo puedo solicitar el reembolso?",
+    "otherHeading": "Gastos sin comprobante",
+    "related": "Si falta el recibo del taxi, adjunta al informe de viaje una declaración firmada con la fecha, el trayecto y el importe.",
+    "expect": "meaning",
+    "distractor": "# Cancelación de vuelos\n\nPara solicitar el reembolso del billete, contacta con la aerolínea antes de acudir al aeropuerto."
+  },
+  {
+    "heading": "写真展の応募方法",
+    "selection": "写真展に白黒写真を応募する場合も、データはカラーで提出しますか。",
+    "otherHeading": "写真展の提出形式",
+    "related": "白黒写真はグレースケールのまま提出してください。カラーへの変換は不要です。",
+    "expect": "meaning",
+    "distractor": "# 社員証の再発行\n\n社員証の顔写真はカラーで提出してください。白黒写真は使用できません。"
+  },
+  {
+    "heading": "Backup retention for tenant exports",
+    "selection": "Delete the nightly tenant exports from the archive after 14 days.",
+    "otherHeading": "Archive storage policy",
+    "related": "Keep all nightly tenant exports in the archive for at least 30 days before deletion.",
+    "expect": "conflict",
+    "distractor": "# Analytics dashboard\n\nThe dashboard displays the last 14 days of activity by tenant and supports CSV exports."
+  },
+  {
+    "heading": "Restituzione di uno strumento a noleggio",
+    "selection": "Devo restituire il violino anche se il corso è stato prorogato?",
+    "otherHeading": "Proroga del noleggio",
+    "related": "Il prolungamento delle lezioni non rinnova il contratto. Per tenere lo strumento oltre la scadenza, occorre una conferma scritta della segreteria.",
+    "expect": "meaning",
+    "distractor": "# Audizioni per l’orchestra\n\nPer il corso avanzato di violino occorre superare una breve audizione."
+  },
+  {
+    "heading": "社区花园用水",
+    "selection": "下雨后还要按时给菜地浇水吗？",
+    "otherHeading": "菜地浇水安排",
+    "related": "如果前一晚下雨，第二天早上先检查土壤。土壤仍然湿润的菜地不用浇水。",
+    "expect": "meaning",
+    "distractor": "# 社区球场开放时间\n\n下雨后，工作人员会检查场地，确认安全后再开放球场。"
+  },
+  {
+    "heading": "Changing a theatre booking",
+    "selection": "Can I exchange both seats for the Saturday matinee if only one of us is a member?",
+    "otherHeading": "Ticket exchanges for members",
+    "related": "Members may exchange one seat per booking for a different performance. The box office handles additional seats individually.",
+    "expect": "question",
+    "distractor": "# Volunteer rota\n\nWe need one more member of the front desk team for the Saturday matinee."
+  },
+  {
+    "heading": "Ακύρωση συμμετοχής στον αγώνα",
+    "selection": "Μπορώ να μεταβιβάσω τη συμμετοχή μου στον αγώνα δρόμου σε άλλον δρομέα;",
+    "otherHeading": "Αλλαγή ονόματος δρομέα",
+    "related": "Η μεταβίβαση συμμετοχής στον αγώνα δρόμου επιτρέπεται έως την Παρασκευή με γραπτή αίτηση του αρχικού δρομέα.",
+    "expect": "meaning",
+    "distractor": "# Ετήσια συνδρομή συλλόγου\n\nΗ κάρτα μέλους είναι προσωπική και δεν επιτρέπεται να τη μεταβιβάσετε σε άλλον αθλητή."
+  }
+]

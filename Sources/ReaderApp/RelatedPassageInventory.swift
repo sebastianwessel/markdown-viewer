@@ -1,80 +1,191 @@
 import Foundation
 import ReaderRendering
 
-/// Discovery and Assistant share a single admission boundary. Diagram support
-/// is opt-in and does not change the types accepted for project edits.
+struct KnowledgeCoverage: Sendable, Equatable {
+    var checked = 0
+    var unavailable = 0
+    var truncated = 0
+    var limited = false
+
+    var partial: Bool { unavailable > 0 || truncated > 0 || limited }
+}
+
+/// Local discovery is independent of the smaller disclosure budget. A cached
+/// document can only be reused after a fresh path, grant and Git admission.
 struct RelatedPassageInventory: Sendable {
     struct Document: Sendable {
         let file: URL
         let data: Data
         let text: String
+        fileprivate let version: Version
     }
-    let documents: [Document]
-    let partial: Bool
 
-    static func scan(_ context: AssistantRelatedContext, limit: Int, includeDiagrams: Bool = false) throws -> Self {
-        guard context.included.contains(context.document), context.included.count < 12,
-            let permission = context.boundary(allowMermaid: includeDiagrams),
-            let files = FileManager.default.enumerator(
-                at: context.root,
-                includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey, .isPackageKey],
-                options: [.skipsHiddenFiles, .skipsPackageDescendants])
+    /// The cache is for local navigation only. Sending, opening and writing
+    /// still require an independent byte-for-byte freshness check.
+    fileprivate struct Version: Equatable, Sendable {
+        let device: dev_t
+        let inode: ino_t
+        let size: off_t
+        let modified: Int
+        let modifiedNanos: Int
+        let changed: Int
+        let changedNanos: Int
+
+        init?(_ file: URL) {
+            var info = stat()
+            guard let path = try? ReaderFileData.physicalPath(file),
+                lstat(path, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_nlink == 1
+            else { return nil }
+            device = info.st_dev
+            inode = info.st_ino
+            size = info.st_size
+            modified = info.st_mtimespec.tv_sec
+            modifiedNanos = info.st_mtimespec.tv_nsec
+            changed = info.st_ctimespec.tv_sec
+            changedNanos = info.st_ctimespec.tv_nsec
+        }
+    }
+
+    let documents: [Document]
+    let coverage: KnowledgeCoverage
+    /// Presence alone prevents a false broken-link report. No path found
+    /// in an excluded or unavailable directory becomes evidence or context.
+    let entries: Set<String>
+    let enumeratedFolders: Set<String>
+
+    func confirmsMissing(_ relativePath: String) -> Bool {
+        enumeratedFolders.contains((relativePath as NSString).deletingLastPathComponent)
+            && !entries.contains(relativePath.lowercased())
+    }
+
+    var partial: Bool { coverage.partial }
+
+    static func scan(
+        _ context: AssistantRelatedContext, limit: Int, includeDiagrams: Bool = false, previous: [Document] = []
+    ) throws -> Self {
+        guard context.included.contains(context.document),
+            context.boundary(allowMermaid: includeDiagrams) != nil
         else { throw CocoaError(.fileReadNoPermission) }
-        let allowed = try AssistantProjectSearch.inventory(context.root)
-        var partial = false
+        return try scan(
+            root: context.root, includeDiagrams: includeDiagrams, limit: limit,
+            excluding: Set(context.included.map(\.path)), previous: previous)
+    }
+
+    static func scan(
+        root: URL, includeDiagrams: Bool = true, limit: Int = 512,
+        excluding: Set<String> = [], previous: [Document] = []
+    ) throws -> Self {
+        var unavailable = 0
+        // Content may be unreadable even though we enumerated every path.
+        // Conversely a stopped traversal cannot establish a missing target.
+        var enumerationComplete = true
+        guard AssistantProjectSearch.canSuggest(in: root),
+            let permission = AssistantRelatedContext.Boundary(folder: root, allowMermaid: includeDiagrams),
+            let files = FileManager.default.enumerator(
+                at: root,
+                includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey, .isPackageKey, .isHiddenKey],
+                options: [.skipsPackageDescendants],
+                errorHandler: { _, _ in
+                    enumerationComplete = false
+                    unavailable += 1
+                    return !Task.isCancelled
+                })
+        else { throw CocoaError(.fileReadNoPermission) }
+        let allowed = try AssistantProjectSearch.inventory(root)
+        let cache = Dictionary(previous.map { ($0.file, $0) }, uniquingKeysWith: { first, _ in first })
+        var coverage = KnowledgeCoverage()
         var candidates = [Document]()
+        var entries = Set<String>()
+        var folders: Set<String> = [""]
         var budget = 16 * 1024 * 1024
         var visited = 0
-        let base = try ReaderFileData.physicalPath(context.root) + "/"
+        let base = permission.path + "/"
         for case let entry as URL in files {
+            try Task.checkCancellation()
+            visited += 1
+            if visited > 16_384 || candidates.count >= min(512, limit) || budget <= 0 {
+                coverage.limited = true
+                enumerationComplete = false
+                break
+            }
             let path = try ReaderFileData.physicalPath(entry)
             guard path.hasPrefix(base) else {
+                enumerationComplete = false
+                unavailable += 1
                 files.skipDescendants()
                 continue
             }
-            let file = context.root.appendingPathComponent(
-                String(path.dropFirst(base.count)), isDirectory: entry.hasDirectoryPath)
-            try Task.checkCancellation()
-            visited += 1
-            if visited > 16_384 || candidates.count >= limit || budget <= 0 {
-                partial = true
-                break
+            if entry.lastPathComponent.hasPrefix(".") {
+                files.skipDescendants()
+                continue
             }
-            guard let info = try? entry.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey, .isPackageKey]),
-                info.isSymbolicLink != true, info.isPackage != true
+            let relative = String(path.dropFirst(base.count))
+            entries.insert(relative.lowercased())
+            let file = root.appendingPathComponent(relative, isDirectory: entry.hasDirectoryPath)
+            guard
+                let info = try? entry.resourceValues(forKeys: [
+                    .isDirectoryKey, .isSymbolicLinkKey, .isPackageKey, .isHiddenKey,
+                ])
             else {
+                unavailable += 1
+                files.skipDescendants()
+                continue
+            }
+            if info.isHidden == true || info.isSymbolicLink == true || info.isPackage == true {
                 files.skipDescendants()
                 continue
             }
             if info.isDirectory == true {
+                var metadata = stat()
                 if ProjectDocumentIndex.ignoredDirectories.contains(file.lastPathComponent.lowercased())
+                    || lstat(path, &metadata) != 0 || metadata.st_dev != permission.device
+                    || metadata.st_mode & S_IFMT != S_IFDIR
                     || FileManager.default.fileExists(atPath: file.appendingPathComponent(".git").path)
                 {
                     files.skipDescendants()
+                } else {
+                    folders.insert(relative)
                 }
                 continue
             }
             guard
                 ["md", "markdown", "mkd", "mdown"].contains(file.pathExtension.lowercased())
                     || (includeDiagrams && ReaderMedia.isMermaidFile(file)),
-                !context.included.contains(where: { $0.path == file.path }),
-                allowed?.contains(file.standardizedFileURL.path) != false
+                !excluding.contains(file.path), allowed?.contains(file.standardizedFileURL.path) != false
             else { continue }
             var candidate = permission
             let cloud = try? entry.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey])
             guard cloud?.ubiquitousItemDownloadingStatus != .notDownloaded,
-                candidate.accept(file),
+                candidate.accept(file), let version = Version(file)
+            else {
+                unavailable += 1
+                continue
+            }
+            guard version.size <= budget else {
+                coverage.limited = true
+                continue
+            }
+            if let cached = cache[file], cached.version == version {
+                budget -= cached.data.count
+                candidates.append(cached)
+                continue
+            }
+            guard
                 let data = try? ReaderFileData.read(
                     file, maximumBytes: min(budget, 512 * 1024), requireSingleLink: true),
-                let text = String(data: data, encoding: .utf8), !text.contains("\0")
+                let text = String(data: data, encoding: .utf8), !text.contains("\0"), version == Version(file)
             else {
-                partial = true
+                unavailable += 1
                 continue
             }
             budget -= data.count
-            candidates.append(Document(file: file, data: data, text: text))
+            candidates.append(Document(file: file, data: data, text: text, version: version))
         }
         try Task.checkCancellation()
-        return Self(documents: candidates, partial: partial)
+        coverage.checked = candidates.count
+        coverage.unavailable = unavailable
+        return Self(
+            documents: candidates, coverage: coverage, entries: entries,
+            enumeratedFolders: enumerationComplete ? folders : [])
     }
 }

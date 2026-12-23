@@ -13,7 +13,7 @@
             let start: Int
             let failed: Int
             let eligible: Int
-            let streak: Int
+            let streak: Int?
             let source: Quote
         }
 
@@ -22,11 +22,13 @@
             let environment: String
             let project: String?
             let threshold: Int
+            let duration: Int
             let inclusive: Bool
             let rule: Quote
             let formula: Quote?
             let action: Quote
             let stated: Int
+            let header: Quote
             let buckets: [Bucket]
 
             var computed: (minute: Int?, valid: Bool) {
@@ -37,8 +39,8 @@
                     let left = bucket.failed * 100
                     let right = bucket.eligible * threshold
                     streak = (inclusive ? left >= right : left > right) ? streak + 1 : 0
-                    correct = correct && bucket.streak == streak
-                    if streak == 5 && first == nil { first = bucket.start + 1 }
+                    if let stated = bucket.streak { correct = correct && stated == streak }
+                    if streak == duration && first == nil { first = bucket.start + 1 }
                 }
                 return (first, correct)
             }
@@ -46,7 +48,15 @@
             var formulaCheck: Observation {
                 guard let formula else { return .init(test: .unknown, sources: [rule]) }
                 let value = formula.text.replacingOccurrences(of: " ", with: "")
-                let lhs = #"\min_{i=t-4}^{t}\frac{e_i}{n_i}"#
+                guard
+                    let ratio = value.firstMatch(
+                        of:
+                            #/^\\min_\{([a-z])=([a-z])-([0-9]+)\}\^\{([a-z])\}\\frac\{([a-z])_([a-z])\}\{([a-z])_([a-z])\}/#
+                    ),
+                    ratio.1 == ratio.6, ratio.1 == ratio.8, ratio.2 == ratio.4, ratio.1 != ratio.2,
+                    ratio.5 != ratio.7, Int(ratio.3) == duration - 1
+                else { return .init(test: .unknown, sources: [rule, formula]) }
+                let lhs = String(ratio.0)
                 let fraction = String(format: "0.%02d", threshold)
                 let inclusiveSyntax = [#"\ge"#, #"\geq"#, "≥", ">="].contains { value == lhs + $0 + fraction }
                 let strict = value == lhs + ">" + fraction
@@ -55,7 +65,7 @@
             }
 
             var actionCheck: Observation {
-                let quotes = [rule, action] + buckets.map(\.source)
+                let quotes = [rule, action, header] + buckets.map(\.source)
                 guard let minute = computed.minute else { return .init(test: .unknown, sources: quotes) }
                 return .init(
                     test: minute == stated && computed.valid ? .agrees : .disagrees,
@@ -68,6 +78,7 @@
         }
 
         private static func minute(_ stamp: String) -> Int? {
+            guard stamp.wholeMatch(of: #/[0-9]{2}:[0-9]{2}/#) != nil else { return nil }
             let parts = stamp.split(separator: ":")
             guard parts.count == 2, let h = Int(parts[0]), let m = Int(parts[1]),
                 (0..<24).contains(h), (0..<60).contains(m)
@@ -81,68 +92,219 @@
         }
 
         private static func quotes(_ source: String, path: String) -> [Quote] {
-            source.components(separatedBy: "\n").enumerated().map {
-                Quote(path: path, line: $0.offset + 1, text: $0.element)
+            var fence: (Character, Int)?
+            return source.components(separatedBy: "\n").enumerated().compactMap { offset, text in
+                let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                let marker = trimmed.first
+                let run = trimmed.prefix { $0 == marker }.count
+                if let (symbol, length) = fence {
+                    if marker == symbol, run >= length, run == trimmed.count { fence = nil }
+                    return nil
+                }
+                if run >= 3, let marker, marker == "`" || marker == "~" {
+                    fence = (marker, run)
+                    return nil
+                }
+                guard text.utf8.count <= 2048, !text.hasPrefix("    "), !text.hasPrefix("\t") else { return nil }
+                return Quote(path: path, line: offset + 1, text: text)
             }
         }
 
-        private static func parse(_ view: ParallelView, path: String) -> Drill? {
-            guard let source = view.texts[path] else { return nil }
-            let lines = quotes(source, path: path)
-            guard
+        // Accept positive, bounded minute counts in digits or written out.
+        private static let counts: [String: Int] = {
+            let formatter = NumberFormatter()
+            formatter.locale = Locale(identifier: "en_US")
+            formatter.numberStyle = .spellOut
+            var values: [String: Int] = [:]
+            for i in 1...60 {
+                values[String(i)] = i
+                if let name = formatter.string(from: NSNumber(value: i)) { values[name] = i }
+            }
+            return values
+        }()
+
+        private struct Columns {
+            let minute: Int
+            let errors: Int
+            let total: Int
+            let streak: Int?
+            let width: Int
+
+            static func cells(_ line: String) -> [String] {
+                var text = line.trimmingCharacters(in: .whitespacesAndNewlines)
+                if text.hasPrefix("|") { text.removeFirst() }
+                if text.hasSuffix("|") { text.removeLast() }
+                return text.split(separator: "|", omittingEmptySubsequences: false).map {
+                    $0.trimmingCharacters(in: .whitespaces)
+                }
+            }
+
+            static func isSeparator(_ text: String, width: Int) -> Bool {
+                let row = cells(text)
+                return row.count == width && row.allSatisfy { $0.wholeMatch(of: #/:?-+:?/#) != nil }
+            }
+
+            init?(_ line: String) {
+                guard line.contains("|"), line.contains("UTC") else { return nil }
+                let cells = Self.cells(line).map { $0.lowercased() }
+                func column(_ names: Set<String>) -> Int? {
+                    let hits = cells.indices.filter { names.contains(cells[$0]) }
+                    return hits.count == 1 ? hits[0] : nil
+                }
+                guard let time = column(["minute (utc)", "minute utc", "start (utc)", "minute start (utc)"]),
+                    let failures = column(["failed", "failures", "errors", "failed requests"]),
+                    let count = column(["eligible", "total", "requests", "total requests"])
+                else { return nil }
+                let run = column(["current streak", "streak", "consecutive minutes"])
+                let rate = column(["rate", "rate (%)", "error rate", "failure rate"])
+                guard cells.count == [time, failures, count, run, rate].compactMap({ $0 }).count else { return nil }
+                minute = time
+                errors = failures
+                total = count
+                streak = run
+                width = cells.count
+            }
+        }
+
+        private static func parse(_ lines: [Quote]) -> Drill? {
+            guard let header = single(lines, { Columns($0) != nil }), let columns = Columns(header.text),
+                let index = lines.firstIndex(where: { $0.line == header.line }), index + 1 < lines.count,
+                lines[index + 1].line == header.line + 1
+            else { return nil }
+            guard Columns.isSeparator(lines[index + 1].text, width: columns.width) else { return nil }
+
+            // Require a single explicitly scoped, consecutive rate rule. Other
+            // aggregations (averages, N of M, missing minutes) are not equivalent.
+            let pattern =
+                #/\b([a-z0-9-]+) consecutive (?:complete |full )?minutes? (above|at least|over|>=|≥|>)\s*([0-9]{1,2})\s*%\** (?:in|for) ([A-Za-z0-9_-]+)(?:\.|$)/#
+            let rules = lines.flatMap { line in line.text.matches(of: pattern).map { (line, $0) } }
+            guard rules.count == 1, let (rule, op) = rules.first, rule.line < header.line,
+                rule.text.lowercased().firstMatch(
+                    of: #/\b(?:not|never|historical|previously|obsolete|formerly|prior)\b/#) == nil,
+                !lines.contains(where: { $0.line > rule.line && $0.line < header.line && $0.text.hasPrefix("#") }),
+                let duration = counts[String(op.1)], let threshold = Int(op.3), threshold > 0,
                 let release = single(lines, { $0.hasPrefix("release:") })?.text.firstMatch(
-                    of: #/^release:\s*"?([0-9]+(?:\.[0-9]+)*)"?\s*$/#),
-                let rule = single(lines, { $0.contains("five consecutive complete minutes") }),
-                rule.text.contains("eligible"), rule.text.contains("Count "),
-                let op = rule.text.firstMatch(
-                    of: #/five consecutive complete minutes (above|at least) ([0-9]{1,2})%\** in ([a-zA-Z0-9_-]+)\./#),
-                let threshold = Int(op.2), threshold > 0,
-                let header = single(
-                    lines, { $0.contains("| Minute (UTC) | Failed | Eligible | Rate | Current streak |") }),
-                let action = single(lines, { $0.contains("In this drill, send the route change at") }),
-                let stamp = action.text.firstMatch(of: #/(\d\d:\d\d) UTC/#), let stated = minute(String(stamp.1)),
-                header.line + 1 < lines.count, header.line < action.line
+                    of: #/^release:\s*"?([0-9]+(?:\.[0-9]+)*)"?\s*$/#)
             else { return nil }
             let project = single(lines, { $0.hasPrefix("project:") })?.text.dropFirst(8)
                 .trimmingCharacters(in: CharacterSet.whitespaces.union(CharacterSet(charactersIn: "\"")))
             var buckets: [Bucket] = []
-            for quote in lines.dropFirst(header.line + 1).prefix(while: { $0.text.hasPrefix("|") }) {
-                let cells = quote.text.split(separator: "|").map { $0.trimmingCharacters(in: .whitespaces) }
-                guard cells.count == 5, let start = minute(cells[0]), let failed = Int(cells[1]),
-                    let eligible = Int(cells[2]), let streak = Int(cells[4]), (1...Int.max / 100).contains(eligible),
-                    (0...eligible).contains(failed), buckets.last.map({ $0.start + 1 == start }) ?? true
+            for quote in lines.dropFirst(index + 2).prefix(while: { $0.text.contains("|") }) {
+                let cells = Columns.cells(quote.text)
+                guard cells.count == columns.width, quote.line == header.line + 2 + buckets.count,
+                    let start = minute(cells[columns.minute]), start < 1439,
+                    let failed = Int(cells[columns.errors]), let eligible = Int(cells[columns.total]),
+                    (1...Int.max / 100).contains(eligible), (0...eligible).contains(failed),
+                    buckets.last.map({ $0.start + 1 == start }) ?? true
                 else { return nil }
+                let streak = columns.streak.flatMap { Int(cells[$0]) }
+                if columns.streak != nil && streak == nil { return nil }
                 buckets.append(.init(start: start, failed: failed, eligible: eligible, streak: streak, source: quote))
             }
-            guard buckets.count >= 5 else { return nil }
+            guard buckets.count >= duration, let last = buckets.last else { return nil }
+            let after = lines.drop(while: { $0.line <= last.source.line }).prefix(while: {
+                !$0.text.trimmingCharacters(in: .whitespaces).hasPrefix("#")
+            })
+            let actionPattern =
+                #/^(?:(?:In this [a-z]+|For this [a-z]+), )?(?:[Ss]end [a-z ]{1,40}|[Rr]oll back|[Ss]witch back|[Rr]evert|[Tt]rigger|[Aa]ct|[Ff]ail over) at \**([0-9]{2}:[0-9]{2}) UTC\**(?:[.,]|$)/#
+            let actions = after.compactMap { line in line.text.firstMatch(of: actionPattern).map { (line, $0) } }
+            guard actions.count == 1, let (action, stamp) = actions.first, let stated = minute(String(stamp.1))
+            else { return nil }
             return Drill(
-                release: String(release.1), environment: String(op.3), project: project, threshold: threshold,
-                inclusive: op.1 == "at least", rule: rule,
-                formula: single(lines) { $0.contains(#"\frac{e_i}{n_i}"#) },
-                action: action, stated: stated, buckets: buckets)
+                release: String(release.1), environment: String(op.4), project: project, threshold: threshold,
+                duration: duration, inclusive: ["at least", "≥", ">="].contains(String(op.2)), rule: rule,
+                formula: single(lines) { $0.contains(#"\min_"#) && $0.contains(#"\frac"#) },
+                action: action, stated: stated, header: header, buckets: buckets)
         }
 
-        private static func training(_ view: ParallelView, path: String, drill: Drill?) -> Observation {
+        private struct Exercise {
+            let sources: [Quote]
+            let project: String
+            let release: String
+            let environment: String
+            let duration: Int
+            let start: Int
+            let stated: Int
+
+            init?(_ line: Quote) {
+                guard line.text.contains("UTC"), !line.text.localizedCaseInsensitiveContains("historical"),
+                    let match = line.text.wholeMatch(
+                        of:
+                            #/For (?:the )?([\p{L}0-9 _-]{1,80}) ([0-9]+(?:\.[0-9]+)*) ([A-Za-z0-9_-]+) (?:exercise|scenario|simulation|drill) (?:starting at|from) ([0-9]{2}:[0-9]{2}) UTC, (?:switch back|roll back|revert|act|fail over) at ([0-9]{2}:[0-9]{2}) UTC after ([a-z0-9-]+) (?:consecutive )?(?:complete |full )?minutes?\.?/#
+                    ),
+                    let start = minute(String(match.4)), let stated = minute(String(match.5)),
+                    let duration = counts[String(match.6)]
+                else { return nil }
+                sources = [line]
+                project = String(match.1)
+                release = String(match.2)
+                environment = String(match.3)
+                self.duration = duration
+                self.start = start
+                self.stated = stated
+            }
+
+            // A schedule also works without narrative text. Require explicit
+            // units and all six scope fields; never infer a column by position.
+            init?(header: Quote, labels: [String], row: Quote) {
+                let values = Columns.cells(row.text)
+                guard values.count == labels.count else { return nil }
+                let fields = Dictionary(uniqueKeysWithValues: zip(labels, values))
+                guard let name = fields["project"], !name.isEmpty,
+                    let version = fields["release"], let region = fields["environment"],
+                    let count = fields["window (minutes)"].flatMap({ counts[$0] }),
+                    let origin = fields["start (utc)"].flatMap(minute),
+                    let action = fields["action (utc)"].flatMap(minute)
+                else { return nil }
+                sources = [row, header]
+                project = name
+                release = version
+                environment = region
+                duration = count
+                start = origin
+                stated = action
+            }
+
+            static func extract(_ lines: [Quote]) -> [Exercise] {
+                var result = lines.compactMap { Exercise($0) }
+                for (offset, line) in lines.enumerated() where line.text.contains("UTC") && line.text.contains("|") {
+                    let labels = Columns.cells(line.text).map { $0.lowercased() }
+                    guard labels.count == 6, Set(labels).count == 6, labels.contains("action (utc)"),
+                        lines.indices.contains(offset + 1), lines[offset + 1].line == line.line + 1,
+                        Columns.isSeparator(lines[offset + 1].text, width: labels.count)
+                    else { continue }
+                    var entries: [Exercise] = []
+                    for row in lines.dropFirst(offset + 2).prefix(while: { $0.text.contains("|") }) {
+                        guard row.line == line.line + 2 + entries.count,
+                            let exercise = Exercise(header: line, labels: labels, row: row)
+                        else {
+                            entries.removeAll()
+                            break
+                        }
+                        entries.append(exercise)
+                    }
+                    result += entries
+                }
+                return result
+            }
+
+            func matches(_ drill: Drill) -> Bool {
+                release == drill.release && environment == drill.environment
+                    && start == drill.buckets.first?.start && duration == drill.duration
+            }
+        }
+
+        private static func training(_ view: ParallelView, path: String, lessons: [Exercise], drill: Drill?)
+            -> Observation
+        {
             guard view.blobs[path] != nil else { return .init(test: .absent) }
-            guard let source = view.texts[path], let drill, let start = drill.buckets.first?.start else {
-                return .init(test: .unknown)
-            }
-            let lines = quotes(source, path: path)
-            let matches = lines.filter {
-                $0.text.contains(" \(drill.release) \(drill.environment) exercise starting at \(display(start))")
-                    && $0.text.hasPrefix("For the ")
-                    && $0.text.contains("after five complete minutes")
-                    && $0.text.contains("switch back at") && !$0.text.lowercased().contains("historical")
-            }
-            guard !matches.isEmpty else { return .init(test: .absent) }
-            let evidence = [drill.action] + matches + [drill.rule] + drill.buckets.map(\.source)
-            guard matches.count == 1, let text = matches.first?.text,
-                let release = text.range(of: " \(drill.release) \(drill.environment) exercise starting at"),
-                release.lowerBound > text.index(text.startIndex, offsetBy: 8)
-            else {
-                return .init(test: .unknown, sources: evidence)
-            }
-            let project = String(text[..<release.lowerBound].dropFirst(8))
+            guard view.texts[path] != nil, let drill else { return .init(test: .unknown) }
+            let matches = lessons.filter { $0.matches(drill) }
+            guard let match = matches.first else { return .init(test: .absent) }
+            let evidence =
+                [drill.action] + matches.flatMap(\.sources) + [drill.rule, drill.header] + drill.buckets.map(\.source)
+            guard matches.count == 1 else { return .init(test: .unknown, sources: evidence) }
+            let project = match.project
             // Require independent scope evidence. A project may identify itself in
             // runbook front matter or via a project overview in an ancestor directory.
             let scoped =
@@ -155,30 +317,36 @@
                     return header.contains("title: " + project) && header.contains("# " + project)
                         && header.contains("release: \"\(drill.release)\"")
                 }
-            guard scoped,
-                let match = text.firstMatch(of: #/switch back at (\d\d:\d\d) UTC/#),
-                let stated = minute(String(match.1)), drill.formulaCheck.test == .agrees,
+
+            guard scoped, drill.formulaCheck.test == .agrees,
                 drill.actionCheck.test == .agrees, let computed = drill.computed.minute
             else { return .init(test: .unknown, sources: evidence) }
             return .init(
-                test: computed == stated ? .agrees : .disagrees, sources: evidence,
-                expected: display(computed), given: display(stated))
+                test: computed == match.stated ? .agrees : .disagrees, sources: evidence,
+                expected: display(computed), given: display(match.stated))
         }
 
         static func findings(_ views: [ParallelView], changed: Set<String>) throws -> [Finding] {
-            let documents = Set(views.flatMap { $0.texts.keys })
-            let manuals = documents.filter { path in
-                views.contains { $0.texts[path]?.contains("five consecutive complete minutes") == true }
-            }
-            let exercises = documents.filter { path in
-                views.contains { $0.texts[path]?.contains("exercise starting at") == true }
+            guard views.count == 4 else { return [] }
+            // Parse each bounded snapshot once. A narrative mention of a window
+            // or clock time alone is insufficient to identify a counter exercise.
+            var manuals = [String: [Drill?]]()
+            var exercises = [String: [[Exercise]]]()
+            for path in Set(views.flatMap { $0.texts.keys }).sorted() {
+                try Task.checkCancellation()
+                let documents = views.map { view -> [Quote] in
+                    guard let text = view.texts[path], text.contains("UTC") else { return [] }
+                    return quotes(text, path: path)
+                }
+                let drills = documents.map(parse)
+                if drills.contains(where: { $0 != nil }) { manuals[path] = drills }
+                let lessons = documents.map(Exercise.extract)
+                if lessons.contains(where: { !$0.isEmpty }) { exercises[path] = lessons }
             }
             guard manuals.count * exercises.count <= 512 else { throw ParallelComparison.Failure.budget }
             var findings: [Finding] = []
-            for path in manuals {
+            for (path, drills) in manuals {
                 try Task.checkCancellation()
-                let drills = views.map { parse($0, path: path) }
-                guard drills.contains(where: { $0 != nil }) else { continue }
                 if changed.contains(path) {
                     for (topic, field) in [("formula", \Drill.formulaCheck), ("timing", \Drill.actionCheck)] {
                         let states: [Observation] = views.indices.map { index in
@@ -191,25 +359,24 @@
                         }
                     }
                 }
-                for peer in exercises
+                for (peer, lessons) in exercises
                 where peer != path
                     && (changed.contains(path) || changed.contains(peer))
                 {
                     try Task.checkCancellation()
-                    let observations = views.indices.map { training(views[$0], path: peer, drill: drills[$0]) }
+                    let observations = views.indices.map {
+                        training(views[$0], path: peer, lessons: lessons[$0], drill: drills[$0])
+                    }
                     guard
                         observations.contains(where: {
                             $0.test == .disagrees || !$0.sources.isEmpty && $0.test == .unknown
                         })
                     else { continue }
-                    let ambiguous =
-                        manuals.filter { manual in
-                            guard let drill = parse(views[3], path: manual), let stamp = drill.buckets.first?.start
-                            else { return false }
-                            let signature =
-                                " \(drill.release) \(drill.environment) exercise starting at \(display(stamp))"
-                            return views[3].texts[peer]?.contains(signature) == true
+                    let ambiguous = views.indices.contains { i in
+                        manuals.values.compactMap { $0[i] }.filter { candidate in
+                            lessons[i].contains { $0.matches(candidate) }
                         }.count > 1
+                    }
                     findings.append(
                         Finding(
                             id: "training:" + path + "\n" + peer, topic: "training",

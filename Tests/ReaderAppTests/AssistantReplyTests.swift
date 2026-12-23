@@ -49,6 +49,7 @@ final class AssistantReplyTests: XCTestCase {
         XCTAssertTrue(result.partial)
         let findings = AssistantFindings.analysis(result.turn, source: source, project: project)
         XCTAssertEqual(findings.items.map(\.replacement), [fix, fix])
+        XCTAssertTrue(result.turn.evidence.allSatisfy { $0.projectRevision == project.revision })
         XCTAssertEqual(result.turn.evidence.compactMap { project.resolve($0)?.0 }, [urls.first, urls.other])
         XCTAssertEqual(
             result.turn.evidence.compactMap { findings.fileLabel(for: $0) }, ["1 · Timer.md", "2 · Timer.md"])
@@ -372,7 +373,7 @@ final class AssistantReplyTests: XCTestCase {
         func testIncludingFilesNeedsFreshConsentAndRejectsReplacementDuringApproval() async throws {
             let urls = try fixtures()
             let chat = try await chat(urls.first, external: true)
-            AssistantPermission(provider: .codex, defaults: chat.services.defaults).mode = .always
+            AssistantPermission(provider: .codex, defaults: chat.services.defaults).mode = .connected
             try start(chat)
             chat.includeFilesInReply([urls.other])
             var count = 0
@@ -397,7 +398,7 @@ final class AssistantReplyTests: XCTestCase {
             let urls = try fixtures()
             let assistant = try await chat(urls.first, external: true)
             assistant.relatedRoot = { urls.first.deletingLastPathComponent() }
-            AssistantPermission(provider: .codex, defaults: assistant.services.defaults).mode = .always
+            AssistantPermission(provider: .codex, defaults: assistant.services.defaults).mode = .connected
             let bytes = try Data(contentsOf: urls.other)
             let range = (String(decoding: bytes, as: UTF8.self) as NSString).range(of: line)
             XCTAssertTrue(assistant.includePassages([.init(url: urls.other, bytes: bytes, range: range)]))

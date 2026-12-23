@@ -10,6 +10,14 @@
             AssistantInstallation(provider: provider, executable: URL(fileURLWithPath: "/never-run"), options: options)
         }
 
+        func testLiveBenchmarkRequiresTerraAndLowReasoning() {
+            XCTAssertTrue(LiveCodex.permits(installation(.codex, .init(model: "gpt-6.1-terra", effort: "low"))))
+            XCTAssertFalse(LiveCodex.permits(installation(.codex, .init())))
+            XCTAssertFalse(LiveCodex.permits(installation(.codex, .init(model: "gpt-6.2-sol", effort: "low"))))
+            XCTAssertFalse(LiveCodex.permits(installation(.codex, .init(model: LiveCodex.model, effort: "high"))))
+            XCTAssertFalse(LiveCodex.permits(installation(.claude, LiveCodex.options)))
+        }
+
         func testDefaultAndSelectedArgumentsKeepSandboxAndStdinIntact() throws {
             for provider in AssistantProvider.allCases {
                 let base = provider == .codex ? ReviewAssistantCodex.arguments : ReviewAssistantClaude.arguments
@@ -49,7 +57,7 @@
             let name = UUID().uuidString
             let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
             defer { defaults.removePersistentDomain(forName: name) }
-            let first = AssistantModelOptions(model: "gpt-6.2-sol", effort: "medium")
+            let first = AssistantModelOptions(model: LiveCodex.model, effort: "medium")
             let second = AssistantModelOptions(model: "sonnet", effort: "max")
             XCTAssertTrue(first.save(for: .codex, defaults: defaults))
             let request = installation(.codex, .load(for: .codex, defaults: defaults))

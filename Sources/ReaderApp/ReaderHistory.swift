@@ -8,6 +8,11 @@ struct ReaderHistory {
         var readingViewport: CGPoint?
     }
 
+    struct ReadingPlace: Equatable {
+        let passage: PassagePosition
+        let digest: Data
+    }
+
     struct Entry: Equatable {
         let url: URL
         var fragment: String?
@@ -16,6 +21,12 @@ struct ReaderHistory {
         // A link may leave the original project. Back and Forward should
         // restore the folder the reader was browsing, even across checkouts.
         var browsingRoot: URL?
+        // Tie a Discover return to this visit, even if a document is visited repeatedly.
+        var discoveryReturn: UUID?
+        // The source tab keeps its own history. Only this visit can return to
+        // the pinned investigation, even when the same URL is opened again.
+        var exploreVisit: UUID?
+        var readingPlace: ReadingPlace?
         // A path selected from Git may have no corresponding file or folder on disk.
         let snapshotRoot: URL?
 
@@ -35,6 +46,14 @@ struct ReaderHistory {
 
     var canGoBack: Bool { !back.isEmpty }
     var canGoForward: Bool { !forward.isEmpty }
+
+    mutating func rememberExploreVisit(_ id: UUID) {
+        current?.exploreVisit = id
+    }
+
+    mutating func rememberReadingPlace(_ place: ReadingPlace?) {
+        current?.readingPlace = place
+    }
 
     mutating func rememberBrowsingRoot(_ root: URL) {
         current?.browsingRoot = root

@@ -19,6 +19,15 @@ final class ReaderReviewFlow {
     var onRefresh: (() -> Void)?
     var onHandoffStatusChange: (() -> Void)?
     var branchScope: (() -> ReviewBranchScope?)?
+    private var grantID: ProjectFolderIdentity?
+    private var grant: URL?
+    var projectGrant: URL? {
+        get { grantID != nil && grant.flatMap(ProjectFolderIdentity.init) == grantID ? grant : nil }
+        set {
+            grant = newValue
+            grantID = newValue.flatMap(ProjectFolderIdentity.init)
+        }
+    }
     var hasGitHubOrigin: ((URL) -> Bool)?
     var preferredPull: (() -> GitHubReviewClient.Pull?)?
 
@@ -103,7 +112,9 @@ final class ReaderReviewFlow {
         guard let root else { return }
         inspection?.cancel()
         inspection = Task { [weak self] in
-            let check = Task.detached(priority: .utility) { Self.historyStatus(root: root) }
+            let check = Task.detached(priority: .utility) { [projectGrant = self?.projectGrant] in
+                Self.historyStatus(root: root, projectGrant: projectGrant)
+            }
             let status = await withTaskCancellationHandler(
                 operation: { await check.value }, onCancel: { check.cancel() })
             guard !Task.isCancelled else { return }
@@ -112,8 +123,8 @@ final class ReaderReviewFlow {
         }
     }
 
-    nonisolated static func historyStatus(root: URL) -> (exists: Bool, changed: Bool) {
-        let store = ReviewCheckpointStore(root: root)
+    nonisolated static func historyStatus(root: URL, projectGrant: URL? = nil) -> (exists: Bool, changed: Bool) {
+        let store = ReviewCheckpointStore(root: root, projectGrant: projectGrant)
         // Keep history reachable for diagnostics even if no saved snapshot could be read.
         var unreadable = false
         do {
@@ -161,7 +172,9 @@ final class ReaderReviewFlow {
         let branch = request == nil ? branchScope?() : nil
         let pull = branch?.isReady == true ? preferredPull?() : nil
         let workspace = ReviewWorkspace(
-            root: root, drafts: drafts, checking: checking, branch: branch, prefersGitHub: pull != nil)
+            root: root, drafts: drafts, checking: checking,
+            store: ReviewCheckpointStore(root: root, projectGrant: projectGrant), branch: branch,
+            prefersGitHub: pull != nil)
         workspace.activeDocumentURL = document
         if let request {
             workspace.onReturnFeedback = { [weak self, weak request] text in

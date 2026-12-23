@@ -1,0 +1,16 @@
+selection	required	wrongScope
+rio/monitores.md:2	material.md:2	material.md:3
+rio/monitores.md:3	material.md:4	material.md:5
+rio/monitores.md:4	percurso.md:2,pessoas.md:2	percurso.md:3,pessoas.md:3
+rio/monitores.md:5	material.md:6	percurso.md:4
+rio/monitores.md:6	-	-
+spoor/dienst.md:2	ritten.md:2	ritten.md:3,ritten.md:4
+spoor/dienst.md:3	overstap.md:2	overstap.md:3
+spoor/dienst.md:4	ritten.md:5	ritten.md:6
+spoor/dienst.md:5	gevonden.md:2,overstap.md:4	gevonden.md:3,gevonden.md:4
+spoor/dienst.md:6	-	-
+mecz/zawody.md:2	start.md:2	start.md:3
+mecz/zawody.md:3	start.md:4	start.md:5
+mecz/zawody.md:4	zwroty.md:2,biuro.md:2	zwroty.md:3,zwroty.md:4
+mecz/zawody.md:5	biuro.md:3	biuro.md:4
+mecz/zawody.md:6	-	-

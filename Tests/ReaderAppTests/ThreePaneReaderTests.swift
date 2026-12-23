@@ -56,7 +56,7 @@ final class ThreePaneReaderTests: XCTestCase {
         let effectiveWidth = try XCTUnwrap(window.contentView?.bounds.width)
         XCTAssertGreaterThanOrEqual(effectiveWidth, 520)
         XCTAssertTrue(outline.isCollapsed)
-        XCTAssertGreaterThanOrEqual(document.viewController.view.frame.width, 310)
+        XCTAssertGreaterThanOrEqual(document.viewController.view.frame.width, document.minimumThickness)
         XCTAssertLessThanOrEqual(document.viewController.view.frame.width, effectiveWidth)
         XCTAssertTrue(window.toolbar?.items.contains { $0.view === path } == true)
     }

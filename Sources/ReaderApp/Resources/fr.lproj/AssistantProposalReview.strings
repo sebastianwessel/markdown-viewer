@@ -7,3 +7,5 @@
 "line" = "Ligne %ld";
 "scope" = "Seules les modifications sélectionnées seront incluses. Rien ne sera envoyé pour le moment.";
 "include" = "Inclure les modifications";
+"separator" = "Le séparateur entre les nombres change aussi.";
+"draft" = "Ouvrir le brouillon";

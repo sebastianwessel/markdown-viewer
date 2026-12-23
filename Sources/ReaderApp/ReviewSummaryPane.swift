@@ -136,10 +136,14 @@ final class ReviewSummaryModel: ObservableObject {
         }
     }
 
-    func focus(_ index: Int, snapshot: UUID?) {
+    func activate(_ index: Int, snapshot: UUID) {
         guard available, snapshot == input?.id, brief?.items.indices.contains(index) == true else { return }
-        failed = nil
-        selected = index
+        if checked.contains(index) || dismissed.contains(index) {
+            failed = nil
+            selected = index
+        } else {
+            show(index, comment: false, snapshot: snapshot)
+        }
     }
 
     func show(_ index: Int, comment: Bool, snapshot: UUID? = nil) {
@@ -172,8 +176,8 @@ struct ReviewSummaryPane: View {
                     Label(
                         model.showsOverview
                             ? summaryString("backToFile")
-                            : model.pullNumber.map { String(format: summaryString("prOverview"), $0) }
-                                ?? summaryString("overview"),
+                            : model.pullNumber.map { String(format: summaryString("prFiles"), $0) }
+                                ?? summaryString("branchFiles"),
                         systemImage: model.showsOverview ? "chevron.backward" : "doc.on.doc"
                     ).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
                 }.buttonStyle(.link).padding(10)
@@ -198,8 +202,8 @@ struct ReviewSummaryPane: View {
     }
 
     @ViewBuilder private var fileSummary: some View {
-        if let brief = model.brief {
-            let count = brief.items.count
+        if let brief = model.brief, let snapshot = model.input?.id {
+            let count = model.visibleCount
             if count == 0 {
                 Text(
                     summaryString(
@@ -216,8 +220,8 @@ struct ReviewSummaryPane: View {
                                 Text(String(format: summaryString("more"), brief.omittedCount))
                                     .font(.caption).foregroundStyle(detail).padding(8)
                             }
-                            ForEach(0..<model.visibleCount, id: \.self) { i in
-                                card(i, item: brief.items[i], snapshot: model.input?.id).id(i)
+                            ForEach(0..<count, id: \.self) { i in
+                                card(i, item: brief.items[i], snapshot: snapshot).id(i)
                             }
                         }.padding(.vertical, ReaderChrome.gap)
                     }
@@ -227,7 +231,7 @@ struct ReviewSummaryPane: View {
                     .onChange(of: model.position) { _, target in
                         if let target { proxy.scrollTo(target) }
                     }
-                }.id(model.input?.id)
+                }.id(snapshot)
             }
         } else {
             ProgressView(summaryString("loading")).controlSize(.small).padding()
@@ -235,7 +239,7 @@ struct ReviewSummaryPane: View {
         }
     }
 
-    @ViewBuilder private func card(_ index: Int, item: ReviewBrief.Item, snapshot: UUID?) -> some View {
+    @ViewBuilder private func card(_ index: Int, item: ReviewBrief.Item, snapshot: UUID) -> some View {
         let checked = model.checked.contains(index)
         let dismissed = model.dismissed.contains(index)
         let selected = (model.position ?? 0) == index
@@ -244,18 +248,16 @@ struct ReviewSummaryPane: View {
             ReviewCardButton(
                 title: Text(verbatim: item.transition == nil ? item.section + " · " + item.title : item.changeTitle),
                 context: dismissed
-                    ? overviewString("dismissed") : checked ? overviewString("reviewed") : item.rationale,
+                    ? overviewString("dismissed")
+                    : checked
+                        ? overviewString("reviewed")
+                        : summaryString("show") + " · " + (item.current ?? item.before ?? item.section),
                 symbol: dismissed
-                    ? "minus.circle" : checked ? "checkmark.circle" : item.priority == .high ? "flag" : "text.alignleft"
-            ) { model.focus(index, snapshot: snapshot) }
+                    ? "minus.circle" : checked ? "checkmark.circle" : "text.alignleft"
+            ) { model.activate(index, snapshot: snapshot) }
         } else {
             VStack(alignment: .leading, spacing: ReaderChrome.gap) {
                 HStack(spacing: 4) {
-                    if item.priority == .high && !checked && !dismissed {
-                        Image(systemName: "flag.fill").font(.caption)
-                            .foregroundStyle(Color.accentColor)
-                            .help(item.priority.title).accessibilityLabel(item.priority.title)
-                    }
                     Text(verbatim: item.section).font(.callout.weight(.medium))
                         .foregroundStyle(detail).lineLimit(1).truncationMode(.middle).help(item.section)
                     Spacer(minLength: 0)
@@ -287,11 +289,11 @@ struct ReviewSummaryPane: View {
                             }.frame(minHeight: 24).contentShape(Rectangle())
                         }
                         .buttonStyle(.plain).reviewHover()
-                        .help(item.rationale)
+                        .help(overviewString(expanded ? "lessDetail" : "moreDetail"))
                         .accessibilityValue(overviewString(expanded ? "lessDetail" : "moreDetail"))
                     } else {
                         Text(verbatim: item.title).font(.headline).foregroundStyle(ink)
-                            .fixedSize(horizontal: false, vertical: true).help(item.rationale)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                     if expanded || item.transition == nil {
                         VStack(alignment: .leading, spacing: 4) {

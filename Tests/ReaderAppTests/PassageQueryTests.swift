@@ -119,7 +119,7 @@ final class PassageQueryTests: XCTestCase {
         XCTAssertTrue(hit.quote.contains("ADR-002"))
         try Data("Apply ADR-003.".utf8).write(to: file)
         let second = try RelatedPassageIndex.scan(
-            root: root, document: doc, source: text, focus: "ADR-002", previous: first)
+            root: root, document: doc, source: text, focus: "ADR-002", previous: first.library)
         XCTAssertFalse(hit.current)
         XCTAssertTrue(second.matches.isEmpty)
     }

@@ -17,13 +17,13 @@
 "unavailable" = "This passage couldn’t be shown. Try the full comparison.";
 "summarize" = "Analyze File Changes…";
 "backToFile" = "Back to this file";
-"overview" = "Branch overview";
-"prOverview" = "PR #%d overview";
+"branchFiles" = "Changed files on this branch";
+"prFiles" = "Changed files in PR #%d";
 "localOnly" = "Select the files to summarize with Apple Intelligence. Your changes stay on this Mac.";
 "batch" = "Select from the next %d files";
 "oneFile" = "Show the remaining file";
 "stop" = "Stop";
-"processed" = "%d of %d files processed";
+"summarized" = "%d of %d files summarized";
 "inspect" = "Open this file to review its changes directly.";
 "noText" = "No text changed.";
 "limit" = "Only the first 100 files can be summarized here.";

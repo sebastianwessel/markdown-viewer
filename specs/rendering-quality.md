@@ -1,6 +1,6 @@
 # Rendering quality and GitHub compatibility
 
-Treat this as a high-priority release check alongside the [interaction review](native-review.md) and [existing work](worklist.md). Run it before changing the parser, renderer, source mapping, media policy, typography or Quick Look packaging. The [verification record](verification.md) distinguishes evidence from manual checks.
+Use this corpus to compare changes affecting parsing, rendering, source mapping, media, typography or Quick Look packaging. Select the affected surfaces and check their [interactions](native-review.md) against the previous behavior. The [verification record](verification.md) distinguishes evidence from manual checks.
 
 ## Read, Live and Source
 
@@ -42,6 +42,8 @@ The following files are local. Keep each document beside its assets. The three M
 
 ## Repeat the checks
 
+The dimensions and text sizes below reproduce earlier tests. Check that the same content remains readable, selectable and correctly mapped at nearby sizes, especially when wrapping changes.
+
 From the repository root, use the locked dependency versions.
 
 ```sh
@@ -52,7 +54,7 @@ xcrun swift test --force-resolved-versions --filter 'RenderingCorpusTests|Render
 - **Edit.** Add a bold word and emoji before the shared sentence. Switch between Live and Source at 560 pt total window width. Check draft coordinates and that disk contents are unchanged. In a disposable copy, toggle a nested task in Live and Source with ⌘Return. Undo, redo, save and reopen. A fenced example must remain literal.
 - **Author GitHub Markdown.** Convert a paragraph to a warning, then change it to a tip and restore plain text. Add a footnote after an emoji, wrap a selection with Collapsible Section and insert a divider. Check each single-step undo, slash command replacement and preservation of CRLF endings. Reopen in Read to verify the footnote jump and disclosure boundary. Check that the same commands cannot rewrite literal examples in code or front matter.
 - **Compare.** At 640 pt total width, prepend a different phrase and emoji to the older revision. Capture the same sentence independently on both sides. Resolve each annotation to its original revision. Check the citation after media as well as the first one.
-- **Quick Look.** The automated run mounts the preview controller in a 320 pt AppKit window. For release sign-off repeat through Finder with Space on a clean Mac. Check the selected extension, granted sibling access, disclosure contents, offline behavior and keyboard navigation. The controller test sets the reading size directly.
+- **Quick Look.** The automated run mounts the preview controller in a 320 pt AppKit window. To verify Finder integration, repeat with Space on a clean Mac. Check the selected extension, granted sibling access, disclosure contents, offline behavior and keyboard navigation. The controller test sets the reading size directly.
 - **Accessibility.** Try VoiceOver on task state, alert type, description, missing-image text, code and diagnostic. Check increased contrast, zoom and keyboard traversal. A string on an image does not establish spoken output, flow order or equation semantics.
 
 ## Decisions and open limits

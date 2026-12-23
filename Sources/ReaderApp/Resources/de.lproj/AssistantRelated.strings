@@ -10,7 +10,6 @@
 "semantic" = "%ld Dateien in %@ · Bedeutung und Stichwörter";
 "words" = "%ld Dateien in %@ · Stichwörter";
 "filter" = "Dateien filtern";
-"partial" = "Einige Dateien oder Passagen konnten nicht geprüft werden.";
 "empty" = "Keine weiteren passenden Markdown-Dateien in diesem Ordner.";
 "searching" = "Verwandte Dateien auf diesem Mac suchen …";
 "failed" = "Ordner nicht lesbar. Du kannst Dateien weiterhin manuell auswählen.";

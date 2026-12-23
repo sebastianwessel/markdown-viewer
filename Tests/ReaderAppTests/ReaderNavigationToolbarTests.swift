@@ -113,7 +113,8 @@ final class ReaderNavigationToolbarTests: XCTestCase {
         XCTAssertTrue(overflow.frame.width > 0)
         let filename = try XCTUnwrap(path.subviews.compactMap { $0 as? NSTextField }.first)
         XCTAssertEqual(filename.stringValue, names.last)
-        XCTAssertGreaterThan(filename.frame.width, 40)
+        XCTAssertFalse(filename.visibleRect.isEmpty)
+        XCTAssertTrue(path.bounds.contains(filename.frame))
         XCTAssertFalse(filename.frame.intersects(overflow.frame))
     }
 }

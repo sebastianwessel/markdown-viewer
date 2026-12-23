@@ -102,10 +102,10 @@
             let sheet = try XCTUnwrap(window.attachedSheet)
             XCTAssertEqual(sheet.title, timelineString("sinceVisit"))
             window.endSheet(sheet)
-            ReviewSidebar.clearRecents(defaults: defaults)
+            WorkspaceFiles.clearRecents(defaults: defaults)
             XCTAssertNil(timeline.bar.onVisit)
             XCTAssertFalse(timeline.canCompareVisit)
-            XCTAssertFalse(ReviewSidebar.hasRecents(defaults: defaults))
+            XCTAssertFalse(WorkspaceFiles.hasRecents(defaults: defaults))
         }
 
         func testMatchingRequiresTheSameFileAndWorkingRevision() async throws {

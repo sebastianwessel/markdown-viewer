@@ -72,6 +72,58 @@ final class AssistantOverviewTests: XCTestCase {
     }
 
     @MainActor
+    func testActivatingAnOpenFindingShowsOnlyOneVerifiedLocalPassage() throws {
+        let model = AssistantOverview()
+        let source = "Timeout 15\nTimeout 30\nRepeat\nRepeat"
+        let turn = answer(
+            """
+            [conflict] Which value? [[cite:Timeout 15]] [[cite:Timeout 30]]
+            [risk] Check the value [[cite:Timeout 30]] => Timeout 15
+            [question] Where? [[cite:Repeat]]
+            """, in: source)
+        model.load(source: source, turn: turn)
+        let revision = model.revision
+        let passage = try XCTUnwrap(model.findings.items.dropFirst().first?.evidence.first)
+        var actions = [AssistantOverview.Action]()
+        model.onAction = { actions.append($0) }
+        model.canEdit = true
+        model.activate(1, revision: revision)
+        XCTAssertEqual(model.selection, 1)
+        model.revealsSourceOnActivation = true
+        for index in [0, 2] {
+            model.activate(index, revision: revision)
+            XCTAssertEqual(model.selection, index)
+        }
+        XCTAssertTrue(actions.isEmpty)
+        model.activate(1, revision: revision)
+        XCTAssertEqual(model.selection, 1)
+        XCTAssertEqual(actions, [.show(passage)])
+        XCTAssertTrue(model.status.isEmpty)
+        for marker in [AssistantOverview.Status.reviewed, .dismissed] {
+            model.mark(1, marker, revision: revision)
+            model.go(to: 0)
+            model.activate(1, revision: revision)
+            XCTAssertEqual(model.selection, 1)
+        }
+        model.mark(1, nil, revision: revision)
+        model.load(source: source, turn: turn)
+        model.activate(1, revision: revision)
+        model.stale = true
+        model.activate(1, revision: model.revision)
+        XCTAssertEqual(model.selection, 0)
+        XCTAssertEqual(actions, [.show(passage)])
+
+        let edit = answer("Replace timeout [[cite:Timeout 30]]", in: source)
+        model.load(
+            source: source,
+            turn: .init(
+                question: edit.question, answer: edit.answer, evidence: edit.evidence, proposals: [1: "Timeout 15"]))
+        XCTAssertTrue(try XCTUnwrap(model.findings.items.first).isProposal)
+        model.activate(0, revision: model.revision)
+        XCTAssertEqual(actions, [.show(passage)])
+    }
+
+    @MainActor
     func testStructuredAnalysisRequiresVerifiedCitationsForChangesAndComments() throws {
         let source = "🕐\nTimeout 15\nTimeout 30\nRepeat\nRepeat"
         let turn = answer(
@@ -211,6 +263,12 @@ final class AssistantOverviewTests: XCTestCase {
         model.canComment = true
         model.perform(.comment, at: 0, revision: model.revision)
         XCTAssertEqual(requests, [.comment(try XCTUnwrap(issue.evidence.first), issue.text)])
+        let single = answer("[risk] Check spec [[cite:Request timeout: 30 seconds.]]", in: project.source)
+        model.load(source: project.source, turn: single, project: project)
+        XCTAssertEqual(model.findings.items.first?.evidence.count, 1)
+        model.revealsSourceOnActivation = true
+        model.activate(0, revision: model.revision)
+        XCTAssertEqual(requests.count, 1)
         model.load(source: project.source + "!", turn: turn, project: project)
         XCTAssertTrue(model.findings.partial)
         XCTAssertEqual(model.total, 0)

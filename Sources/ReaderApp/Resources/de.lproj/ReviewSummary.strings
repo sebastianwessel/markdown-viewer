@@ -17,13 +17,13 @@
 "unavailable" = "Diese Stelle konnte nicht angezeigt werden. Prüfe den vollständigen Vergleich.";
 "summarize" = "Dateiänderungen analysieren …";
 "backToFile" = "Zurück zur Datei";
-"overview" = "Branch-Übersicht";
-"prOverview" = "Überblick zu PR #%d";
+"branchFiles" = "Geänderte Dateien in diesem Branch";
+"prFiles" = "Geänderte Dateien in PR #%d";
 "localOnly" = "Wähle Dateien für die Zusammenfassung mit Apple Intelligence aus. Die Änderungen bleiben auf diesem Mac.";
 "batch" = "Aus den nächsten %d Dateien wählen";
 "oneFile" = "Verbleibende Datei anzeigen";
 "stop" = "Stoppen";
-"processed" = "%d von %d Dateien verarbeitet";
+"summarized" = "%d von %d Dateien zusammengefasst";
 "inspect" = "Öffne diese Datei, um die Änderungen direkt zu prüfen.";
 "noText" = "Keine Textänderungen.";
 "limit" = "Hier lassen sich die ersten 100 Dateien zusammenfassen.";

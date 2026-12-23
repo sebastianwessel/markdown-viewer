@@ -122,6 +122,8 @@ final class MarkdownDocument {
             var followsAlertTitle = false
             var codeToCopy = ""
             var fallbackStart: Int?
+            var followsBreak = false
+            var continuation: (line: Int, offset: Int)?
             for run in parsed[range].runs {
                 if skipFollowingTaskSpace, taskPrefixLength == 0 {
                     if let first = parsed[run.range].characters.first, first == " " || first == "\t" { taskPrefixLength = 1 }
@@ -140,7 +142,19 @@ final class MarkdownDocument {
                 }
                 let base = ReaderTextStyle.attributes(for: run, block: block, style: style)
                 let inline = run.inlinePresentationIntent ?? []
-                let position = run.markdownSourcePosition.map { table == nil ? $0 : sourceLines.tablePosition($0) }
+                let position = run.markdownSourcePosition.map { position in
+                    if table != nil { return sourceLines.tablePosition(position) }
+                    if followsBreak {
+                        continuation = sourceLines.continuationOffset(for: content, at: position, after: sourceCursor)
+                    }
+                    guard let continuation, position.startLine == continuation.line,
+                        position.endLine == continuation.line
+                    else { return position }
+                    return .init(
+                        startLine: position.startLine, startColumn: position.startColumn + continuation.offset,
+                        endLine: position.endLine, endColumn: position.endColumn + continuation.offset)
+                }
+                followsBreak = !inline.intersection([.softBreak, .lineBreak]).isEmpty
                 if inline.contains(.inlineHTML) || inline.contains(.blockHTML) {
                     let sourceRange = position.flatMap { self.sourceRange(of: $0) }
                     if let sourceRange { sourceCursor = max(sourceCursor, sourceRange.upperBound) }

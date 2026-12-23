@@ -148,7 +148,8 @@ final class ReviewSidebarTests: XCTestCase {
             XCTAssertGreaterThan(badge.frame.width, 6)
             let rect = badge.convert(badge.bounds, to: cell)
             XCTAssertLessThanOrEqual(rect.maxX, cell.bounds.maxX)
-            XCTAssertGreaterThan(rect.minX, 30)
+            let label = try XCTUnwrap(cell.textField)
+            XCTAssertFalse(rect.intersects(label.convert(label.bounds, to: cell)))
             XCTAssertEqual(cell.textField?.accessibilityLabel(), cell.accessibilityLabel())
             XCTAssertEqual(cell.textField?.stringValue, url.lastPathComponent)
             shapes.insert(try XCTUnwrap(badge.image?.tiffRepresentation))
@@ -593,7 +594,11 @@ final class ReviewSidebarTests: XCTestCase {
         XCTAssertFalse(create.isHidden)
         XCTAssertNotNil(create.image)
         XCTAssertTrue(create.toolTip?.contains("⌘N") == true)
-        XCTAssertGreaterThan(sidebar.locations.menu.bounds.width, 60)
+        let locations = sidebar.locations.menu
+        XCTAssertFalse(locations.visibleRect.isEmpty)
+        XCTAssertFalse(
+            locations.convert(locations.bounds, to: sidebar.view).intersects(
+                create.convert(create.bounds, to: sidebar.view)))
         let center = NSPoint(x: create.frame.midX, y: create.frame.midY)
         XCTAssertTrue(sidebar.view.hitTest(sidebar.view.convert(center, to: sidebar.view.superview)) === create)
         XCTAssertEqual(sidebar.draftDirectory?.path, root.path)
@@ -862,9 +867,9 @@ final class ReviewSidebarTests: XCTestCase {
             XCTAssertEqual(outline.numberOfRows, 1)
         }
         defaults.set("keep", forKey: "ReaderRecentFilesPreference")
-        XCTAssertTrue(ReviewSidebar.hasRecents(defaults: defaults))
-        ReviewSidebar.clearRecents(defaults: defaults)
-        XCTAssertFalse(ReviewSidebar.hasRecents(defaults: defaults))
+        XCTAssertTrue(WorkspaceFiles.hasRecents(defaults: defaults))
+        WorkspaceFiles.clearRecents(defaults: defaults)
+        XCTAssertFalse(WorkspaceFiles.hasRecents(defaults: defaults))
         XCTAssertEqual(defaults.string(forKey: "ReaderRecentFilesPreference"), "keep")
         for sidebar in sidebars {
             let (scope, outline) = try controls(sidebar)

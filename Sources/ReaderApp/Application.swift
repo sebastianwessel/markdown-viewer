@@ -1,9 +1,9 @@
-import ReaderRendering
 import AppKit
+import ReaderRendering
 import UniformTypeIdentifiers
 
 // SwiftPM resolves resources separately when running the executable outside its app bundle.
-private let appStringsBundle: Bundle = Bundle.main.bundleURL.pathExtension == "app" ? .main : .module
+let appStringsBundle: Bundle = Bundle.main.bundleURL.pathExtension == "app" ? .main : .module
 
 func localized(_ key: String, table: String? = nil) -> String {
     appStringsBundle.localizedString(forKey: key, value: nil, table: table)
@@ -77,15 +77,17 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         preferences.sizeChanged = { [weak self] size in
             self?.writing.textSize = size
-            self?.readers.values.forEach { $0.setTextSize(size) }
+            guard let self else { return }
+            for reader in readers.values { reader.setTextSize(size) }
         }
         #if !APP_STORE
             NotificationCenter.default.addObserver(
                 self, selector: #selector(showToolSetup), name: .readerShowToolSetup, object: nil)
         #endif
         NSApp.mainMenu = makeMenu()
-        NotificationCenter.default.addObserver(self, selector: #selector(windowBecameKey(_:)),
-                                               name: NSWindow.didBecomeKeyNotification, object: nil)
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(windowBecameKey(_:)),
+            name: NSWindow.didBecomeKeyNotification, object: nil)
         NotificationCenter.default.addObserver(
             self, selector: #selector(sheetEnded),
             name: NSWindow.didEndSheetNotification, object: nil)
@@ -337,14 +339,15 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
             reader.refreshIfChanged()
             return present(reader, replacing: origin)
         }
-        let reader = showReader(root: root, document: url, replacing: origin)
-        reader?.openedProjectRoot = origin?.openedProjectRoot
-        return reader
+        return showReader(root: root, document: url, replacing: origin, inheritAccess: true)
     }
 
-    private func showReader(root: URL?, document: URL?, replacing origin: ReaderWindow?) -> ReaderWindow? {
+    private func showReader(
+        root: URL?, document: URL?, replacing origin: ReaderWindow?, inheritAccess: Bool = false
+    ) -> ReaderWindow? {
         do {
             let reader = try ReaderWindow(root: root, document: document, textSize: preferences.textSize)
+            if inheritAccess { reader.inheritProjectAccess(from: origin) }
             register(reader)
             return present(reader, replacing: origin)
         } catch {
@@ -370,14 +373,17 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
     // Explicit destinations keep the originating tab intact, even when it is a
     // folder with no selected file. Routine Open still respects system settings.
     @discardableResult
-    private func openSibling(of origin: ReaderWindow, document: URL?, destination: ReaderOpenDestination)
+    private func openSibling(
+        of origin: ReaderWindow, document: URL?, destination: ReaderOpenDestination, root: URL? = nil
+    )
         -> ReaderWindow?
     {
         guard let host = origin.window, host.attachedSheet == nil else { return nil }
         do {
-            let sibling = try ReaderWindow(root: origin.treeRoot, document: document, textSize: preferences.textSize)
+            let sibling = try ReaderWindow(
+                root: root ?? origin.treeRoot, document: document, textSize: preferences.textSize)
             guard let window = sibling.window else { return nil }
-            sibling.openedProjectRoot = origin.openedProjectRoot
+            sibling.inheritProjectAccess(from: origin)
             register(sibling)
             if let root = sibling.treeRoot { workspace.remember(root) }
             switch destination {
@@ -415,6 +421,10 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
         reader.onNewTab = { [weak self, weak reader] in
             guard let reader else { return }
             self?.openSibling(of: reader, document: nil, destination: .tab)
+        }
+        reader.onFolderReviewTab = { [weak self, weak reader] in
+            guard let reader, let root = reader.knowledgeRoot else { return nil }
+            return self?.openSibling(of: reader, document: nil, destination: .tab, root: root)
         }
         reader.onOpenSourceTab = { [weak self, weak reader] url in
             guard let reader, ReaderWindow.isReadableOriginal(url) else { return nil }
@@ -537,7 +547,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let clear = menu.addItem(
                 withTitle: localized("Clear Menu"), action: #selector(clearRecents), keyEquivalent: "")
             clear.target = self
-            clear.isEnabled = !urls.isEmpty || ReviewSidebar.hasRecents() || workspace.hasSavedRoot
+            clear.isEnabled = !urls.isEmpty || WorkspaceFiles.hasRecents() || workspace.hasSavedRoot
         } else if menu === baselineMenu {
             menu.removeAllItems()
             if let source = reader?.comparisonBaselineMenu() {
@@ -562,7 +572,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func clearRecents() {
         NSDocumentController.shared.clearRecentDocuments(nil)
-        ReviewSidebar.clearRecents()
+        WorkspaceFiles.clearRecents()
         workspace.clear()
     }
 
@@ -585,9 +595,12 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
             item.submenu = submenu
             return submenu
         }
-        let name = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? localized("Markdown Viewer")
+        let name =
+            Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? localized("Markdown Viewer")
         let app = section(name)
-        app.addItem(withTitle: String(format: localized("About %@"), name), action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        app.addItem(
+            withTitle: String(format: localized("About %@"), name),
+            action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
         app.addItem(.separator())
         #if !APP_STORE
             settings.updates = updates
@@ -601,7 +614,9 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
         app.addItem(withTitle: services.title, action: nil, keyEquivalent: "").submenu = services
         NSApp.servicesMenu = services
         app.addItem(.separator())
-        app.addItem(withTitle: String(format: localized("Hide %@"), name), action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        app.addItem(
+            withTitle: String(format: localized("Hide %@"), name), action: #selector(NSApplication.hide(_:)),
+            keyEquivalent: "h")
         let hideOthers = app.addItem(
             withTitle: localized("Hide Others"), action: #selector(NSApplication.hideOtherApplications(_:)),
             keyEquivalent: "h")
@@ -610,7 +625,9 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
             withTitle: localized("Show All"), action: #selector(NSApplication.unhideAllApplications(_:)),
             keyEquivalent: "")
         app.addItem(.separator())
-        app.addItem(withTitle: String(format: localized("Quit %@"), name), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        app.addItem(
+            withTitle: String(format: localized("Quit %@"), name), action: #selector(NSApplication.terminate(_:)),
+            keyEquivalent: "q")
         let file = section(localized("File"))
         fileMenu = file
         file.delegate = self
@@ -618,15 +635,18 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self
         file.addItem(
             withTitle: localized("New Tab"), action: #selector(NSResponder.newWindowForTab(_:)), keyEquivalent: "t")
-        file.addItem(withTitle: localized("Open…"), action: #selector(showOpenPanel(_:)), keyEquivalent: "o").target = self
-        let folder = file.addItem(withTitle: localized("Open Folder…"), action: #selector(showFolderPanel(_:)), keyEquivalent: "o")
+        file.addItem(withTitle: localized("Open…"), action: #selector(showOpenPanel(_:)), keyEquivalent: "o").target =
+            self
+        let folder = file.addItem(
+            withTitle: localized("Open Folder…"), action: #selector(showFolderPanel(_:)), keyEquivalent: "o")
         folder.keyEquivalentModifierMask = [.command, .shift]
         folder.target = self
         let recent = file.addItem(withTitle: localized("Open Recent"), action: nil, keyEquivalent: "")
         recent.submenu = recentMenu
         recentMenu.delegate = self
         recentMenu.autoenablesItems = false
-        file.addItem(withTitle: localized("Close Window"), action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        file.addItem(
+            withTitle: localized("Close Window"), action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         file.addItem(.separator())
         file.addItem(
             withTitle: writingString("edit"), action: #selector(ReaderWindow.editMarkdown(_:)),
@@ -665,7 +685,8 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
         shareItem = DocumentActionToolbar.shareItem(using: nil)
         file.addItem(shareItem)
         file.addItem(.separator())
-        file.addItem(withTitle: localized("Print…"), action: #selector(ReaderWindow.printMarkdown(_:)), keyEquivalent: "p")
+        file.addItem(
+            withTitle: localized("Print…"), action: #selector(ReaderWindow.printMarkdown(_:)), keyEquivalent: "p")
         let edit = section(localized("Edit"))
         edit.delegate = self
         undoItem = edit.addItem(withTitle: localized("Undo"), action: Selector(("undo:")), keyEquivalent: "z")
@@ -675,8 +696,9 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
         edit.addItem(withTitle: localized("Cut"), action: #selector(NSText.cut(_:)), keyEquivalent: "x")
         edit.addItem(withTitle: localized("Copy"), action: #selector(NSText.copy(_:)), keyEquivalent: "c")
         edit.addItem(withTitle: localized("Paste"), action: #selector(NSText.paste(_:)), keyEquivalent: "v")
-        let copyBlock = edit.addItem(withTitle: localized("Copy Code Block"), action: ReaderView.copyCodeBlockAction,
-                                     keyEquivalent: "c")
+        let copyBlock = edit.addItem(
+            withTitle: localized("Copy Code Block"), action: ReaderView.copyCodeBlockAction,
+            keyEquivalent: "c")
         copyBlock.keyEquivalentModifierMask = [.command, .shift]
         edit.addItem(withTitle: localized("Select All"), action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
         edit.addItem(.separator())
@@ -748,13 +770,20 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
             for item in comparisonItems { item.isHidden = true }
             view.addItem(.separator())
         #endif
-        view.addItem(withTitle: localized("Document properties"), action: #selector(ReaderWindow.showDocumentProperties(_:)), keyEquivalent: "")
-        view.addItem(withTitle: localized("Hide Sidebar"), action: #selector(ReaderWindow.toggleSidebar(_:)), keyEquivalent: "\\")
+        view.addItem(
+            withTitle: localized("Document properties"), action: #selector(ReaderWindow.showDocumentProperties(_:)),
+            keyEquivalent: "")
+        view.addItem(
+            withTitle: localized("Hide Sidebar"), action: #selector(ReaderWindow.toggleSidebar(_:)), keyEquivalent: "\\"
+        )
         view.addItem(
             withTitle: localized("Hide Inspector"), action: #selector(ReaderWindow.toggleOutline(_:)),
             keyEquivalent: "\\"
         ).keyEquivalentModifierMask = [.command, .option]
-        view.addItem(withTitle: localized("Toggle Full Screen"), action: #selector(NSWindow.toggleFullScreen(_:)), keyEquivalent: "f").keyEquivalentModifierMask = [.control, .command]
+        view.addItem(
+            withTitle: localized("Toggle Full Screen"), action: #selector(NSWindow.toggleFullScreen(_:)),
+            keyEquivalent: "f"
+        ).keyEquivalentModifierMask = [.control, .command]
         let go = section(localized("Go"))
         go.addItem(withTitle: localized("Back"), action: #selector(ReaderWindow.goBack(_:)), keyEquivalent: "[")
         go.addItem(withTitle: localized("Forward"), action: #selector(ReaderWindow.goForward(_:)), keyEquivalent: "]")
@@ -763,7 +792,8 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
         reviewItem.isEnabled = false
         reviewMenu.delegate = self
         let window = section(localized("Window"))
-        window.addItem(withTitle: localized("Minimize"), action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+        window.addItem(
+            withTitle: localized("Minimize"), action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
         window.addItem(withTitle: localized("Zoom"), action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
         window.addItem(.separator())
         window.addItem(

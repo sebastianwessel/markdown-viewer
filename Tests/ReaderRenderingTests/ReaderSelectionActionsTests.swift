@@ -47,7 +47,7 @@ final class ReaderSelectionActionsTests: XCTestCase {
             view.textView.setSelectedRange(range)
             view.finishSelection()
             let bar = try XCTUnwrap(view.selectionToolbar, "Width \(width)")
-            let labels = ["Kommentar", "Privat markieren", "Verwandte Textstellen", "Assistenten fragen"]
+            let labels = ["Verwandte Textstellen", "Kommentar", "Privat markieren", "Assistenten fragen"]
             XCTAssertEqual(bar.buttons.map { $0.accessibilityLabel() }, labels)
             let anchor = try XCTUnwrap(view.selectionAnchorRect(for: range))
             XCTAssertFalse(anchor.intersects(bar.frame))
@@ -62,11 +62,11 @@ final class ReaderSelectionActionsTests: XCTestCase {
                 XCTAssertTrue(view.hitTest(center) === button)
             }
             related = false
-            try XCTUnwrap(bar.buttons.first { $0.title == labels[2] }).performClick(nil)
+            try XCTUnwrap(bar.buttons.first { $0.title == labels[0] }).performClick(nil)
             XCTAssertTrue(calls.isEmpty)
             view.finishSelection()
             let reduced = try XCTUnwrap(view.selectionToolbar)
-            XCTAssertEqual(reduced.buttons.map(\.title), [labels[0], labels[1], labels[3]])
+            XCTAssertEqual(reduced.buttons.map(\.title), [labels[1], labels[2], labels[3]])
             try XCTUnwrap(reduced.buttons.last).performClick(nil)
             XCTAssertEqual(calls, ["ask"])
             XCTAssertEqual(view.selectedPassageRange, range)
@@ -187,6 +187,28 @@ final class ReaderSelectionActionsTests: XCTestCase {
         XCTAssertEqual(toolbar.buttons.last?.imagePosition, .imageOnly)
         XCTAssertEqual(toolbar.buttons.last?.accessibilityLabel(), "Privat markieren")
         XCTAssertEqual(toolbar.buttons.last?.toolTip, "Privat markieren")
+    }
+
+    func testImmediateSelectionAfterRevealHasAnAnchorAndActions() throws {
+        let phrase = "予約した本を受け取るには何が必要ですか？"
+        let source = "# 図書館\n- [ ] 書架を整理する\n- 返却期限を確認する\n\n\(phrase)\n\n- 窓口へ。"
+        let (window, view) = try reader(width: 1015, text: source)
+        defer { withExtendedLifetime(window) {} }
+        // The paragraph crosses the lower viewport edge. Do not give the
+        // run loop another layout pass between revealing it and acting on it.
+        window.setContentSize(NSSize(width: 1015, height: 164))
+        view.layoutSubtreeIfNeeded()
+        view.textView.textLayoutManager?.textViewportLayoutController.layoutViewport()
+        view.selectionRelated = { ("Erkunden", {}) }
+        let text = view.textView
+        let range = (text.string as NSString).range(of: phrase)
+        text.setSelectedRange(range)
+        view.revealRange(range)
+        XCTAssertTrue(window.makeFirstResponder(text))
+        view.finishSelection()
+        XCTAssertEqual(view.sourceRange(for: range), (source as NSString).range(of: phrase))
+        XCTAssertNotNil(view.selectionAnchorRect(for: range))
+        XCTAssertEqual(view.selectionToolbar?.buttons.first?.title, "Erkunden")
     }
 
     func testScrollingDropsToolbarAndRevealedRangeHasFreshAnchor() throws {

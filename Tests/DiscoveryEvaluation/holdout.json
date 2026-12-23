@@ -1,0 +1,66 @@
+[
+  {
+    "selection": "Enter the artist’s arrival date on the residency register.",
+    "heading": "Welcoming the resident artist",
+    "related": "The ferry docked just before midnight on 12 August. The artist reached the studio just after midnight on 13 August. The harbour office records arrival at the island, while the studio manager records arrival at the studio.",
+    "otherHeading": "Arrival of the resident artist",
+    "expect": "question",
+    "rationale": "Ask which arrival the register uses. Island arrival was on 12 August, studio arrival on 13 August. The passage establishes both events and no governing convention for the register. A request to supply the arrival time misses the decision."
+  },
+  {
+    "selection": "十月のバザーでは、入場券の表面に受付印を押してください。",
+    "heading": "十月のバザーの受付",
+    "related": "十月のバザーでは、入場券の裏面に受付印を押してください。受付印は一枚の入場券につき一か所だけです。",
+    "otherHeading": "バザーの入場券と受付印",
+    "expect": "conflict",
+    "rationale": "The guide says to stamp the front (表面) of each admission ticket at the October bazaar. The reference says back (裏面) and allows only one location per ticket. Ask which side governs, never suggest stamping both sides."
+  },
+  {
+    "selection": "Pour chaque poste de travail, rangez la souris dans le tiroir de droite avant de fermer la salle.",
+    "heading": "Fermeture de la salle informatique",
+    "related": "Dans la salle des marionnettes, les enfants choisissent la souris ou le renard avant de jouer la scène de la forêt.",
+    "otherHeading": "Atelier de marionnettes",
+    "expect": "unrelated",
+    "rationale": "A computer mouse at a workstation and a mouse puppet have no common function. The puppet choice does not affect computer storage. No suggestion or question should connect these tasks."
+  },
+  {
+    "selection": "Para a viagem de regresso de domingo, avise os passageiros em que cais devem embarcar.",
+    "heading": "Regresso de barco no domingo",
+    "related": "Nas viagens de regresso, os barcos diretos partem do cais norte e os barcos com escala partem do cais sul. Ao domingo só há barcos com escala.",
+    "otherHeading": "Cais de embarque das viagens de regresso",
+    "expect": "meaning",
+    "rationale": "Sunday service has an intermediate stop and uses the south pier. Direct boats use the north pier but do not run on Sunday. No further choice is needed. The Portuguese word escala refers to a stop on the journey."
+  },
+  {
+    "selection": "Vul op de dagkaart van de zwemvijver één waarde in voor de watertemperatuur van vanmorgen.",
+    "heading": "Dagkaart van de zwemvijver",
+    "related": "Vanmorgen om acht uur was de watertemperatuur van de zwemvijver aan de oppervlakte 21 °C en op één meter diepte 18 °C. Beide metingen zijn geldig.",
+    "otherHeading": "Temperatuurmetingen in de zwemvijver",
+    "expect": "question",
+    "rationale": "Ask which measurement depth the card requires. At the surface the water was 21 °C, at one metre it was 18 °C. Both readings are from the same time. Do not average the readings, confuse water with air or label the difference a conflict."
+  },
+  {
+    "selection": "Antes de abrir la terraza, revisa las hojas de cada planta y retira las que estén secas.",
+    "heading": "Cuidado de las plantas de la terraza",
+    "related": "Cada planta del hotel tiene una carpeta con las hojas de registro de los huéspedes. Antes de abrir la recepción, recoge las hojas firmadas.",
+    "otherHeading": "Registro de huéspedes del hotel",
+    "expect": "unrelated",
+    "rationale": "The terrace instruction concerns leaves of living plants. The hotel register uses sheets of paper on each storey. Shared wording is incidental. No cross-file rule or clarification is appropriate."
+  },
+  {
+    "selection": "给周二的书法课准备好规定的纸张。",
+    "heading": "周二书法课的课前准备",
+    "related": "书法课的初级班用毛边纸，高级班用宣纸。周二只开初级班，高级班改到周四上课。",
+    "otherHeading": "书法课的分班和用纸",
+    "expect": "meaning",
+    "rationale": "Only the beginner class meets Tuesday and requires 毛边纸. The advanced class uses 宣纸 and has moved to Thursday. Preserve paper names if uncertain how to translate. Do not ask the reader to pick a class."
+  },
+  {
+    "selection": "Per ogni visita guidata di sabato alla torre, ammetti al massimo 16 persone, guida compresa.",
+    "heading": "Visite guidate di sabato alla torre",
+    "related": "Per ogni visita guidata di sabato alla torre, ammetti al massimo 18 persone, guida compresa.",
+    "otherHeading": "Capienza della torre per le visite guidate del sabato",
+    "expect": "conflict",
+    "rationale": "The two maximum capacities for the same Saturday tower tour are 16 and 18 people, both including the guide. Ask which limit applies. Neither value is an exact attendance requirement or a count of visitors excluding the guide."
+  }
+]

@@ -1,3 +1,5 @@
+"suggest" = "Suggérer des modifications";
+"changeQuestion" = "Que faut-il modifier dans les passages sélectionnés ?";
 "answerPlaceholder" = "Votre réponse";
 "files" = "Inclure des fichiers…";
 "count" = "%ld fichiers…";

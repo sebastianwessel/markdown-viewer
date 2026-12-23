@@ -17,7 +17,7 @@ struct AssistantRelatedContext: Equatable, Sendable {
         var seen = Set<URL>()
         var files: [URL] = []
         runs: for run in parsed.runs {
-            if Task.isCancelled || seen.count >= 64 || files.count >= 12 { break }
+            if Task.isCancelled || seen.count >= 64 || files.count >= AssistantProject.maxItems { break }
             guard run.imageURL == nil, let link = run.link, link.scheme == nil, link.host == nil,
                 link.query == nil, !link.path.isEmpty, !link.path.hasPrefix("/"),
                 !link.path.contains("\\"), !link.path.contains(":")
@@ -42,7 +42,8 @@ struct AssistantRelatedContext: Equatable, Sendable {
         guard !Task.isCancelled, !files.isEmpty, GitInspection.root(containing: root) == checkout else { return [] }
         let candidates = files.filter { file in
             let folders = file.pathComponents.dropFirst(root.pathComponents.count).dropLast()
-            return !folders.contains { ProjectDocumentIndex.ignoredDirectories.contains($0.lowercased()) }
+            return !TeamQuestions.hasRecordName(file)
+                && !folders.contains { ProjectDocumentIndex.ignoredDirectories.contains($0.lowercased()) }
                 && accepts([file]) && GitInspection.root(containing: file.deletingLastPathComponent()) == checkout
         }
         guard !candidates.isEmpty else { return [] }
@@ -56,7 +57,8 @@ struct AssistantRelatedContext: Equatable, Sendable {
     /// document-supplied symlink, including in an intermediate directory.
     func accepts(_ files: [URL], allowExisting: Bool = false, allowMermaid: Bool = false) -> Bool {
         guard !files.isEmpty || (allowExisting && included.contains(document)),
-            included.count + files.count <= 12, var boundary = boundary(allowMermaid: allowMermaid)
+            included.count + files.count <= AssistantProject.maxItems,
+            var boundary = boundary(allowMermaid: allowMermaid)
         else { return false }
         return files.allSatisfy { boundary.accept($0) }
     }
@@ -64,17 +66,9 @@ struct AssistantRelatedContext: Equatable, Sendable {
     /// Build the same permission boundary once per inventory. Candidate
     /// admissions are independent copies. A user selection shares one budget.
     func boundary(allowMermaid: Bool) -> Boundary? {
-        guard included.count <= 12,
-            root.isFileURL,
-            (root.host ?? "").isEmpty, root.pathComponents.count > 1,
-            document.pathComponents.starts(with: root.pathComponents),
-            (try? root.resourceValues(forKeys: [.volumeIsLocalKey]).volumeIsLocal) == true
+        guard included.count <= AssistantProject.maxItems, document.pathComponents.starts(with: root.pathComponents),
+            var boundary = Boundary(folder: root, allowMermaid: allowMermaid)
         else { return nil }
-        guard let path = try? ReaderFileData.physicalPath(root) else { return nil }
-        var info = stat()
-        guard lstat(path, &info) == 0, info.st_mode & S_IFMT == S_IFDIR else { return nil }
-        let device = info.st_dev
-        var boundary = Boundary(root: root.pathComponents, path: path, device: device, allowMermaid: allowMermaid)
         for file in included where !boundary.accept(file) { return nil }
         return boundary
     }
@@ -84,8 +78,25 @@ struct AssistantRelatedContext: Equatable, Sendable {
         let path: String
         let device: dev_t
         let allowMermaid: Bool
-        var remaining = 512 * 1024
+        var remaining = AssistantProject.maxBytes
         var identities = Set<ino_t>()
+
+        init?(folder: URL, allowMermaid: Bool) {
+            guard folder.isFileURL, (folder.host ?? "").isEmpty,
+                folder.query == nil, folder.fragment == nil, folder.pathComponents.count > 1,
+                (try? folder.resourceValues(forKeys: [.volumeIsLocalKey]).volumeIsLocal) == true,
+                let base = try? ReaderFileData.physicalPath(folder)
+            else { return nil }
+            let fd = open(base, O_RDONLY | O_CLOEXEC | O_DIRECTORY | O_NOFOLLOW_ANY)
+            guard fd >= 0 else { return nil }
+            defer { close(fd) }
+            var info = stat()
+            guard fstat(fd, &info) == 0 else { return nil }
+            root = folder.pathComponents
+            path = base
+            device = info.st_dev
+            self.allowMermaid = allowMermaid
+        }
 
         mutating func accept(_ file: URL) -> Bool {
             var info = stat()
@@ -239,7 +250,7 @@ final class AssistantRelatedFiles: NSStackView {
                 if combined.count == 4 { break }
             }
             links = Set(linked.map(\.id))
-            combined += files.filter { links.contains($0) && !combined.contains($0) }
+            combined += files.filter { self.links.contains($0) && !combined.contains($0) }
             checkout = search.checkout
             recommendations = search.matches.filter { combined.contains($0.id) }
             show(combined)

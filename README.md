@@ -62,13 +62,21 @@ Compare local edits, branches or a pull request side by side or inline. Follow a
 
 [Explore comparisons](docs/reader-guide.md#review-git-changes) · [Review a pull request](docs/reader-guide.md#review-a-specific-pull-request) · [Trace a passage](docs/reader-guide.md#trace-a-change-through-time)
 
+### Check a decision across files
+
+Do the rollout plan and the recovery guide agree? Click **Review documents** in the sidebar. A review tab groups suggested fixes, decisions and open tasks. Follow highlighted passages across pages, zoom in on the condition and open the exact line. Review a supported correction or save a question for the team in Markdown.
+
+![Four linked Atlas instructions with their rollback conditions highlighted on a page canvas](site/assets/evidence-map.webp)
+
+[Try the folder review](docs/reader-guide.md#check-a-folder) · [Browse fictional Atlas](Examples/Atlas/README.md)
+
 ### Ask Assistant
 
 Select a sentence to trace related instructions in a [local relationship map](docs/reader-guide.md#follow-a-decision-across-files). No account or model setup is required.
 
-With Apple Intelligence available, choose **On This Mac** to ask about a passage, analyze a document or review changes. Follow source references, answer questions in chat and inspect suggested edits before applying them. Choose your provider and what to share in **Settings → Assistant**. Local notes and offline review remain available without a model.
+With Apple Intelligence available, choose **On This Mac** to ask about a passage, analyze a document or review changes. Expand **View sources** to check an answer against the original text. Review grouped findings in the main window, answer questions in chat and compare suggested edits side by side before opening drafts. In the GitHub build, [connect Codex or Claude Code](docs/reader-guide.md#control-sharing-across-documents) to ask about saved text across chats without repeated prompts. Local notes and offline review remain available without a model.
 
-![Assistant reviewing the Atlas pilot with matching source highlights](site/assets/assistant.webp)
+![Reviewing the proposed wording in two Atlas files before opening drafts](site/assets/review-edits.webp)
 
 [Explore Assistant](docs/reader-guide.md#ask-an-assistant) · [Privacy](https://sebastianwessel.github.io/markdown-viewer/privacy.html)
 

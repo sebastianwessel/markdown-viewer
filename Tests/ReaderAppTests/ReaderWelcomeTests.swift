@@ -55,8 +55,10 @@ final class ReaderWelcomeTests: XCTestCase {
         for width in [520, 1100] {
             window.setContentSize(NSSize(width: width, height: 360))
             content.layoutSubtreeIfNeeded()
-            XCTAssertGreaterThan(host.bounds.width, 250)
-            XCTAssertGreaterThan(host.bounds.height, 200)
+            let area = host.convert(host.bounds, to: content)
+            XCTAssertFalse(area.isEmpty)
+            XCTAssertTrue(content.bounds.contains(area))
+            XCTAssertTrue(host.visibleRect.contains(host.bounds))
         }
         XCTAssertTrue(host.rootView.firstSteps)
         XCTAssertTrue(events.isEmpty)

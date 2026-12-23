@@ -128,7 +128,7 @@ extension ReaderView {
     }
 
     fileprivate struct Command {
-        enum Kind: Int { case highlight, comment, related, assistant, history }
+        enum Kind: Int { case highlight, comment, assistant, related, history }
         let kind: Kind
         let title: String
         let symbol: String
@@ -147,10 +147,8 @@ extension ReaderView {
                     kind: .history, title: history.title, symbol: "clock.arrow.circlepath", perform: history.perform))
         }
         if let related = selectionRelated?() {
-            items.append(
-                Command(
-                    kind: .related, title: related.title, symbol: "point.3.connected.trianglepath.dotted",
-                    perform: related.perform))
+            items.insert(
+                Command(kind: .related, title: related.title, symbol: "safari", perform: related.perform), at: 0)
         }
         if let ask = actions.askAssistant {
             items.append(Command(kind: .assistant, title: ask.title, symbol: "sparkles", perform: ask.perform))
@@ -181,6 +179,7 @@ extension ReaderView {
             let item = NSMenuItem(title: command.title, action: #selector(useSelectionMenu(_:)), keyEquivalent: "")
             item.image = NSImage(systemSymbolName: command.symbol, accessibilityDescription: nil)
             item.target = self
+            if command.kind == .related { item.toolTip = selectionRelatedHelp }
             item.representedObject = MenuSelection(range: range, command: command)
             result.insertItem(item, at: index)
         }
@@ -230,9 +229,13 @@ final class SelectionToolbar: NSView {
             let command = commands[index]
             ReaderChrome.configureAction(button, title: command.title, symbol: command.symbol)
             button.title = command.title
+            if command.kind == .related, let help = reader.selectionRelatedHelp {
+                button.toolTip = help
+                button.setAccessibilityHelp(help)
+            }
             button.setAccessibilityParent(reader)
             button.font = .systemFont(ofSize: 12, weight: .medium)
-            button.contentTintColor = command.kind == .comment ? .controlAccentColor : .labelColor
+            button.contentTintColor = index == 0 ? .controlAccentColor : .labelColor
             button.imagePosition = .imageLeading
             button.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 13, weight: .medium)
             button.target = self

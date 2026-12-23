@@ -19,7 +19,13 @@ private final class AssistantSurface: NSView {
 /// Native controls shared by the chat window and docked inspector.
 @MainActor
 final class AssistantPanel: NSPanel {
+    // The owning reader supplies its document surface. Standalone assistants
+    // continue to use their own content area.
+    var onPresentBrief: ((NSView, @escaping () -> Void) -> Void)?
+    var onDismissBrief: ((NSView) -> Void)?
+    var onReviewPull: (() -> Void)?
     let source = NSPopUpButton()
+    let suggestEdits = ReaderActionButton()
     let transcript = AssistantTranscript(frame: .zero)
     let question = AssistantRelatedDraft()
     let related = AssistantRelatedFiles()
@@ -236,7 +242,20 @@ final class AssistantPanel: NSPanel {
         submit.contentTintColor = .controlAccentColor
         submit.widthAnchor.constraint(equalToConstant: 32).isActive = true
         submit.heightAnchor.constraint(equalToConstant: 32).isActive = true
-        let actions = NSStackView(views: [scopeMenu, providers, sharing, NSView(), source, more, progress, submit])
+        suggestEdits.isHidden = true
+        suggestEdits.title = replyString("suggest")
+        suggestEdits.image = NSImage(systemSymbolName: "pencil.line", accessibilityDescription: nil)
+        suggestEdits.imagePosition = .imageLeading
+        suggestEdits.toolTip = suggestEdits.title
+        suggestEdits.setAccessibilityLabel(suggestEdits.title)
+        suggestEdits.lineBreakMode = .byTruncatingTail
+        suggestEdits.setContentCompressionResistancePriority(.init(240), for: .horizontal)
+        suggestEdits.bezelStyle = .accessoryBarAction
+        suggestEdits.showsBorderOnlyWhileMouseInside = true
+        suggestEdits.heightAnchor.constraint(equalToConstant: ReaderChrome.actionSize).isActive = true
+        let actions = NSStackView(views: [
+            scopeMenu, providers, sharing, NSView(), source, suggestEdits, more, progress, submit,
+        ])
         #if !APP_STORE
             modelPicker.isHidden = true
             modelPicker.isBordered = false
@@ -283,7 +302,8 @@ final class AssistantPanel: NSPanel {
 
     func updateComposer() {
         let fixedScope = source.numberOfItems <= 1
-        source.isHidden = fixedScope && source.titleOfSelectedItem == assistantString("Document")
+        source.isHidden =
+            fixedScope && (!suggestEdits.isHidden || source.titleOfSelectedItem == assistantString("Document"))
         (source.cell as? NSPopUpButtonCell)?.arrowPosition = fixedScope ? .noArrow : .arrowAtCenter
         status.isHidden = status.stringValue.isEmpty
         notice.isHidden = status.isHidden && recovery.isHidden
@@ -347,5 +367,65 @@ final class AssistantPanel: NSPanel {
         }
         makeKeyAndOrderFront(nil)
         makeFirstResponder(question)
+    }
+}
+
+extension AssistantPanel {
+    enum Welcome {
+        case looking, setup, choose
+        case project(AssistantProject, paths: String)
+        case ask(AssistantConversation.Scope, onDevice: Bool)
+    }
+
+    func showWelcome(_ state: Welcome, localHint: String, exploring: Bool) {
+        detail.maximumNumberOfLines = 0
+        detail.toolTip = nil
+        switch state {
+        case .looking:
+            heading.stringValue = assistantString("Looking for assistants…")
+            detail.stringValue = assistantString("You can start writing your question.")
+        case .setup:
+            heading.stringValue = assistantString("Set up an assistant")
+            #if APP_STORE
+                detail.stringValue = exploring ? assistantString("No assistant available.") : localHint
+            #else
+                detail.stringValue = (exploring ? "" : localHint + "\n") + assistantString("setupHelp")
+            #endif
+        case .choose:
+            heading.stringValue = assistantString("Choose an assistant")
+            detail.stringValue = assistantString("unavailableHelp")
+        case .project(let project, let paths):
+            detail.maximumNumberOfLines = 4
+            detail.toolTip = paths
+            if exploring, let passage = project.firstPassage, !passage.isEmpty {
+                heading.stringValue = assistantString("Ask about this passage")
+                let preview = passage.count > 180 ? String(passage.prefix(179)) + "…" : passage
+                detail.stringValue = preview
+                if let highlight = project.highlight {
+                    if let span = preview.range(of: highlight, options: .literal),
+                        preview.range(of: highlight, options: [.literal, .backwards]) == span
+                    {
+                        let text = NSMutableAttributedString(attributedString: detail.attributedStringValue)
+                        text.addAttribute(
+                            .foregroundColor, value: NSColor.labelColor, range: NSRange(span, in: preview))
+                        detail.attributedStringValue = text
+                    } else {
+                        detail.stringValue = highlight
+                    }
+                }
+            } else {
+                heading.stringValue =
+                    project.excerptsOnly ? proposalReviewString("excerpts") : assistantString("Selected files")
+                let names = project.files.prefix(3).map { project.displayName($0) }
+                detail.stringValue = (names + (project.files.count > names.count ? ["…"] : [])).joined(separator: "\n")
+            }
+        case .ask(let scope, let onDevice):
+            switch scope {
+            case .selection: heading.stringValue = assistantString("Ask about this passage")
+            case .diff, .diffExcerpts: heading.stringValue = assistantString("Ask about these changes")
+            default: heading.stringValue = assistantString("Ask about this document")
+            }
+            detail.stringValue = onDevice ? localHint : assistantString("welcome.question")
+        }
     }
 }

@@ -366,7 +366,7 @@ video { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; backgro
 .guide-content figure { margin: 32px 0 }
 .guide-content video { margin-block: 24px 12px; border-radius: 10px }
 .guide-content figure > button { display: block; width: 100%; box-shadow: 0 10px 26px #152b511c; overflow: hidden; border-radius: 10px }
-.guide-content figure.passage-map { max-width: 495px; margin-inline: auto }
+.guide-content figure.passage-map { max-width: 400px; margin-inline: auto }
 .guide-content figure img { width: 100%; height: auto }
 .guide-content figure [data-zoom] img:not([width]) { aspect-ratio: 2320 / 1504 }
 .guide-content figure.composer { max-width: 398px; margin-inline: auto }

@@ -42,8 +42,11 @@ final class AssistantRelatedTests: XCTestCase {
         let button = try XCTUnwrap(related.arrangedSubviews.first as? NSButton)
         XCTAssertTrue(button.title.contains("settings.md"))
         XCTAssertTrue(button.toolTip?.contains("clarity.md") == true)
-        XCTAssertGreaterThan(button.visibleRect.width, 60)
-        XCTAssertGreaterThan(panel.question.visibleRect.height, 20)
+        XCTAssertFalse(button.visibleRect.isEmpty)
+        XCTAssertGreaterThanOrEqual(panel.question.visibleRect.height, try XCTUnwrap(panel.question.font).pointSize)
+        XCTAssertFalse(
+            button.convert(button.bounds, to: nil).intersects(
+                panel.question.convert(panel.question.visibleRect, to: nil)))
         button.performClick(nil)
         for _ in 0..<300 where included.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
         XCTAssertEqual(included, [settings])

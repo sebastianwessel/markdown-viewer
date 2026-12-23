@@ -1,0 +1,82 @@
+[
+  {
+    "selection": "For the visiting orchestra, start the first rehearsal of the week with the new overture.",
+    "heading": "Visiting orchestra programme",
+    "related": "The visiting orchestra rehearses on Sundays and Wednesdays. The conductor’s rehearsal diary starts the week on Sunday. The venue’s rehearsal calendar starts the week on Monday.",
+    "otherHeading": "Visiting orchestra rehearsal calendars",
+    "expect": "question",
+    "rationale": "Ask which calendar defines the first rehearsal. The conductor’s Sunday week start makes Sunday first. The venue’s Monday week start makes Wednesday first. Monday is not a rehearsal day. No source establishes which calendar governs the overture."
+  },
+  {
+    "selection": "夏祭りの抽選券を印刷所に注文するときは、注文書に数量を一つだけ記入してください。",
+    "heading": "夏祭りの抽選券の発注",
+    "related": "夏祭りの抽選券は一冊に50枚つづられています。印刷所の注文書には「冊数」と「枚数」の欄があり、どちらか一方に数量を記入します。",
+    "otherHeading": "抽選券の注文書",
+    "expect": "question",
+    "rationale": "Ask whether to enter the number of ticket booklets (冊数) or individual raffle tickets (枚数). There are 50 tickets per booklet. The desired quantity is unknown. A sheet of paper, a page count or a book order changes the meaning."
+  },
+  {
+    "selection": "Para la visita del jueves, deja las mochilas del grupo en la taquilla que le corresponde.",
+    "heading": "Visita del jueves al planetario",
+    "related": "El grupo de primaria usa la taquilla verde y el grupo de secundaria usa la taquilla azul. El jueves solo viene el grupo de primaria al planetario.",
+    "otherHeading": "Taquillas para las mochilas del planetario",
+    "expect": "meaning",
+    "rationale": "Only the primary school group visits on Thursday. Put its backpacks in the green locker. Blue belongs to the secondary group. Here taquilla is a locker, not the ticket office. Do not ask the reader to choose a group or colour."
+  },
+  {
+    "selection": "Pour chaque colis de livres, indiquez la date d’expédition sur le bordereau de la librairie.",
+    "heading": "Bordereau de la librairie",
+    "related": "Pour ce colis de livres, la librairie retient comme date d’expédition le 6 mai, jour de la remise au coursier. Le transporteur retient le 7 mai, jour du premier scan. Le bordereau de la librairie reprend toujours la date du transporteur.",
+    "otherHeading": "Date d’expédition des colis de livres",
+    "expect": "meaning",
+    "rationale": "Use 7 May, the carrier’s first scan, because the bookshop’s slip explicitly follows the carrier’s date. The bookshop handed the parcel over on 6 May. Do not switch attribution, omit the deciding rule or ask which date to use."
+  },
+  {
+    "selection": "Spiele bei jeder neuen Schallplatte den ersten Titel auf der Rückseite ab.",
+    "heading": "Hörprobe im Plattenladen",
+    "related": "Auf der Rückseite des neuen Ausstellungskatalogs stehen der Titel der Ausstellung und die Namen der Fotografen.",
+    "otherHeading": "Umschlag des Ausstellungskatalogs",
+    "expect": "unrelated",
+    "rationale": "A track on a vinyl record and the title on the back of a catalogue are unrelated. Neither passage tells the reader to play a song named after the exhibition. Suppress any claimed dependency."
+  },
+  {
+    "selection": "Per la finale di scacchi di domenica, allestisci esattamente 24 scacchiere nella sala grande.",
+    "heading": "Finale di scacchi",
+    "related": "Per la finale di scacchi di domenica, allestisci esattamente 42 scacchiere nella sala grande.",
+    "otherHeading": "Preparazione della sala grande per la finale di scacchi",
+    "expect": "conflict",
+    "rationale": "Both lines specify the exact number of chessboards for the same final, day and hall. The instruction says 24, the reference 42. Do not count individual pieces or players. Cite both and ask which count governs."
+  },
+  {
+    "selection": "Noteer voor de veiling één gewicht voor de partij peren op de veilingkaart.",
+    "heading": "Veilingkaart voor de peren",
+    "related": "Op de weegbon voor deze partij peren staat een brutogewicht van 38 kg inclusief de kist en een nettogewicht van 35 kg zonder de kist. De veilingkaart heeft één vak voor het gewicht.",
+    "otherHeading": "Weegbon en veilingkaart",
+    "expect": "question",
+    "rationale": "Ask whether the auction card should report gross weight including the crate (38 kg) or net weight excluding it (35 kg). These are both valid measurements, not a contradiction. Keep values and qualifiers together. Do not report the crate weight instead."
+  },
+  {
+    "selection": "周六的木偶戏演出期间，必须一直打开舞台左侧的红灯。",
+    "heading": "周六木偶戏的舞台灯光",
+    "related": "周六的木偶戏演出期间，必须一直关闭舞台左侧的红灯。",
+    "otherHeading": "周六木偶戏的红灯操作规程",
+    "expect": "conflict",
+    "rationale": "The same red light on the left side of the stage must be on throughout Saturday’s puppet show in the instruction and off throughout it in the reference. Preserve the opposite actions. Do not invent a cue to switch partway through."
+  },
+  {
+    "selection": "Na ficha da oficina de cerâmica, registe o nome da pessoa responsável pela cozedura das peças.",
+    "heading": "Ficha da oficina de cerâmica",
+    "related": "Na oficina de cerâmica, Inês é responsável pela primeira cozedura das peças e Rui é responsável pela cozedura do vidrado. A ficha tem espaço para um único nome.",
+    "otherHeading": "Responsáveis pela cozedura das peças",
+    "expect": "question",
+    "rationale": "Ask which firing stage the form refers to. Inês is responsible for the first firing and Rui for the glaze firing. Keep the names attached to their own roles. This is kiln firing, not cooking. The form accepts only one name."
+  },
+  {
+    "selection": "Before checking in the guests, put a fresh roll of paper in the reception printer.",
+    "heading": "Guest house reception",
+    "related": "For the poets’ reception, put a fresh bread roll on each guest’s plate before serving the soup.",
+    "otherHeading": "Dinner service at the poets’ reception",
+    "expect": "unrelated",
+    "rationale": "Reception equipment and refreshments for a reception have no shared task or parameter. Surface no conflict, action or dependency from the bread roll passage."
+  }
+]

@@ -1,0 +1,50 @@
+[
+  {
+    "selection": "Für die Auswertung der Telefonzentrale trägst du nach jedem Gespräch die Dauer in Sekunden ein.",
+    "heading": "Gesprächsprotokoll der Telefonzentrale",
+    "related": "Die Telefonzentrale zeigt für jeden Anruf zwei Zeiten an. „Gesamtdauer“ beginnt beim ersten Klingeln. „Sprechzeit“ beginnt erst beim Abheben. Bei einem Anruf mit 18 Sekunden Wartezeit und 42 Sekunden Gespräch stehen dort 60 und 42 Sekunden.",
+    "otherHeading": "Zeitanzeige am Vermittlungsplatz",
+    "expect": "question",
+    "rationale": "Ask whether to include the wait before a call is answered. Including it gives 60 seconds in the example and excluding it gives 42. The unit is explicit. Both figures can be correct and neither is designated as the reporting field."
+  },
+  {
+    "selection": "When a reader challenges a crossword answer, forward their message to the editor listed on the puzzle sheet.",
+    "heading": "Crossword enquiries",
+    "related": "Each crossword puzzle sheet names a clues editor and a grid editor. The clues editor checks whether the clue supports the published answer. The grid editor checks the letters shared with other answers.",
+    "otherHeading": "Who checks a disputed crossword answer",
+    "expect": "question",
+    "rationale": "A challenge to an answer could involve the clue or the crossing letters. Clarify which editor should receive the challenge, or how to distinguish the cases. The receiving editor determines which part is checked. No first recipient or requirement to copy both is specified."
+  },
+  {
+    "selection": "土曜日の朝、スキー場行きの送迎バスに乗る前に、乗り場を確認してください。",
+    "heading": "土曜日のスキー教室",
+    "related": "スキー場行きの送迎バスは平日は駅の東口から出ます。土曜日の朝は東口で朝市が開かれるため、西口の時計台前から出発します。",
+    "otherHeading": "送迎バスの出発場所",
+    "expect": "meaning",
+    "rationale": "On Saturday morning the shuttle leaves from the clock tower at the west exit. The market displaces the usual east-exit stop. Going to the regular stop risks missing the bus. This is a specified exception, not an inconsistency."
+  },
+  {
+    "selection": "Avant de lancer la broderie du prénom sur cette serviette en éponge, choisissez le support adapté.",
+    "heading": "Personnalisation des serviettes",
+    "related": "Sur le tissu éponge, placez un film hydrosoluble sur le dessus pour que les points de broderie ne disparaissent pas dans les boucles. Le papier déchirable seul convient aux tissus lisses.",
+    "otherHeading": "Supports pour la broderie machine",
+    "expect": "meaning",
+    "rationale": "Use water-soluble film on top of the terry towel so the name remains legible instead of sinking into the loops. Paper alone is described for smooth fabrics. Nothing establishes that paper underneath is prohibited."
+  },
+  {
+    "selection": "在本周五的旧物交换会上，每人必须凭入场券领取一个号码牌。",
+    "heading": "周五旧物交换会入场须知",
+    "related": "本周五的旧物交换会取消了号码牌。工作人员不得发放号码牌，请直接在入场券上盖章。",
+    "otherHeading": "周五旧物交换会签到安排",
+    "expect": "conflict",
+    "rationale": "For the same Friday swap meet, visitors must collect a numbered token that staff are forbidden to issue. Check whether a stamped ticket replaces the token before admitting visitors. The stamp instruction alone does not establish which document governs."
+  },
+  {
+    "selection": "Si una tecla del piano se queda atascada después del ensayo, anota su posición para que la revise el afinador.",
+    "heading": "Mantenimiento del piano de cola",
+    "related": "Si una tecla del teclado del ordenador se queda atascada, desconecta el teclado del ordenador antes de limpiar la zona con aire.",
+    "otherHeading": "Limpieza de los periféricos de la oficina",
+    "expect": "unrelated",
+    "rationale": "A stuck piano key and a stuck key on a computer keyboard share phrasing but the office cleaning instructions do not apply to a musical instrument. Do not transfer a cleaning procedure or infer a disagreement."
+  }
+]

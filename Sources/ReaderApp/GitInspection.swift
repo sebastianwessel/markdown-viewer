@@ -128,8 +128,9 @@ struct GitInspection: Sendable {
             let head = try run(["rev-parse", "--verify", "--quiet", "HEAD^{commit}"], in: root, acceptOne: true)
             guard source == (try symbolicHead(in: root)) else { continue }
             guard !head.isEmpty || source != nil else { throw GitInspectionError.failed }
-            return Checkout(root: root, commit: head.isEmpty ? nil : String(decoding: head.dropLast(), as: UTF8.self),
-                            sourceRef: source)
+            return Checkout(
+                root: root, commit: head.isEmpty ? nil : String(decoding: head.dropLast(), as: UTF8.self),
+                sourceRef: source)
         }
         throw GitInspectionError.failed
     }
@@ -221,11 +222,13 @@ struct GitInspection: Sendable {
         let remote = "refs/remotes/"
         let source = sourceRef.hasPrefix(local) ? String(sourceRef.dropFirst(local.count)) : nil
         guard repo.commit != nil else { return GitComparisonOptions(root: repo.root, source: source, branches: []) }
-        let refs = try run(["for-each-ref", "--sort=refname", "--format=%(refname)%00%(symref)", local, remote], in: repo.root)
+        let refs = try run(
+            ["for-each-ref", "--sort=refname", "--format=%(refname)%00%(symref)", local, remote], in: repo.root)
         let branches = refs.split(separator: 10).compactMap { line -> GitComparisonBranch? in
             let fields = line.split(separator: 0, omittingEmptySubsequences: false)
             guard fields.count == 2, fields[1].isEmpty,
-                  let ref = String(bytes: fields[0], encoding: .utf8), ref != sourceRef else { return nil }
+                let ref = String(bytes: fields[0], encoding: .utf8), ref != sourceRef
+            else { return nil }
             let isRemote = ref.hasPrefix(remote)
             let prefix = isRemote ? remote : local
             guard ref.hasPrefix(prefix) else { return nil }
@@ -240,7 +243,8 @@ struct GitInspection: Sendable {
         let isExecutable: Bool?
     }
 
-    private func changes(in repo: Checkout, base: String? = nil, head: String? = nil,
+    private func changes(
+        in repo: Checkout, base: String? = nil, head: String? = nil,
         selected: WorkingFile? = nil
     ) throws -> ProjectChanges {
         var other: [String: GitChange.Status] = [:]
@@ -264,9 +268,13 @@ struct GitInspection: Sendable {
             // Even name-only worktree diffs can execute clean/process filters. Override
             // each configured driver for this invocation without changing repository config.
             let overrides = head == nil ? try disabledFilters(in: repo.root) : []
-            var tokens = try fields(overrides + ["diff", "--ignore-submodules=all", "--no-ext-diff", "--no-textconv",
-                                     "--no-color", "--no-relative", "--find-renames",
-                                     "--name-status", "-z", commit] + (head.map { [$0] } ?? []) + ["--"]).makeIterator()
+            var tokens = try fields(
+                overrides + [
+                    "diff", "--ignore-submodules=all", "--no-ext-diff", "--no-textconv",
+                    "--no-color", "--no-relative", "--find-renames",
+                    "--name-status", "-z", commit,
+                ] + (head.map { [$0] } ?? []) + ["--"]
+            ).makeIterator()
             while let code = tokens.next() {
                 guard let path = tokens.next() else { throw GitInspectionError.failed }
                 switch code.first {
@@ -308,9 +316,10 @@ struct GitInspection: Sendable {
             for change in files.values {
                 if let source = change.oldPath { renames[source] = change.path }
             }
-            let sparse = Set(try fields(["ls-files", "-v", "-z", "--cached"]).compactMap { field in
-                field.hasPrefix("S ") || field.hasPrefix("s ") ? String(field.dropFirst(2)) : nil
-            })
+            let sparse = Set(
+                try fields(["ls-files", "-v", "-z", "--cached"]).compactMap { field in
+                    field.hasPrefix("S ") || field.hasPrefix("s ") ? String(field.dropFirst(2)) : nil
+                })
             for entry in try markdownBlobs(at: commit, in: repo.root) {
                 try Task.checkCancellation()
                 let path = entry.path
@@ -320,8 +329,9 @@ struct GitInspection: Sendable {
                 if renames[path] != nil, files[path]?.status != .untracked { continue }
                 let url = repo.root.appendingPathComponent(path)
                 let contents: Data?
-                do { contents = path == selected?.path ? selected?.contents : try readIfPresent(url) }
-                catch { continue }
+                do { contents = path == selected?.path ? selected?.contents : try readIfPresent(url) } catch {
+                    continue
+                }
                 guard let contents else {
                     // Skip-worktree marks a deliberately absent sparse-checkout file.
                     if !sparse.contains(path), renames[path] == nil { record(path, .deleted) }
@@ -354,9 +364,10 @@ struct GitInspection: Sendable {
             guard let separator = record.firstIndex(of: 9) else { return nil }
             let fields = record[..<separator].split(separator: 32)
             guard fields.count == 3, fields[0] == Data("100644".utf8) || fields[0] == Data("100755".utf8),
-                  fields[1] == Data("blob".utf8),
-                  let path = String(data: record[record.index(after: separator)...], encoding: .utf8),
-                  ReaderView.isMarkdownFile(root.appendingPathComponent(path)) else { return nil }
+                fields[1] == Data("blob".utf8),
+                let path = String(data: record[record.index(after: separator)...], encoding: .utf8),
+                ReaderView.isMarkdownFile(root.appendingPathComponent(path))
+            else { return nil }
             return (path, String(decoding: fields[2], as: UTF8.self), fields[0] == Data("100755".utf8))
         }
     }
@@ -383,13 +394,16 @@ struct GitInspection: Sendable {
         return directory
     }
 
-    func snapshot(for file: URL, baseline: GitComparisonBaseline = .workingTree,
-                  context: GitComparisonOptions? = nil) async throws -> GitSnapshot {
+    func snapshot(
+        for file: URL, baseline: GitComparisonBaseline = .workingTree,
+        context: GitComparisonOptions? = nil
+    ) async throws -> GitSnapshot {
         guard ReaderView.isMarkdownFile(file) else { throw GitInspectionError.unsupported }
         let repo: Checkout
         if let context {
-            repo = Checkout(root: context.root, commit: context.sourceCommit,
-                            sourceRef: context.source.map { "refs/heads/" + $0 })
+            repo = Checkout(
+                root: context.root, commit: context.sourceCommit,
+                sourceRef: context.source.map { "refs/heads/" + $0 })
         } else if case .pair = baseline {
             let root = try repositoryRoot(in: containingDirectory(for: file))
             repo = Checkout(root: root, commit: nil, sourceRef: nil)
@@ -399,7 +413,9 @@ struct GitInspection: Sendable {
         // A path selected from a committed change list belongs to that repository,
         // even if its parent directory has been replaced in the working tree.
         let lexicalPath = file.standardizedFileURL.path
-        let path = lexicalPath.hasPrefix(repo.root.path + "/") ? lexicalPath
+        let path =
+            lexicalPath.hasPrefix(repo.root.path + "/")
+            ? lexicalPath
             : file.deletingLastPathComponent().standardizedFileURL.resolvingSymlinksInPath()
                 .appendingPathComponent(file.lastPathComponent).path
         guard path.hasPrefix(repo.root.path + "/") else { throw GitInspectionError.unsupported }
@@ -432,8 +448,11 @@ struct GitInspection: Sendable {
         } else {
             new = try readIfPresent(repo.root.appendingPathComponent(relative))
         }
-        let working = head == nil ? WorkingFile(path: relative, contents: new,
-                                               isExecutable: executableBit(of: repo.root.appendingPathComponent(relative))) : nil
+        let working =
+            head == nil
+            ? WorkingFile(
+                path: relative, contents: new,
+                isExecutable: executableBit(of: repo.root.appendingPathComponent(relative))) : nil
         let project = try changes(in: repo, base: base, head: head, selected: working)
         var files = project.markdown
         var listed = files.first { $0.path == relative }
@@ -466,16 +485,19 @@ struct GitInspection: Sendable {
         } else {
             status = .clean
         }
-        let change = GitChange(root: repo.root, path: relative, oldPath: status == .renamed ? listed?.oldPath : nil,
-                               status: status)
+        let change = GitChange(
+            root: repo.root, path: relative, oldPath: status == .renamed ? listed?.oldPath : nil,
+            status: status)
         files.removeAll { $0.path == relative }
         // If this is the original path of a rename, the destination is already
         // represented in the tree. Opening the old path can still show its deletion.
         if status != .clean, !files.contains(where: { $0.oldPath == relative }) { files.append(change) }
         files.sort { $0.path < $1.path }
-        guard [old, new].compactMap({ $0 }).allSatisfy({
-            !$0.contains(0) && String(data: $0, encoding: .utf8) != nil
-        }) else { throw GitInspectionError.unsupported }
+        guard
+            [old, new].compactMap({ $0 }).allSatisfy({
+                !$0.contains(0) && String(data: $0, encoding: .utf8) != nil
+            })
+        else { throw GitInspectionError.unsupported }
         let diff = try patch(change, old: old, new: new)
         if head == nil { try verifyCheckout(repo) }
         if case .pair(let source, let target) = baseline {
@@ -492,12 +514,15 @@ struct GitInspection: Sendable {
 
     private func verifyCheckout(_ pinned: Checkout) throws {
         let current = try checkout(in: pinned.root, expectedRoot: pinned.root)
-        guard current.commit == pinned.commit, current.sourceRef == pinned.sourceRef else { throw GitInspectionError.failed }
+        guard current.commit == pinned.commit, current.sourceRef == pinned.sourceRef else {
+            throw GitInspectionError.failed
+        }
     }
 
     func disabledFilters(in root: URL) throws -> [String] {
-        let keys = try run(["config", "-z", "--name-only", "--get-regexp", #"^filter\..*\.(clean|process|required)$"#],
-                           in: root, acceptOne: true)
+        let keys = try run(
+            ["config", "-z", "--name-only", "--get-regexp", #"^filter\..*\.(clean|process|required)$"#],
+            in: root, acceptOne: true)
         return try keys.split(separator: 0).flatMap { raw -> [String] in
             guard let key = String(data: raw, encoding: .utf8), !key.contains("=") else {
                 throw GitInspectionError.unsupported
@@ -534,7 +559,8 @@ struct GitInspection: Sendable {
         if entry.isEmpty { return nil }
         let fields = entry.prefix { $0 != 9 }.split(separator: 32)
         guard fields.count == 3, fields[0] == Data("100644".utf8) || fields[0] == Data("100755".utf8),
-              fields[1] == Data("blob".utf8) else { throw GitInspectionError.unsupported }
+            fields[1] == Data("blob".utf8)
+        else { throw GitInspectionError.unsupported }
         return try run(["cat-file", "blob", String(decoding: fields[2], as: UTF8.self)], in: root)
     }
 
@@ -545,7 +571,9 @@ struct GitInspection: Sendable {
         guard parent.resolvingSymlinksInPath().path == parent.path else { return nil }
         do {
             let values = try file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
-            guard values.isRegularFile == true, values.isSymbolicLink != true else { throw GitInspectionError.unsupported }
+            guard values.isRegularFile == true, values.isSymbolicLink != true else {
+                throw GitInspectionError.unsupported
+            }
             // The old filename of a case-only rename resolves to the new filename
             // on a case-insensitive volume. There is no separate working version.
             guard file.resolvingSymlinksInPath().path == file.path else { return nil }
@@ -557,8 +585,9 @@ struct GitInspection: Sendable {
         }
     }
 
-    private func executableBit(of file: URL) -> Bool? {
-        guard let mode = (try? FileManager.default.attributesOfItem(atPath: file.path))?[.posixPermissions] as? NSNumber else {
+    func executableBit(of file: URL) -> Bool? {
+        guard let mode = (try? FileManager.default.attributesOfItem(atPath: file.path))?[.posixPermissions] as? NSNumber
+        else {
             return nil
         }
         return mode.intValue & 0o100 != 0
@@ -715,7 +744,7 @@ struct GitInspection: Sendable {
 extension GitInspection {
     /// Read exactly one already-listed Markdown pair. Never consult HEAD, index,
     /// working files, or a filename supplied by the language model.
-    func branchPatch(_ change: GitChange, base: String, head: String) async throws -> String {
+    private func branchPair(_ change: GitChange, base: String, head: String) throws -> (Data?, Data?) {
         guard Self.isCommitID(base), Self.isCommitID(head),
             [change.path, change.oldPath].compactMap({ $0 }).allSatisfy({
                 !$0.isEmpty && !$0.hasPrefix("/") && !$0.contains("\0") && !$0.contains(where: \.isNewline)
@@ -729,6 +758,22 @@ extension GitInspection {
         guard old != nil || change.status == .added, new != nil || change.status == .deleted,
             [old, new].compactMap({ $0 }).allSatisfy({ !$0.contains(0) && String(data: $0, encoding: .utf8) != nil })
         else { throw GitInspectionError.unsupported }
+        return (old, new)
+    }
+
+    func branchValueChanges(_ change: GitChange, base: String, head: String) async throws -> [String] {
+        try Task.checkCancellation()
+        let (old, new) = try branchPair(change, base: base, head: head)
+        guard let old, let new, old != new else { return [] }
+        try Task.checkCancellation()
+        let brief = ReviewBrief(
+            before: String(decoding: old, as: UTF8.self),
+            current: String(decoding: new, as: UTF8.self), path: change.path, oldPath: change.oldPath)
+        return brief.items.compactMap { $0.transition == nil ? nil : $0.changeTitle }
+    }
+
+    func branchPatch(_ change: GitChange, base: String, head: String) async throws -> String {
+        let (old, new) = try branchPair(change, base: base, head: head)
         return old == new ? "" : try patch(change, old: old, new: new)
     }
 }

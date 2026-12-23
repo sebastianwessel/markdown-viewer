@@ -120,7 +120,7 @@ final class ReviewWorkspaceTests: XCTestCase {
             detail.stringValue, reviewString("This note changed elsewhere. Reopen it to see the latest version."))
         XCTAssertTrue(popup.isHiddenOrHasHiddenAncestor)
         XCTAssertFalse(button.isEnabled)
-        XCTAssertGreaterThan(detail.visibleRect.width, 200)
+        XCTAssertTrue(content.bounds.contains(detail.convert(detail.bounds, to: content)))
     }
 
     func testSwitchingPreviewsRevealsTheRequestNotAnEarlierRelatedID() throws {
@@ -186,9 +186,10 @@ final class ReviewWorkspaceTests: XCTestCase {
         let table = try XCTUnwrap(descendants(ReviewWorkspaceList.self, in: view).first)
         let preview = try XCTUnwrap(descendants(NSTextView.self, in: view).first)
         XCTAssertEqual(view.frame.width, 520, accuracy: 1)
-        XCTAssertGreaterThan(table.visibleRect.width, 120)
-        XCTAssertGreaterThan(preview.visibleRect.width, 230)
-        XCTAssertGreaterThan(preview.visibleRect.height, 60)
+        XCTAssertTrue(table.visibleRect.intersects(table.rect(ofRow: 0)))
+        XCTAssertFalse(
+            table.convert(table.visibleRect, to: view).intersects(preview.convert(preview.visibleRect, to: view)))
+        XCTAssertGreaterThanOrEqual(preview.visibleRect.height, try XCTUnwrap(preview.font).pointSize)
         XCTAssertEqual(table.numberOfRows, 4)
         XCTAssertFalse(preview.isEditable)
         XCTAssertFalse(preview.string.contains("Private context"))
@@ -198,7 +199,7 @@ final class ReviewWorkspaceTests: XCTestCase {
         XCTAssertTrue(preview.string.contains(second.note.comment))
         XCTAssertTrue(preview.string.contains("Visible 🦊"))
         XCTAssertFalse(preview.string.contains(first.id.uuidString))
-        XCTAssertGreaterThan(switcher.visibleRect.width, 100)
+        XCTAssertGreaterThanOrEqual(switcher.visibleRect.width, switcher.intrinsicContentSize.width)
         switcher.selectedSegment = 1
         try press(switcher)
         XCTAssertEqual(preview.string, ReviewDraft.markdown([first, second], root: folder))
@@ -296,6 +297,46 @@ final class ReviewWorkspaceTests: XCTestCase {
         XCTAssertEqual(previews.last, [second.id])
     }
 
+    func testTrackedEvidenceFitsNarrowHistoryAndDoesNotEnterFollowUp() async throws {
+        _ = NSApplication.shared
+        let folder = try makeFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let question = try request(in: folder, file: "procedure.md", comment: "Can the auditor approve?")
+        let policy = folder.appendingPathComponent("internal.md")
+        try Data("Only the auditor.".utf8).write(to: policy)
+        let store = ReviewCheckpointStore(root: folder, directory: folder, projectGrant: folder)
+        let checkpoint = try store.capture([question])
+        try store.track(.add([policy]), for: question.id, in: checkpoint)
+        try Data("Only the manager.".utf8).write(to: policy)
+        let workspace = ReviewWorkspace(root: folder, drafts: [question], checking: true, store: store)
+        let panel = try XCTUnwrap(workspace.window)
+        let content = try XCTUnwrap(panel.contentView)
+        panel.setContentSize(NSSize(width: 520, height: 360))
+        let mode = try XCTUnwrap(descendants(NSSegmentedControl.self, in: content).first)
+        let text = try XCTUnwrap(descendants(NSTextView.self, in: content).first)
+        func control(_ title: String) throws -> NSButton {
+            try XCTUnwrap(descendants(NSButton.self, in: content).first { $0.title == title })
+        }
+        try press(mode)
+        try await waitFor { text.string.contains("internal.md") }
+        content.layoutSubtreeIfNeeded()
+        let action = try control(reviewSourceString("sources"))
+        XCTAssertNotNil(action.image)
+        XCTAssertFalse(action.isHiddenOrHasHiddenAncestor)
+        XCTAssertGreaterThanOrEqual(action.visibleRect.width, try XCTUnwrap(action.image).size.width)
+        XCTAssertFalse(workspace.canExport(to: policy))
+        try press(control(workspaceString("Follow-up")))
+        XCTAssertTrue(action.isHiddenOrHasHiddenAncestor)
+        XCTAssertFalse(text.string.contains("internal.md"))
+        XCTAssertFalse(text.string.contains("Only the manager"))
+        try press(control(workspaceString("Back")))
+        var decided = false
+        workspace.onDecision = { _, decision in decided = decision == .accepted }
+        try press(control(workspaceString("Resolve")))
+        try await waitFor { decided }
+        XCTAssertFalse(store.needsReview(try XCTUnwrap(store.latest())))
+    }
+
     func testHistoryChecksEvidenceDecisionsAndFollowUp() async throws {
         _ = NSApplication.shared
         let folder = try makeFolder()
@@ -335,7 +376,7 @@ final class ReviewWorkspaceTests: XCTestCase {
         try await waitFor { preview.string.contains("See the updated command") }
         view.layoutSubtreeIfNeeded()
         XCTAssertEqual(mode.convert(mode.bounds, to: view), preparedModeFrame)
-        XCTAssertGreaterThan(mode.visibleRect.width, 120)
+        XCTAssertGreaterThanOrEqual(mode.visibleRect.width, mode.intrinsicContentSize.width)
         let originalText = preview.string
         let excerpt = (originalText as NSString).range(of: "Visible 🦊")
         func excerptStyle() throws -> NSParagraphStyle {
@@ -362,9 +403,10 @@ final class ReviewWorkspaceTests: XCTestCase {
         XCTAssertEqual(preview.string, originalText)
         XCTAssertEqual(try excerptStyle().textBlocks.count, 0)
         let history = try XCTUnwrap(descendants(NSPopUpButton.self, in: view).first { $0.numberOfItems == 2 })
-        XCTAssertGreaterThan(history.visibleRect.width, 120)
+        XCTAssertFalse(history.visibleRect.isEmpty)
+        XCTAssertNotNil(history.selectedItem)
         XCTAssertFalse(history.isHiddenOrHasHiddenAncestor)
-        XCTAssertGreaterThan(preview.visibleRect.height, 60)
+        XCTAssertGreaterThanOrEqual(preview.visibleRect.height, try XCTUnwrap(preview.font).pointSize)
         XCTAssertTrue(preview.string.contains("Updated 🦊"))
         XCTAssertTrue(preview.string.contains("Visible 🦊"))
         try press(button("Next Unchecked"))

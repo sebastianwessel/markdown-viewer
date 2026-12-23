@@ -42,3 +42,4 @@
 "moreDetail" = "Afficher le texte";
 "reviewed" = "Examiné";
 "proposedEdit" = "Modification proposée";
+"uncitedFiles" = "Aucune citation vérifiée pour %@. Consultez le texte original avant de décider.";

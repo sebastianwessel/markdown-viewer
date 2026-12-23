@@ -52,7 +52,11 @@ enum ReviewDiscussion {
                 let row = rows[index]
                 return Passage(id: row.id, path: row.path, status: row.status, excerpt: String(row.after.prefix(240)))
             }
+            let changed = group.contains { rows[$0].sources.changed }
+            let unavailable = group.contains { rows[$0].sources.unavailable }
             for index in group {
+                rows[index].linkedSourceChanged = changed
+                rows[index].linkedSourceUnavailable = unavailable
                 rows[index].discussion = key
                 rows[index].passages = passages
             }

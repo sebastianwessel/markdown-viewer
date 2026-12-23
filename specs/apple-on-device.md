@@ -4,6 +4,8 @@ December 22, 2026 · [Connected review](reader.md#connected-review) · [Evaluati
 
 **Keep discovery and the review controls independent of any generative model.** Use Apple Intelligence for optional interpretation on eligible Macs. Retain the reader’s explicit choice of Codex or Claude Code for harder questions. We found no evidence that one model can replace another without a quality tradeoff.
 
+See the [local review plan](assistant-refactor.md) for subsequent work on structured questions, answers and edits. The initial probes below record the earlier baseline.
+
 ## Responsibilities
 
 | Reader task | Local path | Limit or decision |
@@ -64,4 +66,4 @@ On a disposable copy of Atlas, the installed on-device model could propose two c
 
 ## Next decision
 
-Before replacing any provider workflow, compare the same frozen examples and prompts across available models with explicit permission for each destination. Include negatives with identical numbers, multilingual paraphrases, changed files, repeated text, missing prerequisites and long documents. Report precision in the first five results, missed consequences, exact citation and correction accuracy, unsupported assertions, latency and reviewer time separately. Require no stale or unapproved writes, no automatic sharing and no increase in missed critical consequences. A three-pair probe cannot establish parity or estimate real-world accuracy. An optional Core ML model, persistent storage and a full-project visualization remain deferred.
+Before replacing any provider workflow, compare the same frozen examples and prompts across available models with explicit permission for each destination. Include negatives with identical numbers, multilingual paraphrases, changed files, repeated text, missing prerequisites and long documents. Report which suggested passages were useful and which required sources were missed. Record the number of results inspected. Assess missed consequences, exact citation and correction accuracy, unsupported assertions, latency and reviewer time separately. Require no stale or unapproved writes, no automatic sharing and no increase in missed critical consequences. A three-pair probe cannot establish parity or estimate real-world accuracy. An optional Core ML model, persistent storage and a full-project visualization remain deferred.

@@ -15,7 +15,8 @@ final class ReaderSettingsTests: XCTestCase {
         content.layoutSubtreeIfNeeded()
         let buttons = descendants(content).compactMap { $0 as? NSButton }.filter { !$0.isHiddenOrHasHiddenAncestor }
         for button in buttons {
-            XCTAssertTrue(content.bounds.contains(button.convert(button.bounds, to: content)), button.title)
+            let frame = button.convert(button.bounds, to: content)
+            XCTAssertTrue(content.bounds.contains(frame), "\(button.title) \(frame) in \(content.bounds)")
             XCTAssertGreaterThan(button.frame.width, 0)
         }
         return buttons
@@ -80,6 +81,9 @@ final class ReaderSettingsTests: XCTestCase {
             for _ in 0..<100 where !rescan.isEnabled { await Task.yield() }
             XCTAssertTrue(rescan.isEnabled)
             XCTAssertEqual(local.stringValue, availability.hint)
+            let prepare = try XCTUnwrap(buttons.first { $0.title == localized("prepareLocal", table: "Settings") })
+            XCTAssertTrue(prepare.isEnabled)
+            XCTAssertEqual(prepare.state, .on)
             _ = try controls(settings, .assistant)
             XCTAssertGreaterThanOrEqual(local.bounds.height, local.intrinsicContentSize.height)
             #if APP_STORE
@@ -96,6 +100,27 @@ final class ReaderSettingsTests: XCTestCase {
             #endif
         }
         XCTAssertTrue(defaults.persistentDomain(forName: suite)?.isEmpty ?? true)
+    }
+
+    func testSummaryPreferenceCanBeDisabledBeforeLocalModelBecomesAvailable() throws {
+        _ = NSApplication.shared
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let preferences = ReadingPreferences(defaults: defaults)
+        let settings = ReaderSettings(preferences: preferences)
+        defer { settings.window.close() }
+        let title = localized("prepareLocal", table: "Settings")
+        let toggle = try XCTUnwrap(controls(settings, .assistant).first { $0.title == title })
+        XCTAssertEqual(toggle.state, .on)
+        toggle.performClick(nil)
+        XCTAssertFalse(LocalDocumentReview.preferred(in: defaults))
+        let reopened = ReaderSettings(preferences: preferences)
+        defer { reopened.window.close() }
+        let restored = try XCTUnwrap(controls(reopened, .assistant).first { $0.title == title })
+        XCTAssertEqual(restored.state, .off)
+        restored.performClick(nil)
+        XCTAssertTrue(LocalDocumentReview.preferred(in: defaults))
     }
 
     #if !APP_STORE
@@ -212,6 +237,70 @@ final class ReaderSettingsTests: XCTestCase {
             XCTAssertNil(defaults.string(forKey: AssistantModel.lastUsedKey))
         }
 
+        private func select(_ mode: AssistantPermission.Mode, in picker: NSPopUpButton) throws {
+            let item = try XCTUnwrap(picker.item(withTitle: mode.title))
+            XCTAssertTrue(item.isEnabled)
+            XCTAssertFalse(item.isHidden)
+            picker.select(item)
+            XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(picker.action), to: picker.target, from: picker))
+            XCTAssertEqual(picker.titleOfSelectedItem, mode.title)
+        }
+
+        func testSharingPickerShowsCurrentPolicyAndOnlyAllowsVerifiedProviders() async throws {
+            _ = NSApplication.shared
+            let suite = UUID().uuidString
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+            defer { defaults.removePersistentDomain(forName: suite) }
+            let settings = ReaderSettings(preferences: ReadingPreferences(defaults: defaults))
+            defer { settings.window.close() }
+            let installed = AssistantProvider.allCases.map {
+                AssistantInstallation(provider: $0, executable: URL(fileURLWithPath: "/stub/" + $0.rawValue))
+            }
+            settings.scan = { (.unsupported, installed) }
+            let controls = try controls(settings, .assistant)
+            let content = try XCTUnwrap(settings.window.contentView)
+            let buttons = controls.compactMap { $0 as? NSPopUpButton }
+            let rescan = try XCTUnwrap(controls.first { $0.title == assistantString("Rescan") })
+            for provider in AssistantProvider.allCases {
+                let button = try XCTUnwrap(buttons.first { $0.identifier?.rawValue == "sharing." + provider.rawValue })
+                let allow = try XCTUnwrap(button.item(withTitle: AssistantPermission.Mode.connected.title))
+                XCTAssertFalse(allow.isEnabled)
+                button.select(allow)
+                XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(button.action), to: button.target, from: button))
+                XCTAssertEqual(button.titleOfSelectedItem, AssistantPermission.Mode.ask.title)
+            }
+            XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(rescan.action), to: rescan.target, from: rescan))
+            for _ in 0..<100 where !rescan.isEnabled { await Task.yield() }
+            for provider in AssistantProvider.allCases {
+                let button = try XCTUnwrap(buttons.first { $0.identifier?.rawValue == "sharing." + provider.rawValue })
+                let model = try XCTUnwrap(buttons.first { $0.identifier?.rawValue == provider.rawValue })
+                let permission = AssistantPermission(provider: provider, defaults: defaults)
+                XCTAssertTrue(model.isEnabled)
+                XCTAssertEqual(permission.mode, .ask)
+                XCTAssertEqual(button.titleOfSelectedItem, permission.mode.title)
+                XCTAssertEqual(button.accessibilityLabel(), permission.menuTitle)
+                XCTAssertEqual(button.accessibilityHelp(), localized("sharingHelp", table: "Settings"))
+                try select(.connected, in: button)
+                XCTAssertEqual(permission.mode, .connected)
+                let panel = settings.window
+                panel.setContentSize(NSSize(width: panel.contentMinSize.width, height: content.bounds.height))
+                content.layoutSubtreeIfNeeded()
+                let frame = button.convert(button.bounds, to: content)
+                XCTAssertTrue(content.bounds.contains(frame), "\(frame) outside \(content.bounds)")
+                XCTAssertGreaterThanOrEqual(button.bounds.width, button.intrinsicContentSize.width)
+                XCTAssertFalse(frame.intersects(model.convert(model.bounds, to: content)))
+                for other in AssistantProvider.allCases where other != provider {
+                    XCTAssertEqual(AssistantPermission(provider: other, defaults: defaults).mode, .ask)
+                }
+                try select(.never, in: button)
+                XCTAssertEqual(permission.mode, .never)
+                XCTAssertFalse(model.isEnabled)
+                try select(.ask, in: button)
+                XCTAssertEqual(permission.mode, .ask)
+                XCTAssertTrue(model.isEnabled)
+            }
+        }
+
         func testSharingRevocationAndUpdateChangesSynchronizeWithoutAReaderWindow() async throws {
             _ = NSApplication.shared
             let suite = UUID().uuidString
@@ -224,17 +313,27 @@ final class ReaderSettingsTests: XCTestCase {
             settings.updates = updates
             let menu = NSMenu()
             updates.addItem(to: menu)
-            let buttons = try controls(settings, .assistant)
+            _ = try controls(settings, .assistant)
+            let buttons = descendants(try XCTUnwrap(settings.window.contentView)).compactMap { $0 as? NSPopUpButton }
             for provider in AssistantProvider.allCases {
                 let grant = AssistantPermission(provider: provider, defaults: defaults)
                 let picker = try XCTUnwrap(
-                    buttons.first { $0.accessibilityLabel() == grant.menuTitle } as? NSPopUpButton)
-                XCTAssertEqual(picker.accessibilityHelp(), assistantString("All documents"))
+                    buttons.first { $0.identifier?.rawValue == "sharing." + provider.rawValue })
                 XCTAssertEqual(picker.titleOfSelectedItem, AssistantPermission.Mode.ask.title)
+                let legacy = try XCTUnwrap(picker.item(withTitle: AssistantPermission.Mode.always.title))
+                XCTAssertTrue(legacy.isHidden)
                 grant.mode = .always
-                XCTAssertEqual(picker.titleOfSelectedItem, AssistantPermission.Mode.always.title)
-                picker.menu?.performActionForItem(
-                    at: picker.indexOfItem(withTitle: AssistantPermission.Mode.never.title))
+                XCTAssertEqual(picker.titleOfSelectedItem, grant.mode.title)
+                XCTAssertFalse(legacy.isHidden)
+                XCTAssertTrue(legacy.isEnabled)
+                XCTAssertTrue(picker.selectedItem === legacy)
+                grant.mode = .connected
+                XCTAssertTrue(legacy.isHidden)
+                XCTAssertFalse(legacy.isEnabled)
+                XCTAssertEqual(picker.titleOfSelectedItem, grant.mode.title)
+                try select(.ask, in: picker)
+                XCTAssertEqual(grant.mode, .ask, "Revocation must work even when the tool is missing")
+                try select(.never, in: picker)
                 XCTAssertEqual(grant.mode, .never)
             }
             let updateButtons = try controls(settings, .updates)

@@ -5,20 +5,27 @@
     /// No file path, document contents or previous file grants are used.
     @MainActor
     struct AssistantPermission {
-        enum Mode: String, CaseIterable {
-            case ask, always, never
+        enum Mode: String {
+            // Older versions remembered "always" for saved documents and Git.
+            // Preserve that narrower permission without granting Explore.
+            case ask, always, connected, never
+
+            static let menuChoices: [Self] = [.ask, .never]
+
+            var allowsRoutineRequests: Bool { self == .connected || self == .always }
 
             @MainActor var title: String {
                 switch self {
                 case .ask: return permissionString("Ask")
-                case .always: return permissionString("Always Allow")
+                case .always: return permissionString("savedOnly")
+                case .connected: return permissionString("connected")
                 case .never: return permissionString("Never Allow")
                 }
             }
         }
 
         static let changed = Notification.Name("AssistantPermission.changed")
-        private let provider: AssistantProvider
+        let provider: AssistantProvider
         private let defaults: UserDefaults
         private var key: String { "AssistantSharing." + provider.rawValue }
 
@@ -44,15 +51,6 @@
             Self.permissionString("Sharing with %@").replacingOccurrences(of: "%@", with: provider.title)
         }
 
-        /// Called only after an affirmative response and after the reader
-        /// revalidates the provider, file snapshot and complete request.
-        func rememberIfRequested(in alert: NSAlert) {
-            guard mode == .ask, let accessory = alert.accessoryView as? Options, accessory.provider == provider,
-                accessory.remember.state == .on
-            else { return }
-            mode = .always
-        }
-
         func alert(context: String, content: String, once: Bool = false) -> NSAlert {
             let alert = NSAlert()
             let destination = provider == .claude ? "Anthropic" : "OpenAI"
@@ -67,11 +65,16 @@
                 ),
                 assistantString("Your account determines storage and fees. You can’t take back a sent message."),
             ].joined(separator: "\n\n")
+            if !once {
+                alert.informativeText +=
+                    "\n\n"
+                    + String(
+                        format: Self.permissionString("connectHint"), provider.title)
+            }
             let send = alert.addButton(withTitle: assistantString(once ? "Send Once" : "Send and Allow This Chat"))
             send.keyEquivalent = ""
             alert.addButton(withTitle: assistantString("Cancel")).keyEquivalent = "\u{1b}"
-            alert.accessoryView = Options(
-                provider: provider, send: send, context: context, content: content, once: once)
+            alert.accessoryView = Options(provider: provider, context: context, content: content)
             return alert
         }
 
@@ -109,28 +112,14 @@
         }
 
         private final class Options: NSView {
-            let provider: AssistantProvider
-            let remember: NSButton
-            private weak var send: NSButton?
-
+            private let provider: AssistantProvider
             private let content: String
             private let context: String
 
-            init(provider: AssistantProvider, send: NSButton, context: String, content: String, once: Bool) {
+            init(provider: AssistantProvider, context: String, content: String) {
                 self.content = content
                 self.context = context
                 self.provider = provider
-                self.send = send
-                let title = permissionString("Always allow %@ for all documents").replacingOccurrences(
-                    of: "%@", with: provider.title)
-                remember = NSButton(checkboxWithTitle: title, target: nil, action: nil)
-                remember.identifier = NSUserInterfaceItemIdentifier("rememberProvider")
-                remember.state = .off
-                remember.sizeToFit()
-                let description = permissionString("alwaysAllowHelp")
-                let detail = NSTextField(wrappingLabelWithString: description)
-                detail.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
-                detail.textColor = .secondaryLabelColor
                 let privacy = NSButton(title: assistantString("Data use…"), target: nil, action: #selector(openDataUse))
                 privacy.bezelStyle = .accessoryBarAction
                 privacy.sizeToFit()
@@ -138,23 +127,10 @@
                     title: assistantString("Review Shared Content"), target: nil, action: #selector(inspect(_:)))
                 review.bezelStyle = .accessoryBarAction
                 review.sizeToFit()
-                let width = max(284, once ? 0 : remember.frame.width, privacy.frame.width + review.frame.width + 8)
+                let width = max(284, privacy.frame.width + review.frame.width + 8)
                 privacy.setFrameOrigin(NSPoint(x: width - privacy.frame.width, y: 0))
-                let indent: CGFloat = 20
-                detail.preferredMaxLayoutWidth = width - indent
-                detail.frame = NSRect(
-                    x: indent, y: privacy.frame.height + 8, width: width - indent,
-                    height: ceil(detail.fittingSize.height))
-                remember.setFrameOrigin(NSPoint(x: 0, y: detail.frame.maxY + 4))
                 super.init(
-                    frame: NSRect(x: 0, y: 0, width: width, height: once ? review.frame.height : remember.frame.maxY))
-                remember.target = self
-                remember.action = #selector(updateSendTitle)
-                remember.setAccessibilityHelp(description)
-                if !once {
-                    addSubview(remember)
-                    addSubview(detail)
-                }
+                    frame: NSRect(x: 0, y: 0, width: width, height: max(privacy.frame.height, review.frame.height)))
                 review.target = self
                 addSubview(review)
                 privacy.target = self
@@ -162,12 +138,6 @@
             }
 
             required init?(coder: NSCoder) { nil }
-
-            @objc private func updateSendTitle() {
-                send?.title =
-                    remember.state == .on
-                    ? permissionString("Send and Always Allow") : assistantString("Send and Allow This Chat")
-            }
 
             @objc private func inspect(_ sender: NSButton) {
                 AssistantPermission.showContent(content, context: provider.title + " · " + context, from: sender)

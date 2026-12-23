@@ -1,3 +1,5 @@
+"suggest" = "修正を提案";
+"changeQuestion" = "選択した箇所をどのように変更しますか？";
 "answerPlaceholder" = "回答";
 "files" = "ファイルを含める…";
 "count" = "%ldファイル…";

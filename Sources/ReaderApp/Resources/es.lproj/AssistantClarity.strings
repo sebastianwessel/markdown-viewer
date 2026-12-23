@@ -1,6 +1,6 @@
 "local.title" = "Comprobación local";
 "unit.title" = "Falta la unidad del tiempo de espera";
-"unit.detail" = "El texto revisado no especifica la unidad. Una espera de 30 segundos dura 1000 veces más que una de 30 milisegundos.";
+"unit.detail" = "El texto revisado no especifica la unidad. Con el mismo número, la espera en segundos es 1000 veces la espera en milisegundos.";
 "unit.question" = "¿El tiempo de espera se expresa en segundos o en milisegundos?";
 "duration.title" = "Falta la unidad de duración";
 "duration.detail" = "El texto revisado indica una cifra sin unidad de duración.";

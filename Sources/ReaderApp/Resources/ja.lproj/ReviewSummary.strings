@@ -17,13 +17,13 @@
 "unavailable" = "この箇所を表示できませんでした。比較全体をお試しください。";
 "summarize" = "ファイルの変更を分析…";
 "backToFile" = "このファイルに戻る";
-"overview" = "ブランチの概要";
-"prOverview" = "PR #%dの概要";
+"branchFiles" = "このブランチで変更されたファイル";
+"prFiles" = "PR #%d で変更されたファイル";
 "localOnly" = "Apple Intelligenceで要約するファイルを選びます。変更内容はこのMacに留まります。";
 "batch" = "次の%dファイルから選択";
 "oneFile" = "残りのファイルを表示";
 "stop" = "停止";
-"processed" = "%d / %dファイル処理済み";
+"summarized" = "%d / %d ファイルを要約済み";
 "inspect" = "このファイルを開いて変更を直接レビューします。";
 "noText" = "テキストの変更なし。";
 "limit" = "ここで要約できるのは最初の100ファイルのみです。";

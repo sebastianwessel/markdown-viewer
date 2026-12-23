@@ -1,0 +1,102 @@
+import Foundation
+import ReaderRendering
+
+/// A local suggestion binds both immutable passages. A filename, a matching
+/// number or a model's proposed wording cannot on its own establish a unit.
+struct KnowledgeFix: Sendable {
+    let source: RelatedPassage
+    let evidence: RelatedPassage
+    let replacement: String
+
+    func matches(_ other: KnowledgeFix) -> Bool {
+        source.sameSource(as: other.source) && evidence.sameSource(as: other.evidence)
+            && source.quote.utf8.elementsEqual(other.source.quote.utf8)
+            && evidence.quote.utf8.elementsEqual(other.evidence.quote.utf8)
+            && replacement.utf8.elementsEqual(other.replacement.utf8)
+    }
+
+    /// Explore already read and validated the pinned origin. Its inventory
+    /// excludes that file so the same document never ranks as its own match.
+    /// Use the overlay only for a saved, explicitly selected instruction.
+    static func selected(in library: PassageLibrary, anchor: ExploreAnchor, passages: [RelatedPassage]) throws
+        -> KnowledgeFix?
+    {
+        guard !anchor.historical, !anchor.isDraft, anchor.root == library.root, anchor.range.length > 0,
+            let page = library.pages[anchor.document], page.bytes.elementsEqual(anchor.source.utf8),
+            AssistantClarity.Durations.mayContainInstruction(anchor.source)
+        else { return nil }
+        let matches = try find(in: library, origin: page).filter { fix in
+            NSIntersectionRange(fix.source.range, anchor.range).length > 0
+                && passages.contains { passage in
+                    passage.reason != .ambiguous && passage.url == fix.evidence.url
+                        && passage.bytes == fix.evidence.bytes
+                        && NSIntersectionRange(passage.range, fix.evidence.range) == fix.evidence.range
+                }
+        }
+        return matches.count == 1 ? matches.first : nil
+    }
+
+    static func find(in library: PassageLibrary) throws -> [KnowledgeFix] {
+        try find(in: library, origin: nil)
+    }
+
+    private static func find(in library: PassageLibrary, origin: PassageLibrary.Page?) throws -> [KnowledgeFix] {
+        let directory = PassageLibrary.Directory(library)
+        let admitted = Dictionary(uniqueKeysWithValues: library.documents.map { ($0.file, $0.data) })
+        var parsed = [URL: AssistantClarity.Durations]()
+        func durations(_ page: PassageLibrary.Page) -> AssistantClarity.Durations {
+            if let result = parsed[page.url] { return result }
+            let result = AssistantClarity.Durations(page)
+            parsed[page.url] = result
+            return result
+        }
+        var fixes = [KnowledgeFix]()
+        let pages =
+            origin.map { [$0] }
+            ?? library.documents.compactMap { document in
+                guard let page = library.pages[document.file], page.bytes == document.data,
+                    AssistantClarity.Durations.mayContainInstruction(document.text)
+                else { return nil }
+                return page
+            }
+        for page in pages {
+            try Task.checkCancellation()
+            guard !TeamQuestions.isRecord(page.url, bytes: page.bytes), !page.links.isEmpty,
+                !page.partial, !ReaderMedia.isMermaidFile(page.url)
+            else { continue }
+            let source = durations(page)
+            guard source.needsUnit else { continue }
+            var linked = [URL: Set<String>]()
+            var ambiguous = false
+            for link in page.links where !link.target.isEmpty {
+                let targets = directory.targets(link, from: page)
+                if targets.count > 1 { ambiguous = true }
+                guard let target = targets.first, target != page.url, !ReaderMedia.isMermaidFile(target) else {
+                    continue
+                }
+                if let page = library.pages[target], TeamQuestions.isRecord(target, bytes: page.bytes) { continue }
+                linked[target, default: []].insert(link.fragment ?? "")
+            }
+            guard !ambiguous, !linked.isEmpty else { continue }
+            let references = linked.keys.compactMap { url -> AssistantClarity.Durations? in
+                guard let page = library.pages[url], !page.partial, admitted[url] == page.bytes
+                else { return nil }
+                return durations(page)
+            }
+            guard references.count == linked.count else { continue }
+            for fix in source.fixes(using: references) {
+                guard let anchors = linked[fix.evidence.url], let target = library.pages[fix.evidence.url] else {
+                    continue
+                }
+                if !anchors.contains("") {
+                    guard let heading = target.outline.headingID(at: fix.evidence.range.location),
+                        anchors.contains(heading) || anchors.contains(fix.evidence.heading ?? "")
+                    else { continue }
+                }
+                fixes.append(fix)
+            }
+        }
+        try Task.checkCancellation()
+        return fixes
+    }
+}

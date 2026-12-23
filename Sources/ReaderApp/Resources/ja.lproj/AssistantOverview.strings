@@ -42,3 +42,4 @@
 "moreDetail" = "文面を表示";
 "reviewed" = "確認済み";
 "proposedEdit" = "編集の提案";
+"uncitedFiles" = "%@ を裏付ける引用を確認できませんでした。判断する前に原文を確認してください。";

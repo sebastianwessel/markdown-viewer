@@ -1,0 +1,265 @@
+import ReaderRendering
+import SwiftUI
+
+func decisionString(_ key: String) -> String { localized(key, table: "PullDecision") }
+
+/// A reply is evidence for a decision, not an instruction to edit or post.
+struct PullDiscussion {
+    let list: PullRequestComments
+    let question: PullRequestComment
+
+    init?(_ list: PullRequestComments, root: Int) {
+        guard let question = list.items.first(where: { $0.id == root && $0.inReplyTo == nil }) else { return nil }
+        self.question = question
+        self.list = list
+    }
+
+    var replies: [PullRequestComment] { list.discussion(question.id).filter { $0.inReplyTo == question.id } }
+
+    func matches(_ next: PullRequestComments) -> Bool {
+        let id = question.id
+        return next.target.repository == list.target.repository && next.target.number == list.target.number
+            && next.pull.matches(list.pull) && next.pull.state == "open" && list.login != nil
+            && next.login == list.login
+            && next.threads[id] == list.threads[id]
+            && next.discussion(id).elementsEqual(list.discussion(id)) { a, b in
+                a.id == b.id && a.inReplyTo == b.inReplyTo && a.user?.login == b.user?.login
+                    && a.body.utf8.elementsEqual(b.body.utf8) && a.path.utf8.elementsEqual(b.path.utf8)
+                    && a.commit == b.commit && a.line == b.line && a.side == b.side
+            }
+    }
+
+    func verify(_ client: GitHubReviewClient) async throws {
+        guard try await client.origin() == list.target.repository, try await matches(client.feedback(list.target))
+        else { throw GitHubReviewError.stale }
+    }
+}
+
+@MainActor
+final class PullDecisionReview: ObservableObject {
+    typealias Check = @MainActor () async -> Bool
+    let discussion: PullDiscussion
+    let reply: PullRequestComment
+    let root: URL
+    let destination: String
+    private let client: GitHubReviewClient
+    private let snapshot: GitSnapshot
+    private let relatedRoot: URL?
+    private weak var writers: WritingSessions?
+    private let current: () -> Bool
+    private let panel = NSPanel(contentRect: .zero, styleMask: [.titled, .resizable], backing: .buffered, defer: true)
+    private var work: Task<Void, Never>?
+    private var approved: (String, AssistantProject, Check)?
+    @Published var selected = Set<URL>()
+    @Published var answers = Set<Int>()
+    @Published private(set) var scope: PullDecisionScope?
+    @Published private(set) var loading = false
+    @Published private(set) var checkout = false
+    @Published private(set) var message: String?
+
+    init(
+        discussion: PullDiscussion, reply: PullRequestComment, root: URL, relatedRoot: URL?,
+        snapshot: GitSnapshot, destination: String, writers: WritingSessions?, current: @escaping () -> Bool
+    ) {
+        self.discussion = discussion
+        self.reply = reply
+        self.root = root
+        self.relatedRoot = relatedRoot
+        self.snapshot = snapshot
+        self.destination = destination
+        self.writers = writers
+        self.current = current
+        client = GitHubReviewClient(root: root)
+        answers = [reply.id]
+    }
+
+    func present(on host: NSWindow, completed: @escaping ((String, AssistantProject, Check)?) -> Void) {
+        panel.title = decisionString("title")
+        panel.contentView = NSHostingView(rootView: DecisionSheet(model: self))
+        panel.setContentSize(NSSize(width: min(610, host.frame.width - 30), height: min(590, host.frame.height - 70)))
+        host.beginSheet(panel) { [weak self] response in
+            guard let self else { return }
+            work?.cancel()
+            panel.contentView = nil
+            let result = response == .OK ? approved : nil
+            DispatchQueue.main.async { completed(result) }
+        }
+        load()
+    }
+
+    func close() {
+        work?.cancel()
+        panel.sheetParent?.endSheet(panel, returnCode: .cancel)
+    }
+
+    func load() {
+        perform {
+            if self.checkout {
+                guard let writers = self.writers,
+                    try await PullBranchAction(client: self.client, writers: writers).run(
+                        target: self.discussion.list.target, expected: self.discussion.list.pull, panel: self.panel,
+                        willSwitch: { _ in }) != nil
+                else { return }
+                self.checkout = false
+            }
+            let scope = try await PullDecisionScope.load(
+                root: self.root, pull: self.discussion.list.pull,
+                snapshot: self.snapshot, reply: self.reply, question: self.discussion.question,
+                relatedRoot: self.relatedRoot)
+            self.selected = scope.suggested
+            self.scope = scope
+        }
+    }
+
+    private func perform(_ action: @escaping () async throws -> Void) {
+        guard !loading else { return }
+        loading = true
+        message = nil
+        work = Task {
+            defer { loading = false }
+            do { try await action() } catch PullUpdateError.checkoutRequired {
+                checkout = writers != nil && discussion.list.canCheckOut
+                message = decisionString("checkoutInfo")
+            } catch let error as GitHubReviewError where error != .stale {
+                message = error.message
+            } catch { message = decisionString("stale") }
+        }
+    }
+
+    func suggest() {
+        guard let scope, scope.canSelect(selected), answers.contains(reply.id) else { return }
+        guard current() else {
+            message = decisionString("stale")
+            return
+        }
+        let files = selected
+        let text = discussion.replies.filter { answers.contains($0.id) }.map(\.body).joined(separator: "\n\n")
+        let available = { [weak writers] in
+            files.allSatisfy { writers?.isReserved($0) == false && writers?.existing(for: $0) == nil }
+        }
+        let check: Check = { [discussion, client, current] in
+            do {
+                guard current(), available() else { return false }
+                try await discussion.verify(client)
+                _ = try await scope.project(selecting: files)
+                return !Task.isCancelled && current() && available()
+            } catch { return false }
+        }
+        perform {
+            guard available() else {
+                self.message = decisionString("editor")
+                return
+            }
+            let project = try await scope.project(selecting: files)
+            guard !Task.isCancelled, self.current(), available() else { throw GitHubReviewError.stale }
+            self.approved = (text, project, check)
+            self.panel.sheetParent?.endSheet(self.panel, returnCode: .OK)
+        }
+    }
+}
+
+private struct DecisionSheet: View {
+    @ObservedObject var model: PullDecisionReview
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    heading("question", model.discussion.question)
+                    Text(verbatim: model.discussion.question.body).foregroundStyle(.secondary)
+                    heading("decision", model.reply)
+                    Text(verbatim: model.reply.body)
+                    let others = model.discussion.replies.filter { $0.id != model.reply.id }
+                    if !others.isEmpty {
+                        DisclosureGroup(section("additional", included: model.answers.count - 1, total: others.count)) {
+                            ForEach(others) { item in
+                                Toggle(isOn: membership(item.id, in: $model.answers)) {
+                                    VStack(alignment: .leading) {
+                                        if let login = item.user?.login {
+                                            Text(verbatim: "@" + login).foregroundStyle(.secondary)
+                                        }
+                                        Text(verbatim: item.body)
+                                    }
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                        }
+                    }
+                    if let scope = model.scope {
+                        Divider()
+                        Text(decisionString("documents")).font(.headline)
+                        rows(scope.files.filter { !scope.related.contains($0) }, in: scope)
+                        if !scope.related.isEmpty {
+                            DisclosureGroup {
+                                rows(scope.files.filter { scope.related.contains($0) }, in: scope)
+                            } label: {
+                                Text(
+                                    verbatim: section(
+                                        "moreFiles", included: scope.related.intersection(model.selected).count,
+                                        total: scope.related.count))
+                            }
+                        }
+                        if scope.outdated { Text(decisionString("outdated")) }
+                        if scope.partial { Text(decisionString("partial")) }
+                        if !scope.canSelect(model.selected) { Text(decisionString("limit")) }
+                    }
+                }.frame(maxWidth: .infinity, alignment: .leading).padding(3).disabled(model.loading)
+            }
+            if let message = model.message { Text(verbatim: message) }
+            if model.scope != nil {
+                Text(String(format: decisionString("consent"), model.destination)).foregroundStyle(.secondary)
+            }
+            HStack {
+                if model.loading {
+                    ProgressView().controlSize(.small)
+                    Text(decisionString("waiting"))
+                }
+                Spacer()
+                Button(decisionString("cancel")) { model.close() }.keyboardShortcut(.cancelAction)
+                if let scope = model.scope {
+                    Button(decisionString("suggest")) { model.suggest() }
+                        .keyboardShortcut(.defaultAction).disabled(model.loading || !scope.canSelect(model.selected))
+                } else if !model.loading {
+                    Button(decisionString(model.checkout ? "checkout" : "retry")) { model.load() }
+                }
+            }
+        }.padding(20).frame(minWidth: 380, minHeight: 340)
+    }
+
+    private func section(_ key: String, included: Int, total: Int) -> String {
+        let detail = included > 0 ? proposalReviewString("selected", included) : String(total)
+        return decisionString(key) + " · " + detail
+    }
+
+    private func heading(_ key: String, _ comment: PullRequestComment) -> some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(decisionString(key)).font(.headline)
+            if let login = comment.user?.login { Text(verbatim: "@" + login).foregroundStyle(.secondary) }
+        }.accessibilityElement(children: .combine)
+    }
+
+    private func rows(_ urls: [URL], in scope: PullDecisionScope) -> some View {
+        ForEach(urls, id: \.self) { url in
+            let primary = url == scope.files.first
+            let folder = url.deletingLastPathComponent().pathComponents.dropFirst(model.root.pathComponents.count)
+                .joined(separator: "/")
+            let kind = primary ? "discussed" : scope.related.contains(url) ? "related" : "changed"
+            HStack {
+                Toggle(isOn: membership(url, in: $model.selected)) {
+                    VStack(alignment: .leading) {
+                        Text(verbatim: url.lastPathComponent).fontWeight(.medium)
+                        Text(verbatim: decisionString(kind) + (folder.isEmpty ? "" : " · " + folder))
+                            .font(.callout).foregroundStyle(.secondary)
+                    }
+                }.disabled(primary)
+            }.frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private func membership<T: Hashable>(_ value: T, in set: Binding<Set<T>>) -> Binding<Bool> {
+        Binding(
+            get: { set.wrappedValue.contains(value) },
+            set: { enabled in
+                if enabled { set.wrappedValue.insert(value) } else { set.wrappedValue.remove(value) }
+            })
+    }
+}

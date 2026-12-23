@@ -100,7 +100,7 @@ final class NotesInteractionTests: XCTestCase {
             let title = notesUIString(note.comment.isEmpty ? "Remove Highlight…" : "Delete Comment…")
             XCTAssertEqual(button.toolTip, title)
             XCTAssertTrue(button.accessibilityLabel()?.hasPrefix(title) == true)
-            XCTAssertGreaterThanOrEqual(button.frame.width, 22)
+            XCTAssertGreaterThanOrEqual(button.frame.width, try XCTUnwrap(button.image).size.width)
             XCTAssertLessThanOrEqual(button.frame.maxX, cell.bounds.maxX)
             let label = try XCTUnwrap(cell.textField)
             XCTAssertLessThanOrEqual(label.convert(label.bounds, to: cell).maxX, button.frame.minX)
@@ -231,6 +231,38 @@ final class NotesInteractionTests: XCTestCase {
         XCTAssertEqual(requests, previousRequests + 1)
     }
 
+    func testACompleteDocumentCommentAppearsOnceUntilTheRowTruncates() throws {
+        let (sidebar, window) = start()
+        defer { window.close() }
+        let document = ReviewNote(
+            anchor: .document, comment: "Is the timeout in seconds or milliseconds?", isDocument: true)
+        window.setContentSize(NSSize(width: 445, height: 525))
+        sidebar.display([document], ranges: [:], reveal: document.id)
+        let table = try list(sidebar)
+        let detail = try XCTUnwrap(controls(NSTextView.self, sidebar.notesView).first)
+        XCTAssertTrue(detail.isHiddenOrHasHiddenAncestor)
+        // The labels' final frames determine the footer height for the next layout pass.
+        sidebar.notesView.layoutSubtreeIfNeeded()
+        let tall = table.enclosingScrollView?.frame.height ?? 0
+        XCTAssertNotNil(try button(reviewString("Edit Comment…"), sidebar))
+        XCTAssertNotNil(try button(reviewString("Resolve"), sidebar))
+        XCTAssertNotNil(try menu(0, table).item(withTitle: localized("Copy")))
+        window.setContentSize(NSSize(width: 180, height: 525))
+        sidebar.notesView.layoutSubtreeIfNeeded()
+        XCTAssertFalse(detail.isHiddenOrHasHiddenAncestor)
+        XCTAssertTrue(detail.string.contains(document.comment))
+        sidebar.notesView.layoutSubtreeIfNeeded()
+        XCTAssertLessThan(table.enclosingScrollView?.frame.height ?? 0, tall)
+        window.setContentSize(NSSize(width: 445, height: 525))
+        sidebar.notesView.layoutSubtreeIfNeeded()
+        XCTAssertTrue(detail.isHiddenOrHasHiddenAncestor)
+        let multiline = ReviewNote(anchor: .document, comment: "First\nSecond", isDocument: true)
+        sidebar.display([multiline], ranges: [:], reveal: multiline.id)
+        sidebar.notesView.layoutSubtreeIfNeeded()
+        XCTAssertFalse(detail.isHiddenOrHasHiddenAncestor)
+        XCTAssertTrue(detail.string.contains(multiline.comment))
+    }
+
     func testHighlightAndMissingPassageControlsFitAtMinimumWidth() throws {
         let (sidebar, window) = start()
         defer { window.close() }
@@ -254,19 +286,24 @@ final class NotesInteractionTests: XCTestCase {
         try press(attach)
         XCTAssertEqual(attached, 1)
         let edit = try button(reviewString("Edit Comment…"), sidebar)
-        let trash = try button(notesUIString("Delete Comment…"), sidebar)
         let resolve = try button(reviewString("Resolve"), sidebar)
-        for width in [205, 340, 260] {
+        for width in [180, 205, 340, 260] {
             window.setContentSize(NSSize(width: width, height: 420))
             sidebar.notesView.layoutSubtreeIfNeeded()
-            let frames = [edit, attach, resolve, trash].map { sidebar.notesView.convert($0.bounds, from: $0) }
-            for frame in frames {
-                XCTAssertGreaterThan(frame.width, 20)
+            let frames = [edit, attach, resolve].map { sidebar.notesView.convert($0.bounds, from: $0) }
+            for (button, frame) in zip([edit, attach, resolve], frames) {
+                XCTAssertFalse(button.visibleRect.isEmpty)
+                if let icon = button.image { XCTAssertGreaterThanOrEqual(frame.width, icon.size.width) }
                 XCTAssertGreaterThanOrEqual(frame.minX, 0)
                 XCTAssertLessThanOrEqual(frame.maxX, sidebar.notesView.bounds.width)
                 XCTAssertGreaterThan(frame.minY, sidebar.actions.frame.maxY)
             }
-            XCTAssertGreaterThan(table.visibleRect.height, 40)
+            let trash = controls(NSButton.self, sidebar.notesView).filter {
+                !$0.isHiddenOrHasHiddenAncestor && $0.toolTip == notesUIString("Delete Comment…")
+            }
+            XCTAssertEqual(trash.count, 1)
+            XCTAssertEqual(trash.first?.identifier?.rawValue, request.id.uuidString)
+            XCTAssertGreaterThanOrEqual(table.visibleRect.height, table.rowHeight)
             XCTAssertLessThanOrEqual(frames[0].maxX, frames[1].minX)
         }
         let highlightMenu = try menu(1, table)

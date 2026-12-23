@@ -10,7 +10,6 @@
 "semantic" = "%ld fichiers dans %@ · Sens et mots-clés";
 "words" = "%ld fichiers dans %@ · Mots-clés";
 "filter" = "Filtrer les fichiers";
-"partial" = "Résultats partiels. Certains fichiers ou passages n’ont pas pu être vérifiés.";
 "empty" = "Aucun autre fichier Markdown admissible dans ce dossier.";
 "searching" = "Recherche de fichiers associés sur ce Mac…";
 "failed" = "Impossible de lire ce dossier. Vous pouvez encore choisir les fichiers manuellement.";

@@ -321,6 +321,10 @@ final class ReviewController: NSObject, NSMenuItemValidation {
 
     func populateMenu(_ menu: NSMenu) {
         menu.removeAllItems()
+        appendCommands(to: menu)
+    }
+
+    func appendCommands(to menu: NSMenu) {
         func item(_ title: String, _ action: Selector, shortcut: String = "", visible: Bool = true) {
             let item = menu.addItem(withTitle: reviewString(title), action: action, keyEquivalent: shortcut)
             item.target = self

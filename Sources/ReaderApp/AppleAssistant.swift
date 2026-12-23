@@ -72,65 +72,249 @@ nonisolated enum AppleAssistant {
         @Guide(description: "Finding category", .anyOf(AssistantFindings.Kind.tags.map(\.rawValue)))
         var kind: String
         @Guide(
-            description: "One supported claim or actionable question in the requested language. Keep numbers and units."
-        )
-        var claim: String
-        @Guide(
             description:
-                "A unique verbatim passage from one source line in its original language, including Markdown. No added quotes."
+                "Copy a unique passage from the source line verbatim, including Markdown. Never translate it."
         )
         var excerpt: String
+        @Guide(
+            description:
+                "One supported claim or question in the requested language. Never supply a missing unit. Use each exact quantity only as written in its excerpt."
+        )
+        var claim: String
         @Guide(description: "Only for a conflict, the verbatim excerpt that contradicts the first.")
         var otherExcerpt: String?
     }
 
     @Generable
+    struct Clarification {
+        @Guide(
+            description:
+                "One exact short line with genuinely missing information. Copy it verbatim, including Markdown.")
+        var excerpt: String
+        @Guide(
+            description:
+                "What specific detail should the author supply so the reader can act? Ask one concise question in the requested language."
+        )
+        var question: String
+    }
+
+    @Generable
     struct Overview {
-        @Guide(description: "One sentence about the purpose of the supplied text.")
+        @Guide(
+            description:
+                "Highest priority gaps. Ask only about missing units, times without zones, incomplete steps, undefined conditions or explicitly missing details. Empty when none.",
+            .maximumCount(4))
+        var questions: [Clarification]
+        @Guide(description: "One sentence in the requested language about the purpose of the supplied text.")
         var overview: String
         @Guide(
             description:
-                "Highest impact first. Include genuine unresolved decisions or gaps, never sample questions. May be empty.",
-            .maximumCount(12))
+                "Other supported findings in order of impact. Do not repeat clarification questions. May be empty.",
+            .maximumCount(8))
         var findings: [Finding]
 
-        var markdown: String {
+        static func supported(_ kind: String, claim: String, excerpts: [String], input: String?) -> Bool {
+            guard !excerpts.isEmpty,
+                excerpts.allSatisfy({ excerpt in
+                    !excerpt.isEmpty && (input == nil || input?.range(of: excerpt, options: .literal) != nil)
+                })
+            else { return false }
+            return kind == "question" || PassageFacts.supportsQuantities(in: claim, excerpts: excerpts)
+        }
+
+        var markdown: String { rendered(input: nil) }
+
+        func rendered(input: String?) -> String {
             func line(_ value: String) -> String {
                 value.components(separatedBy: .newlines).joined(separator: " ").trimmingCharacters(in: .whitespaces)
             }
-            return
-                ([line(overview)]
-                + findings.map { item in
-                    let citations = [item.excerpt, item.otherExcerpt].compactMap { $0 }.map {
-                        "[[cite:" + line($0) + "]]"
-                    }
-                    return "[" + line(item.kind) + "] " + line(item.claim) + " " + citations.joined(separator: " ")
-                }).joined(separator: "\n")
+            var lines = [String]()
+            var verified = [String]()
+            for item in questions {
+                lines.append("[question] " + line(item.question) + " [[cite:" + line(item.excerpt) + "]]")
+            }
+            for item in findings {
+                let excerpts = [item.excerpt, item.otherExcerpt].compactMap { $0 }.filter { !$0.isEmpty }
+                guard Self.supported(item.kind, claim: item.claim, excerpts: excerpts, input: input) else { continue }
+                verified.append(contentsOf: excerpts)
+                let citations = excerpts.map { "[[cite:" + line($0) + "]]" }
+                lines.append("[" + line(item.kind) + "] " + line(item.claim) + " " + citations.joined(separator: " "))
+            }
+            if PassageFacts.supportsQuantities(in: overview, excerpts: verified) {
+                lines.insert(line(overview), at: 0)
+            }
+            return lines.joined(separator: "\n")
         }
+    }
+
+    static var options: GenerationOptions {
+        #if compiler(>=6.4)
+            return GenerationOptions(samplingMode: .greedy)
+        #else
+            return GenerationOptions(sampling: .greedy)
+        #endif
     }
 
     static func analyze(_ prompt: String) async throws -> String {
         return try await request(prompt, availability: availability()) { text in
             let session = LanguageModelSession(model: SystemLanguageModel.default, instructions: instructions)
-            let stream = session.streamResponse(to: text, generating: Overview.self)
+            let task =
+                "Read the document now. First identify what the author still needs to clarify. Check for bare quantities where the same parameter has no unit. Only ask about details actually missing in the supplied text. Then list supported findings."
+            let stream = session.streamResponse(to: text + "\n\n" + task, generating: Overview.self, options: options)
             let result = try await AssistantStream.collect(stream) { snapshot in
                 let draft = snapshot.content
+                let questions = (draft.questions ?? []).compactMap(\.question).map { "[question] " + $0 }
                 let claims = (draft.findings ?? []).compactMap { item -> String? in
-                    guard let tag = item.kind, let claim = item.claim else { return nil }
+                    guard let tag = item.kind, let claim = item.claim,
+                        Overview.supported(
+                            tag, claim: claim, excerpts: [item.excerpt, item.otherExcerpt].compactMap { $0 },
+                            input: text)
+                    else { return nil }
                     return "[\(tag)] \(claim)"
                 }
-                return ([draft.overview ?? ""] + claims).joined(separator: "\n")
+                let overview = draft.overview ?? ""
+                let summary = overview.contains(where: \.isNumber) ? [] : [overview]
+                return (summary + questions + claims).joined(separator: "\n")
             }
-            return result.markdown
+            return result.rendered(input: text)
+        }
+    }
+
+    // Only the foreground Q&A route opts in. Project checks, diffs and branch
+    // overviews share answer(_:) but rely on their own response formats.
+    @TaskLocal static var questionAnswering = false
+    @TaskLocal static var projectSource: String?
+
+    @Generable
+    struct Part {
+        @Guide(
+            description:
+                "Copy one or two exact source lines supporting this point. Never translate them. Preserve Markdown, punctuation, numbers and units. Omit filenames and labels. Empty if unsupported.",
+            .maximumCount(2))
+        var quotes: [String]
+        @Guide(
+            description:
+                "Answer only the latest request. Write all prose in replyLanguage. Keep each subject with its exact value and units. For a comparison identify the result by its subject. References are added separately. Omit filenames and citation tags."
+        )
+        var text: String
+    }
+
+    @Generable
+    struct Parts {
+        // Resolve the reply language before copying verbatim evidence. Source
+        // text and earlier turns may each be in a different language.
+        @Guide(
+            description:
+                "Name the reply language requested by the reader in the current question. Otherwise use the agreed conversation language or the app default."
+        )
+        var replyLanguage: String = ""
+
+        @Guide(
+            description:
+                "Answer each question in order. Use one part per question. For a comparison give one conclusion supported by evidence from both sources.",
+            .maximumCount(6))
+        var parts: [Part]
+
+        static func supported(_ body: String, quotes: [String]) -> Bool {
+            guard let source = AppleAssistant.projectSource, body.contains(where: \.isNumber) else { return true }
+            let copied = quotes.filter { !$0.isEmpty && source.range(of: $0, options: .literal) != nil }
+            return PassageFacts.supportsQuantities(in: body, excerpts: copied)
+        }
+
+        /// A model may attach a unit found elsewhere to a bare number
+        /// while citing only the number. Do not publish that inference.
+        /// Show the two original lines for inspection, never a new value.
+        private static func separateEvidence(_ body: String, quotes: [String]) -> [String]? {
+            guard let source = AppleAssistant.projectSource, source.utf8.count <= 65536,
+                quotes.count == 1, let value = quotes.first, value.contains(where: \.isNumber),
+                PassageFacts.units(in: value).isEmpty,
+                PassageFacts.units(in: body).count == 1,
+                PassageFacts.matchesBareDuration(body, value: value)
+            else { return nil }
+            let lines = source.split(whereSeparator: \.isNewline).map(String.init)
+            guard lines.count(where: { $0 == value }) == 1 else { return nil }
+            func subjects(_ text: String) -> Set<String> {
+                let words = text.lowercased().split { !$0.isLetter && $0 != "_" }
+                return Set(
+                    zip(words, words.dropFirst()).compactMap { a, b in
+                        guard a.count >= 4, b.count >= 4 else { return nil }
+                        return String(a) + " " + String(b)
+                    })
+            }
+            let terms = subjects(value)
+            let related = lines.filter { line in
+                !line.hasPrefix("#") && !line.contains(where: \.isNumber)
+                    && !PassageFacts.units(in: line).isEmpty && !terms.isDisjoint(with: subjects(line))
+            }
+            guard related.count == 1, let unit = related.first,
+                PassageFacts.units(in: unit) == PassageFacts.units(in: body),
+                [value, unit].allSatisfy({ line in
+                    line.utf8.count <= 360 && !line.contains(where: { "[]<>`".contains($0) }) && !line.contains("://")
+                })
+            else { return nil }
+            return [value, unit]
+        }
+
+        // Only AssistantEvidence can turn a quote into a source location.
+        // Keep model-provided brackets or a fence from escaping a marker.
+        var markdown: String {
+            var cited = Set<String>()
+            var omitted = false
+            let answer = parts.compactMap { part -> String? in
+                // Pasted history markers are not evidence. Discard bare trailing
+                // reference numbers in prose, leaving code and Markdown links intact.
+                let body = part.text.replacingOccurrences(
+                    of: #"(?m)(?<=[.!?。！？؟])(?:[ \t]+\[[0-9]{1,2}\])+[ \t]*$"#,
+                    with: "", options: .regularExpression
+                ).trimmingCharacters(in: .newlines)
+                guard body.contains(where: { !$0.isWhitespace }) else { return nil }
+                guard Self.supported(body, quotes: part.quotes) else {
+                    if cited.count <= 4, let evidence = Self.separateEvidence(body, quotes: part.quotes),
+                        cited.isDisjoint(with: evidence)
+                    {
+                        cited.formUnion(evidence)
+                        return passageString("insightUnitSources") + "\n\n"
+                            + evidence.map {
+                                "`" + $0 + "` [[cite:" + $0 + "]]"
+                            }.joined(separator: "\n\n")
+                    }
+                    omitted = true
+                    return nil
+                }
+                let markers = part.quotes.compactMap { raw -> String? in
+                    let quote = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard cited.count < 6, !quote.isEmpty, quote.utf8.count <= 1024,
+                        !quote.contains(where: \.isNewline), !quote.contains("[["), !quote.contains("]]"),
+                        !quote.hasPrefix("```"), !quote.hasPrefix("~~~"), cited.insert(quote).inserted
+                    else { return nil }
+                    return "[[cite:" + quote + "]]"
+                }
+                guard !markers.isEmpty else { return body }
+                let separator = body.contains(where: \.isNewline) ? "\n\n" : " "
+                return body + separator + markers.joined(separator: " ")
+            }.joined(separator: "\n\n")
+            guard omitted else { return answer }
+            return answer.isEmpty
+                ? assistantString("No answer could be verified. Try asking about a specific passage.")
+                : overviewString("partialHint") + "\n\n" + answer
         }
     }
 
     static func answer(_ prompt: String) async throws -> String {
         return try await request(prompt, availability: availability()) { text in
-            // The prompt already includes this context's conversation history.
             // A fresh session prevents unrelated history from leaking between requests.
             let session = LanguageModelSession(model: SystemLanguageModel.default, instructions: instructions)
-            return try await AssistantStream.collect(session.streamResponse(to: text)) { $0.content }
+            guard questionAnswering else {
+                return try await AssistantStream.collect(session.streamResponse(to: text)) { $0.content }
+            }
+            let stream = session.streamResponse(to: text, generating: Parts.self, options: options)
+            let result = try await AssistantStream.collect(stream) { snapshot in
+                (snapshot.content.parts ?? []).compactMap { item -> String? in
+                    guard let text = item.text, Parts.supported(text, quotes: item.quotes ?? []) else { return nil }
+                    return text
+                }.joined(separator: "\n\n")
+            }
+            return result.markdown
         }
     }
 

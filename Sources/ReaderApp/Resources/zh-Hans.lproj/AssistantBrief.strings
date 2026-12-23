@@ -1,0 +1,13 @@
+"proposals" = "修改建议";
+"conflicts" = "矛盾之处";
+"questions" = "待解答的问题";
+"actions" = "风险与任务";
+"decisions" = "决定和澄清";
+"facts" = "关键事实与背景";
+"close" = "关闭概览";
+"open" = "打开概览";
+"pull" = "拉取请求 · 当前文件";
+"answer" = "在聊天中回答";
+"clarify" = "在聊天中澄清";
+"ask" = "在聊天中解释";
+"openCount" = "%ld 项待处理";

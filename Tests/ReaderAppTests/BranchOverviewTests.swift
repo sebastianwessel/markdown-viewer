@@ -54,7 +54,10 @@ final class BranchOverviewTests: XCTestCase {
         XCTAssertFalse(overview.running)
         overview.setIncluded(true, path: "plan-2.md")
         overview.setIncluded(true, path: "plan-4.md")
+        let preview = Set(overview.preview.compactMap(\.prompt))
         overview.start { prompt in
+            XCTAssertTrue(preview.contains(prompt))
+            XCTAssertTrue(prompt.contains(AssistantLanguage.instruction))
             if prompt.contains("plan-2.md") { return "2" }
             XCTAssertTrue(prompt.contains("plan-4.md"))
             throw AppleAssistant.Failure.busy
@@ -93,6 +96,30 @@ final class BranchOverviewTests: XCTestCase {
         XCTAssertEqual(overview.selected.count, 4)
         XCTAssertFalse(overview.selected.contains("plan-2.md"))
         XCTAssertTrue(overview.answers.isEmpty)
+    }
+
+    func testSkipNeverGeneratesOrCountsFallbackTextAsAModelSummary() async throws {
+        let overview = try fixture()
+        overview.prepare()
+        try await waitForBatch(overview)
+        for file in overview.preview { overview.setIncluded(false, path: file.path) }
+        overview.skip()
+        try await waitForBatch(overview)
+        XCTAssertEqual(overview.selected, ["plan-6.md"])
+        XCTAssertTrue(overview.answers.isEmpty)
+        XCTAssertEqual(overview.summarizedCount, 0)
+        overview.start { _ in "   " }
+        try await waitForBatch(overview)
+        XCTAssertEqual(overview.answers["plan-6.md"]?.generated, false)
+        XCTAssertEqual(overview.summarizedCount, 0)
+        overview.prepare()
+        try await waitForBatch(overview)
+        XCTAssertEqual(overview.preview.count, 5)
+        XCTAssertTrue(overview.selected.isEmpty)
+        overview.skip()
+        XCTAssertTrue(overview.preview.isEmpty)
+        XCTAssertEqual(overview.nextCount, 5)
+        XCTAssertFalse(overview.running)
     }
 
     func testOpeningThePaneOnlyPreparesThePinnedSelection() async throws {

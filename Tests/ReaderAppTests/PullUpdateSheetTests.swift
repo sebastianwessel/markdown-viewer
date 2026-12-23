@@ -403,7 +403,7 @@
             let publishFrame = next.convert(next.bounds, to: panel.contentView)
             XCTAssertEqual(nextFrame.maxX, publishFrame.maxX, accuracy: 1)
             XCTAssertEqual(nextFrame.midY, publishFrame.midY, accuracy: 1)
-            XCTAssertGreaterThan(body.enclosingScrollView?.bounds.height ?? 0, 100)
+            XCTAssertGreaterThanOrEqual(body.visibleRect.height, try XCTUnwrap(body.font).pointSize)
             XCTAssertTrue(form.contains { $0.stringValue == pullUpdateString("createHelp") })
             XCTAssertTrue(next.isEnabled)
             for name in ["main", "docs//invalid"] {

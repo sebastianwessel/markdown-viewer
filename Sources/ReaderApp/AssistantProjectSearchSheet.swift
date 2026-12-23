@@ -142,7 +142,11 @@ final class AssistantProjectSearchSheet: ObservableObject {
                                 width: 145)
                         }
                     }
-                    if search.partial { Text(relatedString("partial")).font(.callout).foregroundStyle(.secondary) }
+                    if search.partial {
+                        Text(verbatim: search.coverage.summary(sampled: search.sampled))
+                            .font(.callout).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                     if let reasons = model.reasons {
                         Text(
                             model.provider == .onDevice

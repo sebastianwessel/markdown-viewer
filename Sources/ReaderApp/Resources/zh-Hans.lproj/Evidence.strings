@@ -1,0 +1,8 @@
+"compare" = "比较段落";
+"context" = "显示上下文";
+"review" = "待审阅";
+"related" = "相关段落";
+"previous" = "上一处相关段落";
+"next" = "下一处相关段落";
+"position" = "第 %1$ld 处相关段落，共 %2$ld 处";
+"definition" = "定义";

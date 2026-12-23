@@ -1,5 +1,6 @@
 import AppKit
 import CryptoKit
+import ReaderRendering
 
 private func navigationString(_ key: String) -> String {
     localized(key, table: "RepositoryNavigation")
@@ -20,6 +21,7 @@ final class RepositoryNavigation: NSObject {
         var title: String
         var help: String?
         var children: [Item]
+        var failureHeight: CGFloat?
         var needsLoad = true
         var task: Task<Void, Never>?
 
@@ -214,7 +216,28 @@ final class RepositoryNavigation: NSObject {
         outline.insertItems(
             at: IndexSet(integersIn: start..<section.children.count), inParent: section, withAnimation: [])
         outline.endUpdates()
+        if let first = rows.first, case .failure = first.kind { resizeFailures() }
         for row in rows where !row.children.isEmpty { outline.expandItem(row) }
+    }
+
+    // AppKit caches row heights. Measure after insertion, when the actual
+    // column width and indentation are available, outside the height delegate.
+    func resizeFailures() {
+        var changed = IndexSet()
+        // A failure replaces the list. Only Pull Requests keeps its manual entry above it.
+        for item in [branches.children.first, pulls.children.dropFirst().first].compactMap({ $0 }) {
+            guard case .failure = item.kind else { continue }
+            let row = outline.row(forItem: item)
+            guard row >= 0 else { continue }
+            let width = outline.frameOfCell(atColumn: 0, row: row).width
+            guard width > 0, let cell = failureLabel(item).cell else { continue }
+            let size = cell.cellSize(forBounds: NSRect(x: 0, y: 0, width: width, height: .greatestFiniteMagnitude))
+            let height = max(ReaderChrome.actionSize, ceil(size.height))
+            guard item.failureHeight != height else { continue }
+            item.failureHeight = height
+            changed.insert(row)
+        }
+        if !changed.isEmpty { outline.noteHeightOfRows(withIndexesChanged: changed) }
     }
 
     private func load(_ section: Item) {
@@ -304,14 +327,16 @@ final class RepositoryNavigation: NSObject {
         if expanded { load(item) } else { reset(item) }
     }
 
+    private func failureLabel(_ item: Item) -> NSTextField {
+        let reason = NSTextField(wrappingLabelWithString: item.title)
+        reason.font = .preferredFont(forTextStyle: .callout)
+        reason.textColor = .secondaryLabelColor
+        reason.toolTip = item.title
+        return reason
+    }
+
     func rowView(_ item: Item) -> NSView {
-        if case .failure = item.kind {
-            let reason = NSTextField(wrappingLabelWithString: item.title)
-            reason.font = .preferredFont(forTextStyle: .callout)
-            reason.textColor = .secondaryLabelColor
-            reason.toolTip = item.title
-            return reason
-        }
+        if case .failure = item.kind { return failureLabel(item) }
         if case .status = item.kind {
             let message = NSTextField(labelWithString: item.title)
             message.font = .systemFont(ofSize: 11)

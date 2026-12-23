@@ -37,7 +37,12 @@ final class WorkspaceFileActions {
                     {
                         do {
                             guard try file.destination(named: name).path != url.path else { return }
+                            let folder = reader.knowledgeRoot
                             try await apply(file, renameTo: name)
+                            if let folder, let destination = try? file.destination(named: name) {
+                                await reviewIncomingLinks(
+                                    from: file, to: destination, in: folder, reader: reader, writing: writing)
+                            }
                             return
                         } catch let error as WorkspaceFile.Failure
                             where [.invalidName, .duplicate, .retainedNotes].contains(error)

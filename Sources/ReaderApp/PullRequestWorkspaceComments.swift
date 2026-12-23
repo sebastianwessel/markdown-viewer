@@ -333,7 +333,7 @@ private struct CommentExcerpt: View {
     }
 }
 
-private struct ReplyButton: View {
+struct ReplyButton: View {
     let comment: PullRequestComment
     let login: String
     let enabled: Bool

@@ -54,7 +54,7 @@ final class RelatedPassageTests: XCTestCase {
         ])
         let file = root.appendingPathComponent("main.md")
         func scan(_ old: RelatedPassageIndex? = nil) throws -> RelatedPassageIndex {
-            try RelatedPassageIndex.scan(root: root, document: file, source: text, focus: "", previous: old)
+            try RelatedPassageIndex.scan(root: root, document: file, source: text, focus: "", previous: old?.library)
         }
         let first = try scan()
         XCTAssertEqual(
@@ -169,70 +169,89 @@ final class RelatedPassageTests: XCTestCase {
         assistant.panel.question.string = ""
     }
 
-    func testMountedLookupSelectsOnlyExplicitPassagesAndNeverSends() async throws {
-        try XCTSkipIf(CGSessionCopyCurrentDictionary() == nil, "AppKit sheets and popovers require a desktop session.")
-        _ = NSApplication.shared
-        let text = "# Deploy\n\nUse **OLD_TIMEOUT**.\n\n[More](other.md)\n\nPrivate material"
-        let root = try folder([
-            "main.md": text, "other.md": "# Settings\n\nUse OLD_TIMEOUT for this region.\n\nOther private material",
-        ])
-        let file = root.appendingPathComponent("main.md")
-        let owner = try ReaderWindow(root: root, document: file)
-        defer { owner.close() }
-        owner.window?.setContentSize(NSSize(width: 720, height: 500))
-        owner.showWindow(nil)
-        owner.window?.contentView?.layoutSubtreeIfNeeded()
-        let view = owner.reader.textView
-        let selection = (view.string as NSString).range(of: "OLD_TIMEOUT")
-        view.setSelectedRange(selection)
-        XCTAssertTrue(owner.window?.makeFirstResponder(view) == true)
-        owner.reader.finishSelection()
-        let bar = try XCTUnwrap(owner.reader.selectionToolbar)
-        try XCTUnwrap(bar.buttons.first { $0.title == passageString("related") }).performClick(nil)
-        let list = try XCTUnwrap(owner.relatedPassages.list)
-        for _ in 0..<200 where list.rows.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
-        XCTAssertEqual(list.rows.count, 2)
-        XCTAssertNil(owner.activeAssistant)
-        XCTAssertEqual(list.rows.first?.reason, .selection)
-        XCTAssertEqual(list.rows.first?.quote, "OLD_TIMEOUT")
-        XCTAssertEqual(list.rows.last?.quote, "Use OLD_TIMEOUT for this region.")
-        list.view.layoutSubtreeIfNeeded()
-        XCTAssertGreaterThan(list.view.bounds.width, 320)
-        XCTAssertNotNil(list.view.window)
-        func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
-        let table = try XCTUnwrap(descendants(list.view).compactMap { $0 as? NSTableView }.first)
-        let attach = try XCTUnwrap(
-            descendants(list.view).compactMap { $0 as? NSButton }.first { $0.title == passageString("attach") })
-        XCTAssertFalse(attach.isEnabled)
-        for row in 0..<2 {
-            let cell = try XCTUnwrap(table.view(atColumn: 0, row: row, makeIfNecessary: true))
-            let check = try XCTUnwrap(descendants(cell).compactMap { $0 as? NSButton }.first)
-            XCTAssertGreaterThan(check.bounds.width, 8)
-            if row == 0 {
-                check.performClick(nil)
-            } else {
-                table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
-                let space = try XCTUnwrap(
-                    NSEvent.keyEvent(
-                        with: .keyDown, location: .zero, modifierFlags: [],
-                        timestamp: 0, windowNumber: table.window?.windowNumber ?? 0, context: nil,
-                        characters: " ", charactersIgnoringModifiers: " ", isARepeat: false, keyCode: 49))
-                table.keyDown(with: space)
+    #if !APP_STORE
+        func testMountedLookupSuggestsEvidenceAndSpaceCanRemoveItWithoutSending() async throws {
+            try XCTSkipIf(
+                CGSessionCopyCurrentDictionary() == nil, "AppKit sheets and popovers require a desktop session.")
+            _ = NSApplication.shared
+            let text = "# Deploy\n\nUse **OLD_TIMEOUT**.\n\n[More](other.md)\n\nPrivate material"
+            let root = try folder([
+                "main.md": text, "other.md": "# Settings\n\nUse OLD_TIMEOUT for this region.\n\nOther private material",
+            ])
+            let file = root.appendingPathComponent("main.md")
+            let owner = try ReaderWindow(root: root, document: file)
+            try prepareExploreProvider(owner)
+            owner.relatedPassages.chatServices.confirm = { _, _ in .cancel }
+            defer { owner.close() }
+            owner.window?.setContentSize(NSSize(width: 720, height: 500))
+            owner.showWindow(nil)
+            owner.window?.contentView?.layoutSubtreeIfNeeded()
+            let view = owner.reader.textView
+            let selection = (view.string as NSString).range(of: "OLD_TIMEOUT")
+            view.setSelectedRange(selection)
+            XCTAssertTrue(owner.window?.makeFirstResponder(view) == true)
+            owner.reader.finishSelection()
+            let bar = try XCTUnwrap(owner.reader.selectionToolbar)
+            try XCTUnwrap(bar.buttons.first { $0.title == passageString("related") }).performClick(nil)
+            let list = try XCTUnwrap(owner.relatedPassages.list)
+            for _ in 0..<200 where list.rows.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+            XCTAssertEqual(list.rows.count, 2)
+            XCTAssertNil(owner.activeAssistant)
+            XCTAssertEqual(list.rows.first?.reason, .selection)
+            XCTAssertEqual(list.rows.first?.quote, "Use **OLD_TIMEOUT**.")
+            XCTAssertEqual(list.rows.last?.quote, "Use OLD_TIMEOUT for this region.")
+            list.view.layoutSubtreeIfNeeded()
+            XCTAssertFalse(list.view.visibleRect.isEmpty)
+            XCTAssertNotNil(list.view.window)
+            func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+            let table = try XCTUnwrap(descendants(list.view).compactMap { $0 as? NSTableView }.first)
+            for _ in 0..<300 where list.explainTitle == nil { try await Task.sleep(for: .milliseconds(10)) }
+            XCTAssertNotNil(list.explainTitle)
+            let disclosure = try XCTUnwrap(
+                descendants(list.view).compactMap { $0 as? NSButton }.first {
+                    $0.identifier?.rawValue == "ExploreSources"
+                })
+            XCTAssertTrue(table.isHiddenOrHasHiddenAncestor)
+            disclosure.performClick(nil)
+            list.view.layoutSubtreeIfNeeded()
+            XCTAssertFalse(table.isHiddenOrHasHiddenAncestor)
+            XCTAssertEqual(list.selected, [1])
+            for row in 0..<2 {
+                let cell = try XCTUnwrap(table.view(atColumn: 0, row: row, makeIfNecessary: true))
+                let check = try XCTUnwrap(descendants(cell).compactMap { $0 as? NSButton }.first)
+                if row == 0 {
+                    XCTAssertTrue(check.isHidden)
+                } else {
+                    XCTAssertGreaterThan(check.bounds.width, 8)
+                    table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+                    let space = try XCTUnwrap(
+                        NSEvent.keyEvent(
+                            with: .keyDown, location: .zero, modifierFlags: [],
+                            timestamp: 0, windowNumber: table.window?.windowNumber ?? 0, context: nil,
+                            characters: " ", charactersIgnoringModifiers: " ", isARepeat: false, keyCode: 49))
+                    table.keyDown(with: space)
+                    XCTAssertTrue(list.selected.isEmpty)
+                    XCTAssertEqual(owner.relatedPassages.chat?.assistant.project?.files.count, 1)
+                    table.keyDown(with: space)
+                }
             }
+            XCTAssertEqual(list.selected, [1])
+            for _ in 0..<200 where owner.relatedPassages.chat?.assistant.project == nil {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            XCTAssertNil(owner.activeAssistant)
+            XCTAssertNil(owner.window?.attachedSheet)
+            let project = try XCTUnwrap(owner.relatedPassages.chat?.assistant.project)
+            XCTAssertTrue(project.excerptsOnly)
+            XCTAssertEqual(project.highlight, "OLD_TIMEOUT")
+            XCTAssertEqual(project.firstPassage, "Use **OLD_TIMEOUT**.")
+            XCTAssertEqual(project.files.count, 2)
+            XCTAssertFalse(project.source.contains("private material"))
+            XCTAssertFalse(project.source.contains("Private material"))
+            XCTAssertFalse(project.source.contains("# Deploy"))
+            XCTAssertTrue(owner.relatedPassages.list === list)
         }
-        XCTAssertTrue(attach.isEnabled)
-        attach.performClick(nil)
-        for _ in 0..<200 where owner.activeAssistant?.project == nil { try await Task.sleep(for: .milliseconds(10)) }
-        XCTAssertNotNil(owner.activeAssistant)
-        XCTAssertNil(owner.window?.attachedSheet)
-        let project = try XCTUnwrap(owner.activeAssistant?.project)
-        XCTAssertTrue(project.excerptsOnly)
-        XCTAssertEqual(project.files.count, 2)
-        XCTAssertFalse(project.source.contains("private material"))
-        XCTAssertFalse(project.source.contains("Private material"))
-        XCTAssertFalse(project.source.contains("# Deploy"))
-        XCTAssertNil(owner.relatedPassages.list)
-    }
+    #endif
     func testBoundedInventoryAndWarmRefresh() throws {
         let source = "Only settings for READ_TIMEOUT apply."
         let root = try folder(["main.md": source])
@@ -249,12 +268,12 @@ final class RelatedPassageTests: XCTestCase {
         XCTAssertEqual(first.matches.count, 5)
         let warmStart = ContinuousClock.now
         let second = try RelatedPassageIndex.scan(
-            root: root, document: file, source: source, focus: "READ_TIMEOUT", previous: first)
+            root: root, document: file, source: source, focus: "READ_TIMEOUT", previous: first.library)
         let elapsed = warmStart.duration(to: .now)
         XCTAssertFalse(second.partial)
         XCTAssertEqual(first.matches.map(\.url), second.matches.map(\.url))
         let bounded = try RelatedPassageIndex.scan(
-            root: root, document: file, source: source, focus: "READ_TIMEOUT", previous: second, limit: 128)
+            root: root, document: file, source: source, focus: "READ_TIMEOUT", previous: second.library, limit: 128)
         XCTAssertTrue(bounded.partial)
         print("Related passages on 500 local files. Cold \(cold), warm including inventory revalidation \(elapsed)")
     }

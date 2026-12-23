@@ -50,6 +50,5 @@
 "containsChanges" = "包含更改";
 "untrackedFile" = "未跟踪";
 "previewDiagram" = "预览图表";
-"Close Assistant" = "关闭助理";
 "historicalFile" = "正在查看 Git 版本";
 "containsHistoricalFile" = "包含正在 Git 历史记录中查看的文件";

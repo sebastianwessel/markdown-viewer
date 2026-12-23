@@ -14,17 +14,54 @@ final class AssistantProposalReview: ObservableObject {
         let reason: String
         let before: String
         let after: String
+
+        // A value may be correct while its notation changed. Report only
+        // observable separators, without interpreting dates, units or locale.
+        var changesSeparator: Bool {
+            func gaps(_ text: String) -> [Substring] {
+                guard let first = text.firstIndex(where: \.isNumber),
+                    let last = text.lastIndex(where: \.isNumber)
+                else { return [] }
+                return text[first...last].split(whereSeparator: \.isNumber)
+            }
+            func isSeparator(_ gap: Substring) -> Bool {
+                gap.count <= 8 && !gap.contains(where: \.isNewline)
+                    && gap.trimmingCharacters(in: .whitespaces).count <= 1
+            }
+            let old = gaps(before)
+            let new = gaps(after)
+            return old.count == new.count
+                && zip(old, new).contains {
+                    $0 != $1 && isSeparator($0) && isSeparator($1)
+                }
+        }
     }
     struct File: Identifiable {
         let id: URL
         let title: String
         var hunks = [Hunk]()
+        var available = true
     }
     let revision: UUID
     let files: [File]
     let summary: String
     private var checkpoint: [AssistantCheckpoint.Change]?
+    private var reviewingLinks = false
+    private var discussion: String?
+    private var noEdits = [String]()
+    private var validateDecision: PullDecisionReview.Check?
+    private var verification: Task<Void, Never>?
+    @Published private var checking = false
+    @Published private var outdated = false
     var isCheckpoint: Bool { checkpoint != nil }
+
+    init(files: [File], summary: String, selected: Set<Int>) {
+        revision = UUID()
+        self.files = files
+        reviewingLinks = true
+        self.summary = summary
+        self.selected = selected
+    }
 
     init(changes: [AssistantCheckpoint.Change], document: URL) {
         revision = UUID()
@@ -50,8 +87,24 @@ final class AssistantProposalReview: ObservableObject {
         guard model.canEdit, !model.stale, model.findings.items.indices.contains(index),
             let batch = model.findings.items[index].proposalBatch, project?.current != false
         else { return nil }
+        if let check = model.decisionChecks[batch] {
+            let revision = model.revision
+            validateDecision = { [weak model] in
+                guard let model, model.revision == revision, !model.stale else { return false }
+                let current = await check()
+                guard !Task.isCancelled, model.revision == revision else { return false }
+                if !current { model.stale = true }
+                return current && !model.stale
+            }
+        }
         revision = model.revision
-        summary = model.findings.items[index].question ?? model.findings.summary
+        let context = model.findings.items[index].question
+        if validateDecision != nil {
+            discussion = context
+            summary = model.findings.summary
+        } else {
+            summary = context ?? model.findings.summary
+        }
         var groups = [File]()
         var included = Set<Int>()
         for (i, item) in model.findings.items.enumerated() where item.proposalBatch == batch && model.status[i] == nil {
@@ -85,6 +138,10 @@ final class AssistantProposalReview: ObservableObject {
         }
         guard included.contains(index) else { return nil }
         files = groups
+        if validateDecision != nil, let project {
+            let covered = Set(groups.map(\.id))
+            noEdits = project.files.filter { !covered.contains($0.url) }.map { $0.url.lastPathComponent }
+        }
         selected = included
     }
 
@@ -97,7 +154,7 @@ final class AssistantProposalReview: ObservableObject {
         window.contentViewController = NSHostingController(rootView: Preview(model: self))
         window.setContentSize(
             NSSize(
-                width: min(660, max(390, host.frame.width - 56)),
+                width: min(files.count > 1 ? 960 : 660, max(390, host.frame.width - 56)),
                 height: min(565, max(335, host.frame.height - 96))))
         host.beginSheet(window) { [weak self] result in
             self?.window.contentViewController = nil
@@ -106,70 +163,128 @@ final class AssistantProposalReview: ObservableObject {
     }
 
     func close(_ result: NSApplication.ModalResponse = .cancel) {
-        window.sheetParent?.endSheet(window, returnCode: result)
+        guard result == .OK, let validateDecision else {
+            verification?.cancel()
+            window.sheetParent?.endSheet(window, returnCode: result)
+            return
+        }
+        guard !checking, !outdated else { return }
+        checking = true
+        verification = Task {
+            let current = await validateDecision()
+            guard !Task.isCancelled else { return }
+            checking = false
+            guard current else {
+                outdated = true
+                return
+            }
+            window.sheetParent?.endSheet(window, returnCode: .OK)
+        }
     }
 
     private struct Preview: View {
         @ObservedObject var model: AssistantProposalReview
         @State private var selectedOnly = false
+        @Environment(\.colorScheme) private var appearance
 
         var body: some View {
             VStack(alignment: .leading, spacing: 12) {
-                Picker(proposalReviewString("title"), selection: $selectedOnly) {
-                    Text(proposalReviewString("all")).tag(false)
-                    Text(proposalReviewString("selected", model.selected.count)).tag(true)
-                }.pickerStyle(.segmented).labelsHidden()
+                if model.files.count > 1 || model.files.first?.hunks.count != 1 {
+                    Picker(proposalReviewString("title"), selection: $selectedOnly) {
+                        Text(proposalReviewString("all")).tag(false)
+                        Text(proposalReviewString("selected", model.selected.count)).tag(true)
+                    }.pickerStyle(.segmented).labelsHidden()
+                }
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 12) {
                         if !model.summary.isEmpty {
                             Text(verbatim: model.summary).textSelection(.enabled).fixedSize(
                                 horizontal: false, vertical: true)
                         }
-                        ForEach(model.files) { file in
-                            let hunks = file.hunks.filter { !selectedOnly || model.selected.contains($0.id) }
-                            if !hunks.isEmpty {
-                                Text(verbatim: file.title).font(.headline).textSelection(.enabled)
-                                    .fixedSize(horizontal: false, vertical: true)
-                                ForEach(hunks) { hunk in
-                                    VStack(alignment: .leading, spacing: 6) {
-                                        Toggle(
-                                            isOn: Binding(
-                                                get: { model.selected.contains(hunk.id) },
-                                                set: {
-                                                    if $0 {
-                                                        model.selected.insert(hunk.id)
-                                                    } else {
-                                                        model.selected.remove(hunk.id)
-                                                    }
-                                                })
-                                        ) {
-                                            Text(verbatim: hunk.reason).fontWeight(.medium)
-                                                .fixedSize(horizontal: false, vertical: true)
-                                        }.toggleStyle(.checkbox)
-                                        if !hunk.heading.isEmpty {
-                                            Text(verbatim: hunk.heading).font(.callout).foregroundStyle(.secondary)
-                                        }
-                                        if !hunk.before.isEmpty { ReviewPassage(text: hunk.before, added: false) }
-                                        if !hunk.after.isEmpty { ReviewPassage(text: hunk.after, added: true) }
-                                    }.reviewCard(selected: model.selected.contains(hunk.id))
-                                }
+                        if let discussion = model.discussion {
+                            DisclosureGroup(decisionString("title")) {
+                                Text(verbatim: discussion).textSelection(.enabled).frame(
+                                    maxWidth: .infinity, alignment: .leading)
                             }
                         }
-                    }.frame(maxWidth: .infinity, alignment: .leading)
+                        if !model.noEdits.isEmpty {
+                            Text(verbatim: decisionString("noEdits") + " · " + model.noEdits.joined(separator: ", "))
+                                .foregroundStyle(.secondary)
+                        }
+                        let files = model.files.filter { file in
+                            !selectedOnly || file.hunks.contains { model.selected.contains($0.id) }
+                        }
+                        let columns: [GridItem] =
+                            files.count > 1
+                            ? [GridItem(.adaptive(minimum: 320), spacing: 16, alignment: .top)]
+                            : [GridItem(.flexible(), alignment: .top)]
+                        LazyVGrid(columns: columns, alignment: .leading, spacing: 16) {
+                            ForEach(files) { file in
+                                page(file)
+                            }
+                        }
+                    }.frame(maxWidth: .infinity, alignment: .leading).padding(10)
                 }
-                Text(proposalReviewString(model.isCheckpoint ? "scope" : "hint")).font(.callout).foregroundStyle(
+                .disabled(model.checking || model.outdated)
+                Text(
+                    model.outdated
+                        ? decisionString("stale") : proposalReviewString(model.isCheckpoint ? "scope" : "hint")
+                ).font(.callout).foregroundStyle(
                     .secondary
                 ).fixedSize(horizontal: false, vertical: true)
                 HStack {
+                    if model.checking {
+                        ProgressView().controlSize(.small)
+                        Text(decisionString("waiting"))
+                    }
                     Spacer()
                     Button(assistantString("Cancel")) { model.close() }.keyboardShortcut(.cancelAction)
                     Button(
                         model.isCheckpoint
                             ? proposalReviewString("include") : proposalReviewString("apply", model.anchors.count)
                     ) { model.close(.OK) }
-                    .buttonStyle(.borderedProminent).disabled(model.anchors.isEmpty)
+                    .buttonStyle(.borderedProminent).disabled(model.anchors.isEmpty || model.checking || model.outdated)
                 }
-            }.padding(20).frame(minWidth: 350, minHeight: 295)
+            }.padding(16).frame(minWidth: 350, minHeight: 295)
+        }
+
+        private func page(_ file: File) -> some View {
+            let hunks = file.hunks.filter { !selectedOnly || model.selected.contains($0.id) }
+            return VStack(alignment: .leading, spacing: 12) {
+                Label {
+                    Text(verbatim: file.title).font(.headline).textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                } icon: {
+                    Image(systemName: "doc.text").foregroundStyle(Color.accentColor)
+                }.padding(.trailing, 12)
+                ForEach(hunks) { hunk in
+                    Divider()
+                    Toggle(
+                        isOn: Binding(
+                            get: { model.selected.contains(hunk.id) },
+                            set: { include in
+                                if include { model.selected.insert(hunk.id) } else { model.selected.remove(hunk.id) }
+                            }
+                        )
+                    ) {
+                        Text(verbatim: hunk.reason).fontWeight(.medium)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }.toggleStyle(.checkbox).disabled(!file.available)
+                    if !hunk.heading.isEmpty {
+                        Text(verbatim: hunk.heading).font(.callout).foregroundStyle(.secondary)
+                    }
+                    if !hunk.before.isEmpty { ReviewPassage(text: hunk.before, added: false) }
+                    if !hunk.after.isEmpty { ReviewPassage(text: hunk.after, added: true) }
+                    if !model.isCheckpoint && !model.reviewingLinks && hunk.changesSeparator {
+                        Label(proposalReviewString("separator"), systemImage: "info.circle")
+                            .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+            .padding(18)
+            .frame(maxWidth: .infinity, alignment: .topLeading)
+            .background(EvidencePaper(dark: appearance == .dark))
+            .accessibilityElement(children: .contain)
         }
     }
 }

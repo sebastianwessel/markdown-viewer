@@ -1,0 +1,13 @@
+"proposals" = "Proposed edits";
+"conflicts" = "Contradictions";
+"questions" = "Open questions";
+"actions" = "Risks and tasks";
+"decisions" = "Decisions and clarifications";
+"facts" = "Key facts and context";
+"close" = "Close overview";
+"open" = "Open overview";
+"pull" = "Pull request · Current file";
+"answer" = "Answer in chat";
+"clarify" = "Clarify in chat";
+"ask" = "Explain in chat";
+"openCount" = "%ld open";

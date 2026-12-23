@@ -7,3 +7,5 @@
 "line" = "Línea %ld";
 "scope" = "Solo se incluirán los cambios seleccionados. Aún no se enviará nada.";
 "include" = "Incluir cambios";
+"separator" = "También cambia el separador entre los números.";
+"draft" = "Abrir borrador";

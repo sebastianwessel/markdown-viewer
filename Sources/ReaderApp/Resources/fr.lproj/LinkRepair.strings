@@ -1,0 +1,5 @@
+"moved" = "Mettre à jour les liens vers « %@ » après son changement de nom en « %@ ».";
+"partial" = "Seule une partie du dossier a pu être vérifiée.";
+"busy" = "Terminez la modification de ces fichiers ou laissez-les décochés — %@";
+"stale" = "Les sources ont changé. Vérifiez les liens actualisés avant d’ouvrir les brouillons.";
+"unavailable" = "Certains liens n’ont pas pu être mis à jour. Vérifiez les fichiers dans leur dossier.";

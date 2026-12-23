@@ -1,7 +1,6 @@
-"Ask" = "Chiedi";
-"Always Allow" = "Consenti sempre";
+"Ask" = "Chiedi prima";
 "Never Allow" = "Non consentire mai";
 "Sharing with %@" = "Condivisione con %@";
-"Always allow %@ for all documents" = "Consenti sempre %@ per tutti i documenti";
-"alwaysAllowHelp" = "Salta la conferma per documenti salvati, selezioni in lettura e versioni Git. Bozze, note, feedback sulle PR, punti di controllo e file selezionati richiedono un’autorizzazione separata. Puoi cambiare questa scelta nell’assistente o in Impostazioni.";
-"Send and Always Allow" = "Invia e consenti sempre";
+"connected" = "Consenti in tutte le chat";
+"savedOnly" = "Solo file e Git";
+"connectHint" = "Per condividere i testi salvati in tutte le chat, scegli “Consenti in tutte le chat” per %@ in Impostazioni → Assistente.";

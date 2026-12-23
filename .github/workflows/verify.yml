@@ -96,7 +96,7 @@ jobs:
         run: |
           cmp Packaging/Licenses/MermaidKit-LICENSE .build/checkouts/MermaidKit/LICENSE
           git diff --exit-code -- Package.resolved
-      - name: Enforce production line coverage
+      - name: Validate coverage mappings and report production line coverage
         run: |
           test_dir=.build/debug
           unified="$test_dir/MarkdownViewerPackageTests.xctest/Contents/MacOS/MarkdownViewerPackageTests"
