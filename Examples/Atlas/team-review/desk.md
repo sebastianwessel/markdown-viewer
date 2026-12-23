@@ -8,6 +8,8 @@ Ask the duty lead straight away to export the report. Only the duty lead may exp
 
 The report covers the last five minutes. Check the timestamps before handing it to the next shift. If the report is empty or any figures are missing, pause the handover and wait for a corrected report.
 
+If the duty lead cannot be reached during a pause, contact the shift supervisor straight away. The supervisor can help locate the duty lead but cannot restart the handover. Keep the handover paused until the duty lead completes the checks and tells both teams.
+
 To restart any paused handover:
 
 1. The duty lead checks that the report covers all five minutes and that the figures are complete.
