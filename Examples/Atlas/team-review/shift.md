@@ -4,7 +4,7 @@ Use this checklist before handing over the pilot to the next shift. See the [des
 
 ## Prepare the handover report
 
-Ask a colleague to export the report and wait 10 seconds.
+Ask the duty lead straight away to export the report, and allow up to 20 seconds from when the export starts for the report to arrive.
 
 If the report is empty, pause the handover. Check that the figures are complete before sending anything to the desk.
 
