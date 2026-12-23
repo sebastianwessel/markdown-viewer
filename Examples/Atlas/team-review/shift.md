@@ -8,6 +8,12 @@ Ask the duty lead straight away to export the report. Only the duty lead may exp
 
 If the report is empty, pause the handover. Check that the figures are complete before sending anything to the desk.
 
+When a late report arrives:
+
+1. The duty lead checks that the report covers all five minutes.
+2. The duty lead tells both teams.
+3. Only the duty lead can restart the paused handover.
+
 ## Before leaving
 
 - [ ] Record the pilot start time.

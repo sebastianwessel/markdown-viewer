@@ -8,4 +8,10 @@ Ask the duty lead straight away to export the report. Only the duty lead may exp
 
 The report covers the last five minutes. Check the timestamps before handing it to the next shift. If any figures are missing, pause the handover.
 
+When a late report arrives:
+
+1. The duty lead checks that the report covers all five minutes.
+2. The duty lead tells both teams.
+3. Only the duty lead can restart the paused handover.
+
 [Shift checklist](shift.md) · [Approved console settings](../product/settings.md)
