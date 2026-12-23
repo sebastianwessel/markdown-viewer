@@ -6,6 +6,28 @@ import XCTest
 
 @MainActor
 final class DiscoverPaneTests: XCTestCase {
+    func testHeadingWinsOverLongMetadataAndRestoresOnResize() async throws {
+        let heading = "Evening shift handover"
+        let metadata = "Approved · Evening operations and customer support"
+        let source = RelatedPassage(
+            url: URL(fileURLWithPath: "/Support.md"), bytes: Data(), range: NSRange(location: 0, length: 0),
+            quote: "Call the supervisor.", heading: heading, metadata: metadata, reason: .linked, score: 0)
+        let cell = DiscoverPassageCell(DiscoverExcerpt(source, path: "Support.md"), check: NSButton()) {}
+        let title = try XCTUnwrap(cell.textField)
+        let badge = try XCTUnwrap(cell.subviews.compactMap { $0 as? NSTextField }.first { $0.stringValue == metadata })
+        let roomy = title.intrinsicContentSize.width + badge.intrinsicContentSize.width + 150
+        let compact = roomy - badge.intrinsicContentSize.width / 2
+        for width in [roomy, compact, roomy] {
+            cell.frame.size = NSSize(width: width, height: 130)
+            cell.layoutSubtreeIfNeeded()
+            XCTAssertGreaterThanOrEqual(title.frame.width, title.intrinsicContentSize.width)
+            XCTAssertFalse(title.frame.intersects(badge.frame))
+            XCTAssertTrue(title.toolTip?.contains(metadata) == true)
+            XCTAssertFalse(badge.isHidden)
+            XCTAssertEqual(badge.stringValue, width == roomy ? metadata : "Approved")
+        }
+    }
+
     private func reader(_ path: String) throws -> ReaderWindow {
         try XCTSkipIf(CGSessionCopyCurrentDictionary() == nil, "Requires a macOS desktop")
         _ = NSApplication.shared

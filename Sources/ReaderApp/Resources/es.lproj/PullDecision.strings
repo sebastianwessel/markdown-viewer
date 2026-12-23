@@ -16,11 +16,9 @@
 "busy" = "Primero termina tu borrador y elige un asistente disponible.";
 "editor" = "Primero guarda los cambios y sal del modo de edición en estos documentos.";
 "waiting" = "Comprobando la última versión…";
-"sent" = "Respuesta enviada. Selecciónala para revisar los cambios sugeridos.";
 "uncertain" = "No se pudo confirmar el envío. Comprueba si la respuesta aparece en GitHub antes de volver a enviarla.";
 "cancel" = "Cancelar";
 "additional" = "Otras respuestas";
 "retry" = "Volver a comprobar";
 "moreFiles" = "Otros documentos posibles";
-"posted" = "Respuesta publicada. Vuelve a abrir la revisión para verla.";
 "noEdits" = "Sin cambios sugeridos";

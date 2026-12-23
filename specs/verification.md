@@ -1,5 +1,20 @@
 # Verification
 
+## Recovering an interrupted review
+
+23 December 2026 · MD-KNOWLEDGE · MD-CONNECTED-REVIEW · MD-REVIEW-PULL · MD-REVIEW-ASSISTANT
+
+- The mounted Atlas comparison used a local fixture with three comments. The overview showed the question, last answer, earlier reply disclosure and a way to resume the draft. Opening the changed file and returning retained the draft. Tests isolated accounts and revisions, rejected new feedback before posting and checked an uncertain response against the author, discussion, comment ID and exact text.
+- The folder review found questions by participant and reply. Concurrent responses, updated passages, reverted evidence and changed ownership exercised both reload and conflict handling. Two independent Git copies exchanged an Atlas question and a checked resolution.
+- Review Impact returned from another source tab to an unsaved draft in both a docked inspector and a 640-point window. Changed and ambiguous passages lost their checks. A revoked grant or changed draft prevented restoring the old investigation.
+- Local Git fixtures and simulated GitHub responses covered an offline check, malformed reads, excluded unsaved tabs, delayed confirmation and a remote reset or deletion after a push. Retrying kept the existing commit and avoided a second push once delivery had been observed in this app session.
+
+The full direct run executed 1,212 tests with eight opt-in skips and no failures. The merged coverage report mapped all production targets and measured 88.57% of Swift lines. A later focused run passed 71 tests. A visual check found that owner metadata still cut off a heading in Atlas. After adjusting the layout, the whole heading and status fit. The question sheet now leads with the two relevant passages and places its file destination below the form. Window Server capture became unavailable for that sheet. The mounted AppKit content capture and all 18 Discover and team tests passed on rerun.
+
+The workflow checks covered the guide and website, nine localizations and 49 acceptance scenarios. The local release fixtures, direct build, archive and checksum checks, local signature verification and separate Field Notes launch passed. The direct binary targets macOS 26.0 and links SDK 27.3.
+
+The live GitHub and Terra handover below predates these refinements. This pass used local data and controlled responses. A second account, unaided first-time users and a live VoiceOver walkthrough remain unverified.
+
 ## From decision to drafts
 
 23 December 2026 · MD-KNOWLEDGE · MD-CONNECTED-REVIEW · MD-REVIEW-ASSISTANT

@@ -16,11 +16,9 @@
 "busy" = "Schließe zuerst deinen Entwurf ab und wähle einen verfügbaren Assistenten aus.";
 "editor" = "Speichere zuerst deine Änderungen und beende die Bearbeitung dieser Dokumente.";
 "waiting" = "Aktuelle Version wird geprüft …";
-"sent" = "Antwort gesendet. Wähle die Antwort aus, um die Änderungsvorschläge zu prüfen.";
 "uncertain" = "Der Versand ließ sich nicht bestätigen. Prüfe auf GitHub, ob die Antwort angekommen ist, bevor du sie erneut sendest.";
 "cancel" = "Abbrechen";
 "additional" = "Weitere Antworten";
 "retry" = "Erneut prüfen";
 "moreFiles" = "Weitere mögliche Dokumente";
-"posted" = "Antwort veröffentlicht. Öffne die Prüfung erneut, um sie zu sehen.";
 "noEdits" = "Keine Änderung vorgeschlagen";

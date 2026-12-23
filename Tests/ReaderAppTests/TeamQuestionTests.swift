@@ -76,6 +76,91 @@ final class TeamQuestionTests: XCTestCase {
         try missing.verify(grant: grant, checkout: nil, recordOnly: true)
     }
 
+    func testReloadKeepsConcurrentRepliesAndRequiresANewDecision() throws {
+        let root = try folder()
+        let grant = try XCTUnwrap(ProjectFolderIdentity(root))
+        let new = try ask(root)
+        try new.save(grant: grant, checkout: nil)
+        let original = try XCTUnwrap(KnowledgeIndex.scan(root: root).team.records.first)
+        let decision = try XCTUnwrap(
+            original.proposal(author: "Em", text: "Use 20 minutes.", action: .resolve, checked: true))
+        let reply = try XCTUnwrap(
+            original.proposal(author: "Frida", text: "Check with reception.", action: .reply, checked: false))
+        try reply.save(grant: grant, checkout: nil)
+        XCTAssertThrowsError(try decision.save(grant: grant, checkout: nil))
+        let scan = try KnowledgeIndex.scan(root: root)
+        let team = scan.team
+        for term in [" delay applies ", "duty lead", "Em", "frida", "reception", "Sign.md"] {
+            XCTAssertEqual(team.matching(term).map(\.id), [original.id], term)
+        }
+        XCTAssertTrue(team.matching("north gallery").isEmpty)
+        guard case .conflict = scan.teamUpdate(for: new, action: .reply),
+            case .reload(let current) = scan.teamUpdate(for: original, action: .resolve)
+        else { return XCTFail("Only a reply to the existing thread can be carried forward.") }
+        XCTAssertTrue(scan.teamUpdate(for: current, action: .resolve).isCurrent)
+        XCTAssertEqual(current.messages.map(\.author), ["Frida"])
+        XCTAssertNil(current.proposal(author: "Em", text: "Use 20 minutes.", action: .resolve, checked: false))
+        let updated = try XCTUnwrap(
+            current.proposal(author: "Em", text: "Use 20 minutes.", action: .resolve, checked: true))
+        try updated.save(grant: grant, checkout: nil)
+        let resolved = try KnowledgeIndex.scan(root: root)
+        guard case .conflict = resolved.teamUpdate(for: current, action: .reply) else {
+            return XCTFail("A reply cannot implicitly reopen a resolved discussion.")
+        }
+        XCTAssertEqual(resolved.team.records.first?.messages.map(\.author), ["Frida", "Em"])
+        let prior = try XCTUnwrap(resolved.team.records.first)
+        let sign = root.appendingPathComponent("Sign.md")
+        try Data("# Tours\n\nAllow visitors to enter the north gallery after 30 minutes.".utf8).write(to: sign)
+        let changed = try KnowledgeIndex.scan(root: root)
+        guard case .reload(let recheck) = changed.teamUpdate(for: prior, action: .reopen) else {
+            return XCTFail("The source changed in place.")
+        }
+        XCTAssertTrue(recheck.needsCheck)
+        let reopened = try XCTUnwrap(
+            recheck.proposal(author: "Frida", text: "Confirm the new delay.", action: .reopen, checked: false))
+        try reopened.save(grant: grant, checkout: nil)
+        let reopenedTeam = try KnowledgeIndex.scan(root: root)
+        guard case .conflict = reopenedTeam.teamUpdate(for: current, action: .reply) else {
+            return XCTFail("The thread closed and reopened while drafting.")
+        }
+        let last = try XCTUnwrap(reopenedTeam.team.records.first)
+        try FileManager.default.removeItem(at: sign)
+        let missing = try KnowledgeIndex.scan(root: root)
+        guard case .conflict = missing.teamUpdate(for: last, action: .reply) else {
+            return XCTFail("An unavailable source must block Save.")
+        }
+    }
+
+    func testRevertedSourceNeverConvertsAResolutionIntoAReopening() throws {
+        let root = try folder()
+        let grant = try XCTUnwrap(ProjectFolderIdentity(root))
+        let new = try ask(root)
+        XCTAssertTrue(try KnowledgeIndex.scan(root: root).teamUpdate(for: new, action: .reply).isCurrent)
+        try new.save(grant: grant, checkout: nil)
+        let original = try XCTUnwrap(KnowledgeIndex.scan(root: root).team.records.first)
+        let resolved = try XCTUnwrap(
+            original.proposal(author: "Em", text: "Use 20 minutes.", action: .resolve, checked: true))
+        try resolved.save(grant: grant, checkout: nil)
+        let sign = root.appendingPathComponent("Sign.md")
+        let bytes = try Data(contentsOf: sign)
+        try Data("# Tours\n\nAllow visitors to enter the north gallery after 30 minutes.".utf8).write(to: sign)
+        let pending = try XCTUnwrap(KnowledgeIndex.scan(root: root).team.records.first)
+        XCTAssertEqual(pending.actions, [.reopen, .resolve])
+        try bytes.write(to: sign)
+        let restored = try KnowledgeIndex.scan(root: root)
+        guard case .conflict = restored.teamUpdate(for: pending, action: .resolve),
+            case .reload(let latest) = restored.teamUpdate(for: pending, action: .reopen)
+        else { return XCTFail("Reload must preserve the intended action.") }
+        XCTAssertEqual(latest.actions, [.reopen])
+        XCTAssertNil(latest.proposal(author: "Em", text: "Confirmed.", action: .resolve, checked: true))
+        var transfer = latest
+        transfer.owner = "Reception"
+        try Data(transfer.markdown.utf8).write(to: latest.file)
+        guard case .conflict = try KnowledgeIndex.scan(root: root).teamUpdate(for: latest, action: .reopen) else {
+            return XCTFail("A change of owner requires a fresh review.")
+        }
+    }
+
     func testResolvedPairNeverCoversANewThirdInstruction() throws {
         let root = try folder()
         let new = try ask(root)
@@ -246,6 +331,43 @@ final class TeamQuestionTests: XCTestCase {
     }
 
     @MainActor
+    func testReturnOpensDiscussionFromAllResultsAndTeamQuestions() async throws {
+        try XCTSkipUnless(CGSessionCopyCurrentDictionary() != nil, "Requires a window session")
+        _ = NSApplication.shared
+        let root = try folder()
+        let new = try ask(root)
+        try new.save(grant: XCTUnwrap(ProjectFolderIdentity(root)), checkout: nil)
+        let original = try Data(contentsOf: new.file)
+        for filter in [FolderReview.Filter.all, .team] {
+            let owner = try ReaderWindow(root: root, document: nil)
+            defer { owner.close() }
+            let window = try XCTUnwrap(owner.window)
+            window.setFrameAutosaveName("")
+            window.setContentSize(NSSize(width: 520, height: 630))
+            owner.showWindow(nil)
+            owner.checkFolder(nil)
+            let model = try XCTUnwrap(owner.relatedPassages.folder)
+            model.filter = filter
+            for _ in 0..<300 where !(window.firstResponder is NSTextView) || model.snapshot == nil {
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            let editor = try XCTUnwrap(window.firstResponder as? NSTextView)
+            XCTAssertTrue(editor.isFieldEditor)
+            editor.insertText("delay applies", replacementRange: NSRange(location: NSNotFound, length: 0))
+            editor.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+            for _ in 0..<100 where window.attachedSheet == nil { try await Task.sleep(for: .milliseconds(20)) }
+            XCTAssertEqual(model.questions.map(\.id), [new.id])
+            XCTAssertTrue(model.issues.isEmpty)
+            let sheet = try XCTUnwrap(window.attachedSheet)
+            XCTAssertEqual(sheet.title, knowledgeString("discussion"))
+            window.endSheet(sheet)
+            XCTAssertEqual(model.query, "delay applies")
+            XCTAssertNil(owner.relatedPassages.chat)
+            XCTAssertEqual(try Data(contentsOf: new.file), original)
+        }
+    }
+
+    @MainActor
     func testMountedAskFromFolderReviewLeavesDiskUntouchedOnCancel() async throws {
         try XCTSkipUnless(CGSessionCopyCurrentDictionary() != nil, "Requires a window session")
         _ = NSApplication.shared
@@ -269,7 +391,9 @@ final class TeamQuestionTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(250))
         sheet.contentView?.layoutSubtreeIfNeeded()
         XCTAssertEqual(sheet.title, knowledgeString("ask"))
-        XCTAssertGreaterThan(sheet.contentView?.bounds.width ?? 0, 360)
+        XCTAssertGreaterThanOrEqual(sheet.contentLayoutRect.width, sheet.contentMinSize.width)
+        XCTAssertLessThanOrEqual(sheet.frame.width, window.frame.width)
+        try await captureExploreWindow(sheet, named: "team-question")
         XCTAssertLessThan(sheet.frame.height, window.frame.height)
         window.endSheet(sheet)
         XCTAssertEqual(model.selection, issue.id)

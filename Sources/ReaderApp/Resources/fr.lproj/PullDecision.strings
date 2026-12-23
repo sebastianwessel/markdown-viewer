@@ -16,11 +16,9 @@
 "busy" = "Terminez votre brouillon et choisissez un assistant disponible.";
 "editor" = "Enregistrez vos modifications et quittez le mode édition pour ces documents.";
 "waiting" = "Vérification de la dernière version…";
-"sent" = "Réponse envoyée. Sélectionnez-la pour examiner les modifications proposées.";
 "uncertain" = "L’envoi n’a pas pu être confirmé. Vérifiez sur GitHub avant de répondre à nouveau.";
 "cancel" = "Annuler";
 "additional" = "Autres réponses";
 "retry" = "Vérifier à nouveau";
 "moreFiles" = "Autres documents possibles";
-"posted" = "Réponse publiée. Rouvrez la revue pour la voir.";
 "noEdits" = "Aucune modification proposée";

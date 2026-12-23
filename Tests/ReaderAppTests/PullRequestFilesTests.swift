@@ -183,6 +183,13 @@ final class PullRequestFilesTests: XCTestCase {
         let sessions = WritingSessions()
         let firstWriter = sessions.show(try MarkdownDraft(contentsOf: first), owner: one)
         let secondWriter = sessions.show(try MarkdownDraft(contentsOf: second), owner: two)
+        try git("init", "-q", "nested")
+        try write("nested/Plan.md")
+        let nestedFile = root.appendingPathComponent("nested/Plan.md")
+        let nested = try ReaderWindow(url: nestedFile)
+        defer { nested.close() }
+        let nestedWriter = sessions.show(try MarkdownDraft(contentsOf: nestedFile), owner: nested)
+        nestedWriter.host?.isDocumentEdited = true
         firstWriter.reviewComment = NSTitlebarAccessoryViewController()
         secondWriter.reviewComment = NSTitlebarAccessoryViewController()
         firstWriter.reviewPull = list.pull
@@ -205,6 +212,10 @@ final class PullRequestFilesTests: XCTestCase {
         secondWriter.host?.isDocumentEdited = true
         let filtered = try sessions.filterPullUpdate(preview, sheetHost: nil)
         XCTAssertEqual(filtered.files.map(\.path), ["Plan.md"])
+        XCTAssertEqual(filtered.unsavedTabs, 1)
+        // A tab can be dirty even when Git has no saved changes for its path.
+        let onlyFirst = try preview.filteringFiles { $0.path == "Plan.md" }
+        XCTAssertEqual(try sessions.filterPullUpdate(onlyFirst, sheetHost: nil).unsavedTabs, 1)
         XCTAssertFalse(sessions.validatePullUpdate(preview, sheetHost: nil, writers: identities))
         let pending = PullUpdatePreview(
             root: root, files: preview.files, selection: IndexSet(integersIn: 0..<2),
@@ -215,6 +226,8 @@ final class PullRequestFilesTests: XCTestCase {
             XCTAssertEqual($0 as? PullUpdateError, .unsavedDraft)
         }
         secondWriter.host?.isDocumentEdited = false
+        XCTAssertEqual(try sessions.filterPullUpdate(preview, sheetHost: nil).unsavedTabs, 0)
+        nestedWriter.host?.isDocumentEdited = false
         preview.selection = IndexSet(integer: 0)
         XCTAssertTrue(sessions.validatePullUpdate(preview, sheetHost: nil))
         let newHead = String(repeating: "d", count: 40)

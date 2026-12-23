@@ -1,7 +1,7 @@
 import ReaderRendering
 import SwiftUI
 
-private func discussionString(_ key: String) -> String {
+func discussionString(_ key: String) -> String {
     localized(key, table: "PullDecisionReport")
 }
 
@@ -46,14 +46,18 @@ private struct ReportDiscussions {
 final class PullReviewReport: ObservableObject {
     let pull: GitHubReviewClient.Pull
     let input: SummaryInput
-    let drafts = PullRequestReplyDrafts()
+    private let session: PullReplySession
+    private(set) var drafts = PullRequestReplyDrafts()
+    @Published var refreshing = false
+    @Published var resolving = false
+    var busy: Bool { sending || resolving || refreshing }
     @Published private var discussions = ReportDiscussions()
     @Published var sending = false
     @Published var notice: String?
     @Published var dark = false
 
     var feedback: PullRequestComments? { discussions.feedback }
-    var acceptsChanges: Bool { feedback?.pull.state == "open" }
+    var acceptsChanges: Bool { feedback?.pull.state == "open" && feedback?.login != nil }
     var conversations: [PullRequestComment] { discussions.open }
     var resolved: [PullRequestComment] { discussions.resolved }
     var counts: [String: Int] { discussions.counts }
@@ -62,18 +66,21 @@ final class PullReviewReport: ObservableObject {
         conversations.reduce(into: [:]) { $0[$1.id] = discussions.replies[$1.id]?.last }
     }
 
-    init(pull: GitHubReviewClient.Pull, input: SummaryInput) {
+    init(pull: GitHubReviewClient.Pull, input: SummaryInput, session: PullReplySession? = nil) {
+        self.session = session ?? PullReplySession()
         self.pull = pull
         self.input = input
     }
 
     func update(_ list: PullRequestComments?, failed: Bool) {
+        refreshing = false
         guard let list, list.pull.matches(pull), list.target.number == pull.number,
             pull.belongs(to: list.target.repository)
         else {
             discussions = ReportDiscussions(failed: failed || list != nil)
             return
         }
+        drafts = session.drafts(for: list)
         discussions = ReportDiscussions(list)
     }
 
@@ -82,7 +89,7 @@ final class PullReviewReport: ObservableObject {
     }
 
     func canUse(_ reply: PullRequestComment) -> Bool {
-        guard !sending, acceptsChanges, let root = reply.inReplyTo,
+        guard !busy, acceptsChanges, let root = reply.inReplyTo,
             !reply.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
             let group = discussions.replies[root]
         else { return false }
@@ -102,6 +109,8 @@ struct PullReviewReportView: InspectorAppearance {
     let analyze: (() -> Void)?
     var reply: ((PullRequestComment, String) -> Void)? = nil
     var reviewDecision: ((PullRequestComment) -> Void)? = nil
+    var refresh: (() -> Void)? = nil
+    var changeResolution: ((PullRequestComment) -> Void)? = nil
     let close: () -> Void
 
     func setDark(_ dark: Bool) {
@@ -114,9 +123,26 @@ struct PullReviewReportView: InspectorAppearance {
                 Text(verbatim: "#\(report.pull.number)  " + report.pull.title)
                     .font(.title2.weight(.semibold)).lineLimit(2).accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 0)
+                if let refresh {
+                    Button(action: refresh) { Image(systemName: "arrow.clockwise") }
+                        .buttonStyle(.borderless)
+                        .help(pullRequestString("refresh")).accessibilityLabel(pullRequestString("refresh"))
+                        .disabled(report.busy)
+                }
                 Button(sidebarString("Done"), action: close).keyboardShortcut(.cancelAction)
+                    .disabled(report.sending || report.resolving)
             }
             .padding(ReaderChrome.inset)
+            if report.busy {
+                let key = report.sending ? "sendingReply" : report.resolving ? "changingThread" : "loadingComments"
+                HStack {
+                    ProgressView().controlSize(.small)
+                    Text(pullRequestString(key))
+                }.padding(.bottom, ReaderChrome.gap)
+            } else if let notice = report.notice {
+                Text(verbatim: notice).font(.callout).textSelection(.enabled).padding(
+                    [.horizontal, .bottom], ReaderChrome.gap)
+            }
             Divider()
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: ReaderChrome.inset) {
@@ -127,10 +153,8 @@ struct PullReviewReportView: InspectorAppearance {
                         ).disabled(report.sending)
                         Text(verbatim: report.status).font(.callout).foregroundStyle(.secondary)
                     }
-                    if report.sending {
-                        ProgressView(pullRequestString("sendingReply")).controlSize(.small)
-                    } else if let notice = report.notice {
-                        Text(verbatim: notice).font(.callout).textSelection(.enabled)
+                    if let list = report.feedback, list.login == nil, !list.items.isEmpty, list.pull.state == "open" {
+                        Text(discussionString("account")).font(.callout).foregroundStyle(.secondary)
                     }
                     ForEach(report.conversations) { discussion($0) }
                     if !report.resolved.isEmpty {
@@ -192,7 +216,7 @@ struct PullReviewReportView: InspectorAppearance {
                     }
                 }.frame(maxWidth: 820, alignment: .leading).padding(ReaderChrome.inset)
                     .frame(maxWidth: .infinity)
-            }
+            }.disabled(report.sending || report.resolving)
         }
         .environment(\.colorScheme, report.dark ? .dark : .light)
         .onAppear { summary.load() }
@@ -218,34 +242,47 @@ struct PullReviewReportView: InspectorAppearance {
                 Spacer(minLength: 0)
                 if let reply, let login = report.feedback?.login, root.inReplyTo == nil, report.acceptsChanges {
                     ReplyButton(
-                        comment: root, login: login, enabled: !report.sending,
+                        comment: root, login: login, enabled: !report.busy,
                         drafts: report.drafts, send: reply
-                    ).disabled(report.sending).fixedSize()
+                    ).id(ObjectIdentifier(report.drafts)).disabled(report.busy).fixedSize()
                         .accessibilityHint(pullRequestString("replyPrompt") + " · " + root.path)
+                }
+                if let feedback = report.feedback, root.inReplyTo == nil {
+                    PullThreadActions(
+                        item: root, comments: feedback, canReply: !report.busy,
+                        open: { _ = NSWorkspace.shared.open($0) }, changeResolution: changeResolution)
                 }
             }.font(.callout).foregroundStyle(.secondary)
             message(root)
-            ForEach(answers) { answer in
-                VStack(alignment: .leading, spacing: ReaderChrome.gap) {
-                    message(answer)
-                    if let reviewDecision, report.acceptsChanges, root.inReplyTo == nil,
-                        !answer.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                    {
-                        let latest = answer.id == answers.last?.id
-                        Button {
-                            guard report.canUse(answer) else { return }
-                            reviewDecision(answer)
-                        } label: {
-                            Label(discussionString(latest ? "review" : "use"), systemImage: "doc.text.magnifyingglass")
-                                .fixedSize(horizontal: false, vertical: true)
-                        }.buttonStyle(.link).disabled(report.sending)
-                            .accessibilityHint(author(answer) + " · " + root.path)
+            if answers.count > 1 {
+                DisclosureGroup(String(format: discussionString("earlier"), answers.count - 1)) {
+                    ForEach(answers.dropLast()) { answer in
+                        response(answer, root: root, latest: false)
                     }
-                }
-                .padding(.leading, ReaderChrome.inset)
-                .overlay(alignment: .leading) { Rectangle().fill(Color(nsColor: .separatorColor)).frame(width: 1) }
+                }.font(.callout).padding(.leading, ReaderChrome.gap)
             }
+            if let latest = answers.last { response(latest, root: root, latest: true) }
         }.reviewCard(selected: false)
+    }
+
+    private func response(_ answer: PullRequestComment, root: PullRequestComment, latest: Bool) -> some View {
+        VStack(alignment: .leading, spacing: ReaderChrome.gap) {
+            message(answer)
+            if let reviewDecision, report.acceptsChanges, root.inReplyTo == nil,
+                !answer.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            {
+                Button {
+                    guard report.canUse(answer) else { return }
+                    reviewDecision(answer)
+                } label: {
+                    Label(discussionString(latest ? "review" : "use"), systemImage: "doc.text.magnifyingglass")
+                        .fixedSize(horizontal: false, vertical: true)
+                }.buttonStyle(.link).disabled(report.busy)
+                    .accessibilityHint(author(answer) + " · " + root.path)
+            }
+        }
+        .padding(.leading, ReaderChrome.inset)
+        .overlay(alignment: .leading) { Rectangle().fill(Color(nsColor: .separatorColor)).frame(width: 1) }
     }
 
     private func author(_ item: PullRequestComment) -> String {

@@ -1,5 +1,9 @@
 "resolved" = "Discussioni risolte (%ld)";
 "resolvedHelp" = "Apri una discussione per esaminare le modifiche proposte in base a una risposta.";
-"review" = "Esamina le modifiche proposte…";
 "use" = "Usa questa risposta…";
 "unknown" = "Autore sconosciuto";
+"earlier" = "Risposte precedenti (%ld)";
+"resume" = "Continua risposta…";
+"review" = "Suggerisci modifiche da questa risposta…";
+"empty" = "Nessun documento corrispondente";
+"account" = "Impossibile verificare il tuo account GitHub. Per rispondere e suggerire modifiche, aggiorna la vista o controlla Impostazioni → Strumenti.";

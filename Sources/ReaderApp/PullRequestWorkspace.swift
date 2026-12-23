@@ -65,7 +65,7 @@ final class PullRequestWorkspace: NSObject, NSTextFieldDelegate, NSWindowDelegat
     private var edited = false
     private let filter = NSSearchField()
     private let comments = NSHostingView<PullRequestCommentList?>(rootView: nil)
-    private let replyDrafts = PullRequestReplyDrafts()
+    private var replySession = PullReplySession()
     private var commentsGeneration = UUID()
     private var canReveal = false
     private var editComment: ((PullRequestEdit) -> Void)?
@@ -75,6 +75,7 @@ final class PullRequestWorkspace: NSObject, NSTextFieldDelegate, NSWindowDelegat
         recovery: ((GitHubReviewError) -> Void)? = nil,
         selectedPull: GitHubReviewClient.Pull? = nil,
         initialComments: PullRequestComments? = nil, writers: WritingSessions? = nil,
+        replySession: PullReplySession? = nil,
         commentsUpdated: ((PullRequestTarget, PullRequestComments?) -> Void)? = nil,
         editComment: ((PullRequestEdit) -> Void)? = nil,
         showComment: ((GitComparisonBranch, GitHubReviewClient.Pull, PullRequestComment.Anchor) -> Void)? = nil,
@@ -84,6 +85,7 @@ final class PullRequestWorkspace: NSObject, NSTextFieldDelegate, NSWindowDelegat
         let sheet = PullRequestWorkspace(
             action: action, client: GitHubReviewClient(root: root), preferredPull: preferredPull,
             initialComments: initialComments)
+        if let replySession { sheet.replySession = replySession }
         sheet.recovery = recovery
         sheet.selectedPull = selectedPull
         sheet.commentsUpdated = commentsUpdated
@@ -293,7 +295,7 @@ final class PullRequestWorkspace: NSObject, NSTextFieldDelegate, NSWindowDelegat
                     if action == .comments {
                         if let list = initialComments,
                             list.target.repository.caseInsensitiveCompare(origin) == .orderedSame,
-                            list.pull.matches(preferredPull)
+                            list.pull.matches(preferredPull), replySession.drafts(for: list).text.isEmpty
                         {
                             initialComments = nil
                             let target = try PullRequestTarget(input: "#\(list.target.number)", repository: origin)
@@ -484,7 +486,8 @@ final class PullRequestWorkspace: NSObject, NSTextFieldDelegate, NSWindowDelegat
         }
         sizeForComments(true)
         comments.rootView = PullRequestCommentList(
-            generation: commentsGeneration, drafts: replyDrafts, comments: list, canReveal: canReveal,
+            generation: commentsGeneration, drafts: replySession.drafts(for: list), comments: list,
+            canReveal: canReveal,
             open: { [weak self] url in
                 if !NSWorkspace.shared.open(url) { self?.showError(PullRequestWorkspaceError.browser) }
             },
@@ -507,7 +510,7 @@ final class PullRequestWorkspace: NSObject, NSTextFieldDelegate, NSWindowDelegat
     }
 
     private func updateThread(_ item: PullRequestComment, in list: PullRequestComments, reply: String?) {
-        guard primary.isEnabled else { return }
+        guard primary.isEnabled, replySession.beginWrite() else { return }
         cancelTasks()
         setBusy(true)
         comments.rootView?.canReply = false
@@ -516,40 +519,38 @@ final class PullRequestWorkspace: NSObject, NSTextFieldDelegate, NSWindowDelegat
         updatingThread = true
         request = Task {
             do {
-                defer { updatingThread = false }
-                if let reply {
-                    try await client.postReply(reply, to: item, in: list)
-                } else {
-                    try await client.changeResolution(of: item, in: list)
+                defer {
+                    updatingThread = false
+                    replySession.endWrite()
                 }
-                try Task.checkCancellation()
-                let refreshed = try? await client.feedback(list.target)
+                let result = try await client.updateDiscussion(item, in: list, reply: reply)
+                if let reply { replySession.drafts(for: list).sent(reply, to: item) }
                 try Task.checkCancellation()
                 progress.indicate(nil)
-                if reply != nil { replyDrafts.text[item.id] = nil }
                 commentsGeneration = UUID()
-                showComments(refreshed ?? list)
-                if refreshed == nil { commentsUpdated?(list.target, nil) }
-                if reply != nil {
-                    status.stringValue = pullRequestString(refreshed == nil ? "replySentRefresh" : "replySent")
+                if let latest = result.feedback {
+                    showComments(latest)
                 } else {
-                    let resolved = list.thread(for: item)?.isResolved == false
-                    let confirmed = refreshed?.thread(for: item)?.isResolved == resolved
-                    status.stringValue = pullRequestString(
-                        confirmed ? (resolved ? "threadResolved" : "threadReopened") : "threadRefresh")
-                    comments.rootView?.canReply = confirmed
+                    setBusy(false)
+                    commentsUpdated?(list.target, nil)
                 }
+                status.stringValue = result.message
+                comments.rootView?.canReply = result.feedback != nil
             } catch {
                 guard !Task.isCancelled else { return }
                 progress.indicate(nil)
                 setBusy(false)
-                if error as? GitHubReviewError == .uncertain {
-                    status.stringValue = pullRequestString(reply == nil ? "threadUncertain" : "replyUncertain")
-                } else if error as? GitHubReviewError == .rejected {
-                    comments.rootView?.canReply = true
-                    status.stringValue = pullRequestString(reply == nil ? "threadRejected" : "replyRejected")
+                let needsRefresh = [GitHubReviewError.uncertain, .stale].contains(error as? GitHubReviewError)
+                if needsRefresh {
+                    if let reply, error as? GitHubReviewError == .uncertain {
+                        replySession.drafts(for: list).awaitingConfirmation(reply, to: item, in: list)
+                    }
+                    commentsUpdated?(list.target, nil)
+                }
+                comments.rootView?.canReply = !needsRefresh
+                if let message = PullThreadUpdate.failure(error, reply: reply) {
+                    status.stringValue = message
                 } else {
-                    comments.rootView?.canReply = true
                     showError(error, number: list.target.number)
                 }
             }

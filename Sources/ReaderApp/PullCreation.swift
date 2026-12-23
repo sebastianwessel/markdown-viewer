@@ -141,13 +141,15 @@ extension GitHubReviewClient {
             try local.validate(draft, commit: sha)
             let remote = try creationHead(draft)
             if remote == nil {
-                guard creationAttempt?.pushed == false else { throw PullUpdateError.creationChanged }
+                guard !draft.pushAccepted(sha) else { throw PullUpdateError.creationChanged }
                 let sent = (try? push(draft, sha)) != nil
+                if sent { draft.rememberPush(sha) }
                 let actual = try creationHead(draft)
                 guard actual == sha else { return !sent && actual == nil ? .committed(sha) : .uncertain(sha) }
             } else if remote != sha {
                 throw PullUpdateError.creationChanged
             }
+            draft.rememberPush(sha)
             creationAttempt?.pushed = true
             local.recordPush(draft, commit: sha)
             if retry != nil, let url = try existingCreation(draft, commit: sha) {

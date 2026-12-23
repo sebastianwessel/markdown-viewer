@@ -1,10 +1,21 @@
 import Foundation
 import ReaderRendering
+import Synchronization
 
 struct PullUpdateFile: Sendable {
     let path: String
     let original: String?
     let current: String
+}
+
+// A reopened review owns a new client. Remember only positive evidence for
+// this exact push, in memory, without advancing origin before verification.
+private struct AcceptedPush: Hashable, Sendable {
+    let root: URL
+    let repository: String
+    let branch: String
+    let commit: String
+    static let receipts = Mutex(Set<AcceptedPush>())
 }
 
 struct PullUpdatePreview: Sendable {
@@ -20,6 +31,19 @@ struct PullUpdatePreview: Sendable {
     let pendingCommit: String?
     let pendingMessage: String?
     let base: GitHubReviewClient.Pull.Branch
+    var unsavedTabs = 0
+
+    private func receipt(_ commit: String) -> AcceptedPush {
+        AcceptedPush(root: root, repository: repository, branch: branch, commit: commit)
+    }
+
+    func rememberPush(_ commit: String) {
+        AcceptedPush.receipts.withLock { _ = $0.insert(receipt(commit)) }
+    }
+
+    func pushAccepted(_ commit: String) -> Bool {
+        AcceptedPush.receipts.withLock { $0.contains(receipt(commit)) }
+    }
 
     var selectedFiles: [PullUpdateFile] {
         guard selection.last.map({ $0 < files.count }) != false else { return [] }
@@ -157,23 +181,21 @@ extension GitHubReviewClient {
             throw PullUpdateError.updateChanged
         }
         let target = try PullRequestTarget(input: String(number), repository: preview.repository)
-        func remoteRevisions() throws -> (pull: String, branch: String) {
+        func remoteRevisions(observing commit: String?) throws -> (pull: String, branch: String) {
             let author = try commitAuthor()
             let pull = try pullRequest(target)
             guard author.login == preview.login, author.email == preview.email,
                 isSource(pull, repository: preview.repository, branch: preview.branch),
                 preview.base.matches(pull.base), try origin() == preview.repository
             else { throw PullUpdateError.updateChanged }
-            return (pull.head.sha, try remoteRevision(repository: preview.repository, branch: preview.branch))
+            if let commit, pull.head.sha == commit { preview.rememberPush(commit) }
+            let branch = try remoteRevision(repository: preview.repository, branch: preview.branch)
+            if let commit, branch == commit { preview.rememberPush(commit) }
+            return (pull.head.sha, branch)
         }
-        func remoteHead() throws -> String {
-            let revisions = try remoteRevisions()
-            guard revisions.pull == revisions.branch else { throw PullUpdateError.updateChanged }
-            return revisions.pull
-        }
-        let remote: String
+        let remote: (pull: String, branch: String)
         do {
-            remote = try remoteHead()
+            remote = try remoteRevisions(observing: pending)
         } catch let failure as GitHubReviewError {
             // The previous push may already have succeeded. A failed read is
             // never permission to send it again or create a second commit.
@@ -191,8 +213,19 @@ extension GitHubReviewClient {
             if let tracking { local.recordPush(preview, commit: commit, replacing: tracking) }
             return .pushed(commit)
         }
-        if let pending, remote == pending { return confirmed(pending) }
-        guard remote == preview.head else { throw PullUpdateError.updateChanged }
+        // A retry can see the same GitHub lag as the original push. Once
+        // either endpoint has our commit, only read until both agree.
+        if remote.pull != remote.branch {
+            guard let pending, Set([remote.pull, remote.branch]) == Set([preview.head, pending]) else {
+                throw PullUpdateError.updateChanged
+            }
+            return await confirmDelivery(pending, rejected: false)
+        }
+        if let pending, remote.pull == pending { return confirmed(pending) }
+        guard remote.pull == preview.head else { throw PullUpdateError.updateChanged }
+        if let pending, preview.pushAccepted(pending) {
+            return await confirmDelivery(pending, rejected: false)
+        }
         let sha: String
         if let pending {
             sha = pending
@@ -207,27 +240,37 @@ extension GitHubReviewClient {
         // If the local commit succeeded, nothing below may roll it back or make another commit.
         do {
             if pending == nil {
-                let latest = try remoteHead()
-                if latest == sha { return confirmed(sha) }
-                guard latest == preview.head else { return .committed(sha) }
+                let latest = try remoteRevisions(observing: sha)
+                if latest.pull == sha && latest.branch == sha { return confirmed(sha) }
+                if preview.pushAccepted(sha) { return await confirmDelivery(sha, rejected: false) }
+                guard latest.pull == preview.head, latest.branch == preview.head else { return .committed(sha) }
             }
             try local.validate(preview, commit: sha)
             guard try origin() == preview.repository else { return .committed(sha) }
         } catch { return .committed(sha) }
         // A dropped connection can race a successful ref update. Check both the PR and the branch.
         let sent = (try? push(preview, sha)) != nil
-        // GitHub may publish the branch tip before the PR catches up. Only
-        // repeat reads while both endpoints still name the two reviewed commits.
-        for delay in [0, 350, 900] {
-            if delay > 0 {
-                do { try await Task.sleep(for: .milliseconds(delay)) } catch { return .uncertain(sha) }
+        if sent { preview.rememberPush(sha) }
+        return await confirmDelivery(sha, rejected: !sent)
+
+        func confirmDelivery(_ sha: String, rejected: Bool) async -> PullUpdateResult {
+            // GitHub may publish the branch tip before the PR catches up. Only
+            // repeat reads while both endpoints still name the two reviewed commits.
+            for delay in [0, 350, 900] {
+                if delay > 0 {
+                    do { try await Task.sleep(for: .milliseconds(delay)) } catch { return .uncertain(sha) }
+                }
+                guard let actual = try? remoteRevisions(observing: sha) else { return .uncertain(sha) }
+                if actual.pull == sha && actual.branch == sha { return confirmed(sha) }
+                if rejected && actual.pull == preview.head && actual.branch == preview.head
+                    && !preview.pushAccepted(sha)
+                {
+                    return .committed(sha)
+                }
+                guard [actual.pull, actual.branch].allSatisfy({ $0 == preview.head || $0 == sha })
+                else { return .uncertain(sha) }
             }
-            guard let actual = try? remoteRevisions() else { return .uncertain(sha) }
-            if actual.pull == sha && actual.branch == sha { return confirmed(sha) }
-            if !sent && actual.pull == preview.head && actual.branch == preview.head { return .committed(sha) }
-            guard [actual.pull, actual.branch].allSatisfy({ $0 == preview.head || $0 == sha })
-            else { return .uncertain(sha) }
+            return .uncertain(sha)
         }
-        return .uncertain(sha)
     }
 }

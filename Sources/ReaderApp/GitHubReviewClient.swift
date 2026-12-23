@@ -131,7 +131,17 @@ actor GitHubReviewClient {
     }
 
     func read<T: Decodable>(_ path: String) throws -> T {
-        try JSONDecoder().decode(T.self, from: run(.api(path)))
+        try decodeRead(run(.api(path)))
+    }
+
+    // A malformed GET can be checked again. Keep write acknowledgements on
+    // their separate, uncertain-delivery path.
+    private func decodeRead<T: Decodable>(_ bytes: Data) throws -> T {
+        do {
+            return try JSONDecoder().decode(T.self, from: bytes)
+        } catch is DecodingError {
+            throw GitHubReviewError.cannotRead
+        }
     }
 
     func post(_ input: Data, to path: String) throws -> Data {
@@ -149,7 +159,7 @@ actor GitHubReviewClient {
             let bytes = try run(.api("\(path)\(separator)per_page=100&page=\(page)"))
             remaining -= bytes.count
             guard remaining >= 0 else { throw GitHubReviewError.tooLarge }
-            let next = try JSONDecoder().decode([T].self, from: bytes)
+            let next: [T] = try decodeRead(bytes)
             items.append(contentsOf: next)
             if next.count < 100 { return items }
         }

@@ -16,11 +16,9 @@
 "busy" = "Prima completa la bozza e scegli un assistente disponibile.";
 "editor" = "Prima salva le modifiche ed esci dalla modalità di modifica di questi documenti.";
 "waiting" = "Verifica dell’ultima versione…";
-"sent" = "Risposta inviata. Selezionala per esaminare le modifiche suggerite.";
 "uncertain" = "Non è stato possibile confermare l’invio. Controlla su GitHub prima di rispondere di nuovo.";
 "cancel" = "Annulla";
 "additional" = "Altre risposte";
 "retry" = "Verifica di nuovo";
 "moreFiles" = "Altri documenti possibili";
-"posted" = "Risposta pubblicata. Riapri la revisione per vederla.";
 "noEdits" = "Nessuna modifica proposta";

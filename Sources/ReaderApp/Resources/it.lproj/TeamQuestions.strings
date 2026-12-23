@@ -18,3 +18,6 @@
 "visibility" = "Chi ha accesso al file può leggere i nomi, la discussione e i link alle fonti. Il file viene salvato solo in questa cartella. Condividilo come di consueto.";
 "changed" = "Le fonti sono cambiate o non disponibili. Verifica le righe attuali prima di decidere.";
 "failed" = "Impossibile aprire o salvare. Chiudi gli editor di questi file, aggiorna la cartella e controlla i permessi.";
+"updated" = "La discussione o le fonti sono cambiate. Ricarica per verificare le modifiche e conservare la bozza.";
+"reload" = "Ricarica e mantieni la bozza";
+"conflict" = "La discussione o le fonti sono cambiate. Copia il testo, annulla e controlla la versione più recente prima di salvare.";

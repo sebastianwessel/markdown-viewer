@@ -68,6 +68,7 @@
             var source = "editor/docs"
             var state = "open"
             var offline = false
+            var malformed = false
             var attempts = 0
             var delayedPullHeads: [String] = []
 
@@ -80,6 +81,7 @@
                     case .api(let path, let input):
                         XCTAssertNil(input)
                         if offline { throw GitHubReviewError.offline }
+                        if malformed { return Data("{".utf8) }
                         if path == "user" { return Data("{\"login\":\"\(login)\",\"id\":42}".utf8) }
                         if path == "repos/editor/docs/git/ref/heads/docs/topic" {
                             return Data("{\"object\":{\"sha\":\"\(head)\"}}".utf8)
@@ -240,6 +242,48 @@
             XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent("filter-ran").path))
         }
 
+        func testMalformedReadsAndResetAfterAcceptedPushNeverReplayTheWrite() async throws {
+            let remote = Remote(head)
+            let client = remote.client(root)
+            remote.malformed = true
+            do {
+                _ = try await client.prepareUpdate(file: file)
+                XCTFail("Accepted unreadable pull list")
+            } catch GitHubReviewError.cannotRead {}
+            remote.malformed = false
+            let preview = try await client.prepareUpdate(file: file)
+            remote.malformed = true
+            do {
+                _ = try await client.publishUpdate(preview, message: summary, retry: nil) { _, _ in
+                    XCTFail("Pushed without checking GitHub")
+                }
+                XCTFail("Accepted unreadable preflight")
+            } catch GitHubReviewError.cannotRead {}
+            XCTAssertEqual(try git("rev-parse", "HEAD"), head)
+            remote.malformed = false
+            let sent = try await client.publishUpdate(preview, message: summary, retry: nil) { _, sha in
+                remote.head = sha
+                remote.malformed = true
+            }
+            let commit = try git("rev-parse", "HEAD")
+            XCTAssertEqual(sent, .uncertain(commit))
+            let unreadable = try await client.publishUpdate(preview, message: summary, retry: commit) { _, _ in
+                XCTFail("Retried during read failure")
+            }
+            XCTAssertEqual(unreadable, .uncertain(commit))
+            remote.malformed = false
+            remote.head = head
+            let reopened = remote.client(root)
+            let pending = try await reopened.prepareUpdate(file: file)
+            XCTAssertEqual(pending.pendingCommit, commit)
+            let reset = try await reopened.publishUpdate(pending, message: summary, retry: commit) { _, _ in
+                XCTFail("Advanced a reset branch")
+            }
+            XCTAssertEqual(reset, .uncertain(commit))
+            XCTAssertEqual(try git("rev-parse", "refs/remotes/origin/docs/topic"), head)
+            XCTAssertEqual(try git("rev-parse", "HEAD"), commit)
+        }
+
         func testPostPushWaitsForPullToCatchUpWithoutWritingAgain() async throws {
             let remote = Remote(head)
             let client = remote.client(root)
@@ -329,6 +373,26 @@
             }
             XCTAssertEqual(offline, .uncertain(committed))
             remote.offline = false
+            remote.delayedPullHeads = [String(repeating: "f", count: 40)]
+            do {
+                _ = try await client.publishUpdate(reopened, message: summary, retry: committed) { _, _ in
+                    XCTFail("Pushed to a changed pull request")
+                }
+                XCTFail("Followed a different revision")
+            } catch PullUpdateError.updateChanged {}
+            remote.delayedPullHeads = Array(repeating: head, count: 4)
+            let waiting = try await client.publishUpdate(reopened, message: summary, retry: committed) { _, _ in
+                XCTFail("Retried a push while the PR was catching up")
+            }
+            XCTAssertEqual(waiting, .uncertain(committed))
+            XCTAssertEqual(try git("rev-parse", "refs/remotes/origin/docs/topic"), head)
+            remote.head = head
+            let reset = try await client.publishUpdate(reopened, message: summary, retry: committed) { _, _ in
+                XCTFail("Ignored earlier evidence that GitHub received the commit")
+            }
+            XCTAssertEqual(reset, .uncertain(committed))
+            remote.head = committed
+            remote.delayedPullHeads = [head]
             let result = try await client.publishUpdate(reopened, message: summary, retry: committed) { _, _ in
                 XCTFail("Repeated an accepted push")
             }

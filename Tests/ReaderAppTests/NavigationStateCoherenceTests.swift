@@ -533,17 +533,21 @@ final class NavigationStateCoherenceTests: XCTestCase {
             let targetPR = try PullRequestTarget(input: "#42", repository: "reader/docs")
             func comment(_ id: Int, _ body: String, reply: Int?) -> PullRequestComment {
                 PullRequestComment(
-                    id: id, path: change.path, body: body, user: nil, line: 30, originalLine: nil,
+                    id: id, path: change.path, body: body, user: .init(login: id == 1 ? "desk" : "operations"),
+                    line: 30, originalLine: nil,
                     side: "RIGHT", commit: head, startLine: nil, startSide: nil, kind: nil, inReplyTo: reply)
             }
             let question = comment(1, "Does this apply to every branch?", reply: nil)
-            let answer = comment(2, "Only to the pilot.", reply: 1)
+            let interim = comment(2, "I’ll check with the team.", reply: 1)
+            let answer = comment(3, "Only to the pilot.", reply: 1)
             var list = PullRequestComments(
                 target: targetPR, pull: pull, canCompare: true, isCheckedOut: false,
-                items: [question, answer], login: nil)
+                items: [question, interim, answer], login: "desk")
             report.update(list, failed: false)
             XCTAssertEqual(report.counts[change.path], 1)
             XCTAssertEqual(report.latestReplies[question.id]?.body, answer.body)
+            XCTAssertEqual(report.replies(to: question).map(\.id), [2, 3])
+            report.drafts.text[question.id] = "Does the weekend shift follow the same rule?"
             try await captureExploreWindow(window, named: "atlas-pull")
             list.setThreads([
                 1: .init(
@@ -564,6 +568,8 @@ final class NavigationStateCoherenceTests: XCTestCase {
             XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(item.action), to: item.target, from: item))
             let reopened = try XCTUnwrap(controller.reviewContent as? InspectorHost<PullReviewReportView>)
             XCTAssertEqual(reopened.rootView.report.input.id, controller.comparison.summaryInput?.id)
+            reopened.rootView.report.update(list, failed: false)
+            XCTAssertEqual(reopened.rootView.report.drafts.text[1], "Does the weekend shift follow the same rule?")
         }
 
     #endif

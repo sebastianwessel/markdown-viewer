@@ -1,42 +1,29 @@
 import AppKit
 import SwiftUI
 
-struct TeamQuestionRows: View {
-    let questions: TeamQuestions
-    let query: String
-    let open: (TeamQuestion) -> Void
+struct TeamQuestionRow: View {
+    let item: TeamQuestion
+    let open: () -> Void
 
     var body: some View {
-        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        let visible = questions.records.filter { item in
-            term.isEmpty || item.question.localizedStandardContains(term) || item.status.localizedStandardContains(term)
-                || item.sources.contains { $0.label.localizedStandardContains(term) }
-                || item.messages.contains { $0.text.localizedStandardContains(term) }
-        }
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 10) {
-                if visible.isEmpty { Text(knowledgeString("noMatch")).foregroundStyle(.secondary) }
-                ForEach(visible) { item in
-                    Button {
-                        open(item)
-                    } label: {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(verbatim: item.question).fontWeight(.medium).lineLimit(3)
-                            Label(
-                                item.status,
-                                systemImage: item.needsCheck
-                                    ? "arrow.clockwise"
-                                    : item.resolved ? "checkmark.circle" : "bubble.left.and.bubble.right"
-                            )
-                            .font(.callout).foregroundStyle(.secondary)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .multilineTextAlignment(.leading).contentShape(Rectangle())
-                    }.buttonStyle(.plain)
-                    Divider()
+        Button(action: open) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(verbatim: item.question).fontWeight(.medium).lineLimit(3)
+                if let latest = item.messages.last {
+                    Text(verbatim: latest.author + " · " + latest.text).lineLimit(2)
                 }
+                Label(
+                    item.status,
+                    systemImage: item.needsCheck
+                        ? "arrow.clockwise"
+                        : item.resolved ? "checkmark.circle" : "bubble.left.and.bubble.right"
+                )
+                .font(.callout).foregroundStyle(.secondary)
             }
-        }
+            .padding(8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .multilineTextAlignment(.leading).contentShape(Rectangle())
+        }.buttonStyle(.plain).reviewHover()
     }
 }
 
@@ -70,7 +57,7 @@ extension ReaderWindow {
         panel.isReleasedWhenClosed = false
         panel.title = knowledgeString(item.bytes == nil ? "ask" : "discussion")
         panel.contentMinSize = NSSize(width: 380, height: 345)
-        let sheet = TeamQuestionSheet(item: item, suggest: suggest) {
+        let sheet = TeamQuestionSheet(folder: folder, item: item, suggest: suggest, action: item.actions[0]) {
             [weak panel, weak self, weak folder] proposal, open in
             guard let self, let panel, let parent = panel.sheetParent else { return false }
             guard let proposal else {
@@ -88,7 +75,7 @@ extension ReaderWindow {
                         return false
                     }
                     parent.endSheet(panel)
-                    if let target = visit(item.file), target !== self, target.knowledgeRoot == item.root {
+                    if let target = visit(proposal.file), target !== self, target.knowledgeRoot == proposal.root {
                         target.rememberPassageReturn(to: self) { [weak folder] in folder?.refresh(delayed: true) }
                     }
                 } else {
@@ -121,10 +108,11 @@ extension ReaderWindow {
 }
 
 private struct TeamQuestionSheet: View {
+    @ObservedObject var folder: FolderReview
     @State var item: TeamQuestion
     let suggest: Bool
+    @State var action: TeamQuestion.Action
     let finish: @MainActor (TeamQuestion?, Bool) async -> Bool
-    @State private var action: TeamQuestion.Action = .reply
     @State private var author = ""
     @State private var text = ""
     @State private var checked = false
@@ -136,14 +124,16 @@ private struct TeamQuestionSheet: View {
     private var proposal: TeamQuestion? { item.proposal(author: author, text: text, action: action, checked: checked) }
 
     var body: some View {
+        let update = folder.snapshot?.teamUpdate(for: item, action: action) ?? .conflict
         VStack(alignment: .leading, spacing: 12) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
-                    if !fresh { history }
-                    Text(verbatim: item.root.lastPathComponent + "/" + item.id)
-                        .font(.callout.monospaced()).textSelection(.enabled)
-                    Text(teamString("visibility")).foregroundStyle(.secondary).fixedSize(
-                        horizontal: false, vertical: true)
+                    if fresh {
+                        Label(knowledgeString("ask"), systemImage: "bubble.left.and.bubble.right")
+                            .font(.headline).accessibilityAddTraits(.isHeader)
+                    } else {
+                        history
+                    }
                     ForEach(item.sources.indices, id: \.self) { i in
                         let source = item.sources[i]
                         VStack(alignment: .leading, spacing: 3) {
@@ -158,30 +148,58 @@ private struct TeamQuestionSheet: View {
                     }
                     if item.available {
                         Divider()
-                        composer
-                        if let proposal {
+                        composer(current: update.isCurrent)
+                        if update.isCurrent, let proposal {
                             DisclosureGroup(decisionRecordString("Markdown preview")) {
                                 Text(verbatim: proposal.markdown).font(.callout.monospaced())
                                     .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
                             }
                         }
                     }
+                    let path = item.root.lastPathComponent + "/" + item.id
+                    VStack(alignment: .leading, spacing: 5) {
+                        HStack {
+                            Label {
+                                Text(verbatim: path).lineLimit(1).truncationMode(.middle).textSelection(.enabled)
+                            } icon: {
+                                Image(systemName: "folder")
+                            }
+                            .help(item.file.path)
+                            if !fresh {
+                                Button(teamString("open")) { perform(item, open: true) }
+                                    .buttonStyle(.link).fixedSize().disabled(!text.isEmpty || !update.isCurrent)
+                            }
+                        }
+                        Text(teamString("visibility")).fixedSize(horizontal: false, vertical: true)
+                    }
+                    .font(.callout).foregroundStyle(.secondary)
                 }.frame(maxWidth: .infinity, alignment: .leading).padding(3)
             }
-            if failed { Text(teamString("failed")).fixedSize(horizontal: false, vertical: true) }
+            switch update {
+            case .reload(let latest):
+                Text(teamString("updated")).fixedSize(horizontal: false, vertical: true)
+                Button(teamString("reload"), systemImage: "arrow.clockwise") {
+                    item = latest
+                    checked = false
+                    failed = false
+                }
+            case .conflict:
+                Label(teamString("conflict"), systemImage: "exclamationmark.triangle")
+                    .fixedSize(horizontal: false, vertical: true)
+            case .current:
+                if failed { Text(teamString("failed")).fixedSize(horizontal: false, vertical: true) }
+            }
             HStack {
-                if !fresh && text.isEmpty { Button(teamString("open")) { perform(item, open: true) } }
                 Spacer()
                 if busy { ProgressView().controlSize(.small) }
                 Button(localized("Cancel")) { perform(nil) }.keyboardShortcut(.cancelAction)
                 if item.available {
-                    Button(teamString("save")) { perform(proposal) }.disabled(proposal == nil)
+                    Button(teamString("save")) { perform(proposal) }.disabled(!update.isCurrent || proposal == nil)
                         .keyboardShortcut(.defaultAction)
                 }
             }
         }.disabled(busy).padding(18)
             .onAppear {
-                if item.resolved { action = .reopen }
                 if fresh {
                     if suggest && text.isEmpty { text = teamString("suggest") }
                     composing = true
@@ -202,21 +220,17 @@ private struct TeamQuestionSheet: View {
         }.textSelection(.enabled)
     }
 
-    private var composer: some View {
+    private func composer(current: Bool) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             if !fresh {
                 Picker(teamString("action"), selection: $action) {
-                    if item.resolved {
-                        Text(teamString("Reopen")).tag(TeamQuestion.Action.reopen)
-                    } else {
-                        Text(teamString("Reply")).tag(TeamQuestion.Action.reply)
+                    ForEach(item.actions, id: \.self) { choice in
+                        Text(teamString(choice.rawValue)).tag(choice)
                     }
-                    if !item.resolved || item.needsCheck {
-                        Text(teamString("Resolve")).tag(TeamQuestion.Action.resolve)
-                    }
-                }.pickerStyle(.segmented).labelsHidden()
+                }.pickerStyle(.segmented).labelsHidden().disabled(!current)
             }
             let label = teamString(fresh ? "question" : action == .resolve ? "reason" : "message")
+            if fresh { Text(label).font(.callout.weight(.medium)).accessibilityHidden(true) }
             TextField(label, text: $text, axis: .vertical)
                 .lineLimit(2...5).accessibilityLabel(label).focused($composing)
                 .onChange(of: text) { _, value in
@@ -228,7 +242,7 @@ private struct TeamQuestionSheet: View {
                 TextField(teamString("author"), text: $author).accessibilityLabel(teamString("author"))
                 if fresh { TextField(teamString("owner"), text: $item.owner).accessibilityLabel(teamString("owner")) }
             }
-            if action == .resolve { Toggle(teamString("confirm"), isOn: $checked) }
+            if current && action == .resolve { Toggle(teamString("confirm"), isOn: $checked) }
         }.textFieldStyle(.roundedBorder)
     }
 

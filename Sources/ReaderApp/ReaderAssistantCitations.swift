@@ -84,11 +84,17 @@ final class ReaderAssistantCitations {
         if scope == .project {
             let item = items[selected]
             guard let project = assistant.project, let (url, range) = project.resolve(item),
-                let file = project.files.first(where: { $0.url == url }), window?.attachedSheet == nil
+                let file = project.sourceFile(for: item), window?.attachedSheet == nil
             else { return false }
             let current = url == owner.documentURL && owner.isReadingPassage && writer == nil
             if current || owner.onOpenSourceTab != nil {
-                guard let target = current ? owner : owner.onOpenSourceTab?(url), target.documentURL == url,
+                let destination =
+                    current
+                    ? owner
+                    : owner.openReadingTab(for: url) {
+                        $0.readingSource?.utf8.elementsEqual(file.bytes) == true
+                    }
+                guard let target = destination, target.documentURL == url,
                     let text = target.readingSource, text.utf8.elementsEqual(file.bytes),
                     let span = Range(range, in: text), text[span].utf8.elementsEqual(item.quote.utf8)
                 else { return false }

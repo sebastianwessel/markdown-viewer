@@ -42,6 +42,62 @@ final class PullReviewReportTests: XCTestCase {
         return list
     }
 
+    func testReplyFollowsTheDiscussionOnlyForTheSameAccountAndRevision() async throws {
+        let session = PullReplySession()
+        let first = report()
+        let root = message(1, "shop", "When will the parcel arrive?")
+        let reply = message(2, "driver", "Friday", parent: 1)
+        let list = try comments(first, [root, reply])
+        let drafts = session.drafts(for: list)
+        drafts.text[root.id] = "Before lunch?"
+        let reopened = PullReviewReport(pull: first.pull, input: first.input, session: session)
+        reopened.refreshing = true
+        reopened.update(list, failed: false)
+        XCTAssertFalse(reopened.refreshing)
+        XCTAssertTrue(reopened.drafts === drafts)
+        XCTAssertTrue(session.beginWrite())
+        XCTAssertFalse(session.beginWrite())
+        session.endWrite()
+        func changed(_ login: String?, head: String = "new") -> PullRequestComments {
+            let pull = GitHubReviewClient.Pull(
+                number: first.pull.number, title: first.pull.title, state: "open",
+                head: .init(ref: "route", sha: head, repo: .init(name: "reader/docs")), base: first.pull.base)
+            return PullRequestComments(
+                target: list.target, pull: pull, canCompare: true, isCheckedOut: true, items: list.items, login: login)
+        }
+        for other in [changed(nil), changed("driver"), changed(list.login, head: "later")] {
+            XCTAssertTrue(session.drafts(for: other).text.isEmpty)
+        }
+        XCTAssertEqual(changed(nil).help(canEdit: true), discussionString("account"))
+        reopened.update(changed(nil), failed: false)
+        XCTAssertFalse(reopened.canUse(reply))
+        reopened.update(list, failed: false)
+        XCTAssertEqual(reopened.drafts.text[root.id], "Before lunch?")
+        drafts.sent("An earlier draft", to: reply)
+        XCTAssertEqual(drafts.text[root.id], "Before lunch?")
+        drafts.sent("Before lunch?", to: reply)
+        XCTAssertTrue(drafts.text.isEmpty)
+    }
+
+    func testUnconfirmedReplyNeedsNewMatchingMessageFromSameAccountInSameThread() async throws {
+        let snapshot = report()
+        let session = PullReplySession()
+        let body = "Still waiting."
+        let question = message(1, "shop", "Has the parcel arrived?")
+        let earlier = message(2, "dispatch", body, parent: 1)
+        let list = try comments(snapshot, [question, earlier])
+        let drafts = session.drafts(for: list)
+        drafts.text[1] = body
+        drafts.awaitingConfirmation(body, to: earlier, in: list)
+        let other = message(3, "driver", body, parent: 1)
+        let unrelated = message(4, "dispatch", body, parent: 7)
+        let refreshed = try comments(snapshot, list.items + [other, unrelated])
+        XCTAssertEqual(session.drafts(for: refreshed).text[1], body)
+        let delivered = message(5, "dispatch", body, parent: 1)
+        let confirmed = try comments(snapshot, refreshed.items + [delivered])
+        XCTAssertNil(session.drafts(for: confirmed).text[1])
+    }
+
     func testKeepsInterveningRepliesAndSpeakersAndCanUseAnEarlierDecision() async throws {
         let report = report()
         let root = message(1, "shop", "Where should Friday deliveries go?")

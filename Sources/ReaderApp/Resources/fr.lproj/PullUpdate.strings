@@ -27,6 +27,7 @@
 "all" = "Tous";
 "none" = "Aucun";
 "eligible" = "Seuls les fichiers Markdown enregistrés admissibles apparaissent ici. Enregistrez d’abord les autres onglets.";
+"unsavedTabs" = "Onglets non enregistrés exclus à l’ouverture : %ld. Pour inclure les modifications, annulez, enregistrez et rouvrez.";
 "branch" = "Nouvelle branche";
 "base" = "Branche de base  %@";
 "new" = "Nouveau";

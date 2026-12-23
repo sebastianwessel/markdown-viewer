@@ -1,5 +1,9 @@
 "resolved" = "Conversaciones resueltas (%ld)";
 "resolvedHelp" = "Abre una conversación para revisar los cambios propuestos a partir de una respuesta.";
-"review" = "Revisar cambios sugeridos…";
 "use" = "Usar esta respuesta…";
 "unknown" = "Autor desconocido";
+"earlier" = "Respuestas anteriores (%ld)";
+"resume" = "Continuar respuesta…";
+"review" = "Sugerir cambios a partir de esta respuesta…";
+"empty" = "No hay documentos coincidentes";
+"account" = "No se pudo verificar tu cuenta de GitHub. Para responder y sugerir cambios, actualiza la vista o revisa Ajustes → Herramientas.";

@@ -321,6 +321,67 @@
             try await wait { completion == .pushed(self.sha) }
         }
 
+        func testOfflineRetryKeepsSelectionAndSummaryAndRequiresAnotherConfirmation() async throws {
+            let parent = try window()
+            defer { parent.close() }
+            var draft = preview(count: 2)
+            draft.unsavedTabs = 1
+            var reads = 0
+            var confirmations = 0
+            let message = "Shorten the wait in both guides"
+            PullUpdateSheet.present(
+                on: parent,
+                prepare: {
+                    reads += 1
+                    if reads == 1 { throw GitHubReviewError.offline }
+                    return draft
+                },
+                publish: { [sha] snapshot, summary, retry in
+                    confirmations += 1
+                    XCTAssertNil(retry)
+                    XCTAssertEqual(summary, message)
+                    XCTAssertEqual(snapshot.selection, [0, 1])
+                    if confirmations == 1 { throw GitHubReviewError.rateLimited }
+                    if confirmations == 2 { throw GitHubReviewError.cannotRead }
+                    return .pushed(sha)
+                }, completion: { [sha] in XCTAssertEqual($0, .pushed(sha)) })
+            let panel = try XCTUnwrap(parent.attachedSheet)
+            try await wait {
+                try self.visible(NSButton.self, in: panel).contains { $0.title == pullRequestString("retry") }
+            }
+            XCTAssertEqual(reads, 1)
+            try await captureExploreWindow(panel, named: "update-offline")
+            try button(pullRequestString("retry"), in: panel).performClick(nil)
+            try await wait { try self.visible(ReaderView.self, in: panel).count == 2 }
+            XCTAssertEqual(reads, 2)
+            XCTAssertEqual(confirmations, 0)
+            let fields = try visible(NSTextField.self, in: panel)
+            let notice = String(format: pullUpdateString("unsavedTabs"), 1)
+            XCTAssertTrue(fields.contains { $0.stringValue.contains(notice) })
+            try button(pullUpdateString("all"), in: panel).performClick(nil)
+            let summary = try XCTUnwrap(fields.first { $0.accessibilityLabel() == pullUpdateString("summary") })
+            edit(summary, message)
+            let publish = try button(pullUpdateString("publish"), in: panel)
+            publish.performClick(nil)
+            try await wait { fields.contains { $0.stringValue == GitHubReviewError.rateLimited.message } }
+            XCTAssertEqual(confirmations, 1)
+            try await captureExploreWindow(panel, named: "update-retry")
+            XCTAssertTrue(summary.isEditable)
+            XCTAssertEqual(summary.stringValue, message)
+            XCTAssertTrue(try button(pullUpdateString("none"), in: panel).isEnabled)
+            XCTAssertTrue(publish.isEnabled)
+            publish.performClick(nil)
+            try await wait { fields.contains { $0.stringValue == GitHubReviewError.cannotRead.message } }
+            XCTAssertEqual(confirmations, 2)
+            XCTAssertTrue(summary.isEditable)
+            XCTAssertEqual(summary.stringValue, message)
+            publish.performClick(nil)
+            try await wait { publish.isHidden }
+            XCTAssertEqual(confirmations, 3)
+            try button(gitHubReviewString("Done"), in: panel).performClick(nil)
+            try await wait { parent.attachedSheet == nil }
+        }
+
         private func creation() -> PullUpdatePreview {
             let item = preview()
             return PullUpdatePreview(
@@ -347,6 +408,7 @@
             let details = PullCreationDetails(
                 branch: "docs/queues", title: "Verify rollout", body: "Check the **queue**.")
             let url = try XCTUnwrap(URL(string: "https://github.com/editor/docs/pull/42"))
+            var offline = true
             var attempts: [String?] = []
             var completion: PullUpdateResult?
             PullUpdateSheet.presentCreation(
@@ -355,6 +417,10 @@
                     XCTAssertEqual(snapshot.selectedFiles.map(\.path), ["docs/Rollback.md", "docs/Deploy.md"])
                     XCTAssertEqual(message, "Document deployment")
                     XCTAssertEqual(submitted, details)
+                    if offline {
+                        XCTAssertNil(retry)
+                        throw GitHubReviewError.offline
+                    }
                     attempts.append(retry)
                     switch attempts.count {
                     case 1: return .committed(sha)
@@ -428,6 +494,14 @@
             XCTAssertEqual(table.selectedRow, 1)
             next.performClick(nil)
             XCTAssertTrue(attempts.isEmpty)
+            next.performClick(nil)
+            try await wait { form.contains { $0.stringValue == GitHubReviewError.offline.message } }
+            XCTAssertTrue(branch.isEditable && title.isEditable && summary.isEditable && body.isEditable)
+            XCTAssertEqual(branch.stringValue, details.branch)
+            XCTAssertEqual(title.stringValue, details.title)
+            XCTAssertEqual(body.string, details.body)
+            XCTAssertTrue(attempts.isEmpty)
+            offline = false
             next.performClick(nil)
             try await wait { next.title == pullUpdateString("retry") }
             XCTAssertFalse(branch.isEditable || title.isEditable || summary.isEditable || body.isEditable)

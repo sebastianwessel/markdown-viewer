@@ -27,6 +27,7 @@
 "all" = "Tutti";
 "none" = "Nessuno";
 "eligible" = "Qui appaiono solo i file Markdown salvati e idonei. Salva prima gli altri pannelli.";
+"unsavedTabs" = "Pannelli non salvati esclusi all’apertura: %ld. Per includere le modifiche, annulla, salva e riapri.";
 "branch" = "Nuovo branch";
 "base" = "Branch di base  %@";
 "new" = "Nuovo";

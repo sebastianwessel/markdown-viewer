@@ -48,6 +48,7 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
     private var frozenDetails: PullCreationDetails?
     private var createdURL: URL?
     private var loading: Task<Void, Never>?
+    private var retryPreparation: Prepare?
     private var publishing = false
     private var preview: PullUpdatePreview?
     private var localCommit: String?
@@ -131,6 +132,9 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
     }
 
     private func load(_ prepare: @escaping Prepare) {
+        retryPreparation = nil
+        primary.isHidden = true
+        primary.title = pullUpdateString(creating ? "continue" : "publish")
         status.stringValue = pullUpdateString(creating ? "checkingBase" : "checking")
         progress.indicate(status.stringValue)
         loading = Task {
@@ -140,7 +144,17 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
                 progress.indicate(nil)
                 show(draft, in: parent)
             } catch {
-                if !Task.isCancelled { fail(error) }
+                guard !Task.isCancelled, panel.sheetParent != nil else { return }
+                if let message = Self.retryableReadMessage(error) {
+                    progress.indicate(nil)
+                    retryPreparation = prepare
+                    primary.title = pullRequestString("retry")
+                    primary.isHidden = false
+                    panel.makeFirstResponder(primary)
+                    report(message)
+                } else {
+                    fail(error)
+                }
             }
         }
     }
@@ -260,9 +274,9 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
         validate()
     }
 
-    private func freezeSelection() {
-        singleFile.isEnabled = false
-        fileList?.freeze()
+    private func freezeSelection(_ frozen: Bool = true) {
+        singleFile.isEnabled = !frozen
+        fileList?.freeze(frozen)
     }
 
     private var message: String { summary.stringValue.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -327,8 +341,12 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
         guard !publishing, let preview else { return }
         primary.isEnabled = !preview.selection.isEmpty
         if localCommit == nil {
+            let eligibility =
+                preview.unsavedTabs > 0
+                ? String(format: pullUpdateString("unsavedTabs"), preview.unsavedTabs)
+                : pullUpdateString("eligible")
             if preview.selection.isEmpty {
-                status.stringValue = pullUpdateString("chooseFiles") + " " + pullUpdateString("eligible")
+                status.stringValue = pullUpdateString("chooseFiles") + " " + eligibility
             } else if !PullUpdatePreview.isValidSummary(message) {
                 primary.isEnabled = false
                 status.stringValue = pullRequestString("invalidSummary")
@@ -346,7 +364,7 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
                 }
             } else {
                 let key = creating ? "chooseForBranch" : (preview.files.count == 1 ? "onlyFile" : "checkedFiles")
-                status.stringValue = pullUpdateString(key) + " " + pullUpdateString("eligible")
+                status.stringValue = pullUpdateString(key) + " " + eligibility
             }
         }
         // AppKit can clear the Return equivalent when the field editor takes focus.
@@ -357,16 +375,16 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
     }
 
     @objc private func confirm() {
-        guard !publishing, let preview, primary.isEnabled, !primary.isHidden else { return }
-        if creating {
-            // A double-click or held shortcut on Continue must never send the next step.
-            if let event = panel.currentEvent,
-                (event.type == .keyDown && event.isARepeat) || (event.type == .leftMouseUp && event.clickCount > 1)
-            {
-                return
-            }
-            if !writing { return writeDetails() }
+        guard !publishing, primary.isEnabled, !primary.isHidden else { return }
+        // A double-click or held shortcut must never send the next step or retry a write.
+        if let event = panel.currentEvent,
+            (event.type == .keyDown && event.isARepeat) || (event.type == .leftMouseUp && event.clickCount > 1)
+        {
+            return
         }
+        if let retryPreparation { return load(retryPreparation) }
+        guard let preview else { return }
+        if creating && !writing { return writeDetails() }
         panel.makeFirstResponder(nil)
         validate()
         guard primary.isEnabled else { return }
@@ -449,23 +467,39 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
         validate()
     }
 
+    private static func retryableReadMessage(_ error: Error) -> String? {
+        guard let failure = error as? GitHubReviewError,
+            [.offline, .rateLimited, .cannotRead, .signIn, .insufficientAccess].contains(failure)
+        else { return nil }
+        return failure.message
+    }
+
     private func fail(_ error: Error) {
         publishing = false
         progress.indicate(nil)
         let errorMessage =
             (error as? LocalizedError)?.errorDescription
             ?? (error as? GitHubReviewError)?.message ?? pullUpdateString("unavailable")
+        let issue = error as? PullUpdateError
+        let editBranch = writing && (issue == .branchExists || issue == .invalidBranch)
         if let localCommit {
             finish(description("retained", localCommit) + " " + errorMessage)
-        } else if writing, let issue = error as? PullUpdateError, issue == .branchExists || issue == .invalidBranch {
+        } else if preview != nil, editBranch || Self.retryableReadMessage(error) != nil {
+            // These failures precede commit creation. Restore the exact draft,
+            // then require another explicit confirmation and full validation.
             frozenDetails = nil
             summary.setPullFieldReadOnly(false)
-            branch.setPullFieldReadOnly(false)
-            branch.toolTip = nil
-            composer?.freeze(false)
-            back.isHidden = false
+            if writing {
+                branch.setPullFieldReadOnly(false)
+                branch.toolTip = nil
+                composer?.freeze(false)
+                back.isHidden = false
+                if editBranch { branch.selectText(nil) }
+            } else {
+                freezeSelection(false)
+            }
             cancel.isEnabled = true
-            branch.selectText(nil)
+            validate()
             report(errorMessage)
         } else {
             finish(errorMessage)
@@ -567,11 +601,11 @@ private final class PullUpdateFileList: NSTableView, NSTableViewDataSource, NSTa
         }
     }
 
-    func freeze() {
-        guard !frozen, isEnabled else { return }
-        frozen = true
-        all.isHidden = true
-        none.isHidden = true
+    func freeze(_ value: Bool) {
+        guard frozen != value, isEnabled else { return }
+        frozen = value
+        all.isHidden = value
+        none.isHidden = value
         updateControls()
     }
 

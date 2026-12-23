@@ -650,6 +650,12 @@ final class PullRequestWorkspaceTests: XCTestCase {
         XCTAssertEqual(checkout.sentReplies.count, 1)
         XCTAssertEqual(checkout.sentReplies.first?.0, "repos/editor/docs/pulls/42/comments/19/replies")
         XCTAssertEqual(checkout.sentReplies.first?.1, "Thanks, fixed.")
+        checkout.comments.append(comment.merging(["id": 21, "in_reply_to_id": 19]) { _, new in new })
+        do {
+            try await client.postReply("Again", to: child, in: list)
+            XCTFail("Read the new answer before posting")
+        } catch { XCTAssertEqual(error as? GitHubReviewError, .stale) }
+        checkout.comments.removeLast()
         checkout.comments.removeLast()
         do {
             try await client.postReply("Again", to: child, in: list)

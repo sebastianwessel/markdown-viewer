@@ -65,6 +65,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
     private var pullCommentsFailed = false
     private var toolbarPullNumber: Int?
     private var initialPullReport: GitHubReviewClient.Pull?
+    private let pullReplies = PullReplySession()
     private weak var pullReport: PullReviewReport?
     private(set) var decisionReview: PullDecisionReview?
     var activePull: GitHubReviewClient.Pull? {
@@ -2186,7 +2187,8 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
     }
 
     private func openPullRequest(_ action: PullRequestWorkspace.Action, selected: GitHubReviewClient.Pull? = nil) {
-        guard canReviewRepository, let window, let root = repositoryRoot, canLeaveDocument() else { return }
+        guard !pullReplies.writing, canReviewRepository, let window, let root = repositoryRoot, canLeaveDocument()
+        else { return }
         let documentURL = self.documentURL
         let begin: (GitComparisonBranch, GitHubReviewClient.Pull, PullRequestComment.Anchor?) -> Void = {
             [weak self] branch, pull, anchor in
@@ -2215,23 +2217,13 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
                     }
                 #endif
             }, selectedPull: selected,
-            initialComments: cachedComments, writers: writingSessions,
+            initialComments: cachedComments, writers: writingSessions, replySession: pullReplies,
             commentsUpdated: { [weak self] target, list in
                 guard let self, self.repositoryRoot == root, self.pullCommentsRoot == root,
                     let pull = self.activePull, self.pullCommentsIdentity?.matches(pull) == true,
                     target.number == pull.number, pull.belongs(to: target.repository)
                 else { return }
-                self.pullCommentsRequest?.cancel()
-                self.pullCommentsLoading = false
-                if let list, list.pull.matches(pull) {
-                    self.pullCommentsCache = list
-                    self.pullCommentsFailed = false
-                } else {
-                    self.pullCommentsCache = nil
-                    self.pullCommentsFailed = true
-                }
-                self.pullReport?.update(self.pullCommentsCache, failed: self.pullCommentsFailed)
-                self.window?.toolbar?.validateVisibleItems()
+                self.acceptPullComments(list, for: pull)
             },
             editComment: onEditPullComment,
             showComment: { branch, pull, anchor in
@@ -2247,6 +2239,28 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
     ) {
         guard repositoryRoot == root, target.pinnedCommit == pull.base.sha else { return }
         initialPullReport = anchor == nil ? pull : nil
+        loadPullComments(root: root, pull: pull)
+        let source = GitComparisonBranch(
+            ref: "refs/pull/\(pull.number)/head", name: pull.head.ref, isRemote: true, pinnedCommit: pull.head.sha)
+        startComparison(in: root, baseline: .pair(source: source, target: target), pull: pull, anchor: anchor)
+    }
+
+    private func acceptPullComments(
+        _ list: PullRequestComments?, for pull: GitHubReviewClient.Pull, notice: String? = nil
+    ) {
+        pullCommentsRequest?.cancel()
+        pullCommentsRequest = nil
+        pullCommentsLoading = false
+        pullCommentsCache = list.flatMap { $0.pull.matches(pull) ? $0 : nil }
+        pullCommentsFailed = pullCommentsCache == nil
+        if let pullReport, pullReport.pull.matches(pull) {
+            pullReport.notice = list != nil && pullCommentsFailed ? decisionString("stale") : notice
+            pullReport.update(pullCommentsCache, failed: pullCommentsFailed)
+        }
+        window?.toolbar?.validateVisibleItems()
+    }
+
+    private func loadPullComments(root: URL, pull: GitHubReviewClient.Pull) {
         pullCommentsRequest?.cancel()
         pullCommentsCache = nil
         pullCommentsRoot = root
@@ -2257,23 +2271,19 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
         pullCommentsRequest = Task { [weak self] in
             let client = GitHubReviewClient(root: root)
             let list: PullRequestComments?
+            var failure: String?
             do {
                 let origin = try await client.origin()
                 guard pull.belongs(to: origin) else { throw GitHubReviewError.stale }
                 let target = try PullRequestTarget(input: "#\(pull.number)", repository: origin)
                 list = try await client.feedback(target)
-            } catch { list = nil }
-            guard !Task.isCancelled, let self else { return }
-            pullCommentsLoading = false
-            if let list, list.pull.matches(pull) { pullCommentsCache = list } else { pullCommentsFailed = true }
-            if pullReport?.pull.matches(pull) == true {
-                pullReport?.update(pullCommentsCache, failed: pullCommentsFailed)
+            } catch {
+                list = nil
+                failure = (error as? GitHubReviewError)?.message
             }
-            window?.toolbar?.validateVisibleItems()
+            guard !Task.isCancelled, let self else { return }
+            acceptPullComments(list, for: pull, notice: failure)
         }
-        let source = GitComparisonBranch(
-            ref: "refs/pull/\(pull.number)/head", name: pull.head.ref, isRemote: true, pinnedCommit: pull.head.sha)
-        startComparison(in: root, baseline: .pair(source: source, target: target), pull: pull, anchor: anchor)
     }
 
     @objc private func showPullReport() {
@@ -2285,8 +2295,13 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
             sidebar.summary.input?.id == id, writer == nil, !reviewFlow.isWaiting,
             review?.isComposing != true, window?.attachedSheet == nil
         else { return }
-        let report = PullReviewReport(pull: pull, input: input)
+        guard !pullReplies.writing else { return }
+        if let list = pullCommentsCache, !pullReplies.drafts(for: list).text.isEmpty, let root = repositoryRoot {
+            loadPullComments(root: root, pull: pull)
+        }
+        let report = PullReviewReport(pull: pull, input: input, session: pullReplies)
         report.update(pullCommentsCache, failed: pullCommentsFailed)
+        report.refreshing = pullCommentsLoading
         let current = { [weak self, weak report] () -> ReaderWindow? in
             guard let self, let report, self.pullReport === report, self.activePull?.matches(pull) == true,
                 self.comparison.summaryInput?.id == id, self.canReviewRepository
@@ -2316,11 +2331,23 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
                     } : nil,
                 reply: { [weak report] item, body in
                     guard let report else { return }
-                    current()?.sendReportReply(body, to: item, report: report)
+                    current()?.updateDiscussion(item, reply: body, report: report)
                 },
                 reviewDecision: { [weak report] reply in
                     guard let report else { return }
                     current()?.reviewTeamDecision(reply, in: report)
+                },
+                refresh: { [weak report] in
+                    guard let owner = current(), let report, !report.busy, let root = owner.repositoryRoot else {
+                        return
+                    }
+                    report.refreshing = true
+                    report.notice = nil
+                    owner.loadPullComments(root: root, pull: pull)
+                },
+                changeResolution: { [weak report] item in
+                    guard let report else { return }
+                    current()?.updateDiscussion(item, reply: nil, report: report)
                 },
                 close: { current()?.closeReviewBrief() }))
         host.sizingOptions = []
@@ -2690,6 +2717,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
     }
 
     func windowDidBecomeKey(_ notification: Notification) {
+        relatedPassages.resumeSourcePopover()
         relatedPassages.folder?.refresh(delayed: true)
         if passageReturn?.valid() == false { passageReturn = nil }
         if sourceVisit != nil { updateReturnTitle() }
@@ -2895,39 +2923,39 @@ extension ReaderWindow {
 }
 
 extension ReaderWindow {
-    private func sendReportReply(_ body: String, to item: PullRequestComment, report: PullReviewReport) {
-        guard let root = repositoryRoot, let list = report.feedback, report.acceptsChanges, !report.sending,
-            let discussion = PullDiscussion(list, root: item.inReplyTo ?? item.id)
+    private func updateDiscussion(_ item: PullRequestComment, reply: String?, report: PullReviewReport) {
+        guard let root = repositoryRoot, let list = report.feedback, report.acceptsChanges, !report.busy,
+            pullReplies.beginWrite()
         else { return }
-        report.sending = true
+        report.sending = reply != nil
+        report.resolving = reply == nil
         report.notice = nil
+        let drafts = report.drafts
         Task { [weak self] in
-            defer { report.sending = false }
-            let client = GitHubReviewClient(root: root)
+            defer {
+                self?.pullReplies.endWrite()
+                report.sending = false
+                report.resolving = false
+            }
+            guard self?.pullReport === report, self?.repositoryRoot == root else { return }
             do {
-                try await discussion.verify(client)
-                guard self?.pullReport === report, self?.repositoryRoot == root else { return }
-                try await client.postReply(body, to: item, in: list)
-                if report.drafts.text[item.id]?.trimmingCharacters(in: .whitespacesAndNewlines)
-                    == body.trimmingCharacters(in: .whitespacesAndNewlines)
-                {
-                    report.drafts.text[item.id] = nil
-                }
-                guard let latest = try? await client.feedback(list.target) else {
-                    report.notice = decisionString("posted")
-                    return
-                }
-                guard latest.pull.matches(list.pull), self?.activePull?.matches(list.pull) == true else {
-                    throw GitHubReviewError.stale
-                }
-                self?.pullCommentsCache = latest
-                self?.pullReport?.update(latest, failed: false)
-                report.notice = decisionString("sent")
+                let result = try await GitHubReviewClient(root: root).updateDiscussion(item, in: list, reply: reply)
+                if let reply { drafts.sent(reply, to: item) }
+                guard let self, self.repositoryRoot == root, self.activePull?.matches(list.pull) == true else { return }
+                self.acceptPullComments(result.feedback, for: list.pull, notice: result.message)
             } catch {
-                if let failure = error as? GitHubReviewError, failure != .uncertain {
-                    report.notice = failure.message
+                if let reply, error as? GitHubReviewError == .uncertain {
+                    drafts.awaitingConfirmation(reply, to: item, in: list)
+                }
+                let message =
+                    PullThreadUpdate.failure(error, reply: reply)
+                    ?? (error as? GitHubReviewError)?.message ?? decisionString("uncertain")
+                if [GitHubReviewError.uncertain, .stale].contains(error as? GitHubReviewError),
+                    let self, self.repositoryRoot == root, self.activePull?.matches(list.pull) == true
+                {
+                    self.acceptPullComments(nil, for: list.pull, notice: message)
                 } else {
-                    report.notice = decisionString("uncertain")
+                    report.notice = message
                 }
             }
         }

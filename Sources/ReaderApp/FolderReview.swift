@@ -175,6 +175,12 @@ final class FolderReview: ObservableObject {
         return Group.allCases.flatMap { groups[$0] ?? [] }
     }
 
+    var questions: [TeamQuestion] {
+        guard filter == .team || (filter == .all && !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        else { return [] }
+        return snapshot?.team.matching(query) ?? []
+    }
+
     func openQuestion(_ record: TeamQuestion) {
         guard visible, authorized, owner?.window?.attachedSheet == nil else { return }
         owner?.reviewTeamQuestion(record)
@@ -393,10 +399,8 @@ struct FolderReviewPane: InspectorAppearance {
                 if model.filter == .team {
                     Button(knowledgeString("all"), systemImage: "chevron.backward") { model.filter = .all }
                         .buttonStyle(.borderless).foregroundStyle(linkColor)
-                    TeamQuestionRows(questions: snapshot.team, query: model.query, open: model.openQuestion)
-                } else {
-                    results(snapshot)
                 }
+                results(snapshot)
             } else {
                 Spacer()
                 Text(verbatim: knowledgeString("purpose")).foregroundStyle(detail)
@@ -451,6 +455,7 @@ struct FolderReviewPane: InspectorAppearance {
             }.id(item.id)
         } else {
             let groups = Dictionary(grouping: visible, by: \.group)
+            let questions = model.questions
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 8) {
                     if model.filter == .all && model.query.isEmpty {
@@ -500,12 +505,18 @@ struct FolderReviewPane: InspectorAppearance {
                             Divider()
                         }
                     }
-                    if visible.isEmpty {
+                    if !questions.isEmpty {
+                        Text(verbatim: knowledgeString("team") + " · " + String(questions.count))
+                            .font(.headline).accessibilityAddTraits(.isHeader)
+                        ForEach(questions) { question in
+                            TeamQuestionRow(item: question) { model.openQuestion(question) }
+                        }
+                    } else if visible.isEmpty {
                         Text(
                             verbatim: knowledgeString(model.query.isEmpty && model.filter == .all ? "empty" : "noMatch")
                         )
                         .foregroundStyle(detail).frame(maxWidth: .infinity).multilineTextAlignment(.center).padding()
-                        if model.canReset {
+                        if model.canReset && model.filter != .team {
                             Button(knowledgeString("reset")) { model.reset() }.frame(maxWidth: .infinity)
                         }
                     }
@@ -528,6 +539,8 @@ struct FolderReviewPane: InspectorAppearance {
                     if let first = model.issues.first {
                         model.selection = first.id
                         scrollID = first.id
+                    } else if let first = model.questions.first {
+                        model.openQuestion(first)
                     }
                 }
             Menu {

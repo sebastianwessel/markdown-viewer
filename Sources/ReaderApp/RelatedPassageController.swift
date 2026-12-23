@@ -85,6 +85,9 @@ final class RelatedPassageController: NSObject, NSPopoverDelegate {
     var chatServices = ReviewAssistant.Services()
     private var cache: RelatedPassageIndex?
     private var popover: NSPopover?
+    private var popoverRequest: Request?
+    private var suspended = false
+    private var savedResults: RelatedPassageList.Bookmark?
     private var revision = UUID()
 
     // A selection command belongs to one search and one intended recipient.
@@ -151,6 +154,10 @@ final class RelatedPassageController: NSObject, NSPopoverDelegate {
     private var workspace: Workspace?
     var investigationIdentity: AnyObject? {
         if let folder { return folder }
+        if suspended, let popoverRequest, !valid(popoverRequest) { return nil }
+        // A whole-document search or draft impact check lives only as long
+        // as its results. A hidden conversation is a different investigation.
+        if !isPinned, let list { return list }
         return workspace
     }
     private(set) var isExploring = false {
@@ -311,6 +318,9 @@ final class RelatedPassageController: NSObject, NSPopoverDelegate {
         list?.expand = nil
         list?.returnToPin = nil
         let old = popover
+        suspended = false
+        popoverRequest = nil
+        savedResults = nil
         popover = nil
         old?.close()
         list = nil
@@ -322,6 +332,34 @@ final class RelatedPassageController: NSObject, NSPopoverDelegate {
         let target = owner?.writer?.editor ?? owner?.reader.textView
         cancel()
         if let target { owner?.window?.makeFirstResponder(target) }
+    }
+
+    // AppKit dismisses a transient popover when the source tab takes focus.
+    // Detach it first so this visit cannot be mistaken for an explicit close.
+    func suspendSourcePopover() {
+        guard let panel = popover, popoverRequest != nil, let list else { return }
+        cancelSelectionExplanation()
+        if !list.rows.isEmpty { savedResults = list.bookmark() }
+        if isPinned { chat?.pause() }
+        popover = nil
+        panel.delegate = nil
+        panel.animates = false
+        panel.close()
+        panel.contentViewController = nil
+        suspended = true
+    }
+
+    func resumeSourcePopover() {
+        guard suspended, let request = popoverRequest, let list, let owner, let host = owner.window,
+            host.tabGroup == nil || host.tabGroup?.selectedWindow === host
+        else { return }
+        suspended = false
+        guard owner.projectAccessCurrent, valid(request) else { return cancel() }
+        let text = owner.writer?.editor ?? owner.comparison.focusedReader.textView
+        if isPinned { list.unmount() }
+        list.fail(relatedString("searching"))
+        load(request, restoring: savedResults)
+        presentPopover(list, over: text, size: NSSize(width: 456, height: 510), resuming: true)
     }
 
     private struct Request: Sendable {
@@ -555,7 +593,9 @@ final class RelatedPassageController: NSObject, NSPopoverDelegate {
             ?? (owner.comparison.isActive ? owner.comparison.focusedReader.textView : owner.reader.textView)
         guard text.window != nil else { return }
         isPinned = request.pinned != nil
-        isExploring = !request.impact
+        // Draft impact results use the same source tabs and Back route as
+        // other local searches. The draft stays mounted in this tab.
+        isExploring = true
         let content = RelatedPassageList()
         list = content
         content.configure(
@@ -568,7 +608,10 @@ final class RelatedPassageController: NSObject, NSPopoverDelegate {
         content.reload = { [weak self] in
             guard let self else { return }
             self.cancelSelectionExplanation()
-            if self.isPinned, self.owner?.onOpenSourceTab != nil, let assistant = self.chat?.assistant,
+            // After a failed visit, recover the unchanged checks here before
+            // offering a fresh investigation of edited excerpts in another tab.
+            if self.isPinned, self.savedResults == nil, self.owner?.onOpenSourceTab != nil,
+                let assistant = self.chat?.assistant,
                 assistant.canReplaceDraft, let project = assistant.project, !project.current,
                 !project.files.contains(where: \.snapshot)
             {
@@ -659,6 +702,7 @@ final class RelatedPassageController: NSObject, NSPopoverDelegate {
             return
         }
         if isPinned { workspace?.expanded = false }
+        popoverRequest = request
         presentPopover(content, over: text, size: NSSize(width: 456, height: 510), resuming: resuming)
         load(request, restoring: restoring)
     }
@@ -692,6 +736,11 @@ final class RelatedPassageController: NSObject, NSPopoverDelegate {
             (owner.writer == nil) == (request.saved == nil),
             let active = owner.writer?.editor.string ?? owner.readingSource
         else { return false }
+        if let writer = owner.writer, let saved = request.saved,
+            !writer.draft.text.utf8.elementsEqual(saved.utf8)
+        {
+            return false
+        }
         guard active.utf8.elementsEqual(request.source.utf8) else { return false }
         guard let range = request.range else { return true }
         if let writer = owner.writer { return writer.editor.selectedRange() == range }
@@ -700,8 +749,9 @@ final class RelatedPassageController: NSObject, NSPopoverDelegate {
 
     private func failSearch(_ message: String) {
         cancelSelectionExplanation()
+        if let list, !list.rows.isEmpty { savedResults = list.bookmark() }
         if isPinned, let workspace, let list {
-            if !list.rows.isEmpty { workspace.bookmark = list.bookmark() }
+            if let savedResults { workspace.bookmark = savedResults }
             workspace.chat?.pause()
             workspace.discussing = false
             list.explainTitle = nil
@@ -744,7 +794,8 @@ final class RelatedPassageController: NSObject, NSPopoverDelegate {
 
     private func load(_ request: Request, restoring: RelatedPassageList.Bookmark? = nil) {
         let prior =
-            restoring ?? (isPinned ? (list?.rows.isEmpty == false ? list?.bookmark() : workspace?.bookmark) : nil)
+            restoring ?? (list?.rows.isEmpty == false ? list?.bookmark() : savedResults)
+            ?? (isPinned ? workspace?.bookmark : nil)
         if isPinned, let chat {
             // Invalidate the visible send target until source and selection agree.
             chat.pause()
@@ -767,6 +818,7 @@ final class RelatedPassageController: NSObject, NSPopoverDelegate {
                 // Refresh and Back may remove stale rows but never add new ones.
                 if !list.restore(prior) { list.notice(passageString("updated")) }
             }
+            savedResults = nil
             guard isPinned, let workspace, !list.rows.isEmpty else { return }
             #if !APP_STORE
                 if let chat = workspace.chat, !chat.assistant.explorationIsCurrent {
@@ -909,7 +961,9 @@ final class RelatedPassageController: NSObject, NSPopoverDelegate {
     private func validate(_ request: Request, chosen: [RelatedPassage], attach: Bool) {
         guard !chosen.isEmpty || (attach && isPinned) else { return }
         let bookmark = list?.bookmark()
-        if !isPinned { list?.wait() }
+        // Opening a sibling leaves this list mounted. Disabling it until
+        // the next scan would strand the user after the first source visit.
+        if !isPinned && attach { list?.wait() }
         run(request, validating: chosen) { [weak self] index, selection in
             guard let self, let owner = self.owner else { return }
             let fresh = index.matches + [selection].compactMap { $0 }
@@ -926,7 +980,7 @@ final class RelatedPassageController: NSObject, NSPopoverDelegate {
                 self.openChat(anchor, passages: chosen)
             } else if attach {
                 guard self.canAttach else {
-                    self.list?.fail(relatedString("changed"))
+                    self.failSearch(relatedString("changed"))
                     return
                 }
                 let excerpts = chosen.map { AssistantPassage(url: $0.url, bytes: $0.bytes, range: $0.range) }
@@ -1049,7 +1103,7 @@ final class RelatedPassageController: NSObject, NSPopoverDelegate {
         guard let owner, let root, item.url.pathComponents.starts(with: root.pathComponents),
             let document = owner.documentURL, let source = owner.readingSource, item.current
         else {
-            list?.fail(passageString("changed"))
+            failSearch(passageString("changed"))
             return
         }
         let point = ReturnPoint(
@@ -1071,6 +1125,7 @@ final class RelatedPassageController: NSObject, NSPopoverDelegate {
             if exploring {
                 target.rememberPassageReturn(to: owner) { [weak self, pinned = point.pinned] in
                     if pinned { self?.returnToPin() }
+                    self?.resumeSourcePopover()
                 }
             }
         } else {

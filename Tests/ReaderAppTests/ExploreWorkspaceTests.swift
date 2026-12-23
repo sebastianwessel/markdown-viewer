@@ -163,6 +163,155 @@ final class ExploreWorkspaceTests: XCTestCase {
         XCTAssertNil(controller.list)
     }
 
+    func testWholeDocumentSourcesStayInteractiveAndKeepChecksAfterBackAndRefresh() async throws {
+        let owner = try reader()
+        defer { owner.close() }
+        let host = try XCTUnwrap(owner.window)
+        try toggleExplore(owner)
+        let list = try XCTUnwrap(owner.relatedPassages.list)
+        try await waitFor { list.sourcesReady }
+        try sources(in: list).performClick(nil)
+        let table = try XCTUnwrap(descendants(list.view).compactMap { $0 as? SidebarTableView }.first)
+        let row = try XCTUnwrap(list.rows.firstIndex { $0.url.lastPathComponent == "bookings.md" })
+        table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+        table.toggleSelection?()
+        XCTAssertEqual(list.selected, [row])
+        let folder = try XCTUnwrap(owner.openedProjectRoot)
+        let sibling = try ReaderWindow(root: folder, document: list.rows[row].url)
+        defer { sibling.close() }
+        let tab = try XCTUnwrap(sibling.window)
+        owner.onOpenSourceTab = { _ in
+            host.addTabbedWindow(tab, ordered: .above)
+            sibling.showWindow(nil)
+            return sibling
+        }
+        defer { owner.onOpenSourceTab = nil }
+        table.activateSelection?()
+        try await waitFor { host.tabGroup?.selectedWindow === tab }
+        sibling.goBack(nil)
+        try await waitFor { host.tabGroup?.selectedWindow === host }
+        XCTAssertTrue(owner.relatedPassages.list === list)
+        XCTAssertTrue(list.sourcesReady)
+        XCTAssertEqual(list.selected, [row])
+        list.reload?()
+        try await waitFor { list.sourcesReady }
+        XCTAssertEqual(list.selected, [row])
+        XCTAssertEqual(table.selectedRow, row)
+    }
+
+    func testReviewImpactReturnsToUsableResultsAndUnsavedDraft() async throws {
+        try await reviewImpact(narrow: false)
+    }
+
+    func testNarrowImpactRestoresPopoverAndRejectsChangedDraft() async throws {
+        try await reviewImpact(narrow: true)
+    }
+
+    private func reviewImpact(narrow: Bool) async throws {
+        let owner = try reader()
+        let host = try XCTUnwrap(owner.window)
+        let file = try XCTUnwrap(owner.documentURL)
+        let folder = try XCTUnwrap(owner.openedProjectRoot)
+        let sessions = WritingSessions()
+        let writer = sessions.show(try MarkdownDraft(contentsOf: file), owner: owner)
+        let original = writer.editor.string
+        let edit = "Reserve Studio Birch for the monthly choir rehearsal."
+        writer.editor.insertText(edit, replacementRange: (original as NSString).range(of: phrase))
+        let caret = writer.editor.selectedRange()
+        var sibling: ReaderWindow?
+        defer {
+            owner.onOpenSourceTab = nil
+            sibling?.close()
+            owner.close()
+        }
+        owner.onOpenSourceTab = { url in
+            guard sibling == nil, let reader = try? ReaderWindow(root: folder, document: url),
+                let tab = reader.window
+            else { return nil }
+            sibling = reader
+            host.addTabbedWindow(tab, ordered: .above)
+            reader.showWindow(nil)
+            return reader
+        }
+
+        if narrow {
+            host.setContentSize(NSSize(width: 640, height: 700))
+            host.contentView?.layoutSubtreeIfNeeded()
+        }
+        owner.reviewImpact(nil)
+        let list = try XCTUnwrap(owner.relatedPassages.list)
+        try await waitFor { list.sourcesReady }
+        if narrow { XCTAssertFalse(list.view.window === host) }
+        let row = try XCTUnwrap(list.rows.firstIndex { $0.url.lastPathComponent == "bookings.md" })
+        let table = try XCTUnwrap(descendants(list.view).compactMap { $0 as? SidebarTableView }.first)
+        table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+        for _ in 0..<2 {
+            table.activateSelection?()
+            try await waitFor { sibling != nil && host.tabGroup?.selectedWindow === sibling?.window }
+            let target = try XCTUnwrap(sibling)
+            XCTAssertEqual(target.documentURL, list.rows[row].url)
+            target.goBack(nil)
+            try await waitFor { host.tabGroup?.selectedWindow === host && list.sourcesReady && list.view.window != nil }
+            XCTAssertTrue(owner.relatedPassages.list === list)
+            XCTAssertTrue(list.sourcesReady)
+            XCTAssertEqual(table.selectedRow, row)
+            XCTAssertTrue(owner.writer === writer)
+            XCTAssertEqual(writer.editor.selectedRange(), caret)
+            XCTAssertTrue(writer.editor.string.contains(edit))
+            XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), original)
+        }
+        if narrow {
+            table.activateSelection?()
+            try await waitFor { host.tabGroup?.selectedWindow === sibling?.window }
+            writer.editor.insertText("Also ", replacementRange: NSRange(location: 0, length: 0))
+            let target = try XCTUnwrap(sibling)
+            let back = NSMenuItem(title: "", action: #selector(ReaderWindow.goBack(_:)), keyEquivalent: "[")
+            XCTAssertFalse(target.validateMenuItem(back))
+            target.goBack(nil)
+            XCTAssertTrue(host.tabGroup?.selectedWindow === target.window)
+            owner.openedProjectRoot = nil
+            XCTAssertNil(owner.relatedPassages.list)
+            XCTAssertFalse(target.validateMenuItem(back))
+            host.tabGroup?.selectedWindow = host
+            writer.editor.undoManager?.undo()
+        }
+        writer.editor.undoManager?.undo()
+        XCTAssertEqual(writer.editor.string, original)
+    }
+
+    func testFailedSourceVisitRestoresOnlyUnchangedUniqueChecks() async throws {
+        let owner = try reader()
+        defer { owner.close() }
+        let root = try XCTUnwrap(owner.openedProjectRoot)
+        let other = root.appendingPathComponent("schedule.md")
+        try Data("[Choir](rehearsal.md) rehearses every month.".utf8).write(to: other)
+        try toggleExplore(owner)
+        let list = try XCTUnwrap(owner.relatedPassages.list)
+        try await waitFor { list.sourcesReady }
+        try sources(in: list).performClick(nil)
+        let table = try XCTUnwrap(descendants(list.view).compactMap { $0 as? SidebarTableView }.first)
+        let unchanged = try XCTUnwrap(list.rows.firstIndex { $0.url.lastPathComponent == "bookings.md" })
+        let changed = try XCTUnwrap(list.rows.firstIndex { $0.url == other })
+        for index in [unchanged, changed] {
+            table.selectRowIndexes(IndexSet(integer: index), byExtendingSelection: false)
+            table.toggleSelection?()
+        }
+        let bookmark = list.bookmark()
+        XCTAssertEqual(bookmark.included, [unchanged, changed])
+        try Data("[Choir](rehearsal.md) rehearses on Thursdays.".utf8).write(to: other)
+        table.activateSelection?()
+        try await waitFor { list.rows.isEmpty }
+        list.reload?()
+        try await waitFor { list.sourcesReady }
+        XCTAssertEqual(list.selected.map { list.rows[$0].url.lastPathComponent }, ["bookings.md"])
+        XCTAssertTrue(list.rows.contains { $0.url == other })
+        let ambiguous = RelatedPassageList.Bookmark(
+            rows: bookmark.rows + [bookmark.rows[unchanged]], map: false,
+            position: .zero, row: unchanged, included: [unchanged])
+        XCTAssertFalse(list.restore(ambiguous))
+        XCTAssertTrue(list.selected.isEmpty)
+    }
+
     #if !APP_STORE
         func testProviderDiscoveryAndResumeDoNotFlashSourcesOrStealTheActiveTab() async throws {
             let owner = try reader()

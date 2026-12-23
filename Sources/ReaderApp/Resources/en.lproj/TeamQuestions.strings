@@ -18,3 +18,6 @@
 "visibility" = "Anyone with access to this file can read the names, discussion and source links. Saving writes to this folder only. Share through your usual workflow.";
 "changed" = "Sources changed or are unavailable. Check the current lines before deciding.";
 "failed" = "Couldn’t open or save. Close any editors for these files, refresh the folder and check your access.";
+"updated" = "The discussion or its sources changed. Reload to review the changes and keep your draft.";
+"reload" = "Reload and Keep Draft";
+"conflict" = "Can’t save this draft because the discussion or sources changed. Copy your text, cancel and check the latest version.";

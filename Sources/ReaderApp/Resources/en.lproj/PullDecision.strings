@@ -16,11 +16,9 @@
 "busy" = "Finish your draft and choose an available assistant first.";
 "editor" = "Save and close any open edits in these documents first.";
 "waiting" = "Checking the latest version…";
-"sent" = "Reply sent. Select the reply to review suggested changes.";
 "uncertain" = "We couldn’t confirm delivery. Check GitHub before replying again.";
 "cancel" = "Cancel";
 "additional" = "Other replies";
 "retry" = "Check again";
 "moreFiles" = "Other possible documents";
-"posted" = "Reply posted. Reopen the review to see it.";
 "noEdits" = "No suggested edit";

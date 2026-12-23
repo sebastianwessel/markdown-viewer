@@ -27,18 +27,31 @@ extension ReaderWindow {
     }
 
     func openExploreFile(_ url: URL, matching item: RelatedPassage? = nil) -> ReaderWindow? {
-        guard let host = window, let root = exploreRoot,
+        guard let root = exploreRoot,
             url.standardizedFileURL.pathComponents.starts(with: root.pathComponents)
         else { return nil }
+        relatedPassages.suspendSourcePopover()
+        let target = openReadingTab(for: url) { candidate in
+            item.map(candidate.displays) != false
+        }
+        if target == nil { relatedPassages.resumeSourcePopover() }
+        return target
+    }
+
+    /// Explore and Assistant both validate a citation before requesting a tab.
+    /// Check the displayed revision before switching to an existing reader.
+    func openReadingTab(for url: URL, matching matches: (ReaderWindow) -> Bool) -> ReaderWindow? {
+        guard let host = window else { return nil }
         for tab in host.tabGroup?.windows ?? [] where tab !== host {
             guard let candidate = tab.windowController as? ReaderWindow,
                 candidate.documentURL == url, candidate.treeRoot == treeRoot,
-                candidate.openedProjectRoot == openedProjectRoot,
+                candidate.openedProjectRoot == openedProjectRoot, candidate.projectIdentity == projectIdentity,
+                openedProjectRoot == nil || projectAccessCurrent,
                 candidate.isReadingPassage, candidate.writer == nil,
                 candidate.activeAssistant == nil, candidate.activeCommentIntent == nil,
                 !candidate.relatedPassages.isExploring, !candidate.relatedPassages.hasWorkspace,
                 candidate.relatedPassages.list == nil,
-                candidate.canVisitPassage(from: self), item.map(candidate.displays) != false
+                candidate.canVisitPassage(from: self), matches(candidate)
             else { continue }
             host.tabGroup?.selectedWindow = tab
             tab.makeKeyAndOrderFront(nil)

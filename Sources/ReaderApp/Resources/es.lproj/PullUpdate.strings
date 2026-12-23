@@ -27,6 +27,7 @@
 "all" = "Todos";
 "none" = "Ninguno";
 "eligible" = "Solo aparecen los archivos Markdown guardados que se pueden incluir. Guarda antes las demás pestañas.";
+"unsavedTabs" = "Pestañas sin guardar excluidas al abrir: %ld. Para incluir los cambios, cancela, guarda y vuelve a abrir.";
 "branch" = "Rama nueva";
 "base" = "Rama base  %@";
 "new" = "Nuevo";

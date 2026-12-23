@@ -538,9 +538,10 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
         let unchanged = current == bookmark.rows
         func restored(_ index: Int) -> Int? {
             guard bookmark.rows.indices.contains(index) else { return nil }
-            if unchanged { return index }
             let item = bookmark.rows[index]
-            guard let hit = current.firstIndex(of: item), current.lastIndex(of: item) == hit else { return nil }
+            guard bookmark.rows.firstIndex(of: item) == index, bookmark.rows.lastIndex(of: item) == index,
+                let hit = current.firstIndex(of: item), current.lastIndex(of: item) == hit
+            else { return nil }
             return hit
         }
         // A new match in another file must not erase the reader's decisions.
@@ -594,6 +595,7 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
 
     func fail(_ message: String) {
         preparingChat = false
+        previewRow = nil
         emptyHint.isHidden = true
         selected.removeAll()
         rows = []

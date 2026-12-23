@@ -88,6 +88,7 @@ struct PullRequestComments {
 
     func help(canEdit: Bool) -> String {
         guard !items.isEmpty else { return pullRequestString("empty") }
+        if login == nil && pull.state == "open" { return discussionString("account") }
         guard canCompare else { return pullRequestString(canEdit && canCheckOut ? "checkoutHelp" : "browserOnly") }
         guard canEdit, items.contains(where: { $0.anchor(in: self)?.previous == false }) else {
             return pullRequestString("replyHelp")
@@ -135,17 +136,16 @@ extension GitHubReviewClient {
             body.utf8.count <= 65_536, item.id > 0
         else { throw GitHubReviewError.rejected }
         struct Account: Decodable { let login: String }
-        let current = try inlineComments(list.target)
-        guard current.pull.state == "open", current.pull.matches(list.pull),
-            let currentItem = current.items.first(where: {
+        let threadID = item.inReplyTo ?? item.id
+        guard let discussion = PullDiscussion(list, root: threadID) else { throw GitHubReviewError.stale }
+        let current = try list.threads[threadID] == nil ? inlineComments(list.target) : feedback(list.target)
+        guard discussion.matches(current),
+            current.items.contains(where: {
                 $0.id == item.id && $0.path.utf8.elementsEqual(item.path.utf8)
                     && $0.body.utf8.elementsEqual(item.body.utf8) && $0.inReplyTo == item.inReplyTo
             })
         else { throw GitHubReviewError.stale }
         guard let login = current.login, login == list.login, try signedInLogin() == login
-        else { throw GitHubReviewError.stale }
-        let threadID = currentItem.inReplyTo ?? currentItem.id
-        guard threadID > 0, current.items.contains(where: { $0.id == threadID && $0.inReplyTo == nil })
         else { throw GitHubReviewError.stale }
         let input = try JSONSerialization.data(withJSONObject: ["body": body])
         try Task.checkCancellation()
@@ -185,6 +185,77 @@ struct FullCommentButton<Label: View>: View {
 @MainActor
 final class PullRequestReplyDrafts: ObservableObject {
     @Published var text: [Int: String] = [:]
+
+    private struct Unconfirmed {
+        let body: String
+        let previous: Set<Int>
+    }
+    private var uncertain = [Int: Unconfirmed]()
+
+    func awaitingConfirmation(_ body: String, to item: PullRequestComment, in list: PullRequestComments) {
+        let root = item.inReplyTo ?? item.id
+        uncertain[root] = Unconfirmed(body: body, previous: Set(list.discussion(root).map(\.id)))
+    }
+
+    func reconcile(_ list: PullRequestComments) {
+        guard let login = list.login else { return }
+        for (root, pending) in uncertain {
+            if let posted = list.items.first(where: {
+                $0.inReplyTo == root && !pending.previous.contains($0.id)
+                    && $0.user?.login == login && $0.body.utf8.elementsEqual(pending.body.utf8)
+            }) {
+                sent(pending.body, to: posted)
+            }
+        }
+    }
+
+    func sent(_ body: String, to item: PullRequestComment) {
+        let root = item.inReplyTo ?? item.id
+        uncertain[root] = nil
+        if let draft = text[root], draft.utf8.elementsEqual(body.utf8) { text[root] = nil }
+    }
+}
+
+/// One in-memory draft per GitHub discussion in this window. A newly signed-in
+/// account or a different comparison must never inherit someone else's text.
+@MainActor
+final class PullReplySession {
+    private struct Key: Hashable {
+        let repository: String
+        let number: Int
+        let login: String
+        let head: String
+        let base: String
+    }
+    private var sessions = [Key: PullRequestReplyDrafts]()
+
+    // A window can present its overview and a Comments sheet for the same PR.
+    // Reserve delivery before starting the task, even if the initiating view closes.
+    private(set) var writing = false
+
+    func beginWrite() -> Bool {
+        guard !writing else { return false }
+        writing = true
+        return true
+    }
+
+    func endWrite() { writing = false }
+
+    func drafts(for list: PullRequestComments) -> PullRequestReplyDrafts {
+        guard let login = list.login, !login.isEmpty, list.pull.belongs(to: list.target.repository),
+            list.pull.number == list.target.number
+        else { return PullRequestReplyDrafts() }
+        let key = Key(
+            repository: list.target.repository.lowercased(), number: list.target.number, login: login,
+            head: list.pull.head.sha, base: list.pull.base.sha)
+        if let drafts = sessions[key] {
+            drafts.reconcile(list)
+            return drafts
+        }
+        let drafts = PullRequestReplyDrafts()
+        sessions[key] = drafts
+        return drafts
+    }
 }
 
 struct PullRequestCommentList: View {
@@ -272,36 +343,50 @@ struct PullRequestCommentList: View {
                         .disabled(!canReply).fixedSize()
                 }
             }
-            let url = item.destination(for: comments.target)
-            if comments.pull.state == "open", item.inReplyTo == nil,
-                let thread = comments.thread(for: item), thread.canChange
-            {
-                Menu {
-                    if let url {
-                        Button(pullRequestString("thread"), systemImage: "arrow.up.right.square") { open(url) }
-                        Divider()
-                    }
-                    Button(
-                        pullRequestString(thread.isResolved ? "reopen" : "resolve"),
-                        systemImage: thread.isResolved ? "arrow.uturn.backward" : "checkmark.circle"
-                    ) { changeResolution(item) }.disabled(!canReply)
-                } label: {
-                    Image(systemName: "ellipsis").font(.body.weight(.medium))
-                        .frame(width: ReaderChrome.actionSize, height: ReaderChrome.actionSize)
-                        .contentShape(Rectangle())
-                }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-                    .accessibilityLabel(overviewString("actions") + " · " + item.path)
-                    .help(overviewString("actions"))
-            } else if let url {
-                Button {
-                    open(url)
-                } label: {
-                    Image(systemName: "arrow.up.right.square")
-                        .frame(width: ReaderChrome.actionSize, height: ReaderChrome.actionSize)
-                }.buttonStyle(.plain)
-                    .accessibilityLabel(pullRequestString("thread")).help(pullRequestString("thread"))
-            }
+            PullThreadActions(
+                item: item, comments: comments, canReply: canReply, open: open, changeResolution: changeResolution)
         }.buttonStyle(.bordered).lineLimit(1)
+    }
+}
+
+struct PullThreadActions: View {
+    let item: PullRequestComment
+    let comments: PullRequestComments
+    let canReply: Bool
+    let open: (URL) -> Void
+    let changeResolution: ((PullRequestComment) -> Void)?
+
+    var body: some View {
+        let url = item.destination(for: comments.target)
+        if comments.pull.state == "open", comments.login != nil, let changeResolution, item.inReplyTo == nil,
+            let thread = comments.thread(for: item), thread.canChange
+        {
+            Menu {
+                if let url {
+                    Button(pullRequestString("thread"), systemImage: "arrow.up.right.square") { open(url) }
+                    Divider()
+                }
+                Button(
+                    pullRequestString(thread.isResolved ? "reopen" : "resolve"),
+                    systemImage: thread.isResolved ? "arrow.uturn.backward" : "checkmark.circle"
+                ) { changeResolution(item) }.disabled(!canReply)
+            } label: {
+                Image(systemName: "ellipsis").font(.body.weight(.medium))
+                    .frame(width: ReaderChrome.actionSize, height: ReaderChrome.actionSize)
+                    .contentShape(Rectangle())
+            }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                .accessibilityLabel(overviewString("actions") + " · " + item.path)
+                .help(overviewString("actions"))
+        } else if let url {
+            Button {
+                open(url)
+            } label: {
+                Image(systemName: "arrow.up.right.square")
+                    .frame(width: ReaderChrome.actionSize, height: ReaderChrome.actionSize)
+            }.buttonStyle(.plain)
+                .accessibilityLabel(pullRequestString("thread")).help(pullRequestString("thread"))
+        }
+
     }
 }
 
@@ -343,10 +428,11 @@ struct ReplyButton: View {
     @State private var preview = false
     @FocusState private var composing: Bool
     private var bodyText: Binding<String> {
-        Binding(get: { drafts.text[comment.id] ?? "" }, set: { drafts.text[comment.id] = $0 })
+        let key = comment.inReplyTo ?? comment.id
+        return Binding(get: { drafts.text[key] ?? "" }, set: { drafts.text[key] = $0.isEmpty ? nil : $0 })
     }
     var body: some View {
-        Button(pullRequestString("reply")) {
+        Button(bodyText.wrappedValue.isEmpty ? pullRequestString("reply") : discussionString("resume")) {
             preview = false
             showing = true
         }
@@ -394,7 +480,7 @@ struct ReplyButton: View {
                         let text = bodyText.wrappedValue
                         showing = false
                         send(comment, text)
-                    }.disabled(
+                    }.keyboardShortcut(.return, modifiers: .command).disabled(
                         !enabled || bodyText.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                             || bodyText.wrappedValue.utf8.count > 65_536)
                 }

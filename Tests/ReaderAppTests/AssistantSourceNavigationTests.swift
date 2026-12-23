@@ -98,12 +98,20 @@ final class AssistantSourceNavigationTests: XCTestCase {
         defer { owner.close() }
         let chat = try await answer(in: owner, including: other)
         let transcript = chat.panel.transcript.textView.string
+        let host = try XCTUnwrap(owner.window)
+        let tab = try XCTUnwrap(sibling.window)
+        var tabsOpened = 0
+        defer { owner.onOpenSourceTab = nil }
         owner.onOpenSourceTab = { url in
             guard url == other else { return nil }
-            sibling.window?.makeKeyAndOrderFront(nil)
+            tabsOpened += 1
+            guard tabsOpened == 1 else { return nil }
+            host.addTabbedWindow(tab, ordered: .above)
+            tab.makeKeyAndOrderFront(nil)
             return sibling
         }
         chat.panel.transcript.onCitation?(0, 1)
+        try await wait { host.tabGroup?.selectedWindow === tab }
         XCTAssertNil(sibling.activeAssistant)
         XCTAssertNil(owner.window?.attachedSheet)
         XCTAssertTrue(canGoBack(sibling))
@@ -111,6 +119,7 @@ final class AssistantSourceNavigationTests: XCTestCase {
             sibling.window?.toolbar?.items.first { $0.itemIdentifier.rawValue == "history" } as? NSToolbarItemGroup
         XCTAssertEqual(group?.subitems.first?.label, assistantString("Back to Assistant"))
         sibling.goBack(nil)
+        try await wait { host.tabGroup?.selectedWindow === host }
         XCTAssertFalse(canGoBack(sibling))
         XCTAssertTrue(owner.activeAssistant === chat)
         XCTAssertEqual(chat.panel.question.string, "What about rollback?")
@@ -127,15 +136,25 @@ final class AssistantSourceNavigationTests: XCTestCase {
         let index = try XCTUnwrap(overview.findings.items.firstIndex { $0.evidence.first?.quote == "Return west." })
         overview.mark(index, .reviewed, revision: overview.revision)
         overview.perform(.show, at: index, revision: overview.revision)
+        XCTAssertEqual(tabsOpened, 1, "Show should reuse the reader just visited from chat")
+        try await wait { host.tabGroup?.selectedWindow === tab }
         XCTAssertTrue(canGoBack(sibling))
         sibling.goBack(nil)
+        try await wait { host.tabGroup?.selectedWindow === host }
         XCTAssertTrue(chat.analysis === overview)
         XCTAssertEqual(overview.selection, index)
         XCTAssertEqual(overview.status[index], .reviewed)
         XCTAssertEqual(chat.panel.question.string, "What about rollback?")
 
+        sibling.openedProjectRoot = nil
+        chat.panel.transcript.onCitation?(0, 1)
+        XCTAssertEqual(tabsOpened, 2, "A tab with different folder access must remain independent")
+        XCTAssertTrue(host.tabGroup?.selectedWindow === host)
+        XCTAssertFalse(canGoBack(sibling))
+
         try Data("Changed independently.".utf8).write(to: other)
         chat.panel.transcript.onCitation?(0, 1)
+        XCTAssertEqual(tabsOpened, 2, "Stale evidence must not even request a tab")
         XCTAssertFalse(canGoBack(sibling))
     }
 

@@ -47,6 +47,59 @@ struct TeamQuestions: Sendable {
     }
 
     func status(for issue: KnowledgeIndex.Issue) -> String? { existing(for: issue)?.status }
+
+    func matching(_ query: String) -> [TeamQuestion] {
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !term.isEmpty else { return records }
+        return records.filter { item in
+            item.question.localizedStandardContains(term) || item.status.localizedStandardContains(term)
+                || item.askedBy.localizedStandardContains(term)
+                || item.sources.contains { $0.label.localizedStandardContains(term) }
+                || item.messages.contains {
+                    $0.text.localizedStandardContains(term) || $0.author.localizedStandardContains(term)
+                }
+        }
+    }
+
+    enum Update {
+        case current
+        case reload(TeamQuestion)
+        case conflict
+
+        var isCurrent: Bool {
+            if case .current = self { return true }
+            return false
+        }
+    }
+}
+
+extension KnowledgeIndex {
+    /// Never change the intended action on reload. In particular, a resolution
+    /// must not become a reopening if the sources revert to their checked state.
+    func teamUpdate(for item: TeamQuestion, action: TeamQuestion.Action) -> TeamQuestions.Update {
+        guard root == item.root else { return .conflict }
+        let next = team.records.first { $0.id == item.id }
+        if item.bytes == nil {
+            guard next == nil,
+                issues.contains(where: { issue in
+                    issue.fingerprint == item.origin && team.existing(for: issue) == nil
+                })
+            else { return .conflict }
+            return .current
+        }
+        guard let next else { return .conflict }
+        if next.bytes == item.bytes && next.sources.map(\.current) == item.sources.map(\.current) {
+            return .current
+        }
+        guard next.available, next.actions.contains(action), next.resolved == item.resolved, next.owner == item.owner,
+            next.question == item.question, next.askedBy == item.askedBy,
+            next.messages.starts(with: item.messages),
+            next.messages.dropFirst(item.messages.count).allSatisfy({ $0.action == .reply }),
+            next.sources.map(\.label) == item.sources.map(\.label),
+            next.sources.map(\.revision) == item.sources.map(\.revision)
+        else { return .conflict }
+        return .reload(next)
+    }
 }
 
 struct TeamQuestion: Identifiable, Sendable {
@@ -83,7 +136,7 @@ struct TeamQuestion: Identifiable, Sendable {
         case reopen = "Reopen"
     }
 
-    struct Message: Sendable {
+    struct Message: Equatable, Sendable {
         let action: Action
         let author: String
         let text: String
@@ -92,6 +145,7 @@ struct TeamQuestion: Identifiable, Sendable {
 
     let root: URL
     let id: String
+    fileprivate let origin: String?
     var file: URL { root.appendingPathComponent(id, isDirectory: false) }
     let bytes: Data?
     private(set) var sources: [Source]
@@ -102,6 +156,10 @@ struct TeamQuestion: Identifiable, Sendable {
     var resolved: Bool { messages.last?.action == .resolve }
     var needsCheck: Bool { sources.contains(where: \.changed) }
     var available: Bool { sources.allSatisfy { $0.passage != nil } }
+    var actions: [Action] {
+        if !resolved { return [.reply, .resolve] }
+        return needsCheck ? [.reopen, .resolve] : [.reopen]
+    }
     var priority: Int { needsCheck ? 0 : resolved ? 2 : 1 }
     var status: String {
         let key =
@@ -126,6 +184,7 @@ struct TeamQuestion: Identifiable, Sendable {
     init?(issue: KnowledgeIndex.Issue, root: URL) {
         guard issue.kind != .task else { return nil }
         self.root = root
+        origin = issue.fingerprint
         id = Self.filename(issue, locations: Self.locations(issue, in: root))
         bytes = nil
         var list = [Source]()
@@ -151,6 +210,7 @@ struct TeamQuestion: Identifiable, Sendable {
             let end = lines.firstIndex(of: "## Discussion"), (10...18).contains(end)
         else { return nil }
         root = library.root
+        origin = nil
         id = page.url.lastPathComponent
         bytes = page.bytes
         question = unescaped(lines[2].dropFirst(6))
@@ -222,8 +282,7 @@ struct TeamQuestion: Identifiable, Sendable {
             updated.askedBy = author
             updated.question = text
         } else {
-            guard action != .resolve || checked, action != .reopen || resolved,
-                !resolved || action == .reopen || (needsCheck && action == .resolve)
+            guard actions.contains(action), action != .resolve || checked
             else { return nil }
             updated.messages.append(Message(action: action, author: author, text: text))
             if action == .resolve {

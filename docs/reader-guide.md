@@ -261,7 +261,7 @@ Type the first letters of a filename or heading in the focused list to select it
 
 Open a folder with **⇧⌘O**. Click **Review documents** under the folder name in the left sidebar, or choose **Review → Review documents**. A review tab opens beside your document. If no file is open, the report uses the main window. Start with **Suggested fixes** for changes you can verify or **Decisions to make** for instructions that differ. The check reads saved files on your Mac and works offline without Git, an account or a model. Opening a single file leaves its neighbors alone.
 
-Search for a phrase or part of a path. Press **Return** to open the first matching result. Use the up and down buttons to move between results. **Escape** clears the search first, then returns to the list. The filter menu includes **Links to check** and **Open tasks**. When Git changes are available, you can also filter by **Changed files and dependencies**.
+Search for a phrase or part of a path. In **All results**, matching team discussions appear after findings. You can also search by person, reply or status. Press **Return** to open the first match. Use the up and down buttons to move between results. **Escape** clears the search first, then returns to the list. The filter menu includes **Links to check** and **Open tasks**. When Git changes are available, you can also filter by **Changed files and dependencies**.
 
 Try these examples in a writable copy of the fictional [Atlas folder](../Examples/Atlas/README.md).
 
@@ -274,6 +274,8 @@ In **Compare passages**, drag to pan or click a page to focus it. Use **+** and 
 **Save a team question.** **Save Markdown** writes a Markdown file whose name starts with `Review-` in the folder shown in the sheet. Anyone with access to that file can read the names, discussion and source links. Share it through your usual folder or Git workflow. The app sends no notification and makes no commit. For a private comment, use [Notes](#leave-a-comment) instead.
 
 Open **Team questions** or choose **View discussion** on a result. **Awaiting reply** means the file contains a question. Choose **Reply**, enter your answer and save. **Reply saved** describes what’s in this copy. To **Resolve**, enter the decision and reason, confirm that you checked the current passages, then save. You can **Reopen** a resolved question. If a source changes, **Recheck sources** takes priority. If a passage can’t be identified, inspect the files before continuing. Close any open editors for the affected files and choose **Check again** after a change.
+
+If someone replies or edits a source while you type, choose **Reload and Keep Draft**. Read the update before saving. To resolve the question, check the sources again. If the discussion has changed too much to reload safely, copy your draft, cancel and open the latest discussion.
 
 The checked count and any gaps appear above the results. Large folders and unavailable files can leave gaps. A check can miss related passages or suggest unrelated ones. **Hide** only puts a result aside for this investigation. Use **Show hidden results** in the filter menu to restore it.
 
@@ -308,7 +310,7 @@ Open a folder with **File → Open…**. In [Atlas](../Examples/Atlas/README.md)
 1. Use the compass to inspect matches first. Choose **Explore** beside a new selection to request an explanation. A link tells you where the author pointed. **Similar wording** and **Similar topic** are suggestions. Each result shows a passage, the file it came from and why it appeared. File links can be elsewhere in the document. Check the release, audience and status before relying on a match.
 2. With two or more matches, choose **Show relationship map** to see how the files connect. Solid lines show links. Dotted lines mark possible matches. Look for a shared value such as **2%** beside the filename. **Show passage list** takes you back with your checks intact. Select a result to read its exact words. Choose **Open Source** to inspect the file. Use **Back** to return. Check the rollout instructions and the decision record. An old incident can help explain the rule without prescribing the current response.
 3. Optionally open the chat and ask “What happens at exactly 2%?” Compare the answer with the drill table and the decision record. After changing a source, choose **Check again** or select the revised passage if the pin changed.
-4. In **Edit**, change “above” to “at least” without saving. Choose **Review → Review Impact** to look for other instructions that may need attention. Inspect the formula, the minute-by-minute table, the diagram and the training instructions before deciding which ones to update.
+4. In **Edit**, change “above” to “at least” without saving. Choose **Review → Review Impact** to look for other instructions that may need attention. Open a source and use **Back** (⌘[) to return to the unsaved draft and your checked passages. Recheck any changed passages. Compare the formula, table, diagram and training instructions before deciding which ones to update.
 
 Finding and reading related passages works without a provider account or Apple Intelligence. Your Mac checks links, names, exact values and nearby wording in the open folder. It can also compare meaning in languages with a matching Apple sentence model. A partial-results message means some files or passages may have been missed. **Check again** keeps checks on unchanged passages even if the order changes. Review any new matches yourself.
 
@@ -501,16 +503,16 @@ Press **⇧⌘P** on the welcome screen or in **Read** or **Compare**. If prompt
 
 Choose an open PR, paste its GitHub.com URL or enter `42`, `#42`, `pull/42` or `owner/repo#42`. The app suggests a PR when exactly one matches the current commit. Switch between **Changes** and **Comments** without retyping the number.
 
-**Start with the PR overview.** Look for review comments, replies and changed files in the main area. An available reply does not necessarily close a discussion. Choose a file to see its comparison. **Done** returns to the current diff. Choose **Review → Changed files in PR #…** to return to the report. Choose **Analyze File Changes…** to review that file with your assistant. The overview itself sends nothing to a model.
+**Start with the PR overview.** Look for review comments, replies and changed files in the main area. The question and latest answer appear together. Expand **Earlier replies** for the rest. **Refresh** checks for new comments on these revisions. If a colleague pushed new changes, reopen the PR. Choose a file to see its comparison. **Done** returns to the current diff. Choose **Review → Changed files in PR #…** to return to the report. Choose **Analyze File Changes…** to review that file with your assistant. The overview itself sends nothing to a model.
 
 ### Turn a team reply into changes
 
-1. In the PR overview choose **Reply…** to answer a colleague on GitHub. If someone already answered, go straight to **Review suggested changes…** below the reply. Expand a resolved discussion or use **Use this reply…** to choose an earlier answer.
-2. Check who said what. Include earlier replies if they affect the decision. For example, a shift checklist and desk card might both need the same restart rule. Check the document list and expand **Other possible documents** to include relevant pages outside this review. A suggestion can miss files.
+1. Under the agreed answer, choose **Suggest edits from this reply…**. To use an earlier answer, expand **Earlier replies** and choose **Use this reply…**. Resolved discussions are available below the open ones.
+2. Check who said what. Include earlier replies if they affect the decision. For example, a shift checklist and desk card might both need the same restart rule. Check the document list and search **Other possible documents** by name or folder. Checked pages stay visible as you search. Verify the list in case it misses an affected page.
 3. Choose **Suggest edits**. If prompted, open the reviewed version first. Save and close any edits in those documents. Check the named assistant and what it will receive. Your private chat stays separate from the public discussion.
 4. Compare the original and suggested wording on each page. Uncheck any changes you disagree with. **Open drafts** checks for newer replies and changes before opening the selected drafts in tabs. You can undo each draft. Nothing has been saved or posted by approving a suggestion.
 5. Save the drafts you want. Return to the comparison and choose **Refresh Context** in Assistant to read the saved versions. Ask “Who can restart the handover, and do both pages agree?” Check a numbered reference in each document. If an answer lacks a source for one page, check that page before relying on it.
-6. Use **Update Pull Request…** to review and send the saved changes together. Reopen the updated review before resolving the discussion. A reply, an approved draft and a resolved discussion are separate actions.
+6. Use **Update Pull Request…** to review and send the saved changes together. Reopen the updated PR. When you’re satisfied, choose **… → Resolve on GitHub** beside the original question. A reply, an approved draft and a resolved discussion are separate actions.
 
 ### Which version am I reviewing?
 
@@ -536,6 +538,8 @@ A Git conflict, dependent branches, missing history or a partial check can limit
 
 ### Respond to pull request feedback
 
+To answer from the overview, choose **Reply…**. Check the GitHub account and choose **Send Reply** (⌘Return). If you close the reply box, **Continue reply…** restores your text in either the overview or Comments. Drafts stay in this tab for the same account and PR revisions. If delivery is unclear, check the GitHub thread and refresh before sending again.
+
 Opening a PR comparison loads inline comments automatically. Click the comment count or choose **Review → Pull Request Comments…**. To read another PR’s comments, enter its number and choose **Load Comments**. Search by author, filename or text. Check the suggested wording under **Suggested change**. Choose **Show Full Comment** for the complete message or **Show in Diff** for a matching line or range. Older comments stay readable even when the passage has moved. Select **Only open discussions** to hide resolved threads when GitHub supplies their status.
 
 1. On a matching **Current** comment, choose **Check Out & Edit…**. Confirm the branch switch. If you’re already on the right branch and commit, choose **Edit Locally**. The app selects the passage in a separate tab or a clean editor already open for that file. Unsaved drafts stay untouched.
@@ -548,7 +552,7 @@ Opening a PR comparison loads inline comments automatically. Click the comment c
 Imagine a shift checklist says to wait ten seconds for a report and a desk card says twenty. A new starter needs to know who to ask, when to start counting and what to do if the report never arrives.
 
 1. **Ask the team.** Open **Comments** and read the full exchange. The overview shows the first question and latest reply. Use **Reply…** and **Send Reply** to share a decision with the team. Asking Assistant leaves the conversation in the app.
-2. **Update both pages.** Open the agreed document for editing on the PR branch. To get suggestions, open the saved file in **Read**, analyze it and choose **Answer in chat** on the relevant question. Copy the agreed answer into the message and include the second file. [Review both proposed edits](#answer-a-question-and-review-the-edits). GitHub replies do not automatically become edits.
+2. **Update both pages.** [Start from the agreed reply](#turn-a-team-reply-into-changes). Check that both the desk card and the checklist are included. Review the suggested changes together.
 3. **Check the result as a new starter.** Save and [send the two changes together](#update-an-open-pull-request). Reopen the updated PR. Read each page on its own. If an answer quotes wording that appears on both pages, check each original separately. Leave the discussion open if the next step is still unclear.
 
 ### Create a pull request from saved files
@@ -559,6 +563,8 @@ Start on the branch that should receive the PR, for example `main`. Its latest c
 2. Select a path to compare its saved text with the base. New files have an empty previous side. Check each file to include it, or use the arrow keys and **Space**. Check the paths and count. Each checked file includes all its saved changes.
 3. Choose **Continue**. Check the account and base branch, name the new branch, and edit the commit summary and PR title. Add an optional description and check **Preview**. Choose **Back** to change the selection.
 4. Choose **Create Pull Request**. The app creates and switches to the new local branch, makes one commit, pushes it and opens the PR for review. Choose **Open on GitHub** to see it. Unchecked changes and unrelated staged work stay on your Mac.
+
+When creating or updating a PR, check the count of unsaved tabs. To include those edits, cancel, save them and reopen the review. If the initial check fails, **Try Again** repeats the check. If a check fails before the commit, review the retained choices and confirm again.
 
 Only eligible saved Markdown files appear. Hidden files, staged changes and ignored new files stay out. Use a Git client for projects that require signing, hooks or special file conversions. After a failure, keep the sheet open. **Retry Push** reuses the commit. **Retry PR Creation** checks for an existing PR before sending again.
 
@@ -577,7 +583,7 @@ Use the GitHub build with GitHub CLI signed in. Check out the source branch of a
 
 Only modified, tracked Markdown files are eligible. Save other drafts before opening the sheet. The review can hold up to 64 MiB of Markdown across both versions of all eligible files. Untracked files, staged changes and unsaved drafts stay out of the commit. If a checked file changes, reopen the review to inspect the new version.
 
-When you close the sheet, working comparisons in this project reflect the local commit. A clean file can still be waiting for a push. Markdown Viewer briefly rechecks GitHub if the branch and PR update at different times. If the push fails or GitHub doesn’t confirm it, **Retry Push** checks the branch first and reuses the same local commit. Its file selection is locked. You can also reopen **Update Pull Request…** before making further changes. If someone updated the branch, fetch the changes and review again.
+When you close the sheet, working comparisons in this project reflect the local commit. A clean file can still be waiting for a push. Markdown Viewer briefly rechecks GitHub if the branch and PR update at different times. If the push fails or GitHub doesn’t confirm it, **Retry Push** checks the branch first and reuses the same local commit. Its file selection is locked. Once the app sees that GitHub received the commit, retries during this session only check for confirmation. You can also reopen **Update Pull Request…** before making further changes. If someone updated the branch, fetch the changes and review again.
 
 Use your Git client for forks, other unpushed commits, staged files, renames, deletions, merges, or projects that require hooks, signing or special file conversions.
 

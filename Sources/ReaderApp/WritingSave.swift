@@ -258,7 +258,18 @@ final class WritingSessions {
     }
 
     func filterPullUpdate(_ preview: PullUpdatePreview, sheetHost: NSWindow?) throws -> PullUpdatePreview {
-        try preview.filteringFiles { canInclude($0, root: preview.root, sheetHost: sheetHost) }
+        var result = try preview.filteringFiles { canInclude($0, root: preview.root, sheetHost: sheetHost) }
+        // A tab edited only in memory has no Git diff. Count these too, without
+        // putting draft text or unrelated paths into the publication preview.
+        let checkout = key(preview.root)
+        result.unsavedTabs =
+            windows.values.filter { writer in
+                guard writer.hasChanges || writer.editor.hasMarkedText(), let url = writer.draft.fileURL,
+                    key(url).hasPrefix(checkout + "/")
+                else { return false }
+                return GitInspection.root(containing: url.deletingLastPathComponent()).map(key) == checkout
+            }.count
+        return result
     }
 
     func pullUpdateWriters(_ preview: PullUpdatePreview) -> [String: ObjectIdentifier] {

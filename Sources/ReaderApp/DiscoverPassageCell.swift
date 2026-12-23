@@ -152,6 +152,7 @@ final class DiscoverPassageCell: NSTableCellView {
     private let title = NSTextField(labelWithString: "")
     private let quote = NSTextField(wrappingLabelWithString: "")
     private let badge = NSTextField(labelWithString: "")
+    private var badgeOptions: [(text: String, width: CGFloat)] = []
     private let icon = NSImageView()
     private let detail = NSTextField(labelWithString: "")
     private let go = NSButton()
@@ -192,6 +193,20 @@ final class DiscoverPassageCell: NSTableCellView {
             line.textColor = .secondaryLabelColor
             line.isHidden = excerpt.selection || line.stringValue.isEmpty
         }
+        // Preserve the passage heading before showing an owner or other secondary fields.
+        if !badge.isHidden {
+            let full = badge.stringValue
+            var variants = [full]
+            if let separator = full.range(of: " · ") {
+                variants.append(String(full[..<separator.lowerBound]))
+            }
+            badgeOptions = variants.map { text in
+                let size = (text as NSString).size(withAttributes: [
+                    .font: NSFont.preferredFont(forTextStyle: .caption1)
+                ])
+                return (text, ceil(size.width) + ReaderChrome.gap)
+            }
+        }
         badge.lineBreakMode = .byTruncatingTail
         title.lineBreakMode = .byTruncatingTail
         detail.lineBreakMode = .byTruncatingTail
@@ -214,7 +229,7 @@ final class DiscoverPassageCell: NSTableCellView {
         for field in [title, quote, badge, detail] { addSubview(field) }
         addSubview(go)
         quote.toolTip = excerpt.body.string + "\n" + excerpt.path
-        title.toolTip = excerpt.title
+        title.toolTip = badgeOptions.isEmpty ? excerpt.title : excerpt.title + "\n" + excerpt.metadata
         title.setAccessibilityLabel(excerpt.title)
         let context = excerpt.selection ? [] : [excerpt.detail, excerpt.metadata]
         setAccessibilityLabel(
@@ -265,11 +280,16 @@ final class DiscoverPassageCell: NSTableCellView {
         }
         let inset: CGFloat = 15
         let trailing: CGFloat = check.isHidden ? inset : 42
-        let labelWidth = badge.isHidden ? 0 : min(width * 0.44, ceil(badge.intrinsicContentSize.width) + 10)
+        let headingWidth = width - inset - 22 - trailing
+        let available = headingWidth - ceil(title.intrinsicContentSize.width) - ReaderChrome.inset - ReaderChrome.gap
+        let option = badgeOptions.first { $0.width <= available }
+        if let option, option.text != badge.stringValue { badge.stringValue = option.text }
+        badge.isHidden = option == nil
+        let labelWidth = option?.width ?? 0
         if excerpt.startsMore { place(section, 6, -23, width - 12, 20) }
         place(check, width - 35, 10, 20, 22)
         place(icon, inset, 13, 16, 16)
-        place(title, inset + 22, 11, width - inset - 22 - trailing - labelWidth, 20)
+        place(title, inset + 22, 11, headingWidth - (option == nil ? 0 : labelWidth + ReaderChrome.gap), 20)
         place(badge, width - trailing - labelWidth, 13, labelWidth, 16)
         place(quote, inset, 35, width - 2 * inset, height - 77)
         let linkWidth = min(excerpt.selection ? width - 2 * inset : width * 0.58, go.fittingSize.width + 4)

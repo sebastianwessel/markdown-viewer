@@ -160,6 +160,7 @@ final class PullDecisionReview: ObservableObject {
 
 private struct DecisionSheet: View {
     @ObservedObject var model: PullDecisionReview
+    @State private var filter = ""
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             ScrollView {
@@ -187,10 +188,22 @@ private struct DecisionSheet: View {
                     if let scope = model.scope {
                         Divider()
                         Text(decisionString("documents")).font(.headline)
-                        rows(scope.files.filter { !scope.related.contains($0) }, in: scope)
+                        rows(
+                            scope.files.filter { !scope.related.contains($0) || model.selected.contains($0) }, in: scope
+                        )
                         if !scope.related.isEmpty {
                             DisclosureGroup {
-                                rows(scope.files.filter { scope.related.contains($0) }, in: scope)
+                                TextField(relatedString("filter"), text: $filter)
+                                    .textFieldStyle(.roundedBorder)
+                                let matches = scope.files.filter { file in
+                                    scope.related.contains(file) && !model.selected.contains(file)
+                                        && (filter.isEmpty
+                                            || file.pathComponents.dropFirst(model.root.pathComponents.count).joined(
+                                                separator: "/"
+                                            ).localizedStandardContains(filter))
+                                }
+                                if matches.isEmpty { Text(discussionString("empty")).foregroundStyle(.secondary) }
+                                rows(matches, in: scope)
                             } label: {
                                 Text(
                                     verbatim: section(
@@ -217,7 +230,8 @@ private struct DecisionSheet: View {
                 Button(decisionString("cancel")) { model.close() }.keyboardShortcut(.cancelAction)
                 if let scope = model.scope {
                     Button(decisionString("suggest")) { model.suggest() }
-                        .keyboardShortcut(.defaultAction).disabled(model.loading || !scope.canSelect(model.selected))
+                        .keyboardShortcut(.return, modifiers: .command).disabled(
+                            model.loading || !scope.canSelect(model.selected))
                 } else if !model.loading {
                     Button(decisionString(model.checkout ? "checkout" : "retry")) { model.load() }
                 }
