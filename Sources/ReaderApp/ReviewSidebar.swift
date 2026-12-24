@@ -48,6 +48,15 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
     private let favoriteButton = ReaderActionButton()
     private let newDocumentButton = ReaderActionButton()
     private let checkButton = NSButton()
+    private var integrityIndicator: IntegrityIndicator?
+
+    func bindIntegrity(_ scope: KnowledgeIntegritySession?, owner: ReaderWindow, item: NSSplitViewItem) {
+        guard integrityIndicator?.session !== scope else { return }
+        integrityIndicator?.detach()
+        integrityIndicator = scope.map {
+            IntegrityIndicator(session: $0, owner: owner, item: item, button: checkButton)
+        }
+    }
     private let findButton = NSButton()
     var findFolder: (() -> Void)?
     @objc private func beginFolderFind() { findFolder?() }

@@ -18,11 +18,23 @@ struct KnowledgeCoverage: Sendable, Equatable {
 /// Local discovery is independent of the smaller disclosure budget. A cached
 /// document can only be reused after a fresh path, grant and Git admission.
 struct RelatedPassageInventory: Sendable {
+    static let byteLimit = 16 * 1024 * 1024
+    static let fileByteLimit = 512 * 1024
+
     struct Document: Sendable {
         let file: URL
         let data: Data
         let text: String
-        fileprivate let version: Version
+        // Historical or outgoing bytes must never be reused as a disk hit.
+        fileprivate let version: Version?
+    }
+
+    /// Only the inventory scanner may attach a version read from disk.
+    static func snapshot(_ file: URL, bytes: Data) -> Document? {
+        guard bytes.count <= fileByteLimit,
+            let text = String(data: bytes, encoding: .utf8), !text.contains("\0")
+        else { return nil }
+        return Document(file: file, data: bytes, text: text, version: nil)
     }
 
     /// The cache is for local navigation only. Sending, opening and writing
@@ -59,6 +71,7 @@ struct RelatedPassageInventory: Sendable {
     /// in an excluded or unavailable directory becomes evidence or context.
     let entries: Set<String>
     let enumeratedFolders: Set<String>
+    var includesDiagrams = true
 
     func confirmsMissing(_ relativePath: String) -> Bool {
         enumeratedFolders.contains((relativePath as NSString).deletingLastPathComponent)
@@ -107,7 +120,7 @@ struct RelatedPassageInventory: Sendable {
         var skipped = [String]()
         var entries = Set<String>()
         var folders: Set<String> = [""]
-        var budget = 16 * 1024 * 1024
+        var budget = byteLimit
         var visited = 0
         let base = permission.path + "/"
         // A newly saved question must not disappear behind the file limit.
@@ -206,7 +219,7 @@ struct RelatedPassageInventory: Sendable {
                 unavailable += 1
                 continue
             }
-            guard version.size <= 512 * 1024 else {
+            guard version.size <= fileByteLimit else {
                 if review != nil { skipped.append(relative) }
                 unavailable += 1
                 continue
@@ -225,7 +238,7 @@ struct RelatedPassageInventory: Sendable {
             }
             guard
                 let data = try? ReaderFileData.read(
-                    file, maximumBytes: min(budget, 512 * 1024), requireSingleLink: true),
+                    file, maximumBytes: min(budget, fileByteLimit), requireSingleLink: true),
                 let text = String(data: data, encoding: .utf8), !text.contains("\0"), version == Version(file)
             else {
                 if review != nil, version == Version(file) { skipped.append(relative) }
@@ -240,6 +253,6 @@ struct RelatedPassageInventory: Sendable {
         coverage.unavailable = unavailable
         return Self(
             documents: candidates, coverage: coverage, skipped: skipped.sorted(), entries: entries,
-            enumeratedFolders: enumerationComplete ? folders : [])
+            enumeratedFolders: enumerationComplete ? folders : [], includesDiagrams: includeDiagrams)
     }
 }

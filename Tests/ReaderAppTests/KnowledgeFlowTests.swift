@@ -525,6 +525,11 @@ extension KnowledgeFlowTests {
         review.query = "export timeout"
         let disagreement = try XCTUnwrap(review.issues.first)
         XCTAssertEqual(disagreement.primaryAction, "ask")
+        await review.prepareRepair(for: disagreement)
+        XCTAssertTrue(review.offersOptions(disagreement))
+        let current = try XCTUnwrap(review.snapshot)
+        let report = try XCTUnwrap(KnowledgeIntegrity.review(disagreement, in: current))
+        XCTAssertFalse(try XCTUnwrap(review.preparedRepair(for: disagreement, matching: report)).options.isEmpty)
         XCTAssertTrue(disagreement.source.quote.contains("10 seconds"))
         XCTAssertTrue(disagreement.related.contains { $0.quote.contains("20 seconds") })
         review.query = "evening shift"
@@ -617,5 +622,109 @@ extension KnowledgeFlowTests {
         try await wait { sibling.reviewContent == nil }
         XCTAssertNil(origin.relatedPassages.folder)
         XCTAssertEqual(origin.documentURL, file)
+    }
+}
+
+extension KnowledgeFlowTests {
+    func testIntegrityOpensOnlyNewFindingsAndRechecksTrackedChanges() async throws {
+        let root = try folder().appendingPathComponent("Visitor services", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+        let file = root.appendingPathComponent("Visitor desk.md")
+        let card = root.appendingPathComponent("Parking policy.md")
+        let desk = root.appendingPathComponent("Welcome card.md")
+        let before = Data("# Walk-ins\n\n[Parking](parking.md)\n\nPermit issuer: Reception\n".utf8)
+        let edited = Data("# Walk-ins\n\n[Parking](parking.md)\n\nPermit issuer: TBD\n".utf8)
+        let common = Data("Keep parking receipts for 30 days.".utf8)
+        let longer = Data("Keep parking receipts for 60 days.".utf8)
+        try common.write(to: desk)
+        try longer.write(to: card)
+        try edited.write(to: file)
+        let owner = try reader(root, file: nil)
+        defer { owner.close() }
+        owner.checkSavedChanges([
+            .init(url: file, before: before, after: edited), .init(url: card, before: common, after: longer),
+        ])
+        try await wait { owner.integritySession.report != nil }
+        owner.reviewSavedChanges(nil)
+        let review = try XCTUnwrap(owner.relatedPassages.folder)
+        try await wait { !review.checking && review.checkedChanges != nil }
+        XCTAssertEqual(review.filter, .integrity)
+        XCTAssertEqual(Set(review.issues.map(\.kind)), [.gap, .changedCopy])
+        let issue = try XCTUnwrap(review.issues.first { $0.kind == .gap })
+        let difference = try XCTUnwrap(review.issues.first { $0.kind == .changedCopy })
+        await review.prepareRepair(for: issue)
+        await review.prepareRepair(for: difference)
+        XCTAssertTrue(review.offersOptions(issue))
+        XCTAssertTrue(review.offersOptions(difference))
+        XCTAssertTrue(difference.reviewTitle.contains("30 days"))
+        XCTAssertTrue(difference.reviewTitle.contains("60 days"))
+        XCTAssertEqual(issue.source.quote, "Permit issuer: TBD")
+        let question = try XCTUnwrap(TeamQuestion(issue: issue, root: root))
+        XCTAssertTrue(try XCTUnwrap(question.suggestedQuestion(for: issue)).contains(issue.title))
+        if ProcessInfo.processInfo.environment["KNOWLEDGE_CAPTURES"] != nil {
+            owner.window?.appearance = NSAppearance(named: .aqua)
+            try await Task.sleep(for: .milliseconds(210))
+            try capture(owner, "after-save")
+            owner.window?.appearance = NSAppearance(named: .darkAqua)
+            try await Task.sleep(for: .milliseconds(210))
+            try capture(owner, "after-save-dark")
+            review.selection = difference.id
+            try await Task.sleep(for: .milliseconds(210))
+            try capture(owner, "after-save-detail")
+        }
+        let host = try XCTUnwrap(owner.window)
+        review.selection = issue.id
+        review.act(on: issue, ask: true)
+        let sheet = try XCTUnwrap(host.attachedSheet)
+        XCTAssertEqual(sheet.title, knowledgeString("ask"))
+        host.endSheet(sheet)
+        try await wait { host.attachedSheet == nil }
+        XCTAssertEqual(try Data(contentsOf: file), edited)
+        review.filter = .all
+        XCTAssertTrue(review.issues.contains { $0.kind == .missingLink })
+        review.filter = .integrity
+        try before.write(to: file, options: .atomic)
+        try common.write(to: card, options: .atomic)
+        owner.checkSavedChanges([
+            .init(url: file, before: edited, after: before), .init(url: card, before: longer, after: common),
+        ])
+        try await wait {
+            review.checkedChanges?.issues.isEmpty == true && !review.checking
+                && owner.integritySession.report?.issues.isEmpty == true
+        }
+        review.selection = issue.id
+        review.act(on: issue, ask: true)
+        XCTAssertNil(host.attachedSheet, "Old questions cannot target a corrected passage.")
+        XCTAssertNil(owner.relatedPassages.chat)
+    }
+
+    func testOutgoingIntegrityRetainsOnlyTheReviewedEvidence() throws {
+        let root = try folder()
+        let guide = root.appendingPathComponent("Lab.md")
+        let policy = root.appendingPathComponent("Samples.md")
+        let untouched = root.appendingPathComponent("Payroll.md")
+        let link = Data("See [the storage procedure](Samples.md#storage).".utf8)
+        let complete = Data("# Storage\n\nKeep samples dry.".utf8)
+        let empty = Data("# Storage\n".utf8)
+        let sent = try KnowledgeIntegrity.compare(
+            root: root, before: [guide: link, policy: complete], after: [guide: link, policy: empty])
+        let opening = FolderIntegrity(sent, outgoing: true)
+        XCTAssertEqual(opening.issues.map(\.kind), [.gap])
+        try link.write(to: guide)
+        try empty.write(to: policy)
+        try Data("[Policy](absent.md)".utf8).write(to: untouched)
+        let saved = try KnowledgeIndex.scan(root: root)
+        let focused = try opening.rechecked(with: saved)
+        XCTAssertEqual(focused.issues.map(\.kind), [.gap], "An unrelated broken link isn't in the update.")
+        let missing = try XCTUnwrap(focused.issues.first)
+        let item = try XCTUnwrap(TeamQuestion(issue: missing, root: root))
+        XCTAssertTrue(saved.teamUpdate(for: item, action: .reply, changes: focused).isCurrent)
+        try complete.write(to: policy)
+        let current = try KnowledgeIndex.scan(root: root)
+        let after = try focused.rechecked(with: current)
+        XCTAssertTrue(after.issues.isEmpty)
+        XCTAssertTrue(after.needsOutgoingRefresh)
+        XCTAssertFalse(current.teamUpdate(for: item, action: .reply, changes: focused).isCurrent)
+        XCTAssertFalse(current.teamUpdate(for: item, action: .reply, changes: after).isCurrent)
     }
 }

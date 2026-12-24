@@ -20,7 +20,9 @@ struct FileProposal: Sendable {
     let baseCommit: String
 
     @MainActor
-    func creationConfirmation(file: URL, branch: String, login: String?) throws -> NSAlert {
+    func creationConfirmation(
+        file: URL, branch: String, login: String?, integrity: PullIntegrityBar? = nil
+    ) throws -> NSAlert {
         let alert = NSAlert()
         alert.messageText = proposalString("createTitle")
         let account = login.map { "@" + $0 } ?? proposalString("accountUnavailable")
@@ -53,6 +55,17 @@ struct FileProposal: Sendable {
         if login != nil { alert.addButton(withTitle: proposalString("createAction")) }
         alert.addButton(withTitle: proposalString("continue"))
         alert.addButton(withTitle: writingString("cancel")).keyEquivalent = "\u{1b}"
+        if let integrity {
+            stack.insertArrangedSubview(integrity, at: 1)
+            integrity.widthAnchor.constraint(equalToConstant: 440).isActive = true
+            stack.frame.size.height += 56
+            integrity.changed = { [weak integrity, weak alert] in
+                guard let integrity, let alert else { return }
+                let verified = integrity.permits(self)
+                for button in alert.buttons.dropLast() { button.isEnabled = verified }
+            }
+            integrity.changed()
+        }
         return alert
     }
 

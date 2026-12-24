@@ -194,6 +194,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
             return
         }
         knowledgeSession = origin.knowledgeSession
+        updateFolderReviewAction()
     }
 
     var openedProjectRoot: URL? {
@@ -817,6 +818,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
 
     func branchChanged(in root: URL) {
         guard root == repositoryRoot else { return }
+        integritySession.reset()
         reviewSidebar.repositoryNavigation.refreshAfterGitChange(branchesChanged: true)
         reviewSidebar.refreshFiles()
         // The count still describes the pinned revisions. Recheck the branch
@@ -1379,9 +1381,10 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
 
     private func updateFolderReviewAction() {
         let available = knowledgeRoot != nil
+        reviewSidebar.bindIntegrity(available ? integritySession : nil, owner: self, item: contents)
         guard available != (reviewSidebar.checkFolder != nil) else { return }
         reviewSidebar.findFolder = available ? { [weak self] in self?.findInFolder(nil) } : nil
-        reviewSidebar.checkFolder = available ? { [weak self] in self?.checkFolder(nil) } : nil
+        reviewSidebar.checkFolder = available ? { [weak self] in self?.reviewSavedChanges(nil) } : nil
     }
 
     private func updateReviewActions() {
@@ -1868,6 +1871,13 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
         if knowledgeRoot != nil {
             menu.addItem(withTitle: knowledgeString("check"), action: #selector(checkFolder(_:)), keyEquivalent: "")
                 .target = self
+            if integritySession.state.needsReview {
+                menu.addItem(
+                    withTitle: integritySession.state.title, action: #selector(reviewSavedChanges(_:)),
+                    keyEquivalent: ""
+                )
+                .target = self
+            }
         }
         if let pull = activePull, writer == nil, comparison.summaryInput != nil {
             menu.addItem(

@@ -276,6 +276,22 @@ Type the first letters of a filename or heading in the focused list to select it
 
 ### Check a folder
 
+#### Check what a save affects
+
+When you save a Markdown file in a project folder you opened, Markdown Viewer checks related saved pages on this Mac. You can keep typing. The check needs no AI account. Opening one loose file gives the app no permission to search its neighbors.
+
+Suppose the welcome card now says to keep parking receipts for 30 days, but the policy still says 60 days.
+
+1. In **Work**, choose **Review changes** beside the count in the sidebar or the **Review** menu. **After saving** focuses on new concerns in this session. Choose **All results** to see the rest of the folder.
+2. Choose **Review options**. Compare the passages, then select the instruction that applies. Check the proposed wording and leave out any page that has a different rule. You can refine the wording before approval. A moved page can have a proposed link repair. A lost instruction can have its earlier text ready to restore.
+3. Choose **Accept as draft**. Check the result in each editor or use **Undo**. **Save and check** writes the approved drafts and checks the saved text again. If a later file changes during saving, earlier saves stay in place. Review the remaining drafts before continuing.
+
+**Unsure which rule applies?** Choose **Draft a question** to keep both sources with your question. Choose a private comment or save a discussion in the folder. If there is no reliable replacement, the app offers a question instead of inventing an answer.
+
+**Check incomplete** means some pages or edits could not be verified. Inspect the coverage, then use **Continue checking** when offered. A quiet result cannot guarantee that every fact agrees, especially across differently worded pages.
+
+#### Review all saved pages
+
 Open a folder with **⇧⌘O**. Click **Review documents** under the folder name in the left sidebar, or choose **Review → Review documents**. A review tab opens beside your document. If no file is open, the report uses the main window. Start with **Suggested fixes** for changes you can verify or **Worth checking** for instructions that differ. The check reads saved files on your Mac and works offline without Git, an account or a model. Opening a single file leaves its neighbors alone.
 
 Watch the file count while the check runs. Choose **Cancel** beside the progress message to stop. Use **Check again** to start a fresh check. Check the coverage before relying on the report. Expand it to see which pages were skipped or checked only in part, when names are available. Choose **Continue checking** for the next group. A quiet result can still miss a rule that uses different words.
@@ -285,7 +301,7 @@ Search for a phrase or part of a path. In **All results**, matching team discuss
 Try these examples in a writable copy of the fictional [Atlas folder](../Examples/Atlas/README.md).
 
 1. **Check a missing unit.** Under **Suggested fixes**, open the request timeout and click its page preview. In the enlarged view, follow the arrow from the definition in [settings.md](../Examples/Atlas/product/settings.md) to the instruction in [clarity.md](../Examples/Atlas/product/clarity.md). The definition establishes seconds. Confirm the value **30** separately. Compare the original and suggested wording. **Open draft** puts the change in an editor tab. You can undo it with **⌘Z** or save with **⌘S**. Return to the folder review to check the saved result.
-2. **Ask which instruction applies.** Search **Worth checking** for “export timeout”. The pilot says **10 seconds** and the console settings say **20 seconds**. Check the context before changing either file. Choose **Draft a question**, check the suggested question and ask whether the pilot has an exception. Choose **Private comment** to keep it on this Mac, or **In this folder** to save a discussion. Check the names and **Markdown preview** before saving a discussion.
+2. **Decide which instruction applies.** Search **Worth checking** for “export timeout”. Choose **Review options** to prepare a correction. The pilot says **10 seconds** and the console settings say **20 seconds**. Check the context before changing either file. Choose **Draft a question**, check the suggested question and ask whether the pilot has an exception. Choose **Private comment** to keep it on this Mac, or **In this folder** to save a discussion. Check the names and **Markdown preview** before saving a discussion.
 3. **Follow an existing task.** Under **Open tasks**, search for “evening shift” and choose **Open task**. The duty lead already has a task in [tasks.md](../Examples/Atlas/tasks.md). Opening it leaves the checkbox unchanged.
 
 In **Compare passages**, drag to pan or click a page to focus it. Use **+** and **−** to zoom. **Zoom to Fit** (⌘0) brings all the pages back into view. A line between similar passages leaves the decision to you. Choose a filename to read the original and **Back** to return. **Explore** lets you investigate further. Looking at the pages sends nothing to a provider.
@@ -633,6 +649,10 @@ Suppose you clarified the request timeout in two files and changed the retry rul
 4. Check each **Public commit title**. Each selected topic becomes a separate commit. For a new pull request the app suggests a title from the public titles. You can edit it before publishing. The private topic name and comments stay on this Mac. The checked changes and public titles go to GitHub when you publish. Review the paths and the full comparison before continuing.
 
 ### Create a pull request from saved files
+
+**Check what teammates will receive.** When you create or update a pull request from an opened project, Markdown Viewer checks the changes you selected against the saved Git revision. A correction left unchecked on your Mac cannot fix the published copy. Review the passages and use **Include** when offered to add the matching correction. Changing the selection runs the check again.
+
+You can also choose **Close and review fixes…**. Nothing is sent. Save the approved drafts and reopen the review. If the differences are intentional, acknowledge them with **Keep changes**. For an incomplete or failed check, inspect the scope or retry before deciding whether to **Continue anyway**. Committing and publishing still require your approval.
 
 Start on the branch that should receive the PR, for example `main`. Its latest commit must match GitHub. Sign in with GitHub CLI and use an account with permission to push. If prompted, update Apple’s Command Line Tools.
 

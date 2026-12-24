@@ -1,0 +1,7 @@
+"checking" = "Prüfe Änderungen …";
+"done" = "Keine neuen Auffälligkeiten auf den geprüften Seiten gefunden.";
+"attention" = "Änderungen prüfen · %ld";
+"partial" = "Prüfung unvollständig";
+"retry" = "Prüfung fehlgeschlagen · Erneut prüfen";
+"which" = "Welche Anweisung soll gelten?";
+"restore" = "Früheren Wortlaut wiederherstellen";

@@ -26,6 +26,7 @@ final class PullPublicationReview {
     private weak var origin: ReaderWindow?
     private let action: PullPublication
     private let scope: CommitTopics.Scope
+    private let integrity: ReviewSources.Scope
     private let root: URL
     private let file: URL?
     private let editorID: ObjectIdentifier?
@@ -59,6 +60,7 @@ final class PullPublicationReview {
         editorID = owner.writer.map(ObjectIdentifier.init)
         sessions = owner.writingSessions ?? WritingSessions()
         client = GitHubReviewClient(root: root)
+        integrity = ReviewSources.Scope(root: root, grant: owner.knowledgeRoot)
         scope = CommitTopics.Scope(
             folder: owner.projectAccessCurrent ? owner.openedProjectRoot : nil,
             document: document, requested: topic, selectedComments: comments)
@@ -77,6 +79,7 @@ final class PullPublicationReview {
         guard let owner, owner.documentURL == scope.document, owner.repositoryRoot == root,
             owner.writer.map(ObjectIdentifier.init) == editorID,
             !includesDraft || owner.writer?.hasChanges != true,
+            integrity.grant == nil || (integrity.folder != nil && integrity.grant == owner.knowledgeRoot),
             scope.folder == nil || (owner.projectAccessCurrent && owner.openedProjectRoot == scope.folder)
         else { return nil }
         return owner
@@ -90,12 +93,19 @@ final class PullPublicationReview {
         switch action {
         case .create:
             PullUpdateSheet.presentCreation(
-                on: window, scope: scope, prepare: prepare, publish: publishCreation,
+                on: window, scope: scope, integrity: integrity, review: reviewIssues,
+                prepare: prepare, publish: publishCreation,
                 completion: finish)
         case .update:
             PullUpdateSheet.present(
-                on: window, scope: scope, prepare: prepare, publish: publishUpdate, completion: finish)
+                on: window, scope: scope, integrity: integrity, review: reviewIssues,
+                prepare: prepare, publish: publishUpdate, completion: finish)
         }
+    }
+
+    private func reviewIssues(_ report: KnowledgeIntegrity) {
+        guard let owner = current, owner.knowledgeRoot == report.index.root else { return }
+        owner.showIntegrity(report, outgoing: true)
     }
 
     private func validate(_ preview: PullUpdatePreview? = nil) throws -> NSWindow {

@@ -1,0 +1,191 @@
+import Foundation
+import ReaderRendering
+
+/// Options are evidence, not votes. Never choose a policy by file order,
+/// frequency, or which document was saved most recently.
+struct IntegrityRepair: Sendable {
+    enum Origin: Equatable, Sendable {
+        case passage(RelatedPassageKey)
+        case restore, link, definition
+    }
+
+    struct RelatedPassageKey: Equatable, Sendable {
+        let url: URL
+        let range: NSRange
+        init(_ passage: RelatedPassage) {
+            url = passage.url
+            range = passage.range
+        }
+    }
+
+    struct Option: Sendable {
+        let origin: Origin
+        let edits: [PassageChange]
+    }
+
+    let issue: KnowledgeIndex.Issue
+    let report: KnowledgeIntegrity
+    let options: [Option]
+
+    var passages: [RelatedPassage] { [issue.source] + issue.related }
+
+    init(issue: KnowledgeIndex.Issue, report: KnowledgeIntegrity) {
+        self.issue = issue
+        self.report = report
+        var results = [Option]()
+        switch issue.kind {
+        case .clarification:
+            if let fix = report.index.fixes.first(where: { item in
+                item.source.sameSource(as: issue.source) && issue.related.contains(where: item.evidence.sameSource)
+            }) {
+                results.append(Option(origin: .definition, edits: [fix.change]))
+            }
+        case .changedCopy:
+            let rows = [issue.source] + issue.related
+            for anchor in rows {
+                let peers = rows.filter { !$0.sameSource(as: anchor) }
+                let changes = peers.compactMap { target -> PassageChange? in
+                    guard let proposed = Self.aligned(target: target.quote, reference: anchor.quote),
+                        proposed != target.quote
+                    else { return nil }
+                    return PassageChange(source: target, replacement: proposed)
+                }
+                if !changes.isEmpty
+                    && !results.contains(where: {
+                        $0.edits.elementsEqual(changes) {
+                            $0.source.sameSource(as: $1.source) && $0.replacement == $1.replacement
+                        }
+                    })
+                {
+                    results.append(Option(origin: .passage(.init(anchor)), edits: changes))
+                }
+            }
+        case .missingLink, .missingHeading, .ambiguous:
+            results = IntegrityLinkOptions.suggestions(for: issue, report: report).map {
+                Option(origin: .link, edits: [$0])
+            }
+        default: break
+        }
+        if let change = report.restoration(for: issue),
+            !results.contains(where: {
+                $0.edits.count == 1 && $0.edits.first?.source.sameSource(as: change.source) == true
+                    && $0.edits.first?.replacement == change.previous.quote
+            })
+        {
+            results.append(
+                Option(
+                    origin: .restore,
+                    edits: [
+                        PassageChange(source: change.source, replacement: change.previous.quote)
+                    ]))
+        }
+        options = results
+    }
+
+    /// Keep a target's own sentences, list prefixes and Markdown. Copy one
+    /// comparable value only. A table header or link URL isn't an instruction.
+    static func aligned(target: String, reference: String) -> String? {
+        guard target != reference, !target.contains("]("), !reference.contains("]("),
+            !target.contains("[["), !reference.contains("[[")
+        else { return nil }
+        // Preserve the local list number, including when a peer is plain prose.
+        let marker = #/^\s*(?:\d+[.)]|[*+-])\s+/#
+        if let prefix = target.prefixMatch(of: marker)?.output {
+            let other = reference.replacing(marker, with: "")
+            return aligned(target: String(target.dropFirst(prefix.count)), reference: other).map { String(prefix) + $0 }
+        }
+        let peer = reference.replacing(marker, with: "")
+        if let alternatives = KnowledgeRule.alternatives(in: [target, peer], requireSameFrame: true),
+            let span = target.range(of: alternatives[0], options: .literal),
+            target.range(of: alternatives[0], options: [.literal, .backwards]) == span
+        {
+            return target.replacingCharacters(in: span, with: alternatives[1])
+        }
+        // A polarity change cannot be repaired by copying a numeric token.
+        // Offer the exact alternative only for a pair of plain statements.
+        let safe = [target, peer].allSatisfy {
+            $0.first?.isLetter == true && !$0.contains(where: \.isNumber)
+                && $0.rangeOfCharacter(from: CharacterSet(charactersIn: "|[]<>{}*_#~=\u{60}\r\n")) == nil
+        }
+        guard safe else { return nil }
+        // A shared heading or similar subject alone cannot authorize copying
+        // a sentence. Keep the whole instruction, including any role qualifier.
+        let fullStop = CharacterSet(charactersIn: ".。")
+        let left = target.trimmingCharacters(in: fullStop)
+        let right = peer.trimmingCharacters(in: fullStop)
+        guard left.hasPrefix(right + " ") || right.hasPrefix(left + " ") else { return nil }
+        return peer
+    }
+
+    /// Keep the approved review bound to every supporting passage, including
+    /// unchanged pages and the original evidence for a suggested restoration.
+    func stillOffered(in current: KnowledgeIntegrity, option index: Int) -> Bool {
+        guard options.indices.contains(index), current.index.root == report.index.root,
+            let match = current.issues.first(where: { $0.fingerprint == issue.fingerprint })
+        else { return false }
+        let expected = options[index]
+        return Self(issue: match, report: current).options.contains { candidate in
+            candidate.origin == expected.origin
+                && candidate.edits.elementsEqual(expected.edits) {
+                    $0.source.sameSource(as: $1.source) && $0.replacement.utf8.elementsEqual($1.replacement.utf8)
+                }
+        }
+    }
+
+    struct Prepared: Sendable {
+        let support: [URL: Data]
+        let draft: MarkdownDraft
+        let range: NSRange
+        let replacement: String
+        let expected: String
+    }
+
+    func prepare(_ index: Int, wording: [Int: String]) throws -> [Prepared] {
+        guard options.indices.contains(index), !wording.isEmpty, passages.allSatisfy(\.current)
+        else { throw MarkdownDraft.Failure.conflict }
+        let option = options[index]
+        var support: [URL: Data] = [:]
+        let changes = try wording.map { id, text -> (RelatedPassage, String) in
+            guard option.edits.indices.contains(id), !text.contains("\0"),
+                !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                !text.utf8.elementsEqual(option.edits[id].source.quote.utf8)
+            else { throw MarkdownDraft.Failure.conflict }
+            if option.origin == .link {
+                let edit = option.edits[id]
+                let verified = IntegrityLinkOptions.evidence(for: edit, in: report)
+                guard !verified.isEmpty, text.utf8.elementsEqual(edit.replacement.utf8) else {
+                    throw MarkdownDraft.Failure.conflict
+                }
+                support.merge(verified) { old, _ in old }
+            }
+            return (option.edits[id].source, MarkdownDraft.normalized(text))
+        }
+        let files = Dictionary(grouping: changes) { $0.0.url }
+        return try files.keys.sorted(by: { $0.path < $1.path }).map { url in
+            let draft = try MarkdownDraft(contentsOf: url)
+            guard let bytes = draft.savedBytes, let source = String(data: bytes, encoding: .utf8),
+                let rows = files[url]?.sorted(by: { $0.0.range.location > $1.0.range.location })
+            else { throw MarkdownDraft.Failure.conflict }
+            let updated = NSMutableString(string: draft.text)
+            var upper = 0
+            var lower = updated.length
+            for (passage, text) in rows {
+                guard passage.bytes == bytes, let range = draft.selection(passage.range, in: source),
+                    NSMaxRange(range) <= lower,
+                    updated.substring(with: range).utf8.elementsEqual(MarkdownDraft.normalized(passage.quote).utf8)
+                else { throw MarkdownDraft.Failure.conflict }
+                upper = max(upper, NSMaxRange(range))
+                lower = range.location
+                updated.replaceCharacters(in: range, with: text)
+            }
+            let expected = updated as String
+            guard upper >= lower, expected.utf8.count <= ReaderFileData.markdownLimit, expected != draft.text else {
+                throw MarkdownDraft.Failure.conflict
+            }
+            let range = NSRange(location: lower, length: upper - lower)
+            let newLength = range.length + updated.length - draft.text.utf16.count
+            let replacement = updated.substring(with: NSRange(location: lower, length: newLength))
+            return Prepared(support: support, draft: draft, range: range, replacement: replacement, expected: expected)
+        }
+    }
+}

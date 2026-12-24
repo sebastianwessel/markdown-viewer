@@ -1,0 +1,7 @@
+"checking" = "Verifica in corso…";
+"done" = "Nessun nuovo problema rilevato nelle pagine controllate.";
+"attention" = "Verifica modifiche · %ld";
+"partial" = "Verifica parziale";
+"retry" = "Verifica non riuscita · Riprova";
+"which" = "Quale istruzione va applicata?";
+"restore" = "Ripristina il testo precedente";

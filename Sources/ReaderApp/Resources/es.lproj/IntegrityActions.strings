@@ -1,0 +1,7 @@
+"checking" = "Comprobando cambios…";
+"done" = "No se encontraron problemas nuevos en las páginas revisadas.";
+"attention" = "Revisar cambios · %ld";
+"partial" = "Revisión parcial";
+"retry" = "Error · Reintentar";
+"which" = "¿Qué instrucción se debe aplicar?";
+"restore" = "Restaurar el texto anterior";

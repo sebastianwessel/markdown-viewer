@@ -46,7 +46,7 @@ struct PassageLibrary: Sendable {
         let canSample: Bool
     }
 
-    struct Link: Sendable {
+    struct Link: Hashable, Sendable {
         let line: Int
         let target: String
         let fragment: String?
@@ -149,7 +149,16 @@ struct PassageLibrary: Sendable {
                 if !rest.isEmpty { truncated = true }
             }
             lines = found
-            var incomplete = truncated || start < raw.length
+            let parsed = try Self.references(in: source, diagram: diagram, skip: header?.sourceLineCount ?? 0)
+            links = parsed.links
+            partial = truncated || start < raw.length || parsed.incomplete
+        }
+
+        /// Both detection and proposed repairs must agree on which Markdown
+        /// destinations are links, including multi-line comments and code.
+        static func references(in source: String, diagram: Bool, skip: Int) throws -> (links: [Link], incomplete: Bool)
+        {
+            var incomplete = false
             var references = [Link]()
             if !diagram && source.contains("[") {
                 if let parsed = try? AttributedString(
@@ -162,7 +171,7 @@ struct PassageLibrary: Sendable {
                             break
                         }
                         guard run.imageURL == nil, let line = run.markdownSourcePosition?.startLine,
-                            line > (header?.sourceLineCount ?? 0)
+                            line > skip
                         else { continue }
                         if let url = run.link, url.scheme == nil, url.host == nil, url.query == nil,
                             !url.path.isEmpty || url.fragment != nil, !url.path.hasPrefix("/"),
@@ -198,8 +207,7 @@ struct PassageLibrary: Sendable {
                     incomplete = true
                 }
             }
-            links = references
-            partial = incomplete
+            return (references, incomplete)
         }
 
         func heading(at location: Int) -> String? {

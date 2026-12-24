@@ -10,6 +10,29 @@ A question can require several answers and affect multiple files. Preserve prior
 
 Find can search an explicitly opened folder without a provider. Restoring a browsing location cannot grant access to new sources. Review documents distinguishes candidates from confirmed conflicts and makes incomplete coverage actionable. Field names, owner names and sample values belong to the documents and must never be hardcoded.
 
+### When a saved instruction affects another page
+
+```mermaid
+flowchart TD
+    Save[Save in an opened project] --> Check[Compare saved pages with earlier versions]
+    Check -->|New concern| Focus[Show affected passages]
+    Check -->|Incomplete| Scope[Inspect coverage or retry]
+    Focus -->|Evidence supports a change| Choice[Review options and refine wording]
+    Focus -->|Decision needed| Question[Draft a question with sources]
+    Question --> Comments[Keep private or share deliberately]
+    Comments -->|Decision reached| Choice
+    Choice --> Drafts[Accept as undoable drafts]
+    Drafts --> Save
+    Save --> Outgoing[Choose what to publish]
+    Outgoing --> Projection[Check only the proposed commit]
+    Projection -->|Correction left out| Include[Review matching correction]
+    Include --> Outgoing
+    Projection -->|Needs revision| Focus
+    Projection -->|Reviewed| Confirm[Confirm publication]
+```
+
+A visitor card says 30 days and the handbook says 60. The person decides which rule applies and can exclude a page with a different audience. A previous version can justify offering a restoration. It cannot establish that the earlier policy is still authoritative. A check on this Mac does not contact a teammate or a model.
+
 ## Native workspace
 
 The top of the window names the work you want to do. **Work** shows the current file or the folder when no file is open, **Comments** brings together the questions that need attention and **Pull Requests** handles a GitHub review. Select files or a known review from the left. Read, Edit and Compare belong to the file beside its name. Opening a conversation does not advance a checkpoint, save the editor or send a message.
@@ -223,7 +246,7 @@ flowchart TD
     File[Open a file] --> Read[Read in place]
     Folder[Open a folder] --> Browse[Browse documents]
     Browse --> Read
-    Browse --> Check[Check documents]
+    Browse --> Check[Review documents]
     Check --> Issue[Choose a finding]
     Read --> Mark[Explain a selection]
     Mark --> Answer[Answer and evidence]
@@ -236,7 +259,7 @@ flowchart TD
 | --- | --- | --- | --- |
 | Understand a file | Finder, Open or a document link | Text at my last position, no setup | Select → **Explain**. A direct answer and its sources appear beside the text. **Find passages** stays local. |
 | Understand a folder | Open Folder, then a document | Files, current path, links | A selection can draw on the authorized folder. I can compare the sources without starting a full check. |
-| Keep guidance consistent | **Check documents** under the folder name or in File | “Find broken links, conflicting instructions and missing context in Atlas.” Name what was actually checked locally. Separate possible issues from verified broken links. | Choose a finding → inspect evidence → **Review wording** or **Ask the team**. Return to the same filtered list. |
+| Keep guidance consistent | **Review documents** in the sidebar or the Review menu | “Find broken links, conflicting instructions and missing context in Atlas.” Name what was actually checked locally. Separate possible issues from verified broken links. | Choose a finding → inspect evidence → **Review options** or **Draft a question**. Return to the same filtered list. |
 | Write or extend guidance | **Edit** on a local file or **New document** in the folder | One editable draft per file. Live and Source show the same text. | Save, then **Review my changes** at the folder. Select files, inspect the combined change, create a branch if needed and preview the PR. Ordinary Save ends a standalone edit. |
 | Review another person's work | A PR link, a known row under Reviews, or Open Review | Request title and outcome first, unresolved questions and changes since my last visit | Inspect change → **Draft suggestion** or **Ask a question** → **Review and send**. I can finish reading without sending anything. |
 | Respond to feedback | My review or a link to a discussion | Latest unanswered request, decision and affected passages | Reply, disagree, or **Review proposed changes**. Verify local access before editing. Save and review the update. Return to the discussion after publication. |
@@ -249,7 +272,7 @@ A plain file has no empty Reviews section, Git controls, graph or mandatory conv
  Files    Back   Atlas / Handover #10                    Find    Inspector
  ──────────────────────────────────────────────────────────────────────────
  Comments        Handover #10      desk.md              Outline  Notes  Assistant
- Check documents
+ Review documents
                  When do we stop waiting?               Wait up to 20 seconds
  Reviews         Decision · From the start of export    from the start of export.
    Handover #10

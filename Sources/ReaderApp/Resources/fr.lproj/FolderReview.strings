@@ -38,3 +38,13 @@
 "unit" = "La définition en lien précise l’unité. Vérifiez la valeur séparément.";
 "verified" = "Enregistré et vérifié avec la définition · %@";
 "failed" = "Impossible de vérifier ce dossier. Vérifiez vos droits d’accès et réessayez.";
+"integrity" = "Après enregistrement";
+"outgoing" = "Avant le partage";
+"reviewOptions" = "Voir les options";
+"reviewOutgoingAgain" = "Le texte enregistré a changé. Vérifiez à nouveau votre sélection avant le partage.";
+"checkEdits" = "Vérifiez les modifications. Choisissez une correction ou préparez une question.";
+"noNewFindings" = "Aucun nouveau problème détecté dans les passages vérifiés.";
+"partialCheck" = "Certaines modifications n’ont pas pu être vérifiées.";
+"gap" = "Information manquante";
+"gapQuestion" = "Quelle information manque dans « %@ » ?";
+"linkQuestion" = "Où doit mener « %@ » ?";

@@ -6,6 +6,7 @@ Capture new feedback here while work is in progress. Use [GitHub Issues](https:/
 
 ## Team knowledge maintenance
 
+- [x] [Check integrity after changes](reader.md#integrity-after-a-change). Checked focused review, proposed repairs, undo, repeated saves, incomplete scope and a saved correction excluded from the outgoing selection. See [verification and limits](verification.md#integrity-after-a-change).
 - [x] [Keep a question and its verified outcome together](workspace-journeys.md#following-one-decision) across Work, Comments and Pull Requests. Checked launch scope, draft selection, folder search, follow-up context, partial results, linked new pages, grouped saving and delivery recovery. See [verification and limits](verification.md#following-one-decision).
 - [ ] Revisit differences with no shared subject wording. The [independent examples](verification.md#following-one-decision) still miss two differently worded return policies. Evaluate on new cases alongside equivalent durations, distinct audiences and historical controls.
 - [ ] Observe first-time readers finding a rule, asking privately, sharing, correcting two pages and resuming after interruption. Check whether they can name the audience, affected pages and open work. Compare steps, changes of focus and unintended actions.

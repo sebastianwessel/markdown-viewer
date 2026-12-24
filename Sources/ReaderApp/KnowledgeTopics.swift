@@ -183,6 +183,11 @@ struct KnowledgeTopics {
             if let activeTask { entries[activeTask].links += linked }
             let passage = page.excerpt(line)
             let task = technical ? nil : line.text.firstMatch(of: #/^ {0,3}[-*+]\s+\[ \]\s+(.+)/#).map { String($0.1) }
+            if task == nil, !diagram, fence == nil, !line.text.hasPrefix("    "), !line.text.hasPrefix("\t"),
+                KnowledgeRule.hasMissingValue(body, header: header?.quote)
+            {
+                review.record(.gap, body, passage, header.map { [$0] } ?? [])
+            }
             // Keep explicit tasks, including short ones. Exclude headings,
             // tables of links and repeated navigation links from topic evidence.
             guard

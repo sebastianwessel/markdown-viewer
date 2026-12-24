@@ -1,0 +1,7 @@
+"checking" = "Checking changes…";
+"done" = "No new issues found in the checked pages.";
+"attention" = "Review changes · %ld";
+"partial" = "Check incomplete";
+"retry" = "Check failed · Retry";
+"which" = "Which instruction should apply?";
+"restore" = "Restore earlier wording";

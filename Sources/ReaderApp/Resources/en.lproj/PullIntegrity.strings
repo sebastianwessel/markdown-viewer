@@ -1,0 +1,13 @@
+"noFolder" = "Open a folder to check related pages.";
+"checking" = "Checking the selected changes…";
+"clear" = "No new issues found · %ld files checked";
+"partial" = "Incomplete check · %ld files checked";
+"failed" = "Couldn’t check the selected changes. Verify folder access.";
+"keep" = "Keep changes";
+"continue" = "Continue anyway";
+"selection" = "What would change in the published pages";
+"inspect" = "Show change";
+"fix" = "Close and review fixes…";
+"return" = "Nothing will be sent. Save the corrections and reopen the review.";
+"different" = "These passages differ from the saved pages. Review the selected changes or cancel and adjust the files before publishing.";
+"include" = "Include %@";

@@ -36,11 +36,10 @@ struct KnowledgeFix: Sendable {
         return matches.count == 1 ? matches.first : nil
     }
 
-    static func find(in library: PassageLibrary) throws -> [KnowledgeFix] {
-        try find(in: library, origin: nil)
-    }
-
-    static func find(in library: PassageLibrary, origin: PassageLibrary.Page?) throws -> [KnowledgeFix] {
+    static func find(
+        in library: PassageLibrary, origin: PassageLibrary.Page?,
+        missingUnit: ((RelatedPassage) -> Void)? = nil
+    ) throws -> [KnowledgeFix] {
         let directory = PassageLibrary.Directory(library)
         let admitted = Dictionary(uniqueKeysWithValues: library.documents.map { ($0.file, $0.data) })
         var parsed = [URL: AssistantClarity.Durations]()
@@ -61,7 +60,7 @@ struct KnowledgeFix: Sendable {
             }
         for page in pages {
             try Task.checkCancellation()
-            guard !TeamQuestions.isRecord(page.url, bytes: page.bytes), !page.links.isEmpty,
+            guard !TeamQuestions.isRecord(page.url, bytes: page.bytes), !page.links.isEmpty || missingUnit != nil,
                 !page.partial, !ReaderMedia.isMermaidFile(page.url)
             else { continue }
             let source = durations(page)
@@ -72,8 +71,9 @@ struct KnowledgeFix: Sendable {
                 let targets = directory.targets(link, from: page)
                 // A missing or unreadable local instruction may contain a
                 // competing definition. Never infer agreement from omission.
+                let markdown = ReaderView.isMarkdownFile(URL(fileURLWithPath: link.target, isDirectory: false))
                 if targets.count > 1 || (link.wiki && library.coverage.partial)
-                    || (targets.isEmpty && (link.wiki || ReaderView.isMarkdownFile(URL(fileURLWithPath: link.target))))
+                    || (targets.isEmpty && (link.wiki || markdown))
                 {
                     unchecked = true
                     break
@@ -84,13 +84,17 @@ struct KnowledgeFix: Sendable {
                 if let page = library.pages[target], TeamQuestions.isRecord(target, bytes: page.bytes) { continue }
                 linked[target, default: []].insert(link.fragment ?? "")
             }
-            guard !unchecked, !linked.isEmpty else { continue }
+            guard !unchecked else { continue }
             let references = linked.keys.compactMap { url -> AssistantClarity.Durations? in
                 guard let page = library.pages[url], !page.partial, admitted[url] == page.bytes
                 else { return nil }
                 return durations(page)
             }
             guard references.count == linked.count else { continue }
+            if let missingUnit {
+                for passage in source.unqualified(in: references) { missingUnit(passage) }
+            }
+            guard !references.isEmpty else { continue }
             for fix in source.fixes(using: references) {
                 guard let anchors = linked[fix.evidence.url], let target = library.pages[fix.evidence.url] else {
                     continue

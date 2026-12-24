@@ -16,7 +16,7 @@ struct KnowledgeWindow: Equatable, Sendable {
 /// never approves an interpretation, grants access or creates a review request.
 struct KnowledgeIndex: Sendable {
     enum Kind: String, Sendable, CaseIterable {
-        case clarification, missingLink, missingHeading, ambiguous, repeated, changedCopy, task, topic
+        case clarification, missingLink, missingHeading, ambiguous, repeated, changedCopy, gap, task, topic
     }
 
     struct Issue: Identifiable, Sendable {
@@ -37,9 +37,9 @@ struct KnowledgeIndex: Sendable {
     var skippedFiles: [String] { inventory.skipped }
     let partialFiles: [String]
     private let dependents: [String: Set<String>]
-    private let window: KnowledgeWindow
-    private let inventory: RelatedPassageInventory
-    fileprivate let library: PassageLibrary
+    let window: KnowledgeWindow
+    let inventory: RelatedPassageInventory
+    let library: PassageLibrary
 
     /// Only immediate references in the admitted pages count. Links are not
     /// transitive evidence, and newly scanned batches are not edits.
@@ -113,10 +113,21 @@ struct KnowledgeIndex: Sendable {
         let window = prior?.nextWindow(action) ?? KnowledgeWindow()
         let inventory = try RelatedPassageInventory.scan(
             root: root, previous: prior?.library.documents ?? [], review: window)
+        return try build(
+            root: root, inventory: inventory, window: window, prior: prior, progress: progress)
+    }
+
+    /// Both the local review and an explicitly supplied pair of revisions use
+    /// exactly the same parsing, link checks, evidence and issue limits.
+    static func build(
+        root: URL, inventory: RelatedPassageInventory, window: KnowledgeWindow,
+        prior: KnowledgeIndex? = nil, progress: (@Sendable (Int) -> Void)? = nil
+    ) throws -> Self {
         let documents = inventory.documents.sorted { $0.file.path < $1.file.path }
         if let prior, prior.window == window, prior.inventory.coverage == inventory.coverage,
             prior.inventory.skipped == inventory.skipped,
             prior.inventory.entries == inventory.entries,
+            prior.inventory.includesDiagrams == inventory.includesDiagrams,
             prior.inventory.enumeratedFolders == inventory.enumeratedFolders,
             prior.library.matches(documents)
         {
@@ -127,7 +138,9 @@ struct KnowledgeIndex: Sendable {
             root: root, documents: documents, coverage: inventory.coverage, previous: prior?.library)
         var review = Review(root: root, coverage: library.coverage)
         let directory = PassageLibrary.Directory(library)
-        let fixes = try KnowledgeFix.find(in: library)
+        let fixes = try KnowledgeFix.find(in: library, origin: nil) { passage in
+            review.record(.gap, passage.quote, passage, [])
+        }
         for fix in fixes {
             review.record(.clarification, fix.source.quote, fix.source, [fix.evidence])
         }
@@ -160,7 +173,7 @@ extension KnowledgeIndex.Kind {
         switch self {
         case .clarification, .missingLink, .missingHeading: 0
         case .ambiguous: 1
-        case .changedCopy: 2
+        case .changedCopy, .gap: 2
         case .task: 3
         case .topic: 4
         case .repeated: 5
@@ -245,11 +258,13 @@ extension KnowledgeIndex {
                 let source = page.excerpt(line)
                 let hits = directory.targets(link, from: page)
                 if hits.isEmpty {
-                    guard let path = directory.relativePath(link, from: page),
-                        ProjectDocumentIndex.isDocument(root.appendingPathComponent(path, isDirectory: false)),
+                    guard let path = directory.relativePath(link, from: page) else { continue }
+                    let file = root.appendingPathComponent(path, isDirectory: false)
+                    guard ProjectDocumentIndex.isDocument(file),
+                        inventory.includesDiagrams || !ReaderMedia.isMermaidFile(file),
                         inventory.confirmsMissing(path)
                     else { continue }
-                    dependents[root.appendingPathComponent(path).path, default: []].insert(page.url.path)
+                    dependents[file.path, default: []].insert(page.url.path)
                     record(.missingLink, label, source, [])
                 } else if hits.count > 1 {
                     let choices = hits.sorted { $0.path < $1.path }.prefix(8).compactMap {
@@ -295,6 +310,7 @@ extension KnowledgeIndex {
 /// refresh always rechecks admission. Serialization keeps concurrent
 /// refreshes from parsing the same generation independently.
 actor KnowledgeSession {
+    nonisolated let integrity = KnowledgeIntegrityScopes()
     private var cached: KnowledgeIndex?
     private var identity: ProjectFolderIdentity?
 

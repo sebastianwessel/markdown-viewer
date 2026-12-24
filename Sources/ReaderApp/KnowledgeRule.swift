@@ -3,18 +3,78 @@ import Foundation
 /// Local clues for a side-by-side check. A difference is never proof of a conflict
 /// and never enough to pick an authoritative instruction or write a correction.
 struct KnowledgeRule {
+    /// Only an explicit placeholder or an explicitly required field is a gap.
+    /// Blank optional cells, everyday prose, quoted code and ordinary labels
+    /// introducing a list are insufficient evidence.
+    static func hasMissingValue(_ text: String, header: String?) -> Bool {
+        func required(_ label: String) -> Bool {
+            let markers: Set<String> = [
+                "required", "mandatory", "erforderlich", "pflichtfeld", "obligatoire", "obligatorio", "obligatoria",
+                "obbligatorio", "obbligatoria", "υποχρεωτικό", "必須", "必填", "مطلوب",
+            ]
+            return label.lowercased().matches(of: #/[\[(]([^\])]+)[\])]/#).contains {
+                markers.contains($0.1.trimmingCharacters(in: .whitespaces))
+            }
+        }
+        func placeholder(_ value: String) -> Bool {
+            let token = value.trimmingCharacters(in: CharacterSet(charactersIn: " \t*[]()_."))
+            return ["TBD", "TODO", "TBA", "FIXME", "???"].contains(token)
+        }
+        if let header {
+            guard !header.contains("\\|"), !text.contains("\\|") else { return false }
+            let labels = header.split(separator: "|", omittingEmptySubsequences: false)
+            let cells = text.split(separator: "|", omittingEmptySubsequences: false)
+            guard cells.count == labels.count else { return false }
+            return zip(labels, cells).contains { label, cell in
+                let value = cell.trimmingCharacters(in: .whitespaces)
+                return placeholder(value) || (value.isEmpty && required(String(label)))
+            }
+        }
+        guard text.contains(":") || text.contains("：") || text.contains("=") else {
+            return placeholder(text)
+        }
+        guard let divider = text.lastIndex(where: { ":：=".contains($0) }) else { return false }
+        let value = text[text.index(after: divider)...].trimmingCharacters(in: .whitespaces)
+        return placeholder(value) || (value.isEmpty && required(String(text[..<divider])))
+    }
+
     private struct Amount {
         let label: String
         let value: String
         let dimension: String
         let column: String?
+        let range: NSRange
+        let boundary: Int?
+
+        /// A strict boundary excludes the stated value. Keep the comparison
+        /// phrase attached to its number, including when preparing a choice.
+        /// The alternatives group equivalent upper and lower bounds.
+        private static let comparison = try? NSRegularExpression(
+            pattern: #"(?i)(?:(>=|≥|(?<![\p{L}_])(?:at least|mindestens|au moins|al menos|almeno))"#
+                + #"|(>|(?<![\p{L}_])(?:above|more than|greater than|über|mehr als|plus de|más de|oltre))"#
+                + #"|(<=|≤|(?<![\p{L}_])(?:at most|höchstens|au plus|como máximo|al massimo))"#
+                + #"|(<|(?<![\p{L}_])(?:below|less than|under|unter|weniger als|moins de|menos de|meno di)))\h*$"#
+        )
+
+        func agrees(with other: Self) -> Bool {
+            boundary == other.boundary && dimension == other.dimension && value == other.value
+        }
 
         init(_ text: NSString, match: NSTextCheckingResult, header: String?) {
             func capture(_ i: Int) -> String {
                 let range = match.range(at: i)
                 return range.location == NSNotFound ? "" : text.substring(with: range)
             }
-            label = text.substring(with: match.range)
+            if let sign = Self.comparison?.firstMatch(
+                in: text as String, range: NSRange(0..<match.range.location))
+            {
+                boundary = (1..<sign.numberOfRanges).first { sign.range(at: $0).location != NSNotFound }
+                range = NSUnionRange(sign.range, match.range)
+            } else {
+                boundary = nil
+                range = match.range
+            }
+            label = text.substring(with: range)
             let number = capture(2)
             var duration = capture(4).isEmpty ? nil : PassageFacts.durationSymbol(capture(4))
             var field: String?
@@ -140,7 +200,8 @@ struct KnowledgeRule {
                 !(item.dimension.isEmpty && item.value.wholeMatch(of: #/[12]\d{3}/#) != nil),
                 !(body[..<span.lowerBound].last.map { $0.isASCII && ($0.isLetter || $0 == "_") } ?? false)
             else { continue }
-            masked.replaceCharacters(in: match.range, with: "{\(item.dimension)}")
+            let prefix = item.boundary == nil ? "" : "comparison "
+            masked.replaceCharacters(in: item.range, with: "{\(prefix)\(item.dimension)}")
             readings.append(item)
         }
         amounts = readings.reversed()
@@ -162,7 +223,7 @@ struct KnowledgeRule {
             return false
         }
         if frame == other.frame, !amounts.isEmpty {
-            return amounts.map(\.value) != other.amounts.map(\.value)
+            return !amounts.elementsEqual(other.amounts, by: { $0.agrees(with: $1) })
         }
         let shared = subject.intersection(other.subject)
         if tableHeader != nil || other.tableHeader != nil {
@@ -197,16 +258,25 @@ struct KnowledgeRule {
         return !Self.subjects([leading.lowercased()]).isDisjoint(with: prose)
     }
 
-    /// A specific question is safe only when each side has a single, comparable
-    /// quantity. More complicated groups keep the open-ended clarification.
-    static func alternatives(in rows: [String]) -> [String]? {
-        let values = rows.compactMap { row -> Amount? in
-            guard let rule = Self(row, header: nil, scope: [:]), rule.amounts.count == 1 else { return nil }
-            return rule.amounts[0]
-        }
-        guard values.count == 2, values[0].dimension == values[1].dimension,
-            values[0].value != values[1].value
+    /// Ask about one differing quantity. A second unchanged condition remains
+    /// intact. Never propose changing a bare number to fix a boundary mismatch.
+    static func alternatives(in rows: [String], requireSameFrame: Bool = false) -> [String]? {
+        guard rows.count == 2, let first = Self(rows[0], header: nil, scope: [:]),
+            let second = Self(rows[1], header: nil, scope: [:]),
+            first.amounts.count == second.amounts.count
         else { return nil }
-        return values.map(\.label)
+        let differences = zip(first.amounts, second.amounts).filter { !$0.agrees(with: $1) }
+        guard differences.count == 1, let (a, b) = differences.first, a.dimension == b.dimension,
+            first.frame == second.frame
+                || (first.amounts.count == 1 && a.boundary == nil && b.boundary == nil)
+        else { return nil }
+        if requireSameFrame {
+            guard first.frame == second.frame,
+                let span = rows[0].range(of: a.label, options: .literal),
+                rows[0].range(of: a.label, options: [.literal, .backwards]) == span,
+                rows[0].replacingCharacters(in: span, with: b.label).utf8.elementsEqual(rows[1].utf8)
+            else { return nil }
+        }
+        return [a.label, b.label]
     }
 }

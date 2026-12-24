@@ -38,3 +38,13 @@
 "unit" = "The linked definition supplies the unit. Check the value separately.";
 "verified" = "Saved and checked against the definition · %@";
 "failed" = "Couldn’t check this folder. Check access and try again.";
+"integrity" = "After saving";
+"outgoing" = "Before sharing";
+"reviewOptions" = "Review options";
+"reviewOutgoingAgain" = "The saved text changed. Check your selection again before sharing.";
+"checkEdits" = "Review what changed. Choose a fix or draft a question.";
+"noNewFindings" = "No new issues found in the checked passages.";
+"partialCheck" = "Some changes could not be checked.";
+"gap" = "Missing detail";
+"gapQuestion" = "What information is missing from “%@”?";
+"linkQuestion" = "Where should “%@” lead?";

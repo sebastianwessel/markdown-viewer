@@ -51,11 +51,11 @@ struct TeamQuestionRow: View {
 extension ReaderWindow {
     func reviewTeamQuestion(_ issue: KnowledgeIndex.Issue) {
         guard let folder = relatedPassages.folder, folder.authorized, let snapshot = folder.snapshot,
-            snapshot.issues.contains(where: { $0.id == issue.id && $0.fingerprint == issue.fingerprint })
+            folder.reviewEvidence.contains(where: { $0.id == issue.id && $0.fingerprint == issue.fingerprint })
         else { return }
         guard let item = snapshot.team.existing(for: issue) ?? TeamQuestion(issue: issue, root: folder.root)
         else { return }
-        presentTeamQuestion(item, folder: folder, suggest: issue.kind == .changedCopy)
+        presentTeamQuestion(item, folder: folder, suggestion: item.suggestedQuestion(for: issue))
     }
 
     func reviewTeamQuestion(_ record: TeamQuestion) {
@@ -66,7 +66,7 @@ extension ReaderWindow {
         presentTeamQuestion(item, folder: folder)
     }
 
-    private func presentTeamQuestion(_ item: TeamQuestion, folder: FolderReview, suggest: Bool = false) {
+    private func presentTeamQuestion(_ item: TeamQuestion, folder: FolderReview, suggestion: String? = nil) {
         guard let parent = window, parent.attachedSheet == nil, item.root == knowledgeRoot,
             let grant = ProjectFolderIdentity(item.root)
         else { return }
@@ -77,7 +77,7 @@ extension ReaderWindow {
         panel.isReleasedWhenClosed = false
         panel.title = knowledgeString(item.bytes == nil ? "ask" : "discussion")
         panel.contentMinSize = NSSize(width: 380, height: 345)
-        let sheet = TeamQuestionSheet(folder: folder, item: item, suggest: suggest, action: item.actions[0]) {
+        let sheet = TeamQuestionSheet(folder: folder, item: item, suggestion: suggestion, action: item.actions[0]) {
             [weak panel, weak self, weak folder] proposal, destination in
             guard let self, let panel, let parent = panel.sheetParent else { return false }
             guard let proposal else {
@@ -142,7 +142,7 @@ extension ReaderWindow {
 private struct TeamQuestionSheet: View {
     @ObservedObject var folder: FolderReview
     @State var item: TeamQuestion
-    let suggest: Bool
+    let suggestion: String?
     @State var action: TeamQuestion.Action
     let finish: @MainActor (TeamQuestion?, QuestionDestination) async -> Bool
     @AppStorage("FolderQuestionAuthor") private var savedAuthor = ""
@@ -161,7 +161,10 @@ private struct TeamQuestionSheet: View {
     private var proposal: TeamQuestion? { item.proposal(author: author, text: text, action: action, checked: checked) }
 
     var body: some View {
-        let update = folder.snapshot?.teamUpdate(for: item, action: action) ?? .conflict
+        let update =
+            folder.snapshot?.teamUpdate(
+                for: item, action: action, changes: folder.filter == .integrity ? folder.checkedChanges : nil
+            ) ?? .conflict
         VStack(alignment: .leading, spacing: 12) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
@@ -173,7 +176,7 @@ private struct TeamQuestionSheet: View {
                     } else {
                         history
                     }
-                    if fresh && suggest {
+                    if fresh && suggestion != nil {
                         DisclosureGroup {
                             evidence
                         } label: {
@@ -243,7 +246,7 @@ private struct TeamQuestionSheet: View {
                     remember = true
                 }
                 if fresh {
-                    if suggest && text.isEmpty { text = item.suggestedQuestion }
+                    if let suggestion, text.isEmpty { text = suggestion }
                     if item.owner.isEmpty { item.owner = item.suggestedOwner ?? "" }
                     composing = true
                 }

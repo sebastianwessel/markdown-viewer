@@ -22,6 +22,15 @@ final class AssistantDraftGroup {
     private(set) var checked = Set<URL>()
     private(set) var conflicts = Set<URL>()
 
+    init(approved: [URL], evidence: [URL: Data], root: URL) {
+        self.approved = approved
+        names = Dictionary(
+            uniqueKeysWithValues: evidence.keys.map {
+                ($0, $0.pathComponents.dropFirst(root.pathComponents.count).joined(separator: "/"))
+            })
+        expected = evidence
+    }
+
     init(project: AssistantProject, approved: [URL]) {
         self.approved = approved
         names = Dictionary(

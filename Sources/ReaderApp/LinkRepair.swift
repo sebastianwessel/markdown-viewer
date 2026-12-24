@@ -38,7 +38,7 @@ struct LinkRepair: Sendable {
     /// Link targets, never labels, are candidates. Validate each candidate against the native Markdown
     /// parser using a distinct probe filename. This rejects code, comments, images, escaped brackets,
     /// unused definitions and strings that merely look like links, even on a line with a real link.
-    private static let links = try? NSRegularExpression(
+    static let links = try? NSRegularExpression(
         pattern: #"(?:\]\(|^ {0,3}\[[^\]\r\n]+\]:)[ \t]*(?:<([^>\r\n]+)>|([^\s)>]+))"#,
         options: .anchorsMatchLines)
 

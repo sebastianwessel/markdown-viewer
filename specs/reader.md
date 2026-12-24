@@ -408,9 +408,19 @@ The App Store rehearsal described in `docs/app-store.md` uses a separate identit
 
 ## Folder review
 
+### Integrity after a change
+
+A save in an explicitly opened project starts an asynchronous local comparison of the saved instructions with their earlier versions. Include new pages, Save As, grouped approvals, moves, removals and incoming references within the admitted scope. Coalesce successive saves without losing earlier unresolved issues. Keep existing differences out of the new list. Revalidate the project identity, pages and sources before acting. A single-file launch never grants access to its neighbors.
+
+Show progress beside the project review action and a direct route to the affected passages. For a changed rule, prepare the alternatives with exact original and revised wording. For broken references or missing information, offer a verified target or restoration when possible. Keep the decision with the person. An approved edit opens as an undoable draft. Keep a question with its sources when a decision requires more evidence. Report partial checks, stopped work and failures honestly. Never silently send documents, edit, publish, or treat an empty result as proof of correctness.
+
+Before creating or updating a pull request, assess the selected outgoing text against the pinned base within authorized scope. Do not count unselected fixes. A changed selection invalidates the previous result. Keep local saving independent of delivery. Show affected passages and let the author return to corrections or explicitly proceed with acknowledged concerns.
+
+### Review all pages
+
 Compare short instructions in context, including units, scope, polarity, dates and exceptions. Show a candidate as worth checking. Never treat similarity alone as a conflict. Let the reader continue a partial inventory separately from refreshing an existing review. Re-evaluate directly dependent instructions as their supporting pages change. A folder question can stay on this Mac or be saved for others with an explicit audience explanation.
 
-The labeled **Review documents** button under the project name and **Review → Review documents** invoke the same action. It inspects saved local files in an explicitly opened project, narrowed to the active checkout where applicable. A loose file grants no folder access. Allow an empty folder and a folder with no selected document. Use the bounded, cancellable inventory in both distributions. Report checked files, unavailable inputs and incomplete coverage. Offer the Git change filter only when change information exists. A folder check requires no provider, account or network. Never initiate a send, edit or publication on inspection.
+The sidebar project review button and **Review → Review documents** open the same report. With new concerns the sidebar button opens the focused **After saving** view. Keep the full report available through **All results** and the Review menu. It inspects saved local files in an explicitly opened project, narrowed to the active checkout where applicable. A loose file grants no folder access. Allow an empty folder and a folder with no selected document. Use the bounded, cancellable inventory in both distributions. Report checked files, unavailable inputs and incomplete coverage. Offer the Git change filter only when change information exists. A folder check requires no provider, account or network. Never initiate a send, edit or publication on inspection.
 
 If a document or draft is open, create or return to a review tab for that project grant. Use the main area of an empty project window directly. Explain the scope beside the results and group actionable items by what the reader can do. Preserve the originating document and editor state. The sidebar, menu and keyboard path lead to the same report.
 

@@ -1,5 +1,16 @@
 # Verification
 
+## Integrity after a change
+
+24 December 2026 on this Mac · MD-KNOWLEDGE · MD-WRITE · MD-REVIEW-PULL
+
+- **From Save to a corrected draft.** In a mounted editor, changing the deadline for returning visitor badges from 24 to 48 hours raised one new concern in a second tab. Choosing the museum instruction prepared the 24-hour wording in the original tab. Disk still held 48. Undo, redo and Save and check restored the original bytes, including CRLF and emoji. The check cleared. Separate tests covered choosing a rule across several pages, excluding an exception, refining text, catching an external edit, retaining independent issues across rapid saves and keeping a loose file isolated.
+- **Evidence and gaps.** The folder tests exercised fictional Atlas and independent examples. Checks distinguished an inclusive boundary from a strict one, an omitted required field from an optional blank, and a lost definition from an established unit. Tests covered a moved page, an ambiguous alias, a renamed heading and an exact section restoration. A changed destination invalidated an earlier repair. An unrelated quantity or a lookalike link in code could not supply a replacement.
+- **Before sharing.** Local Git tests compared selected material to the pinned revision. Leaving out the saved policy correction exposed the difference between 15 and 45 days. Including it cleared the warning and changing the selection invalidated the previous decision. Checked separate topics in one file, unrelated edits in a companion file, a single-page proposal, restricted folder access and a replaced grant. No live GitHub review or provider was needed for these checks.
+- **Presentation.** Inspected native captures of folder results in light and dark appearances, the focused receipt-policy comparison and the ticket-office repair sheet. Checked the guide in local Chrome at 390 and 1310 pixels. Rechecked after keeping the action labels together in the caption.
+- **Verification.** All 69 focused tests passed. The full run passed 1,371 cases, skipped 12 opt-in cases and had zero failures across four XCTest bundles. Coverage mapping passed with 75,597 of 86,374 first-party Swift lines exercised (87.52%). Workflow, localization, website, Swift formatting, shell syntax and property list checks passed. The direct application and archive passed release preparation with local signing, macOS 26 minimum and SDK 27.3. The ZIP executable matched the executable in the build folder. Launch Services opened a separate Field Notes window. The release fixtures exercised retry and installation without publishing.
+- **Limits.** The comparison after saving uses earlier text in memory for the session. A fresh launch can review the whole folder or compare selected changes with Git. Unseen pages, implicit omissions and paraphrases without common wording can still escape the check. The independent return-policy example below remains open. VoiceOver, first-time use and two-person handoff with independent GitHub accounts still need observation.
+
 ## Following one decision
 
 24 December 2026 on this Mac · MD-WRITE · MD-WINDOW-DESIGN · MD-REVIEW-ASSISTANT · MD-REVIEW-PULL · MD-CONNECTED-REVIEW

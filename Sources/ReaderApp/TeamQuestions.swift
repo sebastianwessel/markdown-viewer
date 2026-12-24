@@ -34,7 +34,7 @@ struct TeamQuestions: Sendable {
     }
 
     func existing(for issue: KnowledgeIndex.Issue) -> TeamQuestion? {
-        guard let root = records.first?.root, issue.kind != .task, issue.kind != .clarification else { return nil }
+        guard let root = records.first?.root, issue.kind != .task else { return nil }
         let locations = TeamQuestion.locations(issue, in: root)
         let name = TeamQuestion.filename(issue, locations: locations)
         let matches = records.filter { item in
@@ -81,12 +81,21 @@ struct TeamQuestions: Sendable {
 extension KnowledgeIndex {
     /// Never change the intended action on reload. In particular, a resolution
     /// must not become a reopening if the sources revert to their checked state.
-    func teamUpdate(for item: TeamQuestion, action: TeamQuestion.Action) -> TeamQuestions.Update {
+    func teamUpdate(
+        for item: TeamQuestion, action: TeamQuestion.Action, changes: FolderIntegrity? = nil
+    ) -> TeamQuestions.Update {
         guard root == item.root else { return .conflict }
         let next = team.records.first { $0.id == item.id }
         if item.bytes == nil {
+            let evidence: [Issue]
+            if let changes {
+                guard changes.report.index.generation == generation else { return .conflict }
+                evidence = changes.issues
+            } else {
+                evidence = issues
+            }
             guard next == nil,
-                issues.contains(where: { issue in
+                evidence.contains(where: { issue in
                     issue.fingerprint == item.origin && team.existing(for: issue) == nil
                 })
             else { return .conflict }
@@ -209,6 +218,17 @@ struct TeamQuestion: Identifiable, Sendable {
             question = teamString("suggest")
         }
         return subject.map { $0 + " — " + question } ?? question
+    }
+
+    func suggestedQuestion(for issue: KnowledgeIndex.Issue) -> String? {
+        guard bytes == nil else { return nil }
+        let subject = issue.title.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        switch issue.kind {
+        case .changedCopy: return suggestedQuestion
+        case .gap, .clarification: return knowledgeString("gapQuestion", subject)
+        case .missingHeading, .missingLink, .ambiguous: return knowledgeString("linkQuestion", subject)
+        default: return nil
+        }
     }
 
     var sourcePaths: String {

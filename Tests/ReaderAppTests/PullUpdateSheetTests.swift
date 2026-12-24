@@ -60,6 +60,86 @@
             XCTAssertTrue(try condition())
         }
 
+        func testIntegrityWarningRequiresReviewAndClearsAfterIncludingBothPages() async throws {
+            let project = try PublicationFolder()
+            defer { try? project.remove() }
+            let parent = try window()
+            defer { parent.close() }
+            let draft = project.draft
+            var sent: [String] = []
+            PullUpdateSheet.present(
+                on: parent, integrity: project.grant, prepare: { draft },
+                publish: { [sha] proposal, _, _ in
+                    sent = proposal.selectedFiles.map(\.path)
+                    return .pushed(sha)
+                }, completion: { _ in })
+            let panel = try XCTUnwrap(parent.attachedSheet)
+            try await wait {
+                try self.visible(NSButton.self, in: panel).contains { $0.title == pullIntegrityString("keep") }
+            }
+            panel.setContentSize(panel.contentMinSize)
+            let publish = try button(pullUpdateString("publish"), in: panel)
+            XCTAssertFalse(publish.isEnabled)
+            _ = publish.sendAction(publish.action, to: publish.target)
+            XCTAssertTrue(sent.isEmpty)
+            let warning = try button(knowledgeString("reviewOptions"), in: panel)
+            let keep = try button(pullIntegrityString("keep"), in: panel)
+            XCTAssertFalse(warning.visibleRect.isEmpty)
+            XCTAssertFalse(keep.visibleRect.isEmpty)
+            XCTAssertEqual(keep.state, .off)
+            keep.performClick(nil)
+            XCTAssertTrue(publish.isEnabled)
+            try button(pullUpdateString("all"), in: panel).performClick(nil)
+            try await wait {
+                try self.visible(NSTextField.self, in: panel).contains {
+                    $0.stringValue == pullIntegrityString("clear", 2)
+                }
+            }
+            XCTAssertEqual(keep.state, .off)
+            XCTAssertTrue(keep.isHidden)
+            XCTAssertTrue(publish.isEnabled)
+            XCTAssertTrue(sent.isEmpty)
+            publish.performClick(nil)
+            try await wait { !sent.isEmpty }
+            XCTAssertEqual(sent, draft.files.map(\.path))
+            try await wait {
+                try self.visible(NSButton.self, in: panel).contains { $0.title == gitHubReviewString("Done") }
+            }
+            try button(gitHubReviewString("Done"), in: panel).performClick(nil)
+            try await wait { parent.attachedSheet == nil }
+        }
+
+        func testCreateReviewDoesNotAdvanceWhenCheckFailsAndRetryDoesNotSubmit() async throws {
+            let project = try PublicationFolder()
+            defer { try? project.remove() }
+            let parent = try window()
+            defer { parent.close() }
+            let setup = project.draft
+            let draft = PullUpdatePreview(
+                root: setup.root, files: setup.files, selection: [0], repository: setup.repository,
+                number: nil, branch: "manual", head: sha, login: setup.login, email: setup.email,
+                pendingCommit: nil, pendingMessage: nil, base: setup.base)
+            PullUpdateSheet.presentCreation(
+                on: parent, integrity: project.grant, prepare: { draft },
+                publish: { _, _, _, _ in
+                    XCTFail("No approval given")
+                    throw PullUpdateError.updateChanged
+                }, completion: { _ in XCTFail("Nothing should be sent") })
+            let panel = try XCTUnwrap(parent.attachedSheet)
+            func failed() throws -> Bool {
+                try visible(NSTextField.self, in: panel).contains { $0.stringValue == pullIntegrityString("failed") }
+            }
+            try await wait { try failed() }
+            let next = try button(pullUpdateString("continue"), in: panel)
+            XCTAssertFalse(next.isEnabled)
+            try button(pullRequestString("retry"), in: panel).performClick(nil)
+            try await wait { try failed() }
+            XCTAssertFalse(next.isEnabled)
+            XCTAssertEqual(try button(pullIntegrityString("continue"), in: panel).state, .off)
+            try button(reviewString("Cancel"), in: panel).performClick(nil)
+            try await wait { parent.attachedSheet == nil }
+        }
+
         func testTopicReviewSeparatesTwoChangesToTheSameDocumentAndSubmitsOnlyCheckedPassages() async throws {
             let parent = try window()
             defer { parent.close() }

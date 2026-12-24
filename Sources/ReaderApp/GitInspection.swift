@@ -372,6 +372,52 @@ struct GitInspection: Sendable {
         }
     }
 
+    /// Size unique blobs before reading them. Two bounded batch calls avoid
+    /// starting a process per revision, even on a frequently edited document.
+    func readMarkdownBlobs(
+        _ ids: [String], root: URL, byteLimit: Int, fileLimit: Int? = nil
+    ) throws -> [String: String] {
+        var seen = Set<String>()
+        let unique = ids.filter { seen.insert($0).inserted }
+        guard !unique.isEmpty else { return [:] }
+        guard unique.allSatisfy(GitInspection.isCommitID) else { throw GitInspectionError.failed }
+        func request(_ ids: [String]) -> Data { Data((ids.joined(separator: "\n") + "\n").utf8) }
+        let sizes = try run(["cat-file", "--batch-check"], in: root, input: request(unique))
+        var bytes = byteLimit
+        var blobs = [(id: String, size: Int)]()
+        for (id, line) in zip(unique, String(decoding: sizes, as: UTF8.self).split(separator: "\n")) {
+            let parts = line.split(separator: " ")
+            guard parts.count == 3, parts[0] == id, parts[1] == "blob",
+                let size = Int(parts[2]), size >= 0
+            else { break }
+            if let fileLimit, size > fileLimit || size > bytes { continue }
+            guard size <= bytes else { break }
+            bytes -= size
+            blobs.append((id, size))
+        }
+        guard !blobs.isEmpty else { return [:] }
+        let git = GitInspection(timeout: .seconds(8), outputLimit: byteLimit + sizes.count + blobs.count)
+        let raw = try git.run(["cat-file", "--batch"], in: root, input: request(blobs.map(\.id)))
+        var result = [String: String]()
+        var index = 0
+        for (id, size) in blobs {
+            try Task.checkCancellation()
+            let header = "\(id) blob \(size)\n"
+            guard raw[index...].starts(with: header.utf8) else { throw GitInspectionError.failed }
+            index += header.utf8.count
+            let end = index + size
+            guard end < raw.count, raw[end] == 10 else { throw GitInspectionError.failed }
+            let data = raw[index..<end]
+            index = end + 1
+            guard !data.contains(0), let text = String(data: data, encoding: .utf8) else {
+                if fileLimit != nil { continue }
+                break
+            }
+            result[id] = text
+        }
+        return result
+    }
+
     func matchesBlob(_ contents: Data, id: String) -> Bool {
         let header = Data("blob \(contents.count)\0".utf8)
         if id.count == 64 {

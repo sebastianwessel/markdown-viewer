@@ -133,15 +133,18 @@ extension WritingWindow {
             let result = await Task.detached(priority: .userInitiated) {
                 Result {
                     var updated = current
-                    try updated.save(text, to: url, replacingExisting: replacing)
-                    return updated
+                    let previous = try updated.save(text, to: url, replacingExisting: replacing)
+                    return (updated, previous)
                 }
             }.value
             pendingDestination = nil
             editor.isEditable = true
             switch result {
-            case .success(let saved):
+            case .success(let (saved, previous)):
                 didSave(saved)
+                if previous != saved.savedBytes {
+                    readerOwner?.checkSavedChanges([.init(url: url, before: previous, after: saved.savedBytes)])
+                }
                 editor.breakUndoCoalescing()
                 completion(!hasChanges)
             case .failure(let error):

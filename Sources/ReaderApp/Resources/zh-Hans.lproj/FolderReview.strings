@@ -38,3 +38,13 @@
 "unit" = "链接指向的定义给出了单位。请另行核实数值。";
 "verified" = "已保存并对照定义核实 · %@";
 "failed" = "无法检查此文件夹。请检查访问权限后重试。";
+"integrity" = "保存后";
+"outgoing" = "共享前";
+"reviewOptions" = "查看选项";
+"reviewOutgoingAgain" = "已保存的文本有变动。共享前请重新检查所选内容。";
+"checkEdits" = "检查修改内容，然后选择修正方案或起草问题。";
+"noNewFindings" = "在已检查的段落中没有发现新问题。";
+"partialCheck" = "部分修改无法检查。";
+"gap" = "信息缺失";
+"gapQuestion" = "“%@”缺少哪些信息？";
+"linkQuestion" = "“%@”应链接到哪里？";

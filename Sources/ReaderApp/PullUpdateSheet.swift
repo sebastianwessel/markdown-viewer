@@ -39,6 +39,8 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
     private var availableTopics: CommitTopics?
     private var topicSelection: TopicSelection?
     private var links: PullLinkedFiles?
+    private var integrityBar: PullIntegrityBar?
+    private var reviewAfterClosing: KnowledgeIntegrity?
     private let linkedFile = NSButton(title: handoffString("includeLinked"), target: nil, action: nil)
     private let titleRow = NSStackView()
     private let topicCount = NSTextField(labelWithString: "")
@@ -63,31 +65,57 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
     private var lastResult: PullUpdateResult?
 
     static func present(
-        on parent: NSWindow, scope: CommitTopics.Scope = .init(), prepare: @escaping Prepare,
+        on parent: NSWindow, scope: CommitTopics.Scope = .init(),
+        integrity: ReviewSources.Scope? = nil, review: @escaping (KnowledgeIntegrity) -> Void = { _ in },
+        prepare: @escaping Prepare,
         publish: @escaping Publish,
         completion: @escaping (PullUpdateResult) -> Void
     ) {
         PullUpdateSheet(action: .update(publish)).begin(
-            on: parent, scope: scope, prepare: prepare, completion: completion)
+            on: parent, scope: scope, integrity: integrity, review: review, prepare: prepare, completion: completion)
     }
 
     static func presentCreation(
-        on parent: NSWindow, scope: CommitTopics.Scope = .init(), prepare: @escaping Prepare,
+        on parent: NSWindow, scope: CommitTopics.Scope = .init(),
+        integrity: ReviewSources.Scope? = nil, review: @escaping (KnowledgeIntegrity) -> Void = { _ in },
+        prepare: @escaping Prepare,
         publish: @escaping PublishCreation,
         completion: @escaping (PullUpdateResult) -> Void
     ) {
         PullUpdateSheet(action: .create(publish)).begin(
-            on: parent, scope: scope, prepare: prepare, completion: completion)
+            on: parent, scope: scope, integrity: integrity, review: review, prepare: prepare, completion: completion)
     }
 
     private func begin(
-        on parent: NSWindow, scope: CommitTopics.Scope, prepare: @escaping Prepare,
+        on parent: NSWindow, scope: CommitTopics.Scope,
+        integrity: ReviewSources.Scope?, review: @escaping (KnowledgeIntegrity) -> Void, prepare: @escaping Prepare,
         completion: @escaping (PullUpdateResult) -> Void
     ) {
         guard parent.attachedSheet == nil else { return }
         topicScope = scope
+        if let integrity {
+            let bar = PullIntegrityBar(scope: integrity)
+            bar.changed = { [weak self] in self?.validate() }
+            bar.review = { [weak self] report in
+                guard let self, !self.publishing else { return }
+                self.reviewAfterClosing = report
+                self.close()
+            }
+            bar.inspect = { [weak self] issue in self?.inspectIssue(issue) }
+            bar.include = { [weak self] index in
+                guard let self else { return }
+                if self.writing { self.returnToReview() }
+                self.includeFile(index)
+            }
+            integrityBar = bar
+        }
         parent.beginSheet(panel) { [self] _ in
             loading?.cancel()
+            integrityBar?.stop()
+            if let reviewAfterClosing {
+                DispatchQueue.main.async { review(reviewAfterClosing) }
+                return
+            }
             if let lastResult { completion(lastResult) }
         }
         load(prepare)
@@ -262,6 +290,7 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
         }
         addRow(titleRow, at: 3)
         addRow(author, at: 4)
+        if let integrityBar { addRow(integrityBar, at: 5) }
         session.view.setContentHuggingPriority(.init(1), for: .vertical)
         panel.contentView?.layoutSubtreeIfNeeded()
         fileList?.scrollRowToVisible(row)
@@ -374,6 +403,37 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
         if session.reviewContexts.isEmpty && !publishing { finish(pullUpdateString("previewFailure")) }
     }
 
+    private func inspectIssue(_ issue: KnowledgeIndex.Issue) {
+        guard let draft = preview, !publishing else { return }
+        if writing { returnToReview() }
+        let passages = [issue.source] + issue.related
+        let paths = passages.compactMap { CheckpointFile.path(of: $0.url, in: draft.root) }
+        guard let index = draft.selection.first(where: { paths.contains(draft.files[$0].path) }) else { return }
+        if let topicSelection {
+            let path = draft.files[index].path
+            let parts = topicSelection.value.parts.filter { $0.included && $0.edit.path == path }
+            let match = parts.first { part in
+                !part.edit.replacement.isEmpty
+                    && passages.contains {
+                        $0.quote.contains(part.edit.replacement) || part.edit.replacement.contains($0.quote)
+                    }
+            }
+            if let part = match ?? parts.first { topicSelection.inspect(part) }
+        } else {
+            fileList?.selectRowIndexes([index], byExtendingSelection: false)
+            fileList?.scrollRowToVisible(index)
+            inspect(index)
+            let url = draft.root.appendingPathComponent(draft.files[index].path)
+            if let source = passages.first(where: { $0.url == url }),
+                let reader = session.reviewContexts.first(where: { $0.side == "current" })?.reader,
+                let range = reader.assistantDisplayRange(forSourceRange: source.range)
+            {
+                reader.revealRange(range)
+                session.followPassage(reader, range: range)
+            }
+        }
+    }
+
     @objc private func toggleSingleFile() {
         include(singleFile.state == .on ? [0] : [])
     }
@@ -389,6 +449,13 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
     @objc private func includeLinked() {
         guard !writing, !publishing, localCommit == nil, let draft = preview,
             let index = links?.missing(in: draft)
+        else { return }
+        includeFile(index)
+    }
+
+    private func includeFile(_ index: Int) {
+        guard !writing, !publishing, localCommit == nil, let draft = preview,
+            draft.files.indices.contains(index), !draft.selection.contains(index)
         else { return }
         if let topicSelection {
             let ids = topicSelection.value.parts.filter {
@@ -526,6 +593,9 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
             linkedFile.setAccessibilityHelp(warning)
             linkedFile.isHidden = writing
         }
+        if let integrityBar, localCommit == nil || preview.pendingCommit != nil {
+            if !integrityBar.permits(preview) { primary.isEnabled = false }
+        }
         // AppKit can clear the Return equivalent when the field editor takes focus.
         if primary.isEnabled {
             primary.keyEquivalent = "\r"
@@ -567,6 +637,7 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
             topicSelection.inspect(first)
         }
         publishing = true
+        integrityBar?.isHidden = true
         freezeSelection()
         summary.stringValue = text
         summary.setPullFieldReadOnly(true)
@@ -659,6 +730,7 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
                 freezeSelection(false)
             }
             cancel.isEnabled = true
+            integrityBar?.isHidden = false
             validate()
             report(errorMessage)
         } else {
@@ -674,6 +746,7 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
     }
 
     private func finish(_ message: String) {
+        integrityBar?.stop()
         freezeSelection()
         fileList?.isEnabled = false
         preview = nil

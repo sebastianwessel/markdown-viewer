@@ -1,0 +1,13 @@
+"noFolder" = "Öffne einen Ordner, um weitere Seiten zu prüfen.";
+"checking" = "Die ausgewählten Änderungen werden geprüft…";
+"clear" = "Keine neuen Probleme gefunden · %ld Dateien geprüft";
+"partial" = "Prüfung unvollständig · %ld Dateien geprüft";
+"failed" = "Prüfung fehlgeschlagen. Prüfe den Ordnerzugriff.";
+"keep" = "So belassen";
+"continue" = "Trotzdem fortfahren";
+"selection" = "So würden die Seiten veröffentlicht";
+"inspect" = "Änderung zeigen";
+"fix" = "Schließen und Korrekturen prüfen…";
+"return" = "Es wird nichts gesendet. Sichere die Korrekturen und öffne die Prüfung erneut.";
+"different" = "Diese Stellen weichen von den gesicherten Seiten ab. Prüfe die Auswahl oder brich ab, um die Dateien vor der Veröffentlichung anzupassen.";
+"include" = "%@ hinzufügen";

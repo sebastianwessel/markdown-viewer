@@ -386,7 +386,7 @@ final class TeamQuestionTests: XCTestCase {
         let issue = try XCTUnwrap(
             model.issues.first { $0.kind == .changedCopy && $0.source.quote.contains("export timeout") })
         model.selection = issue.id
-        model.act(on: issue)
+        model.act(on: issue, ask: true)
         let sheet = try XCTUnwrap(window.attachedSheet)
         try await Task.sleep(for: .milliseconds(250))
         sheet.contentView?.layoutSubtreeIfNeeded()

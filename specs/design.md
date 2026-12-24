@@ -4,6 +4,12 @@ See [Comments that lead to decisions](workspace-journeys.md) for the native work
 
 The document is the largest and most legible surface. Readers can navigate to a document, read it, edit it and review local edits or branch changes in the same window. The reading position and selection survive entering or leaving comparison.
 
+## Show consequences where the work started
+
+After saving, keep the insertion point and the active tab. Reuse the sidebar review action for progress and a short count. Offer the action near the document when the sidebar is collapsed. Show only concerns that need attention. State incomplete coverage even if some findings are available.
+
+For a choice between different rules, label the source and sentence together. Leave conflicting instructions unselected. Selecting a source reveals the exact proposed changes directly below it. Let the person refine the text, approve drafts, or keep the question in Comments. A second check in the publication preview follows the selected changes, including individual edits within one file.
+
 ## From an answer to a decision
 
 Keep destination names readable when the toolbar collapses. A folder search and its results occupy a work tab. A source visit opens the document and leaves results intact. Put the group action beside the question title. Use the filename for the source jump and keep editing and secondary actions in the row menu. Show a link for known GitHub delivery states. Never imply that saving a folder question notifies its owner.

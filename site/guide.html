@@ -259,6 +259,18 @@ brew upgrade --cask sebastianwessel/tap/markdown-viewer</code></pre>
         <summary>Which pages were checked?</summary>
         <p>Expand the file count to see any named pages that were skipped or checked in part. Choose <strong>Continue checking</strong> for the next group when offered. <strong>Cancel</strong> stops a scan and <strong>Check again</strong> refreshes it. A scan can miss a difference, especially if two pages use different words for the same rule.</p>
       </details>
+      <h3 id="after-saving">Check what your edit affects</h3>
+      <p>Save a page in a folder you opened. Markdown Viewer checks related pages on your Mac while you work. Choose <strong>Review changes</strong> to see new concerns under <strong>After saving</strong>. Switch to <strong>All results</strong> for the whole folder.</p>
+      <figure>
+        <button type="button" data-zoom disabled><img src="./assets/saved-review.webp" width="1990" height="1344" loading="lazy" decoding="async" alt="After saving, the parking policy says to keep receipts for 60 days and the welcome card says 30. Both lines are highlighted."></button>
+        <figcaption><span>Choose <strong>Review options</strong> to see a correction or <strong>Draft a question</strong> to ask which rule applies.</span></figcaption>
+      </figure>
+      <h3>Decide which instruction applies</h3>
+      <p>Compare the sources and select the instruction to keep. Review the proposed wording, adjust it or leave out pages with a different rule. <strong>Accept as draft</strong> opens the edits for inspection. You can undo them before you choose <strong>Save and check</strong>.</p>
+      <figure>
+        <button type="button" data-zoom disabled><img src="./assets/choose-rule.webp" width="1240" height="1020" loading="lazy" decoding="async" alt="Selecting 15 days for ticket stubs prepares a change from 45 to 15 days in Terms.md. The wording is editable."></button>
+        <figcaption>In this ticket office example, choosing the desk instruction prepares the matching edit to the terms. Nothing has been saved yet.</figcaption>
+      </figure>
       <h3>Follow an instruction to its source</h3>
       <p>Drag the canvas to pan, click a page to enlarge it or use <kbd>⌘0</kbd> to fit all the pages. A filename opens the original. Use <strong>Back</strong> to return.</p>
       <figure>
@@ -680,6 +692,9 @@ ATLAS_DEBUG=true
         <li>Click a change to compare <strong>Before this topic</strong> and <strong>After this topic</strong>. Check just the edits you want. Use <strong>…</strong> beside a change to move it to another topic or choose <strong>New Topic</strong> to split a group. Your comments keep their original topics.</li>
         <li>Check each <strong>Public commit title</strong>. Each selected topic becomes a separate commit. For a new pull request, edit the suggested title before publishing if needed. When you publish, the checked changes and public titles go to GitHub. Private topic names and comments stay on your Mac.</li>
       </ol>
+      <h3>Check what your team will receive</h3>
+      <p>When creating or updating a pull request in an opened project, the app checks the edits you selected. A correction left out of the selection won’t reach your team. Choose <strong>Include</strong> when offered to add it, or <strong>Close and review fixes…</strong> to work on a <a href="#after-saving">suggested correction</a>.</p>
+      <p>If a difference is intentional, choose <strong>Keep changes</strong>. If a check fails or covers only part of the project, review the gaps or retry before choosing <strong>Continue anyway</strong>. You still decide when to publish.</p>
       <h3 id="update-pull">Update an open pull request</h3>
       <p>Sign in as the author. Check the selected files. <strong>Include linked file</strong> adds a new page to your review when you choose it. After a confirmed update, look for <strong>Reply with update…</strong> on the open discussion. Check the wording before sending.</p>
       <p>Start on the PR’s source branch at its latest pushed commit. You need a saved Markdown file, a branch in the same repository as <code>origin</code> and permission to push.</p>

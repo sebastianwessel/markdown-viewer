@@ -36,7 +36,7 @@ final class WorkspaceFileActions {
                 switch action {
                 case .propose:
                     guard ReaderDistribution.current.supportsExternalTools else { return }
-                    try await propose(file, from: window)
+                    try await propose(file, from: window, reader: reader)
                 case .rename:
                     try checkAvailability(file)
                     guard let impact = await incomingLinks(file, reader: reader) else { return }
@@ -78,12 +78,16 @@ final class WorkspaceFileActions {
         }
     }
 
-    private func propose(_ file: WorkspaceFile, from window: NSWindow) async throws {
+    private func propose(_ file: WorkspaceFile, from window: NSWindow, reader: ReaderWindow) async throws {
         guard !isProposing else { throw WorkspaceFile.Failure.busy }
         isProposing = true
         defer { isProposing = false }
         let client = GitHubReviewClient(root: ReaderWindow.inferredRoot(for: file.url))
+        let scope = ReviewSources.Scope(root: client.root, grant: reader.knowledgeRoot)
         func checkEditor() throws {
+            guard reader.window === window,
+                scope.grant == nil || (scope.folder != nil && scope.grant == reader.knowledgeRoot)
+            else { throw FileProposal.Failure.changed }
             if let writer = writing.existing(for: file.url), writer.isSaving || writer.hasChanges {
                 throw FileProposal.Failure.unsaved
             }
@@ -97,10 +101,23 @@ final class WorkspaceFileActions {
         try checkEditor()
         guard window.isVisible, window.attachedSheet == nil else { return }
         let branch = "markdown-viewer/docs-" + UUID().uuidString.lowercased().prefix(12)
-        let result = await (try proposal.creationConfirmation(file: file.url, branch: branch, login: login))
-            .beginSheetModal(for: window)
+        var review: KnowledgeIntegrity?
+        let bar = PullIntegrityBar(scope: scope)
+        let alert = try proposal.creationConfirmation(file: file.url, branch: branch, login: login, integrity: bar)
+        bar.review = { [weak alert, weak window] report in
+            guard let alert, let window, window.attachedSheet === alert.window else { return }
+            review = report
+            window.endSheet(alert.window, returnCode: .cancel)
+        }
+        let result = await alert.beginSheetModal(for: window)
+        defer { bar.stop() }
+        if let review {
+            try checkEditor()
+            reader.showIntegrity(review, outgoing: true)
+            return
+        }
         let manual = login == nil ? result == .alertFirstButtonReturn : result == .alertSecondButtonReturn
-        guard manual || result == .alertFirstButtonReturn else { return }
+        guard manual || result == .alertFirstButtonReturn, bar.permits(proposal) else { return }
         let current = try await client.fileProposal(file)
         try checkEditor()
         guard window.isVisible, window.attachedSheet == nil else { return }
@@ -250,8 +267,15 @@ final class WorkspaceFileActions {
             isMoving = false
         }
         var cleanupFailed = false
+        var original: Data?
+        let scopes = Set(readers().compactMap { $0.integrityScope(for: file.url) })
         do {
             try await writing.reserveFiles([file.url, target].compactMap { $0 }) {
+                original = await Task.detached(priority: .userInitiated) {
+                    guard !scopes.isEmpty, WorkspaceFile.Version(file.url) == file.version else { return nil as Data? }
+                    return try? ReaderFileData.read(
+                        file.url, maximumBytes: RelatedPassageInventory.fileByteLimit, requireSingleLink: true)
+                }.value
                 try await Task.detached(priority: .userInitiated) {
                     _ = try file.perform(renameTo: name)
                 }.value
@@ -260,6 +284,15 @@ final class WorkspaceFileActions {
             throw WorkspaceFile.Failure.retainedNotes
         } catch ReviewStore.MoveFailure.cleanup {
             cleanupFailed = true
+        }
+        for scope in scopes {
+            if let original {
+                var changes = [KnowledgeIntegrity.Change(url: file.url, before: original, after: nil)]
+                if let target { changes.append(.init(url: target, before: nil, after: original)) }
+                scope.record(changes)
+            } else {
+                scope.unavailable(file.url)
+            }
         }
         for reader in readers() { reader.fileMoved(from: file.url, to: target) }
         if let target { NSDocumentController.shared.noteNewRecentDocumentURL(target) }

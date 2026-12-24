@@ -636,10 +636,8 @@ extension AssistantClarity {
                 score: 0, sourceLine: line.number)
         }
 
-        func fixes(using linked: [Self]) -> [KnowledgeFix] {
-            guard linked.allSatisfy({ !$0.review.partial }) else { return [] }
-            let eligible = linked.filter { $0.qualifiers == qualifiers }
-            return review.values.compactMap { value in
+        private func instructions() -> [(Value, RelatedPassage)] {
+            review.values.compactMap { value in
                 guard !Task.isCancelled, value.duration, value.insert != nil, review.definitions[value.key] == nil,
                     value.passage.text.range(
                         of: #"(?i)^(?:set|configure|use|setze|stellen sie|lege)\b"#, options: .regularExpression)
@@ -647,6 +645,24 @@ extension AssistantClarity {
                     Self.imperative.matches(value.passage.text),
                     let source = excerpt(value.passage)
                 else { return nil }
+                return (value, source)
+            }
+        }
+
+        /// A question is appropriate when no definition was found. If there
+        /// is a definition we cannot verify, do not claim the unit is absent.
+        func unqualified(in linked: [Self]) -> [RelatedPassage] {
+            guard !review.partial, linked.allSatisfy({ !$0.review.partial }) else { return [] }
+            return instructions().compactMap { value, source in
+                guard linked.allSatisfy({ $0.review.definitions[value.key] == nil }) else { return nil }
+                return source
+            }
+        }
+
+        func fixes(using linked: [Self]) -> [KnowledgeFix] {
+            guard linked.allSatisfy({ !$0.review.partial }) else { return [] }
+            let eligible = linked.filter { $0.qualifiers == qualifiers }
+            return instructions().compactMap { value, source in
                 let matches = eligible.filter { $0.review.definitions[value.key] != nil }
                 guard matches.count == 1, let reference = matches.first,
                     [nil, "approved", "accepted", "active", "current"].contains(reference.page.status),
