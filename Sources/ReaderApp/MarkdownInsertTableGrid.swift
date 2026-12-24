@@ -9,6 +9,7 @@ final class InsertTableGrid: NSObject, NSTextFieldDelegate {
 
     let controls = NSStackView()
     let scroll = ReviewScrollView()
+    var onDimensionsChanged: (() -> Void)?
     private let canvas = GridView()
     private let rows = NSStepper()
     private let columns = NSStepper()
@@ -18,6 +19,11 @@ final class InsertTableGrid: NSObject, NSTextFieldDelegate {
     private var alignment: [NSPopUpButton] = []
 
     var firstField: NSTextField? { fields.first?.first }
+    var removesContent: Bool {
+        fields.contains { row in
+            row.contains { $0.isHidden && !$0.stringValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        }
+    }
     private let rowHeight = ReaderChrome.actionSize + 4
     var preferredHeight: CGFloat {
         let visibleRows = min(6, max(4, rows.integerValue + 2))
@@ -57,7 +63,7 @@ final class InsertTableGrid: NSObject, NSTextFieldDelegate {
             stepper.valueWraps = false
             stepper.setAccessibilityLabel(title)
             stepper.target = self
-            stepper.action = #selector(resize)
+            stepper.action = #selector(changeDimensions)
             count.alignment = .right
             count.font = .monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .medium)
             count.widthAnchor.constraint(equalToConstant: 20).isActive = true
@@ -111,6 +117,15 @@ final class InsertTableGrid: NSObject, NSTextFieldDelegate {
         guard window.makeFirstResponder(destination) else { return false }
         destination.selectText(nil)
         return true
+    }
+
+    @objc private func changeDimensions() {
+        // Commit the active field editor before its cell can disappear.
+        if let window = canvas.window, window.firstResponder is NSTextView {
+            window.makeFirstResponder(nil)
+        }
+        resize()
+        onDimensionsChanged?()
     }
 
     /// Keep hidden fields so a step back restores their contents and alignment.

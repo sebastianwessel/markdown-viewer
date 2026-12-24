@@ -20,30 +20,50 @@ struct ShareQuestion: View {
 
 struct TeamQuestionRow: View {
     let item: TeamQuestion
+    var canShare: Bool? = nil
     let open: () -> Void
 
     var body: some View {
-        Button(action: open) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(verbatim: item.question).fontWeight(.medium).lineLimit(3)
-                Text(verbatim: item.sourcePaths)
-                    .font(.callout).foregroundStyle(.secondary)
-                    .lineLimit(2).truncationMode(.middle).help(item.sourcePaths)
-                if let latest = item.messages.last {
-                    Text(verbatim: latest.author + " · " + latest.text).lineLimit(2)
-                }
-                Label(
-                    item.status,
-                    systemImage: item.needsCheck
-                        ? "arrow.clockwise"
-                        : item.resolved ? "checkmark.circle" : "bubble.left.and.bubble.right"
-                )
-                .font(.callout).foregroundStyle(.secondary)
+        if let canShare {
+            ReviewResultRow {
+                summary
+            } actions: {
+                Button(knowledgeString("discussion"), action: open)
+                    .accessibilityLabel(knowledgeString("discussion") + " · " + item.question)
+                ShareQuestion(item: item).labelStyle(.iconOnly).disabled(!canShare)
             }
-            .padding(8)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .multilineTextAlignment(.leading).contentShape(Rectangle())
-        }.buttonStyle(.plain).reviewHover()
+        } else {
+            Button(action: open) {
+                HStack {
+                    summary
+                    Image(systemName: "chevron.forward").font(.callout.weight(.medium))
+                        .foregroundStyle(.secondary).accessibilityHidden(true)
+                }
+                .padding(8)
+                .multilineTextAlignment(.leading).contentShape(Rectangle())
+            }.buttonStyle(.plain).reviewHover()
+        }
+    }
+
+    private var summary: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(verbatim: item.question).fontWeight(.medium).lineLimit(3)
+            Text(verbatim: item.sourcePaths)
+                .font(.callout).foregroundStyle(.secondary)
+                .lineLimit(2).truncationMode(.middle).help(item.sourcePaths)
+            if let latest = item.messages.last {
+                Text(verbatim: latest.author + " · " + latest.text).lineLimit(2)
+            }
+            Label(
+                item.status,
+                systemImage: item.needsCheck
+                    ? "arrow.clockwise"
+                    : item.resolved ? "checkmark.circle" : "bubble.left.and.bubble.right"
+            )
+            .font(.callout).foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -76,8 +96,10 @@ extension ReaderWindow {
             styleMask: [.titled, .resizable], backing: .buffered, defer: false)
         panel.isReleasedWhenClosed = false
         panel.title = knowledgeString(item.bytes == nil ? "ask" : "discussion")
-        panel.contentMinSize = NSSize(width: 380, height: 345)
-        let sheet = TeamQuestionSheet(folder: folder, item: item, suggestion: suggestion, action: item.actions[0]) {
+        let sizing = ReviewSheetSize()
+        let sheet = TeamQuestionSheet(
+            sizing: sizing, folder: folder, item: item, suggestion: suggestion, action: item.actions[0]
+        ) {
             [weak panel, weak self, weak folder] proposal, destination in
             guard let self, let panel, let parent = panel.sheetParent else { return false }
             guard let proposal else {
@@ -128,11 +150,9 @@ extension ReaderWindow {
                 return false
             }
         }
-        let controller = NSHostingController(rootView: sheet)
-        controller.sizingOptions = []
-        panel.contentViewController = controller
-        panel.setContentSize(
-            NSSize(
+        sizing.install(
+            sheet, in: panel, minimum: NSSize(width: 380, height: 345),
+            preferred: NSSize(
                 width: min(490, max(380, parent.frame.width - 30)),
                 height: min(525, max(345, parent.frame.height - 95))))
         parent.beginSheet(panel) { _ in panel.orderOut(nil) }
@@ -140,6 +160,7 @@ extension ReaderWindow {
 }
 
 private struct TeamQuestionSheet: View {
+    let sizing: ReviewSheetSize
     @ObservedObject var folder: FolderReview
     @State var item: TeamQuestion
     let suggestion: String?
@@ -207,6 +228,7 @@ private struct TeamQuestionSheet: View {
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading).padding(3)
             }
+            .fitReviewSheet(sizing)
             .disabled(busy)
             if busy {
                 ReviewActivityLine(
@@ -220,7 +242,7 @@ private struct TeamQuestionSheet: View {
             }
             HStack {
                 Spacer()
-                Button(opening == nil ? localized("Cancel") : assistantString("Stop")) {
+                Button(opening == nil ? reviewString("Cancel") : assistantString("Stop")) {
                     if let opening {
                         opening.cancel()
                     } else {
@@ -236,6 +258,7 @@ private struct TeamQuestionSheet: View {
                             || (privateNote
                                 ? text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty : proposal == nil)
                     )
+                    .buttonStyle(.borderedProminent)
                     .keyboardShortcut(.defaultAction)
                 }
             }
@@ -323,6 +346,14 @@ private struct TeamQuestionSheet: View {
         }.textSelection(.enabled)
     }
 
+    private func participant(_ key: String, value: Binding<String>) -> some View {
+        let label = teamString(key)
+        return VStack(alignment: .leading, spacing: 4) {
+            Text(label).font(.callout.weight(.medium)).accessibilityHidden(true)
+            TextField("", text: value).accessibilityLabel(label)
+        }
+    }
+
     private func composer(current: Bool) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             if !fresh {
@@ -342,11 +373,9 @@ private struct TeamQuestionSheet: View {
                     }
                 }
             if !privateNote {
-                HStack {
-                    TextField(teamString("author"), text: $author).accessibilityLabel(teamString("author"))
-                    if fresh {
-                        TextField(teamString("owner"), text: $item.owner).accessibilityLabel(teamString("owner"))
-                    }
+                HStack(alignment: .bottom) {
+                    participant("author", value: $author)
+                    if fresh { participant("owner", value: $item.owner) }
                 }
                 Toggle(maintenanceString("remember"), isOn: $remember).font(.callout)
             }

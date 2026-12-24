@@ -63,7 +63,7 @@ In the GitHub or Homebrew edition, choose **Optional Setup…** in Getting Start
 
 If a setup step is missing, follow the instructions in the window. **Tools…** opens the checks for Git, GitHub CLI and sign-in. Return and choose **Try Again** when ready. If GitHub is offline, cancel and keep reading locally.
 
-**Rescan** looks on your Mac. If a tool is missing, unsupported or cannot be verified, install or update the native version from its official source and rescan. A shell shortcut alone won’t work. **Installed** only means a tool was found. **Check Sign-In** runs that tool and may contact its service without sending your document. You can cancel. If the check fails, reconnect, sign in again if needed, and retry. A sign-in doesn’t establish an active subscription or remaining usage. API access can have separate charges.
+**Rescan** looks on your Mac. Cancelling a rescan keeps the last results. The date beside a sign-in check tells you when it ran. If a tool is missing, unsupported or cannot be verified, install or update the native version from its official source and rescan. A shell shortcut alone won’t work. **Installed** only means a tool was found. **Check Sign-In** runs that tool and may contact its service without sending your document. You can cancel. If the check fails, reconnect, sign in again if needed, and retry. A sign-in doesn’t establish an active subscription or remaining usage. API access can have separate charges.
 
 A sign-in check shows what worked at the time shown. Access can change. If you opened setup from a conversation, use **Back to Assistant**. Check the selection and send when ready.
 
@@ -179,7 +179,7 @@ Use the **Insert** button (+) for these additions. You can also find them in **F
 - **Divider** (`/divider`) separates sections with a horizontal line. **Inline Math** (`/formula`) wraps a TeX expression in dollar signs. The expression stays selectable as TeX.
 
 - **Link** (⌘K) adds a destination to selected words. Try a web address, `#heading` or `guide.md`. Hover over a link to check its destination. Select part of its label and press **⌘K** to edit the text, address or optional title. You can also edit an image title with **Image**.
-- **Table** lets you fill in headers and cells and align each column. A blank table opens in its first header in **Live**. Use **Tab** and **Shift-Tab** to select the next or previous cell. Type to replace its contents. **Source** shows the pipes and column alignment markers. You can also start by selecting tab-separated text.
+- **Table** lets you fill in headers and cells and align each column. Reducing the rows or columns hides cells until you apply the change. If a hidden cell contains text, a warning appears. Restore the previous size before applying to bring the text back. A blank table opens in its first header in **Live**. Use **Tab** and **Shift-Tab** to select the next or previous cell. Type to replace its contents. **Source** shows the pipes and column alignment markers. You can also start by selecting tab-separated text.
 - **Image** adds a reference and alternative text. Save the document first to choose a local image in the same folder or a subfolder.
 - **Mermaid Diagram** offers flowchart, sequence and state templates. Enter the diagram code without backticks and check the preview. You can still insert the source if the diagram can’t render.
 
@@ -189,7 +189,7 @@ To revise a link, image, table or diagram, click inside it and choose the same *
 
 While you type, **Edited** beside the filename marks unsaved work. In narrow windows a colored dot beside the filename marks the same state. Use the toolbar arrows or **Edit → Undo** (⌘Z) and **Redo** (⇧⌘Z). The folder path stays available when you switch modes.
 
-Choose **File → Save** (⌘S) or click Save in the toolbar. If the Save dialog already shows `.md`, type just the name in the selected part. Cancel the dialog to keep working on the draft.
+Choose **File → Save** (⌘S) or click **Save** in the toolbar. Save is highlighted while you have changes. After saving, the same control offers **Save As…**. If the Save dialog already shows `.md`, type just the name in the selected part. Cancel the dialog to keep working on the draft.
 
 Use **File → Save As…** (⇧⌘S) to continue editing a separate copy. If another app changed the original, save under a different name to keep both versions. Once back in **Read**, use **Back** to return to the original.
 
@@ -278,13 +278,15 @@ Type the first letters of a filename or heading in the focused list to select it
 
 #### Check what a save affects
 
-When you save a Markdown file in a project folder you opened, Markdown Viewer checks related saved pages on this Mac. You can keep typing. The check needs no AI account. Opening one loose file gives the app no permission to search its neighbors.
+When you save a Markdown file in a project folder you opened, Markdown Viewer checks related saved pages on this Mac. You can keep typing. If you have a finding open, the check keeps your place unless the evidence changes. The check needs no AI account. Opening one loose file gives the app no permission to search its neighbors.
 
 Suppose the welcome card now says to keep parking receipts for 30 days, but the policy still says 60 days.
 
 1. In **Work**, choose **Review changes** beside the count in the sidebar or the **Review** menu. **After saving** focuses on new concerns in this session. Choose **All results** to see the rest of the folder.
 2. Choose **Review options**. Compare the passages, then select the instruction that applies. Check the proposed wording and leave out any page that has a different rule. You can refine the wording before approval. A moved page can have a proposed link repair. A lost instruction can have its earlier text ready to restore.
 3. Choose **Accept as draft**. Check the result in each editor or use **Undo**. **Save and check** writes the approved drafts and checks the saved text again. If a later file changes during saving, earlier saves stay in place. Review the remaining drafts before continuing.
+
+**Different rules for different places?** A rule for one region may look like a rule for another. Check the audience, version and location. When the pages specify different scopes, the app withholds the option to copy a value across them. Archived pages remain searchable.
 
 **Unsure which rule applies?** Choose **Draft a question** to keep both sources with your question. Choose a private comment or save a discussion in the folder. If there is no reliable replacement, the app offers a question instead of inventing an answer.
 
@@ -295,6 +297,8 @@ Suppose the welcome card now says to keep parking receipts for 30 days, but the 
 Open a folder with **⇧⌘O**. Click **Review documents** under the folder name in the left sidebar, or choose **Review → Review documents**. A review tab opens beside your document. If no file is open, the report uses the main window. Start with **Suggested fixes** for changes you can verify or **Worth checking** for instructions that differ. The check reads saved files on your Mac and works offline without Git, an account or a model. Opening a single file leaves its neighbors alone.
 
 Watch the file count while the check runs. Choose **Cancel** beside the progress message to stop. Use **Check again** to start a fresh check. Check the coverage before relying on the report. Expand it to see which pages were skipped or checked only in part, when names are available. Choose **Continue checking** for the next group. A quiet result can still miss a rule that uses different words.
+
+Expand a group with the arrow beside its name. Choose **Details** (ⓘ) to read the evidence. To go straight to a correction or a question, use the button beside the finding. In a narrow window these controls move below the text.
 
 Search for a phrase or part of a path. In **All results**, matching team discussions appear after findings. You can also search by person, reply or status. Press **Return** to open the first match. Use the up and down buttons to move between results. **Escape** clears the search first, then returns to the list. The filter menu includes **Links to check** and **Open tasks**. When Git changes are available, you can also filter by **Changed files and dependencies**.
 
@@ -646,13 +650,13 @@ Suppose you clarified the request timeout in two files and changed the retry rul
 1. In **Comments → On This Mac**, choose **Review** beside a topic with an accepted suggestion. For manual edits, look under **… → Review topic changes**. If the active draft belongs to this topic, **Save & Review…** saves the entire file on this Mac, including edits for other topics. Save any other drafts you want to include first. Choose **New pull request** or **Update pull request** if offered.
 2. You can also start from the **Review** menu. The topic list opens automatically for matching topics or when the app can separate several edits in one file. For unrelated files, choose **Group by Topic** in the preview. If a change couldn’t be matched, check **Other changes**. A new file goes in as a whole.
 3. Click a change to compare **Before this topic** and **After this topic**. Check just the edits you want. Use **…** beside a change to move it to another topic or choose **New Topic** to split a group. This organizes the proposed commits without renaming your comments.
-4. Check each **Public commit title**. Each selected topic becomes a separate commit. For a new pull request the app suggests a title from the public titles. You can edit it before publishing. The private topic name and comments stay on this Mac. The checked changes and public titles go to GitHub when you publish. Review the paths and the full comparison before continuing.
+4. Check each **Public commit title**. The app suggests a title from the selected files or an existing section heading. Once you edit it, your wording stays in place. Each selected topic becomes a separate commit. For a new pull request the app suggests a title from the public titles. You can edit it before publishing. The private topic name and comments stay on this Mac. The checked changes and public titles go to GitHub when you publish. Review the paths and the full comparison before continuing.
 
 ### Create a pull request from saved files
 
 **Check what teammates will receive.** When you create or update a pull request from an opened project, Markdown Viewer checks the changes you selected against the saved Git revision. A correction left unchecked on your Mac cannot fix the published copy. Review the passages and use **Include** when offered to add the matching correction. Changing the selection runs the check again.
 
-You can also choose **Close and review fixes…**. Nothing is sent. Save the approved drafts and reopen the review. If the differences are intentional, acknowledge them with **Keep changes**. For an incomplete or failed check, inspect the scope or retry before deciding whether to **Continue anyway**. Committing and publishing still require your approval.
+You can also choose **Close and review fixes…**. If leaving would discard text you wrote for the pull request, branch or commit, choose **Keep Editing** to return to it. Nothing is sent. Save the approved drafts and reopen the review. If the differences are intentional, acknowledge them with **Keep changes**. For an incomplete or failed check, inspect the scope or retry before deciding whether to **Continue anyway**. Committing and publishing still require your approval.
 
 Start on the branch that should receive the PR, for example `main`. Its latest commit must match GitHub. Sign in with GitHub CLI and use an account with permission to push. If prompted, update Apple’s Command Line Tools.
 
@@ -751,7 +755,9 @@ For a focused review, choose **Add context (+) → Check clarity and consistency
 4. **Start an analysis.** Leave the question box empty and click the review action beside it. Depending on the context, look for **Explain Selection**, **Analyze Document**, **Review Draft**, **Analyze Changes**, **Analyze Pull Request** or **Analyze Feedback**. In a PR, check which file’s diff is selected. Use the [branch overview](#review-a-specific-pull-request) for multiple committed changes.
    Analysis starts without a second Send. Confirm sharing if asked. Choose **Recheck** after editing to run a fresh analysis.
 
-**Stop or retry a request.** Assistant and Explore show progress beside the question. Choose **Stop** to end the wait. If you switch to Outline or Notes with the overview open, choose **Cancel** beside the progress message there. Choose **Conversation** on a notice to return to the question. Stopping cannot recall a message already sent.
+**Stop or retry a request.** Assistant and Explore show progress beside the question. Choose **Stop** to end the wait. You can revise the question without losing previous answers or your place in the conversation. If you switch to Outline or Notes with the overview open, choose **Cancel** beside the progress message there. Choose **Conversation** on a notice to return to the question. Stopping cannot recall a message already sent.
+
+If the discussion or a document changes while you’re revising a reply, you can still select and copy your words in that chat. Copy them before reopening the discussion. Sending stays off until you work from the current sources.
 
 If a request times out or the connection drops, choose **Try Again** when offered. Check the provider and scope first. The app checks the source again and asks for permission when needed. If the text changed, use **Refresh Context**, select the revised passage or reopen the comparison. For sign-in or installation problems, choose **Open Tools…** or **Rescan**, then send the question yourself.
 
@@ -761,7 +767,7 @@ You may see answers and proposed edits as the assistant writes them. Codex may d
 
 ### Check a finding and act on it
 
-In **Overview**, select a finding to see its sources and actions. **Contradictions**, **Risks** and **Open questions** come first. If you ask for edits in chat, the new proposals move to the top. Tasks, decisions and background facts have separate headings. In a Git review, **What changed** collects summaries that cite an added or removed line. These updates don’t count as open issues.
+In **Overview**, select a finding to see its sources and actions. For findings with several citations, **Compare passages** shows the quotes together. Match the numbers to the answer. Where available, the file path and line tell you where to look. **Contradictions**, **Risks** and **Open questions** come first. If you ask for edits in chat, the new proposals move to the top. Tasks, decisions and background facts have separate headings. In a Git review, **What changed** collects summaries that cite an added or removed line. These updates don’t count as open issues.
 
 Checking or dismissing a finding moves to the next open one. You can reopen an item. This records your own progress. It does not resolve a team discussion or change the file. After the last item, check the full comparison for anything outside the review, or recheck after editing.
 

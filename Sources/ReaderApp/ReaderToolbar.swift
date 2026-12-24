@@ -375,7 +375,9 @@ final class ReaderToolbar: NSObject, NSToolbarDelegate {
         return [
             Self.sidebarID, Self.historyID, Self.pathID, Self.compareID, .flexibleSpace, Self.workspaceID,
             .flexibleSpace,
-            Self.commentID, Self.exploreID, Self.assistantID, Self.findID, Self.moreID,
+            // These actions appear independently. Sharing one glass group
+            // can leave its hit area over the file picker after overflow.
+            Self.commentID, .space, Self.exploreID, .space, Self.assistantID, Self.findID, Self.moreID,
             .toggleInspector,
         ]
     }

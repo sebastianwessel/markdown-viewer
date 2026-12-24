@@ -7,24 +7,67 @@ enum ReaderPassageSheet {
         _ items: [AssistantEvidence], in source: String, scope: ReviewAssistant.Scope, project: AssistantProject?,
         window: NSWindow
     ) {
-        guard items.count >= 2 else { return }
+        guard let view = comparisonView(items, in: source, scope: scope, project: project) else { return }
         let alert = NSAlert()
         alert.messageText = assistantString("Compare passages")
-        let passages = items.prefix(2).compactMap { item -> String? in
-            guard let range = Range(item.sourceRange, in: source), source[range].utf8.elementsEqual(item.quote.utf8)
-            else { return nil }
-            let location: String
-            if scope == .project {
-                guard let resolved = project?.resolve(item) else { return nil }
-                location = resolved.0.lastPathComponent
-            } else {
-                location = assistantString(scope.rawValue)
-            }
-            return location + "\n" + item.quote
-        }
-        guard passages.count == 2 else { return }
-        alert.accessoryView = Self.passageView(passages.joined(separator: "\n\n"))
+        alert.accessoryView = view
         alert.beginSheetModal(for: window)
+    }
+
+    /// Keep a comparison intact: a stale third source can change the meaning of the first two.
+    static func comparisonView(
+        _ items: [AssistantEvidence], in source: String, scope: ReviewAssistant.Scope, project: AssistantProject?
+    ) -> NSScrollView? {
+        guard items.count >= 2 else { return nil }
+        if scope == .project {
+            guard let project, project.source.utf8.elementsEqual(source.utf8) else { return nil }
+        }
+        let content = NSMutableAttributedString()
+        for item in items {
+            guard item.sourceRange.length > 0, let range = Range(item.sourceRange, in: source),
+                source[range].utf8.elementsEqual(item.quote.utf8)
+            else { return nil }
+            var title = String(format: overviewString("source"), item.number)
+            let prefix: Substring?
+            if scope == .project {
+                guard let project, let file = project.sourceFile(for: item), let (_, local) = project.resolve(item),
+                    let text = String(data: file.bytes, encoding: .utf8), let span = Range(local, in: text),
+                    text[span].utf8.elementsEqual(item.quote.utf8)
+                else { return nil }
+                let name = project.displayName(file)
+                title += " · " + (name.hasPrefix("/") ? file.url.lastPathComponent + file.revisionLabel : name)
+                prefix = text[..<span.lowerBound]
+            } else {
+                title += " · " + assistantString(scope.rawValue)
+                // A position in a patch, selected text or a thread is not a document line.
+                prefix =
+                    [.document, .draft, .current, .previous, .excerpt].contains(scope)
+                    ? source[..<range.lowerBound] : nil
+            }
+            if let prefix {
+                title += " · " + proposalReviewString("line", 1 + prefix.lazy.filter(\.isNewline).count)
+            }
+            if content.length > 0 { content.append(NSAttributedString(string: "\n\n")) }
+            content.append(
+                NSAttributedString(
+                    string: title + "\n",
+                    attributes: [.font: ReviewSheetLayout.headingFont, .foregroundColor: NSColor.secondaryLabelColor]))
+            content.append(
+                NSAttributedString(
+                    string: item.quote,
+                    attributes: [
+                        .font: NSFont.preferredFont(forTextStyle: .body), .foregroundColor: NSColor.labelColor,
+                    ]))
+        }
+        let text = NSTextView()
+        let scroll = text.makeReviewScrollView()
+        scroll.frame.size = NSSize(width: 380, height: 240)
+        text.isEditable = false
+        text.isSelectable = true
+        text.isAutomaticLinkDetectionEnabled = false
+        text.setAccessibilityLabel(assistantString("Compare passages"))
+        text.textStorage?.setAttributedString(content)
+        return scroll
     }
 
     static func copyQuestion(_ body: String, about item: AssistantEvidence, file url: URL, in window: NSWindow) {

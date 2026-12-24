@@ -75,7 +75,7 @@ final class CommitTopicsTests: XCTestCase {
             committed.map(\.current), ["📡 Wait 45 seconds. Retry twice.\n\nOwner A.\n", "Maximum wait 45 s.\n"])
         let retry = try XCTUnwrap(model.parts.firstIndex { $0.edit.replacement == "Retry once" })
         model.focused = model.parts[retry].id
-        let inspection = try XCTUnwrap(model.inspection(in: draft))
+        let inspection = try XCTUnwrap(model.inspection(in: draft)?.projection())
         XCTAssertEqual(inspection.original, committed.first?.current)
         XCTAssertEqual(inspection.current, "📡 Wait 45 seconds. Retry once.\n\nOwner A.\n")
         XCTAssertFalse(model.parts[retry].included)
@@ -138,13 +138,14 @@ final class CommitTopicsTests: XCTestCase {
         // already contain the first commit whenever that change is checked.
         topics.move(removed.id, to: try XCTUnwrap(topics.focus?.topic))
         let model = TopicSelection(topics, draft: draft)
-        XCTAssertTrue(model.caption(removed.edit).contains(localized("comparison.removed")))
+        XCTAssertTrue(removed.caption.contains(localized("comparison.removed")))
         for checked in [true, false] {
             model.include([first.id], checked)
             for entry in [second, removed] {
                 model.inspect(entry)
-                let snapshot = try XCTUnwrap(model.value.inspection(in: draft))
-                let location = try XCTUnwrap(model.value.inspectedPassage(in: snapshot))
+                let inspection = try XCTUnwrap(model.value.inspection(in: draft))
+                let snapshot = try XCTUnwrap(inspection.projection())
+                let location = try XCTUnwrap(inspection.passage(in: snapshot))
                 let deletion = entry.id == removed.id
                 XCTAssertEqual(location.side, deletion ? "previous" : "current")
                 let text = try XCTUnwrap(deletion ? snapshot.original : snapshot.current)
@@ -221,6 +222,44 @@ final class CommitTopicsTests: XCTestCase {
         model.rename(second.topic, "Our public handbook")
         model.include([first.id], true)
         XCTAssertEqual(model.value.applying(to: draft).message, "Our public handbook")
+    }
+
+    @MainActor
+    func testSplitPrefillsFromPublishedMarkdownAndNeverFromFencedExamplesOrDraftHeadings() throws {
+        let original = """
+            ## Admissions
+
+            First line.
+
+            ~~~text
+            # Example heading
+            ~~~
+
+            Class sizes
+            -----------
+
+            Limit twelve students.
+            """
+        let current = original.replacingOccurrences(of: "First line.", with: "Full admission rules apply.")
+            .replacingOccurrences(of: "Limit twelve students.", with: "Limit fifteen students.")
+        let file = PullUpdateFile(path: "Handbook.md", original: original, current: current)
+        let draft = preview([file])
+        let model = TopicSelection(CommitTopics(draft, scope: .init()), draft: draft)
+        let rule = try XCTUnwrap(model.value.parts.first { $0.edit.replacement.contains("fifteen") })
+        model.move(rule, to: nil)
+        let result = model.value.applying(to: draft)
+        XCTAssertEqual(
+            result.topics.map(\.message),
+            ["Admissions", "Class sizes"].map {
+                String(format: pullRequestString("updateMessage"), $0)
+            })
+        XCTAssertEqual(try result.topicFiles().first?.current, current)
+        let group = try XCTUnwrap(model.value.focus?.topic)
+        model.rename(group, "Describe available places")
+        model.include([rule.id], false)
+        XCTAssertFalse(model.value.applying(to: draft).suggestedTopicTitle?.contains("available") ?? true)
+        model.include([rule.id], true)
+        XCTAssertEqual(model.value.applying(to: draft).topics.last?.message, "Describe available places")
     }
 
     func testManualEditsUseLocalPassagesAndIgnoreImportedAndHistoricalRequests() throws {

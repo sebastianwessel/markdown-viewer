@@ -34,8 +34,8 @@ final class CommentMarkerButton: NSButton {
 
     required init?(coder: NSCoder) { nil }
 
-    func display(_ group: [ReaderCommentMarker]) {
-        guard markers != group, let first = group.first else { return }
+    func display(_ group: [ReaderCommentMarker]) -> Bool {
+        guard markers != group, let first = group.first else { return false }
         markers = group
         let single = group.count == 1
         let name = single
@@ -44,15 +44,18 @@ final class CommentMarkerButton: NSButton {
         image = NSImage(systemSymbolName: single ? "text.bubble" : "bubble.left.and.bubble.right", accessibilityDescription: nil)
         toolTip = single ? first.comment : name
         setAccessibilityLabel(name)
-        setAccessibilityCustomActions(single ? nil : group.map { marker in
-                    NSAccessibilityCustomAction(name: marker.comment) { [weak self] in
-                        guard let self, superview != nil, markers.contains(marker),
-                            let open = reader?.onCommentMarker
-                        else { return false }
-                open(marker.id)
-                return true
-            }
-        })
+        setAccessibilityCustomActions(single ? nil : group.map(accessibilityAction))
+        return true
+    }
+
+    private func accessibilityAction(for marker: ReaderCommentMarker) -> NSAccessibilityCustomAction {
+        NSAccessibilityCustomAction(name: marker.comment) { [weak self] in
+            guard let self, superview != nil, markers.contains(marker),
+                let open = reader?.onCommentMarker
+            else { return false }
+            open(marker.id)
+            return true
+        }
     }
 
     @objc private func activate() {
@@ -88,7 +91,9 @@ final class CommentMargin {
     private var markers: [ReaderCommentMarker] = []
     private(set) var highlights: [NSRange] = []
     private var comparison = false
-    private var buttons: [UUID: CommentMarkerButton] = [:]
+    // A discussion can point at multiple passages. A button belongs to its
+    // visible line group, even when another line refers to the same comment.
+    private var buttons: [Int: CommentMarkerButton] = [:]
     var isEmpty: Bool { markers.isEmpty }
 
     func set(_ next: [ReaderCommentMarker], highlights ranges: [NSRange], comparison: Bool, in host: NSTextView) {
@@ -97,26 +102,33 @@ final class CommentMargin {
             range.location >= 0 && range.length > 0 && range.location < length
                 && range.length <= length - range.location
         }
-        markers = next.filter {
+        let visibleMarkers = next.filter {
             valid($0.range) && !$0.comment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         }.sorted { $0.range.location < $1.range.location }
-        self.comparison = comparison
         // Paint overlapping notes once, independently of their separate actions.
-        highlights.removeAll(keepingCapacity: true)
+        var merged: [NSRange] = []
         for range in ranges.filter(valid).sorted(by: { $0.location < $1.location }) {
-            if let last = highlights.last, last.upperBound >= range.location {
-                highlights[highlights.count - 1] = NSUnionRange(last, range)
+            if let last = merged.last, last.upperBound >= range.location {
+                merged[merged.count - 1] = NSUnionRange(last, range)
             } else {
-                highlights.append(range)
+                merged.append(range)
             }
         }
+        // A refresh in another file shouldn't redraw this document. Changing
+        // highlight paint alone doesn't require another TextKit layout pass.
+        if highlights != merged || (!merged.isEmpty && self.comparison != comparison) {
+            host.needsDisplay = true
+        }
+        highlights = merged
+        self.comparison = comparison
+        guard markers != visibleMarkers else { return }
+        markers = visibleMarkers
         if markers.isEmpty, !buttons.isEmpty {
             for button in buttons.values { button.removeFromSuperview() }
             buttons.removeAll()
             if let reader = host.enclosingScrollView { NSAccessibility.post(element: reader, notification: .layoutChanged) }
         }
         host.needsLayout = true
-        host.needsDisplay = true
     }
 
     /// Draw under the glyphs and independently of TextKit's own change
@@ -179,18 +191,21 @@ final class CommentMargin {
             return true
         }
         let x = min(host.bounds.maxX - size.width - 2, origin.x + container.size.width + 3)
-        var next: [UUID: CommentMarkerButton] = [:]
+        var next: [Int: CommentMarkerButton] = [:]
+        var changed = false
         for group in groups {
-            let id = group.markers[0].id
-            let button = buttons[id] ?? CommentMarkerButton(reader: reader)
-            button.display(group.markers)
+            let position = group.markers[0].range.location
+            let button = buttons[position] ?? CommentMarkerButton(reader: reader)
+            if button.display(group.markers) { changed = true }
             if button.superview == nil { host.addSubview(button) }
             let frame = CGRect(x: x, y: round(group.y - size.height / 2), width: size.width, height: size.height)
             if button.frame != frame { button.frame = frame }
-            next[id] = button
+            next[position] = button
         }
-        for (id, button) in buttons where next[id] == nil { button.removeFromSuperview() }
-        let changed = buttons.keys != next.keys
+        for (position, button) in buttons where next[position] == nil {
+            button.removeFromSuperview()
+            changed = true
+        }
         buttons = next
         if changed { NSAccessibility.post(element: reader, notification: .layoutChanged) }
     }

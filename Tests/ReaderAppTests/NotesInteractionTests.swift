@@ -89,6 +89,7 @@ final class NotesInteractionTests: XCTestCase {
         try store.update { $0 = [comment, highlight] }
         review.openDocument(at: url)
         sidebar.selectSilently(comment.id)
+        window.orderFront(nil)
         let selection = NSRange(location: 1, length: 5)
         reader.textView.setSelectedRange(selection)
         let table = try list(sidebar)
@@ -99,13 +100,38 @@ final class NotesInteractionTests: XCTestCase {
             XCTAssertEqual(button.identifier?.rawValue, note.id.uuidString)
             let title = notesUIString(note.comment.isEmpty ? "Remove Highlight…" : "Delete Comment…")
             XCTAssertEqual(button.toolTip, title)
+            XCTAssertTrue(button.hasDestructiveAction)
             XCTAssertTrue(button.accessibilityLabel()?.hasPrefix(title) == true)
             XCTAssertGreaterThanOrEqual(button.frame.width, try XCTUnwrap(button.image).size.width)
             XCTAssertLessThanOrEqual(button.frame.maxX, cell.bounds.maxX)
             let label = try XCTUnwrap(cell.textField)
             XCTAssertLessThanOrEqual(label.convert(label.bounds, to: cell).maxX, button.frame.minX)
             let center = NSPoint(x: button.bounds.midX, y: button.bounds.midY)
-            XCTAssertTrue(table.hitTest(button.convert(center, to: table.superview)) === button)
+            let point = button.convert(center, to: table)
+            XCTAssertTrue(table.visibleRect.contains(point), "Delete must be inside visible row \(row)")
+            // NSTableView routes a mouse-down differently from hover or release.
+            // Check the target during both phases even when tests run in isolation.
+            for target in [button, label] as [NSView] {
+                let targetCenter = NSPoint(x: target.bounds.midX, y: target.bounds.midY)
+                for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                    let event = try XCTUnwrap(
+                        NSEvent.mouseEvent(
+                            with: type, location: target.convert(targetCenter, to: nil), modifierFlags: [],
+                            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                            context: nil, eventNumber: 1, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0))
+                    NSApp.postEvent(event, atStart: true)
+                    let current = try XCTUnwrap(
+                        NSApp.nextEvent(
+                            matching: type == .leftMouseDown ? .leftMouseDown : .leftMouseUp, until: .distantPast,
+                            inMode: .eventTracking, dequeue: true))
+                    XCTAssertEqual(current.windowNumber, window.windowNumber)
+                    let point = try XCTUnwrap(table.superview).convert(current.locationInWindow, from: nil)
+                    let hit = try XCTUnwrap(table.hitTest(point))
+                    XCTAssertEqual(
+                        hit === button, target === button,
+                        "row \(row), \(type), point \(point), label \(label.frame), button \(button.frame), hit \(hit)")
+                }
+            }
             return button
         }
         var prompted: [ReviewNote] = []

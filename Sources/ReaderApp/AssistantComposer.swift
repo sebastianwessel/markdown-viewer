@@ -4,7 +4,10 @@ import AppKit
 /// question or changes the chat's provider, source or sharing preferences.
 @MainActor
 final class AssistantComposer {
-    enum StaleSource { case files, unchanged, refresh, exploration, comparison, unavailable }
+    enum StaleSource {
+        case files, unchanged, refresh, exploration, comparison, unavailable
+        case decision(String)
+    }
 
     private let panel: AssistantPanel
     private let destination: AssistantDestination
@@ -25,10 +28,19 @@ final class AssistantComposer {
         return panel.question.hasMarkedText()
     }
 
-    func setDraft(_ text: String) {
+    /// Keep the exact editable text separate from the trimmed question in
+    /// the provider request. Stop and Retry must not discard Markdown indentation.
+    struct Input {
+        let text: String
+        let selection: NSRange
+    }
+
+    var input: Input { Input(text: panel.question.string, selection: panel.question.selectedRange()) }
+
+    func setDraft(_ text: String, selection: NSRange? = nil) {
         panel.question.resetDraftHistory()
         panel.question.string = text
-        panel.question.setSelectedRange(NSRange(location: text.utf16.count, length: 0))
+        panel.question.setSelectedRange(selection ?? NSRange(location: text.utf16.count, length: 0))
         panel.question.scrollRangeToVisible(panel.question.selectedRange())
     }
 
@@ -75,92 +87,80 @@ final class AssistantComposer {
         panel.suggestEdits.imagePosition = provider?.externalProvider == nil ? .imageLeading : .imageOnly
     }
 
-    private func showUnavailable(_ reason: StaleSource) {
+    private struct Status {
+        let message: String
+        let action: String?
+
+        init(_ message: String, action: String? = nil) {
+            self.message = message
+            self.action = action
+        }
+    }
+
+    private func unavailable(_ reason: StaleSource) -> Status {
         switch reason {
         case .files:
-            panel.status.stringValue = assistantString("Some files are no longer available.")
-            panel.recovery.title = assistantString("Choose Markdown Files…")
-            panel.recovery.isHidden = false
-        case .unchanged:
-            panel.status.stringValue = assistantString("No changes or content available.")
-        case .refresh:
-            panel.status.stringValue = assistantString("Source changed.")
-            panel.recovery.title = assistantString("Refresh Context")
-            panel.recovery.isHidden = false
-        case .exploration: panel.status.stringValue = passageString("updated")
-        case .comparison: panel.status.stringValue = assistantString("Reopen the comparison to refresh it.")
-        case .unavailable: panel.status.stringValue = assistantString("source.unavailable")
+            Status(
+                assistantString("Some files are no longer available."),
+                action: assistantString("Choose Markdown Files…"))
+        case .unchanged: Status(assistantString("No changes or content available."))
+        case .refresh: Status(assistantString("Source changed."), action: assistantString("Refresh Context"))
+        case .exploration: Status(passageString("updated"))
+        case .comparison: Status(assistantString("Reopen the comparison to refresh it."))
+        case .unavailable: Status(assistantString("source.unavailable"))
+        case .decision(let message): Status(message)
         }
+    }
+
+    private func status(
+        activity: String?, blocked: Bool, stale: StaleSource?, hasRecentContext: () -> Bool
+    ) -> Status {
+        if let stale { return unavailable(stale) }
+        if let activity { return Status(activity) }
+        if oversized { return Status(assistantString("Please shorten your question.")) }
+        guard provider != nil else {
+            guard panel.ready else { return Status(notice ?? "") }
+            let message =
+                copyOnly
+                ? "Copy your question and context to use in another app."
+                : destination.hasModels ? "Preferred assistant unavailable." : "No assistant available."
+            let rescan = copyOnly && destination.availability == .unsupported ? nil : assistantString("Rescan")
+            return Status(notice ?? assistantString(message), action: rescan)
+        }
+        if blocked { return Status(assistantString("Sending blocked. Use the lock to change sharing.")) }
+        if let notice {
+            let action: String? =
+                switch recovery {
+                case .setup: assistantString("setup.open")
+                case .rescan: assistantString("Rescan")
+                case .retry: pullRequestString("retry")
+                case nil: nil
+                }
+            return Status(notice, action: panel.ready ? action : nil)
+        }
+        return Status(
+            hasRecentContext() ? "" : assistantString("Last exchange too long to include. Ask a standalone question."))
+    }
+
+    private func submitTitle(busy: Bool) -> String {
+        if busy { return assistantString("Stop") }
+        if copyOnly { return assistantString("Copy Question and Context") }
+        if provider == .onDevice { return assistantString("Ask") }
+        guard let provider else { return assistantString("Send") }
+        return assistantString("Send to %@").replacingOccurrences(of: "%@", with: provider.title)
     }
 
     func showSubmission(
         activity: String?, blocked: Bool, stale: StaleSource?, hasRecentContext: @autoclosure () -> Bool
     ) {
         let busy = activity != nil
-        panel.recovery.isHidden = true
-        if busy {
-            panel.submit.title = assistantString("Stop")
-        } else if copyOnly {
-            panel.submit.title = assistantString("Copy Question and Context")
-        } else if provider == .onDevice {
-            panel.submit.title = assistantString("Ask")
-        } else {
-            panel.submit.title =
-                provider.map { assistantString("Send to %@").replacingOccurrences(of: "%@", with: $0.title) }
-                ?? assistantString("Send")
-        }
-        let tooLong = oversized
+        let title = submitTitle(busy: busy)
+        if panel.submit.title != title { panel.submit.title = title }
         let canSend = stale == nil && !blocked && !destination.scanning && (provider != nil || copyOnly)
-        panel.submit.isEnabled = busy || (canSend && !tooLong && !draft.isEmpty)
-        if let stale {
-            showUnavailable(stale)
-            return
-        }
-        if let activity {
-            panel.status.stringValue = activity
-            return
-        }
-        if tooLong {
-            panel.status.stringValue = assistantString("Please shorten your question.")
-            return
-        }
-        if panel.ready && provider == nil
-            && !(copyOnly && destination.availability == .unsupported)
-        {
-            panel.recovery.title = assistantString("Rescan")
-            panel.recovery.isHidden = false
-        }
-        if panel.ready, let recovery, !blocked, provider != nil {
-            switch recovery {
-            case .setup: panel.recovery.title = assistantString("setup.open")
-            case .rescan: panel.recovery.title = assistantString("Rescan")
-            case .retry: panel.recovery.title = pullRequestString("retry")
-            }
-            panel.recovery.isHidden = false
-        }
-        if provider == nil {
-            if copyOnly {
-                panel.status.stringValue =
-                    notice ?? assistantString("Copy your question and context to use in another app.")
-            } else if panel.ready {
-                panel.status.stringValue =
-                    notice
-                    ?? assistantString(
-                        !destination.hasModels ? "No assistant available." : "Preferred assistant unavailable.")
-            } else {
-                panel.status.stringValue = notice ?? ""
-            }
-            return
-        }
-        if blocked {
-            panel.status.stringValue = assistantString("Sending blocked. Use the lock to change sharing.")
-            return
-        }
-        if !hasRecentContext() {
-            panel.status.stringValue =
-                notice ?? assistantString("Last exchange too long to include. Ask a standalone question.")
-        } else {
-            panel.status.stringValue = notice ?? ""
-        }
+        panel.submit.isEnabled = busy || (canSend && !oversized && !draft.isEmpty)
+        let state = status(activity: activity, blocked: blocked, stale: stale, hasRecentContext: hasRecentContext)
+        if panel.status.stringValue != state.message { panel.status.stringValue = state.message }
+        if let action = state.action, panel.recovery.title != action { panel.recovery.title = action }
+        panel.recovery.isHidden = state.action == nil
     }
 }

@@ -20,6 +20,45 @@ final class KnowledgeFixTests: XCTestCase {
         return root
     }
 
+    func testAnEmptySuccessorKeepsTheRuleActiveAndComplexScopeRequiresReview() throws {
+        for marker in ["", "null", "\"\""] {
+            let folder = try folder(evidence: "---\nsuperseded_by: \(marker)\n---\n" + definition)
+            XCTAssertEqual(try KnowledgeIndex.scan(root: folder).fixes.count, 1)
+        }
+        for metadata in ["region: [north, south]", "superseded_by: next.md", "region: north\nRegion: east"] {
+            let header = "---\n\(metadata)\n---\n"
+            let root = try folder(header + link + "\n\n" + instruction, evidence: header + definition)
+            XCTAssertTrue(try KnowledgeIndex.scan(root: root).fixes.isEmpty, metadata)
+        }
+    }
+
+    func testAnAmbiguousSecondDefinitionPreventsChoosingAUnit() throws {
+        let header = "---\nregion: north\n---\n"
+        let root = try folder(
+            header + link + " [Other](other.md)\n\n" + instruction,
+            evidence: header + definition)
+        let other = root.appendingPathComponent("other.md")
+        let conflicting = "\n---\nThe upload timeout is measured in seconds."
+        try Data(("---\nregion: [north, south]" + conflicting).utf8).write(to: other)
+        XCTAssertTrue(try KnowledgeIndex.scan(root: root).fixes.isEmpty)
+        try Data(("---\nregion: south" + conflicting).utf8).write(to: other)
+        XCTAssertEqual(try KnowledgeIndex.scan(root: root).fixes.count, 1)
+    }
+
+    func testOnlyMatchingPolicyScopesCanSupplyAMissingUnit() throws {
+        for key in ["region", "period", "jurisdiction"] {
+            let rule = "---\n\(key): A\n---\n" + link + "\n\n" + instruction
+            let root = try folder(rule, evidence: "---\n\(key): B\n---\n" + definition)
+            let result = try KnowledgeIndex.scan(root: root)
+            XCTAssertTrue(result.fixes.isEmpty)
+            XCTAssertTrue(result.issues.contains { $0.source.quote == instruction })
+            let same = "---\n\(key.uppercased()): a\n---\n" + definition
+            try Data(same.utf8).write(to: root.appendingPathComponent("limits.md"))
+            let refreshed = try KnowledgeIndex.scan(root: root, previous: result)
+            XCTAssertEqual(refreshed.fixes.map(\.evidence.quote), [definition])
+        }
+    }
+
     func testAtlasUsesTheLinkedDefinitionAndOnlyThatInstruction() throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Examples/Atlas")
@@ -201,6 +240,9 @@ final class KnowledgeFixTests: XCTestCase {
         }
         let decision = SuggestionDecision(fix, destination: .local, owner: reader, current: { true })
         let action = decision.bind(current: { true })
+        XCTAssertEqual(action.title, suggestionString("accept"))
+        let review = SuggestionDecision(fix, destination: .reviewer, owner: reader, current: { true })
+        XCTAssertEqual(review.bind(current: { true }).title, knowledgeFixString("comment"))
         XCTAssertEqual(decision.topic, "East Quay pilot")
         decision.toggleDeclined()
         action.perform()

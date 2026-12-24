@@ -212,7 +212,15 @@ final class AssistantProjectSearchTests: XCTestCase {
         XCTAssertNil(chat.project)
         XCTAssertTrue(sheet.selection.isEmpty)
         let file = try XCTUnwrap(sheet.reasons?.keys.first)
+        let available = AssistantProject.maxItems - context.included.count
+        sheet.selection = Set((0..<available).map { context.root.appendingPathComponent("page-\($0).md") })
+        XCTAssertFalse(sheet.canToggle(file))
+        let chosen = try XCTUnwrap(sheet.selection.first)
+        XCTAssertTrue(sheet.canToggle(chosen))
+        sheet.selection.remove(chosen)
+        XCTAssertTrue(sheet.canToggle(file))
         sheet.selection = [file]
+        try await captureExploreWindow(sheet.window, named: "related-search")
         sheet.add()
         for _ in 0..<300 where sheet.adding { try await Task.sleep(for: .milliseconds(10)) }
         XCTAssertEqual(chat.project?.files.map(\.url), [context.document, file])

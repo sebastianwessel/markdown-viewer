@@ -6,6 +6,37 @@ import XCTest
 
 @MainActor
 final class DocumentToolbarTests: XCTestCase {
+    func testComparisonHeaderWrapsForTheWiderRevisionWithoutChangingTheNavigationCenter() {
+        _ = NSApplication.shared
+        let controls = NSView()
+        let header = ComparisonHeader(path: nil, controls: controls)
+        let prior = NSTextField(labelWithString: "Version précédemment publiée")
+        let current = NSTextField(labelWithString: "Actuel")
+        let first = NSSegmentedControl()
+        let second = NSSegmentedControl()
+        for view in [prior, first, current, second] as [NSView] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+        }
+        header.installRevisions(prior, first, current, second)
+        header.showControls(true, split: true)
+        func arrange(width: CGFloat) -> CGFloat {
+            header.updateLayout(for: width, split: true)
+            let height = header.fittingSize.height
+            header.setFrameSize(NSSize(width: width, height: height))
+            header.layoutSubtreeIfNeeded()
+            let center = controls.convert(controls.bounds, to: header).midX
+            XCTAssertEqual(center, header.bounds.midX, accuracy: 1)
+            XCTAssertGreaterThanOrEqual(prior.frame.width, prior.intrinsicContentSize.width)
+            return height
+        }
+        let wide = arrange(width: 1100)
+        XCTAssertGreaterThan(arrange(width: 600), wide)
+        XCTAssertEqual(arrange(width: 1100), wide)
+        prior.stringValue = "Hier"
+        header.updateRevisionSizes()
+        XCTAssertEqual(arrange(width: 600), wide)
+    }
+
     func testMainMenuFollowsTheWriterAndUpdatesLiveSourceControls() throws {
         _ = NSApplication.shared
         let services = NSApp.servicesMenu

@@ -4,6 +4,9 @@ import ReaderRendering
 /// Sparse passage neighborhoods. Relationships to a seed do not imply
 /// relationships to each other. A shared landing page contributes no votes.
 struct KnowledgeTopics {
+    // A portable discussion accepts one source and up to eight supporting passages.
+    private static let supportingPassages = 8
+
     private struct Entry {
         let passage: RelatedPassage
         let normalized: String
@@ -19,7 +22,7 @@ struct KnowledgeTopics {
 
         init(
             passage: RelatedPassage, facts: [String], task: String?, links: [RelatedPassage],
-            header: RelatedPassage?, technical: Bool, scope: [String: String]
+            header: RelatedPassage?, technical: Bool, scope: AssistantClarity.SectionScope?
         ) {
             self.passage = passage
             self.task = task
@@ -34,8 +37,8 @@ struct KnowledgeTopics {
             // Preserve operators, punctuation and units in the equality check.
             normalized = body.split(whereSeparator: \.isWhitespace).joined(separator: " ")
             rule =
-                task == nil && (!technical || header != nil)
-                ? KnowledgeRule(normalized, header: header?.quote, heading: passage.heading, scope: scope) : nil
+                task == nil && scope?.historical != true && (!technical || header != nil)
+                ? KnowledgeRule(normalized, header: header?.quote, scope: scope?.values ?? [:]) : nil
             let words = PassageQuery.Words(body)
             terms = words.terms.filter { $0.contains(where: \.isLetter) }
             identifiers = Set(
@@ -79,11 +82,11 @@ struct KnowledgeTopics {
         /// A table row and its units must fit together. A long checklist
         /// can exhaust the local preview before we reach the next row.
         func appendEvidence(to rows: inout [RelatedPassage]) {
-            guard rows.count < 8,
+            guard rows.count < supportingPassages,
                 !rows.contains(where: { $0.url == passage.url && $0.range == passage.range })
             else { return }
             if let header, !rows.contains(where: { $0.sameSource(as: header) }) {
-                guard rows.count + 2 <= 8 else { return }
+                guard rows.count + 2 <= supportingPassages else { return }
                 rows.append(header)
             }
             rows.append(passage)
@@ -137,6 +140,9 @@ struct KnowledgeTopics {
     mutating func index(
         _ page: PassageLibrary.Page, links: [Int: [RelatedPassage]], review: inout KnowledgeIndex.Review
     ) throws {
+        // Keep links to archived material navigable. A retired page should
+        // not create a new maintenance task or supply a proposed correction.
+        guard !page.isRetired else { return }
         var fence: (Character, Int)?
         var activeTask: Int?
         var comment = false
@@ -178,12 +184,16 @@ struct KnowledgeTopics {
                 header = page.excerpt(prior)
                 continue
             }
-            let technical = fence != nil || header != nil || diagram
+            // An example can explain the same identifier as a current rule.
+            // Keep the technical reference without promoting it to an instruction.
+            let scope = page.instructionScope(at: line.range.location)
+            let technical = fence != nil || header != nil || diagram || scope?.historical == true
             let linked = links[line.number] ?? []
             if let activeTask { entries[activeTask].links += linked }
             let passage = page.excerpt(line)
             let task = technical ? nil : line.text.firstMatch(of: #/^ {0,3}[-*+]\s+\[ \]\s+(.+)/#).map { String($0.1) }
-            if task == nil, !diagram, fence == nil, !line.text.hasPrefix("    "), !line.text.hasPrefix("\t"),
+            if task == nil, scope?.historical != true, !diagram, fence == nil,
+                !line.text.hasPrefix("    "), !line.text.hasPrefix("\t"),
                 KnowledgeRule.hasMissingValue(body, header: header?.quote)
             {
                 review.record(.gap, body, passage, header.map { [$0] } ?? [])
@@ -199,7 +209,7 @@ struct KnowledgeTopics {
             else { continue }
             let entry = Entry(
                 passage: passage, facts: line.facts, task: task, links: linked, header: header, technical: technical,
-                scope: page.ruleScope)
+                scope: scope)
             let features = entry.features
             if features.isEmpty && task == nil { continue }
             if technical && entry.identifiers.isEmpty && entry.rule == nil { continue }
@@ -213,7 +223,40 @@ struct KnowledgeTopics {
         }
     }
 
+    /// Common words are dropped from the sparse search. Do not lose the
+    /// one differing instruction in a library of otherwise identical copies.
+    /// Group exact peers in one pass instead of comparing every pair.
+    private func recordSharedRules(in review: inout KnowledgeIndex.Review) throws -> Set<Int> {
+        var groups = [KnowledgeRule.NumericContext: [Int]]()
+        for (index, entry) in entries.enumerated() {
+            try Task.checkCancellation()
+            if let context = entry.rule?.numericContext { groups[context, default: []].append(index) }
+        }
+        var grouped = Set<Int>()
+        for first in entries.indices {
+            try Task.checkCancellation()
+            guard let rule = entries[first].rule, let context = rule.numericContext,
+                let copies = groups.removeValue(forKey: context), copies.count > 2,
+                let alternate = copies.first(where: { entries[$0].rule.map(rule.differs) == true })
+            else { continue }
+            // Every group starts with opposing statements. This keeps both
+            // alternatives visible, including when a discussion fills up.
+            let peers = copies.filter { $0 != first && $0 != alternate }
+            var remaining = peers[...]
+            while !remaining.isEmpty {
+                try Task.checkCancellation()
+                let batch = remaining.prefix(Self.supportingPassages - 1)
+                let rows = [entries[alternate].passage] + batch.map { entries[$0].passage }
+                review.record(.changedCopy, entries[first].label, entries[first].passage, rows, repeatedRule: context)
+                remaining = remaining.dropFirst(batch.count)
+            }
+            grouped.formUnion(copies)
+        }
+        return grouped
+    }
+
     mutating func gather(into review: inout KnowledgeIndex.Review) throws {
+        let grouped = try recordSharedRules(in: &review)
         var used = Set<Int>()
         var comparisons = 0
         // Explicit checklist items are primary seeds. Reuse an existing task
@@ -247,6 +290,11 @@ struct KnowledgeTopics {
                 if comparisons.isMultiple(of: 64) { try Task.checkCancellation() }
                 comparisons += 1
                 let other = entries[j]
+                if grouped.contains(i), grouped.contains(j),
+                    seed.rule?.numericContext == other.rule?.numericContext
+                {
+                    continue
+                }
                 guard other.task == nil,
                     let (kind, score) = seed.relation(to: other)
                 else { continue }
@@ -263,11 +311,11 @@ struct KnowledgeTopics {
             if seed.task != nil {
                 var related = [RelatedPassage]()
                 for link in seed.links where !related.contains(where: { $0.sameSource(as: link) }) {
-                    if related.count == 8 { break }
+                    if related.count == Self.supportingPassages { break }
                     related.append(link)
                 }
                 for match in matches {
-                    if related.count == 8 { break }
+                    if related.count == Self.supportingPassages { break }
                     entries[match.index].appendEvidence(to: &related)
                 }
                 review.record(.task, seed.label, seed.passage, related)
@@ -283,7 +331,7 @@ struct KnowledgeTopics {
                 matches.contains { $0.kind == .changedCopy }
                 ? .changedCopy
                 : matches.contains { $0.kind == .repeated } ? .repeated : .topic
-            let related = matches.filter { $0.kind == kind }.prefix(8)
+            let related = matches.filter { $0.kind == kind }.prefix(Self.supportingPassages)
             guard !used.contains(i) || related.contains(where: { !used.contains($0.index) }) else { continue }
             used.insert(i)
             used.formUnion(related.map(\.index))

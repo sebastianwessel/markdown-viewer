@@ -7,22 +7,27 @@ struct FolderIntegrity: Sendable {
     let id = UUID()
     let report: KnowledgeIntegrity
     private let outgoingFingerprints: Set<String>?
+    let issues: [KnowledgeIndex.Issue]
+    private let fingerprints: Set<String>
 
     init(_ report: KnowledgeIntegrity, outgoing: Bool) {
-        self.report = report
-        outgoingFingerprints = outgoing ? Set(report.issues.map(\.fingerprint)) : nil
+        self.init(report, fingerprints: outgoing ? Set(report.issues.map(\.fingerprint)) : nil)
     }
 
     private init(_ report: KnowledgeIntegrity, fingerprints: Set<String>?) {
         self.report = report
         outgoingFingerprints = fingerprints
+        issues =
+            fingerprints.map { approved in
+                report.issues.filter { approved.contains($0.fingerprint) }
+            } ?? report.issues
+        self.fingerprints = Set(issues.map(\.fingerprint))
     }
 
     var outgoing: Bool { outgoingFingerprints != nil }
 
-    var issues: [KnowledgeIndex.Issue] {
-        guard let outgoingFingerprints else { return report.issues }
-        return report.issues.filter { outgoingFingerprints.contains($0.fingerprint) }
+    func contains(_ issue: KnowledgeIndex.Issue) -> Bool {
+        fingerprints.contains(issue.fingerprint)
     }
 
     var needsOutgoingRefresh: Bool {
@@ -32,7 +37,9 @@ struct FolderIntegrity: Sendable {
 
     /// Reconcile against a fresh inventory, including external changes and
     /// grants revoked between the save notification and opening the report.
-    func rechecked(with index: KnowledgeIndex) throws -> Self {
+    @concurrent
+    func rechecked(with index: KnowledgeIndex) async throws -> Self {
+        try Task.checkCancellation()
         guard index.root == report.index.root else { throw CocoaError(.fileReadNoPermission) }
         if index.generation == report.index.generation { return self }
         return try Self(report.rechecking(index: index), fingerprints: outgoingFingerprints)

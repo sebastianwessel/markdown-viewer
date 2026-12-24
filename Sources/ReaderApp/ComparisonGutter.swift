@@ -52,7 +52,7 @@ final class ComparisonGutter: NSView {
     private weak var currentReader: ReaderView?
     private var pairs: [Pair] = []
     private var geometry: [Geometry] = []
-    private var geometryKey: [CGFloat] = []
+    private var geometryKey: ComparisonLayout?
     private var hovered: Int?
     private var tracking: NSTrackingArea?
     var onSelect: ((Int) -> Void)?
@@ -108,13 +108,12 @@ final class ComparisonGutter: NSView {
             return Pair(index: index, kind: pair.1.kind, title: pair.1.title,
                         earlier: pair.0.range, current: pair.1.range)
         }
-        clearHover()
         invalidateGeometry()
     }
 
     func invalidateGeometry() {
         clearHover()
-        geometryKey = []
+        geometryKey = nil
         geometry = []
         needsDisplay = true
     }
@@ -130,19 +129,8 @@ final class ComparisonGutter: NSView {
         needsDisplay = true
     }
 
-    private func key(_ before: ReaderView, _ after: ReaderView) -> [CGFloat] {
-        [before, after].flatMap { reader in
-            [reader.contentView.bounds.width, reader.contentView.bounds.height,
-             reader.textView.frame.width, reader.textView.frame.height,
-             reader.textView.textContainerOrigin.x, reader.textView.textContainerOrigin.y,
-                reader.contentInsets.top, reader.contentInsets.bottom,
-                CGFloat(reader.textSize.rawValue),
-            ]
-        }
-    }
-
     private func rebuildIfNeeded(_ before: ReaderView, _ after: ReaderView) {
-        guard geometryKey != key(before, after) else { return }
+        guard geometryKey != ComparisonLayout(before, after) else { return }
         let a = before.verticalSpans(for: pairs.map(\.earlier))
         let b = after.verticalSpans(for: pairs.map(\.current))
         geometry = pairs.indices.compactMap { index in
@@ -150,7 +138,7 @@ final class ComparisonGutter: NSView {
             return Geometry(pair: pairs[index], earlier: left, current: right)
         }
         // TextKit may grow during layout. Capture final, not estimated, metrics.
-        geometryKey = key(before, after)
+        geometryKey = ComparisonLayout(before, after)
     }
 
     /// The common vertical viewport excludes the two fixed version headers.
@@ -175,16 +163,26 @@ final class ComparisonGutter: NSView {
     /// counterpart tapers to the nearest viewport edge, rather than inventing
     /// an unrelated destination in the visible text.
     func visibleRibbons() -> [Ribbon] {
-        guard let before = earlierReader, let after = currentReader,
-              let clip = viewport, !pairs.isEmpty, bounds.width > 2 else { return [] }
+        guard let clip = viewport else { return [] }
+        return ribbons(in: clip)
+    }
+
+    private func ribbons(in clip: ClosedRange<CGFloat>) -> [Ribbon] {
+        guard let before = earlierReader, let after = currentReader, !pairs.isEmpty, bounds.width > 2 else { return [] }
         rebuildIfNeeded(before, after)
+        // Check the viewport in each document once. Only visible changes
+        // need individual AppKit conversions on a scroll or mouse move.
+        func documentClip(_ reader: ReaderView) -> ClosedRange<CGFloat> {
+            let top = convert(NSPoint(x: 0, y: clip.lowerBound), to: reader.textView).y
+            let bottom = convert(NSPoint(x: 0, y: clip.upperBound), to: reader.textView).y
+            return min(top, bottom)...max(top, bottom)
+        }
+        let earlierClip = documentClip(before)
+        let currentClip = documentClip(after)
         func convertSpan(_ span: ClosedRange<CGFloat>, from reader: ReaderView) -> ClosedRange<CGFloat> {
             let a = convert(NSPoint(x: 0, y: span.lowerBound), from: reader.textView).y
             let b = convert(NSPoint(x: 0, y: span.upperBound), from: reader.textView).y
             return min(a, b)...max(a, b)
-        }
-        func visible(_ span: ClosedRange<CGFloat>) -> Bool {
-            span.upperBound >= clip.lowerBound && span.lowerBound <= clip.upperBound
         }
         func clipped(_ span: ClosedRange<CGFloat>) -> ClosedRange<CGFloat> {
             let low = min(clip.upperBound, max(clip.lowerBound, span.lowerBound))
@@ -195,14 +193,21 @@ final class ComparisonGutter: NSView {
             return start...min(clip.upperBound, start + 3)
         }
         return geometry.compactMap { item in
+            let earlierVisible = earlierClip.overlaps(item.earlier)
+            let currentVisible = currentClip.overlaps(item.current)
+            guard earlierVisible || currentVisible else { return nil }
             let left = convertSpan(item.earlier, from: before)
             let right = convertSpan(item.current, from: after)
-            guard visible(left) || visible(right) else { return nil }
-            return Ribbon(index: item.pair.index, kind: item.pair.kind, title: item.pair.title,
-                          earlier: clipped(left), current: clipped(right),
-                          earlierAnchor: item.pair.earlier.length == 0 || !visible(left),
-                          currentAnchor: item.pair.current.length == 0 || !visible(right))
+            return Ribbon(
+                index: item.pair.index, kind: item.pair.kind, title: item.pair.title,
+                earlier: clipped(left), current: clipped(right),
+                earlierAnchor: item.pair.earlier.length == 0 || !earlierVisible,
+                currentAnchor: item.pair.current.length == 0 || !currentVisible)
         }
+    }
+
+    private func emphasized(_ ribbon: Ribbon) -> Bool {
+        ribbon.index == selectedIndex || ribbon.index == hovered
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -216,12 +221,12 @@ final class ComparisonGutter: NSView {
         NSGraphicsContext.saveGraphicsState()
         NSBezierPath(rect: NSRect(x: bounds.minX, y: clip.lowerBound, width: bounds.width,
                                  height: clip.upperBound - clip.lowerBound)).addClip()
-        let ribbons = visibleRibbons()
+        let ribbons = ribbons(in: clip)
         // The active band remains visible where neighboring changed lines meet.
-        for ribbon in ribbons.filter({ $0.index != selectedIndex && $0.index != hovered }) {
+        for ribbon in ribbons where !emphasized(ribbon) {
             draw(ribbon, emphasized: false)
         }
-        for ribbon in ribbons.filter({ $0.index == selectedIndex || $0.index == hovered }) {
+        for ribbon in ribbons where emphasized(ribbon) {
             draw(ribbon, emphasized: true)
         }
         NSGraphicsContext.restoreGraphicsState()
@@ -262,10 +267,9 @@ final class ComparisonGutter: NSView {
     }
 
     func ribbon(at point: NSPoint) -> Ribbon? {
-        let ribbons = visibleRibbons()
-        let top = ribbons.filter { $0.index == selectedIndex || $0.index == hovered }
-        let below = ribbons.filter { $0.index != selectedIndex && $0.index != hovered }
-        return (below + top).reversed().first { $0.path(width: bounds.width).contains(point) }
+        let ribbons = visibleRibbons().reversed()
+        return ribbons.first { emphasized($0) && $0.path(width: bounds.width).contains(point) }
+            ?? ribbons.first { !emphasized($0) && $0.path(width: bounds.width).contains(point) }
     }
 
     override func mouseMoved(with event: NSEvent) {

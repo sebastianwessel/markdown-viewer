@@ -191,30 +191,30 @@ final class AssistantRelatedFiles: NSStackView {
 
     func update(
         document: URL, source: String?, root: URL?, included: [URL], enabled: Bool, offerReply: Bool = false,
-        analysis: UUID? = nil, evidence: [String] = []
+        analysis: UUID? = nil, evidence: @autoclosure () -> [String] = []
     ) {
         let analysis = root == nil ? nil : analysis
-        let changed = self.offerReply != offerReply
-        if changed || !enabled { stopInclusion() }
-        self.offerReply = offerReply
-        self.enabled = enabled
-        updateProgress()
         let next = source.map {
             AssistantRelatedContext(
                 document: document, source: $0, root: root ?? document.deletingLastPathComponent(), included: included)
         }
-        guard next != context || revision != analysis else {
+        let changed = self.offerReply != offerReply
+        let sameSearch = next == context && revision == analysis
+        guard !sameSearch || changed || self.enabled != enabled else { return }
+        self.offerReply = offerReply
+        self.enabled = enabled
+        if sameSearch {
+            if changed || !enabled { stopInclusion() } else { updateProgress() }
             if changed { updateTitles() }
             return
         }
-        stopInclusion()
+        cancel()
         // Keep the remaining choices while the user adds files one at a time.
         // Never carry them to a different document or a new analysis.
         if let next, let context, next.root == context.root, next.source == context.source,
             next.document == context.document, next.included.count > context.included.count,
             next.included.starts(with: context.included), analysis == nil, !recommendations.isEmpty
         {
-            cancel()
             self.context = next
             revision = nil
             let remaining = options.filter { next.accepts([$0]) }
@@ -228,11 +228,10 @@ final class AssistantRelatedFiles: NSStackView {
         recommendations = []
         canIncludeBoth = false
         if retained.isEmpty { checkout = nil }
-        cancel()
-        options.removeAll()
         others.removeAllItems()
         show(retained)
         guard let next else { return }
+        let quotes = evidence()
         discovery = Task { [weak self] in
             defer {
                 if !Task.isCancelled {
@@ -248,7 +247,7 @@ final class AssistantRelatedFiles: NSStackView {
             self?.show(files)
             guard analysis != nil, root != nil, AssistantProjectSearch.canSuggest(in: next.root) else { return }
             let job = Task.detached(priority: .utility) {
-                try AssistantProjectSearch.scan(next, focus: nil, evidence: evidence)
+                try AssistantProjectSearch.scan(next, focus: nil, evidence: quotes)
             }
             let search = try? await withTaskCancellationHandler {
                 try await job.value

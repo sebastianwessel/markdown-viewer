@@ -128,6 +128,115 @@ final class ReviewAssistantTests: XCTestCase {
         XCTAssertEqual(chat.panel.question.string, "Which day?")
     }
 
+    func testStaleTeamDecisionDirectsReaderBackToTheDiscussionWithoutSending() async throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".md")
+        defer { try? FileManager.default.removeItem(at: file) }
+        try "Ask the duty manager.".write(to: file, atomically: true, encoding: .utf8)
+        let project = try XCTUnwrap(AssistantProject([file]))
+        let chat = try await localChat()
+        defer { chat.close() }
+        let panel = chat.panel
+        var checked = false
+        chat.proposeDecision(question: "Who signs?", answer: "The regional manager.", project: project) {
+            checked = true
+            XCTAssertEqual(panel.status.stringValue, decisionString("waiting"))
+            XCTAssertEqual(panel.progress.accessibilityLabel(), panel.status.stringValue)
+            return false
+        }
+        try await wait { checked && panel.ready }
+        XCTAssertTrue(chat.analysis.stale)
+        XCTAssertEqual(panel.status.stringValue, decisionString("stale"))
+        XCTAssertTrue(panel.recovery.isHidden)
+        XCTAssertTrue(panel.progress.isHidden)
+        XCTAssertFalse(panel.submit.isEnabled)
+        XCTAssertTrue(panel.question.string.isEmpty)
+        XCTAssertTrue(panel.transcript.textView.string.isEmpty)
+    }
+
+    func testEditedDecisionSurvivesInvalidationOnlyInItsOriginalChat() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let policy = directory.appendingPathComponent("Policy.md")
+        let schedule = directory.appendingPathComponent("Schedule.md")
+        try "Contact the deputy on weekends.".write(to: schedule, atomically: true, encoding: .utf8)
+
+        for staleDuringGeneration in [false, true] {
+            try "Ask the duty manager.".write(to: policy, atomically: true, encoding: .utf8)
+            let project = try XCTUnwrap(AssistantProject([policy]))
+            let chat = try await localChat()
+            defer { chat.close() }
+            let panel = chat.panel
+            var requests = 0
+            chat.services.localProposal = { _ in
+                requests += 1
+                try await Task.sleep(for: .seconds(30))
+                return "Unexpected completion"
+            }
+            chat.proposeDecision(question: "Who signs?", answer: "The regional manager.", project: project) {
+                requests == 0 || staleDuringGeneration
+            }
+            try await wait { requests == 1 }
+            try press(panel.submit)
+            XCTAssertEqual(panel.question.string, "The regional manager.")
+            let text = "    - 📆 Et le week-end ?\n"
+            let selection = (text as NSString).range(of: "week-end")
+            type(text, in: chat)
+            panel.question.setSelectedRange(selection)
+            chat.includeFilesInReply([schedule])
+            XCTAssertTrue(chat.sharedContent.contains("Contact the deputy on weekends."))
+            try press(panel.submit)
+            if staleDuringGeneration {
+                try await wait { requests == 2 }
+                try "Ask the director.".write(to: policy, atomically: true, encoding: .utf8)
+                chat.savedProjectFile(policy)
+            }
+            try await wait { panel.ready }
+            XCTAssertTrue(chat.analysis.stale)
+            XCTAssertEqual(requests, staleDuringGeneration ? 2 : 1)
+            XCTAssertEqual(panel.question.string, text)
+            XCTAssertEqual(panel.question.selectedRange(), selection)
+            XCTAssertFalse(panel.submit.isEnabled)
+            XCTAssertFalse(panel.providers.isEnabled)
+            XCTAssertNil(chat.unsentQuestion)
+            panel.source.selectItem(withTitle: assistantString("Document"))
+            try press(panel.source)
+            XCTAssertTrue(panel.question.string.isEmpty)
+            XCTAssertFalse(chat.sharedContent.contains("week-end"))
+        }
+    }
+
+    func testStoppedAndFailedTurnsRestoreOriginalMarkdownAndCursorThroughRetry() async throws {
+        let chat = try await localChat()
+        defer { chat.close() }
+        let panel = chat.panel
+        let text = "    - ticket 🎟️\n      - date de retour\n\n"
+        let selection = (text as NSString).range(of: "date de retour")
+        type(text, in: chat)
+        panel.question.setSelectedRange(selection)
+        chat.services.localAnswer = { _ in
+            try await Task.sleep(for: .seconds(30))
+            return "Unexpected completion"
+        }
+        try press(panel.submit)
+        try await wait { panel.question.string.isEmpty }
+        try press(panel.submit)
+        XCTAssertEqual(panel.question.string, text)
+        XCTAssertEqual(panel.question.selectedRange(), selection)
+        chat.services.localAnswer = { _ in throw AppleAssistant.Failure.busy }
+        try press(panel.submit)
+        try await wait { panel.ready }
+        XCTAssertEqual(panel.question.string, text)
+        XCTAssertEqual(panel.question.selectedRange(), selection)
+        XCTAssertEqual(panel.recovery.title, pullRequestString("retry"))
+        chat.services.localAnswer = { _ in "Check the ticket." }
+        try press(panel.recovery)
+        try await wait { panel.ready }
+        XCTAssertTrue(panel.question.string.isEmpty)
+        XCTAssertTrue(panel.recovery.isHidden)
+        XCTAssertTrue(panel.transcript.textView.string.contains("Check the ticket."))
+    }
+
     func testNewAssistantWaitsForExplicitAnalysisAndKeepsNavigationSeparate() async throws {
         let source = """
             # 運用手順
@@ -1035,6 +1144,30 @@ final class ReviewAssistantTests: XCTestCase {
             XCTAssertFalse(second.panel.submit.isEnabled)
             XCTAssertEqual(second.panel.question.string, "Stay here")
             XCTAssertEqual(AssistantPermission(provider: .codex, defaults: defaults).mode, .never)
+        }
+
+        func testStoppingBeforePermissionNeverImpliesTheProviderWasContacted() async throws {
+            let chat = try await makeChat([codex])
+            let panel = chat.panel
+            var entered = false
+            var completed = false
+            chat.services.confirm = { _, _ in
+                entered = true
+                try? await Task.sleep(for: .seconds(30))
+                completed = true
+                return .alertFirstButtonReturn
+            }
+            type("Which desk is open?", in: chat)
+            try press(panel.submit)
+            try await wait { entered }
+            XCTAssertTrue(panel.progress.isHidden)
+            XCTAssertEqual(panel.status.stringValue, assistantString("Review Shared Content"))
+            try press(panel.submit)
+            try await wait { completed }
+            XCTAssertEqual(panel.status.stringValue, assistantString("Stopped."))
+            XCTAssertEqual(panel.question.string, "Which desk is open?")
+            XCTAssertTrue(panel.ready)
+            XCTAssertTrue(panel.transcript.textView.string.isEmpty)
         }
 
         func testDockedChatNavigatesBetweenCitationsWithoutChangingSelection() async throws {

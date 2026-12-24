@@ -4,6 +4,25 @@ import XCTest
 @testable import ReaderApp
 
 final class AssistantInstallationTests: XCTestCase {
+    @MainActor
+    func testLeavingDuringLocalDiscoverySkipsExternalInstallationChecks() async {
+        let scan = Task {
+            await AssistantInstallation.scan(
+                availability: {
+                    XCTAssertFalse(Thread.isMainThread)
+                    withUnsafeCurrentTask { $0?.cancel() }
+                    return .available
+                },
+                installations: {
+                    XCTFail("Cancelled discovery should not start looking for external tools")
+                    return []
+                })
+        }
+        let (_, providers) = await scan.value
+        XCTAssertTrue(scan.isCancelled)
+        XCTAssertTrue(providers.isEmpty)
+    }
+
     func testProviderNamesAndUnrelatedAppleSignedBinaries() {
         XCTAssertEqual(AssistantProvider.allCases.map(\.title), ["Claude Code", "Codex"])
         let systemTool = URL(fileURLWithPath: "/usr/bin/true")

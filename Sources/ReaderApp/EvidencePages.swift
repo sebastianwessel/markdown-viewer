@@ -74,10 +74,10 @@ struct EvidencePages: View {
                         Spacer(minLength: 0)
                         Image(systemName: "chevron.forward").font(.caption)
                     }
-                    .frame(minHeight: 26).contentShape(Rectangle())
+                    .frame(minHeight: ReaderChrome.actionSize).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .foregroundStyle((appearance == .dark ? Color.white : Color.black).opacity(0.75))
+                .foregroundStyle((appearance == .dark ? Color.white : Color.black).opacity(0.82))
                 .reviewHover()
                 .accessibilityIdentifier("EvidenceExpand")
                 .help(path(fix.source) + " · " + path(fix.evidence))
@@ -129,8 +129,8 @@ struct EvidencePages: View {
                         movement(position, count: page.count) { inspection = (papers.id, page[$0]) }
                     }
                 } else {
-                    Text(verbatim: title).font(.headline).lineLimit(1)
-                        .foregroundStyle(appearance == .dark ? Color.white : Color.black)
+                    Text(verbatim: title).font(.headline).accessibilityAddTraits(.isHeader)
+                        .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
                     navigation
                     Button(sidebarString("Done")) {
@@ -138,8 +138,8 @@ struct EvidencePages: View {
                     }
                     .keyboardShortcut(.cancelAction)
                 }
-            }.padding(14)
-                .background(appearance == .dark ? Color(white: 0.14) : Color(white: 0.97))
+            }.padding(ReaderChrome.inset)
+                .background(.bar)
             Divider()
             ZStack {
                 EvidenceCanvas(lens: lens, select: focusPage, open: openPage, read: { inspection = (papers.id, $0) }) {
@@ -256,11 +256,10 @@ struct EvidencePages: View {
     }
 
     private func decision(_ action: EvidenceAction) -> some View {
-        HStack(spacing: 16) {
+        VStack(alignment: .trailing, spacing: ReaderChrome.gap) {
             if let fix, fixAction != nil || openDraft != nil || onReview != nil {
                 proposal(fix)
             }
-            Spacer(minLength: 0)
             EvidenceButton(action: action, isFix: fix != nil) {
                 if let closeCanvas {
                     closeCanvas()
@@ -272,8 +271,9 @@ struct EvidencePages: View {
             }
             .fixedSize()
         }
-        .padding(14)
-        .background(appearance == .dark ? Color(white: 0.14) : Color(white: 0.97))
+        .frame(maxWidth: .infinity, alignment: .trailing)
+        .padding(ReaderChrome.inset)
+        .background(.bar)
     }
 
     private func proposal(_ fix: KnowledgeFix) -> some View {
@@ -316,7 +316,6 @@ struct EvidencePages: View {
                 .keyboardShortcut("+")
         }
         .padding(.horizontal, 10).padding(.vertical, 5)
-        .background(.regularMaterial, in: Capsule())
         .glassEffect(.regular, in: .capsule)
     }
 
@@ -538,11 +537,15 @@ struct EvidencePages: View {
                     if !excerpt.before.characters.isEmpty {
                         Text(excerpt.before).foregroundStyle(quiet)
                     }
-                    Text(excerpt.highlight(comparedWith: other, dark: dark))
-                        .fontWeight(.medium)
-                        .accessibilityLabel(passageString("excerpt") + ", " + String(excerpt.marked.characters))
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .anchorPreference(key: EvidenceMarks.self, value: .bounds) { [id: $0] }
+                    // Label the group, leaving the selectable text's native
+                    // accessibility value and selection range intact.
+                    VStack(alignment: .leading) {
+                        Text(excerpt.highlight(comparedWith: other, dark: dark)).fontWeight(.medium)
+                    }
+                    .accessibilityElement(children: .contain)
+                    .accessibilityLabel(passageString("excerpt"))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .anchorPreference(key: EvidenceMarks.self, value: .bounds) { [id: $0] }
                     if !excerpt.after.characters.isEmpty {
                         Text(excerpt.after).foregroundStyle(quiet)
                     }

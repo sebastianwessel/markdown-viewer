@@ -63,6 +63,19 @@ final class EvidencePagesTests: XCTestCase {
         XCTAssertEqual(diagram.marked.inlinePresentationIntent, .code)
     }
 
+    func testComparedInstructionsKeepTheOriginalWordsAndEmphasizeOnlyDifferences() throws {
+        for (text, reference, expected) in [
+            ("🔑 Accès pendant 15 jours.", "🔑 Accès pendant 10 jours.", "15"),
+            ("入場は午後３時まで", "入場は午後５時まで", "３"),
+            ("Use the side entrance.", "Use the entrance.", "side "),
+        ] {
+            let actual = AttributedString(text)
+            let span = try XCTUnwrap(actual.differingSpan(from: AttributedString(reference)))
+            XCTAssertEqual(String(actual[span].characters), expected)
+            XCTAssertNil(actual.differingSpan(from: actual))
+        }
+    }
+
     func testAtlasComparisonMarksOnlyTheWholeDifferingNumberAndKeepsContextLocal() throws {
         let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().appendingPathComponent("Examples/Atlas/product")

@@ -82,10 +82,14 @@ struct ReaderWelcome: View {
 
     private func action(_ title: String, _ symbol: String, _ perform: @escaping () -> Void) -> some View {
         Button(action: perform) {
-            Label(title, systemImage: symbol)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, minHeight: ReaderChrome.actionSize)
-                .contentShape(Rectangle())
+            HStack(spacing: ReaderChrome.gap) {
+                Image(systemName: symbol).frame(width: 22).accessibilityHidden(true)
+                Text(verbatim: title).multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.horizontal, ReaderChrome.gap)
+            .frame(maxWidth: .infinity, minHeight: ReaderChrome.actionSize, alignment: .leading)
+            .contentShape(Rectangle())
         }.controlSize(.large)
     }
 

@@ -52,6 +52,20 @@
             try XCTUnwrap(visible(NSButton.self, in: panel).first { $0.title == title })
         }
 
+        private func checkSidebarResize(_ sidebar: NSView, in panel: NSWindow) {
+            func resize(_ size: NSSize) {
+                panel.setContentSize(size)
+                panel.contentView?.layoutSubtreeIfNeeded()
+                XCTAssertEqual(panel.contentView?.bounds.width ?? 0, panel.contentLayoutRect.width, accuracy: 1)
+            }
+            resize(panel.contentMinSize)
+            let compactWidth = sidebar.bounds.width
+            resize(NSSize(width: 1032, height: 610))
+            XCTAssertGreaterThan(sidebar.bounds.width, compactWidth)
+            resize(panel.contentMinSize)
+            XCTAssertEqual(sidebar.bounds.width, compactWidth, accuracy: 1)
+        }
+
         private func wait(for condition: () throws -> Bool) async throws {
             for _ in 0..<150 {
                 if try condition() { return }
@@ -87,6 +101,7 @@
             XCTAssertFalse(warning.visibleRect.isEmpty)
             XCTAssertFalse(keep.visibleRect.isEmpty)
             XCTAssertEqual(keep.state, .off)
+            try await captureExploreWindow(panel, named: "update-integrity-warning")
             keep.performClick(nil)
             XCTAssertTrue(publish.isEnabled)
             try button(pullUpdateString("all"), in: panel).performClick(nil)
@@ -99,6 +114,7 @@
             XCTAssertTrue(keep.isHidden)
             XCTAssertTrue(publish.isEnabled)
             XCTAssertTrue(sent.isEmpty)
+            try await captureExploreWindow(panel, named: "update-integrity-rechecked")
             publish.performClick(nil)
             try await wait { !sent.isEmpty }
             XCTAssertEqual(sent, draft.files.map(\.path))
@@ -107,6 +123,70 @@
             }
             try button(gitHubReviewString("Done"), in: panel).performClick(nil)
             try await wait { parent.attachedSheet == nil }
+        }
+
+        func testReviewingIntegrityFixesProtectsPRTextInDetailsAndAfterBack() async throws {
+            let project = try PublicationFolder()
+            defer { try? project.remove() }
+            // Leave the second page unchanged so the outgoing conflict can be fixed on disk.
+            try Data(project.original.utf8).write(to: project.policy)
+            let setup = project.draft
+            let draft = PullUpdatePreview(
+                root: setup.root, files: [setup.files[0]], selection: [0], repository: setup.repository,
+                number: nil, branch: "records", head: setup.head, login: setup.login, email: setup.email,
+                pendingCommit: nil, pendingMessage: nil, base: setup.base)
+            let result = try PullUpdateIntegrity.check(draft, scope: project.grant)
+            XCTAssertTrue(result.matchesSavedPages)
+            let parent = try window()
+            defer { parent.close() }
+            var reviews = 0
+            PullUpdateSheet.presentCreation(
+                on: parent, integrity: project.grant, review: { _ in reviews += 1 }, prepare: { draft },
+                publish: { _, _, _, _ in
+                    XCTFail("Reviewing fixes must never publish.")
+                    throw PullUpdateError.updateChanged
+                }, completion: { _ in XCTFail("Nothing should be sent") })
+            let panel = try XCTUnwrap(parent.attachedSheet)
+            try await wait {
+                try self.visible(NSButton.self, in: panel).contains { $0.title == pullIntegrityString("keep") }
+            }
+            let bar = try XCTUnwrap(visible(PullIntegrityBar.self, in: panel).first)
+            func field(_ label: String) throws -> NSTextField {
+                try XCTUnwrap(visible(NSTextField.self, in: panel).first { $0.accessibilityLabel() == label })
+            }
+            func keepEditing() async throws {
+                bar.review(result.report)
+                let warning = try XCTUnwrap(panel.attachedSheet)
+                let discard = try button(writingString("discardAction"), in: warning)
+                XCTAssertTrue(discard.hasDestructiveAction)
+                XCTAssertTrue(discard.keyEquivalent.isEmpty)
+                try button(localized("Keep Editing", table: "Composer"), in: warning).performClick(nil)
+                try await wait { panel.attachedSheet == nil }
+                XCTAssertTrue(parent.attachedSheet === panel)
+                XCTAssertEqual(reviews, 0)
+            }
+            try button(pullIntegrityString("keep"), in: panel).performClick(nil)
+            let next = try button(pullUpdateString("continue"), in: panel)
+            next.performClick(nil)
+            let body = try XCTUnwrap(visible(ReviewDraftTextView.self, in: panel).first)
+            body.string = "Keep the supporting records for longer."
+            try await keepEditing()
+            edit(try field(pullUpdateString("branch")), "docs/retention")
+            edit(try field(pullRequestString("prTitle")), "Preserve the records")
+            try button(pullUpdateString("back"), in: panel).performClick(nil)
+            try await keepEditing()
+            edit(try field(pullUpdateString("summary")), "Explain the retention period")
+            next.performClick(nil)
+            XCTAssertEqual(try field(pullUpdateString("branch")).stringValue, "docs/retention")
+            XCTAssertEqual(try field(pullRequestString("prTitle")).stringValue, "Preserve the records")
+            XCTAssertEqual(
+                try visible(ReviewDraftTextView.self, in: panel).first?.string,
+                "Keep the supporting records for longer.")
+            XCTAssertEqual(try field(pullUpdateString("summary")).stringValue, "Explain the retention period")
+            bar.review(result.report)
+            let warning = try XCTUnwrap(panel.attachedSheet)
+            try button(writingString("discardAction"), in: warning).performClick(nil)
+            try await wait { parent.attachedSheet == nil && reviews == 1 }
         }
 
         func testCreateReviewDoesNotAdvanceWhenCheckFailsAndRetryDoesNotSubmit() async throws {
@@ -166,14 +246,17 @@
             let panel = try XCTUnwrap(parent.attachedSheet)
             typealias Sidebar = NSHostingView<CommitTopicSidebar>
             try await wait { try !self.visible(Sidebar.self, in: panel).isEmpty }
-            let model = try XCTUnwrap(visible(Sidebar.self, in: panel).first?.rootView.model)
+            let sidebar = try XCTUnwrap(visible(Sidebar.self, in: panel).first)
+            checkSidebarResize(sidebar, in: panel)
+            let model = sidebar.rootView.model
             let publish = try button(pullUpdateString("publish"), in: panel)
             let entries = model.value.parts
             guard entries.count == 3 else { return XCTFail("Each passage should be independently reviewable") }
             model.include([entries[2].id], false)
             model.rename(entries[0].topic, "Explain the wait for a report")
             model.move(entries[1], to: nil)
-            XCTAssertFalse(publish.isEnabled)
+            XCTAssertTrue(publish.isEnabled)
+            XCTAssertTrue(model.value.groups.last?.title.contains("Missing reports") == true)
             let newTopic = try XCTUnwrap(model.value.focus?.topic)
             model.rename(newTopic, "   ")
             model.inspect(entries[0])
@@ -574,6 +657,25 @@
             next.performClick(nil)
             XCTAssertTrue(model.details)
             XCTAssertNil(submitted)
+            let description = try XCTUnwrap(
+                visible(NSTextField.self, in: panel).first { $0.stringValue == pullUpdateString("optionalBody") })
+            let mode = try XCTUnwrap(
+                visible(NSSegmentedControl.self, in: panel).first {
+                    $0.segmentCount > 0 && $0.label(forSegment: 0) == "Markdown"
+                })
+            let header = try XCTUnwrap(description.superview)
+            header.layoutSubtreeIfNeeded()
+            let labelRect = description.convert(description.bounds, to: header)
+            let modeRect = mode.convert(mode.bounds, to: header)
+            XCTAssertTrue(mode.superview === header)
+            XCTAssertTrue(header.bounds.intersects(labelRect))
+            XCTAssertTrue(header.bounds.intersects(modeRect))
+            XCTAssertEqual(labelRect.midY, modeRect.midY, accuracy: 1)
+            if description.userInterfaceLayoutDirection == .rightToLeft {
+                XCTAssertLessThan(modeRect.maxX, labelRect.minX)
+            } else {
+                XCTAssertLessThan(labelRect.maxX, modeRect.minX)
+            }
             try await captureExploreWindow(panel, named: "topic-create-request")
             try button(pullUpdateString("back"), in: panel).performClick(nil)
             XCTAssertFalse(model.details)
@@ -584,6 +686,59 @@
             next.performClick(nil)
             try await wait { submitted != nil }
             try button(gitHubReviewString("Done"), in: panel).performClick(nil)
+        }
+
+        func testRecoveringFromOfflineCreationKeepsTheDiffAndReopensTheTopicChecklist() async throws {
+            let parent = try window()
+            defer { parent.close() }
+            let draft = creation()
+            let url = try XCTUnwrap(URL(string: "https://github.com/editor/docs/pull/42"))
+            var attempts = [[String]]()
+            PullUpdateSheet.presentCreation(
+                on: parent, prepare: { draft },
+                publish: { [sha] snapshot, _, details, retry in
+                    XCTAssertNil(retry)
+                    XCTAssertEqual(details.title, "Share new instructions")
+                    attempts.append(snapshot.selectedFiles.map(\.path))
+                    if attempts.count == 1 { throw GitHubReviewError.offline }
+                    return .created(sha, url)
+                }, completion: { _ in })
+            let panel = try XCTUnwrap(parent.attachedSheet)
+            try await wait { try self.visible(ReaderView.self, in: panel).count == 2 }
+            try button(commitTopicString("separate"), in: panel).performClick(nil)
+            let host = try XCTUnwrap(visible(NSHostingView<CommitTopicSidebar>.self, in: panel).first)
+            let model = host.rootView.model
+            let added = try XCTUnwrap(model.value.parts.first { $0.edit.path == draft.files[1].path })
+            let text = try XCTUnwrap(
+                visible(ReaderView.self, in: panel).first { $0.textView.string.contains("two") }?.textView)
+            let range = (text.string as NSString).range(of: "Wait")
+            XCTAssertNotEqual(range.location, NSNotFound)
+            text.setSelectedRange(range)
+            let next = try button(pullUpdateString("continue"), in: panel)
+            next.performClick(nil)
+            let title = try XCTUnwrap(
+                visible(NSTextField.self, in: panel).first { $0.accessibilityLabel() == pullRequestString("prTitle") })
+            edit(title, "Share new instructions")
+            next.performClick(nil)
+            try await wait {
+                try self.visible(NSTextField.self, in: panel).contains {
+                    $0.stringValue == GitHubReviewError.offline.message
+                }
+            }
+            XCTAssertEqual(attempts, [[draft.files[0].path]])
+            try button(pullUpdateString("back"), in: panel).performClick(nil)
+            XCTAssertEqual(text.selectedRange(), range)
+            XCTAssertFalse(model.frozen)
+            model.include([added.id], true)
+            XCTAssertEqual(model.value.parts.filter(\.included).count, 2)
+            next.performClick(nil)
+            XCTAssertEqual(title.stringValue, "Share new instructions")
+            XCTAssertEqual(attempts.count, 1)
+            next.performClick(nil)
+            try await wait { next.isHidden }
+            XCTAssertEqual(attempts.last, [draft.files[0].path, draft.files[1].path])
+            try button(gitHubReviewString("Done"), in: panel).performClick(nil)
+            try await wait { parent.attachedSheet == nil }
         }
 
         func testCreateReviewsAddedFilesAndRetriesOnlyTheMissingStep() async throws {
@@ -615,17 +770,10 @@
                 }, completion: { completion = $0 })
             let panel = try XCTUnwrap(parent.attachedSheet)
             try await wait { try self.visible(ReaderView.self, in: panel).count == 2 }
-            panel.setContentSize(panel.contentMinSize)
             let table = try XCTUnwrap(
                 visible(NSTableView.self, in: panel).first { $0.accessibilityLabel() == pullUpdateString("files") })
             let list = try XCTUnwrap(table.enclosingScrollView)
-            let compactWidth = list.bounds.width
-            panel.setContentSize(NSSize(width: 1032, height: 610))
-            panel.contentView?.layoutSubtreeIfNeeded()
-            XCTAssertGreaterThan(list.bounds.width, compactWidth)
-            panel.setContentSize(panel.contentMinSize)
-            panel.contentView?.layoutSubtreeIfNeeded()
-            XCTAssertEqual(list.bounds.width, compactWidth, accuracy: 1)
+            checkSidebarResize(list, in: panel)
             table.selectRowIndexes([1], byExtendingSelection: false)
             let fields = try visible(NSTextField.self, in: panel)
             for value in [pullUpdateString("new"), pullUpdateString("modified"), draft.base.ref, draft.email] {

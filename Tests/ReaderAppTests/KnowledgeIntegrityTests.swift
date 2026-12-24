@@ -157,12 +157,12 @@ final class KnowledgeIntegrityTests: XCTestCase {
         XCTAssertEqual(first.issues.first?.source.url, contents)
         try FileManager.default.removeItem(at: target)
         let second = try KnowledgeIntegrity.check(
-            root: root, changes: [.init(url: target, before: old, after: nil)], previous: first.index)
+            root: root, changes: [.init(url: target, before: old, after: nil)], previous: first)
         XCTAssertEqual(second.issues.map(\.kind), [.missingLink])
         XCTAssertEqual(second.issues.first?.source.url, contents)
         try old.write(to: target)
         let third = try KnowledgeIntegrity.check(
-            root: root, changes: [.init(url: target, before: nil, after: old)], previous: second.index)
+            root: root, changes: [.init(url: target, before: nil, after: old)], previous: second)
         XCTAssertTrue(third.issues.isEmpty)
         XCTAssertEqual(third.resolved.map(\.kind), [.missingLink])
     }

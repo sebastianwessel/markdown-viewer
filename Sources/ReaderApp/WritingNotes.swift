@@ -92,7 +92,7 @@ final class WritingNotes: NSObject, ObservableObject {
         editor.window?.makeFirstResponder(editor)
         editor.setSelectedRange(range)
         editor.scrollRangeToVisible(range)
-        editor.showFindIndicator(for: range)
+        editor.indicateCurrentSelection(range)
     }
 
     func makeView() -> NSView {

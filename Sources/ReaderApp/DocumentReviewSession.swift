@@ -312,7 +312,7 @@ final class DocumentReviewSession: NSViewController {
             index != navigation.selected, navigation.current.indices.contains(index)
         {
             navigation.selected = index
-            updateControls()
+            updateSelectedChange()
         }
         if displayMode == .sideBySide { scrollLink.synchronize(from: surface) }
     }
@@ -549,7 +549,10 @@ final class DocumentReviewSession: NSViewController {
     }
 
     required init?(coder: NSCoder) { nil }
-    deinit { request?.cancel() }
+    deinit {
+        request?.cancel()
+        layoutRequest?.cancel()
+    }
 
     override func loadView() {
         for surface in [comparison, previous] {
@@ -655,12 +658,12 @@ final class DocumentReviewSession: NSViewController {
             label.lineBreakMode = .byTruncatingTail
             label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
             surface.bottomAnchor.constraint(equalTo: reviewSurface.bottomAnchor).isActive = true
-            let parent = accessories == nil ? reviewSurface : header
             for element in [label, choice] as [NSView] {
                 element.translatesAutoresizingMaskIntoConstraints = false
-                parent.addSubview(element)
             }
-            if accessories == nil {
+            if headerView != nil {
+                reviewSurface.addSubview(label)
+                reviewSurface.addSubview(choice)
                 NSLayoutConstraint.activate([
                     label.leadingAnchor.constraint(equalTo: surface.leadingAnchor, constant: ReaderChrome.inset),
                     label.trailingAnchor.constraint(lessThanOrEqualTo: choice.leadingAnchor, constant: -4),
@@ -670,12 +673,14 @@ final class DocumentReviewSession: NSViewController {
                 ])
             }
         }
-        if accessories != nil {
+        // A draft or checkpoint uses the same revision controls as the
+        // main window, even without a split-view accessory to host them.
+        if headerView == nil {
             header.installRevisions(leftLabel, leftRendering, rightLabel, rightRendering)
         }
         NSLayoutConstraint.activate([
             previous.leadingAnchor.constraint(equalTo: reviewSurface.leadingAnchor),
-            previous.topAnchor.constraint(equalTo: reviewSurface.topAnchor, constant: accessories == nil ? 36 : 0),
+            previous.topAnchor.constraint(equalTo: reviewSurface.topAnchor, constant: headerView == nil ? 0 : 36),
             previous.trailingAnchor.constraint(equalTo: gutter.leadingAnchor),
             gutter.centerXAnchor.constraint(equalTo: reviewSurface.centerXAnchor),
             gutter.widthAnchor.constraint(equalToConstant: ComparisonGutter.width),
@@ -726,17 +731,27 @@ final class DocumentReviewSession: NSViewController {
     override func viewDidLayout() {
         super.viewDidLayout()
         guard footer != nil, automaticLayout, isReady else { return }
-        layoutRequest?.cancel()
         let next: DocumentChangesView.DisplayMode = view.bounds.width < 500 ? .inline : .sideBySide
-        guard next != displayMode else { return }
+        guard next != displayMode else {
+            cancelLayoutRequest()
+            return
+        }
+        // There are only two layouts. As long as we stay across the same
+        // boundary, subsequent layout passes need no new task or delay.
+        guard layoutRequest == nil else { return }
         layoutRequest = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(150))
-            guard let self, !Task.isCancelled, automaticLayout, isReady, displayMode != next,
-                canAdaptLayout?() != false
-            else { return }
+            do { try await Task.sleep(for: .milliseconds(150)) } catch { return }
+            guard let self, !Task.isCancelled else { return }
+            layoutRequest = nil
+            guard automaticLayout, isReady, displayMode != next, canAdaptLayout?() != false else { return }
             displayMode = next
             renderComparison(preserveViewport: true)
         }
+    }
+
+    private func cancelLayoutRequest() {
+        layoutRequest?.cancel()
+        layoutRequest = nil
     }
 
     var canAdaptLayout: (() -> Bool)?
@@ -752,6 +767,7 @@ final class DocumentReviewSession: NSViewController {
         leftAbsent.isHidden = !split || snapshot?.old != nil
         rightAbsent.isHidden = !split || snapshot?.new != nil
         if !split {
+            previous.unloadDocument()
             gutter.setChanges(earlier: [], current: [])
         }
     }
@@ -776,19 +792,31 @@ final class DocumentReviewSession: NSViewController {
         restore entry: ReaderHistory.Entry? = nil, root: URL? = nil
     ) {
         _ = view
-        isActive.toggle()
-        header.showControls(isActive, split: !previous.isHidden)
         if isActive {
-            refresh(for: url, restore: entry, baseline: override, root: root)
-        } else {
-            request?.cancel()
-            isLoading = false
-            pendingDestination = nil
-            nextPassage = nil
-            reset()
+            stop()
             onChangedFiles?(nil)
             onModeChanged?()
+        } else {
+            isActive = true
+            header.showControls(true, split: !previous.isHidden)
+            refresh(for: url, restore: entry, baseline: override, root: root)
         }
+    }
+
+    /// Window teardown must also stop Git and deferred history discovery.
+    /// Unlike returning to Read it must not start another status scan.
+    func stop() {
+        guard isActive else { return stopReadingHistory() }
+        isActive = false
+        request?.cancel()
+        request = nil
+        isLoading = false
+        pendingDestination = nil
+        nextPassage = nil
+        nextFocus = nil
+        header.showControls(false)
+        reset()
+        changesView.clear()
     }
 
     func updatePendingDestination(_ entry: ReaderHistory.Entry) {
@@ -899,7 +927,7 @@ final class DocumentReviewSession: NSViewController {
     }
 
     private func reset() {
-        layoutRequest?.cancel()
+        cancelLayoutRequest()
         dismissHistory()
         timeline.reset()
         snapshotID = UUID()
@@ -907,15 +935,14 @@ final class DocumentReviewSession: NSViewController {
         revisions = []
         navigation = ComparisonChanges()
         scrollLink.stop()
-        gutter.setChanges(earlier: [], current: [])
         let responder = view.window?.firstResponder
         reviewSurface.isHidden = true
         setSplit(false)
+        comparison.unloadDocument()
         reader.isHidden = false
         if responder === previous.textView || responder === comparison.textView {
             view.window?.makeFirstResponder(reader.textView)
         }
-        updateControls()
     }
 
     func setRenderMode(_ next: DocumentChangesView.RenderMode) {
@@ -949,6 +976,7 @@ final class DocumentReviewSession: NSViewController {
     func setDisplayMode(_ next: DocumentChangesView.DisplayMode) {
         guard isReady, displayMode != next else { return }
         guard canLeaveRevision?() != false else { return updateControls() }
+        cancelLayoutRequest()
         automaticLayout = false
         displayMode = next
         renderComparison(preserveViewport: true)
@@ -971,6 +999,7 @@ final class DocumentReviewSession: NSViewController {
         let prior = anchor ?? (!previous.isHidden && snapshot.new == nil ? previous : comparison)
         let fraction = ComparisonScrollLink.fraction(prior)
         let baselineURL = baselineURL(for: snapshot)
+        let restoringSplit = previous.isHidden && displayMode == .sideBySide
         scrollLink.stop()
         do {
             setSplit(displayMode == .sideBySide)
@@ -998,6 +1027,7 @@ final class DocumentReviewSession: NSViewController {
                 // its heading short, with the full status available to VoiceOver.
                 leftLabel.stringValue = checkpointLabels?.previous ?? localized("changes.before")
                 rightLabel.stringValue = checkpointLabels?.current ?? localized("changes.current")
+                header.updateRevisionSizes()
                 let missing = " · " + localized("comparison.fileAbsent")
                 previous.setAccessibilityLabel(leftLabel.stringValue + (snapshot.old == nil ? missing : ""))
                 comparison.setAccessibilityLabel(rightLabel.stringValue + (snapshot.new == nil ? missing : ""))
@@ -1061,6 +1091,11 @@ final class DocumentReviewSession: NSViewController {
                 // first large scroll gesture to use different estimates.
                 previous.restoreScrollPosition(ComparisonScrollLink.position(previous))
                 comparison.restoreScrollPosition(ComparisonScrollLink.position(comparison))
+                if restoringSplit {
+                    // Inline unloads Previous. TextKit can retain the first
+                    // estimated height until its viewport is laid out again.
+                    previous.textView.textLayoutManager?.textViewportLayoutController.layoutViewport()
+                }
                 scrollLink.start(earlier: navigation.earlier, current: navigation.current)
                 gutter.setChanges(earlier: navigation.earlier, current: navigation.current)
             }
@@ -1092,8 +1127,7 @@ final class DocumentReviewSession: NSViewController {
                 _ = try comparison.showSourceDiff(snapshot.diff, at: url)
             } catch {
                 reset()
-                changesView.showLoading()
-                changesView.setStatus(localized("comparison.unavailable"))
+                changesView.clear(message: localized("comparison.unavailable"))
                 onModeChanged?()
                 return
             }
@@ -1158,10 +1192,18 @@ final class DocumentReviewSession: NSViewController {
     }
     private var changeCount: Int { navigation.current.count + (includePropertiesChange ? 1 : 0) }
 
-    private func updateControls() {
-        gutter.selectedIndex =
-            displayMode == .sideBySide && navigation.current.indices.contains(navigation.selected)
+    private var selectedRibbon: Int? {
+        displayMode == .sideBySide && navigation.current.indices.contains(navigation.selected)
             ? navigation.selected : nil
+    }
+
+    private func updateSelectedChange() {
+        gutter.selectedIndex = selectedRibbon
+        changesView.select(navigation.selected)
+    }
+
+    private func updateControls() {
+        gutter.selectedIndex = selectedRibbon
         let titles = navigation.titles(includePropertiesChange: includePropertiesChange)
         #if !APP_STORE
             changesView.onCheckTogether = parallelContext == nil ? nil : { [weak self] in self?.checkTogether() }
@@ -1193,6 +1235,6 @@ final class DocumentReviewSession: NSViewController {
         } else if showProperties {
             onShowProperties?()
         }
-        updateControls()
+        updateSelectedChange()
     }
 }

@@ -7,6 +7,7 @@ func teamString(_ key: String) -> String { localized(key, table: "TeamQuestions"
 /// Only admitted saved files participate. A link in a question can never expand the scan.
 struct TeamQuestions: Sendable {
     let records: [TeamQuestion]
+    private let byLocation: [[String]: [TeamQuestion]]
     var count: Int { records.count }
     var isEmpty: Bool { records.isEmpty }
 
@@ -31,15 +32,14 @@ struct TeamQuestions: Sendable {
         var versions = [URL: String]()
         records = pages.compactMap { TeamQuestion(page: $0, library: library, versions: &versions) }
             .sorted { ($0.priority, $0.id) < ($1.priority, $1.id) }
+        byLocation = Dictionary(grouping: records) { $0.sources.map(\.label).sorted() }
     }
 
     func existing(for issue: KnowledgeIndex.Issue) -> TeamQuestion? {
         guard let root = records.first?.root, issue.kind != .task else { return nil }
         let locations = TeamQuestion.locations(issue, in: root)
+        guard let matches = byLocation[locations] else { return nil }
         let name = TeamQuestion.filename(issue, locations: locations)
-        let matches = records.filter { item in
-            item.sources.count == locations.count && item.sources.map(\.label).sorted() == locations
-        }
         if let match = matches.first(where: { $0.id == name }) { return match }
         // The same instructions may now agree after a correction. Only offer
         // the prior discussion if it still covers exactly this group.

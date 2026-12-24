@@ -300,6 +300,11 @@ final class AssistantPanel: NSPanel {
             }.max() ?? 0)
     }
 
+    func showProgress(_ activity: String?) {
+        guard progress.isHidden != (activity == nil) || progress.accessibilityLabel() != activity else { return }
+        progress.indicate(activity)
+    }
+
     func updateComposer() {
         let fixedScope = source.numberOfItems <= 1
         source.isHidden =
@@ -307,7 +312,8 @@ final class AssistantPanel: NSPanel {
         (source.cell as? NSPopUpButtonCell)?.arrowPosition = fixedScope ? .noArrow : .arrowAtCenter
         status.isHidden = status.stringValue.isEmpty
         notice.isHidden = status.isHidden && recovery.isHidden
-        status.toolTip = status.stringValue
+        if status.toolTip != status.stringValue { status.toolTip = status.stringValue }
+        guard submit.toolTip != submit.title else { return }
         let icon: String
         switch submit.title {
         case assistantString("Stop"): icon = "stop.circle.fill"

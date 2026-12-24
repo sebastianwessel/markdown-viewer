@@ -44,13 +44,14 @@ final class TranscriptEvidence: NSTextAttachment {
 struct TranscriptEvidenceView: View {
     let pages: EvidencePages
     var prepare: EvidenceAction?
+    @Environment(\.colorScheme) private var appearance
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             if let decision = pages.decision, let action = pages.fixAction {
                 DecisionControls(decision: decision, action: action)
                 if !decision.declined {
-                    Rectangle().fill(Color.primary.opacity(0.12)).frame(height: 1)
+                    Rectangle().fill((appearance == .dark ? Color.white : Color.black).opacity(0.12)).frame(height: 1)
                     pages
                 }
             } else {
@@ -70,50 +71,51 @@ struct TranscriptEvidenceView: View {
 private struct DecisionControls: View {
     @ObservedObject var decision: SuggestionDecision
     let action: EvidenceAction
+    @Environment(\.colorScheme) private var appearance
+    private var detail: Color { (appearance == .dark ? Color.white : Color.black).opacity(0.8) }
 
     var body: some View {
         if decision.declined {
-            Label(suggestionString("declined"), systemImage: "minus.circle").foregroundStyle(.secondary)
+            Label(suggestionString("declined"), systemImage: "minus.circle").foregroundStyle(detail)
             Button(suggestionString("restore"), action: decision.toggleDeclined)
                 .accessibilityIdentifier("SuggestionRestore")
         } else {
-            let primary =
-                decision.destination.isReview
-                ? action
-                : EvidenceAction(title: suggestionString("accept"), symbol: "checkmark", perform: action.perform)
-            EvidenceButton(action: primary, isFix: true, activate: action.perform)
-                .fixedSize()
-                .accessibilityHint(decision.destination.isReview ? decision.fix.replacement : suggestionString("draft"))
-            ReviewCardActions { alternatives }
-                .labelStyle(.titleOnly)
-        }
-    }
-
-    @ViewBuilder private var alternatives: some View {
-        Group {
-            if !decision.destination.isReview {
-                option("adjust", id: "SuggestionAdjust") { decision.customize(later: false) }
-                if let topic = decision.savedTopic {
-                    Label(suggestionString("added"), systemImage: "checkmark.bubble")
-                        .help(suggestionString("added") + " · " + topic)
-                        .accessibilityValue(topic)
-                } else {
-                    option("later", id: "SuggestionLater") { decision.customize(later: true) }
+            ReviewCardActions {
+                EvidenceButton(action: action, isFix: true, activate: action.perform)
+                    .fixedSize()
+                    .accessibilityHint(
+                        decision.destination.isReview ? decision.fix.replacement : suggestionString("draft"))
+                if !decision.destination.isReview {
+                    Button(suggestionString("adjust"), systemImage: "pencil") { decision.customize(later: false) }
+                        .accessibilityIdentifier("SuggestionAdjust")
                 }
             }
-            option("decline", id: "SuggestionDecline", action: decision.toggleDeclined)
+            ReviewCardActions {
+                if !decision.destination.isReview {
+                    if let topic = decision.savedTopic {
+                        Label(suggestionString("added"), systemImage: "checkmark.bubble")
+                            .foregroundStyle(detail)
+                            .help(suggestionString("added") + " · " + topic)
+                            .accessibilityValue(topic)
+                    } else {
+                        option("later", symbol: "bubble.left", id: "SuggestionLater") {
+                            decision.customize(later: true)
+                        }
+                    }
+                }
+                option("decline", symbol: "minus.circle", id: "SuggestionDecline", action: decision.toggleDeclined)
+            }
         }
     }
 
-    private func option(_ key: String, id: String, action: @escaping () -> Void) -> some View {
+    private func option(_ key: String, symbol: String, id: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(suggestionString(key))
-                .padding(.horizontal, 4)
+            Label(suggestionString(key), systemImage: symbol)
                 .frame(minHeight: ReaderChrome.actionSize)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .foregroundStyle(Color(nsColor: .linkColor))
+        .foregroundStyle(detail)
         .reviewHover()
         .accessibilityIdentifier(id)
         .help(suggestionString(key))

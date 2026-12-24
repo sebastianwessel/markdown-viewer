@@ -14,7 +14,7 @@
         let original = "Keep maintenance records for 15 days."
         let changed = "Keep maintenance records for 45 days."
 
-        init() throws {
+        init(policyHeader: String = "") throws {
             let root = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
                 .appendingPathComponent(UUID().uuidString, isDirectory: true)
             self.root = root
@@ -32,19 +32,21 @@
             for file in [
                 guide, policy, root.appendingPathComponent("Outside.md"), folder.appendingPathComponent(".hidden.md"),
             ] {
-                try Data(original.utf8).write(to: file)
+                let text = file == policy ? policyHeader + original : original
+                try Data(text.utf8).write(to: file)
             }
             try git("add", ".")
             try git("commit", "-qm", "Prepare handbooks")
             let head = try git("rev-parse", "HEAD")
             try Data(changed.utf8).write(to: guide)
-            try Data(changed.utf8).write(to: policy)
+            try Data((policyHeader + changed).utf8).write(to: policy)
             grant = ReviewSources.Scope(root: root, grant: folder)
             draft = PullUpdatePreview(
                 root: root,
                 files: [
                     PullUpdateFile(path: "Staff/Quick start.md", original: original, current: changed),
-                    PullUpdateFile(path: "Staff/Policy.md", original: original, current: changed),
+                    PullUpdateFile(
+                        path: "Staff/Policy.md", original: policyHeader + original, current: policyHeader + changed),
                 ], selection: [0], repository: "team/handbook", number: 42, branch: "records", head: head,
                 login: "sam", email: "sam@example.invalid", pendingCommit: nil, pendingMessage: nil,
                 base: .init(ref: "main", sha: head, repo: .init(name: "team/handbook")))
@@ -96,6 +98,15 @@
             draft.topics = [.init(message: "Change retention", edits: [replacement])]
             let single = try PullUpdateIntegrity.check(draft, scope: project.grant)
             XCTAssertEqual(single.report.issues.map(\.kind), [.changedCopy])
+            // Erasing a subject to retype it does not change the reviewed pages.
+            // Git still requires a valid title at actual publication.
+            draft.topics[0].message = ""
+            let editing = try PullUpdateIntegrity.check(draft, scope: project.grant)
+            XCTAssertEqual(editing.report.issues.map(\.fingerprint), single.report.issues.map(\.fingerprint))
+            XCTAssertThrowsError(try PullUpdatePlan(draft)) { error in
+                XCTAssertEqual(error as? PullUpdateError, .invalidSummary)
+            }
+            draft.topics[0].message = "Change retention"
             let added = "\n\nDispatch contact: TBD"
             let placeholder = PullUpdateEdit(
                 path: file.path, originalRange: NSRange(location: project.original.utf16.count, length: 0),
@@ -104,6 +115,15 @@
             let both = try PullUpdateIntegrity.check(draft, scope: project.grant)
             XCTAssertEqual(Set(both.report.issues.map(\.kind)), [.changedCopy, .gap])
             XCTAssertEqual(try Data(contentsOf: project.guide), Data(saved.utf8))
+        }
+
+        func testSavingAnIdenticalEditUnderAnotherPolicyCannotSuggestIncludingIt() throws {
+            let project = try PublicationFolder(policyHeader: "---\nregion: south\n---\n")
+            defer { try? project.remove() }
+            let result = try PullUpdateIntegrity.check(project.draft, scope: project.grant)
+            XCTAssertTrue(result.report.issues.contains { $0.kind == .changedCopy })
+            XCTAssertNil(result.companion)
+            XCTAssertEqual(project.draft.selection, [0])
         }
 
         func testUnrelatedExtraEditCannotEnterCompanionSuggestion() throws {

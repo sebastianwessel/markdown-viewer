@@ -26,7 +26,8 @@ struct PullUpdateIntegrity: Sendable {
     static func check(_ draft: PullUpdatePreview, scope: ReviewSources.Scope) throws -> Self {
         guard draft.root == scope.root else { throw PullUpdateError.updateChanged }
         return try check(
-            head: draft.head, projected: draft.topicFiles(), scope: scope,
+            head: draft.head, projected: PullUpdatePlan.project(draft.selectedFiles, steps: draft.topics.map(\.edits)),
+            scope: scope,
             choices: draft.pendingCommit == nil ? draft : nil)
     }
 
@@ -156,8 +157,12 @@ struct PullUpdateIntegrity: Sendable {
                 Data(text.utf8) == other.bytes,
                 let bounds = Range(other.range, in: text),
                 text[bounds].utf8.elementsEqual(other.quote.utf8),
-                let wording = IntegrityRepair.aligned(target: other.quote, reference: changed.quote)
+                let option = IntegrityRepair(issue: issue, report: report).options.first(where: {
+                    $0.origin == .passage(.init(changed)) && $0.edits.count == 1
+                }),
+                let edit = option.edits.first, edit.source.sameSource(as: other)
             else { continue }
+            let wording = edit.replacement
             let proposed = text.replacingCharacters(in: bounds, with: wording)
             guard proposed.utf8.elementsEqual(draft.files[index].current.utf8),
                 ReaderFileData.matchesSingleLink(other.url, bytes: Data(proposed.utf8))

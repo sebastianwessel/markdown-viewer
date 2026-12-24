@@ -122,12 +122,24 @@ struct EvidenceExcerpt {
     func highlight(comparedWith other: Self?, dark: Bool) -> AttributedString {
         var result = marked
         result.backgroundColor = dark ? Color.yellow.opacity(0.30) : Color.yellow.opacity(0.56)
-        guard let other else { return result }
-        let here = marked.characters
-        let there = other.marked.characters
+        if let other, let difference = result.differingSpan(from: other.marked) {
+            result[difference].underlineStyle = .single
+        }
+        return result
+    }
+}
+
+extension AttributedString {
+    /// Compare the exact displayed characters. Keep both wordings neutral
+    /// until a person decides which instruction applies.
+    func differingSpan(from other: Self) -> Range<Index>? {
+        let here = characters
+        let there = other.characters
         let prefix = zip(here, there).prefix(while: ==).count
         let suffix = zip(here.dropFirst(prefix).reversed(), there.dropFirst(prefix).reversed()).prefix(while: ==).count
-        guard prefix + suffix >= max(here.count, there.count) / 2, prefix + suffix < here.count else { return result }
+        guard prefix + suffix >= Swift.max(here.count, there.count) / 2, prefix + suffix < here.count else {
+            return nil
+        }
         var start = here.index(here.startIndex, offsetBy: prefix)
         var end = here.index(here.endIndex, offsetBy: -suffix)
         if here[start].isNumber {
@@ -136,8 +148,7 @@ struct EvidenceExcerpt {
         if here[here.index(before: end)].isNumber {
             while end < here.endIndex && here[end].isNumber { here.formIndex(after: &end) }
         }
-        result[start..<end].underlineStyle = .single
-        return result
+        return start..<end
     }
 }
 

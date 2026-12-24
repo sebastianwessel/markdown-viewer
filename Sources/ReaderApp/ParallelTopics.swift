@@ -17,27 +17,40 @@
         }
 
         static func candidates(
-            _ views: [ParallelView], changed: Set<String>, excluding: Set<String>,
+            _ views: [ParallelView], changed: Set<String>, excluding findings: [ParallelFinding],
             partial: inout Bool
         ) throws -> [ParallelFinding] {
             let tokenizer = NLTokenizer(unit: .word)
+            // A checked link, table or rule accounts for just its own lines
+            // in that revision. Other instructions on the page still matter.
+            var covered = [Int: [String: Set<Int>]]()
+            for finding in findings {
+                for (index, observation) in finding.observations.enumerated() {
+                    for quote in observation.sources {
+                        covered[index, default: [:]][quote.path, default: []].insert(quote.line)
+                    }
+                }
+            }
+            func prose(_ index: Int, path: String) throws -> [ParallelFinding.Quote] {
+                guard let text = views[index].texts[path] else { return [] }
+                return try ParallelProse(text).quotes(path: path)
+            }
             func passages(_ side: Int) throws -> [Passage] {
                 var output: [Passage] = []
-                for path in changed.subtracting(excluding).sorted()
+                for path in changed.sorted()
                 where views[0].blobs[path] != views[side].blobs[path] {
                     try Task.checkCancellation()
-                    let before = views[0].texts[path]?.components(separatedBy: "\n") ?? []
-                    let after = views[side].texts[path]?.components(separatedBy: "\n") ?? []
-                    for (index, lines, other) in [(0, before, Set(after)), (side, after, Set(before))] {
-                        var fence: String?
-                        for (offset, text) in lines.enumerated() {
-                            let trimmed = text.trimmingCharacters(in: .whitespaces)
-                            let prefix = String(trimmed.prefix(3))
-                            if prefix == "~~~" || prefix == "```" {
-                                if fence == nil { fence = prefix } else if fence == prefix { fence = nil }
-                                continue
-                            }
-                            guard fence == nil, !other.contains(text), !trimmed.hasPrefix("#"), text.count >= 10
+                    // Compare prose with prose. Moving a sentence out of an
+                    // example makes it a new instruction even if the text is unchanged.
+                    let before = try prose(0, path: path)
+                    let after = try prose(side, path: path)
+                    for (index, lines, other) in [(0, before, after), (side, after, before)] {
+                        let unchanged = Set(other.map(\.text))
+                        let excluded = covered[index]?[path] ?? []
+                        for quote in lines {
+                            let text = quote.text
+                            guard !excluded.contains(quote.line), !unchanged.contains(text), text.count >= 10,
+                                !text.trimmingCharacters(in: .whitespaces).hasPrefix("#")
                             else { continue }
                             try Task.checkCancellation()
                             guard output.count < 768 else {
@@ -56,10 +69,7 @@
                                 return words.count < 80
                             }
                             guard words.count >= 3 else { continue }
-                            output.append(
-                                Passage(
-                                    quote: .init(path: path, line: offset + 1, text: text),
-                                    words: words, index: index))
+                            output.append(Passage(quote: quote, words: words, index: index))
                         }
                     }
                 }

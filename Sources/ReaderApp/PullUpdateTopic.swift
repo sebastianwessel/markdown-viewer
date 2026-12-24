@@ -52,7 +52,28 @@ struct PullUpdatePlan {
     let messages: [String?]
 
     init(_ preview: PullUpdatePreview, message: String? = nil) throws {
-        selected = preview.selectedFiles
+        for (step, topic) in preview.topics.enumerated() {
+            guard PullUpdatePreview.isValidSummary(topic.message),
+                !topic.message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                step != 0 || message.map({ $0.utf8.elementsEqual(topic.message.utf8) }) != false
+            else { throw PullUpdateError.invalidSummary }
+        }
+        try self.init(
+            files: preview.selectedFiles, steps: preview.topics.map(\.edits),
+            messages: preview.topics.isEmpty ? [message] : preview.topics.map(\.message))
+    }
+
+    /// Reading a diff or checking a selection depends only on the chosen edits.
+    /// No public title is required while typing. Git always uses the validating initializer.
+    static func project(_ files: [PullUpdateFile], steps: [[PullUpdateEdit]], at step: Int? = nil) throws
+        -> [PullUpdateFile]
+    {
+        try Self(files: files, steps: steps, messages: []).files(at: step)
+    }
+
+    private init(files: [PullUpdateFile], steps: [[PullUpdateEdit]], messages: [String?]) throws {
+        selected = files
+        self.messages = messages
         var sources = [Data: PullUpdateFile]()
         for file in selected {
             guard sources.updateValue(file, forKey: Data(file.path.utf8)) == nil else {
@@ -60,19 +81,15 @@ struct PullUpdatePlan {
             }
         }
         guard !sources.isEmpty else { throw PullUpdateError.selectFiles }
-        guard !preview.topics.isEmpty else {
+        guard !steps.isEmpty else {
             changes = [:]
-            messages = [message]
             return
         }
         var groups = [Data: [Change]]()
-        for (step, topic) in preview.topics.enumerated() {
-            guard PullUpdatePreview.isValidSummary(topic.message),
-                !topic.message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                step != 0 || message.map({ $0.utf8.elementsEqual(topic.message.utf8) }) != false
-            else { throw PullUpdateError.invalidSummary }
-            guard !topic.edits.isEmpty else { throw PullUpdateError.selectFiles }
-            for edit in topic.edits {
+        for (step, edits) in steps.enumerated() {
+            try Task.checkCancellation()
+            guard !edits.isEmpty else { throw PullUpdateError.selectFiles }
+            for edit in edits {
                 let key = Data(edit.path.utf8)
                 guard let file = sources[key] else { throw PullUpdateError.selectFiles }
                 let range = try edit.checkedRange(in: file)
@@ -95,13 +112,13 @@ struct PullUpdatePlan {
             }
         }
         changes = groups
-        messages = preview.topics.map(\.message)
     }
 
     /// Without a step this returns the aggregate diff against the pinned head.
     func files(at step: Int? = nil) throws -> [PullUpdateFile] {
         guard !changes.isEmpty else { return selected }
         return try selected.compactMap { file in
+            try Task.checkCancellation()
             guard let edits = changes[Data(file.path.utf8)],
                 step == nil || edits.contains(where: { $0.step == step })
             else { return nil }
@@ -120,7 +137,7 @@ struct PullUpdatePlan {
             }
             var before = file.original
             if let step, step > 0, before != nil { before = try snapshot(through: step - 1) }
-            let after = try snapshot(through: step ?? messages.count - 1)
+            let after = try snapshot(through: step ?? Int.max)
             guard before?.utf8.elementsEqual(after.utf8) != true else { throw PullUpdateError.changeRequired }
             return PullUpdateFile(path: file.path, original: before, current: after)
         }

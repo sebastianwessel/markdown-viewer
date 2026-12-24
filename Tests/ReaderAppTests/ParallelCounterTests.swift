@@ -66,6 +66,50 @@
             }
         }
 
+        func testSharedScheduleDoesNotConfuseProjectsUsingTheSameWindow() throws {
+            let schedule = """
+                Project | Environment | Release | Action (UTC) | Window (minutes) | Start (UTC)
+                --- | --- | --- | --- | --- | ---
+                Northwind | canary | 8.3 | 13:01 | 3 | 12:57
+                Southwind | canary | 8.3 | 13:01 | 3 | 12:57
+                """
+            let snapshots = (0..<4).map { i in
+                var texts = [
+                    "north.md": policy(!i.isMultiple(of: 2)).replacingOccurrences(of: "Northwind", with: "'Northwind'"),
+                    "south.md": policy(false).replacingOccurrences(of: "Northwind", with: "Southwind"),
+                ]
+                if i > 1 { texts["shift.md"] = schedule }
+                return ParallelView(tree: String(i), blobs: texts, texts: texts)
+            }
+            let results = try ParallelDrill.findings(snapshots, changed: ["north.md", "shift.md"])
+                .filter { $0.topic == "training" }
+            XCTAssertEqual(results.count, 1)
+            let result = try XCTUnwrap(results.first)
+            XCTAssertEqual(result.status(confirmed: true), .combined)
+            XCTAssertFalse(result.observations.flatMap(\.sources).contains { $0.text.contains("Southwind") })
+        }
+
+        func testScopeRequiresRealHeaderAndIsIndependentOfYAMLQuoting() throws {
+            func training(_ overview: String) throws -> ParallelFinding? {
+                let snapshots = (0..<4).map { i in
+                    var texts = [
+                        "guide.md": policy(!i.isMultiple(of: 2)).replacingOccurrences(
+                            of: "project: Northwind\n", with: ""),
+                        "intro.md": overview,
+                    ]
+                    if i > 1 { texts["shift.md"] = claim }
+                    return ParallelView(tree: String(i), blobs: texts, texts: texts)
+                }
+                return try ParallelDrill.findings(snapshots, changed: ["guide.md", "shift.md"]).first {
+                    $0.topic == "training"
+                }
+            }
+            let header = "---\ntitle: 'Northwind'\nrelease: 8.3\n---\n\n# Northwind"
+            XCTAssertEqual(try training(header)?.status(confirmed: true), .combined)
+            let example = "~~~\n---\ntitle: Northwind\nrelease: \"8.3\"\n---\n# Northwind\n~~~"
+            XCTAssertEqual(try training(example)?.status(confirmed: true), .unknown)
+        }
+
         func testNoCombinedFindingFromAmbiguityGapsAndInvalidCounters() throws {
             for (from, to) in [
                 ("Fail over after", "Do not fail over after"),
@@ -83,6 +127,50 @@
             }
             let fenced = try checks(policy(true), peer: "~~~example\n" + claim + "\n~~~")
             XCTAssertFalse(fenced.contains { $0.topic == "training" })
+        }
+
+        func testFallbackDoesNotTreatExamplesAndPropertiesAsInstructions() throws {
+            let rule = "Suspend every warehouse dispatch at "
+            let views = (0..<4).map { i in
+                var texts = [String: String]()
+                if !i.isMultiple(of: 2) { texts["guide.md"] = rule + "08:00." }
+                if i > 1 {
+                    texts["notes.md"] = """
+                        ---
+                        description: \(rule)09:00.
+                        ---
+                        ~~~~markdown
+                        ~~~
+                        \(rule)09:30.
+                        ~~~~
+                        """
+                }
+                return ParallelView(tree: String(i), blobs: texts, texts: texts)
+            }
+            var partial = false
+            let related = try ParallelTopics.candidates(
+                views, changed: ["guide.md", "notes.md"], excluding: [], partial: &partial)
+            XCTAssertTrue(related.isEmpty)
+        }
+
+        func testMovingAnExampleIntoInstructionsCountsAsAChange() throws {
+            let policy = "Rangers should check the trail register before sunrise."
+            let note = "Rangers should check the trail register after sunset."
+            let views = (0..<4).map { i in
+                let active = !i.isMultiple(of: 2)
+                var texts = ["guide.md": active ? "# Procedure\n\n" + policy : "```text\n" + policy + "\n```"]
+                if i > 1 { texts["notes.md"] = note }
+                return ParallelView(tree: String(i), blobs: texts, texts: texts)
+            }
+            var partial = false
+            let related = try ParallelTopics.candidates(
+                views, changed: ["guide.md", "notes.md"], excluding: [], partial: &partial)
+            let hit = try XCTUnwrap(related.first)
+            XCTAssertEqual(hit.status(), .clarify)
+            XCTAssertTrue(hit.observations[0].sources.isEmpty)
+            XCTAssertEqual(hit.observations[1].sources.first?.line, 3)
+            XCTAssertEqual(hit.observations[1].sources.first?.text, policy)
+            XCTAssertEqual(hit.observations[2].sources.first?.text, note)
         }
 
         func testUnsupportedExercisesCanStillSurfaceAsRelatedWording() throws {

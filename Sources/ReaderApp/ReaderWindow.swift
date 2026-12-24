@@ -3049,7 +3049,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
         passageReturn = nil
         localReview.reset()
         relatedPassages.discardWorkspace()
-        comparison.stopReadingHistory()
+        comparison.stop()
         writer?.detach()
         writer = nil
         onEditMarkdown = nil

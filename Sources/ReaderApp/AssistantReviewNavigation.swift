@@ -12,7 +12,13 @@ final class AssistantReviewNavigation: NSObject {
     private var busy = false
     private var pending = false
     private var closed = false
-    private(set) var stale = false
+    enum Invalidation {
+        case source
+        case decision(String)
+    }
+
+    private(set) var invalidation: Invalidation?
+    var stale: Bool { invalidation != nil }
     private var isPull = false
     private var revision = ""
     private let document: URL
@@ -122,8 +128,8 @@ final class AssistantReviewNavigation: NSObject {
         }
     }
 
-    func invalidate() {
-        stale = true
+    func invalidate(_ reason: Invalidation) {
+        invalidation = reason
         analysis.stale = true
     }
 
@@ -185,7 +191,7 @@ final class AssistantReviewNavigation: NSObject {
         memoryKey = key
         reviewPage = nil
         analysis = memory(for: key).overview(key) { AssistantOverview() }
-        stale = !isCurrent()
+        invalidation = isCurrent() ? nil : .source
         analysis.stale = stale
         analysis.grouped = usesBrief
         analysis.isDiff = scope == .diff || scope == .diffExcerpts

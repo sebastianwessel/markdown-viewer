@@ -1,4 +1,5 @@
 import AppKit
+import ReaderRendering
 import SwiftUI
 
 @MainActor
@@ -15,7 +16,7 @@ final class ReaderSettings: NSObject, NSWindowDelegate, NSMenuItemValidation {
     private let sample = NSTextField(wrappingLabelWithString: localized("sample", table: "Settings"))
     private let rescan = NSButton()
     private let progress = NSProgressIndicator.smallSpinner()
-    private var discovery: Task<Void, Never>?
+    private(set) var discovery: Task<Void, Never>?
     private var available = [AssistantModel]()
     #if !APP_STORE
         var toolSetup = ToolSetup()
@@ -43,7 +44,7 @@ final class ReaderSettings: NSObject, NSWindowDelegate, NSMenuItemValidation {
             if navigation.selected == .setup && !window.isVisible { toolSetup.rescan() }
         #endif
         window.makeKeyAndOrderFront(nil)
-        if !window.isKeyWindow { scanAssistants() }
+        if !window.isKeyWindow { refreshActivePane() }
     }
 
     func showSetup(returningTo origin: ReviewAssistant? = nil) {
@@ -106,19 +107,6 @@ final class ReaderSettings: NSObject, NSWindowDelegate, NSMenuItemValidation {
             defaultAssistant.target = self
             defaultAssistant.action = #selector(setDefaultAssistant)
             defaultAssistant.setAccessibilityLabel(localized("defaultAssistant", table: "Settings"))
-            // After an install or removal in Tools, update the Assistant pane
-            // from its normal local scan. Never use a login result as consent.
-            toolSetup.scanned = { [weak self] reports in
-                guard let self,
-                    AssistantProvider.allCases.contains(where: { provider in
-                        guard let tool = SetupTool(rawValue: provider.rawValue), let report = reports[tool] else {
-                            return false
-                        }
-                        return (report.status == .installed) != self.available.contains(.external(provider))
-                    })
-                else { return }
-                scanAssistants()
-            }
             root.toolSetup = toolSetup
             root.defaultAssistant = defaultAssistant
             nextAssistant.font = .preferredFont(forTextStyle: .callout)
@@ -165,8 +153,16 @@ final class ReaderSettings: NSObject, NSWindowDelegate, NSMenuItemValidation {
         panel.tabbingMode = .disallowed
         panel.center()
         panel.setFrameAutosaveName("ReaderSettingsNavigation")
+        navigation.onChange = { [weak self, weak panel] pane in
+            guard let self, panel?.isVisible == true else { return }
+            if pane != .assistant { stopScan() }
+            #if !APP_STORE
+                if pane == .setup { toolSetup.rescan() } else { toolSetup.cancel() }
+            #endif
+            refreshActivePane()
+        }
         center.addObserver(
-            self, selector: #selector(scanAssistants), name: NSWindow.didBecomeKeyNotification, object: panel)
+            self, selector: #selector(refreshActivePane), name: NSWindow.didBecomeKeyNotification, object: panel)
         center.addObserver(self, selector: #selector(stopScan), name: NSWindow.willCloseNotification, object: panel)
         #if !APP_STORE
             center.addObserver(
@@ -192,14 +188,34 @@ final class ReaderSettings: NSObject, NSWindowDelegate, NSMenuItemValidation {
         NotificationCenter.default.post(name: LocalDocumentReview.changed, object: nil)
     }
 
-    @objc private func scanAssistants() {
+    // Tools checks installations independently. Wait until Assistant is visible
+    // to discover providers, so a hidden scan cannot race a newer Tools result.
+    @objc private func refreshActivePane() {
         refresh()
+        if navigation.selected == .assistant { scanAssistants() }
+    }
+
+    @objc private func scanAssistants() {
         guard discovery == nil else { return }
-        progress.indicate(assistantString("Looking for assistants…"))
+        let activity = assistantString("Looking for assistants…")
+        progress.indicate(activity)
+        localStatus.stringValue = activity
         rescan.isEnabled = false
+        // A previous installation cannot authorize a new connection during
+        // discovery. Keep the current policy visible and revocable.
+        available.removeAll()
+        #if !APP_STORE
+            nextAssistant.stringValue = activity
+            for row in providers {
+                row.status.stringValue = "—"
+                row.status.toolTip = nil
+            }
+            refreshSharing()
+        #endif
         discovery = Task { [weak self, scan] in
             let (availability, installations) = await scan()
             guard !Task.isCancelled, let self else { return }
+            stopScan()
             localStatus.stringValue = availability.hint
             available = availability == .available ? [.onDevice] : []
             #if !APP_STORE
@@ -213,7 +229,6 @@ final class ReaderSettings: NSObject, NSWindowDelegate, NSMenuItemValidation {
                     row.status.toolTip = tool?.executable.path
                 }
             #endif
-            stopScan()
         }
     }
 
@@ -261,6 +276,7 @@ final class ReaderSettings: NSObject, NSWindowDelegate, NSMenuItemValidation {
         }
 
         private func refreshDestination() {
+            guard discovery == nil else { return }
             let defaults = preferences.defaults
             guard let destination = chatDestination else {
                 nextAssistant.stringValue = localized(
@@ -339,7 +355,10 @@ final class SettingsNavigation: ObservableObject {
     }
 
     private var history: [Pane] = [.reading]
-    @Published private var index = 0
+    var onChange: ((Pane) -> Void)?
+    @Published private var index = 0 {
+        didSet { onChange?(selected) }
+    }
     var selected: Pane { history[index] }
     var canGoBack: Bool { index > 0 }
     var canGoForward: Bool { index < history.count - 1 }
@@ -455,21 +474,12 @@ private struct SettingsView: View {
             .scrollContentBackground(.hidden)
             .contentMargins(.top, 8, for: .scrollContent)
             .navigationTitle(navigation.selected.title)
-            #if !APP_STORE
-                .onChange(of: navigation.selected, initial: true) { _, pane in
-                    if pane == .setup {
-                        if toolSetup?.scanning == false { toolSetup?.rescan() }
-                    } else {
-                        toolSetup?.cancel()
-                    }
-                }
-            #endif
             .id(navigation.selected)
             .toolbar {
                 ToolbarItemGroup(placement: .navigation) {
-                    Button(localized("Back"), systemImage: "chevron.left", action: navigation.back)
+                    Button(localized("Back"), systemImage: "chevron.backward", action: navigation.back)
                         .disabled(!navigation.canGoBack).help(localized("Back"))
-                    Button(localized("Forward"), systemImage: "chevron.right", action: navigation.forward)
+                    Button(localized("Forward"), systemImage: "chevron.forward", action: navigation.forward)
                         .disabled(!navigation.canGoForward).help(localized("Forward"))
                 }
             }
@@ -547,12 +557,10 @@ private struct SettingsView: View {
                     }
                 }
             } header: {
-                HStack {
-                    Text(assistantString("Sharing"))
-                    Spacer()
-                    Button(localized("checkTools", table: "Settings")) { navigation.visit(.setup) }
-                        .buttonStyle(.link)
-                        .font(.body)
+                SettingsSectionHeader(title: assistantString("Sharing")) {
+                    Button(localized("checkTools", table: "Settings"), systemImage: "wrench.and.screwdriver") {
+                        navigation.visit(.setup)
+                    }
                 }
             } footer: {
                 Text(localized("sharingHelp", table: "Settings"))
@@ -561,3 +569,36 @@ private struct SettingsView: View {
         #endif
     }
 }
+
+#if !APP_STORE
+    /// Keep a section title and its actions distinct, even with long translations.
+    struct SettingsSectionHeader<Actions: View>: View {
+        let title: String
+        @ViewBuilder let actions: () -> Actions
+
+        var body: some View {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: ReaderChrome.inset) {
+                    heading.fixedSize()
+                    Spacer(minLength: 0)
+                    buttons.fixedSize()
+                }
+                VStack(alignment: .leading, spacing: ReaderChrome.gap) {
+                    heading
+                    buttons
+                }
+            }
+        }
+
+        private var heading: some View {
+            Text(verbatim: title).accessibilityAddTraits(.isHeader)
+        }
+
+        private var buttons: some View {
+            HStack(spacing: ReaderChrome.gap) { actions() }
+                .buttonStyle(.bordered)
+                .font(.body).fontWeight(.regular)
+                .textCase(nil)
+        }
+    }
+#endif

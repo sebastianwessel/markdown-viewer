@@ -262,8 +262,7 @@ struct PassageTaskFocus {
 
     // Compound subjects can be preserved literally while an action
     // changes its prefix or grammatical ending. Require both signals.
-    func hasCompoundEvidence(_ text: String) -> Bool {
-        let words = PassageQuery.Words(text).terms
+    func hasCompoundEvidence(_ words: Set<String>) -> Bool {
         let anchors = distinctive.intersection(words).filter { $0.count >= 9 }
         guard !anchors.isEmpty else { return false }
         return distinctive.subtracting(anchors).contains { word in
@@ -303,6 +302,6 @@ struct PassageTaskFocus {
             return !distinctive.isDisjoint(with: evidence) || distinctive.isEmpty && shared.count >= 2
         }
         guard !distinctive.isDisjoint(with: words) else { return false }
-        return overlap.count >= 2 || !identifiers.isDisjoint(with: evidence) || hasCompoundEvidence(body)
+        return overlap.count >= 2 || !identifiers.isDisjoint(with: evidence) || hasCompoundEvidence(words)
     }
 }

@@ -26,6 +26,7 @@ struct KnowledgeIndex: Sendable {
         let source: RelatedPassage
         let related: [RelatedPassage]
         let fingerprint: String
+        var repeatedRule: KnowledgeRule.NumericContext? = nil
     }
 
     let generation = UUID()
@@ -195,7 +196,10 @@ extension KnowledgeIndex {
             self.coverage = coverage
         }
 
-        mutating func record(_ kind: Kind, _ title: String, _ source: RelatedPassage, _ related: [RelatedPassage]) {
+        mutating func record(
+            _ kind: Kind, _ title: String, _ source: RelatedPassage, _ related: [RelatedPassage],
+            repeatedRule: KnowledgeRule.NumericContext? = nil
+        ) {
             guard issues.count < Self.maximumIssues else {
                 coverage.limited = true
                 return
@@ -228,7 +232,7 @@ extension KnowledgeIndex {
             issues.append(
                 .init(
                     id: id, kind: kind, title: title, source: source, related: related,
-                    fingerprint: fingerprint))
+                    fingerprint: fingerprint, repeatedRule: repeatedRule))
         }
 
         private var versions = [URL: String]()

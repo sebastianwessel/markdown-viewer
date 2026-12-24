@@ -29,6 +29,7 @@
 "Mermaid Source" = "Mermaidソース";
 "Diagram Preview" = "図のプレビュー";
 "Tab for next cell · ⌘↩ to finish" = "Tabで次のセル・⌘↩で完了";
+"Hidden cells with text will be removed." = "非表示のセルにあるテキストも削除されます。";
 "Enter Mermaid source without code fences." = "コードフェンスを除いたMermaidソースを入力してください。";
 "Rendering…" = "描画中…";
 "Press ⌘↩ to finish." = "⌘↩で完了します。";

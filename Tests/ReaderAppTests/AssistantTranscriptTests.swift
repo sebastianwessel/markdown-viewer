@@ -303,6 +303,60 @@ final class AssistantTranscriptTests: XCTestCase {
         XCTAssertTrue(text.string.isEmpty)
     }
 
+    func testStopAndAnalysisKeepExpandedSourcesAndSelectionInEarlierReplies() throws {
+        let view = makeTranscript()
+        let text = view.textView
+        let quote = "Exclure les jours fériés."
+        let answer = "Skip holidays. [1]"
+        let evidence = AssistantEvidence(
+            number: 1, quote: quote, sourceRange: NSRange(location: 0, length: quote.utf16.count),
+            markerRange: (answer as NSString).range(of: "[1]"))
+        let first = Turn(question: "What counts?", answer: answer, evidence: [evidence])
+        view.show([first], provider: "Test", pending: "What about Sundays?")
+        view.preview("An incomplete reply")
+        let source = (text.string as NSString).range(of: assistantString("View sources"))
+        XCTAssertNotEqual(source.location, NSNotFound)
+        guard source.location != NSNotFound else { return }
+        let disclosure = try XCTUnwrap(
+            text.attributedString().attribute(.link, at: source.location, effectiveRange: nil))
+        text.clicked(onLink: disclosure, at: source.location)
+        let selected = try XCTUnwrap(text.string.range(of: quote))
+        let range = NSRange(selected, in: text.string)
+        text.setSelectedRange(range)
+        view.show([first], provider: "Test", pending: nil)
+        XCTAssertTrue(text.string.contains(quote))
+        XCTAssertEqual(text.selectedRange(), range)
+        XCTAssertFalse(text.string.contains("Sundays"))
+        XCTAssertFalse(text.string.contains("incomplete"))
+
+        var summary = Turn(question: "Analyze", answer: "The returns policy needs clarification.")
+        summary.analysis = true
+        view.show([first], provider: "Test", pending: "")
+        view.preview("A provisional summary")
+        view.show([first, summary], provider: "Test", pending: nil)
+        XCTAssertTrue(text.string.contains(quote))
+        XCTAssertEqual(text.selectedRange(), range)
+        XCTAssertFalse(text.string.contains("provisional"))
+        XCTAssertTrue(text.string.hasSuffix(summary.answer))
+    }
+
+    func testRepeatedPartialTextPreservesSelectionAndRevisedReplyReplacesIt() throws {
+        let view = makeTranscript()
+        view.show([], provider: "Test", pending: "Which port?")
+        let text = view.textView
+        view.preview("The port is **Ålesund**.")
+        let name = try XCTUnwrap(text.string.range(of: "Ålesund"))
+        let selection = NSRange(name, in: text.string)
+        text.setSelectedRange(selection)
+        view.preview("The port is **Ålesund**.")
+        XCTAssertEqual(text.selectedRange(), selection)
+        view.preview("The port is **Bergen**.")
+        XCTAssertTrue(text.string.hasSuffix("The port is Bergen."))
+        XCTAssertFalse(text.string.contains("Ålesund"))
+        view.show([], provider: "Test", pending: nil)
+        XCTAssertTrue(text.string.isEmpty)
+    }
+
     func testReceivingAnAnswerPreservesAReadersPositionInHistory() {
         let view = makeTranscript()
         let window = NSWindow(contentRect: view.frame, styleMask: .borderless, backing: .buffered, defer: false)

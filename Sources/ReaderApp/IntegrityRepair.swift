@@ -42,8 +42,21 @@ struct IntegrityRepair: Sendable {
             }
         case .changedCopy:
             let rows = [issue.source] + issue.related
-            for anchor in rows {
-                let peers = rows.filter { !$0.sameSource(as: anchor) }
+            // An unscoped instruction can relate to two distinct policies.
+            // That does not make their values interchangeable.
+            let pages = report.index.library.pages
+            guard let context = pages[issue.source.url]?.instructionScope(at: issue.source.range.location),
+                !context.historical,
+                rows.allSatisfy({ row in
+                    guard let peer = pages[row.url], !peer.isRetired, peer.bytes == row.bytes else { return false }
+                    return peer.instructionScope(at: row.range.location) == context
+                })
+            else { break }
+            // The same wording in another file gives the same choice. Its
+            // source still participates in validation and in the proposed edits.
+            var seen = Set<Data>()
+            for anchor in rows where seen.insert(Data(anchor.quote.utf8)).inserted {
+                let peers = rows.filter { $0.quote != anchor.quote }
                 let changes = peers.compactMap { target -> PassageChange? in
                     guard let proposed = Self.aligned(target: target.quote, reference: anchor.quote),
                         proposed != target.quote

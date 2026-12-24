@@ -164,13 +164,16 @@ private struct PullRequestCommentBar: View {
                     Text(verbatim: "@" + (comment.user?.login ?? "GitHub")).fontWeight(.semibold)
                     if failed {
                         Label(pullRequestString("suggestionStale"), systemImage: "exclamationmark.triangle")
+                            .symbolRenderingMode(.multicolor)
                     } else {
                         Text(verbatim: comment.body).foregroundStyle(.secondary)
                     }
-                }.lineLimit(1)
+                    Image(systemName: "chevron.down").font(.callout).foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
+                }.lineLimit(1).padding(.trailing, ReaderChrome.gap).contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
-            Spacer(minLength: 0)
+            .buttonStyle(.plain).reviewHover()
+            Spacer(minLength: ReaderChrome.gap)
             if PullRequestSuggestion.replacement(in: comment.body) != nil {
                 if applied {
                     actionLabel(pullRequestString("suggestionApplied"), symbol: "checkmark.circle")
@@ -190,12 +193,14 @@ private struct PullRequestCommentBar: View {
             Link(destination: thread) {
                 Image(systemName: "arrow.up.right.square")
                     .frame(width: ReaderChrome.actionSize, height: ReaderChrome.actionSize)
+                    .contentShape(Rectangle())
             }
             .accessibilityLabel(pullRequestString("thread")).help(pullRequestString("thread"))
             Button(action: dismiss) {
                 Image(systemName: "xmark").frame(width: ReaderChrome.actionSize, height: ReaderChrome.actionSize)
+                    .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.plain).reviewHover()
             .accessibilityLabel(pullRequestString("hideComment"))
             .help(pullRequestString("hideComment"))
         }.padding(.horizontal, ReaderChrome.inset)

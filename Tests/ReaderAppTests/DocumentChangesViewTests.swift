@@ -132,6 +132,19 @@ final class DocumentChangesViewTests: XCTestCase {
         XCTAssertEqual(message.toolTip, String(format: localized("comparison.position"), 1, 2))
         XCTAssertEqual(rendering.selectedSegment, DocumentChangesView.RenderMode.raw.rawValue)
         XCTAssertEqual(display.selectedSegment, DocumentChangesView.DisplayMode.sideBySide.rawValue)
+
+        accessory.select(1)
+        XCTAssertEqual(message.accessibilityLabel(), String(format: localized("comparison.position"), 2, 2))
+        XCTAssertEqual(rendering.selectedSegment, DocumentChangesView.RenderMode.raw.rawValue)
+        XCTAssertTrue(rendering.isHidden)
+        XCTAssertFalse(try XCTUnwrap(buttons.first { $0.toolTip == localized("changes.next") }).isEnabled)
+        XCTAssertTrue(try XCTUnwrap(buttons.first { $0.toolTip == localized("changes.previous") }).isEnabled)
+        accessory.showLoading()
+        let spinner = try XCTUnwrap(visibleSubviews(of: accessory.view).compactMap { $0 as? NSProgressIndicator }.first)
+        accessory.clear()
+        XCTAssertTrue(spinner.isHidden)
+        XCTAssertTrue(message.stringValue.isEmpty)
+        XCTAssertFalse(display.isEnabled)
     }
 
     @MainActor

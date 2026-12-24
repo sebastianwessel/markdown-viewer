@@ -378,7 +378,7 @@
             visit.close()
             target = nil
             XCTAssertEqual(try Data(contentsOf: file), original)
-            XCTAssertEqual(button?.title, proposalReviewString("draft"))
+            XCTAssertEqual(button?.title, inline.title, "The canvas and chat approve the same unsaved draft.")
             button?.performClick(nil)
             try await waitFor { target?.writer?.hasChanges == true }
             let writer = try XCTUnwrap(target?.writer)

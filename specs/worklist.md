@@ -6,8 +6,13 @@ Capture new feedback here while work is in progress. Use [GitHub Issues](https:/
 
 ## Team knowledge maintenance
 
+- [x] [Separate findings from actions](design.md#distinguish-reading-from-taking-action). Check compact layouts, translated controls, review status, warning cues and destructive commands. [Verification and remaining manual checks](verification.md#review-continuity-and-recovery).
+
+- [x] [Keep results current while working](verification.md#review-continuity-and-recovery). Check repeated rules, scope, background refresh, cancellation, topic titles and publication recovery against [folder review](reader.md#folder-review) and [state consistency](design.md#state-consistency).
+
 - [x] [Check integrity after changes](reader.md#integrity-after-a-change). Checked focused review, proposed repairs, undo, repeated saves, incomplete scope and a saved correction excluded from the outgoing selection. See [verification and limits](verification.md#integrity-after-a-change).
 - [x] [Keep a question and its verified outcome together](workspace-journeys.md#following-one-decision) across Work, Comments and Pull Requests. Checked launch scope, draft selection, folder search, follow-up context, partial results, linked new pages, grouped saving and delivery recovery. See [verification and limits](verification.md#following-one-decision).
+- [ ] Investigate the extra return-label match in the [retrieval survey](verification.md#review-continuity-and-recovery) with independent documents that reuse the same vocabulary for different processes. Preserve the closely related instructions a reviewer needs.
 - [ ] Revisit differences with no shared subject wording. The [independent examples](verification.md#following-one-decision) still miss two differently worded return policies. Evaluate on new cases alongside equivalent durations, distinct audiences and historical controls.
 - [ ] Observe first-time readers finding a rule, asking privately, sharing, correcting two pages and resuming after interruption. Check whether they can name the audience, affected pages and open work. Compare steps, changes of focus and unintended actions.
 

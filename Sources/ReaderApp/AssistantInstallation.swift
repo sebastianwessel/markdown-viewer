@@ -32,12 +32,14 @@ struct AssistantInstallation: Equatable, Sendable {
     enum Failure: Error { case untrusted }
 
     /// Settings and Chat check the same local resources. Neither starts a tool or checks credentials.
+    @concurrent
     static func scan(
-        availability: @escaping @Sendable () -> AppleAssistant.Availability = { AppleAssistant.availability() },
-        installations: @escaping @Sendable () -> [Self] = { discover() }
+        availability: @Sendable () -> AppleAssistant.Availability = { AppleAssistant.availability() },
+        installations: @Sendable () -> [Self] = { discover() }
     ) async -> (AppleAssistant.Availability, [Self]) {
-        let scan = Task.detached(priority: .userInitiated) { (availability(), installations()) }
-        return await withTaskCancellationHandler(operation: { await scan.value }, onCancel: { scan.cancel() })
+        guard !Task.isCancelled else { return (.unavailable, []) }
+        let local = availability()
+        return (local, Task.isCancelled ? [] : installations())
     }
 
     static func discover() -> [AssistantInstallation] {
@@ -45,7 +47,7 @@ struct AssistantInstallation: Equatable, Sendable {
             return []
         #else
             return AssistantProvider.allCases.compactMap { provider in
-                guard case .installed(let url) = location(of: provider) else { return nil }
+                guard !Task.isCancelled, case .installed(let url) = location(of: provider) else { return nil }
                 return AssistantInstallation(provider: provider, executable: url)
             }
         #endif

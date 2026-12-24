@@ -175,9 +175,11 @@
                         ProgressView().controlSize(.small).accessibilityLabel(summaryString("preparing"))
                         Button(summaryString("stop"), action: stop)
                     } else if result != nil {
-                        Button(localized("Back", table: "ReviewWorkspace"), action: back)
+                        Button(
+                            localized("Back", table: "ReviewWorkspace"), systemImage: "chevron.backward", action: back)
                         if let question {
-                            Button(assistantString("Copy Question")) { copy(question) }.disabled(copied)
+                            Button(assistantString("Copy Question"), systemImage: "doc.on.doc") { copy(question) }
+                                .disabled(copied)
                         } else if source == nil, let selected {
                             Button(pullRequestString("refresh")) { compare(selected) }
                         }
@@ -215,7 +217,7 @@
                             Spacer(minLength: 4)
                             Image(systemName: "chevron.forward").foregroundStyle(.secondary)
                         }.frame(minHeight: 28).contentShape(Rectangle())
-                    }.buttonStyle(.plain).disabled(task != nil).help(peer.label)
+                    }.buttonStyle(.plain).reviewHover().disabled(task != nil).help(peer.label)
                 }
             }
         }

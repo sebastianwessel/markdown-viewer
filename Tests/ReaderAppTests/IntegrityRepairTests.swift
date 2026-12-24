@@ -72,6 +72,23 @@ final class IntegrityRepairTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: card), text)
     }
 
+    func testAnUnscopedInstructionDoesNotBridgeTwoSeparatePolicies() throws {
+        for (one, two) in [
+            ("---\nregion: north\n---\n", "---\nregion: south\n---\n"),
+            ("# Version 5\n", "# Version 6\n"),
+        ] {
+            let root = try folder()
+            let file = root.appendingPathComponent("A.md")
+            try Data("Retain records for 7 days.".utf8).write(to: file)
+            try Data((one + "Retain records for 10 days.").utf8).write(to: root.appendingPathComponent("B.md"))
+            try Data((two + "Retain records for 15 days.").utf8).write(to: root.appendingPathComponent("C.md"))
+            let index = try KnowledgeIndex.scan(root: root)
+            let issue = try XCTUnwrap(index.issues.first { $0.kind == .changedCopy })
+            let report = try XCTUnwrap(KnowledgeIntegrity.review(issue, in: index))
+            XCTAssertTrue(IntegrityRepair(issue: issue, report: report).options.isEmpty)
+        }
+    }
+
     func testChooseOneRuleForMultiplePagesAndExcludeAnException() throws {
         let root = try folder()
         let files = ["A.md", "B.md", "C.md"].map { root.appendingPathComponent($0) }
@@ -111,33 +128,46 @@ final class IntegrityRepairTests: XCTestCase {
         XCTAssertNil(preview.choice)
         XCTAssertFalse(preview.canApply)
         let index = try XCTUnwrap(repair.options.firstIndex { $0.edits.first?.source.url == book })
-        preview.choose(index)
-        XCTAssertEqual(preview.selected[0], String(decoding: new, as: UTF8.self))
-        if let directory = ProcessInfo.processInfo.environment["KNOWLEDGE_CAPTURES"],
-            CGSessionCopyCurrentDictionary() != nil
-        {
+        if CGSessionCopyCurrentDictionary() != nil {
             _ = NSApplication.shared
             let host = NSWindow(
                 contentRect: NSRect(x: 0, y: 0, width: 900, height: 660),
                 styleMask: [.titled], backing: .buffered, defer: false)
             host.isReleasedWhenClosed = false
+            host.appearance = NSAppearance(named: .aqua)
             host.center()
             host.makeKeyAndOrderFront(nil)
             defer { host.close() }
             let display = Task { await preview.present(in: host) }
             try await settle { host.attachedSheet != nil }
             let sheet = try XCTUnwrap(host.attachedSheet)
-            try await Task.sleep(for: .milliseconds(260))
             let view = try XCTUnwrap(sheet.contentView)
-            view.layoutSubtreeIfNeeded()
-            let image = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
-            view.cacheDisplay(in: view.bounds, to: image)
-            let data = try XCTUnwrap(image.representation(using: .png, properties: [:]))
-            try data.write(to: URL(fileURLWithPath: directory).appendingPathComponent("choose-rule.png"))
+            defer {
+                if sheet.sheetParent === host { host.endSheet(sheet, returnCode: .cancel) }
+            }
+            try await settle {
+                view.bounds.height < preview.sizing.maximumHeight && view.bounds.width > sheet.contentMinSize.width
+            }
+            let initial = view.bounds.size
+            XCTAssertGreaterThan(initial.width, sheet.contentMinSize.width)
+            preview.choose(index)
+            try await settle { view.bounds.height > initial.height }
+            XCTAssertEqual(view.bounds.width, initial.width)
+            XCTAssertTrue(preview.canApply)
+            if let directory = ProcessInfo.processInfo.environment["KNOWLEDGE_CAPTURES"] {
+                view.layoutSubtreeIfNeeded()
+                let image = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+                view.cacheDisplay(in: view.bounds, to: image)
+                let data = try XCTUnwrap(image.representation(using: .png, properties: [:]))
+                try data.write(to: URL(fileURLWithPath: directory).appendingPathComponent("choose-rule.png"))
+            }
             host.endSheet(sheet, returnCode: .cancel)
             let response = await display.value
             XCTAssertEqual(response, .cancel)
+        } else {
+            preview.choose(index)
         }
+        XCTAssertEqual(preview.selected[0], String(decoding: new, as: UTF8.self))
         preview.wording[index]?[0] = "Keep ticket stubs for 15 days after entry."
         let prepared = try XCTUnwrap(repair.prepare(index, wording: preview.selected).first)
         XCTAssertEqual(prepared.expected, preview.selected[0])
@@ -162,10 +192,18 @@ final class IntegrityRepairTests: XCTestCase {
         session.record([.init(url: second, before: prior, after: gap)])
         try await settle { session.state != .working }
         XCTAssertEqual(Set(session.report?.issues.map(\.kind) ?? []), [.missingLink, .gap])
+        let original = try XCTUnwrap(session.report?.baseline.generation)
         try prior.write(to: second)
         session.record([.init(url: second, before: gap, after: prior)])
         try await settle { session.state != .working }
         XCTAssertEqual(session.report?.issues.map(\.kind), [.missingLink])
+        XCTAssertEqual(session.report?.baseline.generation, original)
+        let unrelated = root.appendingPathComponent("Other.md")
+        try Data("Another procedure.".utf8).write(to: unrelated)
+        session.recheck()
+        try await settle { session.state != .working }
+        XCTAssertNotEqual(session.report?.baseline.generation, original)
+        XCTAssertNotNil(session.report?.baseline.library.pages[unrelated])
         session.reset()
         XCTAssertNil(session.report)
         XCTAssertEqual(session.state, .idle)

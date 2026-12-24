@@ -115,6 +115,18 @@ struct KnowledgeRule {
         ]
     }
 
+    /// An exact wording pattern is stronger evidence than a common keyword.
+    /// Keep differently scoped statements separate, even when a term is popular.
+    struct NumericContext: Hashable {
+        let frame: String
+        let scope: [String: String]
+    }
+
+    var numericContext: NumericContext? {
+        guard !amounts.isEmpty, tableHeader == nil else { return nil }
+        return NumericContext(frame: frame, scope: scope)
+    }
+
     private let frame: String
     private let amounts: [Amount]
     private let subject: Set<String>
@@ -161,7 +173,7 @@ struct KnowledgeRule {
             })
     }
 
-    init?(_ raw: String, header: String?, heading: String? = nil, scope: [String: String]) {
+    init?(_ raw: String, header: String?, scope: [String: String]) {
         let body = raw.replacing(#/^\s*(?:\d+[.)]|[*+-])\s+/#, with: "")
         // A modifier and a subject in separate sentences do not establish an
         // obligation. Literal comparisons still work on a multi-sentence line.
@@ -175,9 +187,6 @@ struct KnowledgeRule {
         guard required || optional || only || any || body.contains(where: \.isNumber) else { return nil }
 
         var context = scope
-        if let heading, heading.contains(where: \.isNumber) {
-            context["section"] = heading.lowercased()
-        }
         if let rowKey {
             // The first column commonly keys a row by time, region or product.
             context["row"] = rowKey.lowercased()
@@ -191,12 +200,17 @@ struct KnowledgeRule {
         subject = Self.subjects(words)
         let text = body as NSString
         let matches = PassageFacts.quantity?.matches(in: body, range: NSRange(0..<text.length)) ?? []
+        // A date is a single context qualifier. Masking the month and day
+        // separately would turn two independent schedules into a conflict.
+        var dates = body.contains("-") ? body.matches(of: #/\b\d{4}-\d{2}-\d{2}\b/#).map(\.range) : []
         let masked = NSMutableString(string: body)
         var readings = [Amount]()
         for match in matches.reversed() {
             let item = Amount(text, match: match, header: header)
             // Dates, identifiers and version numbers are context, not thresholds.
-            guard let span = Range(match.range, in: body),
+            guard let span = Range(match.range, in: body) else { continue }
+            while let date = dates.last, date.lowerBound >= span.upperBound { dates.removeLast() }
+            guard dates.last?.overlaps(span) != true,
                 !(item.dimension.isEmpty && item.value.wholeMatch(of: #/[12]\d{3}/#) != nil),
                 !(body[..<span.lowerBound].last.map { $0.isASCII && ($0.isLetter || $0 == "_") } ?? false)
             else { continue }

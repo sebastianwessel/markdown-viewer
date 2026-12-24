@@ -92,17 +92,21 @@ struct ReviewEntryControls<Actions: View>: View {
             Button {
                 checked.toggle()
             } label: {
-                Image(systemName: checked ? "checkmark.circle.fill" : "circle")
-                    .contentTransition(reducedMotion ? .identity : .symbolEffect(.replace))
-                    .font(.system(size: 17, weight: .regular))
-                    .foregroundStyle(checked ? Color.accentColor : Color.secondary)
-                    .animation(reducedMotion ? nil : .snappy(duration: 0.2), value: checked)
-                    .frame(width: ReaderChrome.actionSize, height: ReaderChrome.actionSize)
-                    .contentShape(Rectangle())
+                Label {
+                    Text(verbatim: action).font(.body)
+                } icon: {
+                    Image(systemName: checked ? "checkmark.circle.fill" : "circle")
+                        .contentTransition(reducedMotion ? .identity : .symbolEffect(.replace))
+                        .font(.system(size: 17, weight: .regular))
+                        .foregroundStyle(checked ? Color.accentColor : Color.secondary)
+                        .animation(reducedMotion ? nil : .snappy(duration: 0.2), value: checked)
+                }
+                .frame(minWidth: ReaderChrome.actionSize, minHeight: ReaderChrome.actionSize)
+                .contentShape(Rectangle())
             }.buttonStyle(.plain).reviewHover()
                 .accessibilityLabel(action + " · " + context)
                 .accessibilityValue(checked ? summaryString("checked") : "")
-                .accessibilityHint(checked ? overviewString("reopen") : summaryString("scope"))
+                .accessibilityHint(summaryString("scope"))
                 .help(checked ? action : action + "\n" + summaryString("scope"))
             Menu {
                 actions()
@@ -112,7 +116,7 @@ struct ReviewEntryControls<Actions: View>: View {
                 Image(systemName: "ellipsis").font(.body.weight(.medium))
                     .frame(width: ReaderChrome.actionSize, height: ReaderChrome.actionSize)
                     .contentShape(Rectangle())
-            }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+            }.menuStyle(.borderlessButton).menuIndicator(.hidden).labelStyle(.titleAndIcon).fixedSize()
                 .frame(width: ReaderChrome.actionSize, height: ReaderChrome.actionSize)
                 .contentShape(Rectangle())
                 .reviewHover()
@@ -160,6 +164,48 @@ struct ReviewCardActions<Actions: View>: View {
         }
         .buttonStyle(.bordered)
         .controlSize(.regular)
+    }
+}
+
+/// Keep the entire heading for reading or disclosure. Source and editing
+/// actions lead the footer, and personal review status stays at its end.
+struct ReviewCardFooter<Actions: View, Status: View>: View {
+    @ViewBuilder let actions: () -> Actions
+    @ViewBuilder let status: () -> Status
+
+    var body: some View {
+        let controls = HStack(spacing: 4) { status() }.fixedSize()
+        ViewThatFits(in: .horizontal) {
+            row(controls.labelStyle(.titleAndIcon))
+            row(controls.labelStyle(.iconOnly))
+            VStack(alignment: .leading, spacing: ReaderChrome.gap) {
+                ReviewCardActions { actions() }
+                controls.frame(maxWidth: .infinity, alignment: .trailing)
+            }
+        }
+    }
+
+    private func row(_ controls: some View) -> some View {
+        HStack(spacing: 0) {
+            HStack(spacing: ReaderChrome.gap) { actions() }
+                .buttonStyle(.bordered).controlSize(.regular).fixedSize()
+            Spacer(minLength: ReaderChrome.gap)
+            controls
+        }
+    }
+}
+
+/// Scope and validation warnings need a visible symbol even without color.
+struct ReviewWarning: View {
+    let message: String
+
+    var body: some View {
+        Label {
+            Text(verbatim: message).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+        } icon: {
+            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

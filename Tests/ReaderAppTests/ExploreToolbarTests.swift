@@ -275,12 +275,12 @@ final class ExploreToolbarTests: XCTestCase {
         let group = try picker(owner)
         XCTAssertEqual(group.subitems.count, ReaderDistribution.current.supportsExternalTools ? 3 : 2)
         window.setContentSize(NSSize(width: 520, height: 620))
-        window.contentView?.layoutSubtreeIfNeeded()
+        window.contentView?.superview?.layoutSubtreeIfNeeded()
         XCTAssertEqual(group.controlRepresentation, .collapsed)
         XCTAssertEqual(try exploreControl(owner).image?.accessibilityDescription, passageString("related"))
         try await captureExploreWindow(window, named: "explore-toolbar-minimum")
         window.setContentSize(NSSize(width: 1490, height: 820))
-        window.contentView?.layoutSubtreeIfNeeded()
+        window.contentView?.superview?.layoutSubtreeIfNeeded()
         let text = owner.reader.textView
         let range = NSRange(try XCTUnwrap(text.string.range(of: phrase)), in: text.string)
         text.setSelectedRange(range)
@@ -308,11 +308,31 @@ final class ExploreToolbarTests: XCTestCase {
         XCTAssertNil(owner.writer)
         try await captureExploreWindow(window, named: "explore-toolbar-selected")
         window.setContentSize(NSSize(width: 835, height: 620))
-        window.contentView?.layoutSubtreeIfNeeded()
+        window.contentView?.superview?.layoutSubtreeIfNeeded()
         XCTAssertEqual(group.controlRepresentation, .expanded)
         XCTAssertTrue(group.subitems.allSatisfy { $0.image != nil && $0.title.isEmpty && !$0.label.isEmpty })
         XCTAssertEqual(group.selectedIndex, 0)
         try await captureExploreWindow(window, named: "explore-toolbar-compact")
+        let titlebar = try XCTUnwrap(window.standardWindowButton(.closeButton)?.superview)
+        func mountedControls(_ root: NSView) -> [NSView] {
+            if root.isHiddenOrHasHiddenAncestor || root.visibleRect.isEmpty { return [] }
+            if root is NSSegmentedControl || root.accessibilityRole() == .button { return [root] }
+            return root.subviews.flatMap(mountedControls)
+        }
+        let controls = mountedControls(titlebar)
+        let modes = controls.compactMap { $0 as? NSSegmentedControl }
+        XCTAssertFalse(modes.isEmpty)
+        let exploreLabel = try exploreControl(owner).label
+        let labels = [exploreLabel, reviewString("Add Comment")]
+        let actions = controls.filter { labels.contains($0.accessibilityLabel() ?? "") }
+        XCTAssertTrue(actions.contains { $0.accessibilityLabel() == exploreLabel })
+        for action in actions {
+            let frame = action.convert(action.bounds, to: titlebar)
+            for mode in modes {
+                let picker = mode.convert(mode.bounds, to: titlebar)
+                XCTAssertFalse(frame.intersects(picker), "\(action.accessibilityLabel() ?? "") \(frame) over \(picker)")
+            }
+        }
         window.setContentSize(NSSize(width: 1490, height: 820))
         window.contentView?.layoutSubtreeIfNeeded()
         XCTAssertEqual(group.controlRepresentation, .expanded)

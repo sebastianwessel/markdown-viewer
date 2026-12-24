@@ -258,7 +258,9 @@ struct ReviewSummaryPane: View {
                             ForEach(0..<count, id: \.self) { i in
                                 card(i, item: brief.items[i], snapshot: snapshot).id(i)
                             }
-                        }.padding(.vertical, ReaderChrome.gap)
+                        }
+                        .padding(.vertical, ReaderChrome.gap)
+                        .containerRelativeFrame(.horizontal)
                     }
                     .onAppear {
                         if let index = model.position { proxy.scrollTo(index, anchor: .top) }
@@ -292,35 +294,14 @@ struct ReviewSummaryPane: View {
             ) { model.activate(index, snapshot: snapshot) }
         } else {
             VStack(alignment: .leading, spacing: ReaderChrome.gap) {
-                HStack(spacing: 4) {
-                    Text(verbatim: item.section).font(.callout.weight(.medium))
-                        .foregroundStyle(detail).lineLimit(1).truncationMode(.middle).help(item.section)
-                    Spacer(minLength: 0)
-                    ReviewEntryControls(
-                        context: item.section + " · " + item.title,
-                        checked: Binding(
-                            get: { model.checked.contains(index) },
-                            set: { model.markChecked(index, $0, snapshot: snapshot) }),
-                        dismissed: model.dismissed.contains(index),
-                        toggleDismissal: { model.toggleDismissed(index, snapshot: snapshot) }
-                    ) { EmptyView() }
-                }
+                Text(verbatim: item.section).font(.callout.weight(.medium))
+                    .foregroundStyle(detail).lineLimit(1).truncationMode(.middle).help(item.section)
                 let title = item.changeTitle
                 if dismissed || checked {
                     Text(verbatim: title).foregroundStyle(detail).lineLimit(1)
                     if model.remaining == 0 {
                         Text(summaryString("finished")).font(.callout).foregroundStyle(detail)
                             .fixedSize(horizontal: false, vertical: true)
-                    }
-                    ReviewCardActions {
-                        if model.remaining > 0 {
-                            Button(briefString("nextOpen"), systemImage: "arrow.forward") {
-                                model.selectNextOpen(after: index, snapshot: snapshot)
-                            }
-                        }
-                        Button(summaryString("show"), systemImage: "scope") {
-                            model.show(index, comment: false, snapshot: snapshot)
-                        }
                     }
                 } else {
                     if item.transition != nil {
@@ -330,9 +311,10 @@ struct ReviewSummaryPane: View {
                             HStack(spacing: 6) {
                                 Text(verbatim: title).font(.headline).foregroundStyle(ink)
                                     .fixedSize(horizontal: false, vertical: true)
-                                Image(systemName: expanded ? "chevron.down" : "chevron.right")
+                                Spacer(minLength: 0)
+                                Image(systemName: expanded ? "chevron.down" : "chevron.forward")
                                     .font(.caption.weight(.semibold)).foregroundStyle(detail)
-                            }.frame(minHeight: 24).contentShape(Rectangle())
+                            }.frame(minHeight: ReaderChrome.actionSize).contentShape(Rectangle())
                         }
                         .buttonStyle(.plain).reviewHover()
                         .help(overviewString(expanded ? "lessDetail" : "moreDetail"))
@@ -347,18 +329,33 @@ struct ReviewSummaryPane: View {
                             if let new = item.current { ReviewPassage(text: new, added: true) }
                         }
                     }
-                    ReviewCardActions {
-                        Button(summaryString("show"), systemImage: "scope") {
-                            model.show(index, comment: false, snapshot: snapshot)
+                }
+                ReviewCardFooter {
+                    if (dismissed || checked) && model.remaining > 0 {
+                        Button(briefString("nextOpen"), systemImage: "arrow.forward") {
+                            model.selectNextOpen(after: index, snapshot: snapshot)
                         }
+                    }
+                    Button(summaryString("show"), systemImage: "scope") {
+                        model.show(index, comment: false, snapshot: snapshot)
+                    }
+                    if !dismissed && !checked {
                         Button(reviewString("Comment"), systemImage: "bubble.left") {
                             model.show(index, comment: true, snapshot: snapshot)
                         }.help(summaryString("comment"))
                     }
+                } status: {
+                    ReviewEntryControls(
+                        context: item.section + " · " + item.title,
+                        checked: Binding(
+                            get: { model.checked.contains(index) },
+                            set: { model.markChecked(index, $0, snapshot: snapshot) }),
+                        dismissed: model.dismissed.contains(index),
+                        toggleDismissal: { model.toggleDismissed(index, snapshot: snapshot) }
+                    ) { EmptyView() }
                 }
                 if model.failed == index {
-                    Label(summaryString("unavailable"), systemImage: "exclamationmark.triangle")
-                        .font(.caption).foregroundStyle(detail).fixedSize(horizontal: false, vertical: true)
+                    ReviewWarning(message: summaryString("unavailable")).font(.callout)
                 }
             }.reviewCard(selected: selected && !checked && !dismissed)
         }

@@ -84,6 +84,12 @@ final class KnowledgeIntegritySession: NSObject, ObservableObject {
     func record(_ updates: [Change]) {
         guard let root, current else { return reset() }
         var dirty = false
+        var priorSize = 0
+        var nextSize = 0
+        for change in changes.values {
+            priorSize += change.before?.count ?? 0
+            nextSize += change.after?.count ?? 0
+        }
         for change in updates {
             let file = change.url
             guard file.pathComponents.starts(with: root.pathComponents), file.standardizedFileURL.path == file.path,
@@ -93,6 +99,8 @@ final class KnowledgeIntegritySession: NSObject, ObservableObject {
             dirty = true
             unchecked.remove(file)
             let previous = changes.removeValue(forKey: file)
+            priorSize -= previous?.before?.count ?? 0
+            nextSize -= previous?.after?.count ?? 0
             // Treat a file edited outside this session as a new baseline.
             let before: Data?
             if let previous, previous.after == change.before {
@@ -101,8 +109,6 @@ final class KnowledgeIntegritySession: NSObject, ObservableObject {
                 before = change.before
             }
             guard before != change.after else { continue }
-            let priorSize = changes.values.reduce(0) { $0 + ($1.before?.count ?? 0) }
-            let nextSize = changes.values.reduce(0) { $0 + ($1.after?.count ?? 0) }
             guard priorSize + (before?.count ?? 0) <= RelatedPassageInventory.byteLimit,
                 nextSize + (change.after?.count ?? 0) <= RelatedPassageInventory.byteLimit,
                 (before?.count ?? 0) <= RelatedPassageInventory.fileByteLimit,
@@ -111,6 +117,8 @@ final class KnowledgeIntegritySession: NSObject, ObservableObject {
                 unchecked.insert(file)
                 continue
             }
+            priorSize += before?.count ?? 0
+            nextSize += change.after?.count ?? 0
             changes[file] = Change(url: file, before: before, after: change.after)
         }
         if dirty { recheck() }
@@ -119,8 +127,7 @@ final class KnowledgeIntegritySession: NSObject, ObservableObject {
     func reconciled(_ updated: KnowledgeIntegrity, replacing previous: KnowledgeIntegrity) {
         guard check == nil, current, previous.index.root == root, updated.index.root == root,
             previous.baseline.generation == updated.baseline.generation,
-            previous.baseline.generation == report?.baseline.generation,
-            previous.index.generation == report?.index.generation,
+            previous.hasSameInputs(as: report),
             previous.index.generation != updated.index.generation
         else { return }
         publish(updated)
@@ -142,14 +149,16 @@ final class KnowledgeIntegritySession: NSObject, ObservableObject {
         let revision = token
         let input = Array(changes.values)
         let omitted = unchecked
-        let previous = report?.index
-        state = .working
-        let result = Task.detached(priority: .utility) {
-            guard ProjectFolderIdentity(root) == identity else { throw CocoaError(.fileReadNoPermission) }
-            return try KnowledgeIntegrity.check(root: root, changes: input, previous: previous).markingUnchecked(
-                omitted)
-        }
+        let previous = report
+        if state != .working { state = .working }
         check = Task { [weak self] in
+            // A new save in the same main actor turn supersedes this input.
+            guard !Task.isCancelled else { return }
+            let result = Task.detached(priority: .utility) {
+                guard ProjectFolderIdentity(root) == identity else { throw CocoaError(.fileReadNoPermission) }
+                return try KnowledgeIntegrity.check(root: root, changes: input, previous: previous).markingUnchecked(
+                    omitted)
+            }
             let outcome = await withTaskCancellationHandler(
                 operation: { await result.result }, onCancel: { result.cancel() })
             guard let self, token == revision, !Task.isCancelled else { return }

@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import XCTest
 
 @testable import ReaderApp
@@ -159,6 +160,12 @@ extension KnowledgeFlowTests {
         let first = try RelatedPassageIndex.scan(
             root: root, document: current, source: source, focus: "", previous: seed)
         XCTAssertTrue(try first.stillAdmitted(for: context, range: nil))
+        let words = try XCTUnwrap(seed?.pages[current]?.lines.first?.prepared)
+        XCTAssertTrue(first.library.pages[current]?.lines.first?.prepared === words)
+        let draft = try RelatedPassageIndex.scan(
+            root: root, document: current, source: "Keine Links.", focus: "", previous: seed)
+        XCTAssertFalse(draft.library.pages[current]?.lines.first?.prepared === words)
+        XCTAssertEqual(seed?.pages[current]?.bytes, Data(source.utf8))
         try Data("Thermostat auf 19 °C einstellen.".utf8).write(to: detail)
         XCTAssertFalse(try first.stillAdmitted(for: context, range: nil))
         let next = try await session.reconcile(root, authorizedBy: identity)
@@ -626,6 +633,64 @@ extension KnowledgeFlowTests {
 }
 
 extension KnowledgeFlowTests {
+    func testBackgroundChangesPreserveSelectionAndDoNotRestartTheVisibleScan() async throws {
+        let root = try folder()
+        let file = root.appendingPathComponent("Departures.md")
+        let contents = Data("[Reserve equipment](booking.md)".utf8)
+        try contents.write(to: file)
+        let owner = try reader(root, file: nil)
+        defer { owner.close() }
+        owner.checkFolder(nil)
+        let model = try XCTUnwrap(owner.relatedPassages.folder)
+        try await wait { model.snapshot != nil && !model.checking }
+        let issue = try XCTUnwrap(model.issues.first)
+        model.query = "booking"
+        model.selection = issue.id
+        var sawProgress = false
+        let observation = model.$checking.dropFirst().sink { if $0 { sawProgress = true } }
+        defer { observation.cancel() }
+        let extra = root.appendingPathComponent("Bikes.md")
+        try Data("Use the lift.".utf8).write(to: extra)
+        model.refresh(delayed: true)
+        try await wait { model.snapshot?.coverage.checked == 2 }
+        XCTAssertFalse(sawProgress)
+        XCTAssertEqual(model.selection, issue.id)
+        XCTAssertEqual(model.query, "booking")
+        try Data("Reserve a bike.".utf8).write(to: root.appendingPathComponent("booking.md"))
+        model.refresh(delayed: true)
+        try await wait { model.snapshot?.coverage.checked == 3 }
+        XCTAssertFalse(sawProgress)
+        XCTAssertNil(model.selection)
+        XCTAssertEqual(model.notice, knowledgeString("rechecked"))
+        XCTAssertTrue(model.issues.isEmpty)
+    }
+
+    func testRetryAfterAnUnreadableSaveKeepsTheNewCoverageForAnUnchangedFolder() async throws {
+        let root = try folder()
+        let file = root.appendingPathComponent("Refunds.md")
+        let current = Data("Refund deadline: TBD".utf8)
+        try current.write(to: file)
+        let owner = try reader(root, file: nil)
+        defer { owner.close() }
+        owner.checkSavedChanges([.init(url: file, before: Data("Visit the main desk.".utf8), after: current)])
+        try await wait { owner.integritySession.report != nil }
+        owner.reviewSavedChanges(nil)
+        let review = try XCTUnwrap(owner.relatedPassages.folder)
+        try await wait { !review.checking && review.checkedChanges != nil }
+        XCTAssertEqual(review.filter, .integrity)
+        XCTAssertEqual(review.checkedChanges?.report.partial, false)
+
+        let omitted = root.appendingPathComponent("Warranty.md")
+        owner.integritySession.unavailable(omitted)
+        try await wait { owner.integritySession.report?.unchecked == [omitted] }
+        review.stop()
+        review.refresh()
+        try await wait { !review.checking }
+        XCTAssertEqual(review.checkedChanges?.report.unchecked, [omitted])
+        XCTAssertEqual(review.checkedChanges?.report.partial, true)
+        XCTAssertEqual(review.filter, .integrity)
+    }
+
     func testIntegrityOpensOnlyNewFindingsAndRechecksTrackedChanges() async throws {
         let root = try folder().appendingPathComponent("Visitor services", isDirectory: true)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
@@ -698,7 +763,34 @@ extension KnowledgeFlowTests {
         XCTAssertNil(owner.relatedPassages.chat)
     }
 
-    func testOutgoingIntegrityRetainsOnlyTheReviewedEvidence() throws {
+    func testRestoringALinkedSectionRetiresItsSaveOnlyDetail() async throws {
+        let root = try folder()
+        let summary = root.appendingPathComponent("Visitor.md")
+        let page = root.appendingPathComponent("Bikes.md")
+        let full = Data("# Parking\n\nLock bicycles beside the gate.".utf8)
+        let empty = Data("# Parking\n".utf8)
+        try Data("[Parking](Bikes.md#parking)".utf8).write(to: summary)
+        try empty.write(to: page)
+        let owner = try reader(root, file: nil)
+        defer { owner.close() }
+        owner.checkSavedChanges([.init(url: page, before: full, after: empty)])
+        try await wait { owner.integritySession.state == .attention(1) }
+        owner.reviewSavedChanges(nil)
+        let folder = try XCTUnwrap(owner.relatedPassages.folder)
+        try await wait { !folder.checking && folder.checkedChanges != nil }
+        let issue = try XCTUnwrap(folder.issues.first)
+        folder.selection = issue.id
+        XCTAssertTrue(folder.isSelected(issue))
+        XCTAssertFalse(folder.snapshot?.issues.contains { $0.id == issue.id } == true)
+        try full.write(to: page)
+        owner.checkSavedChanges([.init(url: page, before: empty, after: full)])
+        try await wait { folder.checkedChanges?.issues.isEmpty == true && !folder.checking }
+        XCTAssertNil(folder.selection)
+        XCTAssertFalse(folder.isSelected(issue))
+        XCTAssertNil(owner.window?.attachedSheet)
+    }
+
+    func testOutgoingIntegrityRetainsOnlyTheReviewedEvidence() async throws {
         let root = try folder()
         let guide = root.appendingPathComponent("Lab.md")
         let policy = root.appendingPathComponent("Samples.md")
@@ -714,14 +806,14 @@ extension KnowledgeFlowTests {
         try empty.write(to: policy)
         try Data("[Policy](absent.md)".utf8).write(to: untouched)
         let saved = try KnowledgeIndex.scan(root: root)
-        let focused = try opening.rechecked(with: saved)
+        let focused = try await opening.rechecked(with: saved)
         XCTAssertEqual(focused.issues.map(\.kind), [.gap], "An unrelated broken link isn't in the update.")
         let missing = try XCTUnwrap(focused.issues.first)
         let item = try XCTUnwrap(TeamQuestion(issue: missing, root: root))
         XCTAssertTrue(saved.teamUpdate(for: item, action: .reply, changes: focused).isCurrent)
         try complete.write(to: policy)
         let current = try KnowledgeIndex.scan(root: root)
-        let after = try focused.rechecked(with: current)
+        let after = try await focused.rechecked(with: current)
         XCTAssertTrue(after.issues.isEmpty)
         XCTAssertTrue(after.needsOutgoingRefresh)
         XCTAssertFalse(current.teamUpdate(for: item, action: .reply, changes: focused).isCurrent)

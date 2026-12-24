@@ -67,7 +67,7 @@ final class CommentComposerTests: XCTestCase {
         XCTAssertTrue(composer.hasChanges)
     }
 
-    func testResolveAndReopenRespectPendingEdits() throws {
+    func testResolveAndReopenRespectPendingEdits() async throws {
         _ = NSApplication.shared
         var draft = try passage("Check this before release.")
         for resolved in [false, true] {
@@ -94,8 +94,13 @@ final class CommentComposerTests: XCTestCase {
             let delete = try XCTUnwrap(buttons.first { $0.toolTip == reviewString("Delete Annotation") })
             XCTAssertFalse(toggle.isHidden)
             XCTAssertFalse(delete.isHidden)
+            XCTAssertEqual(buttons.filter(\.hasDestructiveAction), [delete])
+            XCTAssertTrue(delete.keyEquivalent.isEmpty)
             XCTAssertFalse(delete.visibleRect.isEmpty)
             XCTAssertGreaterThanOrEqual(toggle.visibleRect.width, toggle.intrinsicContentSize.width)
+            let panel = try XCTUnwrap(composer.window)
+            defer { panel.orderOut(nil) }
+            try await captureExploreWindow(panel, named: resolved ? "comment-reopen" : "comment-edit")
             XCTAssertFalse(composer.hasChanges)
             let originalIndex = choices.selectedSegment
             choices.selectedSegment = 1

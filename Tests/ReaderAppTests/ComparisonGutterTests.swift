@@ -5,6 +5,31 @@ import ReaderRendering
 
 final class ComparisonGutterTests: XCTestCase {
     @MainActor
+    func testBidirectionalScrollingAcrossAnInsertionAndDeletion() {
+        // The text between 20 and 40 exists only in Current. That between
+        // 70 and 90 exists only in Previous. Snap to the unchanged text.
+        let boundaries: [(CGFloat, CGFloat)] = [(0, 0), (20, 20), (20, 40), (70, 90), (90, 90), (100, 100)]
+        func fromEarlier(_ y: CGFloat) -> CGFloat {
+            ComparisonScrollLink.map(y, through: boundaries, from: 100, to: 100)
+        }
+        func fromCurrent(_ y: CGFloat) -> CGFloat {
+            ComparisonScrollLink.map(y, through: boundaries, from: 100, to: 100, reversed: true)
+        }
+        XCTAssertEqual(fromEarlier(19.75), 40)
+        XCTAssertEqual(fromEarlier(20), 40)
+        XCTAssertEqual(fromCurrent(30), 20)
+        XCTAssertEqual(fromEarlier(75), 90)
+        XCTAssertEqual(fromCurrent(90), 90)
+        for y in [CGFloat(0), 10, 35, 95, 100] {
+            XCTAssertEqual(fromCurrent(fromEarlier(y)), y, accuracy: 0.001)
+        }
+        XCTAssertEqual(fromEarlier(-1), 0)
+        XCTAssertEqual(fromCurrent(101), 100)
+        XCTAssertEqual(ComparisonScrollLink.map(15, through: [], from: 30, to: 240), 120)
+        XCTAssertEqual(ComparisonScrollLink.map(15, through: [], from: 0, to: 20), 0)
+    }
+
+    @MainActor
     func testConnectionsFollowActualSpansAfterResizeAndScroll() throws {
         _ = NSApplication.shared
         let url = URL(fileURLWithPath: "/sample/Guide.md")
@@ -98,5 +123,19 @@ final class ComparisonGutterTests: XCTestCase {
         XCTAssertEqual(clipped.earlier.lowerBound, try XCTUnwrap(gutter.viewport).lowerBound, accuracy: 1)
         right.restoreScrollPosition(CGPoint(x: 0, y: 900))
         XCTAssertTrue(gutter.visibleRibbons().isEmpty)
+        // TextKit refines its estimate of document height while scrolling.
+        // On return the visible ribbons must realign to the same lines.
+        size(360)
+        left.restoreScrollPosition(.zero)
+        let start = try XCTUnwrap(gutter.visibleRibbons().first)
+        XCTAssertFalse(start.earlierAnchor)
+        XCTAssertTrue(start.currentAnchor)
+        right.restoreScrollPosition(.zero)
+        let restored = gutter.visibleRibbons()
+        XCTAssertEqual(restored.map(\.kind), initial.map(\.kind))
+        for (original, returned) in zip(initial, restored) {
+            XCTAssertEqual(returned.earlier.lowerBound, original.earlier.lowerBound, accuracy: 1)
+            XCTAssertEqual(returned.current.lowerBound, original.current.lowerBound, accuracy: 1)
+        }
     }
 }

@@ -29,7 +29,7 @@ extension ReaderWindow {
                     IntegrityRepair(issue: issue, report: report)
                 }.value
             }
-            guard current() else { return }
+            guard current(), folder?.isSelected(issue) == true else { return }
             guard !plan.options.isEmpty else {
                 reviewTeamQuestion(issue)
                 return
@@ -37,7 +37,7 @@ extension ReaderWindow {
             let preview = IntegrityRepairPreview(plan: plan)
             let response = await preview.present(in: host)
             guard current() else { return }
-            if response == .alertThirdButtonReturn {
+            if response == .alertThirdButtonReturn, folder?.isSelected(issue) == true {
                 reviewTeamQuestion(issue)
                 return
             }

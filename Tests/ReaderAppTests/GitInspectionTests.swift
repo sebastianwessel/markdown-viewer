@@ -788,8 +788,12 @@ extension GitInspectionTests {
         XCTAssertTrue(controller.validateMenuItem(item))
         prior.reader.textView.setSelectedRange((prior.reader.textView.string as NSString).range(of: "old"))
         let note = try XCTUnwrap(prior.capture())
+        let workingCopy = try XCTUnwrap(controller.reader.rawMarkdown)
         session.setDisplayMode(.inline)
         XCTAssertEqual(session.reviewContexts.map(\.side), ["current"])
+        XCTAssertNil(prior.reader.rawMarkdown)
+        XCTAssertTrue(prior.reader.textView.string.isEmpty)
+        XCTAssertEqual(current.reader.rawMarkdown, workingCopy)
         XCTAssertTrue(session.canRevealRevision(note))
         var stale = note
         let source = try XCTUnwrap(note.source)
@@ -798,6 +802,7 @@ extension GitInspectionTests {
         XCTAssertFalse(session.canRevealRevision(stale))
         session.revealRevision(note)
         XCTAssertEqual(session.displayMode, .sideBySide)
+        XCTAssertTrue(prior.reader.textView.string.contains("old"))
         XCTAssertNotNil(session.reviewContexts.first?.range(for: note, comparing: true))
         session.setRenderMode(.raw)
         current.reader.textView.setSelectedRange((current.reader.textView.string as NSString).range(of: "new.md"))
@@ -807,6 +812,15 @@ extension GitInspectionTests {
         XCTAssertTrue(session.hasMixedRendering)
         XCTAssertNotNil(session.reviewContexts.last?.range(for: address, comparing: true))
         XCTAssertFalse(prior.reader.textView.string.contains("old.md"))
+        controller.toggleChanges(nil)
+        XCTAssertFalse(session.isActive)
+        for pane in [prior.reader, current.reader] {
+            XCTAssertNil(pane.rawMarkdown)
+            XCTAssertTrue(pane.textView.string.isEmpty)
+            XCTAssertTrue(pane.headings.isEmpty)
+        }
+        XCTAssertEqual(controller.reader.rawMarkdown, workingCopy)
+        XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), workingCopy)
     }
 
     @MainActor

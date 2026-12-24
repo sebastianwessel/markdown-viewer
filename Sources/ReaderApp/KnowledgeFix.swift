@@ -60,7 +60,8 @@ struct KnowledgeFix: Sendable {
             }
         for page in pages {
             try Task.checkCancellation()
-            guard !TeamQuestions.isRecord(page.url, bytes: page.bytes), !page.links.isEmpty || missingUnit != nil,
+            guard !page.isRetired, !TeamQuestions.isRecord(page.url, bytes: page.bytes),
+                !page.links.isEmpty || missingUnit != nil,
                 !page.partial, !ReaderMedia.isMermaidFile(page.url)
             else { continue }
             let source = durations(page)
@@ -81,7 +82,18 @@ struct KnowledgeFix: Sendable {
                 guard let target = targets.first, target != page.url, !ReaderMedia.isMermaidFile(target) else {
                     continue
                 }
-                if let page = library.pages[target], TeamQuestions.isRecord(target, bytes: page.bytes) { continue }
+                guard let reference = library.pages[target] else {
+                    unchecked = true
+                    break
+                }
+                if reference.isRetired || TeamQuestions.isRecord(target, bytes: reference.bytes) { continue }
+                // A known different scope is irrelevant. An unreadable one
+                // might contain a competing definition for the same audience.
+                guard let scope = page.ruleScope, let other = reference.ruleScope else {
+                    unchecked = true
+                    break
+                }
+                guard scope == other else { continue }
                 linked[target, default: []].insert(link.fragment ?? "")
             }
             guard !unchecked else { continue }

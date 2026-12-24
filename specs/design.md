@@ -4,6 +4,14 @@ See [Comments that lead to decisions](workspace-journeys.md) for the native work
 
 The document is the largest and most legible surface. Readers can navigate to a document, read it, edit it and review local edits or branch changes in the same window. The reading position and selection survive entering or leaving comparison.
 
+## Distinguish reading from taking action
+
+Use the system toolbar and native glass for navigation above content. Keep lists, editable fields, passages and discussions on legible surfaces. A section disclosure with a leading chevron expands its group. A single destination can use the whole row. When a result has more than one action, keep the heading static and place labelled actions together. Reserve the information symbol for inspecting the evidence. In the file toolbar, separate transient actions so hiding the extra chat entry never leaves its hit area over the file controls. Let the longest translated revision label determine whether the comparison controls wrap. Keep control placement stable while the text wraps. Move a group below the text if the translated labels no longer fit.
+
+Fit a short review form to its content. A decision can expand the sheet to reveal the wording for approval. Keep the footer in place while editing and let long content scroll above it.
+
+Give one clear next step prominence in a detail view. Use ordinary buttons for alternatives. Destructive controls carry the system destructive role and name the consequence. Give warnings a symbol and an explanation. Neither state nor urgency depends on color alone. Keep the primary action and Cancel reachable during resizing, and keep the status of an operation near the action that started it.
+
 ## Show consequences where the work started
 
 After saving, keep the insertion point and the active tab. Reuse the sidebar review action for progress and a short count. Offer the action near the document when the sidebar is collapsed. Show only concerns that need attention. State incomplete coverage even if some findings are available.
@@ -12,7 +20,7 @@ For a choice between different rules, label the source and sentence together. Le
 
 ## From an answer to a decision
 
-Keep destination names readable when the toolbar collapses. A folder search and its results occupy a work tab. A source visit opens the document and leaves results intact. Put the group action beside the question title. Use the filename for the source jump and keep editing and secondary actions in the row menu. Show a link for known GitHub delivery states. Never imply that saving a folder question notifies its owner.
+Keep destination names readable when the toolbar collapses. A folder search and its results occupy a work tab. A source visit opens the document and leaves results intact. Keep the question readable as text. Align actions in a separate trailing group or a footer below the question. Use the filename for the source jump and keep editing and secondary actions in the row menu. Show a link for known GitHub delivery states. Never imply that saving a folder question notifies its owner.
 
 When an answer needs a decision, retain earlier clarifications and quote the evidence in place. Put the proposed edits, omitted locations and approval in the same view. An approved group offers one local save and disk check. A new interpretation requires its own explicit request.
 
@@ -158,6 +166,9 @@ Settings (⌘,) uses a native split view with Reading, Assistant and, where supp
 
 | When the user… | The interface must… |
 | --- | --- |
+| Returns to a folder finding | Keep its filter, selection and position if its evidence still matches. Let background checks finish without replacing the list with a spinner. Show progress at the action while preparing a correction. |
+| Stops a question or retries | Keep the question, selection and earlier replies. Show one current explanation and an available next action. Recheck the approved sources. |
+| Edits a public title | Retain that wording across selection changes. Recheck the outgoing content only when the reviewed material changes. |
 | Opens a clean document | Display the reader, title/path, matching file selection, outline, properties and notes. |
 | Selects a changed file | Compare at the selected baseline unless an explicit Read choice applies in an ordinary file list. Update the title, path, status, labels, outline and file selection together. |
 | Chooses a clean file from All files, Recents or Favorites during review | Return to reading that file, without forgetting review preferences. |

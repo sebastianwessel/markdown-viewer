@@ -18,8 +18,32 @@ struct CommitTopics: Sendable {
     struct Part: Identifiable, Sendable {
         let id = UUID()
         let edit: PullUpdateEdit
+        let baseHeading: String?
+        let caption: String
         var topic: Topic.ID
         var included: Bool
+
+        init(edit: PullUpdateEdit, topic: Topic.ID, included: Bool, added: Bool, heading: String? = nil) {
+            self.edit = edit
+            self.topic = topic
+            self.included = included
+            baseHeading = heading
+            // Build immutable row labels once in the background. A new file
+            // can be several megabytes even when it contains only one line.
+            let removal = edit.replacement.isEmpty
+            let source = removal ? edit.original : edit.replacement
+            let first = String(source.prefix(240).drop(while: \.isNewline).prefix(while: { !$0.isNewline }))
+            let text = (try? AttributedString(markdown: first)).map { String($0.characters) } ?? first
+            if removal || edit.original.isEmpty {
+                let kind =
+                    removal
+                    ? localized("comparison.removed")
+                    : (added ? pullUpdateString("new") : localized("comparison.added"))
+                caption = text.isEmpty ? kind : kind + " · " + text
+            } else {
+                caption = text
+            }
+        }
     }
 
     var groups = [Topic]()
@@ -47,10 +71,15 @@ struct CommitTopics: Sendable {
 
     init(_ draft: PullUpdatePreview, scope: Scope) {
         if draft.pendingCommit != nil {
+            let added = Set(draft.files.filter { $0.original == nil }.map { Data($0.path.utf8) })
             for topic in draft.topics {
                 let group = Topic(name: topic.message, title: topic.message)
                 groups.append(group)
-                parts += topic.edits.map { Part(edit: $0, topic: group.id, included: true) }
+                for edit in topic.edits {
+                    guard !Task.isCancelled else { return }
+                    parts.append(
+                        Part(edit: edit, topic: group.id, included: true, added: added.contains(Data(edit.path.utf8))))
+                }
             }
             matched = !groups.isEmpty
             focused = parts.first?.id
@@ -76,7 +105,13 @@ struct CommitTopics: Sendable {
             guard !Task.isCancelled else { return }
             let url = draft.root.appendingPathComponent(file.path)
             let changes = Self.changes(file, notes: notes[url] ?? [], selected: scope.selectedComments)
+            // Use the reader’s Markdown parser so fenced examples and private
+            // discussion labels never become public topic titles. Reuse its
+            // result across all changes to this file and all later toggles.
+            let outline = file.original.map { ReaderDraftOutline(source: $0) }
+            let titles = Dictionary(uniqueKeysWithValues: (outline?.headings ?? []).map { ($0.id, $0.title) })
             for (edit, name) in changes {
+                guard !Task.isCancelled else { return }
                 if name != nil { matched = true }
                 let id: Topic.ID
                 if let existing = names[name] {
@@ -88,7 +123,9 @@ struct CommitTopics: Sendable {
                     names[name] = id
                 }
                 let included = scope.requested.map { $0 == name } ?? draft.selection.contains(index)
-                parts.append(Part(edit: edit, topic: id, included: included))
+                let heading = outline?.headingID(at: edit.originalRange.location).flatMap { titles[$0] }
+                parts.append(
+                    Part(edit: edit, topic: id, included: included, added: file.original == nil, heading: heading))
             }
         }
         updateTitles(from: draft)
@@ -113,10 +150,7 @@ struct CommitTopics: Sendable {
             for part in included {
                 guard let row = files[Data(part.edit.path.utf8)] else { continue }
                 paths.insert(row)
-                guard let original = draft.files[row].original else { continue }
-                let heading = AssistantFindings.Item.heading(
-                    in: original as NSString, before: part.edit.originalRange.location)
-                if !heading.isEmpty { headings.insert(heading) }
+                if let heading = part.baseHeading, !heading.isEmpty { headings.insert(heading) }
             }
             var subset = draft
             subset.topics = []
@@ -137,7 +171,7 @@ struct CommitTopics: Sendable {
             parts[index].topic = destination
         } else {
             let name = commitTopicString("split")
-            let group = Topic(name: name, title: "", automatic: false)
+            let group = Topic(name: name, title: "")
             groups.append(group)
             parts[index].topic = group.id
         }
@@ -160,47 +194,56 @@ struct CommitTopics: Sendable {
         return result
     }
 
-    /// Show the exact contribution on top of earlier selected topics. Preview
-    /// an unchecked passage without adding it to the submitted plan.
-    func inspection(in draft: PullUpdatePreview) throws -> PullUpdateFile? {
-        guard let focus else { return nil }
-        var inspection = self
-        for index in parts.indices where parts[index].id == focus.id { inspection.parts[index].included = true }
-        // Titles are irrelevant to inspecting a diff, including while typing.
-        // Never feed this transient preview back to the publication path.
-        for index in inspection.groups.indices { inspection.groups[index].title = "Preview" }
-        let active = Set(inspection.parts.filter(\.included).map(\.topic))
-        guard let step = groups.filter({ active.contains($0.id) }).firstIndex(where: { $0.id == focus.topic }) else {
-            return nil
+    /// Compute the two visible sides from this file alone. The cumulative
+    /// edits of earlier topics appear on both sides. Inspecting an unchecked
+    /// passage may preview it, but never changes the publication plan.
+    func inspection(in draft: PullUpdatePreview) -> Inspection? {
+        guard let focus, let step = groups.firstIndex(where: { $0.id == focus.topic }),
+            let file = draft.files.first(where: { $0.path.utf8.elementsEqual(focus.edit.path.utf8) })
+        else { return nil }
+        let earlier = Set(groups.prefix(step).map(\.id))
+        var previous = [Part]()
+        var current = [Part]()
+        for part in parts
+        where (part.included || part.id == focus.id) && part.edit.path.utf8.elementsEqual(file.path.utf8) {
+            if part.topic == focus.topic {
+                current.append(part)
+            } else if earlier.contains(part.topic) {
+                previous.append(part)
+            }
         }
-        return try PullUpdatePlan(inspection.applying(to: draft)).files(at: step).first {
-            $0.path.utf8.elementsEqual(focus.edit.path.utf8)
-        }
+        return Inspection(file: file, focus: focus, previous: previous, current: current)
     }
 
-    /// A step can omit earlier edits or include an unchecked edit for inspection.
-    /// Project the original offset through only the edits visible on that side.
-    /// Searching for replacement text would jump to the first repeated phrase.
-    func inspectedPassage(in file: PullUpdateFile) -> (side: String, range: NSRange)? {
-        guard let focus, focus.edit.path.utf8.elementsEqual(file.path.utf8),
-            let step = groups.firstIndex(where: { $0.id == focus.topic })
-        else { return nil }
-        let removal = focus.edit.replacement.isEmpty
-        let visible = Set(groups.prefix(step + (removal ? 0 : 1)).map(\.id))
-        var offset = focus.edit.originalRange.location
-        for part in parts
-        where part.included && visible.contains(part.topic)
-            && part.edit.path.utf8.elementsEqual(file.path.utf8)
-            && part.edit.originalRange.location < focus.edit.originalRange.location
-        {
-            offset += part.edit.currentRange.length - part.edit.originalRange.length
+    struct Inspection {
+        let file: PullUpdateFile
+        let focus: Part
+        let previous: [Part]
+        let current: [Part]
+
+        var steps: [[Part]] { previous.isEmpty ? [current] : [previous, current] }
+
+        func projection() throws -> PullUpdateFile? {
+            let edits = steps.map { $0.map(\.edit) }
+            return try PullUpdatePlan.project([file], steps: edits, at: edits.count - 1).first
         }
-        let quote = removal ? focus.edit.original : focus.edit.replacement
-        let range = NSRange(location: offset, length: quote.utf16.count)
-        guard let source = removal ? file.original : file.current,
-            let bounds = Range(range, in: source), source[bounds].utf8.elementsEqual(quote.utf8)
-        else { return nil }
-        return (removal ? "previous" : "current", range)
+
+        /// Project the original offset through only the edits on that side.
+        /// Searching for replacement text would jump to the first occurrence.
+        func passage(in snapshot: PullUpdateFile) -> (side: String, range: NSRange)? {
+            let removal = focus.edit.replacement.isEmpty
+            var offset = focus.edit.originalRange.location
+            for part in removal ? previous : previous + current
+            where part.edit.originalRange.location < focus.edit.originalRange.location {
+                offset += part.edit.currentRange.length - part.edit.originalRange.length
+            }
+            let quote = removal ? focus.edit.original : focus.edit.replacement
+            let range = NSRange(location: offset, length: quote.utf16.count)
+            guard let source = removal ? snapshot.original : snapshot.current,
+                let bounds = Range(range, in: source), source[bounds].utf8.elementsEqual(quote.utf8)
+            else { return nil }
+            return (removal ? "previous" : "current", range)
+        }
     }
 }
 

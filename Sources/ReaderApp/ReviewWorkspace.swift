@@ -67,7 +67,7 @@ final class ReviewWorkspace: NSWindowController, NSMenuItemValidation {
     private lazy var all = button("Select All", #selector(selectAllRequests))
     private lazy var refresh = button("Refresh", #selector(recheck), symbol: "arrow.clockwise")
     private lazy var responses = button("Import Responses…", #selector(importFile), symbol: "square.and.arrow.down")
-    private lazy var trash = button("Delete Review…", #selector(confirmDeletion), symbol: "trash")
+    private lazy var trash = button("Delete Review…", #selector(confirmDeletion), symbol: "trash", destructive: true)
     private lazy var sourceMenu: NSButton = {
         let title = reviewSourceString("sources")
         let button = ReaderActionButton(title: title, target: self, action: #selector(sourceActions))
@@ -139,11 +139,13 @@ final class ReviewWorkspace: NSWindowController, NSMenuItemValidation {
         return window?.attachedSheet == nil && text.allowsFindAction(item)
     }
 
-    private func button(_ key: String, _ action: Selector, symbol: String? = nil) -> NSButton {
+    private func button(
+        _ key: String, _ action: Selector, symbol: String? = nil, destructive: Bool = false
+    ) -> NSButton {
         let title = workspaceString(key)
         guard let symbol else { return NSButton(title: title, target: self, action: action) }
         let button = ReaderActionButton(title: title, target: self, action: action)
-        ReviewSheetLayout.symbol(button, title: title, image: symbol)
+        ReviewSheetLayout.symbol(button, title: title, image: symbol, destructive: destructive)
         return button
     }
 

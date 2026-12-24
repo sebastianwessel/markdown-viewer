@@ -201,7 +201,15 @@ final class AssistantTranscript: NSScrollView, NSTextViewDelegate, NSMenuItemVal
     private var thread: Thread?
     private var lastQuestion = 0
     private var reveal: (question: Int, reply: Int)?
-    private var previewStart: Int?
+    // The pending question and streamed text always occupy the tail. Earlier
+    // disclosures and evidence cards can reflow without changing these lengths.
+    private struct PendingMessage {
+        var questionLength = 0
+        var previewLength = 0
+        var preview = ""
+    }
+
+    private var pendingMessage = PendingMessage()
     private let inset: CGFloat = 16
     private var evidence: EvidencePages?
     private var citedEnd: Int?
@@ -261,7 +269,6 @@ final class AssistantTranscript: NSScrollView, NSTextViewDelegate, NSMenuItemVal
             if target.question > start { reveal?.question += delta }
             if target.reply > start { reveal?.reply += delta }
         }
-        if let previewStart, previewStart > start { self.previewStart = previewStart + delta }
         if let citedEnd, citedEnd > start { self.citedEnd = citedEnd + delta }
         if var range = evidenceRange, range.location > start {
             range.location += delta
@@ -427,7 +434,7 @@ final class AssistantTranscript: NSScrollView, NSTextViewDelegate, NSMenuItemVal
         transcript.display(nil)
         evidenceRange = nil
         citedEnd = nil
-        previewStart = nil
+        pendingMessage = PendingMessage()
         reveal = nil
         textView.textStorage?.setAttributedString(NSAttributedString(string: text, attributes: Self.body))
         textView.setSelectedRange(NSRange(location: 0, length: 0))
@@ -445,21 +452,24 @@ final class AssistantTranscript: NSScrollView, NSTextViewDelegate, NSMenuItemVal
         guard next != thread, let storage = textView.textStorage else { return }
         citationPreview?.close()
         citationPreview = nil
-        // Append only the new messages. In particular, keep the pending
-        // question in place when its answer arrives.
+        // A stopped request, a corrected question or a finished analysis
+        // changes only the pending message. Keep the reader's history intact.
         let preceding = thread?.turns.count ?? 0
         let append =
             thread?.provider == provider && thread?.revision == next.revision && turns.starts(with: thread?.turns ?? [])
-            && (thread?.pending == nil || turns.dropFirst(preceding).first?.question == thread?.pending)
-        let answering = append && thread?.pending?.isEmpty == false
-        let readingHistory = answering && browsingEarlierMessages
+        let answering =
+            append && pendingMessage.questionLength > 0
+            && turns.dropFirst(preceding).first?.question == thread?.pending
+        let readingHistory = append && thread?.pending != nil && browsingEarlierMessages
+        let unchangedHistory = append && turns.count == preceding && pending?.isEmpty != false
         let prior = documentVisibleRect.origin
         thread = next
         storage.beginEditing()
-        if let previewStart, previewStart <= storage.length {
-            storage.deleteCharacters(in: NSRange(previewStart..<storage.length))
+        let discard = pendingMessage.previewLength + (answering ? 0 : pendingMessage.questionLength)
+        if append, discard > 0 {
+            storage.deleteCharacters(in: NSRange(location: storage.length - discard, length: discard))
         }
-        previewStart = nil
+        pendingMessage = PendingMessage()
         if stale || !append { removeEvidence(from: storage) }
         if !append {
             citedEnd = nil
@@ -517,14 +527,20 @@ final class AssistantTranscript: NSScrollView, NSTextViewDelegate, NSMenuItemVal
             insertEvidence(in: storage)
             if citedEnd < reply { reply += evidenceRange?.length ?? 0 }
         }
-        if let pending, !pending.isEmpty {
-            addQuestion(pending, to: storage)
+        if let pending {
+            let start = storage.length
+            if pending.isEmpty {
+                lastQuestion = start
+            } else {
+                addQuestion(pending, to: storage)
+            }
+            pendingMessage.questionLength = storage.length - start
             reply = lastQuestion
         }
         storage.endEditing()
         transcript.needsDisplay = true
         if !append { textView.setSelectedRange(NSRange(location: 0, length: 0)) }
-        if readingHistory {
+        if readingHistory || unchangedHistory {
             reveal = nil
             textView.scroll(prior)
         } else {
@@ -534,21 +550,24 @@ final class AssistantTranscript: NSScrollView, NSTextViewDelegate, NSMenuItemVal
     }
 
     func preview(_ text: String) {
-        guard let thread, thread.pending != nil, let storage = textView.textStorage else { return }
+        guard let thread, thread.pending != nil, let storage = textView.textStorage,
+            !pendingMessage.preview.utf8.elementsEqual(text.utf8)
+        else { return }
         let prior = documentVisibleRect.origin
         let follow =
             !browsingEarlierMessages && textView.selectedRange().length == 0
-            && (previewStart == nil || documentVisibleRect.maxY + 12 >= textView.bounds.maxY)
-        let start = previewStart ?? storage.length
+            && (pendingMessage.previewLength == 0 || documentVisibleRect.maxY + 12 >= textView.bounds.maxY)
+        let start = storage.length - pendingMessage.previewLength
         let selected = textView.selectedRange()
         storage.beginEditing()
         storage.deleteCharacters(in: NSRange(start..<storage.length))
-        previewStart = start
         if !text.isEmpty {
             _ = addSpeaker(thread.provider + " · " + overviewString("streaming"), user: false, to: storage)
             storage.append(
                 AssistantMarkdown.render(NSAttributedString(string: text, attributes: Self.body), size: Self.textSize))
         }
+        pendingMessage.previewLength = storage.length - start
+        pendingMessage.preview = text
         storage.endEditing()
         reveal = nil
         if follow {

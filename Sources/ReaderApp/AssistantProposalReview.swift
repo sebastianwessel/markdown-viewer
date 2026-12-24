@@ -95,6 +95,7 @@ final class AssistantProposalReview: ObservableObject {
     }
     @Published var selected: Set<Int>
     @Published var commentTopic: String?
+    private let sizing = ReviewSheetSize()
     private let window = NSPanel(contentRect: .zero, styleMask: [.titled, .resizable], backing: .buffered, defer: true)
 
     init?(model: AssistantOverview, index: Int, project: AssistantProject?, document: URL, source: String) {
@@ -190,9 +191,9 @@ final class AssistantProposalReview: ObservableObject {
 
     func present(on host: NSWindow, done: @escaping (Bool) -> Void) {
         window.title = isCheckpoint ? assistantString("Review Since Checkpoint") : proposalReviewString("title")
-        window.contentViewController = NSHostingController(rootView: Preview(model: self))
-        window.setContentSize(
-            NSSize(
+        sizing.install(
+            Preview(model: self), in: window, minimum: NSSize(width: 350, height: 295),
+            preferred: NSSize(
                 width: min(files.count > 1 ? 960 : 660, max(390, host.frame.width - 56)),
                 height: min(565, max(335, host.frame.height - 96))))
         host.beginSheet(window) { [weak self] result in
@@ -257,14 +258,7 @@ final class AssistantProposalReview: ObservableObject {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
                         if let warning = model.unmatchedNotice {
-                            Label {
-                                Text(verbatim: warning).textSelection(.enabled).fixedSize(
-                                    horizontal: false, vertical: true)
-                            } icon: {
-                                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .accessibilityIdentifier("ProposalUnmatched")
+                            ReviewWarning(message: warning).accessibilityIdentifier("ProposalUnmatched")
                         }
                         if !model.summary.isEmpty {
                             Text(verbatim: model.summary).textSelection(.enabled).fixedSize(
@@ -309,14 +303,17 @@ final class AssistantProposalReview: ObservableObject {
                     .font(.system(size: 15)).lineSpacing(3)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(10)
                 }
+                .fitReviewSheet(model.sizing)
                 .disabled(model.checking || model.outdated)
                 if model.checking {
                     ReviewActivityLine(model.verificationTitle)
+                } else if model.outdated {
+                    ReviewWarning(message: model.guidance).font(.callout)
                 } else {
                     Text(verbatim: model.guidance).font(.callout).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
                 }
-                HStack {
+                HStack(spacing: ReaderChrome.gap) {
                     Spacer()
                     Button(assistantString(model.checking ? "Stop" : "Cancel")) {
                         if model.checking { model.stopChecking() } else { model.close() }
@@ -327,7 +324,7 @@ final class AssistantProposalReview: ObservableObject {
                     ) { model.close(.OK) }
                     .buttonStyle(.borderedProminent).disabled(!model.canConfirm)
                 }
-            }.padding(16).frame(minWidth: 350, minHeight: 295)
+            }.padding(16)
         }
 
         private func page(_ file: File) -> some View {

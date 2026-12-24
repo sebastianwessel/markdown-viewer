@@ -67,6 +67,68 @@ final class MarkdownInsertTests: XCTestCase {
         XCTAssertEqual(grid.source.cells[1], ["A", "8"])
     }
 
+    func testShrinkingTableWarnsOnlyForFilledCellsAndRestoresThem() async throws {
+        _ = NSApplication.shared
+        let text = "| Name | Score |\n| :---: | ---: |\n| A | 8 |"
+        let sheet = InsertSheet(.table, url: nil, selection: text, available: NSSize(width: 520, height: 340))
+        defer { sheet.panel.orderOut(nil) }
+        let grid = try XCTUnwrap(sheet.grid)
+        let steppers = grid.controls.arrangedSubviews.compactMap { $0 as? NSStepper }
+        let columns = try XCTUnwrap(steppers.first)
+        let rows = try XCTUnwrap(steppers.last)
+        func resize(_ stepper: NSStepper, to value: Int, removesContent: Bool) throws {
+            stepper.integerValue = value
+            XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(stepper.action), to: stepper.target, from: stepper))
+            XCTAssertEqual(sheet.confirm.hasDestructiveAction, removesContent)
+            XCTAssertEqual(
+                sheet.hint.stringValue,
+                insertString(
+                    removesContent ? "Hidden cells with text will be removed." : "Tab for next cell · ⌘↩ to finish"))
+        }
+        try resize(rows, to: 2, removesContent: false)
+        try resize(rows, to: 1, removesContent: false)
+        try resize(columns, to: 1, removesContent: true)
+        try await captureExploreWindow(sheet.panel, named: "insert-table-shrink")
+        try resize(rows, to: 0, removesContent: true)
+        try resize(columns, to: 2, removesContent: true)
+        try resize(rows, to: 1, removesContent: false)
+        sheet.confirm.performClick(nil)
+        XCTAssertEqual(sheet.output, text)
+    }
+
+    func testRejectedFileClearsPreviousAddressAndPreviewAndAllowsRecovery() async throws {
+        _ = NSApplication.shared
+        let document = URL(fileURLWithPath: "/docs/page.md")
+        for kind in [MarkdownInsertController.Kind.link, .image] {
+            let sheet = InsertSheet(kind, url: document, selection: "A", available: NSSize(width: 520, height: 340))
+            defer { sheet.panel.orderOut(nil) }
+            let local = document.deletingLastPathComponent().appendingPathComponent(kind == .image ? "a.png" : "a.md")
+            sheet.selectFile(local)
+            XCTAssertTrue(sheet.confirm.isEnabled)
+            sheet.preview.image = NSImage(size: NSSize(width: 1, height: 1))
+            let rendering = sheet.rendering
+            sheet.selectFile(URL(fileURLWithPath: "/outside/file"))
+            await rendering?.value
+            XCTAssertTrue(sheet.address.stringValue.isEmpty)
+            XCTAssertFalse(sheet.confirm.isEnabled)
+            XCTAssertNil(sheet.preview.image)
+            XCTAssertEqual(sheet.hint.stringValue, insertString("Choose a file inside the document folder."))
+            XCTAssertEqual(sheet.hint.toolTip, sheet.hint.stringValue)
+            try await captureExploreWindow(sheet.panel, named: "insert-\(kind.rawValue)-rejected")
+            let root = try XCTUnwrap(sheet.panel.contentView)
+            root.layoutSubtreeIfNeeded()
+            let hint = sheet.hint.convert(sheet.hint.bounds, to: root)
+            XCTAssertTrue(root.bounds.contains(hint))
+            let confirm = sheet.confirm.convert(sheet.confirm.bounds, to: root)
+            XCTAssertFalse(hint.intersects(confirm))
+            XCTAssertEqual(hint.midY, confirm.midY, accuracy: 1)
+            sheet.selectFile(local)
+            XCTAssertEqual(sheet.address.stringValue, local.lastPathComponent)
+            XCTAssertTrue(sheet.confirm.isEnabled)
+            sheet.rendering?.cancel()
+        }
+    }
+
     func testLinkFeedbackOnlyRepeatsTheAddressWhenEncodingChangesIt() {
         _ = NSApplication.shared
         let sheet = InsertSheet(.link, url: nil, selection: "[Search](api/search.md)")

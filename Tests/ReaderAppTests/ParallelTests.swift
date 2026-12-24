@@ -121,7 +121,9 @@
             let fixture = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
                 .deletingLastPathComponent().appendingPathComponent("Examples/Atlas/" + path)
             let strict = try String(contentsOf: fixture, encoding: .utf8)
-            try write("README.md", "title: Atlas\nrelease: \"2.4\"\n# Atlas")
+            let overview = fixture.deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent(
+                "README.md")
+            try write("README.md", String(contentsOf: overview, encoding: .utf8))
             for file in ["operations/rollout.md", "diagrams/recovery.mmd", "product/search.md"] {
                 try write(file, "# Reference")
             }
@@ -217,6 +219,28 @@
             let causes = Dictionary(uniqueKeysWithValues: evidence.findings.map { ($0.subject, $0.status()) })
             XCTAssertEqual(causes, ["lost.md": .existing, "a.md": .onlyA, "intro/b.md": .onlyB, "ready.md": .combined])
             XCTAssertEqual(evidence.findings.first?.observations.last?.sources.first?.path, "intro/tour.md")
+        }
+
+        func testBrokenLinkOnlyExcludesItsOwnLineFromRelatedWording() throws {
+            let link = "[Register the emergency shelter before opening](missing.md)"
+            let policy = "Register the emergency shelter by noon."
+            try write("rules.md", "# Shelter")
+            let base = try commit("base")
+            try command("checkout", "-qb", "policy")
+            try write("rules.md", "# Shelter\n\n" + link + "\n\n" + policy)
+            let a = try commit("working hours")
+            try command("checkout", "-qb", "staff", base)
+            try write("desk.md", "Register the emergency shelter before opening at midnight.")
+            let b = try commit("night shift")
+            let comparison = try ParallelGit(root: root).compare(target: base, a: a, b: b)
+            let evidence = try ParallelEvidence(comparison)
+            let broken = try XCTUnwrap(evidence.findings.first { $0.topic == "link" })
+            XCTAssertEqual(broken.status(), .onlyA)
+            XCTAssertEqual(broken.observations[1].sources.first?.line, 3)
+            let related = try XCTUnwrap(evidence.findings.first { $0.topic == "related" })
+            XCTAssertEqual(related.status(), .clarify)
+            XCTAssertEqual(related.observations[1].sources.first?.line, 5)
+            XCTAssertEqual(related.observations[1].sources.first?.text, policy)
         }
 
         func testReadOnlyPRPeerSelectionUsesLocalObjectsAndRejectsRetargeting() async throws {

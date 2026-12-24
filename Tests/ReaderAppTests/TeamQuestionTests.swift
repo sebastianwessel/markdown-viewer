@@ -360,6 +360,7 @@ final class TeamQuestionTests: XCTestCase {
             XCTAssertTrue(model.issues.isEmpty)
             let sheet = try XCTUnwrap(window.attachedSheet)
             XCTAssertEqual(sheet.title, knowledgeString("discussion"))
+            if filter == .team { try await captureExploreWindow(sheet, named: "team-discussion") }
             window.endSheet(sheet)
             XCTAssertEqual(model.query, "delay applies")
             XCTAssertNil(owner.relatedPassages.chat)

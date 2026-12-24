@@ -29,6 +29,7 @@
 "Mermaid Source" = "مصدر Mermaid";
 "Diagram Preview" = "معاينة المخطط";
 "Tab for next cell · ⌘↩ to finish" = "Tab للخلية التالية · ⌘↩ للإنهاء";
+"Hidden cells with text will be removed." = "ستُحذف الخلايا المخفية التي تحتوي على نص.";
 "Enter Mermaid source without code fences." = "أدخل مصدر Mermaid دون علامات إحاطة الشفرة.";
 "Rendering…" = "جارٍ العرض…";
 "Press ⌘↩ to finish." = "اضغط على ⌘↩ للإنهاء.";

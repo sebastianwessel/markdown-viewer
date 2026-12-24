@@ -33,11 +33,14 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
     private let status = NSTextField(wrappingLabelWithString: "")
     private let summary = NSTextField()
     private let path = NSTextField(labelWithString: "")
+    private var inspectedPath = ""
     private let singleFile = NSButton(checkboxWithTitle: "", target: nil, action: nil)
     private var fileList: PullUpdateFileList?
     private var topicScope = CommitTopics.Scope()
     private var availableTopics: CommitTopics?
     private var topicSelection: TopicSelection?
+    private var displayedTopic: (steps: [[UUID]], file: PullUpdateFile)?
+    private var displayedFile: (row: Int, committed: Bool)?
     private var links: PullLinkedFiles?
     private var integrityBar: PullIntegrityBar?
     private var reviewAfterClosing: KnowledgeIntegrity?
@@ -50,6 +53,10 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
     private let primary = NSButton(title: pullUpdateString("publish"), target: nil, action: nil)
     private let session: DocumentReviewSession
     private let review = NSStackView()
+    // Prefer the sidebar proportion over intrinsic sizes, but let the panel
+    // shrink even when the sidebar has reached its minimum width.
+    private static let columnPriority = NSLayoutConstraint.Priority(
+        NSLayoutConstraint.Priority.windowSizeStayPut.rawValue - 1)
     private let back = NSButton(title: pullUpdateString("back"), target: nil, action: nil)
     private let open = NSButton(title: pullUpdateString("openGitHub"), target: nil, action: nil)
     private let branch = NSTextField()
@@ -96,11 +103,7 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
         if let integrity {
             let bar = PullIntegrityBar(scope: integrity)
             bar.changed = { [weak self] in self?.validate() }
-            bar.review = { [weak self] report in
-                guard let self, !self.publishing else { return }
-                self.reviewAfterClosing = report
-                self.close()
-            }
+            bar.review = { [weak self] report in self?.reviewFixes(report) }
             bar.inspect = { [weak self] issue in self?.inspectIssue(issue) }
             bar.include = { [weak self] index in
                 guard let self else { return }
@@ -119,6 +122,40 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
             if let lastResult { completion(lastResult) }
         }
         load(prepare)
+    }
+
+    /// Opening fixes leaves this sheet. Back only unmounts the composer, so
+    /// its edits still belong to this review even when the diff is visible.
+    private func reviewFixes(_ report: KnowledgeIntegrity) {
+        guard !publishing, let preview, panel.sheetParent != nil, panel.attachedSheet == nil,
+            panel.makeFirstResponder(nil)
+        else { return }
+        var fields: [String] = []
+        if creating, branch.stringValue != preview.branch { fields.append(pullUpdateString("branch")) }
+        if composer?.hasEdits == true { fields.append(pullUpdateString("details")) }
+        if let topicSelection {
+            if topicSelection.value.groups.contains(where: { !$0.automatic }) {
+                fields.append(commitTopicString("title"))
+            }
+        } else if customMessage, summary.stringValue != preview.message {
+            fields.append(pullUpdateString("summary"))
+        }
+        if fields.isEmpty {
+            reviewAfterClosing = report
+            close()
+            return
+        }
+        let alert = NSAlert.reviewConfirmation(
+            String(format: writingString("discardQuestion"), ListFormatter.localizedString(byJoining: fields)),
+            detail: writingString("closeDetail") + " " + pullIntegrityString("return"),
+            action: writingString("discardAction"), cancel: localized("Keep Editing", table: "Composer"))
+        alert.beginSheetModal(for: panel) { [weak self] response in
+            guard let self, response == .alertSecondButtonReturn, !self.publishing,
+                self.panel.sheetParent != nil
+            else { return }
+            self.reviewAfterClosing = report
+            self.close()
+        }
     }
 
     private init(action: Action) {
@@ -268,7 +305,7 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
             addRow(review, at: 2)
             // Allow space for nested paths and the status label without squeezing the diff.
             let listWidth = scroll.widthAnchor.constraint(equalTo: review.widthAnchor, multiplier: 0.30)
-            listWidth.priority = .defaultHigh
+            listWidth.priority = Self.columnPriority
             NSLayoutConstraint.activate([
                 listWidth,
                 scroll.widthAnchor.constraint(greaterThanOrEqualToConstant: 242),
@@ -343,38 +380,43 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
         review.insertArrangedSubview(sidebar, at: 0)
         topicCount.font = .preferredFont(forTextStyle: .headline)
         let proportional = sidebar.widthAnchor.constraint(equalTo: review.widthAnchor, multiplier: 0.32)
-        proportional.priority = .defaultHigh
+        proportional.priority = Self.columnPriority
         NSLayoutConstraint.activate([
             proportional, sidebar.widthAnchor.constraint(greaterThanOrEqualToConstant: 242),
             sidebar.widthAnchor.constraint(lessThanOrEqualToConstant: 360),
             topicCount.widthAnchor.constraint(equalTo: sidebar.widthAnchor),
             sidebar.heightAnchor.constraint(equalTo: review.heightAnchor),
         ])
-        selection.changed = { [weak self] inspect in self?.refreshTopics(inspect: inspect) }
-        refreshTopics(inspect: true)
+        selection.changed = { [weak self] change in self?.refreshTopics(change) }
+        refreshTopics(.edits)
     }
 
-    private func refreshTopics(inspect: Bool) {
+    private func refreshTopics(_ change: TopicSelection.Change) {
         guard !writing, !publishing, let draft = preview, let selection = topicSelection else { return }
         let topics = selection.value
-        let updated = topics.applying(to: draft)
-        preview = updated
-        topicCount.stringValue = String(
-            format: commitTopicString("selected"), updated.topics.count, topics.parts.filter(\.included).count)
-        if inspect, let focus = topics.focus {
-            guard let file = try? topics.inspection(in: updated) else {
-                return finish(pullUpdateString("previewFailure"))
+        if change != .focus {
+            let updated = topics.applying(to: draft)
+            preview = updated
+            topicCount.stringValue = String(
+                format: commitTopicString("selected"), updated.topics.count, topics.parts.filter(\.included).count)
+        }
+        if change != .title, let inspection = topics.inspection(in: draft) {
+            showPath(inspection.file.path + (inspection.focus.included ? "" : " · " + commitTopicString("excluded")))
+            // The edit IDs belong to immutable ranges in one pinned draft.
+            // Moving focus within that projection only moves the highlight.
+            let steps = inspection.steps.map { $0.map(\.id) }
+            if displayedTopic?.steps != steps {
+                guard let file = try? inspection.projection() else {
+                    return finish(pullUpdateString("previewFailure"))
+                }
+                displayedTopic = (steps, file)
+                session.showCheckpoint(
+                    root: draft.root, path: file.path, original: file.original, current: file.current,
+                    excerpt: "", labels: (commitTopicString("previous"), commitTopicString("next")),
+                    rendering: session.isReady ? nil : .rendered)
+                if session.reviewContexts.isEmpty { return finish(pullUpdateString("previewFailure")) }
             }
-            path.font = ReviewSheetLayout.pathFont
-            path.stringValue = file.path + (focus.included ? "" : " · " + commitTopicString("excluded"))
-            path.toolTip = path.stringValue
-            session.showCheckpoint(
-                root: draft.root, path: file.path, original: file.original, current: file.current,
-                excerpt: "",
-                labels: (commitTopicString("previous"), commitTopicString("next")),
-                rendering: session.isReady ? nil : .rendered)
-            if session.reviewContexts.isEmpty { return finish(pullUpdateString("previewFailure")) }
-            if let passage = topics.inspectedPassage(in: file),
+            if let file = displayedTopic?.file, let passage = inspection.passage(in: file),
                 let reader = session.reviewContexts.first(where: { $0.side == passage.side })?.reader,
                 let range = reader.assistantDisplayRange(forSourceRange: passage.range)
             {
@@ -382,17 +424,24 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
                 session.followPassage(reader, range: range)
             }
         }
-        validate()
+        if change != .focus { validate() }
+    }
+
+    private func showPath(_ label: String) {
+        inspectedPath = label
+        path.font = ReviewSheetLayout.pathFont
+        path.stringValue = label
+        path.toolTip = label
     }
 
     private func inspect(_ row: Int) {
         guard topicSelection == nil else { return }
         guard !writing, let draft = preview, draft.files.indices.contains(row) else { return }
         let file = draft.files[row]
-        path.font = ReviewSheetLayout.pathFont
-        path.stringValue = file.path
-        path.toolTip = file.path
+        showPath(file.path)
         let committed = (draft.pendingCommit ?? localCommit) != nil && draft.selection.contains(row)
+        guard displayedFile?.row != row || displayedFile?.committed != committed else { return }
+        displayedFile = (row, committed)
         let current = pullUpdateString(committed ? "local" : "saved")
         let previous = draft.number.map { "#\($0)" } ?? draft.base.ref
         let baseline = file.original == nil ? previous : "\(previous) · \(draft.head.prefix(8))"
@@ -527,12 +576,10 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
         writing = false
         back.isHidden = true
         primary.title = pullUpdateString("continue")
-        if let fileList {
-            inspect(fileList.selectedRow)
-            panel.makeFirstResponder(fileList)
-        } else {
-            refreshTopics(inspect: true)
-        }
+        // The disabled list cannot change the active diff while composing.
+        // Leave the reader’s own scroll position and selection intact.
+        showPath(inspectedPath)
+        if let fileList { panel.makeFirstResponder(fileList) }
         validate()
     }
 
@@ -726,9 +773,8 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
                 composer?.freeze(false)
                 back.isHidden = false
                 if editBranch { branch.selectText(nil) }
-            } else {
-                freezeSelection(false)
             }
+            freezeSelection(false)
             cancel.isEnabled = true
             integrityBar?.isHidden = false
             validate()

@@ -171,9 +171,7 @@ extension WritingWindow: NSMenuItemValidation, NSToolbarItemValidation {
             save.visibilityPriority = .init(rawValue: 1750)
             save.target = self
             configureSave(save)
-            item = save
-            title = writingString("save")
-            symbol = "square.and.arrow.down"
+            return save
         default: return nil
         }
         item.label = title
@@ -181,7 +179,6 @@ extension WritingWindow: NSMenuItemValidation, NSToolbarItemValidation {
         switch id {
         case Tool.undo: item.toolTip = title + " (⌘Z)"
         case Tool.redo: item.toolTip = title + " (⇧⌘Z)"
-        case Tool.save: break
         default: item.toolTip = title
         }
         item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: title)
@@ -210,8 +207,14 @@ extension WritingWindow: NSMenuItemValidation, NSToolbarItemValidation {
     /// split button becomes a menu until there's something to save again.
     private func configureSave(_ item: NSMenuToolbarItem) {
         let primary = hasChanges || draft.fileURL == nil
+        let title = writingString(primary ? "save" : "saveAs")
+        let symbol = primary ? "square.and.arrow.down" : "square.and.arrow.down.on.square"
+        item.label = title
+        item.paletteLabel = title
+        item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: title)
+        item.style = hasChanges ? .prominent : .plain
         item.action = primary ? #selector(saveMarkdown(_:)) : nil
-        item.toolTip = primary ? writingString("save") + " (⌘S)" : writingString("saveAs") + " (⇧⌘S)"
+        item.toolTip = title + (primary ? " (⌘S)" : " (⇧⌘S)")
         item.menu = saveMenu()
     }
 

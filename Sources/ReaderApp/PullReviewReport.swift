@@ -227,10 +227,14 @@ struct PullReviewReportView: InspectorAppearance {
                     .font(.title2.weight(.semibold)).lineLimit(2).accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 0)
                 if let refresh {
-                    Button(action: refresh) { Image(systemName: "arrow.clockwise") }
-                        .buttonStyle(.borderless)
-                        .help(pullRequestString("refresh")).accessibilityLabel(pullRequestString("refresh"))
-                        .disabled(report.busy)
+                    Button(action: refresh) {
+                        Image(systemName: "arrow.clockwise")
+                            .frame(width: ReaderChrome.actionSize, height: ReaderChrome.actionSize)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain).reviewHover()
+                    .help(pullRequestString("refresh")).accessibilityLabel(pullRequestString("refresh"))
+                    .disabled(report.busy)
                 }
             }
             .padding(ReaderChrome.inset)
@@ -241,8 +245,12 @@ struct PullReviewReportView: InspectorAppearance {
                     Text(pullRequestString(key))
                 }.padding(.bottom, ReaderChrome.gap)
             } else if let notice = report.notice {
-                Text(verbatim: notice).font(.callout).textSelection(.enabled).padding(
-                    [.horizontal, .bottom], ReaderChrome.gap)
+                Label {
+                    Text(verbatim: notice).textSelection(.enabled)
+                } icon: {
+                    Image(systemName: "info.circle").foregroundStyle(.secondary)
+                }.font(.callout).frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, ReaderChrome.inset).padding(.bottom, ReaderChrome.gap)
             }
             Divider()
             if commentsOnly {
@@ -415,13 +423,14 @@ struct PullReviewReportView: InspectorAppearance {
     private func discussion(_ root: PullRequestComment) -> some View {
         let answers = report.replies(to: root)
         return VStack(alignment: .leading, spacing: ReaderChrome.gap) {
-            HStack(alignment: .firstTextBaseline, spacing: ReaderChrome.gap) {
+            HStack(spacing: ReaderChrome.gap) {
                 if root.location(on: report.pull) != nil {
                     Button {
                         inspect(root)
                     } label: {
                         Label(root.path, systemImage: "doc.text")
                             .lineLimit(1).truncationMode(.middle)
+                            .frame(minHeight: ReaderChrome.actionSize).contentShape(Rectangle())
                     }
                     .buttonStyle(.link)
                     .help(pullRequestString("reveal") + " · " + root.path)
@@ -429,14 +438,7 @@ struct PullReviewReportView: InspectorAppearance {
                 } else {
                     Text(verbatim: root.path).lineLimit(1).truncationMode(.middle).help(root.path)
                 }
-                Spacer(minLength: 0)
-                if let reply, let login = report.feedback?.login, root.inReplyTo == nil, report.acceptsChanges {
-                    ReplyButton(
-                        comment: root, login: login, enabled: !report.busy,
-                        drafts: report.drafts, send: reply
-                    ).id(ObjectIdentifier(report.drafts)).disabled(report.busy).fixedSize()
-                        .accessibilityHint(pullRequestString("replyPrompt") + " · " + root.path)
-                }
+                Spacer(minLength: ReaderChrome.gap)
                 if let feedback = report.feedback, root.inReplyTo == nil {
                     PullThreadActions(
                         item: root, comments: feedback, canReply: !report.busy,
@@ -468,18 +470,28 @@ struct PullReviewReportView: InspectorAppearance {
                 }.font(.callout).padding(.leading, ReaderChrome.gap)
             }
             if let latest = answers.last { response(latest, root: root, latest: true) }
-            HStack {
-                if let editComment, report.canEdit(root) {
-                    Button(pullRequestString("editLocal"), systemImage: "pencil") {
-                        report.edit(root, open: editComment)
+            HStack(spacing: ReaderChrome.gap) {
+                ReviewCardActions {
+                    if let editComment, report.canEdit(root) {
+                        Button(pullRequestString("editLocal"), systemImage: "pencil") {
+                            report.edit(root, open: editComment)
+                        }
+                    }
+                    if let askAssistant, report.feedback?.thread(for: root)?.isResolved != true {
+                        Button(gitHubReviewString("askThread"), systemImage: "sparkles") {
+                            askAssistant([root] + answers)
+                        }
                     }
                 }
-                if let askAssistant, report.feedback?.thread(for: root)?.isResolved != true {
-                    Button(gitHubReviewString("askThread"), systemImage: "sparkles") {
-                        askAssistant([root] + answers)
-                    }
+                if let reply, let login = report.feedback?.login, root.inReplyTo == nil, report.acceptsChanges {
+                    Spacer(minLength: 0)
+                    ReplyButton(
+                        comment: root, login: login, enabled: !report.busy,
+                        drafts: report.drafts, send: reply
+                    ).id(ObjectIdentifier(report.drafts))
+                        .accessibilityHint(pullRequestString("replyPrompt") + " · " + root.path)
                 }
-            }.buttonStyle(.link).disabled(report.busy)
+            }.buttonStyle(.bordered).disabled(report.busy)
         }.reviewCard(selected: false)
     }
 
@@ -495,7 +507,7 @@ struct PullReviewReportView: InspectorAppearance {
                 } label: {
                     Label(discussionString(latest ? "review" : "use"), systemImage: "doc.text.magnifyingglass")
                         .fixedSize(horizontal: false, vertical: true)
-                }.buttonStyle(.link).disabled(report.busy)
+                }.buttonStyle(.bordered).disabled(report.busy)
                     .accessibilityHint(author(answer) + " · " + root.path)
             }
         }

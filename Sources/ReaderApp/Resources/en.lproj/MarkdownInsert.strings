@@ -29,6 +29,7 @@
 "Mermaid Source" = "Mermaid Source";
 "Diagram Preview" = "Diagram Preview";
 "Tab for next cell · ⌘↩ to finish" = "Tab for next cell · ⌘↩ to finish";
+"Hidden cells with text will be removed." = "Hidden cells with text will be removed.";
 "Enter Mermaid source without code fences." = "Enter Mermaid source without code fences.";
 "Rendering…" = "Rendering…";
 "Press ⌘↩ to finish." = "Press ⌘↩ to finish.";

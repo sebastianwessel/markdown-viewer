@@ -28,6 +28,7 @@ final class PullRequestComposer: NSStackView, NSTextFieldDelegate, NSTextViewDel
     var onValidation: ((Bool) -> Void)?
     var title: String { titleField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines) }
     var body: String { input.string }
+    var hasEdits: Bool { customTitle || !body.isEmpty }
     var valid: Bool { !title.isEmpty && title.count <= 256 && body.utf8.count <= 65_536 }
 
     init(frame: NSRect = .zero, branch: NSTextField? = nil) {
@@ -58,15 +59,17 @@ final class PullRequestComposer: NSStackView, NSTextFieldDelegate, NSTextViewDel
             heading = NSStackView(views: [titleLabel, titleField])
             addArrangedSubview(heading)
             label.widthAnchor.constraint(equalTo: titleLabel.widthAnchor).isActive = true
-            let optional = NSTextField(labelWithString: pullUpdateString("optionalBody"))
-            optional.textColor = .secondaryLabelColor
-            optional.font = .preferredFont(forTextStyle: .callout)
-            addArrangedSubview(NSStackView(views: [mode, optional]))
         } else {
             heading = titleField
             addArrangedSubview(titleField)
-            addArrangedSubview(mode)
         }
+        let optional = NSTextField(labelWithString: pullUpdateString("optionalBody"))
+        optional.lineBreakMode = .byTruncatingTail
+        optional.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        let descriptionHeader = NSStackView(views: [optional, NSView(), mode])
+        descriptionHeader.alignment = .centerY
+        addArrangedSubview(descriptionHeader)
+        descriptionHeader.widthAnchor.constraint(equalTo: widthAnchor).isActive = true
         addArrangedSubview(editor)
         addArrangedSubview(output)
         titleField.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)

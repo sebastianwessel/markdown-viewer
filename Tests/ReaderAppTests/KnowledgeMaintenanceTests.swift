@@ -21,6 +21,54 @@ final class KnowledgeMaintenanceTests: XCTestCase {
         return try KnowledgeIndex.scan(root: root).issues.filter { $0.kind == .changedCopy }
     }
 
+    func testARepeatedInstructionStillExposesEveryDisagreeingPage() throws {
+        let root = try folder()
+        let current = Data("Esperar 90 minutos antes de retirar el equipo.".utf8)
+        let replacement = Data("Esperar 45 minutos antes de retirar el equipo.".utf8)
+        let pages = (1...35).map { root.appendingPathComponent("Department-\($0).md") }
+        var before = Dictionary(uniqueKeysWithValues: pages.map { ($0, current) })
+        let offsite = root.appendingPathComponent("Contractor.md")
+        let archived = root.appendingPathComponent("Old.md")
+        before[offsite] = Data("---\naudience: external\n---\nEsperar 120 minutos antes de retirar el equipo.".utf8)
+        before[archived] = Data("---\nstatus: archived\n---\nEsperar 15 minutos antes de retirar el equipo.".utf8)
+        for url in pages { before[url] = Data("---\naudience: staff\n---\n".utf8) + current }
+        let revised = try XCTUnwrap(pages.last)
+        var after = before
+        after[revised] = Data("---\naudience: staff\n---\n".utf8) + replacement
+        let result = try KnowledgeIntegrity.compare(root: root, before: before, after: after)
+        let conflicts = result.issues.filter { $0.kind == .changedCopy }
+        XCTAssertFalse(result.partial)
+        XCTAssertEqual(Set(conflicts.flatMap { [$0.source.url] + $0.related.map(\.url) }), Set(pages))
+        for conflict in conflicts {
+            XCTAssertTrue(([conflict.source] + conflict.related).contains { $0.url == revised })
+            XCTAssertNotNil(TeamQuestion(issue: conflict, root: root))
+            let proposal = IntegrityRepair(issue: conflict, report: result)
+            XCTAssertTrue(proposal.options.contains { $0.edits.contains { $0.source.url == revised } })
+        }
+        var fewer = after
+        fewer.removeValue(forKey: pages[1])
+        let removed = try KnowledgeIntegrity.compare(root: root, before: after, after: fewer)
+        XCTAssertFalse(removed.issues.contains { $0.kind == .changedCopy })
+        XCTAssertFalse(removed.index.issues.filter { $0.kind == .changedCopy }.isEmpty)
+        let restored = try KnowledgeIntegrity.compare(root: root, before: after, after: before)
+        XCTAssertFalse(restored.index.issues.contains { $0.kind == .changedCopy })
+    }
+
+    func testDifferentCalendarDatesAndRetiredRulesDoNotBecomeRepairs() throws {
+        XCTAssertTrue(
+            try differences(
+                "On 2028-04-03, set capacity to 16 seats.", "On 2028-06-03, set capacity to 24 seats."
+            ).isEmpty)
+        XCTAssertTrue(
+            try differences(
+                "---\nstatus: superseded\n---\nStore parcels for 3 days.", "Store parcels for 10 days."
+            ).isEmpty)
+        XCTAssertFalse(
+            try differences(
+                "On 2028-04-03, set capacity to 16 seats.", "On 2028-04-03, set capacity to 24 seats."
+            ).isEmpty)
+    }
+
     func testComparesShortRulesPermissionsAndTableEvidence() throws {
         for (left, right) in [
             ("Archive after 12 days.", "Archive after 15 days."),
@@ -59,6 +107,40 @@ final class KnowledgeMaintenanceTests: XCTestCase {
         XCTAssertFalse(try differences(table, "The Riverside collection deadline is 6 hours.").isEmpty)
         let pair = "| Service | Reservation window |\n| --- | --- |\n| Shuttle | 10 days |"
         XCTAssertTrue(try differences(pair, "The shuttle service cancellation window is 6 days.").isEmpty)
+    }
+
+    func testARepeatedRuleRetainsItsParentEnvironment() throws {
+        let pages = """
+            ## Production
+            ### Orders
+            Keep order history for 90 days.
+
+            ## Staging
+            ### Orders
+            Keep order history for 30 days.
+
+            ## Development
+            ### Orders
+            Keep order history for 7 days.
+            """
+        let root = try folder(["Retention.md": pages])
+        XCTAssertFalse(try KnowledgeIndex.scan(root: root).issues.contains { $0.kind == .changedCopy })
+        let alert = try differences(
+            "# Production\nKeep order history for 90 days.", "# Prod\nKeep order history for 7 days.")
+        XCTAssertEqual(alert.count, 1)
+    }
+
+    func testNumberedSubsectionsKeepTheirParentPolicyAndExcludePastInstructions() throws {
+        func policy(_ grouping: String, _ hours: Int) -> String {
+            "# \(grouping)\n## 1. Collection\nHold completed orders for \(hours) hours."
+        }
+        let current = policy("Version 6", 12)
+        for older in ["Version 5", "Previous", "Historical", "Vorher"] {
+            XCTAssertTrue(try differences(policy(older, 36), current).isEmpty, older)
+        }
+        XCTAssertTrue(try differences(policy("Previous", 36), policy("Current", 12)).isEmpty)
+        XCTAssertEqual(try differences(policy("Version 6", 36), current).count, 1)
+        XCTAssertEqual(try differences(policy("Order history", 36), policy("Order history", 12)).count, 1)
     }
 
     func testScopeAndEquivalentDurationsAreNotActionableDifferences() throws {

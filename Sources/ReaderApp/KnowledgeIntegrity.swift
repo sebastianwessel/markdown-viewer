@@ -19,6 +19,13 @@ struct KnowledgeIntegrity: Sendable {
 
     var existing: Bool { selectedFingerprint != nil }
 
+    /// The saved inventory can be reused even if another change could not be read.
+    func hasSameInputs(as other: Self?) -> Bool {
+        guard let other else { return false }
+        return baseline.generation == other.baseline.generation && index.generation == other.index.generation
+            && unchecked == other.unchecked && selectedFingerprint == other.selectedFingerprint
+    }
+
     var partial: Bool {
         !unchecked.isEmpty || baseline.coverage.partial || index.coverage.partial
             || baseline.window != index.window
@@ -27,8 +34,9 @@ struct KnowledgeIntegrity: Sendable {
     /// Check completed writes against the actual saved library. Only overlay
     /// prior bytes on admitted files or on a confirmed deletion. An unrelated
     /// edit in another window must not be attributed to this save.
-    static func check(root: URL, changes: [Change], previous: KnowledgeIndex? = nil) throws -> Self {
-        let latest = try KnowledgeIndex.scan(root: root, previous: previous)
+    static func check(root: URL, changes: [Change], previous: Self? = nil) throws -> Self {
+        let prior = previous?.index.root == root ? previous : nil
+        let latest = try KnowledgeIndex.scan(root: root, previous: prior?.index)
         var files = Dictionary(uniqueKeysWithValues: latest.library.documents.map { ($0.file, $0.data) })
         var entries = latest.inventory.entries
         var omitted = Set<URL>()
@@ -54,7 +62,8 @@ struct KnowledgeIntegrity: Sendable {
         }
         let earlier = try KnowledgeSnapshot.index(
             root: root, files: files, folders: latest.inventory.enumeratedFolders, entries: entries,
-            coverage: latest.inventory.coverage, window: latest.window, previous: latest, omitted: &omitted)
+            coverage: latest.inventory.coverage, window: latest.window, previous: prior?.baseline ?? latest,
+            omitted: &omitted)
         return try compare(before: earlier, after: latest, unchecked: omitted)
     }
 
@@ -143,9 +152,22 @@ struct KnowledgeIntegrity: Sendable {
     private static func difference(
         _ items: [KnowledgeIndex.Issue], from prior: [KnowledgeIndex.Issue]
     ) -> [KnowledgeIndex.Issue] {
-        let known = Set(prior.map(Observation.init))
+        // A discussion holds a bounded set of passages. Removing a page can
+        // move unchanged instructions between discussions of the same rule.
+        var peers = [KnowledgeRule.NumericContext: Set<Observation.Mark>]()
+        var known = Set<Observation>()
+        for issue in prior {
+            let item = Observation(issue)
+            known.insert(item)
+            if let rule = issue.repeatedRule {
+                peers[rule, default: []].formUnion(item.passages)
+            }
+        }
         return items.filter { issue in
             let candidate = Observation(issue)
+            if let rule = issue.repeatedRule, let previous = peers[rule] {
+                return !previous.isSuperset(of: candidate.passages)
+            }
             if known.contains(candidate) { return false }
             // Removing one of several competing rules cannot by itself
             // introduce the remaining disagreement.

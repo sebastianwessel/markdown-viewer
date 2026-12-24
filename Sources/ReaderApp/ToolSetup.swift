@@ -16,7 +16,6 @@
         private var work: Task<Void, Never>?
         private let scan: () async -> [SetupTool: SetupTool.Report]
         private let probe: (SetupTool) async -> SetupTool.Report
-        var scanned: (([SetupTool: SetupTool.Report]) -> Void)?
 
         init(
             scan: @escaping () async -> [SetupTool: SetupTool.Report] = { await SetupTool.scan() },
@@ -28,7 +27,8 @@
 
         func rescan() {
             cancel()
-            states = [:]
+            // Replace the visible snapshot only after discovery completes.
+            // Cancellation should leave a usable pane with its dated results.
             scanning = true
             work = Task { [weak self, scan] in
                 guard !Task.isCancelled else { return }
@@ -43,7 +43,6 @@
                 self.states = result
                 self.scanning = false
                 self.work = nil
-                self.scanned?(result)
             }
         }
 
@@ -63,8 +62,9 @@
         }
 
         func cancel() {
-            work?.cancel()
-            work = nil
+            guard let work else { return }
+            work.cancel()
+            self.work = nil
             checking = nil
             scanning = false
         }
@@ -104,7 +104,7 @@
             }
         }
 
-        fileprivate var symbol: String {
+        var symbol: String {
             switch self {
             case .ready, .signedIn: return "checkmark.circle.fill"
             case .installed: return "checkmark.circle"
@@ -112,6 +112,14 @@
             case .signedOut: return "person.crop.circle.badge.questionmark"
             case .unavailable: return "questionmark.circle"
             case .insufficientAccess, .unverified, .unsupported: return "exclamationmark.triangle"
+            }
+        }
+
+        fileprivate var tint: Color {
+            switch self {
+            case .signedIn, .ready: .green
+            case .insufficientAccess, .unverified, .unsupported: .orange
+            case .installed, .signedOut, .unavailable, .missing: .secondary
             }
         }
     }
@@ -125,17 +133,18 @@
                 row(.github)
             } header: {
                 VStack(alignment: .leading, spacing: ReaderChrome.gap) {
-                    HStack {
-                        Text(setupString("historyTools"))
-                        Spacer()
+                    SettingsSectionHeader(title: setupString("historyTools")) {
                         if let resume = model.returnToAssistant {
-                            Button(assistantDecisionString("return"), action: resume)
+                            Button(assistantDecisionString("return"), systemImage: "chevron.backward", action: resume)
                                 .accessibilityIdentifier("returnToAssistant")
                         }
                         if model.scanning {
                             ProgressView().controlSize(.small).accessibilityLabel(setupString("checking"))
                         }
-                        Button(model.scanning ? setupString("cancelCheck") : assistantString("Rescan")) {
+                        Button(
+                            model.scanning ? setupString("cancelCheck") : assistantString("Rescan"),
+                            systemImage: model.scanning ? "xmark" : "arrow.clockwise"
+                        ) {
                             if model.scanning { model.cancel() } else { model.rescan() }
                         }
                         .disabled(model.checking != nil)
@@ -149,8 +158,9 @@
             }
 
             Section {
-                row(.codex)
-                row(.claude)
+                ForEach(AssistantProvider.allCases, id: \.self) { provider in
+                    if let tool = SetupTool(rawValue: provider.rawValue) { row(tool) }
+                }
             } header: {
                 Text(setupString("external"))
             } footer: {
@@ -163,11 +173,11 @@
         private func row(_ tool: SetupTool) -> some View {
             let checking = model.checking == tool
             let report = model.states[tool]
-            let status = report?.status
+            let status = checking ? report?.status : (model.lastChecks[tool]?.report.status ?? report?.status)
             let detail = report?.source?.label ?? setupString("purpose." + tool.rawValue)
-            return HStack(alignment: .top, spacing: 10) {
+            return HStack(alignment: .firstTextBaseline, spacing: 10) {
                 Image(systemName: status?.symbol ?? "circle.dotted")
-                    .foregroundStyle(status == .ready && tool == .git ? Color.green : Color.secondary)
+                    .foregroundStyle(status?.tint ?? .secondary)
                     .frame(width: 18)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 4) {
@@ -186,7 +196,7 @@
                                 .font(.callout).foregroundStyle(.secondary)
                                 .accessibilityLabel(tool.title + " · " + explanation)
                         }
-                        if let link = guide(tool, status: model.lastChecks[tool]?.report.status ?? status), !checking {
+                        if let link = guide(tool, status: status), !checking {
                             Link(link.0, destination: link.1)
                                 .accessibilityLabel(tool.title + " · " + link.0)
                         }
@@ -202,7 +212,7 @@
                     .accessibilityLabel(tool.title + " · " + title)
                     .accessibilityIdentifier("check." + tool.rawValue)
                     .help(checking || tool == .git ? title : setupString("accountHelp"))
-                    .disabled(model.checking != nil && !checking)
+                    .disabled(model.scanning || (model.checking != nil && !checking))
                     .fixedSize()
                 }
             }

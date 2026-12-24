@@ -482,27 +482,31 @@ private struct CommentCollectionView: InspectorAppearance {
             if items.count > 1 {
                 Text(verbatim: String(items.count)).foregroundStyle(.secondary).monospacedDigit()
             }
+            Spacer(minLength: ReaderChrome.gap)
             if accepted {
                 topicReview(topic, items: items, inline: true)
-                    .controlSize(.small).fixedSize().buttonStyle(.borderless)
+                    .controlSize(.small).fixedSize().buttonStyle(.bordered)
             }
             if let ask = workspace?.onAssistant, state.checked.isEmpty, comments.count > 1,
                 comments.allSatisfy({ $0.note.source != nil })
             {
-                Button(assistantString("Ask Assistant"), systemImage: "sparkles") { ask(comments) }
-                    .buttonStyle(.borderless).lineLimit(1).layoutPriority(1)
-                    .accessibilityLabel(assistantString("Ask Assistant") + " · " + topic)
-                    .help(assistantString("Ask Assistant") + " · " + topic)
+                let askButton = Button(assistantString("Ask Assistant"), systemImage: "sparkles") { ask(comments) }
+                ViewThatFits(in: .horizontal) {
+                    askButton.fixedSize()
+                    askButton.labelStyle(.iconOnly).fixedSize()
+                }
+                .buttonStyle(.bordered).controlSize(.small)
+                .accessibilityLabel(assistantString("Ask Assistant") + " · " + topic)
+                .help(assistantString("Ask Assistant") + " · " + topic)
             }
-            Spacer(minLength: 0)
             Menu {
                 Button(commentTopicString("rename")) {
                     state.topicEdit = .init(items: items, rename: true)
                 }
                 if !accepted { topicReview(topic, items: items, inline: false) }
             } label: {
-                Label(actions, systemImage: "ellipsis.circle")
-            }.labelStyle(.iconOnly).menuIndicator(.hidden).menuStyle(.borderlessButton).fixedSize().help(actions)
+                CommentMenuLabel(title: actions)
+            }.menuIndicator(.hidden).menuStyle(.borderlessButton).fixedSize().help(actions)
         }
     }
 
@@ -571,7 +575,7 @@ private struct CommentCollectionView: InspectorAppearance {
                         get: { state.checked.contains(item.id) },
                         set: { if $0 { state.checked.insert(item.id) } else { state.checked.remove(item.id) } }
                     )
-                ).toggleStyle(.checkbox).labelsHidden()
+                ).toggleStyle(.checkbox).labelsHidden().frame(minHeight: ReaderChrome.actionSize)
             }
             VStack(alignment: .leading, spacing: ReaderChrome.gap) {
                 HStack {
@@ -580,11 +584,13 @@ private struct CommentCollectionView: InspectorAppearance {
                             show(item)
                         } label: {
                             Label(metadata(item, linked: linked), systemImage: "doc.text")
-                                .font(.callout).lineLimit(1).truncationMode(.middle).contentShape(Rectangle())
-                        }.buttonStyle(.link).layoutPriority(1).help(metadata(item, linked: linked))
+                                .font(.callout).lineLimit(1).truncationMode(.middle)
+                                .frame(minHeight: ReaderChrome.actionSize).contentShape(Rectangle())
+                        }.buttonStyle(.link).help(metadata(item, linked: linked))
                     } else {
                         Text(verbatim: metadata(item, linked: linked)).font(.callout).foregroundStyle(.secondary)
                     }
+                    Spacer(minLength: ReaderChrome.gap)
                     if active && state.checked.isEmpty {
                         ViewThatFits(in: .horizontal) {
                             actions(item).fixedSize()
@@ -592,7 +598,6 @@ private struct CommentCollectionView: InspectorAppearance {
                         }
                         .controlSize(.small)
                     }
-                    Spacer(minLength: 0)
                     menu(item, singleTopic: singleTopic)
                 }
                 if state.blocked.contains(item.id) {
@@ -652,9 +657,9 @@ private struct CommentCollectionView: InspectorAppearance {
     }
 
     private func actions(_ item: CommentItem) -> some View {
-        HStack(spacing: ReaderChrome.inset) {
+        HStack(spacing: ReaderChrome.gap) {
             rowCommands(item)
-        }.buttonStyle(.borderless)
+        }.buttonStyle(.bordered)
     }
 
     @ViewBuilder private func rowCommands(_ item: CommentItem) -> some View {
@@ -702,9 +707,19 @@ private struct CommentCollectionView: InspectorAppearance {
             Divider()
             Button(state.done ? reviewString("Reopen") : collectionString("finish")) { state.toggle(item) }
         } label: {
-            Label(collectionString("more"), systemImage: "ellipsis.circle")
-        }.labelStyle(.iconOnly).menuIndicator(.hidden).menuStyle(.borderlessButton)
+            CommentMenuLabel(title: collectionString("more"))
+        }.menuIndicator(.hidden).menuStyle(.borderlessButton)
             .fixedSize().help(collectionString("more"))
+    }
+}
+
+private struct CommentMenuLabel: View {
+    let title: String
+
+    var body: some View {
+        Label(title, systemImage: "ellipsis").labelStyle(.iconOnly).font(.body.weight(.medium))
+            .frame(width: ReaderChrome.actionSize, height: ReaderChrome.actionSize)
+            .contentShape(Rectangle())
     }
 }
 

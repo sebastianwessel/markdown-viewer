@@ -85,8 +85,12 @@ enum ReviewSheetLayout {
         return row
     }
 
-    static func symbol(_ button: NSButton, title: String, image: String) {
+    static func symbol(_ button: NSButton, title: String, image: String, destructive: Bool = false) {
         ReaderChrome.configureAction(button, title: title, symbol: image)
+        if destructive {
+            button.hasDestructiveAction = true
+            button.contentTintColor = .systemRed
+        }
         for dimension in [button.widthAnchor, button.heightAnchor] {
             dimension.constraint(greaterThanOrEqualToConstant: ReaderChrome.actionSize).isActive = true
         }

@@ -1,5 +1,6 @@
 #if !APP_STORE
     import Foundation
+    import ReaderRendering
 
     /// Narrow, verifiable rule for the counter exercise. Do not interpret arbitrary
     /// equations or execute content. The first action is derived from integer counts,
@@ -91,25 +92,6 @@
             return hits.count == 1 ? hits[0] : nil
         }
 
-        private static func quotes(_ source: String, path: String) -> [Quote] {
-            var fence: (Character, Int)?
-            return source.components(separatedBy: "\n").enumerated().compactMap { offset, text in
-                let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-                let marker = trimmed.first
-                let run = trimmed.prefix { $0 == marker }.count
-                if let (symbol, length) = fence {
-                    if marker == symbol, run >= length, run == trimmed.count { fence = nil }
-                    return nil
-                }
-                if run >= 3, let marker, marker == "`" || marker == "~" {
-                    fence = (marker, run)
-                    return nil
-                }
-                guard text.utf8.count <= 2048, !text.hasPrefix("    "), !text.hasPrefix("\t") else { return nil }
-                return Quote(path: path, line: offset + 1, text: text)
-            }
-        }
-
         // Accept positive, bounded minute counts in digits or written out.
         private static let counts: [String: Int] = {
             let formatter = NumberFormatter()
@@ -166,7 +148,41 @@
             }
         }
 
-        private static func parse(_ lines: [Quote]) -> Drill? {
+        // Read the same header the reader displays. Snippets and examples in
+        // the body cannot establish which project an instruction belongs to.
+        private struct Scope {
+            let release: String
+            let project: String?
+            let overview: String?
+
+            init?(_ source: String, header: ReaderDocumentProperties?) {
+                guard let header, let items = header.items else { return nil }
+                func scalar(_ name: String) -> String? {
+                    let fields = items.filter { $0.key == name }
+                    guard fields.count == 1, let field = fields.first,
+                        field.kind == .string || field.kind == .number,
+                        let value = field.value, !value.isEmpty, value != "\"\""
+                    else { return nil }
+                    return value
+                }
+                guard let version = scalar("release"),
+                    version.wholeMatch(of: #/[0-9]+(?:\.[0-9]+)*/#) != nil
+                else { return nil }
+                release = version
+                project = scalar("project")
+                guard project != nil || !items.contains(where: { $0.key == "project" }) else { return nil }
+                if let title = scalar("title"), project == nil || project == title,
+                    let heading = source.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
+                        .dropFirst(header.sourceLineCount).first(where: { !$0.isEmpty }), heading == "# " + title
+                {
+                    overview = title
+                } else {
+                    overview = nil
+                }
+            }
+        }
+
+        private static func parse(_ lines: [Quote], scope: Scope) -> Drill? {
             guard let header = single(lines, { Columns($0) != nil }), let columns = Columns(header.text),
                 let index = lines.firstIndex(where: { $0.line == header.line }), index + 1 < lines.count,
                 lines[index + 1].line == header.line + 1
@@ -182,12 +198,8 @@
                 rule.text.lowercased().firstMatch(
                     of: #/\b(?:not|never|historical|previously|obsolete|formerly|prior)\b/#) == nil,
                 !lines.contains(where: { $0.line > rule.line && $0.line < header.line && $0.text.hasPrefix("#") }),
-                let duration = counts[String(op.1)], let threshold = Int(op.3), threshold > 0,
-                let release = single(lines, { $0.hasPrefix("release:") })?.text.firstMatch(
-                    of: #/^release:\s*"?([0-9]+(?:\.[0-9]+)*)"?\s*$/#)
+                let duration = counts[String(op.1)], let threshold = Int(op.3), threshold > 0
             else { return nil }
-            let project = single(lines, { $0.hasPrefix("project:") })?.text.dropFirst(8)
-                .trimmingCharacters(in: CharacterSet.whitespaces.union(CharacterSet(charactersIn: "\"")))
             var buckets: [Bucket] = []
             for quote in lines.dropFirst(index + 2).prefix(while: { $0.text.contains("|") }) {
                 let cells = Columns.cells(quote.text)
@@ -211,7 +223,7 @@
             guard actions.count == 1, let (action, stamp) = actions.first, let stated = minute(String(stamp.1))
             else { return nil }
             return Drill(
-                release: String(release.1), environment: String(op.4), project: project, threshold: threshold,
+                release: scope.release, environment: String(op.4), project: scope.project, threshold: threshold,
                 duration: duration, inclusive: ["at least", "≥", ">="].contains(String(op.2)), rule: rule,
                 formula: single(lines) { $0.contains(#"\min_"#) && $0.contains(#"\frac"#) },
                 action: action, stated: stated, header: header, buckets: buckets)
@@ -289,12 +301,26 @@
             }
 
             func matches(_ drill: Drill) -> Bool {
-                release == drill.release && environment == drill.environment
+                (drill.project == nil || project == drill.project)
+                    && release == drill.release && environment == drill.environment
                     && start == drill.buckets.first?.start && duration == drill.duration
             }
         }
 
-        private static func training(_ view: ParallelView, path: String, lessons: [Exercise], drill: Drill?)
+        private struct Overview {
+            let project: String
+            let release: String
+            let folder: String
+
+            func covers(_ drill: Drill, lesson: String, project: String) -> Bool {
+                self.project == project && release == drill.release
+                    && (folder.isEmpty || drill.rule.path.hasPrefix(folder + "/") && lesson.hasPrefix(folder + "/"))
+            }
+        }
+
+        private static func training(
+            _ view: ParallelView, path: String, lessons: [Exercise], drill: Drill?, overviews: [Overview]
+        )
             -> Observation
         {
             guard view.blobs[path] != nil else { return .init(test: .absent) }
@@ -304,19 +330,8 @@
             let evidence =
                 [drill.action] + matches.flatMap(\.sources) + [drill.rule, drill.header] + drill.buckets.map(\.source)
             guard matches.count == 1 else { return .init(test: .unknown, sources: evidence) }
-            let project = match.project
-            // Require independent scope evidence. A project may identify itself in
-            // runbook front matter or via a project overview in an ancestor directory.
             let scoped =
-                drill.project.map { $0 == project }
-                ?? view.texts.contains { page, body in
-                    let folder = (page as NSString).deletingLastPathComponent
-                    guard folder.isEmpty || drill.rule.path.hasPrefix(folder + "/") && path.hasPrefix(folder + "/")
-                    else { return false }
-                    let header = body.prefix(1024).components(separatedBy: "\n")
-                    return header.contains("title: " + project) && header.contains("# " + project)
-                        && header.contains("release: \"\(drill.release)\"")
-                }
+                drill.project != nil || overviews.contains { $0.covers(drill, lesson: path, project: match.project) }
 
             guard scoped, drill.formulaCheck.test == .agrees,
                 drill.actionCheck.test == .agrees, let computed = drill.computed.minute
@@ -332,15 +347,36 @@
             // or clock time alone is insufficient to identify a counter exercise.
             var manuals = [String: [Drill?]]()
             var exercises = [String: [[Exercise]]]()
+            var overviews = views.map { _ in [Overview]() }
             for path in Set(views.flatMap { $0.texts.keys }).sorted() {
                 try Task.checkCancellation()
-                let documents = views.map { view -> [Quote] in
-                    guard let text = view.texts[path], text.contains("UTC") else { return [] }
-                    return quotes(text, path: path)
+                var drills = views.map { _ in Optional<Drill>.none }
+                var lessons = views.map { _ in [Exercise]() }
+                var parsed = [String: (Scope?, Drill?, [Exercise])]()
+                for index in views.indices {
+                    guard let text = views[index].texts[path] else { continue }
+                    if parsed[text] == nil {
+                        let body = ParallelProse(text)
+                        let scope = Scope(text, header: body.header)
+                        let lines: [Quote] =
+                            if text.contains("UTC") {
+                                try body.quotes(path: path).filter { $0.text.utf8.count <= 2048 }
+                            } else {
+                                []
+                            }
+                        parsed[text] = (scope, scope.flatMap { parse(lines, scope: $0) }, Exercise.extract(lines))
+                    }
+                    guard let (scope, drill, exercises) = parsed[text] else { continue }
+                    drills[index] = drill
+                    lessons[index] = exercises
+                    if let scope, let project = scope.overview {
+                        overviews[index].append(
+                            Overview(
+                                project: project, release: scope.release,
+                                folder: (path as NSString).deletingLastPathComponent))
+                    }
                 }
-                let drills = documents.map(parse)
                 if drills.contains(where: { $0 != nil }) { manuals[path] = drills }
-                let lessons = documents.map(Exercise.extract)
                 if lessons.contains(where: { !$0.isEmpty }) { exercises[path] = lessons }
             }
             guard manuals.count * exercises.count <= 512 else { throw ParallelComparison.Failure.budget }
@@ -365,7 +401,8 @@
                 {
                     try Task.checkCancellation()
                     let observations = views.indices.map {
-                        training(views[$0], path: peer, lessons: lessons[$0], drill: drills[$0])
+                        training(
+                            views[$0], path: peer, lessons: lessons[$0], drill: drills[$0], overviews: overviews[$0])
                     }
                     guard
                         observations.contains(where: {
@@ -373,9 +410,14 @@
                         })
                     else { continue }
                     let ambiguous = views.indices.contains { i in
-                        manuals.values.compactMap { $0[i] }.filter { candidate in
-                            lessons[i].contains { $0.matches(candidate) }
-                        }.count > 1
+                        guard let drill = drills[i] else { return false }
+                        return lessons[i].contains { lesson in
+                            lesson.matches(drill)
+                                && manuals.contains { other, versions in
+                                    guard other != path, let candidate = versions[i] else { return false }
+                                    return lesson.matches(candidate)
+                                }
+                        }
                     }
                     findings.append(
                         Finding(

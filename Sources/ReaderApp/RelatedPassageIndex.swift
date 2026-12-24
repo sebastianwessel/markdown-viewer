@@ -115,7 +115,12 @@ struct RelatedPassageIndex: Sendable {
         let prior = previous?.root == root ? previous : nil
         let inventory = try RelatedPassageInventory.scan(
             context, limit: limit, includeDiagrams: !forAssistant, previous: prior?.documents ?? [])
-        let origin = try PassageLibrary.Page(file: document, bytes: Data(source.utf8), source: source)
+        let origin: PassageLibrary.Page
+        if let page = prior?.pages[document], page.bytes.elementsEqual(source.utf8) {
+            origin = page
+        } else {
+            origin = try PassageLibrary.Page(file: document, bytes: Data(source.utf8), source: source)
+        }
         let library = try PassageLibrary(
             root: root, documents: inventory.documents, coverage: inventory.coverage, previous: prior, overlay: origin)
         // Discussions link back to the pages under review. They are not independent
@@ -166,7 +171,7 @@ struct RelatedPassageIndex: Sendable {
             reserve.append(match)
         }
         let files = pages.keys.filter { $0 != document }.sorted { $0.path < $1.path }
-        for file in files {
+        for file in files where query.graph.hasAnchors {
             guard let page = pages[file] else { continue }
             for line in page.lines {
                 try Task.checkCancellation()
@@ -217,7 +222,8 @@ struct RelatedPassageIndex: Sendable {
                     if includeAdditional, let task, !linked, reason == .possible,
                         !rank.incidental, rank.secondary, rank.score == 0
                     {
-                        if task.hasCompoundEvidence(line.text) {
+                        let terms = line.prepared?.features().0.terms ?? PassageQuery.Words(line.text).terms
+                        if task.hasCompoundEvidence(terms) {
                             rank.score = 10
                         } else {
                             retain(line, in: page, semantic: false)
@@ -448,7 +454,7 @@ struct RelatedPassageIndex: Sendable {
             let status = page.status ?? ""
             let weight: Int
             switch status {
-            case "superseded", "rejected": weight = -6
+            case _ where page.isRetired: weight = -6
             case "draft": weight = impact ? 4 : -6
             case "accepted", "approved": weight = impact ? 0 : 5
             default: weight = 0

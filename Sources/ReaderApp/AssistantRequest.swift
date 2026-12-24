@@ -13,11 +13,16 @@ final class AssistantRequest {
     }
 
     let turn: AssistantTurn
+    let input: AssistantComposer.Input
     private var phase: Phase
     private var task: Task<Void, Never>?
 
-    init(turn: AssistantTurn, alert: NSAlert?, work: @escaping @MainActor (AssistantRequest) async -> Void) {
+    init(
+        turn: AssistantTurn, input: AssistantComposer.Input, alert: NSAlert?,
+        work: @escaping @MainActor (AssistantRequest) async -> Void
+    ) {
         self.turn = turn
+        self.input = input
         phase = alert.map(Phase.permission) ?? .checking
         task = Task { [weak self] in
             guard let self, !Task.isCancelled else { return }
@@ -44,9 +49,18 @@ final class AssistantRequest {
 
     var activity: String {
         switch phase {
+        case .permission: assistantString("Review Shared Content")
         case .checking, .verifying: decisionString("waiting")
-        case .permission, .answering: relatedString("checking", turn.provider.title)
+        case .answering:
+            turn.provider == .onDevice
+                ? assistantString("Waiting for a reply…")
+                : relatedString("checking", turn.provider.title)
         }
+    }
+
+    var stoppedNotice: String {
+        pendingQuestion != nil && turn.provider.externalProvider != nil
+            ? "Stopped waiting. A sent message can’t be recalled." : "Stopped."
     }
 
     func checkingSources() { phase = .checking }

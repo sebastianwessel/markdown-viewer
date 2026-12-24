@@ -11,6 +11,7 @@ func pullIntegrityString(_ key: String, _ arguments: CVarArg...) -> String {
 @MainActor
 final class PullIntegrityBar: NSStackView {
     private let progress = NSProgressIndicator.smallSpinner()
+    private let warning = NSImageView()
     private let label = NSTextField(wrappingLabelWithString: "")
     private let details = NSButton(title: "", target: nil, action: nil)
     private let keep = NSButton(checkboxWithTitle: "", target: nil, action: nil)
@@ -31,6 +32,10 @@ final class PullIntegrityBar: NSStackView {
         isHidden = true
         alignment = .centerY
         spacing = ReaderChrome.gap
+        warning.image = NSImage(systemSymbolName: "exclamationmark.triangle.fill", accessibilityDescription: nil)
+        warning.contentTintColor = .systemOrange
+        warning.setAccessibilityElement(false)
+        warning.isHidden = true
         label.setAccessibilityIdentifier("Outgoing.Status")
         label.font = .preferredFont(forTextStyle: .callout)
         label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -41,7 +46,7 @@ final class PullIntegrityBar: NSStackView {
         keep.action = #selector(acknowledge)
         details.setAccessibilityIdentifier("Outgoing.Review")
         keep.setAccessibilityIdentifier("Outgoing.Keep")
-        for item in [progress, label, details, keep] as [NSView] { addArrangedSubview(item) }
+        for item in [progress, warning, label, details, keep] as [NSView] { addArrangedSubview(item) }
     }
 
     required init?(coder: NSCoder) { nil }
@@ -51,6 +56,8 @@ final class PullIntegrityBar: NSStackView {
     func stop() {
         check?.cancel()
         check = nil
+        progress.indicate(nil)
+        warning.isHidden = true
         popover?.close()
         popover = nil
         selection = nil
@@ -61,9 +68,7 @@ final class PullIntegrityBar: NSStackView {
     /// The caller also checks editor, account, grant and Git identity before
     /// writing. A stopped check can never approve a subsequent selection.
     func permits(_ draft: PullUpdatePreview) -> Bool {
-        guard !draft.selection.isEmpty,
-            draft.topics.allSatisfy({ PullUpdatePreview.isValidSummary($0.message) })
-        else {
+        guard !draft.selection.isEmpty else {
             stop()
             return false
         }
@@ -113,6 +118,7 @@ final class PullIntegrityBar: NSStackView {
         let issues = reading?.report.issues ?? []
         let partial = reading?.report.partial != false
         let attention = partial || !issues.isEmpty
+        warning.isHidden = !attention
         label.textColor = attention ? .labelColor : .secondaryLabelColor
         keep.isHidden = !attention
         keep.title = pullIntegrityString(partial ? "continue" : "keep")

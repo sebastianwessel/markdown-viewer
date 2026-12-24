@@ -1,5 +1,44 @@
 #if !APP_STORE
     import Foundation
+    import ReaderRendering
+
+    /// Keep code examples and document properties out of both the rule checks
+    /// and the fallback that looks for similar wording in changed passages.
+    struct ParallelProse {
+        let header: ReaderDocumentProperties?
+        private let text: String
+        private var fence: (marker: Character, length: Int)?
+
+        init(_ text: String) {
+            self.text = text
+            header = ReaderDocumentProperties(markdown: text)
+        }
+
+        func quotes(path: String) throws -> [ParallelFinding.Quote] {
+            var prose = self
+            return try text.components(separatedBy: "\n").enumerated().compactMap { offset, line in
+                try Task.checkCancellation()
+                guard prose.includes(line, line: offset + 1) else { return nil }
+                return ParallelFinding.Quote(path: path, line: offset + 1, text: line)
+            }
+        }
+
+        private mutating func includes(_ text: String, line: Int) -> Bool {
+            guard line > (header?.sourceLineCount ?? 0), !text.hasPrefix("    "), !text.hasPrefix("\t") else {
+                return false
+            }
+            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard let marker = trimmed.first, marker == "`" || marker == "~" else { return fence == nil }
+            let run = trimmed.prefix { $0 == marker }.count
+            if let current = fence {
+                if marker == current.marker, run >= current.length, run == trimmed.count { fence = nil }
+                return false
+            }
+            guard run >= 3 else { return true }
+            fence = (marker, run)
+            return false
+        }
+    }
 
     struct ParallelFinding: Sendable, Identifiable {
         enum Status: String { case existing, onlyA, onlyB, both, combined, clarify, unknown, fixed }
@@ -103,10 +142,9 @@
                         subject: key.destination, observations: evidence))
             }
             rows.append(contentsOf: try ParallelDrill.findings(views, changed: changed))
-            let covered = Set(rows.flatMap { $0.observations.flatMap { $0.sources.map(\.path) } })
             rows.append(
                 contentsOf: try ParallelTopics.candidates(
-                    views, changed: changed, excluding: covered,
+                    views, changed: changed, excluding: rows,
                     partial: &truncated))
             // With incomplete coverage, a missing control cannot establish exclusivity.
             if truncated {

@@ -188,7 +188,7 @@ final class AssistantOverviewTests: XCTestCase {
     }
 
     @MainActor
-    func testHostedPaneHandlesNarrowDarkAndLightViews() {
+    func testHostedPaneHandlesNarrowDarkAndLightViews() async throws {
         _ = NSApplication.shared
         let model = AssistantOverview()
         model.canEdit = true
@@ -210,6 +210,18 @@ final class AssistantOverviewTests: XCTestCase {
             XCTAssertLessThanOrEqual(host.fittingSize.width, 290)
             model.mark(1, nil, revision: model.revision)
             model.mark(0, nil, revision: model.revision)
+        }
+        if ProcessInfo.processInfo.environment["MD_EXPLORE_CAPTURE"] != nil {
+            let window = NSWindow(contentRect: host.frame, styleMask: [.titled], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            defer { window.close() }
+            host.appearance = nil
+            window.contentView = host
+            for (name, appearance) in [("dark", NSAppearance.Name.darkAqua), ("light", .aqua)] {
+                window.appearance = NSAppearance(named: appearance)
+                try await captureExploreWindow(window, named: "narrow-finding-" + name)
+                XCTAssertEqual(model.dark, appearance == .darkAqua)
+            }
         }
     }
 

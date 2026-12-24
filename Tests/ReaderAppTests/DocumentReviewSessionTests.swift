@@ -465,7 +465,10 @@ final class DocumentReviewSessionTests: XCTestCase {
         let previous = try XCTUnwrap(session.reviewContexts.first?.reader)
         let otherOccurrence = (previous.textView.string as NSString).range(of: quote, options: .backwards)
         let previousY = try XCTUnwrap(previous.verticalPosition(for: otherOccurrence))
-        XCTAssertTrue(previous.documentVisibleRect.minY...previous.documentVisibleRect.maxY ~= previousY)
+        XCTAssertTrue(
+            previous.documentVisibleRect.minY...previous.documentVisibleRect.maxY ~= previousY,
+            "Expected the earlier occurrence at \(previousY) in \(previous.documentVisibleRect), "
+                + "linked to \(current.documentVisibleRect)")
         XCTAssertTrue(window.makeFirstResponder(previous.textView))
         let old = previous.textView.string as NSString
         previous.textView.setSelectedRange(old.range(of: "Finish"))

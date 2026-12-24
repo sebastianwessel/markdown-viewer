@@ -112,6 +112,7 @@ final class ReviewWorkspaceTests: XCTestCase {
                 $0.stringValue.contains(second.note.comment)
             })
         XCTAssertTrue(content.bounds.contains(detail.convert(detail.bounds, to: content)))
+        try await captureExploreWindow(sheet, named: "review-link-request")
         picker.display([original], root: folder)
         XCTAssertEqual(detail.stringValue, reviewString("No other open requests in this folder."))
         picker.display([first], root: folder)
@@ -200,6 +201,8 @@ final class ReviewWorkspaceTests: XCTestCase {
         XCTAssertTrue(preview.string.contains("Visible 🦊"))
         XCTAssertFalse(preview.string.contains(first.id.uuidString))
         XCTAssertGreaterThanOrEqual(switcher.visibleRect.width, switcher.intrinsicContentSize.width)
+        defer { panel.orderOut(nil) }
+        try await captureExploreWindow(panel, named: "review-prepare-compact")
         switcher.selectedSegment = 1
         try press(switcher)
         XCTAssertEqual(preview.string, ReviewDraft.markdown([first, second], root: folder))
@@ -325,6 +328,8 @@ final class ReviewWorkspaceTests: XCTestCase {
         XCTAssertFalse(action.isHiddenOrHasHiddenAncestor)
         XCTAssertGreaterThanOrEqual(action.visibleRect.width, try XCTUnwrap(action.image).size.width)
         XCTAssertFalse(workspace.canExport(to: policy))
+        defer { panel.orderOut(nil) }
+        try await captureExploreWindow(panel, named: "review-history-compact")
         try press(control(workspaceString("Follow-up")))
         XCTAssertTrue(action.isHiddenOrHasHiddenAncestor)
         XCTAssertFalse(text.string.contains("internal.md"))

@@ -23,8 +23,8 @@ struct ReviewActivityLine: View {
                         .frame(minWidth: ReaderChrome.actionSize, minHeight: ReaderChrome.actionSize)
                         .contentShape(Rectangle())
                 }.buttonStyle(.borderless)
-                    .help(localized("Cancel"))
-                    .accessibilityLabel(localized("Cancel") + " · " + title)
+                    .help(reviewString("Cancel"))
+                    .accessibilityLabel(reviewString("Cancel") + " · " + title)
             }
         }
         .accessibilityElement(children: .contain)

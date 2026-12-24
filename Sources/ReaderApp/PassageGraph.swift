@@ -16,6 +16,8 @@ struct PassageGraph {
         var documents = Set<URL>()
     }
 
+    var hasAnchors: Bool { !nodes.isEmpty }
+
     private var nodes = [String: Node]()
     private let names: [String]
     private var links = [URL: [Int: [String]]]()

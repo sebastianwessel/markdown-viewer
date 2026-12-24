@@ -346,6 +346,40 @@ final class NavigationStateCoherenceTests: XCTestCase {
         }
     }
 
+    func testFindFlashOnlyReachesTheStillVisibleSelection() async throws {
+        try XCTSkipUnless(CGSessionCopyCurrentDictionary() != nil, "Requires a window session")
+        _ = NSApplication.shared
+        final class MatchView: NSTextView {
+            var indicated = [NSRange]()
+            override func showFindIndicator(for range: NSRange) { indicated.append(range) }
+        }
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 340, height: 140), styleMask: [.titled],
+            backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let text = MatchView(frame: window.contentLayoutRect)
+        window.contentView = text
+        window.orderFront(nil)
+        text.string = "One page. Another page."
+        let first = (text.string as NSString).range(of: "One")
+        let second = (text.string as NSString).range(of: "Another")
+        for match in [first, second] {
+            text.setSelectedRange(match)
+            text.indicateCurrentSelection(match)
+        }
+        await withCheckedContinuation { continuation in
+            DispatchQueue.main.async { continuation.resume() }
+        }
+        XCTAssertEqual(text.indicated, [second])
+        text.indicateCurrentSelection(second)
+        text.string = ""
+        await withCheckedContinuation { continuation in
+            DispatchQueue.main.async { continuation.resume() }
+        }
+        XCTAssertEqual(text.indicated, [second])
+    }
+
     func testToolbarFindTracksActiveRevisionAndForgetsHiddenPanes() async throws {
         _ = NSApplication.shared
         let files = try Fixture()
@@ -1068,6 +1102,25 @@ final class NavigationStateCoherenceTests: XCTestCase {
     }
 
     #if !APP_STORE
+        func testClosingDocumentWhileComparisonLoadsCancelsThePendingDestination() throws {
+            _ = NSApplication.shared
+            let files = try Fixture()
+            defer { try? FileManager.default.removeItem(at: files.root) }
+            let controller = try ReaderWindow(url: files.edited)
+            controller.showWindow(nil)
+            let session = controller.comparison
+            controller.toggleChanges(nil)
+            XCTAssertTrue(session.isLoading)
+            session.onChangedFiles = { _ in XCTFail("Closing must not initiate another working copy scan") }
+            session.onModeChanged = { XCTFail("Closing must not switch to a new review") }
+            controller.close()
+            XCTAssertFalse(session.isLoading)
+            XCTAssertFalse(session.isActive)
+            XCTAssertNil(session.summaryInput)
+            XCTAssertTrue(session.reviewContexts.isEmpty)
+            XCTAssertNil(session.timeline.readingURL)
+        }
+
         func testReadTimelineOnlyOffersDistinctVersionsAndDiscardsStaleHistory() async throws {
             _ = NSApplication.shared
             let files = try Fixture()

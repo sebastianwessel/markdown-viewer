@@ -29,6 +29,7 @@
 "Mermaid Source" = "Mermaid-Quelltext";
 "Diagram Preview" = "Diagrammvorschau";
 "Tab for next cell · ⌘↩ to finish" = "Tab für nächste Zelle · ⌘↩ zum Abschließen";
+"Hidden cells with text will be removed." = "Ausgeblendete Zellen mit Inhalt werden gelöscht.";
 "Enter Mermaid source without code fences." = "Gib den Mermaid-Quelltext ohne Codeblock-Markierungen ein.";
 "Rendering…" = "Vorschau wird erstellt…";
 "Press ⌘↩ to finish." = "Mit ⌘↩ schließt du die Bearbeitung ab.";

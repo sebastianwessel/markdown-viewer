@@ -69,7 +69,7 @@ public final class ReaderView: NSScrollView, NSTextViewDelegate {
     private var paragraphPresentation: ReaderParagraphPresentation?
     private var tableColumnWidth: CGFloat?
     private var document: MarkdownDocument?
-    private var imageLoad: Task<Void, Never>?
+    private(set) var imageLoad: Task<Void, Never>?
 
     public init() {
         super.init(frame: .zero)
@@ -114,7 +114,13 @@ public final class ReaderView: NSScrollView, NSTextViewDelegate {
     public override func reflectScrolledClipView(_ clipView: NSClipView) {
         super.reflectScrolledClipView(clipView)
         if let selectionToolbar, selectionToolbar.viewport != clipView.bounds { dismissSelectionActions() }
-        textView.needsLayout = true
+        // Native text scrolling already maintains TextKit's viewport. Only
+        // the additional interactive subviews need manual repositioning.
+        if let host = textView as? MediaTextView,
+            host.hasInteractiveMedia || !host.commentMargin.isEmpty || (host.allowsCodeCopy && !host.codeBlocks.isEmpty)
+        {
+            host.needsLayout = true
+        }
     }
 
     public override func accessibilityChildren() -> [Any]? {
@@ -323,23 +329,44 @@ public final class ReaderView: NSScrollView, NSTextViewDelegate {
         imageLoad = nil
     }
 
-    private func install(_ next: MarkdownDocument, at url: URL, marks: [ReaderChangeMark] = []) {
+    private func detachDocument() {
         dismissSelectionActions()
         clearAssistantHighlights()
         cancelImageLoading()
+        document = nil
+        fileURL = nil
+        (textView.textLayoutManager?.textContentManager as? NSTextContentStorage)?.delegate = nil
+        paragraphPresentation = nil
+        disclosures = nil
+        textView.setAccessibilityCustomActions(nil)
+        setCommentMarkers([])
+        (textView as? MediaTextView)?.resetMedia()
+    }
+
+    /// Release a hidden comparison pane without parsing an empty document or
+    /// delivering a new outline. The session keeps the exact revision bytes.
+    package func unloadDocument() {
+        guard document != nil else { return }
+        detachDocument()
+        if let host = textView as? MediaTextView {
+            host.setCodeBlocks([:], allowsCopy: allowsCodeCopy)
+            host.changeMarks = []
+        }
+        textView.textStorage?.setAttributedString(NSAttributedString(string: ""))
+    }
+
+    private func install(_ next: MarkdownDocument, at url: URL, marks: [ReaderChangeMark] = []) {
+        detachDocument()
         fileURL = url
         document = next
-        setCommentMarkers([])
         prepareMedia(in: next)
         (textView as? MediaTextView)?.setCodeBlocks(next.codeBlocks, allowsCopy: allowsCodeCopy)
         let manager = textView.textLayoutManager?.textContentManager as? NSTextContentStorage
-        manager?.delegate = nil
         textView.textStorage?.setAttributedString(next.text)
         if let host = textView as? MediaTextView {
             host.changeMarks = marks
             host.needsDisplay = true
         }
-        textView.setAccessibilityCustomActions(nil)
         disclosures =
             next.disclosures.isEmpty
             ? nil
@@ -354,8 +381,9 @@ public final class ReaderView: NSScrollView, NSTextViewDelegate {
         }
         textView.setSelectedRange(NSRange(location: 0, length: 0))
         textView.scrollToBeginningOfDocument(nil)
-        onOutline?(next.headings)
-
+        // A client may synchronously replace this document or stop downloads
+        // from the outline callback. Install our task before handing control back.
+        defer { onOutline?(next.headings) }
         guard allowsRemoteImages, !next.downloads.isEmpty else { return }
         imageLoad = Task { [weak self] in
             await RemoteImageLoader.fill(next.downloads) { range in
@@ -366,9 +394,7 @@ public final class ReaderView: NSScrollView, NSTextViewDelegate {
     }
 
     private func prepareMedia(in document: MarkdownDocument) {
-        guard let host = textView as? MediaTextView else { return }
-        host.resetMedia()
-        guard allowsMediaInspection else { return }
+        guard allowsMediaInspection, let host = textView as? MediaTextView else { return }
         let text = document.text
         let string = text.string as NSString
         var paragraphEnd = 0
@@ -413,8 +439,9 @@ public final class ReaderView: NSScrollView, NSTextViewDelegate {
         _ markers: [ReaderCommentMarker], highlights: [NSRange] = [], comparison: Bool = false
     ) {
         guard let host = textView as? MediaTextView else { return }
+        let wasEmpty = host.commentMargin.isEmpty
         host.commentMargin.set(markers, highlights: highlights, comparison: comparison, in: host)
-        updateReadingColumn()
+        if wasEmpty != host.commentMargin.isEmpty { updateReadingColumn() }
     }
 
     public func revealRange(_ range: NSRange) {

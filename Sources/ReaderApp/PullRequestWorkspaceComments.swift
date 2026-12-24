@@ -449,7 +449,9 @@ struct PullRequestCommentList: View {
                             identity(item)
                             CommentExcerpt(bodyText: item.body, searching: !filter.isEmpty)
                             actions(item)
-                        }.padding(.vertical, ReaderChrome.gap)
+                        }
+                        .padding(.vertical, ReaderChrome.gap)
+                        .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
                     }
                     if !messages.isEmpty {
                         Section(discussionString("conversation")) {
@@ -486,21 +488,24 @@ struct PullRequestCommentList: View {
             FullCommentButton(comment: item) {
                 Image(systemName: "arrow.up.left.and.arrow.down.right").font(.body)
                     .frame(width: ReaderChrome.actionSize, height: ReaderChrome.actionSize)
-            }.buttonStyle(.plain)
+                    .contentShape(Rectangle())
+            }.buttonStyle(.plain).reviewHover()
                 .accessibilityLabel(pullRequestString("showComment")).help(pullRequestString("showComment"))
         }.font(.callout).foregroundStyle(.secondary).lineLimit(1)
     }
 
     private func actions(_ item: PullRequestComment) -> some View {
         HStack(spacing: ReaderChrome.inset) {
-            if canReveal, let anchor = item.anchor(in: comments) {
-                Button(pullRequestString("reveal")) { reveal(anchor) }
-            }
-            if canReveal, let edit, item.location(on: comments.pull)?.previous == false {
-                if comments.isCheckedOut {
-                    Button(pullRequestString("editLocal")) { edit(item) }.disabled(!canRespond)
-                } else if canCheckOut && comments.canCheckOut {
-                    Button(pullRequestString("switchAndEdit")) { edit(item) }.disabled(!canRespond)
+            ReviewCardActions {
+                if canReveal, let anchor = item.anchor(in: comments) {
+                    Button(pullRequestString("reveal")) { reveal(anchor) }
+                }
+                if canReveal, let edit, item.location(on: comments.pull)?.previous == false {
+                    if comments.isCheckedOut {
+                        Button(pullRequestString("editLocal")) { edit(item) }.disabled(!canRespond)
+                    } else if canCheckOut && comments.canCheckOut {
+                        Button(pullRequestString("switchAndEdit")) { edit(item) }.disabled(!canRespond)
+                    }
                 }
             }
             Spacer(minLength: 0)
@@ -550,7 +555,8 @@ struct PullThreadActions: View {
             } label: {
                 Image(systemName: "arrow.up.right.square")
                     .frame(width: ReaderChrome.actionSize, height: ReaderChrome.actionSize)
-            }.buttonStyle(.plain)
+                    .contentShape(Rectangle())
+            }.buttonStyle(.plain).reviewHover()
                 .accessibilityLabel(pullRequestString("thread")).help(pullRequestString("thread"))
         }
 

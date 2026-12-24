@@ -209,9 +209,10 @@ final class DocumentChangesView: NSViewController, NSTableViewDataSource, NSTabl
 
     func update(renderMode: RenderMode, displayMode: DisplayMode, current: Int?, changes: [String]) {
         _ = view
-        let previousChanges = self.changes
-        self.changes = changes
-        currentChange = current.flatMap { changes.indices.contains($0) ? $0 : nil }
+        if self.changes != changes {
+            self.changes = changes
+            table.reloadData()
+        }
         rendering.selectedSegment = renderMode.rawValue
         rendering.isHidden = displayMode == .sideBySide
         display.selectedSegment = displayMode.rawValue
@@ -219,6 +220,16 @@ final class DocumentChangesView: NSViewController, NSTableViewDataSource, NSTabl
         display.isEnabled = true
         display.isHidden = false
         actions.isHidden = changes.isEmpty
+        disclosure.isEnabled = !changes.isEmpty
+        if changes.isEmpty { list.performClose(nil) }
+        if list.isShown { list.contentSize = preferredListSize }
+        select(current)
+    }
+
+    /// Stepping through a comparison only changes its position. The title
+    /// list and rendering choices belong to the already loaded revision.
+    func select(_ current: Int?) {
+        currentChange = current.flatMap { changes.indices.contains($0) ? $0 : nil }
         if let position = currentChange {
             setStatus(
                 String(format: localized("changes.position"), position + 1, changes.count),
@@ -229,19 +240,22 @@ final class DocumentChangesView: NSViewController, NSTableViewDataSource, NSTabl
         }
         previous.isEnabled = (currentChange ?? 0) > 0
         next.isEnabled = (currentChange ?? 0) + 1 < changes.count
-        disclosure.isEnabled = !changes.isEmpty
-        if changes.isEmpty { list.performClose(nil) }
-        if previousChanges != changes { table.reloadData() }
         if let position = currentChange {
-            table.selectRowIndexes(IndexSet(integer: position), byExtendingSelection: false)
+            if table.selectedRow != position {
+                table.selectRowIndexes(IndexSet(integer: position), byExtendingSelection: false)
+            }
             if list.isShown { table.scrollRowToVisible(position) }
-        } else {
+        } else if table.selectedRow != -1 {
             table.deselectAll(nil)
         }
-        if list.isShown { list.contentSize = preferredListSize }
     }
 
     func showLoading() {
+        clear(message: localized("comparison.loading"))
+        progress.indicate(status.stringValue)
+    }
+
+    func clear(message: String? = nil) {
         _ = view
         rendering.isEnabled = false
         display.isEnabled = false
@@ -253,10 +267,11 @@ final class DocumentChangesView: NSViewController, NSTableViewDataSource, NSTabl
         disclosure.isEnabled = false
         list.performClose(nil)
         currentChange = nil
-        changes.removeAll()
-        table.reloadData()
-        setStatus(localized("comparison.loading"))
-        progress.indicate(status.stringValue)
+        if !changes.isEmpty {
+            changes.removeAll()
+            table.reloadData()
+        }
+        setStatus(message)
     }
 
     func setStatus(_ text: String?, detail: String? = nil) {

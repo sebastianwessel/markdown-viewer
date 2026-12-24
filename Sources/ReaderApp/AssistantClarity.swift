@@ -101,7 +101,7 @@ extension AssistantClarity {
             #"\b(admins?|administrators?|guests?|operators?|customers?|readers?|end users?|internal users?|external users?)\b"#
         )
         private static let historicalPattern = Pattern(
-            #"\b(example|sample|historical|history|previous|previously|formerly|legacy|deprecated|obsolete|beispiel|früher|veraltet|vorher)\b"#
+            #"\b(example|sample|historical|previous|previously|formerly|legacy|deprecated|obsolete|beispiel|früher|veraltet|vorher)\b|^(?:#+\h*)?(?:(?:version|revision|change)\h+)?history\b"#
         )
         mutating func update(_ text: String) {
             if let value = Self.environmentPattern.capture(text) {
@@ -120,6 +120,29 @@ extension AssistantClarity {
             if Self.historicalPattern.matches(text) {
                 historical = true
             }
+        }
+    }
+
+    /// Use the same environment and audience names in local analysis and
+    /// folder repairs. A nested heading inherits its parent's restrictions.
+    struct SectionScope: Equatable, Sendable {
+        var values: [String: String]
+        var historical = false
+
+        func including(_ title: String) -> Self {
+            let lower = title.lowercased()
+            var section = Scope()
+            section.update(lower)
+            var result = self
+            result.historical = historical || section.historical
+            if !section.environment.isEmpty { result.values["sectionEnvironment"] = section.environment }
+            if !section.audience.isEmpty { result.values["sectionAudience"] = section.audience }
+            // Keep the entire numbered path. A numbered child can occur
+            // under several different versions of the same instructions.
+            if lower.contains(where: \.isNumber) {
+                result.values["section"] = [values["section"], lower].compactMap { $0 }.joined(separator: "\n")
+            }
+            return result
         }
     }
 
@@ -585,19 +608,11 @@ extension AssistantClarity {
         private let page: PassageLibrary.Page
         private let text: NSString
         private let review: Review
-        private let qualifiers: [String: String]
 
         init(_ page: PassageLibrary.Page) {
             self.page = page
             let source = String(decoding: page.bytes, as: UTF8.self)
             text = source as NSString
-            var fields = [String: String]()
-            for field in ReaderDocumentProperties(markdown: source)?.items ?? [] {
-                if let key = field.key, ["version", "release", "environment", "audience"].contains(key) {
-                    fields[key] = field.value?.lowercased()
-                }
-            }
-            qualifiers = fields
             var check = Review()
             check.read(source, base: 0)
             review = check
@@ -661,9 +676,8 @@ extension AssistantClarity {
 
         func fixes(using linked: [Self]) -> [KnowledgeFix] {
             guard linked.allSatisfy({ !$0.review.partial }) else { return [] }
-            let eligible = linked.filter { $0.qualifiers == qualifiers }
             return instructions().compactMap { value, source in
-                let matches = eligible.filter { $0.review.definitions[value.key] != nil }
+                let matches = linked.filter { $0.review.definitions[value.key] != nil }
                 guard matches.count == 1, let reference = matches.first,
                     [nil, "approved", "accepted", "active", "current"].contains(reference.page.status),
                     let rules = reference.review.definitions[value.key], rules.count == 1,
@@ -671,7 +685,7 @@ extension AssistantClarity {
                     Self.declaration.matches(definition.text),
                     let evidence = reference.excerpt(definition), let replacement = value.replacement(using: unit)
                 else { return nil }
-                for file in [self] + eligible {
+                for file in [self] + linked {
                     for other in file.review.values where other.key == value.key {
                         if other.number * (other.unit ?? unit).scale != value.number * unit.scale { return nil }
                     }

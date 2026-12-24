@@ -118,7 +118,7 @@ final class CommentSheet: NSObject, NSTextViewDelegate, NSPopoverDelegate {
         saveButton.toolTip = reviewString("Save Comment") + " (⌘↩)"
 
         let deletion = reviewString("Delete Annotation")
-        ReviewSheetLayout.symbol(deleteButton, title: deletion, image: "trash")
+        ReviewSheetLayout.symbol(deleteButton, title: deletion, image: "trash", destructive: true)
         deleteButton.target = self
         deleteButton.action = #selector(deleteComment)
         deleteButton.isHidden = true

@@ -10,6 +10,8 @@ final class IntegrityRepairPreview: ObservableObject {
     @Published var excluded = [Int: Set<Int>]()
     private let sheet = NSPanel(contentRect: .zero, styleMask: [.titled, .resizable], backing: .buffered, defer: true)
 
+    let sizing = ReviewSheetSize()
+
     init(plan: IntegrityRepair) {
         self.plan = plan
         if plan.options.count == 1 { choose(0) }
@@ -23,6 +25,8 @@ final class IntegrityRepairPreview: ObservableObject {
                     ($0.offset, $0.element.replacement)
                 })
         }
+        guard choice != index else { return }
+        if choice == nil { sizing.revealForm() }
         choice = index
     }
 
@@ -41,9 +45,9 @@ final class IntegrityRepairPreview: ObservableObject {
 
     func present(in host: NSWindow) async -> NSApplication.ModalResponse {
         sheet.title = knowledgeString("fix")
-        sheet.contentViewController = NSHostingController(rootView: Content(model: self))
-        sheet.setContentSize(
-            NSSize(
+        sizing.install(
+            Content(model: self), in: sheet, minimum: NSSize(width: 360, height: 230),
+            preferred: NSSize(
                 width: min(620, max(360, host.frame.width - 44)),
                 height: min(510, max(310, host.frame.height - 96))))
         defer { sheet.contentViewController = nil }
@@ -95,8 +99,8 @@ final class IntegrityRepairPreview: ObservableObject {
                     Text(verbatim: name(edit.source)).font(.headline)
                 }
                 if !edit.source.quote.isEmpty {
+                    Text(suggestionString("before")).font(.subheadline).bold()
                     Text(verbatim: edit.source.quote).foregroundStyle(.secondary).textSelection(.enabled)
-                        .accessibilityLabel(suggestionString("before") + " · " + edit.source.quote)
                 }
                 if enabled.wrappedValue {
                     Text(suggestionString("after")).font(.subheadline).bold()
@@ -137,7 +141,7 @@ final class IntegrityRepairPreview: ObservableObject {
                                             in: RoundedRectangle(cornerRadius: 10)
                                         )
                                         .contentShape(Rectangle())
-                                }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
+                                }.buttonStyle(.plain).reviewHover().accessibilityAddTraits(selected ? .isSelected : [])
                             }
                         } else if plan.options.first?.origin == .definition, let evidence = plan.issue.related.first {
                             Text(knowledgeFixString("check")).font(.headline)
@@ -156,6 +160,7 @@ final class IntegrityRepairPreview: ObservableObject {
                         }
                     }.frame(maxWidth: .infinity, alignment: .leading).padding(18)
                 }
+                .fitReviewSheet(model.sizing)
                 Divider()
                 ViewThatFits(in: .horizontal) {
                     HStack {
@@ -167,18 +172,19 @@ final class IntegrityRepairPreview: ObservableObject {
                         ask
                         commands
                     }.frame(maxWidth: .infinity, alignment: .trailing)
-                }.padding(14)
+                }.padding(18)
             }.background(Color(nsColor: .windowBackgroundColor))
         }
 
         private var ask: some View {
-            Button(knowledgeFixString("ask")) { model.close(.alertThirdButtonReturn) }.buttonStyle(.link)
+            Button(knowledgeFixString("ask"), systemImage: "bubble.left") { model.close(.alertThirdButtonReturn) }
         }
 
         private var commands: some View {
             HStack {
-                Button(localized("Cancel")) { model.close(.cancel) }.keyboardShortcut(.cancelAction)
+                Button(reviewString("Cancel")) { model.close(.cancel) }.keyboardShortcut(.cancelAction)
                 Button(suggestionString("accept")) { model.close(.OK) }
+                    .buttonStyle(.borderedProminent)
                     .keyboardShortcut(.defaultAction).disabled(!model.canApply)
             }
         }

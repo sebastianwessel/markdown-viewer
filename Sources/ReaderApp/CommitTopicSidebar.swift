@@ -6,7 +6,8 @@ final class TopicSelection: ObservableObject {
     @Published var value: CommitTopics
     @Published var frozen = false
     @Published var details = false
-    var changed: (_ inspect: Bool) -> Void = { _ in }
+    enum Change { case focus, edits, title }
+    var changed: (Change) -> Void = { _ in }
 
     private let draft: PullUpdatePreview
     init(_ topics: CommitTopics, draft: PullUpdatePreview) {
@@ -19,7 +20,7 @@ final class TopicSelection: ObservableObject {
             let current = value.parts.first(where: { $0.id == part.id }), !frozen || current.included
         else { return }
         value.focused = part.id
-        changed(true)
+        changed(.focus)
     }
 
     func include(_ ids: Set<UUID>, _ included: Bool) {
@@ -32,41 +33,28 @@ final class TopicSelection: ObservableObject {
         if ids.count == 1 { copy.focused = ids.first }
         copy.updateTitles(from: draft)
         value = copy
-        changed(true)
+        changed(.edits)
     }
 
     func move(_ part: CommitTopics.Part, to group: UUID?) {
         guard !details, !frozen else { return }
-        value.move(part.id, to: group)
-        value.updateTitles(from: draft)
-        changed(true)
+        var copy = value
+        copy.move(part.id, to: group)
+        copy.updateTitles(from: draft)
+        value = copy
+        changed(.edits)
     }
 
     func rename(_ id: UUID, _ text: String) {
         guard !details, !frozen, let index = value.groups.firstIndex(where: { $0.id == id }) else { return }
-        value.groups[index].automatic = false
-        value.groups[index].title = text
-        changed(false)
+        var group = value.groups[index]
+        guard group.title != text else { return }
+        group.automatic = false
+        group.title = text
+        value.groups[index] = group
+        changed(.title)
     }
 
-    func caption(_ edit: PullUpdateEdit) -> String {
-        let removal = edit.replacement.isEmpty
-        let source = removal ? edit.original : edit.replacement
-        // A new document can be several megabytes. Keep its sidebar label
-        // bounded even for a generated file without any line breaks.
-        let first = String(source.prefix(240).drop(while: \.isNewline).prefix(while: { !$0.isNewline }))
-        let text = (try? AttributedString(markdown: first)).map { String($0.characters) } ?? first
-        let kind: String
-        if removal {
-            kind = localized("comparison.removed")
-        } else if edit.original.isEmpty {
-            let added = draft.files.contains { $0.original == nil && $0.path.utf8.elementsEqual(edit.path.utf8) }
-            kind = added ? pullUpdateString("new") : localized("comparison.added")
-        } else {
-            return text
-        }
-        return text.isEmpty ? kind : kind + " · " + text
-    }
 }
 
 /// Same selection for the editable checklist and the read-only confirmation.
@@ -144,7 +132,7 @@ struct CommitTopicSidebar: View {
 
     private func change(_ part: CommitTopics.Part) -> some View {
         let label = part.edit.path
-        let text = model.caption(part.edit)
+        let text = part.caption
         let active = !model.details && model.value.focused == part.id
         let row = VStack(alignment: .leading, spacing: 3) {
             Text(verbatim: label).fontWeight(.medium).lineLimit(1).truncationMode(.middle)
@@ -172,7 +160,7 @@ struct CommitTopicSidebar: View {
                 } label: {
                     row
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.plain).reviewHover()
                 .accessibilityAddTraits(active ? .isSelected : [])
             }
             if !model.frozen && !model.details && model.value.parts.count > 1 {

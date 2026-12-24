@@ -86,6 +86,12 @@ final class AssistantProjectSearchSheet: ObservableObject {
         }
     }
 
+    var includedCount: Int { selection.count + context.included.count }
+
+    func canToggle(_ id: URL) -> Bool {
+        !checking && !adding && (selection.contains(id) || includedCount < AssistantProject.maxItems)
+    }
+
     func add() {
         guard !checking, !adding, let search else { return }
         let files = selected
@@ -143,9 +149,7 @@ final class AssistantProjectSearchSheet: ObservableObject {
                         }
                     }
                     if search.partial {
-                        Text(verbatim: search.coverage.summary(sampled: search.sampled))
-                            .font(.callout).foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
+                        ReviewWarning(message: search.coverage.summary(sampled: search.sampled)).font(.callout)
                     }
                     if let reasons = model.reasons {
                         Text(
@@ -157,7 +161,8 @@ final class AssistantProjectSearchSheet: ObservableObject {
                     if search.matches.isEmpty {
                         Text(relatedString("empty")).frame(maxWidth: .infinity, maxHeight: .infinity)
                     } else {
-                        List(results) { match in
+                        let matches = results
+                        List(matches) { match in
                             Toggle(
                                 isOn: Binding(
                                     get: { model.selection.contains(match.id) },
@@ -177,28 +182,36 @@ final class AssistantProjectSearchSheet: ObservableObject {
                                     }
                                     Text(verbatim: match.excerpt).foregroundStyle(.secondary).lineLimit(2).help(
                                         match.excerpt)
-                                }.padding(.vertical, 5)
-                            }.toggleStyle(.checkbox).disabled(model.checking || model.adding)
-                        }.listStyle(.inset).clipShape(RoundedRectangle(cornerRadius: 10))
+                                }
+                                .padding(.vertical, 5)
+                                .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                            }.toggleStyle(.checkbox).reviewHover().disabled(!model.canToggle(match.id))
+                        }
+                        .listStyle(.inset)
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                        .overlay {
+                            if matches.isEmpty { Text(knowledgeString("noMatch")).foregroundStyle(.secondary) }
+                        }
                     }
                 } else if model.error == nil {
                     ProgressView(relatedString("searching")).frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     Spacer()
                 }
-                if let error = model.error { Text(error).foregroundStyle(.secondary) }
-                if model.canCheck && (filter.isEmpty || model.checking) {
+                if let error = model.error { ReviewWarning(message: error).font(.callout) }
+                if model.adding {
+                    ReviewActivityLine(relatedString("localProgress"))
+                } else if model.canCheck && (filter.isEmpty || model.checking) {
                     HStack {
                         if model.checking {
-                            ProgressView().controlSize(.small)
-                            Text(
+                            ReviewActivityLine(
                                 model.provider == .onDevice
                                     ? relatedString("localProgress") : relatedString("checking", model.provider.title))
                         } else {
                             Button(
                                 model.provider == .onDevice
                                     ? relatedString("localCheck") : relatedString("check", model.provider.title)
-                            ) { model.check() }.disabled(model.adding)
+                            ) { model.check() }
                             Text(relatedString(model.selection.isEmpty ? "scope" : "chosenScope", model.count)).font(
                                 .callout
                             ).foregroundStyle(.secondary)
@@ -206,17 +219,16 @@ final class AssistantProjectSearchSheet: ObservableObject {
                     }
                 }
                 HStack {
-                    if model.adding { ProgressView().controlSize(.small) }
-                    if !model.selection.isEmpty {
-                        Text(relatedString("limit", model.selection.count + model.context.included.count)).font(
-                            .callout)
+                    if !model.selection.isEmpty || model.includedCount >= AssistantProject.maxItems {
+                        Text(relatedString("limit", model.includedCount)).font(.callout).foregroundStyle(.secondary)
                     }
                     Spacer()
                     Button(assistantString("Cancel")) { model.close() }.keyboardShortcut(.cancelAction)
                     Button(relatedString(model.reply ? "reply" : "add")) { model.add() }
+                        .buttonStyle(.borderedProminent)
                         .disabled(
                             model.checking || model.adding || model.selection.isEmpty
-                                || model.selection.count + model.context.included.count > 12
+                                || model.includedCount > AssistantProject.maxItems
                         )
                         .keyboardShortcut(.defaultAction)
                 }

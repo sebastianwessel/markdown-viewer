@@ -99,6 +99,28 @@ final class ReaderImageTests: XCTestCase {
     }
 
     @MainActor
+    func testUnloadingInsideOutlineDeliveryCancelsImagesBeforeTheFirstFetch() throws {
+        _ = NSApplication.shared
+        let reader = ReaderView()
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("Checklist.md")
+        var pending: Task<Void, Never>?
+        reader.onOutline = { [weak reader] _ in
+            pending = reader?.imageLoad
+            reader?.unloadDocument()
+        }
+        // Stay on the main actor until the queued download has been cancelled.
+        defer { reader.cancelImageLoading() }
+        try reader.showDocument("# Map\n\n![Map](https://example.invalid/map.png)", at: file)
+        XCTAssertTrue(try XCTUnwrap(pending).isCancelled)
+        XCTAssertNil(reader.imageLoad)
+        XCTAssertNil(reader.rawMarkdown)
+        XCTAssertTrue(reader.textView.string.isEmpty)
+        reader.onOutline = nil
+        try reader.showDocument("# Tasks", at: file)
+        XCTAssertEqual(reader.headings.map(\.title), ["Tasks"])
+    }
+
+    @MainActor
     func testCancelledLoadCannotReplaceTheNextDocumentsImages() async throws {
         let document = try MarkdownDocument(
             source: "![Picture](https://example.org/a.png)",

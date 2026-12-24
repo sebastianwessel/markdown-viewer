@@ -13,6 +13,7 @@ final class IntegrityIndicator {
     private var observation: AnyCancellable?
     private var collapse: NSKeyValueObservation?
     private var accessory: NSTitlebarAccessoryViewController?
+    private weak var accessoryAction: NSButton?
     private var dismissed = false
 
     init(session: KnowledgeIntegritySession, owner: ReaderWindow, item: NSSplitViewItem, button: NSButton) {
@@ -58,13 +59,23 @@ final class IntegrityIndicator {
         }
         button.setAccessibilityLabel(button.title)
         button.setAccessibilityHelp(button.toolTip)
-        accessory?.removeFromParent()
-        accessory = nil
-        guard state.needsReview, !dismissed, item?.isCollapsed == true, let owner, let window = owner.window,
+        // A recheck must not move the document twice. Update the existing
+        // accessory in place and never open one just to display progress.
+        let working = state == .working
+        guard state.needsReview || (working && accessory != nil),
+            !dismissed, item?.isCollapsed == true, let owner, let window = owner.window,
             owner.relatedPassages.folder == nil
-        else { return }
-        let action = NSButton(title: state.title, target: self, action: #selector(open))
+        else {
+            removeAccessory()
+            return
+        }
+        let action = accessoryAction ?? NSButton(title: "", target: self, action: #selector(open))
+        action.title = state.title
+        action.toolTip = button.toolTip
+        action.isEnabled = !working
         action.image = button.image
+        guard accessory == nil else { return }
+        accessoryAction = action
         action.imagePosition = .imageLeading
         action.bezelStyle = .rounded
         action.cell?.lineBreakMode = .byTruncatingTail
@@ -86,6 +97,11 @@ final class IntegrityIndicator {
 
     @objc private func dismiss() {
         dismissed = true
+        removeAccessory()
+    }
+
+    private func removeAccessory() {
+        accessoryAction = nil
         accessory?.removeFromParent()
         accessory = nil
     }

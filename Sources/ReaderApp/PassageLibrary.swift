@@ -60,12 +60,33 @@ struct PassageLibrary: Sendable {
         let links: [Link]
         let outline: ReaderDraftOutline
         private let headingTitles: [String: String]
+        private let sectionScopes: [String: AssistantClarity.SectionScope]
         let hasCustomAnchors: Bool
         let metadata: String
         let status: String?
-        let ruleScope: [String: String]
+        let isRetired: Bool
+        // An absent header has an empty scope. An unreadable or ambiguous
+        // scope can be discussed, but cannot authorize a value transfer.
+        let ruleScope: [String: String]?
         let aliases: [String]
         let partial: Bool
+
+        private static func scope(in header: ReaderDocumentProperties?) -> [String: String]? {
+            guard let header else { return [:] }
+            guard let items = header.items else { return nil }
+            let keys: Set<String> = [
+                "version", "release", "environment", "audience", "region", "period", "jurisdiction",
+            ]
+            var values = [String: String]()
+            for field in items {
+                guard let key = field.key?.lowercased(), keys.contains(key) else { continue }
+                guard values[key] == nil, field.kind == .string || field.kind == .number,
+                    let value = field.value, value != "\"\""
+                else { return nil }
+                values[key] = value.lowercased()
+            }
+            return values
+        }
 
         init(file: URL, bytes: Data, source: String) throws {
             url = file
@@ -73,17 +94,17 @@ struct PassageLibrary: Sendable {
             let diagram = ReaderMedia.isMermaidFile(file)
             let header = diagram ? nil : ReaderDocumentProperties(markdown: source)
             let fields = header?.items ?? []
-            status = fields.first { $0.key == "status" }?.value?.lowercased()
-            let scopeKeys: Set<String> = [
-                "version", "release", "environment", "audience", "region", "period", "jurisdiction",
-            ]
-            ruleScope = Dictionary(
-                fields.compactMap { field -> (String, String)? in
-                    guard let key = field.key?.lowercased(), scopeKeys.contains(key), let value = field.value else {
-                        return nil
-                    }
-                    return (key, value.lowercased())
-                }, uniquingKeysWith: { first, _ in first })
+            status = fields.first { $0.key?.lowercased() == "status" }?.value?.lowercased()
+            // Keep historical pages searchable without treating them as current policy.
+            isRetired =
+                ["archived", "historical", "obsolete", "retired", "superseded", "rejected"].contains(status ?? "")
+                || fields.contains {
+                    guard $0.key?.lowercased() == "superseded_by" else { return false }
+                    if !$0.children.isEmpty { return true }
+                    guard $0.kind == .string || $0.kind == .number, let value = $0.value else { return false }
+                    return value != "\"\"" && !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                }
+            ruleScope = Self.scope(in: header)
             let keys = [
                 "status", "decision", "release", "version", "owner", "audience", "environment",
                 "superseded_by", "supersedes",
@@ -100,6 +121,16 @@ struct PassageLibrary: Sendable {
             }
             outline = ReaderDraftOutline(source: diagram ? "" : source)
             headingTitles = Dictionary(uniqueKeysWithValues: outline.headings.map { ($0.id, $0.title) })
+            let base = AssistantClarity.SectionScope(values: ruleScope ?? [:])
+            var scopes = [String: AssistantClarity.SectionScope]()
+            var ancestors = [(level: Int, scope: AssistantClarity.SectionScope)]()
+            for heading in outline.headings {
+                while let last = ancestors.last, last.level >= heading.level { ancestors.removeLast() }
+                let context = (ancestors.last?.scope ?? base).including(heading.title)
+                ancestors.append((heading.level, context))
+                if context != base { scopes[heading.id] = context }
+            }
+            sectionScopes = scopes
             hasCustomAnchors =
                 source.localizedCaseInsensitiveContains("<a ") || source.contains("{#")
                 || source.localizedCaseInsensitiveContains("id=")
@@ -208,6 +239,14 @@ struct PassageLibrary: Sendable {
                 }
             }
             return (references, incomplete)
+        }
+
+        func instructionScope(at location: Int) -> AssistantClarity.SectionScope? {
+            guard let ruleScope else { return nil }
+            if !sectionScopes.isEmpty, let id = outline.headingID(at: location), let scope = sectionScopes[id] {
+                return scope
+            }
+            return .init(values: ruleScope)
         }
 
         func heading(at location: Int) -> String? {

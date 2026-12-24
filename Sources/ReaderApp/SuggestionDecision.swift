@@ -51,7 +51,11 @@ final class SuggestionDecision: ObservableObject {
 
     func bind(current: @escaping () -> Bool) -> EvidenceAction {
         self.current = current
-        var action = destination.action { [weak self] in self?.accept() }
+        let accept: () -> Void = { [weak self] in self?.accept() }
+        var action =
+            destination.isReview
+            ? destination.action(accept)
+            : EvidenceAction(title: suggestionString("accept"), symbol: "checkmark", perform: accept)
         action.decision = self
         return action
     }
@@ -115,7 +119,9 @@ private struct SuggestionForm: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(verbatim: suggestionString(later ? "private" : "draft")).fixedSize(horizontal: false, vertical: true)
+            Text(verbatim: suggestionString("heading")).font(.headline).accessibilityAddTraits(.isHeader)
+            Text(verbatim: suggestionString(later ? "private" : "draft"))
+                .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             LabeledContent(suggestionString("topic")) {
                 TextField(suggestionString("topic"), text: $topic)
                     .labelsHidden().accessibilityIdentifier("SuggestionTopic")
@@ -126,7 +132,12 @@ private struct SuggestionForm: View {
                     if later {
                         ReviewPassage(text: fix.replacement, added: true)
                     } else {
-                        Text(verbatim: fix.evidence.quote).textSelection(.enabled).foregroundStyle(.secondary)
+                        Label {
+                            Text(verbatim: fix.evidence.quote).textSelection(.enabled)
+                        } icon: {
+                            Image(systemName: "book").accessibilityHidden(true)
+                        }
+                        .foregroundStyle(.secondary).help(fix.evidence.url.lastPathComponent)
                         Text(verbatim: suggestionString("after")).fontWeight(.medium)
                         TextField(suggestionString("after"), text: $wording, axis: .vertical)
                             .lineLimit(2...8).labelsHidden().autocorrectionDisabled()
@@ -136,10 +147,10 @@ private struct SuggestionForm: View {
             }
             .scrollBounceBehavior(.basedOnSize)
             .frame(height: later ? 96 : 154)
-            HStack {
+            HStack(spacing: ReaderChrome.gap) {
                 Spacer()
                 Button(writingString("cancel")) { finish(nil) }
-                    .buttonStyle(.borderless).keyboardShortcut(.cancelAction)
+                    .keyboardShortcut(.cancelAction)
                 Button(suggestionString(later ? "add" : "accept")) {
                     if let topic = CommentItem.topicName(topic) { finish((topic, wording)) }
                 }

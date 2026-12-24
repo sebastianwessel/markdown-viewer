@@ -593,16 +593,16 @@ final class RelatedPassageController: NSObject, NSPopoverDelegate {
         begin(pin, evidence: evidence, retained: retained, needsRanking: needsRanking)
     }
 
-    func showFolder(_ root: URL) {
+    func showFolder(_ root: URL, destination: FolderReview.Destination = .resume) {
         guard let owner, owner.knowledgeRoot == root, owner.window?.attachedSheet == nil, workspace == nil else {
             return
         }
         if isExploring, folder?.root == root {
-            folder?.refresh()
+            folder?.open(destination)
             return
         }
         cancel()
-        if folder?.root != root { folder = FolderReview(root: root, owner: owner) }
+        if folder?.root != root || folder?.authorized != true { folder = FolderReview(root: root, owner: owner) }
         guard let model = folder else { return }
         model.onClose = { [weak self] in self?.cancel() }
         let view = InspectorHost(rootView: FolderReviewPane(model: model))
@@ -610,7 +610,7 @@ final class RelatedPassageController: NSObject, NSPopoverDelegate {
         folderView = view
         isExploring = true
         owner.displayFolderReview(view, folder: model)
-        model.activate()
+        model.activate(destination)
     }
 
     private func begin(

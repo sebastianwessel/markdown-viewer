@@ -1,6 +1,20 @@
 import AppKit
 import ReaderRendering
 
+extension NSTextView {
+    /// AppKit draws the find flash on a later run-loop pass. Give synchronous
+    /// pane switches a chance to finish before handing it a character range.
+    func indicateCurrentSelection(_ match: NSRange) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, window?.isVisible == true, !isHiddenOrHasHiddenAncestor,
+                match.length > 0, match.location != NSNotFound, selectedRange() == match,
+                let storage = textStorage, NSMaxRange(match) <= storage.length
+            else { return }
+            showFindIndicator(for: match)
+        }
+    }
+}
+
 /// A toolbar search takes first responder away from the page. Remember the
 /// pane the user left, even if they clicked Search without selecting text.
 @MainActor
@@ -264,7 +278,7 @@ final class DocumentFindToolbar: NSObject, NSSearchFieldDelegate {
         } else {
             text.scrollRangeToVisible(result)
         }
-        text.showFindIndicator(for: result)
+        text.indicateCurrentSelection(result)
         updateCount(query: query, text: text, result: result)
     }
 
