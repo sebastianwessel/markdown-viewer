@@ -1,7 +1,9 @@
 "proposals" = "Modifiche proposte";
 "conflicts" = "Contraddizioni";
 "questions" = "Domande aperte";
-"actions" = "Rischi e attività";
+"risks" = "Rischi";
+"tasks" = "Attività";
+"updates" = "Cosa è cambiato";
 "decisions" = "Decisioni e chiarimenti";
 "facts" = "Fatti principali e contesto";
 "close" = "Chiudi riepilogo";

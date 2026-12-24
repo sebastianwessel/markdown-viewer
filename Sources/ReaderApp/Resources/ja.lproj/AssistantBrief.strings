@@ -1,7 +1,9 @@
 "proposals" = "変更案";
 "conflicts" = "矛盾点";
 "questions" = "未解決の質問";
-"actions" = "リスクとタスク";
+"risks" = "リスク";
+"tasks" = "タスク";
+"updates" = "変更点";
 "decisions" = "決定事項と補足";
 "facts" = "主な事実と背景";
 "close" = "概要を閉じる";

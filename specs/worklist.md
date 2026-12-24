@@ -6,6 +6,8 @@ Capture new feedback here while work is in progress. Use [GitHub Issues](https:/
 
 ## Team knowledge maintenance
 
+- [x] [Keep findings and marked pages available across file visits](verification.md#atlas-decision-and-review-tabs). Explain a standalone selection, open the paper comparison beside chat, group issues ahead of background updates and return to the same review after checking sources.
+
 [Research](knowledge-maintenance.md) · [Plan](knowledge-refactor.md) · [Results and remaining checks](verification.md#folder-review)
 
 - [x] [Explain a selection in one step](verification.md#selection-actions-and-source-navigation) and reveal a unique verified source when opening a review card. Keep the compass local and respect provider choices.

@@ -1,7 +1,9 @@
 "proposals" = "Proposed edits";
 "conflicts" = "Contradictions";
 "questions" = "Open questions";
-"actions" = "Risks and tasks";
+"risks" = "Risks";
+"tasks" = "Tasks";
+"updates" = "What changed";
 "decisions" = "Decisions and clarifications";
 "facts" = "Key facts and context";
 "close" = "Close overview";

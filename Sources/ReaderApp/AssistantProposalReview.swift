@@ -202,7 +202,7 @@ final class AssistantProposalReview: ObservableObject {
                                 horizontal: false, vertical: true)
                         }
                         if let discussion = model.discussion {
-                            DisclosureGroup(decisionString("title")) {
+                            ReviewDisclosure(title: decisionString("title")) {
                                 Text(verbatim: discussion).textSelection(.enabled).frame(
                                     maxWidth: .infinity, alignment: .leading)
                             }
@@ -223,7 +223,9 @@ final class AssistantProposalReview: ObservableObject {
                                 page(file)
                             }
                         }
-                    }.frame(maxWidth: .infinity, alignment: .leading).padding(10)
+                    }
+                    .font(.system(size: 15)).lineSpacing(3)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(10)
                 }
                 .disabled(model.checking || model.outdated)
                 Text(
@@ -252,8 +254,9 @@ final class AssistantProposalReview: ObservableObject {
             let hunks = file.hunks.filter { !selectedOnly || model.selected.contains($0.id) }
             return VStack(alignment: .leading, spacing: 12) {
                 Label {
-                    Text(verbatim: file.title).font(.headline).textSelection(.enabled)
+                    Text(verbatim: file.title).font(.system(size: 17, weight: .semibold)).textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityAddTraits(.isHeader)
                 } icon: {
                     Image(systemName: "doc.text").foregroundStyle(Color.accentColor)
                 }.padding(.trailing, 12)
@@ -269,7 +272,7 @@ final class AssistantProposalReview: ObservableObject {
                     ) {
                         Text(verbatim: hunk.reason).fontWeight(.medium)
                             .fixedSize(horizontal: false, vertical: true)
-                    }.toggleStyle(.checkbox).disabled(!file.available)
+                    }.toggleStyle(.checkbox).reviewHover().disabled(!file.available)
                     if !hunk.heading.isEmpty {
                         Text(verbatim: hunk.heading).font(.callout).foregroundStyle(.secondary)
                     }

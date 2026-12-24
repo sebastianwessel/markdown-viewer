@@ -1,6 +1,7 @@
 "related" = "探索";
 "exploreSelection" = "探索所选内容";
 "selectionHelp" = "查找相关段落，并在助手可用时请它解释。如需先查看来源，请使用指南针。";
+"selectionOnlyHelp" = "让助手仅解释所选文本。不会搜索其他文件。";
 "choosePassage" = "选中文本，然后点击选区旁的“探索”来查找相关段落。";
 "impact" = "检查更改的影响";
 "linked" = "此文件中的链接";

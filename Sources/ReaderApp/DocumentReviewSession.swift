@@ -222,9 +222,8 @@ final class DocumentReviewSession: NSViewController {
 
     func installExploreActions(owner: ReaderWindow) {
         for surface in [previous, comparison] {
-            surface.selectionRelatedHelp = RelatedPassageController.selectionHelp
             surface.selectionRelated = { [weak owner, weak self, weak surface] in
-                guard let self, let surface, let owner, owner.exploreRoot != nil,
+                guard let self, let surface, let owner, owner.canExploreSelection,
                     let input = self.summaryInput,
                     let pane = self.reviewContexts.first(where: { $0.reader === surface }),
                     let bytes = pane.side == "previous" ? input.snapshot.old : input.snapshot.new,
@@ -232,10 +231,13 @@ final class DocumentReviewSession: NSViewController {
                     surface.sourceRange(for: selection) != nil
                 else { return nil }
                 let revision = input.id
+                let root = owner.exploreRoot
+                surface.selectionRelatedHelp = owner.relatedPassages.selectionHelp
                 return (
                     passageString("related"),
                     { [weak owner, weak self, weak surface] in
                         guard let owner, let self, let surface, self.summaryInput?.id == revision,
+                            owner.exploreRoot == root,
                             self.reviewContexts.contains(where: { $0.reader === surface && $0.selection == selection }),
                             owner.window?.makeFirstResponder(surface.textView) == true
                         else { return }

@@ -333,8 +333,19 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func open(_ input: URL, replacing origin: ReaderWindow? = nil) -> ReaderWindow? {
         let url = input.standardizedFileURL.resolvingSymlinksInPath()
         let root = ReaderWindow.browsingRoot(for: url, within: origin?.treeRoot)
-        if let reader = writing.existing(for: url)?.readerOwner
-            ?? readers.values.first(where: { $0.documentURL == url && (origin == nil || $0.treeRoot == root) })
+        let editor = writing.existing(for: url)?.readerOwner
+        if editor == nil, let origin, origin.reviewContent != nil || origin.exploreActive,
+            root == origin.treeRoot, ReaderWindow.isReadableOriginal(url)
+        {
+            guard let source = origin.openReadingTab(for: url, matching: { _ in true }) else { return nil }
+            source.refreshIfChanged()
+            source.rememberPassageReturn(to: origin) {}
+            return source
+        }
+        if let reader = editor
+            ?? readers.values.first(where: {
+                $0.documentURL == url && $0.reviewContent == nil && (origin == nil || $0.treeRoot == root)
+            })
         {
             reader.refreshIfChanged()
             return present(reader, replacing: origin)
@@ -429,6 +440,10 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
         reader.onOpenSourceTab = { [weak self, weak reader] url in
             guard let reader, ReaderWindow.isReadableOriginal(url) else { return nil }
             return self?.openSibling(of: reader, document: url, destination: .tab)
+        }
+        reader.onOpenComparisonTab = { [weak self, weak reader] in
+            guard let reader else { return nil }
+            return self?.openSibling(of: reader, document: nil, destination: .tab)
         }
         reader.onOpenFile = { [weak self, weak reader] url, placement in
             guard let reader, let host = reader.window else { return }

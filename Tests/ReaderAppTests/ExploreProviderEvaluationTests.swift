@@ -318,24 +318,19 @@
                 return XCTFail("The proposal is not reachable in the conversation")
             }
             let point = widget.convert(CGPoint(x: widget.bounds.midX, y: widget.bounds.midY), to: nil)
-            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-                window.sendEvent(
-                    try XCTUnwrap(
-                        NSEvent.mouseEvent(
-                            with: type, location: point, modifierFlags: [],
-                            timestamp: ProcessInfo.processInfo.systemUptime,
-                            windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1)
-                    ))
-            }
+            try sendEvidenceClick(at: point, in: window)
             var button: NSButton?
             try await waitFor {
-                guard let content = window.attachedSheet?.contentView else { return false }
+                guard let content = owner.reviewContent, content.identifier?.rawValue == "ExplorePaperCanvas" else {
+                    return false
+                }
                 let views = self.descendants(content)
                 button = views.first { $0.identifier?.rawValue == "EvidenceReviewFix" } as? NSButton
                 return button?.isEnabled == true && views.contains { ($0 as? EvidenceViewport)?.pageFrames.count == 2 }
             }
-            let canvas = try XCTUnwrap(window.attachedSheet)
-            try await captureExploreWindow(canvas, named: "atlas-approval")
+            XCTAssertNil(window.attachedSheet)
+            XCTAssertEqual(owner.reviewContentTitle, evidenceString("compare"))
+            try await captureExploreWindow(window, named: "atlas-approval")
             var target: ReaderWindow?
             defer {
                 owner.onOpenSourceTab = nil
@@ -355,7 +350,21 @@
                 target = draft
                 return draft
             }
-            XCTAssertNil(target)
+            let papers = try XCTUnwrap(owner.reviewContent)
+            let viewport = try XCTUnwrap(descendants(papers).compactMap { $0 as? EvidenceViewport }.first)
+            let board = try XCTUnwrap(viewport.documentView)
+            let link = try XCTUnwrap(viewport.linkFrames[0])
+            let label = board.convert(NSPoint(x: link.midX, y: link.midY), to: nil)
+            try sendEvidenceClick(at: label, in: window)
+            try await waitFor { target != nil }
+            let visit = try XCTUnwrap(target)
+            XCTAssertEqual(visit.documentURL, file)
+            visit.goBack(nil)
+            try await waitFor { window.tabGroup?.selectedWindow === window }
+            XCTAssertTrue(owner.reviewContent === papers)
+            XCTAssertTrue(owner.relatedPassages.list === list)
+            visit.close()
+            target = nil
             XCTAssertEqual(try Data(contentsOf: file), original)
             XCTAssertEqual(button?.title, proposalReviewString("draft"))
             button?.performClick(nil)

@@ -86,6 +86,7 @@ final class ReaderAssistantSession {
             owner: owner, inspector: inspector, assistant: assistant, revision: input?.id, selection: selection)
         self.citations = citations
         assistant.knowledgeOwner = owner
+        assistant.onRevealChat = { [weak citations] in citations?.reveal() }
         assistant.panel.onPresentBrief = { [weak owner] view, onClose in
             owner?.presentReviewBrief(view, onClose: onClose)
         }

@@ -92,7 +92,6 @@ final class AssistantReviewNavigation: NSObject {
 
     func setChatVisible(_ visible: Bool) {
         chatVisible = visible
-        if !visible { closeBrief() }
     }
 
     /// The caller stores this with the existing Back destination. A new
@@ -176,6 +175,7 @@ final class AssistantReviewNavigation: NSObject {
         stale = !isCurrent()
         analysis.stale = stale
         analysis.grouped = usesBrief
+        analysis.isDiff = scope == .diff || scope == .diffExcerpts
         configure(analysis)
         let label =
             isPull && [.diff, .diffExcerpts].contains(scope)
@@ -285,7 +285,9 @@ final class AssistantReviewNavigation: NSObject {
         pages.append(.chat)
         if !pages.contains(page) && !(page == .analysis && analysis.isAnalysis) { page = .chat }
         let active: Page = pending && !hasBrief ? .chat : page
-        let central = usesBrief && active == .analysis && chatVisible
+        // The inspector can switch to Outline or Notes while the result
+        // remains the active document. Don't open new results behind it.
+        let central = usesBrief && active == .analysis && (chatVisible || hasBrief)
         if analysis.briefBusy != busy { analysis.briefBusy = busy }
         if central, let view = analysisView, mountedBrief !== view {
             mountedBrief = view

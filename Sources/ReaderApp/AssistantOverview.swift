@@ -46,6 +46,7 @@ final class AssistantOverview: ObservableObject {
     @Published var briefBusy = false
     @Published var composingReply = false
     var grouped = false
+    var isDiff = false
     private var choseFinding = false
 
     /// A cited summary may occupy source index zero but appear below every
@@ -232,8 +233,10 @@ final class AssistantOverview: ObservableObject {
     var aiTotal: Int { isAnalysis ? findings.items.count { $0.needsReview } : 0 }
     var openInterpretations: [String] {
         guard isAnalysis else { return [] }
-        return findings.items.enumerated().compactMap { index, item in
-            item.needsReview && status[index] == nil ? item.text : nil
+        let order = grouped ? brief.order : Array(visible)
+        return order.compactMap { index in
+            let item = findings.items[index]
+            return item.needsReview && status[index] == nil ? item.text : nil
         }
     }
     var aiRemaining: Int { openInterpretations.count }
@@ -333,8 +336,8 @@ final class AssistantOverview: ObservableObject {
         selection = 0
         choseFinding = false
         stale = false
-        let calculate: @Sendable () -> AssistantFindings = {
-            var next = AssistantFindings.analysis(turn, source: source, project: project)
+        let calculate: @Sendable () -> AssistantFindings = { [isDiff] in
+            var next = AssistantFindings.analysis(turn, source: source, project: project, isDiff: isDiff)
             // A cited opening sentence has its own source controls. Keep it
             // above the queue just like a summary without references.
             let lead = next.items.first?.kind == .interpretation && next.summary.isEmpty ? 1 : 0
@@ -476,8 +479,8 @@ struct AssistantOverviewPane: InspectorAppearance {
                             .font(.callout).foregroundStyle(detail).padding(ReaderChrome.gap)
                         }
                         if !model.findings.summary.isEmpty {
-                            Text(verbatim: model.findings.summary).textSelection(.enabled)
-                                .font(.body)
+                            Text(AssistantFindings.Item.formatted(model.findings.summary)).textSelection(.enabled)
+                                .font(.system(size: 16)).lineSpacing(4)
                                 .help(overviewString("verify"))
                                 .foregroundStyle(ink)
                                 .fixedSize(horizontal: false, vertical: true).padding(ReaderChrome.gap)
@@ -492,13 +495,14 @@ struct AssistantOverviewPane: InspectorAppearance {
                         if let brief {
                             ForEach(brief.sections) { section in
                                 HStack(alignment: .firstTextBaseline) {
-                                    Text(briefString(section.id.rawValue)).font(.headline)
+                                    Text(briefString(section.id.rawValue))
+                                        .font(.system(size: 18, weight: .semibold))
                                     Text(verbatim: String(section.indices.count))
-                                        .font(.callout).monospacedDigit().foregroundStyle(detail)
+                                        .font(.body).monospacedDigit().foregroundStyle(detail)
                                 }
                                 .accessibilityElement(children: .combine)
                                 .accessibilityAddTraits(.isHeader)
-                                .padding(.top, ReaderChrome.gap)
+                                .padding(.top, ReaderChrome.inset)
                                 ForEach(section.indices, id: \.self) { index in
                                     row(index, item: items[index], revision: revision).id(index)
                                 }
@@ -536,7 +540,7 @@ struct AssistantOverviewPane: InspectorAppearance {
         let title = fix.map { Text(verbatim: $0.replacement) } ?? Text(item.displayText)
         let tint = marker == nil ? item.kind.tint : detail
         let active = index == model.selection
-        let symbol = item.isProposal || fix != nil ? "pencil" : item.kind.symbol
+        let symbol = item.replacement != nil || fix != nil ? "pencil" : item.kind.symbol
         let singleLineHeader = briefContext != nil && fix == nil && marker == nil && !item.isProposal
         if !active {
             let state =
@@ -560,17 +564,20 @@ struct AssistantOverviewPane: InspectorAppearance {
             }.disabled(model.stale)
         } else {
             VStack(alignment: .leading, spacing: ReaderChrome.gap) {
-                HStack(spacing: 4) {
+                HStack(alignment: .top, spacing: ReaderChrome.gap) {
                     Image(systemName: marker == .dismissed ? "minus.circle" : symbol)
-                        .font(.callout.weight(.medium))
+                        .font(.system(size: 15, weight: .medium))
+                        .frame(width: 18, height: ReaderChrome.actionSize)
                         .foregroundStyle(tint)
                         .accessibilityHidden(true)
                     if singleLineHeader {
-                        title.textSelection(.enabled).font(.body).foregroundStyle(ink)
+                        title.textSelection(.enabled).font(.system(size: 16, weight: .medium)).foregroundStyle(ink)
+                            .lineSpacing(3).padding(.top, 4)
                             .fixedSize(horizontal: false, vertical: true)
                     } else {
                         Text(marker == .dismissed ? overviewString("dismissed") : label)
-                            .font(.callout.weight(.medium)).foregroundStyle(detail)
+                            .font(.body.weight(.medium)).foregroundStyle(detail)
+                            .frame(minHeight: ReaderChrome.actionSize)
                     }
                     Spacer(minLength: 0)
                     ReviewEntryControls(
@@ -605,7 +612,8 @@ struct AssistantOverviewPane: InspectorAppearance {
                     }
                 }
                 if let fix, marker == nil {
-                    Text(knowledgeFixString("check")).font(.callout).fixedSize(horizontal: false, vertical: true)
+                    Text(knowledgeFixString("check")).font(.system(size: 15)).fixedSize(
+                        horizontal: false, vertical: true)
                     EvidencePages(
                         source: fix.source, related: [fix.evidence], suppliesDefinition: true, fix: fix,
                         onReview: { model.inspectKnowledgeFix(at: index, revision: revision) }, widget: true,
@@ -617,9 +625,10 @@ struct AssistantOverviewPane: InspectorAppearance {
                     passage(fix.evidence.quote)
                     ReviewPassage(text: fix.source.quote, added: false)
                     ReviewPassage(text: fix.replacement, added: true)
-                    DisclosureGroup(overviewString("interpretation")) {
-                        Text(item.displayText).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
-                    }.font(.callout)
+                    ReviewDisclosure(title: overviewString("interpretation")) {
+                        Text(item.displayText).font(.system(size: 15)).lineSpacing(3)
+                            .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                    }
                     ReviewCardActions {
                         show(index, 0, revision)
                         Button(overviewString("fix")) {
@@ -629,14 +638,14 @@ struct AssistantOverviewPane: InspectorAppearance {
                 } else {
                     if !singleLineHeader {
                         title.textSelection(.enabled).lineLimit(marker == nil ? nil : 1)
-                            .font(.body)
+                            .font(.system(size: 15)).lineSpacing(3)
                             .foregroundStyle(marker == nil ? ink : detail)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     if marker == nil, let project = briefContext?.project,
-                        let pages = AssistantBrief.conflictPages(item, in: project)
+                        let pages = AssistantBrief.sourcePages(item, in: project)
                     {
-                        conflict(pages, project: project, index: index, revision: revision)
+                        sources(pages, item: item, project: project, index: index, revision: revision)
                     } else if marker == nil {
                         if item.evidence.isEmpty {
                             Label(overviewString("uncited"), systemImage: "questionmark.circle")
@@ -650,7 +659,7 @@ struct AssistantOverviewPane: InspectorAppearance {
                             if item.replacement != nil {
                                 ReviewPassage(text: quote.quote, added: false)
                             } else {
-                                DisclosureGroup(String(format: overviewString("source"), quote.number)) {
+                                ReviewDisclosure(title: String(format: overviewString("source"), quote.number)) {
                                     passage(quote.quote)
                                     if item.evidence.count > 1 {
                                         ReviewCardActions {
@@ -663,7 +672,7 @@ struct AssistantOverviewPane: InspectorAppearance {
                                             }
                                         }
                                     }
-                                }.font(.callout)
+                                }
                             }
                         }
                         if let proposed = item.replacement {
@@ -676,10 +685,12 @@ struct AssistantOverviewPane: InspectorAppearance {
         }
     }
 
-    @ViewBuilder private func conflict(
-        _ pages: [RelatedPassage], project: AssistantProject, index: Int, revision: UUID
+    @ViewBuilder private func sources(
+        _ pages: [RelatedPassage], item: AssistantFindings.Item, project: AssistantProject, index: Int, revision: UUID
     ) -> some View {
-        let reply = EvidenceAction(title: briefString("clarify"), symbol: "arrowshape.turn.up.left") {
+        let reply = EvidenceAction(
+            title: briefString(item.kind == .question ? "answer" : "clarify"), symbol: "arrowshape.turn.up.left"
+        ) {
             model.perform(.reply, at: index, revision: revision)
         }
         EvidencePages(
@@ -688,16 +699,18 @@ struct AssistantOverviewPane: InspectorAppearance {
                 project.files.first(where: { $0.url == passage.url }).map { project.displayName($0) }
                     ?? passage.url.lastPathComponent
             },
-            next: model.composingReply ? nil : reply, widget: true, embedded: true,
+            next: model.canReply(to: item) && !model.composingReply ? reply : nil, widget: true, embedded: true,
             onOpen: { passage in
                 guard let offset = pages.firstIndex(where: { $0.sameSource(as: passage) }) else { return }
                 model.perform(.show, at: index, citation: offset, revision: revision)
             })
         ReviewCardActions {
-            if !model.composingReply {
+            if !item.canCompare {
+                actions(item, index, revision)
+            } else if model.canReply(to: item) && !model.composingReply {
                 Button(reply.title, systemImage: reply.symbol, action: reply.perform)
             }
-            if model.canComment {
+            if pages.count > 1, model.canComment {
                 Menu(overviewString("comment")) {
                     ForEach(pages.indices, id: \.self) { offset in
                         let page = pages[offset]
@@ -711,7 +724,7 @@ struct AssistantOverviewPane: InspectorAppearance {
     }
 
     private func passage(_ text: String) -> some View {
-        Text(verbatim: text).font(.callout).textSelection(.enabled)
+        Text(verbatim: text).font(.system(size: 15)).lineSpacing(3).textSelection(.enabled)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.leading, 9).overlay(alignment: .leading) {
                 Rectangle().fill(.tertiary).frame(width: 2)
@@ -766,8 +779,10 @@ struct AssistantOverviewPane: InspectorAppearance {
 }
 
 extension AssistantFindings.Item {
+    var displayText: AttributedString { Self.formatted(text) }
+
     /// Keep code and emphasis. Only our controls may open a location.
-    var displayText: AttributedString {
+    static func formatted(_ text: String) -> AttributedString {
         guard text.utf8.count <= 4096,
             var parsed = try? AttributedString(
                 markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))

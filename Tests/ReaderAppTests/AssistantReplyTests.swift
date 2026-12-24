@@ -533,6 +533,7 @@ final class AssistantReplyTests: XCTestCase {
             XCTAssertEqual(saved, true)
             XCTAssertTrue(assistant.project?.current == true)
             XCTAssertFalse(assistant.analysis.stale)
+            XCTAssertNotNil(owner.reviewContent, "Saving a sibling draft keeps the remaining proposals open")
             assistant.reviewProposals(at: 0)
             let remaining = try XCTUnwrap(assistant.proposalReview)
             XCTAssertEqual(remaining.files.map(\.id), [urls.other])

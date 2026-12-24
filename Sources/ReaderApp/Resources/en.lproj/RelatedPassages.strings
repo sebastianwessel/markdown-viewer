@@ -1,6 +1,7 @@
 "related" = "Explore";
 "exploreSelection" = "Explore Selection";
 "selectionHelp" = "Find related passages and ask your assistant to explain them when available. Use the compass to review sources first.";
+"selectionOnlyHelp" = "Ask your assistant to explain just the selected text. Explore won’t search other files.";
 "choosePassage" = "Select text, then choose Explore next to the selection to find related passages.";
 "impact" = "Review Impact";
 "linked" = "Linked from this file";

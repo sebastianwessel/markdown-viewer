@@ -227,12 +227,20 @@ final class NavigationStateCoherenceTests: XCTestCase {
 
     #if !APP_STORE
         func testSelectionExplainAsksOnceForEachHistoricalOrDraftPassageEvenWhenConnected() async throws {
+            try await checkSensitiveSelection(standalone: false)
+        }
+
+        func testStandaloneExploreStillRequiresApprovalForHistoricalAndDraftSelections() async throws {
+            try await checkSensitiveSelection(standalone: true)
+        }
+
+        private func checkSensitiveSelection(standalone: Bool) async throws {
             try XCTSkipUnless(CGSessionCopyCurrentDictionary() != nil)
             _ = NSApplication.shared
             let files = try Fixture()
             defer { try? FileManager.default.removeItem(at: files.root) }
             let saved = try Data(contentsOf: files.edited)
-            let owner = try ReaderWindow(root: files.root, document: files.edited)
+            let owner = try ReaderWindow(root: standalone ? nil : files.root, document: files.edited)
             defer { owner.close() }
             owner.localReview.ready = { false }
             try prepareExploreProvider(owner)
@@ -243,6 +251,7 @@ final class NavigationStateCoherenceTests: XCTestCase {
                 XCTAssertEqual(alert.buttons.first?.title, assistantString("Send Once"))
                 let project = controller?.chat?.assistant.project
                 XCTAssertEqual(project?.files.first?.snapshot, true)
+                if standalone { XCTAssertEqual(project?.files.count, 1) }
                 previews.append(project?.firstPassage ?? "")
                 return .cancel
             }
@@ -280,7 +289,7 @@ final class NavigationStateCoherenceTests: XCTestCase {
                 return view.subviews.compactMap(button).first
             }
             let control = try XCTUnwrap(button(try XCTUnwrap(editor.exploreAction)))
-            XCTAssertEqual(control.toolTip, passageString("selectionHelp"))
+            XCTAssertEqual(control.toolTip, passageString(standalone ? "selectionOnlyHelp" : "selectionHelp"))
             control.performClick(nil)
             try await waitUntil { previews.count == 2 && controller.chat?.assistant.panel.ready == true }
             XCTAssertEqual(previews, ["Before", "Draft"])
@@ -557,6 +566,38 @@ final class NavigationStateCoherenceTests: XCTestCase {
             report.update(list, failed: false)
             XCTAssertTrue(report.conversations.isEmpty)
             XCTAssertTrue(report.latestReplies.isEmpty)
+            let sibling = try ReaderWindow(root: project.root)
+            defer {
+                controller.onOpenComparisonTab = nil
+                sibling.close()
+            }
+            let targetWindow = try XCTUnwrap(sibling.window)
+            targetWindow.setFrameAutosaveName("")
+            window.makeKeyAndOrderFront(nil)
+            var requests = 0
+            controller.onOpenComparisonTab = {
+                requests += 1
+                window.addTabbedWindow(targetWindow, ordered: .above)
+                sibling.showWindow(nil)
+                return sibling
+            }
+            host.rootView.openFile(files[0])
+            try await waitUntil { sibling.comparison.isReady && window.tabGroup?.selectedWindow === targetWindow }
+            XCTAssertTrue(controller.reviewContent === host)
+            XCTAssertEqual(controller.documentURL, files[1])
+            XCTAssertEqual(sibling.activePull?.number, pull.number)
+            XCTAssertEqual(sibling.comparison.summaryInput?.snapshot.new, Data(updated.utf8))
+            XCTAssertEqual(sibling.comparison.summaryInput?.snapshot.currentCommit, head)
+            XCTAssertEqual(sibling.comparison.summaryInput?.snapshot.targetCommit, base)
+            sibling.goBack(nil)
+            try await waitUntil { window.tabGroup?.selectedWindow === window }
+            host.rootView.openFile(files[0])
+            try await waitUntil { window.tabGroup?.selectedWindow === targetWindow }
+            XCTAssertEqual(requests, 1)
+            sibling.goBack(nil)
+            try await waitUntil { window.tabGroup?.selectedWindow === window }
+            controller.onOpenComparisonTab = nil
+            // A standalone controller can still open the comparison in place.
             host.rootView.openFile(files[0])
             try await waitUntil { controller.comparison.isReady && controller.documentURL == files[0] }
             XCTAssertNil(controller.reviewContent)

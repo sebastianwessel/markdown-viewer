@@ -229,7 +229,8 @@ final class DiscoverPaneTests: XCTestCase {
         owner.reader.revealRange(range)
         let anchor = try XCTUnwrap(owner.captureExploreAnchor())
         let index = try RelatedPassageIndex.scan(
-            root: anchor.root, document: anchor.document, source: anchor.source, focus: phrase, focusRange: anchor.range
+            root: try XCTUnwrap(anchor.root), document: anchor.document, source: anchor.source,
+            focus: phrase, focusRange: anchor.range
         )
         let selection = index.selection(
             in: anchor.document, range: anchor.range, text: phrase, bytes: Data(anchor.source.utf8))

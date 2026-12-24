@@ -14,6 +14,7 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
     var onClose: (() -> Void)?
     private(set) var isDocked = false
     private var isShowingChat = true
+    var onRevealChat: (() -> Void)?
     private var closed = false
     var onEvidence: ((Scope, [AssistantEvidence], Int, Bool) -> Bool)?
     var onClearHighlights: (() -> Void)?
@@ -714,6 +715,7 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
     private var validateExploration: (() -> Bool)?
     var explorationReadinessChanged: (() -> Void)?
     var validateExploreFiles: ((AssistantProject) async -> Bool)?
+    var requiresExploreSourcePreview = false
     private struct ExplorationReadiness: Equatable {
         let provider: AssistantProvider?
         let available: Bool
@@ -821,6 +823,7 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
     var proposalReview: AssistantProposalReview? { proposals.sheet }
 
     func reviewProposals(at index: Int) {
+        if navigation.hasBrief, !isShowingChat { onRevealChat?() }
         guard let host = panel.question.window, host.attachedSheet == nil, proposalReview == nil,
             request == nil, allowsProposals, !closed, !stale
         else { return }
@@ -859,6 +862,10 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
             guard let self, let model, !self.closed, self.request == nil, !self.stale,
                 model === self.analysis
             else { return }
+            if self.navigation.hasBrief, !self.isShowingChat {
+                self.onRevealChat?()
+                guard self.isShowingChat, !self.stale, self.analysis === model else { return }
+            }
             guard self.isCurrent else {
                 self.invalidate()
                 return
@@ -882,7 +889,8 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
                 self.quotedDraft = true
             default:
                 switch action {
-                case .history, .replace, .comment: _ = self.navigation.leaveBrief()
+                case .history, .replace, .comment:
+                    if target != .project { _ = self.navigation.leaveBrief() }
                 default: break
                 }
                 self.onAction?(
@@ -1474,6 +1482,7 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
 
     #if !APP_STORE
         private var requiresApproval: Bool {
+            if requiresExploreSourcePreview { return true }
             let wasFocused =
                 scope == .document && conversation.turns(scope: scope, provider: provider).last?.focused == true
             return AssistantConsent.requiresSingleUse(

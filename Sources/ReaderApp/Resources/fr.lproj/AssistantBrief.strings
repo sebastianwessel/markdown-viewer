@@ -1,7 +1,9 @@
 "proposals" = "Modifications proposées";
 "conflicts" = "Contradictions";
 "questions" = "Questions ouvertes";
-"actions" = "Risques et tâches";
+"risks" = "Risques";
+"tasks" = "Tâches";
+"updates" = "Ce qui a changé";
 "decisions" = "Décisions et précisions";
 "facts" = "Faits clés et contexte";
 "close" = "Fermer la synthèse";

@@ -4,7 +4,8 @@ import AppKit
 /// interrupting its editor, selection, comparison, or conversation.
 @MainActor
 extension ReaderWindow {
-    func presentReviewBrief(_ view: NSView, onClose: @escaping () -> Void) {
+    func presentReviewBrief(_ view: NSView, title: String = assistantString("Findings"), onClose: @escaping () -> Void)
+    {
         guard reviewContent !== view else { return }
         closeReviewBrief()
         let pane = comparison.view
@@ -12,6 +13,12 @@ extension ReaderWindow {
         paper.priorFocus = window?.firstResponder as? NSView
         paper.autoresizingMask = [.width, .height]
         reviewContent = view
+        reviewContentTitle = title
+        updateExploreTabAppearance()
+        if let window, window.isVisible, window.tabGroup?.isTabBarVisible == false {
+            window.toggleTabBar(nil)
+            revealedReviewTabBar = true
+        }
         onCloseReviewContent = onClose
         comparison.coverForReview(true)
         pane.addSubview(paper)
@@ -35,6 +42,14 @@ extension ReaderWindow {
         let focus = window?.firstResponder as? NSView
         let restore = paper.map { focus?.isDescendant(of: $0) == true } ?? false
         reviewContent = nil
+        reviewContentTitle = nil
+        updateExploreTabAppearance()
+        if revealedReviewTabBar, let window, window.isVisible,
+            let group = window.tabGroup, group.windows.count == 1, group.isTabBarVisible
+        {
+            window.toggleTabBar(nil)
+        }
+        revealedReviewTabBar = false
         onCloseReviewContent = nil
         view.removeFromSuperview()
         paper?.removeFromSuperview()

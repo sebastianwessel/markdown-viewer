@@ -44,6 +44,7 @@ struct ReaderAssistantEdit {
             guard let target = origin.onOpenSourceTab?(url), target !== origin, target.documentURL == url else {
                 return
             }
+            if origin.reviewContent != nil { target.rememberPassageReturn(to: origin, assistant: assistant) {} }
             var proposal = Self(
                 edit: edit, source: text, scope: .document, projectEdit: true,
                 stillCurrent: { [weak assistant, weak target] in

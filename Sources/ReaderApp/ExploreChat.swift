@@ -17,42 +17,51 @@ final class ExploreChat {
         owner: ReaderWindow, anchor: ExploreAnchor, passages: [RelatedPassage], question: String? = nil,
         services: ReviewAssistant.Services = .init()
     ) {
-        guard let folderID = ProjectFolderIdentity(anchor.root), owner.exploreAnchorIsCurrent(anchor),
+        let folderID = anchor.root.flatMap(ProjectFolderIdentity.init)
+        guard anchor.root == nil || folderID != nil, owner.exploreAnchorIsCurrent(anchor),
             let selection = Self.collection(anchor, passages),
             let range = Range(anchor.range, in: anchor.source),
             let assistant = ReviewAssistant(
                 document: anchor.document, markdown: nil, diff: nil, selection: String(anchor.source[range]))
         else { return nil }
         assistant.services = services
+        assistant.requiresExploreSourcePreview = anchor.requiresSourcePreview
         guard
             let content = assistant.embedExploration(
                 selection, question: question,
                 validate: { [weak owner] in
-                    guard let owner, owner.projectAccessCurrent, ProjectFolderIdentity(anchor.root) == folderID else {
-                        return false
-                    }
+                    guard let owner else { return false }
+                    guard let root = anchor.root else { return owner.exploreAnchorIsCurrent(anchor) }
+                    guard owner.projectAccessCurrent, ProjectFolderIdentity(root) == folderID else { return false }
                     if owner.documentURL == anchor.document { return owner.exploreAnchorIsCurrent(anchor) }
                     // During a source jump only saved, re-readable anchors can
                     // remain live. AssistantProject rechecks every member on disk.
                     guard !anchor.isDraft, !anchor.historical, owner.documentURL != nil,
-                        let grant = owner.openedProjectRoot, owner.relatedDocumentRoot == anchor.root,
-                        anchor.root.pathComponents.starts(with: grant.pathComponents)
+                        let grant = owner.openedProjectRoot, owner.relatedDocumentRoot == root,
+                        root.pathComponents.starts(with: grant.pathComponents)
                     else { return false }
                     return true
                 })
         else { return nil }
         // Approval can outlive a folder scan. Recheck only the agreed file
         // paths, including Git exclusions, before delivering any request.
-        let context = AssistantRelatedContext(
-            document: anchor.document, source: anchor.source, root: anchor.root, included: [])
-        let checkout = GitInspection.root(containing: anchor.root)
-        assistant.validateExploreFiles = { project in
-            let files = Array(Set(project.files.map(\.url)))
-            let scan = Task.detached(priority: .userInitiated) {
-                ProjectFolderIdentity(context.root) == folderID
-                    && (try? context.admits(files, checkout: checkout)) == true
+        if let root = anchor.root {
+            let context = AssistantRelatedContext(
+                document: anchor.document, source: anchor.source, root: root, included: [])
+            let checkout = GitInspection.root(containing: root)
+            assistant.validateExploreFiles = { project in
+                let files = Array(Set(project.files.map(\.url)))
+                let scan = Task.detached(priority: .userInitiated) {
+                    ProjectFolderIdentity(context.root) == folderID
+                        && (try? context.admits(files, checkout: checkout)) == true
+                }
+                return await withTaskCancellationHandler(operation: { await scan.value }, onCancel: { scan.cancel() })
             }
-            return await withTaskCancellationHandler(operation: { await scan.value }, onCancel: { scan.cancel() })
+        } else {
+            assistant.validateExploreFiles = { [weak owner] project in
+                project.revision == selection.revision && project.current
+                    && owner?.exploreAnchorIsCurrent(anchor) == true
+            }
         }
         self.owner = owner
         self.anchor = anchor
@@ -88,10 +97,14 @@ final class ExploreChat {
             guard passage.reason != .selection else { return nil }
             selected.append(.init(url: passage.url, bytes: passage.bytes, range: passage.range))
         }
-        let context = AssistantRelatedContext(
-            document: anchor.document, source: anchor.source, root: anchor.root, included: [])
-        let urls = Array(Set(selected.map(\.url)))
-        guard context.accepts(urls, allowMermaid: true) else { return nil }
+        if let root = anchor.root {
+            let context = AssistantRelatedContext(
+                document: anchor.document, source: anchor.source, root: root, included: [])
+            let urls = Array(Set(selected.map(\.url)))
+            guard context.accepts(urls, allowMermaid: true) else { return nil }
+        } else {
+            guard passages.isEmpty, anchor.range == anchor.contextRange else { return nil }
+        }
         return AssistantProject(
             passages: selected, highlight: anchor.highlight,
             pinnedRevision: pinned ? (anchor.isDraft ? assistantString("Draft") : anchor.label) : nil)

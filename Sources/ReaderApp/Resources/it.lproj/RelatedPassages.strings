@@ -1,6 +1,7 @@
 "related" = "Esplora";
 "exploreSelection" = "Esplora selezione";
 "selectionHelp" = "Cerca i passaggi correlati e chiedi una spiegazione al tuo assistente, se disponibile. Usa la bussola per controllare prima le fonti.";
+"selectionOnlyHelp" = "Chiedi all’assistente di spiegare solo il testo selezionato. Non verranno esaminati altri file.";
 "choosePassage" = "Seleziona il testo e scegli «Esplora» accanto alla selezione per trovare passaggi correlati.";
 "impact" = "Valuta l’impatto";
 "linked" = "Link in questo file";

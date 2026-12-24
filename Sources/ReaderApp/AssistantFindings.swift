@@ -18,6 +18,7 @@ struct AssistantFindings: Sendable {
         let kind: Kind
         let text: String
         let evidence: [AssistantEvidence]
+        var citesChange = false
         var replacement: String?
         var acceptsReply: Bool {
             kind == .question || (!evidence.isEmpty && (kind == .risk || kind == .conflict))
@@ -91,10 +92,23 @@ struct AssistantFindings: Sendable {
         return clipped
     }
 
-    static func analysis(_ turn: AssistantConversation.Turn, source: String, project: AssistantProject? = nil) -> Self {
+    static func analysis(
+        _ turn: AssistantConversation.Turn, source: String, project: AssistantProject? = nil, isDiff: Bool = false
+    ) -> Self {
         var result = Self()
         if let project, !project.source.utf8.elementsEqual(source.utf8) { return Self(partial: true) }
         let original = source as NSString
+        // Classify citations by the original Git line. A plus sign in prose,
+        // the file header and unchanged context do not establish an update.
+        let firstHunk = isDiff ? original.range(of: "\n@@ ").location : NSNotFound
+        func changedLine(_ citation: AssistantEvidence) -> Bool {
+            let range = citation.sourceRange
+            guard range.location > firstHunk else { return false }
+            let line = original.lineRange(for: NSRange(location: range.location, length: 0))
+            guard range.upperBound <= line.upperBound else { return false }
+            let marker = original.substring(with: NSRange(location: line.location, length: 1))
+            return marker == "+" || marker == "-"
+        }
         let answer = turn.answer as NSString
         let batch = UUID()
         let references = turn.evidence.filter { item in
@@ -175,6 +189,7 @@ struct AssistantFindings: Sendable {
             result.items.append(
                 Item(
                     kind: verifiedKind, text: body, evidence: citations,
+                    citesChange: citations.contains(where: changedLine),
                     replacement: kind == .conflict ? nil : replacement))
             return true
         }

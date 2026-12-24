@@ -81,12 +81,29 @@ final class ReaderAssistantCitations {
         let reader = owner.reader
         let writer = owner.writer
         let window = owner.window
+        let visit = owner.reviewContent != nil && owner.onOpenSourceTab != nil
+        if visit, scope == .document || scope == .excerpt, let url = owner.documentURL,
+            let source = owner.readingSource, writer == nil, owner.isReadingPassage
+        {
+            let item = items[selected]
+            guard let span = Range(item.sourceRange, in: source),
+                source[span].utf8.elementsEqual(item.quote.utf8),
+                let target = owner.openReadingTab(
+                    for: url,
+                    matching: {
+                        $0.readingSource?.utf8.elementsEqual(source.utf8) == true
+                    }), target.documentURL == url, target.readingSource?.utf8.elementsEqual(source.utf8) == true
+            else { return false }
+            rememberReturn(from: target, surface: reader, position: nil)
+            return target.reader.showAssistantHighlights([item.sourceRange], selected: 0, scroll: true)
+                || ReaderPassageSheet.showQuote(item.quote, title: url.lastPathComponent, in: target.window)
+        }
         if scope == .project {
             let item = items[selected]
             guard let project = assistant.project, let (url, range) = project.resolve(item),
                 let file = project.sourceFile(for: item), window?.attachedSheet == nil
             else { return false }
-            let current = url == owner.documentURL && owner.isReadingPassage && writer == nil
+            let current = !visit && url == owner.documentURL && owner.isReadingPassage && writer == nil
             if current || owner.onOpenSourceTab != nil {
                 let destination =
                     current
@@ -122,7 +139,7 @@ final class ReaderAssistantCitations {
     func rememberReturn(from destination: ReaderWindow, surface: ReaderView, position: PassagePosition?) {
         guard let owner else { return }
         let editorText = owner.writer?.editor.string
-        let restoreBrief = assistant.leaveBriefForSource()
+        let restoreBrief = destination === owner ? assistant.leaveBriefForSource() : nil
         destination.rememberPassageReturn(to: owner, assistant: assistant) { [weak self, weak surface] in
             guard let self, let owner = self.owner, owner.activeAssistant === assistant, owner.window != nil else {
                 return

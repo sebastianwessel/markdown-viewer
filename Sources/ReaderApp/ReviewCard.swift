@@ -103,9 +103,40 @@ struct ReviewEntryControls<Actions: View>: View {
                     .frame(width: ReaderChrome.actionSize, height: ReaderChrome.actionSize)
                     .contentShape(Rectangle())
             }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                .frame(width: ReaderChrome.actionSize, height: ReaderChrome.actionSize)
+                .contentShape(Rectangle())
+                .reviewHover()
                 .accessibilityLabel(overviewString("actions") + " · " + context)
                 .help(overviewString("actions"))
         }
+    }
+}
+
+/// Match a collapsed review card's keyboard and pointer behavior even when
+/// the source label is short. Leave the expanded quote selectable.
+struct ReviewDisclosure<Content: View>: View {
+    let title: String
+    @ViewBuilder let content: () -> Content
+    @State private var expanded = false
+
+    var body: some View {
+        Button {
+            expanded.toggle()
+        } label: {
+            HStack(spacing: ReaderChrome.gap) {
+                Image(systemName: expanded ? "chevron.down" : "chevron.forward")
+                    .font(.caption.weight(.semibold))
+                    .frame(width: 14)
+                    .accessibilityHidden(true)
+                Text(verbatim: title).font(.system(size: 14, weight: .medium))
+            }
+            .padding(.horizontal, 6)
+            .frame(maxWidth: .infinity, minHeight: ReaderChrome.actionSize, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).reviewHover()
+        .accessibilityValue(knowledgeString(expanded ? "expanded" : "collapsed"))
+        if expanded { content() }
     }
 }
 
@@ -132,7 +163,7 @@ struct ReviewPassage: View {
             Image(systemName: added ? "plus" : "minus")
                 .font(.caption.weight(.bold)).foregroundStyle(added ? Color.green : Color.red)
             Text(verbatim: text).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
-                .font(.callout).foregroundStyle(added ? Color.primary : Color.secondary)
+                .font(.system(size: 15)).lineSpacing(3).foregroundStyle(.primary)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(summaryString(added ? "after" : "before") + " " + text))
@@ -153,7 +184,7 @@ struct ReviewCardButton: View {
             HStack(alignment: .center, spacing: 10) {
                 Image(systemName: symbol).frame(width: 18).foregroundStyle(tint)
                     .accessibilityLabel(context)
-                title.lineLimit(2).multilineTextAlignment(.leading)
+                title.font(.system(size: 15)).lineSpacing(3).lineLimit(2).multilineTextAlignment(.leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Image(systemName: "chevron.forward").font(.caption.weight(.medium))
                     .foregroundStyle(.secondary).accessibilityHidden(true)

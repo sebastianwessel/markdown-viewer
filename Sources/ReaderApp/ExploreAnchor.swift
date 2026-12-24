@@ -6,10 +6,13 @@ import ReaderRendering
 /// focus changes nor another selection can move it to the other comparison pane.
 struct ExploreAnchor: Sendable {
     let document: URL
-    let root: URL
+    // A standalone pin has no search root. Its document's parent is never a grant.
+    let root: URL?
     let source: String
     let range: NSRange
     let contextRange: NSRange
+    // A rendered range can span hidden Markdown, including a link destination.
+    let requiresSourcePreview: Bool
 
     var highlight: String? {
         guard range != contextRange, let focus = Range(range, in: source) else { return nil }
@@ -92,32 +95,51 @@ extension ReaderWindow {
     }
 
     private var exploreDocumentRoot: URL? {
-        guard !comparison.isLoading,
-            let grant = openedProjectRoot, let root = relatedDocumentRoot,
+        guard eligibleExploreDocument, let grant = openedProjectRoot, let root = relatedDocumentRoot,
             root.pathComponents.starts(with: grant.pathComponents),
             let document = documentURL, document.pathComponents.starts(with: root.pathComponents),
-            ReaderView.isMarkdownFile(document), AssistantProjectSearch.canSuggest(in: root)
+            AssistantProjectSearch.canSuggest(in: root)
         else { return nil }
-        if comparison.isActive {
-            // Folder inventory requires a readable working file. In particular,
-            // an old blob on the deleted side alone cannot grant file access.
-            guard comparison.summaryInput != nil, availableOriginalURL == document
-            else { return nil }
-            return root
-        }
-        guard isReadingPassage, let readingSource, readingSource.utf8.count <= 512 * 1024 else { return nil }
-        if let writer {
-            guard writer.draft.fileURL == document,
-                writer.editor.string.utf8.count <= 512 * 1024
-            else { return nil }
-        }
         return root
     }
 
+    private var eligibleExploreDocument: Bool {
+        guard !comparison.isLoading, let document = documentURL, ReaderView.isMarkdownFile(document) else {
+            return false
+        }
+        if comparison.isActive {
+            // Folder inventory requires a readable working file. In particular,
+            // an old blob on the deleted side alone cannot grant file access.
+            return comparison.summaryInput != nil && availableOriginalURL == document
+        }
+        guard isReadingPassage, let readingSource, readingSource.utf8.count <= 512 * 1024 else { return false }
+        if let writer {
+            guard writer.draft.fileURL == document,
+                writer.editor.string.utf8.count <= 512 * 1024
+            else { return false }
+        }
+        return true
+    }
+
+    private var standaloneExploreDocument: Bool {
+        #if APP_STORE
+            return false
+        #else
+            return openedProjectRoot == nil && eligibleExploreDocument && availableOriginalURL != nil
+        #endif
+    }
+
+    var canExploreSelection: Bool {
+        window?.attachedSheet == nil && writer?.canPerformCommands != false
+            && (standaloneExploreDocument || exploreDocumentRoot != nil)
+    }
+
     func captureExploreAnchor() -> ExploreAnchor? {
-        guard let document = documentURL, let root = exploreRoot else { return nil }
+        guard let document = documentURL, canExploreSelection else { return nil }
+        let root = exploreRoot
         let position: PassagePosition
         let source: String
+        let surface: NSTextView
         var revision: ExploreAnchor.Revision?
         if let writer {
             guard writer.editor.selectedRanges.count == 1, !writer.editor.hasMarkedText(),
@@ -125,6 +147,7 @@ extension ReaderWindow {
             else { return nil }
             position = captured
             source = writer.editor.string
+            surface = writer.editor
         } else if let input = comparison.summaryInput {
             let panes = comparison.reviewContexts
             let last = (window as? ReaderHostWindow)?.lastFocusedReader
@@ -139,25 +162,32 @@ extension ReaderWindow {
             else { return nil }
             source = text
             position = .capture(pane.reader)
+            surface = pane.reader.textView
             revision = .init(id: input.id, snapshot: input.snapshot, previous: previous)
         } else {
             guard let readingSource, reader.selectedPassageRange != nil else { return nil }
             position = .capture(reader)
             source = readingSource
+            surface = reader.textView
         }
         guard let range = position.selection, range.length > 0, let span = Range(range, in: source),
-            source[span].contains(where: { !$0.isWhitespace })
+            source[span].contains(where: { !$0.isWhitespace }),
+            let visible = Range(surface.selectedRange(), in: surface.string)
         else { return nil }
         return ExploreAnchor(
             document: document, root: root, source: source, range: range,
-            contextRange: ExploreAnchor.context(for: range, in: source), position: position, draft: writer?.draft,
+            contextRange: root == nil ? range : ExploreAnchor.context(for: range, in: source),
+            requiresSourcePreview: !surface.string[visible].utf8.elementsEqual(source[span].utf8),
+            position: position, draft: writer?.draft,
             revision: revision)
     }
 
     /// Dock focus and text selection are deliberately irrelevant here. Recheck
     /// the editor buffer as well as the saved baseline, even after undo or Save As.
     func exploreAnchorIsCurrent(_ anchor: ExploreAnchor) -> Bool {
-        guard documentURL == anchor.document, exploreDocumentRoot == anchor.root else { return false }
+        guard documentURL == anchor.document,
+            anchor.root == nil ? standaloneExploreDocument : exploreDocumentRoot == anchor.root
+        else { return false }
         if let revision = anchor.revision, let input = comparison.summaryInput {
             return revision.matches(input.snapshot)
                 && MarkdownDraft.matches(
@@ -182,7 +212,7 @@ extension ReaderWindow {
 
     @discardableResult
     func restoreExploreAnchor(_ anchor: ExploreAnchor) -> Bool {
-        guard exploreRoot == anchor.root, exploreAnchorIsCurrent(anchor), let window else { return false }
+        guard canExploreSelection, exploreAnchorIsCurrent(anchor), let window else { return false }
         if anchor.isComparison, let id = comparison.summaryInput?.id {
             return comparison.restoreExplorePassage(id, position: anchor.position, earlier: anchor.previous)
         }
@@ -244,7 +274,7 @@ extension ReaderWindow {
             position.selection = item.range
             let pin = ExploreAnchor(
                 document: item.url, root: root, source: source, range: item.range,
-                contextRange: item.range, position: position, draft: nil, revision: nil)
+                contextRange: item.range, requiresSourcePreview: false, position: position, draft: nil, revision: nil)
             relatedPassages.startReview(pin, evidence: related, retained: retained, needsRanking: needsRanking)
         }
         return true

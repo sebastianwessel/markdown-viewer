@@ -14,6 +14,8 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
     let reader: ReaderView
     let comparison: DocumentReviewSession
     var reviewContent: NSView?
+    var reviewContentTitle: String?
+    var revealedReviewTabBar = false
     var onCloseReviewContent: (() -> Void)?
     private lazy var toolbarController = ReaderToolbar(
         reader: self, files: contents, find: find, ask: #selector(askAssistant),
@@ -113,6 +115,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
     private var pendingSaveRefresh: URL?
     private var pendingBranchRefresh: URL?
     var onOpenSourceTab: ((URL) -> ReaderWindow?)?
+    var onOpenComparisonTab: (() -> ReaderWindow?)?
     var onOpenDocument: (() -> Void)?
     var onSetup: (() -> Void)?
     var onOpenFile: ((URL, ReaderOpenDestination) -> Void)? {
@@ -385,7 +388,6 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
         NotificationCenter.default.addObserver(
             self, selector: #selector(localReviewChanged), name: LocalDocumentReview.changed, object: nil)
         comparison.installExploreActions(owner: self)
-        reader.selectionRelatedHelp = RelatedPassageController.selectionHelp
         reader.selectionRelated = { [weak self] in self?.relatedPassages.selectionAction() }
         sidebar.relatedForHeading = { [weak self] id in self?.relatedPassages.headingAction(id: id) }
         reader.selectionHistory = { [weak self] in
@@ -481,7 +483,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
             window?.title = knowledgeString("check") + " · " + folder.root.lastPathComponent
             window?.tab.toolTip = folder.root.path
         }
-        presentReviewBrief(view) { [weak self] in self?.relatedPassages.cancel() }
+        presentReviewBrief(view, title: knowledgeString("check")) { [weak self] in self?.relatedPassages.cancel() }
     }
 
     func hideFolderReview(_ view: NSView) {
@@ -944,32 +946,84 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
         }
     }
 
+    /// Once the result occupies the tab, opening a file is a visit. Never
+    /// fall through to replacing the result if a requested tab fails to open.
+    private func visitFromReview(
+        _ item: URL, fragment: String? = nil, fromSidebar: Bool, comment: PullRequestComment.Anchor? = nil
+    ) -> Bool {
+        guard reviewContent != nil || exploreActive else { return false }
+        let change = repositoryStatus.change(at: item)
+        let comparing = comparison.isActive || (fromSidebar && reviewSidebar.isShowingChangedFiles)
+        let compare = change != nil && (comparing || change?.status == .deleted)
+        guard compare ? onOpenComparisonTab != nil : onOpenSourceTab != nil else { return false }
+        guard window?.attachedSheet == nil else { return true }
+        if fromSidebar, let documentURL { reviewSidebar.revealFile(documentURL) }
+        let target: ReaderWindow?
+        if compare, let change {
+            target = comparisonTab(for: change, comment: comment)
+        } else {
+            let url = item.resolvingSymlinksInPath()
+            guard Self.isReadableOriginal(url) else {
+                ProblemReporter.shared.present(CocoaError(.fileReadNoSuchFile), during: .opening, in: window)
+                return true
+            }
+            if exploreActive, let root = exploreRoot, url.pathComponents.starts(with: root.pathComponents) {
+                target = openExploreFile(url)
+            } else {
+                target = openReadingTab(for: url) { $0.readingVersion == FileVersion(url) }
+            }
+        }
+        if let target {
+            if let fragment { target.navigate(to: target.documentURL ?? item, fragment: fragment) }
+            target.rememberPassageReturn(to: self) {}
+        } else {
+            relatedPassages.list?.notice(passageString("unavailable"))
+        }
+        return true
+    }
+
+    /// Preserve the original baseline, including removed paths with no working
+    /// file. Only a pinned snapshot of the same pair can be reused.
+    private func comparisonTab(for change: GitChange, comment: PullRequestComment.Anchor?) -> ReaderWindow? {
+        let baseline = comparison.isActive ? comparison.baseline : .workingTree
+        let pull = activePull
+        if let snapshot = comparison.summaryInput?.snapshot, let head = snapshot.currentCommit,
+            let existing = reusableSourceTab(
+                for: change.url,
+                matching: { candidate in
+                    guard candidate.comparison.baseline == baseline,
+                        let other = candidate.comparison.summaryInput?.snapshot,
+                        other.currentCommit == head, other.baseCommit == snapshot.baseCommit,
+                        other.targetCommit == snapshot.targetCommit, candidate.activePull?.number == pull?.number
+                    else { return false }
+                    return true
+                })
+        {
+            if let comment { existing.followPullComment(comment) }
+            return existing
+        }
+        guard let target = onOpenComparisonTab?(), target !== self, target.documentURL == nil,
+            target.writer == nil, target.reviewContent == nil, target.window?.attachedSheet == nil
+        else { return nil }
+        let entry = ReaderHistory.Entry(
+            url: change.url, review: .init(baseline: baseline), snapshotRoot: change.root)
+        var next = target.history
+        guard next.navigate(to: entry, leaving: nil, load: target.load) else { return nil }
+        target.pullContext = pull.map { (change.root, baseline, $0) }
+        // Inspecting a source shouldn't start a second chat. A user who
+        // later opens Assistant here has an independent, non-reusable tab.
+        target.compareInspector = target.inspector.state
+        target.finishNavigation(next)
+        if let comment {
+            target.reviewingFiles = true
+            target.repositoryStatus.deferReview(at: change.url, comment: comment)
+        }
+        return target
+    }
+
     private func openSidebarFile(_ item: URL) {
         guard window?.attachedSheet == nil else { return }
-        if documentURL == nil, exploreActive, let folder = relatedPassages.folder, folder.authorized,
-            !reviewSidebar.isShowingChangedFiles, let onOpenSourceTab, Self.isReadableOriginal(item)
-        {
-            if let target = onOpenSourceTab(item), target !== self {
-                target.rememberPassageReturn(to: self) { [weak folder] in folder?.refresh(delayed: true) }
-            }
-            return
-        }
-        // Keep the investigation visible in its original tab. Changed Files
-        // still has its own revision-aware comparison path.
-        if exploreActive, !reviewSidebar.isShowingChangedFiles, onOpenSourceTab != nil,
-            let documentURL, let root = exploreRoot, ReaderView.isMarkdownFile(item),
-            item.resolvingSymlinksInPath().pathComponents.starts(with: root.pathComponents),
-            Self.isReadableOriginal(item)
-        {
-            reviewSidebar.revealFile(documentURL)
-            guard item.resolvingSymlinksInPath() != documentURL else { return }
-            if let sibling = openExploreFile(item.resolvingSymlinksInPath()) {
-                sibling.rememberPassageReturn(to: self) {}
-            } else {
-                relatedPassages.list?.notice(passageString("unavailable"))
-            }
-            return
-        }
+        if visitFromReview(item, fromSidebar: true) { return }
         if let writer {
             if let documentURL { reviewSidebar.revealFile(documentURL) }
             guard item != documentURL else { return }
@@ -1284,6 +1338,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
     func navigate(
         to url: URL, fragment: String? = nil, fromSidebar: Bool = false, discoveryReturn: UUID? = nil
     ) {
+        if discoveryReturn == nil, visitFromReview(url, fragment: fragment, fromSidebar: fromSidebar) { return }
         guard window?.attachedSheet == nil, canLeaveDocument() else { return }
         // An earlier snapshot may still link to a file by its pre-rename path.
         let change = fromSidebar || comparison.isActive ? repositoryStatus.change(at: url) : nil
@@ -1411,10 +1466,12 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
             : (entry.snapshotRoot != nil || ReaderRepositoryStatus.repository(containing: entry.url) != nil
                 ? "comparison.deletedDocument" : "reader.unavailableFile")
         try reader.showDocument(original ?? localized(fallback), at: entry.url)
-        closeReviewBrief()
         passageReturn = nil
         comparison.stopReadingHistory()
         assistantSession.display(reloading: reloading && documentURL == entry.url ? original : nil, version: version)
+        // A selected-files review can survive a save in a sibling editor.
+        // Its model either rechecks remaining proposals or disables stale actions.
+        if !reloading || activeAssistant == nil { closeReviewBrief() }
         relatedPassages.cancel()
         readingVersion = version
         localReview.reset()
@@ -1975,21 +2032,34 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
         let from = origin.documentURL
         let chat = assistant != nil
         let resumable = origin.relatedPassages.folder?.authorized == true
-        let visit = !chat && self !== origin && (origin.exploreActive || resumable)
-        let context = resumable ? knowledgeString("check") : passageString("related")
+        // The same analysis view can be explicitly closed and opened again.
+        // Bind Back to its original mount, never to a later presentation.
+        let content = self !== origin ? origin.reviewContent?.superview : nil
+        // A folder report can be hidden and resumed. Its investigation identity
+        // survives the view, unlike the mount of a closed AI or PR review.
+        let reviewVisit = content != nil && !(resumable && origin.exploreActive)
+        let reviewRevision = origin.activeAssistant?.analysis.revision
+        let visit = reviewVisit || (!chat && self !== origin && (origin.exploreActive || resumable))
+        let context = origin.reviewContentTitle ?? (resumable ? knowledgeString("check") : passageString("related"))
         let title = chat ? assistantString("Back to Assistant") : localized("Back") + " · " + context
         let investigation = visit ? origin.relatedPassages.investigationIdentity : nil
         let pinned = investigation != nil
         let point = PassageReturn(
-            explorer: chat ? nil : origin,
+            explorer: chat && !visit ? nil : origin,
             title: title,
-            valid: { [weak self, weak origin, weak assistant, weak investigation] in
+            valid: { [weak self, weak origin, weak assistant, weak investigation, weak content] in
                 guard let self, let origin, origin.documentURL == from else { return false }
                 if visit {
-                    guard origin.exploreActive || (resumable && origin.relatedPassages.hasWorkspace),
-                        let host = origin.window, host.tabGroup === window?.tabGroup,
+                    guard let host = origin.window, host.tabGroup === window?.tabGroup,
                         host.tabGroup != nil
                     else { return false }
+                    if reviewVisit {
+                        return content != nil && origin.reviewContent?.superview === content
+                            && origin.activeAssistant?.analysis.revision == reviewRevision
+                    }
+                    guard origin.exploreActive || (resumable && origin.relatedPassages.hasWorkspace) else {
+                        return false
+                    }
                     if pinned && investigation == nil { return false }
                     return origin.relatedPassages.investigationIdentity === investigation
                 }
@@ -2313,6 +2383,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
                 report: report, summary: sidebar.summary,
                 openFile: { url in
                     guard let owner = current() else { return }
+                    if owner.visitFromReview(url, fromSidebar: true) { return }
                     owner.closeReviewBrief()
                     if url != owner.documentURL { owner.sidebar.summary.onOpenChange?(id, url) }
                 },
@@ -2320,6 +2391,13 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
                 inspect: { comment in
                     guard let owner = current() else { return }
                     guard let anchor = comment.location(on: pull) else { return owner.pullComments() }
+                    if let file = owner.changedFiles.values.first(where: {
+                        $0.path.utf8.elementsEqual(anchor.path.utf8)
+                    }),
+                        owner.visitFromReview(file.url, fromSidebar: true, comment: anchor)
+                    {
+                        return
+                    }
                     owner.closeReviewBrief()
                     owner.followPullComment(anchor)
                 },
@@ -2352,7 +2430,9 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
                 close: { current()?.closeReviewBrief() }))
         host.sizingOptions = []
         host.identifier = NSUserInterfaceItemIdentifier("PullReviewReport")
-        presentReviewBrief(host) { [weak self] in self?.pullReport = nil }
+        presentReviewBrief(host, title: String(format: summaryString("prFiles"), pull.number)) { [weak self] in
+            self?.pullReport = nil
+        }
         pullReport = report
         if canDockAssistant {
             openAssistant(automatic: true)
@@ -2719,6 +2799,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
     func windowDidBecomeKey(_ notification: Notification) {
         relatedPassages.resumeSourcePopover()
         relatedPassages.folder?.refresh(delayed: true)
+        if reviewContent != nil { activeAssistant?.revalidateSources() }
         if passageReturn?.valid() == false { passageReturn = nil }
         if sourceVisit != nil { updateReturnTitle() }
         defer { prepareReadingReview() }

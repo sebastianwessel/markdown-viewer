@@ -31,6 +31,7 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
     private var highlight: String?
     private var pinRange: NSRange?
     private var pinRevision: String?
+    var presentCanvas: ((EvidencePages) -> Bool)?
     private let evidence = NSHostingView<EvidencePages?>(rootView: nil)
     private let evidenceWidget = NSHostingView<EvidencePages?>(rootView: nil)
     var reviewFix: ((KnowledgeFix) -> Void)? {
@@ -108,7 +109,7 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
 
     func pin(_ anchor: ExploreAnchor) {
         pinned = true
-        historical = anchor.historical
+        historical = anchor.historical && anchor.root != nil
         highlight = anchor.highlight
         pinRange = anchor.range
         pinRevision = anchor.isDraft || anchor.isComparison ? anchor.label : nil
@@ -281,6 +282,8 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
         if historical { messages.append(passageString("historical")) }
         if partial {
             messages.append(coverageText)
+        } else if pinned && folder == nil {
+            messages.append(passageString("selectionOnlyHelp"))
         } else if pinned && rows.count == 1 {
             messages.append(passageString("empty"))
         } else if !pinned {
@@ -294,11 +297,12 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
     private var coverageText = ""
     private(set) var rows = [RelatedPassage]()
 
-    func configure(root: URL, impact: Bool, canAttach: Bool, document: URL? = nil) {
+    func configure(root: URL?, impact: Bool, canAttach: Bool, document: URL? = nil) {
         self.document = document
         folder = root
         _ = view
-        titleField.stringValue = passageString(impact ? "impact" : "related") + " · ⁨" + root.lastPathComponent + "⁩"
+        let title = passageString(impact ? "impact" : "related")
+        titleField.stringValue = title + ((root ?? document).map { " · ⁨" + $0.lastPathComponent + "⁩" } ?? "")
         table.setAccessibilityLabel(titleField.stringValue)
         self.canAttach = canAttach
         attach.isHidden = true
@@ -391,10 +395,9 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
         enlarge.heightAnchor.constraint(equalToConstant: ReaderChrome.actionSize).isActive = true
         evidence.identifier = .init("ExploreEvidence")
         evidence.sizingOptions = []
-        evidence.widthAnchor.constraint(equalToConstant: ReaderChrome.actionSize).isActive = true
         evidence.heightAnchor.constraint(equalToConstant: ReaderChrome.actionSize).isActive = true
         evidence.isHidden = true
-        let actions = NSStackView(views: [attach, ask, NSView(), evidence, show])
+        let actions = NSStackView(views: [attach, ask, NSView(), show])
         actionsHeight = actions.heightAnchor.constraint(equalToConstant: 30)
         // AppKit detaches hidden arranged views on its next layout pass.
         // Collapsing this row cannot require a 28-point button to be zero high.
@@ -423,11 +426,12 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
         evidenceWidget.sizingOptions = []
         evidenceWidget.heightAnchor.constraint(equalToConstant: 55).isActive = true
         evidenceWidget.isHidden = true
-        let header = NSStackView(views: [heading, introduction, evidenceWidget])
+        let header = NSStackView(views: [heading, introduction, evidenceWidget, evidence])
         header.orientation = .vertical
         header.alignment = .leading
         header.spacing = 4
         heading.widthAnchor.constraint(equalTo: header.widthAnchor).isActive = true
+        evidence.widthAnchor.constraint(equalTo: header.widthAnchor).isActive = true
         evidenceWidget.widthAnchor.constraint(equalTo: header.widthAnchor).isActive = true
         introduction.widthAnchor.constraint(equalTo: header.widthAnchor).isActive = true
         for item in [header, columns] {
@@ -611,17 +615,18 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
         updateActions()
     }
 
-    func display(_ index: RelatedPassageIndex, selection: RelatedPassage?) {
+    func display(_ index: RelatedPassageIndex?, selection: RelatedPassage?) {
         emptyHint.isHidden = true
-        partial = index.partial || index.sampled
-        coverageText = index.coverage.summary(sampled: index.sampled)
+        let matches = index?.matches ?? []
+        partial = index.map { $0.partial || $0.sampled } ?? false
+        coverageText = index.map { $0.coverage.summary(sampled: $0.sampled) } ?? passageString("selectionOnlyHelp")
         status.toolTip = coverageText
         status.setAccessibilityHelp(coverageText)
-        guard !index.matches.isEmpty || (selection != nil && pinned) else {
+        guard !matches.isEmpty || (selection != nil && pinned) else {
             fail(partial ? coverageText : passageString("empty"))
             return
         }
-        let candidates = [selection].compactMap { $0 } + index.matches
+        let candidates = [selection].compactMap { $0 } + matches
         snapshot.removeAll()
         previews.removeAll(keepingCapacity: true)
         recommended.removeAll()
@@ -649,7 +654,7 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
         status.stringValue = statusHint
         table.reloadData()
         table.selectRowIndexes(
-            IndexSet(integer: selection == nil || index.matches.isEmpty ? 0 : 1), byExtendingSelection: false)
+            IndexSet(integer: selection == nil || matches.isEmpty ? 0 : 1), byExtendingSelection: false)
         updateActions()
         if !body.isHiddenOrHasHiddenAncestor,
             dismiss == nil || (initialFocus != nil && view.window?.firstResponder === initialFocus)
@@ -661,7 +666,8 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
     }
 
     private func relativePath(_ url: URL) -> String {
-        url.pathComponents.dropFirst(folder?.pathComponents.count ?? 0).joined(separator: "/")
+        guard let folder else { return url.lastPathComponent }
+        return url.pathComponents.dropFirst(folder.pathComponents.count).joined(separator: "/")
     }
 
     private func updatePresentation() {
@@ -837,7 +843,7 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
         attach.isEnabled = ready
 
         updateEvidence(row)
-        actionsHeight?.constant = attach.isHidden && ask.isHidden && show.isHidden && evidence.isHidden ? 0 : 30
+        actionsHeight?.constant = attach.isHidden && ask.isHidden && show.isHidden ? 0 : 30
         guard !excerpt.isHidden else { return }
         guard previewRow != row, let text = excerpt.documentView as? NSTextView else { return }
         previewRow = row
@@ -858,7 +864,7 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
             let source = rows.first, source.reason == .selection
         else { return hideWidget() }
         let matches = selected.sorted().compactMap { rows.indices.contains($0) ? rows[$0] : nil }
-        guard !matches.isEmpty else { return hideWidget() }
+        guard body.isHidden || currentFix != nil else { return hideWidget() }
         // The controller already verified the pin and its definition. A row
         // can still be unchecked before the next asynchronous lookup starts.
         let proposal = currentFix.flatMap { fix in
@@ -885,6 +891,7 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
             focus: proposal == nil ? pinRange : nil, revision: pinRevision,
             suppliesDefinition: proposal != nil, fix: proposal,
             next: proposal == nil && switchSurface != nil ? ask : nil, widget: true, openDraft: review,
+            presentCanvas: presentCanvas,
             onOpen: { [weak self] item in
                 guard let self, table.isEnabled else { return }
                 guard let match = rows.first(where: { $0.overlaps(item) }) else { return }
@@ -910,7 +917,7 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
             source: source, related: selection ? Array(rows.dropFirst()) : [],
             path: { [weak self] item in self?.relativePath(item.url) ?? item.url.lastPathComponent },
             focus: selection ? pinRange : nil, revision: selection ? pinRevision : nil,
-            launcherOnly: true, initialIndex: max(0, row - 1),
+            launcherOnly: true, initialIndex: max(0, row - 1), presentCanvas: presentCanvas,
             onOpen: { [weak self] item in
                 guard let self, table.isEnabled, rows.contains(where: { $0.sameSource(as: item) }) else { return }
                 open?(item)
@@ -978,7 +985,8 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
                 + selected.sorted().compactMap {
                     rows.indices.contains($0) ? relativePath(rows[$0].url) : nil
                 }
-            let context = passageString(selected.isEmpty ? "explainPinHint" : "explainHint")
+            let context = passageString(
+                folder == nil ? "selectionOnlyHelp" : selected.isEmpty ? "explainPinHint" : "explainHint")
             disclosure.toolTip = ([context] + paths).joined(separator: "\n")
         }
         disclosure.setAccessibilityHelp(disclosure.toolTip)

@@ -27,13 +27,13 @@ final class MarkdownWritingTextView: NSTextView {
         dismissExplore()
         guard let window, window.firstResponder === self, trigger == nil,
             let owner = window.windowController as? ReaderWindow, owner.writer?.editor === self,
-            selectedRanges.count == 1, selectedRange().length > 0, owner.exploreRoot != nil,
+            selectedRanges.count == 1, selectedRange().length > 0, owner.canExploreSelection,
             let span = Range(selectedRange(), in: string), string[span].contains(where: { !$0.isWhitespace })
         else { return }
         let label = passageString("related")
         let button = NSButton(title: label, target: self, action: #selector(exploreSelection))
         ReaderChrome.configureAction(button, title: label, symbol: "safari")
-        if let help = RelatedPassageController.selectionHelp {
+        if let help = owner.relatedPassages.selectionHelp {
             button.toolTip = help
             button.setAccessibilityHelp(help)
         }
@@ -92,7 +92,7 @@ final class MarkdownWritingTextView: NSTextView {
                 withTitle: passageString("related"), action: #selector(ReaderWindow.showRelatedPassages(_:)),
                 keyEquivalent: "", at: 0)
             item.target = owner
-            item.toolTip = RelatedPassageController.selectionHelp
+            item.toolTip = owner.relatedPassages.selectionHelp
         }
         return result
     }

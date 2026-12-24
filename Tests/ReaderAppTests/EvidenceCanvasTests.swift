@@ -4,6 +4,45 @@ import XCTest
 
 @testable import ReaderApp
 
+/// A control can enter an AppKit tracking loop inside mouseDown. Make the
+/// release available to that loop, or deliver it directly if none ran.
+@MainActor
+private final class EvidenceGesture: NSObject {
+    var pending = [NSEvent]()
+
+    @objc func track(_ timer: Timer) {
+        for event in pending.reversed() { NSApp.postEvent(event, atStart: true) }
+        pending.removeAll()
+    }
+}
+
+@MainActor
+func sendEvidenceClick(at point: NSPoint, in window: NSWindow, dragBy offset: CGSize? = nil) throws {
+    var location = point
+    func event(_ type: NSEvent.EventType) throws -> NSEvent {
+        try XCTUnwrap(
+            NSEvent.mouseEvent(
+                with: type, location: location, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
+    }
+    let press = try event(.leftMouseDown)
+    let gesture = EvidenceGesture()
+    if let offset {
+        location.x += offset.width
+        location.y += offset.height
+        gesture.pending.append(try event(.leftMouseDragged))
+    }
+    gesture.pending.append(try event(.leftMouseUp))
+    let timer = Timer(
+        timeInterval: 0.01, target: gesture, selector: #selector(EvidenceGesture.track(_:)), userInfo: nil,
+        repeats: false)
+    RunLoop.main.add(timer, forMode: .eventTracking)
+    window.sendEvent(press)
+    timer.invalidate()
+    for next in gesture.pending { window.sendEvent(next) }
+}
+
 @MainActor
 final class EvidenceCanvasTests: XCTestCase {
     private let atlas = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
@@ -17,23 +56,33 @@ final class EvidenceCanvasTests: XCTestCase {
     }
 
     private func click(_ point: NSPoint, in view: NSView, dragBy offset: CGSize? = nil) throws {
-        let window = try XCTUnwrap(view.window)
-        var location = view.convert(point, to: nil)
-        func send(_ type: NSEvent.EventType) throws {
-            let event = try XCTUnwrap(
-                NSEvent.mouseEvent(
-                    with: type, location: location, modifierFlags: [],
-                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
-                    context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
-            window.sendEvent(event)
+        try sendEvidenceClick(at: view.convert(point, to: nil), in: XCTUnwrap(view.window), dragBy: offset)
+    }
+
+    func testClickReleasesAnAppKitTrackingLoopBeforeMouseDownReturns() throws {
+        try XCTSkipUnless(CGSessionCopyCurrentDictionary() != nil, "Requires a window session.")
+        final class TrackingView: NSView {
+            var releases = 0
+            override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+            override func mouseDown(with event: NSEvent) {
+                let release = NSApp.nextEvent(
+                    matching: .leftMouseUp, until: Date(timeIntervalSinceNow: 1), inMode: .eventTracking, dequeue: true)
+                XCTAssertEqual(release?.windowNumber, event.windowNumber)
+                if release != nil { releases += 1 }
+            }
+            override func mouseUp(with event: NSEvent) { releases += 1 }
         }
-        try send(.leftMouseDown)
-        if let offset {
-            location.x += offset.width
-            location.y += offset.height
-            try send(.leftMouseDragged)
-        }
-        try send(.leftMouseUp)
+        _ = NSApplication.shared
+        let panel = NSPanel(
+            contentRect: NSRect(x: 0, y: 0, width: 120, height: 100),
+            styleMask: [.titled], backing: .buffered, defer: false)
+        panel.isReleasedWhenClosed = false
+        defer { panel.close() }
+        let view = TrackingView()
+        panel.contentView = view
+        panel.orderBack(nil)
+        try click(NSPoint(x: 60, y: 50), in: view)
+        XCTAssertEqual(view.releases, 1)
     }
 
     private func viewport(in view: NSView?) -> EvidenceViewport? {
@@ -41,6 +90,34 @@ final class EvidenceCanvasTests: XCTestCase {
         if let scroll = view as? EvidenceViewport { return scroll }
         for child in view.subviews { if let scroll = viewport(in: child) { return scroll } }
         return nil
+    }
+
+    func testDisclosureOpensAndClosesFromTheFarEdgeOfItsRow() async throws {
+        try XCTSkipUnless(CGSessionCopyCurrentDictionary() != nil, "Requires a window session.")
+        _ = NSApplication.shared
+        let panel = NSPanel(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: false)
+        panel.isReleasedWhenClosed = false
+        defer { panel.close() }
+        var showing = false
+        let host = NSHostingView(
+            rootView: VStack(spacing: 0) {
+                ReviewDisclosure(title: "Source [1]") {
+                    Text("Check this value.")
+                        .onAppear { showing = true }
+                        .onDisappear { showing = false }
+                }
+                Spacer()
+            }.frame(width: 290, height: 110))
+        panel.contentView = host
+        panel.setContentSize(host.fittingSize)
+        panel.orderBack(nil)
+        host.layoutSubtreeIfNeeded()
+        let point = NSPoint(x: host.bounds.maxX - 6, y: host.isFlipped ? 14 : host.bounds.maxY - 14)
+        for expected in [true, false] {
+            try click(point, in: host)
+            for _ in 0..<100 where showing != expected { try await Task.sleep(for: .milliseconds(10)) }
+            XCTAssertEqual(showing, expected)
+        }
     }
 
     private func mounted(

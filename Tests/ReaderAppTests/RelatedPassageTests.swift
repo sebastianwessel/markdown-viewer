@@ -152,7 +152,12 @@ final class RelatedPassageTests: XCTestCase {
         view.setSelectedRange((view.string as NSString).range(of: "Friday"))
         owner.reader.finishSelection()
         let bar = try XCTUnwrap(owner.reader.selectionToolbar)
-        XCTAssertFalse(bar.buttons.contains { $0.title == passageString("related") })
+        #if APP_STORE
+            XCTAssertFalse(bar.buttons.contains { $0.title == passageString("related") })
+        #else
+            XCTAssertEqual(bar.buttons.first?.title, passageString("related"))
+            XCTAssertNil(owner.exploreRoot)
+        #endif
         try XCTUnwrap(bar.buttons.first { $0.title == title }).performClick(nil)
         let assistant = try XCTUnwrap(owner.activeAssistant)
         XCTAssertTrue(assistant.sharedContent.hasSuffix("Friday"))

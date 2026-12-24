@@ -9,7 +9,7 @@ func briefString(_ key: String) -> String {
 /// so a view reorder cannot move a checkmark or edit to another quotation.
 struct AssistantBrief {
     enum Group: String, CaseIterable {
-        case proposals, conflicts, questions, actions, decisions, facts
+        case conflicts, risks, questions, proposals, tasks, decisions, updates, facts
     }
 
     struct Section: Identifiable {
@@ -19,8 +19,8 @@ struct AssistantBrief {
 
     /// Only complete, approved saved files may supply the surrounding paragraphs
     /// shown by the page canvas. Excerpts and snapshots retain quote controls.
-    static func conflictPages(_ item: AssistantFindings.Item, in project: AssistantProject?) -> [RelatedPassage]? {
-        guard item.canCompare, let project, !project.excerptsOnly else { return nil }
+    static func sourcePages(_ item: AssistantFindings.Item, in project: AssistantProject?) -> [RelatedPassage]? {
+        guard !item.evidence.isEmpty, item.replacement == nil, let project, !project.excerptsOnly else { return nil }
         var pages = [RelatedPassage]()
         for citation in item.evidence {
             guard let file = project.sourceFile(for: citation), !file.snapshot, file.excerpt == nil,
@@ -51,12 +51,19 @@ struct AssistantBrief {
             switch item.kind {
             case .conflict: return .conflicts
             case .question: return .questions
-            case .risk, .task: return .actions
+            case .risk: return .risks
+            case .task: return .tasks
             case .decision: return .decisions
-            case .fact, .diagram, .interpretation: return .facts
+            case .fact, .diagram, .interpretation: return item.citesChange ? .updates : .facts
             }
         }
-        sections = Group.allCases.compactMap { key in
+        // A requested draft has its own approval step. Keep that batch
+        // together and first, ahead of findings from the previous analysis.
+        let order =
+            items.first?.isProposal == true
+            ? [Group.proposals] + Group.allCases.filter { $0 != .proposals }
+            : Group.allCases
+        sections = order.compactMap { key in
             grouped[key].map { Section(id: key, indices: $0) }
         }
     }
@@ -84,44 +91,59 @@ struct AssistantBriefHeader: View {
     let order: [Int]
 
     var body: some View {
-        let position = order.firstIndex(of: model.selection)
+        let heading = VStack(alignment: .leading, spacing: 2) {
+            Text(overviewString("analysis"))
+                .font(.title.weight(.semibold))
+                .accessibilityAddTraits(.isHeader)
+            Text(verbatim: context.scope)
+                .font(.body).foregroundStyle(.secondary)
+                .lineLimit(1).truncationMode(.middle).help(context.scope)
+                .frame(idealWidth: 150, alignment: .leading)
+        }
         VStack(spacing: 0) {
-            HStack(spacing: ReaderChrome.gap) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(overviewString("analysis"))
-                        .font(.title2.weight(.semibold))
-                        .accessibilityAddTraits(.isHeader)
-                    Text(verbatim: context.scope)
-                        .font(.callout).foregroundStyle(.secondary)
-                        .lineLimit(1).truncationMode(.middle).help(context.scope)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: ReaderChrome.gap) {
+                    heading
+                    Spacer(minLength: 0)
+                    controls
                 }
-                Spacer(minLength: 0)
-                if let showFiles = context.showFiles {
-                    Button(sidebarString("Changed files"), systemImage: "doc.on.doc", action: showFiles)
-                        .labelStyle(.iconOnly)
-                        .help(sidebarString("Changed files"))
-                        .disabled(model.stale || model.briefBusy)
+                VStack(alignment: .leading, spacing: 4) {
+                    heading
+                    controls.frame(maxWidth: .infinity, alignment: .trailing)
                 }
-                if let position, order.count > 1 {
-                    Text(String(format: overviewString("position"), position + 1, order.count))
-                        .font(.callout).monospacedDigit().foregroundStyle(.secondary)
-                        .lineLimit(1).fixedSize()
-                    ControlGroup {
-                        step(position - 1, title: overviewString("previous"), symbol: "chevron.up")
-                        step(position + 1, title: overviewString("next"), symbol: "chevron.down")
-                    }.fixedSize()
-                }
-                Button(action: context.close) {
-                    Image(systemName: "xmark")
-                        .frame(width: ReaderChrome.actionSize, height: ReaderChrome.actionSize)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain).reviewHover()
-                .accessibilityLabel(briefString("close")).help(briefString("close"))
             }
             .padding(.horizontal, ReaderChrome.inset).padding(.vertical, ReaderChrome.gap)
             Divider()
         }
+    }
+
+    private var controls: some View {
+        let position = order.firstIndex(of: model.selection)
+        return HStack(spacing: ReaderChrome.gap) {
+            if let showFiles = context.showFiles {
+                Button(sidebarString("Changed files"), systemImage: "doc.on.doc", action: showFiles)
+                    .labelStyle(.iconOnly)
+                    .help(sidebarString("Changed files"))
+                    .disabled(model.stale || model.briefBusy)
+            }
+            if let position, order.count > 1 {
+                Text(String(format: overviewString("position"), position + 1, order.count))
+                    .font(.body).monospacedDigit().foregroundStyle(.secondary)
+                    .lineLimit(1).fixedSize()
+                ControlGroup {
+                    step(position - 1, title: overviewString("previous"), symbol: "chevron.up")
+                    step(position + 1, title: overviewString("next"), symbol: "chevron.down")
+                }.fixedSize()
+            }
+            Button(action: context.close) {
+                Image(systemName: "xmark")
+                    .frame(width: ReaderChrome.actionSize, height: ReaderChrome.actionSize)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).reviewHover()
+            .accessibilityLabel(briefString("close")).help(briefString("close"))
+        }
+        .fixedSize()
     }
 
     private func step(_ position: Int, title: String, symbol: String) -> some View {

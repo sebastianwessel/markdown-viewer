@@ -30,7 +30,7 @@ private final class SourceDisclosure: NSObject, NSCopying {
         spacing.paragraphSpacing = 6
         return NSAttributedString(
             string: title,
-            attributes: [.link: self, .paragraphStyle: spacing, .font: NSFont.systemFont(ofSize: 13, weight: .medium)])
+            attributes: [.link: self, .paragraphStyle: spacing, .font: NSFont.systemFont(ofSize: 14, weight: .medium)])
     }
 }
 
@@ -217,7 +217,7 @@ final class AssistantTranscript: NSScrollView, NSTextViewDelegate, NSMenuItemVal
                     NSAttributedString(
                         string: "\n" + notice,
                         attributes: [
-                            .font: NSFont.systemFont(ofSize: 13), .foregroundColor: NSColor.secondaryLabelColor,
+                            .font: NSFont.systemFont(ofSize: 14), .foregroundColor: NSColor.secondaryLabelColor,
                             .paragraphStyle: Self.quoteStyle,
                         ]))
             }
@@ -251,7 +251,8 @@ final class AssistantTranscript: NSScrollView, NSTextViewDelegate, NSMenuItemVal
         previewStart = start
         if !text.isEmpty {
             _ = addSpeaker(thread.provider + " · " + overviewString("streaming"), user: false, to: storage)
-            storage.append(AssistantMarkdown.render(NSAttributedString(string: text, attributes: Self.body)))
+            storage.append(
+                AssistantMarkdown.render(NSAttributedString(string: text, attributes: Self.body), size: Self.textSize))
         }
         storage.endEditing()
         reveal = nil
@@ -286,7 +287,7 @@ final class AssistantTranscript: NSScrollView, NSTextViewDelegate, NSMenuItemVal
             NSAttributedString(
                 string: name + "\n",
                 attributes: [
-                    .paragraphStyle: style, .font: NSFont.systemFont(ofSize: 12, weight: .semibold),
+                    .paragraphStyle: style, .font: NSFont.systemFont(ofSize: 14, weight: .semibold),
                     .foregroundColor: user ? NSColor.labelColor : NSColor.secondaryLabelColor,
                 ]))
         return start
@@ -326,11 +327,14 @@ final class AssistantTranscript: NSScrollView, NSTextViewDelegate, NSMenuItemVal
     }
 
     private typealias Attributes = [NSAttributedString.Key: Any]
+    private static let textSize: CGFloat = 16
     private static let body: Attributes = {
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineSpacing = 3
         paragraph.paragraphSpacing = 2
-        return [.font: NSFont.systemFont(ofSize: 14), .paragraphStyle: paragraph, .foregroundColor: NSColor.textColor]
+        return [
+            .font: NSFont.systemFont(ofSize: textSize), .paragraphStyle: paragraph, .foregroundColor: NSColor.textColor,
+        ]
     }()
     private static let quoteStyle: NSParagraphStyle = {
         let style = NSMutableParagraphStyle()
@@ -338,10 +342,6 @@ final class AssistantTranscript: NSScrollView, NSTextViewDelegate, NSMenuItemVal
         style.lineSpacing = 2
         return style
     }()
-    private static let code = body.merging([.font: NSFont.monospacedSystemFont(ofSize: 12.5, weight: .regular)]) {
-        _, new in new
-    }
-
     private static func answer(
         _ turn: AssistantConversation.Turn, index: Int, includeSources: Bool = false, project: AssistantProject? = nil
     ) -> NSAttributedString {
@@ -362,7 +362,7 @@ final class AssistantTranscript: NSScrollView, NSTextViewDelegate, NSMenuItemVal
             original.addAttributes(
                 [
                     .link: Citation(turn: index, number: evidence.number), .toolTip: tooltip,
-                    .font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .semibold),
+                    .font: NSFont.monospacedDigitSystemFont(ofSize: 14, weight: .semibold),
                 ], range: range)
             guard includeSources else { continue }
             let name = file.flatMap { project?.displayName($0) } ?? ""
@@ -371,18 +371,18 @@ final class AssistantTranscript: NSScrollView, NSTextViewDelegate, NSMenuItemVal
             details.append(
                 NSAttributedString(
                     string: "[\(evidence.number)]" + (name.isEmpty ? "" : " " + name),
-                    attributes: [.link: link, .toolTip: tooltip, .font: NSFont.systemFont(ofSize: 13, weight: .medium)])
+                    attributes: [.link: link, .toolTip: tooltip, .font: NSFont.systemFont(ofSize: 14, weight: .medium)])
             )
             // Quoted Markdown is literal. In particular it cannot mint a second link.
             details.append(
                 NSAttributedString(
                     string: (name.isEmpty ? "  " : "\n") + evidence.quote,
                     attributes: [
-                        .font: NSFont.systemFont(ofSize: 13), .foregroundColor: NSColor.secondaryLabelColor,
+                        .font: NSFont.systemFont(ofSize: 14), .foregroundColor: NSColor.secondaryLabelColor,
                         .paragraphStyle: Self.quoteStyle,
                     ]))
         }
-        let answer = NSMutableAttributedString(attributedString: AssistantMarkdown.render(original))
+        let answer = NSMutableAttributedString(attributedString: AssistantMarkdown.render(original, size: textSize))
         if details.length > 0 {
             answer.append(NSAttributedString(string: "\n", attributes: body))
             answer.append(SourceDisclosure(details).label)

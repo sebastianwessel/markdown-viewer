@@ -5,11 +5,13 @@ extension ReaderWindow {
         guard let tab = window?.tab else { return }
         // AppKit still owns truncation, selection, hover, drag and close. Clearing
         // the override restores the live document title, including future renames.
-        guard relatedPassages.isExploring, let documentURL else {
+        let label = reviewContentTitle ?? (relatedPassages.isExploring ? passageString("related") : nil)
+        guard let label else {
             if tab.attributedTitle != nil { tab.attributedTitle = nil }
             return
         }
-        let title = passageString("related") + " · ⁨" + documentURL.lastPathComponent + "⁩"
+        let name = documentURL?.lastPathComponent ?? treeRoot?.lastPathComponent ?? window?.title
+        let title = label + (name.map { " · ⁨" + $0 + "⁩" } ?? "")
         if tab.attributedTitle?.string != title { tab.attributedTitle = NSAttributedString(string: title) }
     }
 
@@ -41,13 +43,22 @@ extension ReaderWindow {
     /// Explore and Assistant both validate a citation before requesting a tab.
     /// Check the displayed revision before switching to an existing reader.
     func openReadingTab(for url: URL, matching matches: (ReaderWindow) -> Bool) -> ReaderWindow? {
+        if let candidate = reusableSourceTab(for: url, matching: { $0.isReadingPassage && matches($0) }) {
+            return candidate
+        }
+        guard let sibling = onOpenSourceTab?(url), sibling !== self else { return nil }
+        updateExploreTabAppearance()
+        return sibling
+    }
+
+    func reusableSourceTab(for url: URL, matching matches: (ReaderWindow) -> Bool) -> ReaderWindow? {
         guard let host = window else { return nil }
         for tab in host.tabGroup?.windows ?? [] where tab !== host {
             guard let candidate = tab.windowController as? ReaderWindow,
                 candidate.documentURL == url, candidate.treeRoot == treeRoot,
                 candidate.openedProjectRoot == openedProjectRoot, candidate.projectIdentity == projectIdentity,
                 openedProjectRoot == nil || projectAccessCurrent,
-                candidate.isReadingPassage, candidate.writer == nil,
+                candidate.reviewContent == nil, candidate.writer == nil,
                 candidate.activeAssistant == nil, candidate.activeCommentIntent == nil,
                 !candidate.relatedPassages.isExploring, !candidate.relatedPassages.hasWorkspace,
                 candidate.relatedPassages.list == nil,
@@ -57,9 +68,7 @@ extension ReaderWindow {
             tab.makeKeyAndOrderFront(nil)
             return candidate
         }
-        guard let sibling = onOpenSourceTab?(url), sibling !== self else { return nil }
-        updateExploreTabAppearance()
-        return sibling
+        return nil
     }
 
     private func displays(_ item: RelatedPassage) -> Bool {

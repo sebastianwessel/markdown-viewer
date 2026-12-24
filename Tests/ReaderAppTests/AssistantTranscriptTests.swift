@@ -108,6 +108,27 @@ final class AssistantTranscriptTests: XCTestCase {
         XCTAssertEqual(view.textView.string, reply)
     }
 
+    func testReplySizeIsStableFromPreviewToFormattedAnswerAndPlainFollowUp() throws {
+        let view = makeTranscript()
+        func font(_ fragment: String) throws -> NSFont {
+            let text = view.textView.attributedString()
+            let range = try XCTUnwrap(text.string.range(of: fragment))
+            let index = NSRange(range, in: text.string).location
+            return try XCTUnwrap(text.attribute(.font, at: index, effectiveRange: nil) as? NSFont)
+        }
+        let first = Turn(question: "What changed?", answer: "**Heading** and `timeout`")
+        view.show([], provider: "Test", pending: first.question)
+        view.preview(first.answer)
+        let size = try font("Heading").pointSize
+        XCTAssertGreaterThan(size, NSFont.systemFontSize)
+        XCTAssertEqual(try font("What changed?").pointSize, size)
+        view.show([first, Turn(question: "Why?", answer: "Answer")], provider: "Test", pending: nil)
+        XCTAssertEqual(try font("Heading").pointSize, size)
+        XCTAssertEqual(try font("Answer").pointSize, size)
+        XCTAssertTrue(try font("timeout").isFixedPitch)
+        XCTAssertGreaterThanOrEqual(try font("timeout").pointSize, NSFont.systemFontSize)
+    }
+
     func testCitationsPreserveMarkdownOffsetsAndActivateEarlierTurns() throws {
         let view = makeTranscript()
         let raw = "### 🧭 Amber\n\n- **Rollback** [1]\n- Check `service` [2]. Plain [1] and [web](https://example.org)."

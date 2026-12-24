@@ -1,7 +1,9 @@
 "proposals" = "修改建议";
 "conflicts" = "矛盾之处";
 "questions" = "待解答的问题";
-"actions" = "风险与任务";
+"risks" = "风险";
+"tasks" = "任务";
+"updates" = "变更内容";
 "decisions" = "决定和澄清";
 "facts" = "关键事实与背景";
 "close" = "关闭概览";

@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import XCTest
 
 @testable import ReaderApp
@@ -20,18 +21,21 @@ final class AssistantBriefTests: XCTestCase {
             [question] Who owns the change? [[cite:North.]]
             [fact] Direction [[cite:South.]]
             [decision] Ship day [[cite:Friday.]]
+            [task] Confirm the schedule [[cite:Friday.]]
             [task] Correct the casing [[cite:North.]] => NORTH.
             """, source: source)
         let model = AssistantOverview()
         model.grouped = true
         model.load(source: source, turn: result)
         let groups = model.brief
-        XCTAssertEqual(groups.sections.map(\.id), [.proposals, .conflicts, .questions, .actions, .decisions, .facts])
+        XCTAssertEqual(
+            groups.sections.map(\.id), [.conflicts, .risks, .questions, .proposals, .tasks, .decisions, .facts])
         XCTAssertEqual(groups.order.sorted(), Array(model.visible))
-        let proposal = try XCTUnwrap(groups.order.first)
-        XCTAssertEqual(model.selection, proposal)
+        let proposal = try XCTUnwrap(groups.sections.first(where: { $0.id == .proposals })?.indices.first)
         XCTAssertEqual(model.findings.items[proposal].replacement, "NORTH.")
         let conflict = try XCTUnwrap(groups.sections.first(where: { $0.id == .conflicts })?.indices.first)
+        XCTAssertEqual(model.selection, conflict)
+        XCTAssertEqual(model.openInterpretations.first, "Which direction?")
         let revision = model.revision
         var sent = [AssistantOverview.Action]()
         model.onAction = { sent.append($0) }
@@ -39,15 +43,51 @@ final class AssistantBriefTests: XCTestCase {
         guard case .compare(let passages) = sent.first else { return XCTFail("No comparison") }
         XCTAssertEqual(passages.map(\.quote), ["North.", "South."])
         model.mark(conflict, .reviewed, revision: revision)
+        XCTAssertEqual(model.openInterpretations.first, "A weekend delay")
         XCTAssertEqual(model.selection, conflict)
         XCTAssertNil(model.status[proposal])
+        let edit = turn("Suggested route [[cite:South.]]", source: source)
+        model.reviewProposals(
+            .init(question: "Change it", answer: edit.answer, evidence: edit.evidence, proposals: [1: "East."]),
+            source: source, project: nil, partial: false)
+        XCTAssertEqual(model.brief.sections.first?.id, .proposals)
+        XCTAssertTrue(model.findings.items[model.selection].isProposal)
+        let former = try XCTUnwrap(model.brief.sections.first(where: { $0.id == .conflicts })?.indices.first)
+        XCTAssertEqual(model.status[former], .reviewed)
         model.load(source: "New text", turn: turn("[question] A new question?", source: "New text"))
         XCTAssertEqual(model.brief.sections.map(\.id), [.questions])
         model.perform(.compare, at: conflict, revision: revision)
         XCTAssertEqual(sent.count, 1)
     }
 
-    func testConflictCanvasUsesOnlyApprovedWholeFilesAndOriginalOffsets() throws {
+    func testOnlyCitedChangedGitLinesBecomeUpdatesAndDoNotCountAsWork() throws {
+        let patch = "--- a/guide.md\n+++ b/guide.md\n@@ -1,2 +1,2 @@\n ## Dispatch\n-North.\r\n+South.\r\n"
+        let result = turn(
+            """
+            The destination changed.
+            [fact] Current route [[cite:South.]]
+            [fact] Unchanged heading [[cite:Dispatch]]
+            [fact] Old route [[cite:-North.]]
+            [fact] Header [[cite:+++ b/guide.md]]
+            [decision] Agreed direction [[cite:South.]]
+            [question] Who owns it? [[cite:South.]]
+            [fact] Unverified change [[cite:+West.]]
+            """, source: patch)
+        let model = AssistantOverview()
+        model.grouped = true
+        model.isDiff = true
+        model.load(source: patch, turn: result)
+        XCTAssertEqual(model.brief.sections.map(\.id), [.questions, .decisions, .updates, .facts])
+        XCTAssertEqual(model.aiRemaining, 1)
+        let updates = try XCTUnwrap(model.brief.sections.first(where: { $0.id == .updates }))
+        XCTAssertEqual(updates.indices.map { model.findings.items[$0].text }, ["Current route", "Old route"])
+        XCTAssertEqual(model.findings.items[model.selection].kind, .question)
+        model.isDiff = false
+        model.load(source: patch, turn: result)
+        XCTAssertEqual(model.brief.sections.map(\.id), [.questions, .decisions, .facts])
+    }
+
+    func testSourceCanvasUsesOnlyApprovedWholeFilesAndOriginalOffsets() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -66,13 +106,21 @@ final class AssistantBriefTests: XCTestCase {
             return try XCTUnwrap(findings.items.first)
         }
         let item = try conflict(project)
-        let pages = try XCTUnwrap(AssistantBrief.conflictPages(item, in: project))
+        let pages = try XCTUnwrap(AssistantBrief.sourcePages(item, in: project))
         XCTAssertEqual(pages.map(\.url), passages.map(\.url))
         XCTAssertEqual(pages.map(\.range), passages.map(\.range))
+        let single = AssistantFindings.Item(kind: .fact, text: "Direction", evidence: [item.evidence[1]])
+        let context = try XCTUnwrap(AssistantBrief.sourcePages(single, in: project))
+        XCTAssertEqual(context.map(\.range), [passages[1].range])
+        XCTAssertEqual(context.map(\.url), [passages[1].url])
+        var proposed = single
+        proposed.replacement = "Other"
+        XCTAssertNil(AssistantBrief.sourcePages(proposed, in: project))
+        XCTAssertNil(AssistantBrief.sourcePages(.init(kind: .fact, text: "Missing", evidence: []), in: project))
         let limited = try XCTUnwrap(AssistantProject(passages: passages))
-        XCTAssertNil(AssistantBrief.conflictPages(try conflict(limited), in: limited))
+        XCTAssertNil(AssistantBrief.sourcePages(try conflict(limited), in: limited))
         let reversed = try XCTUnwrap(AssistantProject(Array(passages.map(\.url).reversed())))
-        XCTAssertNil(AssistantBrief.conflictPages(item, in: reversed))
+        XCTAssertNil(AssistantBrief.sourcePages(item, in: reversed))
         try Data("Use the station entrance.".utf8).write(to: passages[0].url)
         XCTAssertNil(project.resolve(item.evidence[0]))
     }
@@ -101,6 +149,18 @@ final class AssistantBriefTests: XCTestCase {
         model.onOpenReviewedDraft = { _ in approvals += 1 }
         model.approveCanvasDraft(fix, at: 0, revision: token)
         XCTAssertEqual(approvals, 1)
+    }
+
+    func testLongPullScopeAndNavigationStackWhenTheOverviewNarrows() {
+        _ = NSApplication.shared
+        let context = AssistantBriefContext(
+            scope: briefString("pull") + " · " + String(repeating: "file", count: 40) + ".md",
+            showFiles: {}, close: {})
+        let header = AssistantBriefHeader(context: context, model: AssistantOverview(), order: Array(0..<256))
+        let narrow = NSHostingView(rootView: header.frame(width: 290)).fittingSize
+        let wide = NSHostingView(rootView: header.frame(width: 620)).fittingSize
+        XCTAssertGreaterThan(narrow.height, wide.height)
+        XCTAssertEqual(narrow.width, 290, accuracy: 1)
     }
 
     func testPinnedPullIsLabelledPerFileAndPreparedAnalysisDoesNotTakeOver() throws {
@@ -218,10 +278,67 @@ final class AssistantBriefTests: XCTestCase {
         XCTAssertTrue(chat.analysis === model)
         XCTAssertEqual(model.selection, index)
         XCTAssertEqual(panel.question.string, "The duty lead will meet the driver.")
+        let files = try XCTUnwrap(window.contentViewController as? NSSplitViewController)
+        let sidebar = try XCTUnwrap(files.splitViewItems.first?.viewController as? ReviewSidebar)
+        let inspector = try XCTUnwrap(files.splitViewItems.last?.viewController as? ContentsSidebar)
+        let route = root.resolvingSymlinksInPath().appendingPathComponent("route.md")
+        try Data("# Route\n\nUse the depot entrance.".utf8).write(to: route)
+        var tabs = [ReaderWindow]()
+        defer {
+            reader.onOpenSourceTab = nil
+            for tab in tabs { tab.close() }
+        }
+        reader.onOpenSourceTab = { destination in
+            guard let tab = try? ReaderWindow(url: destination), let host = tab.window else { return nil }
+            host.setFrameAutosaveName("")
+            window.addTabbedWindow(host, ordered: .above)
+            tab.showWindow(nil)
+            tabs.append(tab)
+            return tab
+        }
+        let group = try XCTUnwrap(window.tabGroup)
+        XCTAssertTrue(group.isTabBarVisible)
+        XCTAssertTrue(window.tab.attributedTitle?.string.contains(assistantString("Findings")) == true)
+        XCTAssertTrue(window.tab.attributedTitle?.string.contains("dispatch.md") == true)
+        inspector.showOutline()
+        XCTAssertFalse(inspector.showsChat)
+        XCTAssertTrue(reader.reviewContent === mounted)
+        inspector.showNotes()
+        XCTAssertTrue(inspector.showsNotes)
+        XCTAssertTrue(reader.reviewContent === mounted)
+        sidebar.onOpenFile?(route)
+        let visit = try XCTUnwrap(tabs.first)
+        try await wait { group.selectedWindow === visit.window }
+        XCTAssertNil(visit.activeAssistant)
+        XCTAssertTrue(reader.reviewContent === mounted)
+        XCTAssertEqual(reader.documentURL, url.resolvingSymlinksInPath())
+        try await captureExploreWindow(try XCTUnwrap(visit.window), named: "brief-source-tabs")
+        visit.goBack(nil)
+        try await wait { group.selectedWindow === window }
+        reader.reader.onOpenDocument?(route, nil)
+        try await wait { group.selectedWindow === visit.window }
+        XCTAssertEqual(tabs.count, 1)
+        visit.goBack(nil)
+        try await wait { group.selectedWindow === window }
+        model.perform(.show, at: index, revision: model.revision)
+        let citation = try XCTUnwrap(tabs.last)
+        try await wait { group.selectedWindow === citation.window }
+        XCTAssertEqual(citation.documentURL, reader.documentURL)
+        XCTAssertTrue(inspector.showsChat)
+        XCTAssertTrue(reader.reviewContent === mounted)
+        XCTAssertTrue(reader.activeAssistant === chat)
+        XCTAssertEqual(panel.question.string, "The duty lead will meet the driver.")
+        XCTAssertEqual(model.selection, index)
+        let back = NSMenuItem(title: "", action: #selector(ReaderWindow.goBack(_:)), keyEquivalent: "[")
+        XCTAssertTrue(citation.validateMenuItem(back))
+        group.selectedWindow = window
         panel.reviewDisclosure.performClick(nil)
         XCTAssertNil(reader.reviewContent)
+        XCTAssertNil(window.tab.attributedTitle)
+        XCTAssertFalse(citation.validateMenuItem(back))
         panel.reviewDisclosure.performClick(nil)
         XCTAssertTrue(reader.reviewContent === mounted)
+        XCTAssertFalse(citation.validateMenuItem(back), "Reopening an overview cannot restore a retired Back action")
         XCTAssertEqual(try Data(contentsOf: url), Data(source.utf8))
         XCTAssertEqual(calls, 1)
     }

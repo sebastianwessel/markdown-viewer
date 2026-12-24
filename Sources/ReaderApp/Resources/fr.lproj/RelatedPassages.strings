@@ -1,6 +1,7 @@
 "related" = "Explorer";
 "exploreSelection" = "Explorer la sélection";
 "selectionHelp" = "Recherchez des passages liés et demandez une explication à votre assistant s’il est disponible. Pour consulter les sources au préalable, utilisez la boussole.";
+"selectionOnlyHelp" = "Demandez à votre assistant d’expliquer uniquement le texte sélectionné. Les autres fichiers ne seront pas consultés.";
 "choosePassage" = "Sélectionnez du texte et cliquez sur « Explorer » à côté de la sélection pour trouver des passages liés.";
 "impact" = "Examiner les répercussions";
 "linked" = "Lien dans ce fichier";
