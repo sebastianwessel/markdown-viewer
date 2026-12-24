@@ -145,4 +145,29 @@ final class BranchOverviewTests: XCTestCase {
         XCTAssertNil(overview.currentFile)
         XCTAssertFalse(overview.running)
     }
+    func testInterruptedFileCanBeRetriedWithoutLosingCompletedAnswers() async throws {
+        let overview = try fixture()
+        overview.prepare()
+        try await waitForBatch(overview)
+        let paths = overview.preview.compactMap { $0.prompt == nil ? nil : $0.path }
+        let first = try XCTUnwrap(paths.first)
+        let failed = try XCTUnwrap(paths.last)
+        for file in paths { overview.setIncluded(file == first || file == failed, path: file) }
+        overview.start { prompt in
+            if prompt.contains(first) { return "Checked" }
+            throw CocoaError(.fileReadUnknown)
+        }
+        try await waitForBatch(overview)
+        XCTAssertNotNil(overview.failure)
+        XCTAssertEqual(overview.selected, [failed])
+        XCTAssertNil(overview.answers[failed])
+        overview.start { prompt in
+            XCTAssertTrue(prompt.contains(failed))
+            return "Recovered"
+        }
+        try await waitForBatch(overview)
+        XCTAssertNil(overview.failure)
+        XCTAssertEqual(overview.answers[first]?.text, "Checked")
+        XCTAssertEqual(overview.answers[failed]?.text, "Recovered")
+    }
 }

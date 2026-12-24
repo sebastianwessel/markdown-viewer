@@ -1,6 +1,6 @@
-"title" = "チームの決定を確認";
+"title" = "変更案を確認";
 "question" = "質問";
-"decision" = "合意した文言または決定事項";
+"decision" = "検討する返信";
 "documents" = "確認する書類";
 "related" = "関連書類";
 "discussed" = "ここで議論";

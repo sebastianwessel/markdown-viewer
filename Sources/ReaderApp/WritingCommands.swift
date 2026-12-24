@@ -81,7 +81,8 @@ extension WritingWindow: NSMenuItemValidation, NSToolbarItemValidation {
     @objc func redoMarkdown(_ sender: Any?) { performHistory(redo: true) }
 
     private func canChangeHistory(redo: Bool) -> Bool {
-        guard canPerformCommands, let manager = editor.undoManager, !manager.isUndoing, !manager.isRedoing
+        guard mode == .edit, canPerformCommands, let manager = editor.undoManager, !manager.isUndoing,
+            !manager.isRedoing
         else { return false }
         return redo ? manager.canRedo : manager.canUndo
     }
@@ -104,7 +105,7 @@ extension WritingWindow: NSMenuItemValidation, NSToolbarItemValidation {
 
     @objc func findInDocument(_ sender: NSMenuItem) {
         guard validateMenuItem(sender) else { return }
-        editor.performTextFinderAction(sender)
+        visibleText.performTextFinderAction(sender)
     }
 
     func updateWritingStylePicker(compact: Bool) {
@@ -242,19 +243,25 @@ extension WritingWindow: NSMenuItemValidation, NSToolbarItemValidation {
     func updateWritingToolbar() {
         updateDraftControls()
         for item in host?.toolbar?.items ?? [] {
+            if [Tool.modes, Tool.undo, Tool.redo, Tool.insert, Tool.format].contains(item.itemIdentifier) {
+                item.isHidden = mode != .edit || readerOwner?.workspaceDestination != .work
+            }
+            if item.itemIdentifier == ReaderToolbar.findID {
+                item.isHidden = mode == .edit || readerOwner?.workspaceDestination != .work
+            }
             if item.itemIdentifier == Tool.modes { (item as? NSToolbarItemGroup)?.selectedIndex = live ? 0 : 1 }
         }
     }
 
     private var canFormat: Bool {
-        canPerformCommands && host?.firstResponder === editor && editor.selectedRanges.count == 1
+        mode == .edit && canPerformCommands && host?.firstResponder === editor && editor.selectedRanges.count == 1
     }
 
     func validateToolbarItem(_ item: NSToolbarItem) -> Bool {
         if item.itemIdentifier == Tool.undo || item.itemIdentifier == Tool.redo {
             return canChangeHistory(redo: item.itemIdentifier == Tool.redo)
         }
-        if item.itemIdentifier == Tool.modes { return canPerformCommands && !largeDocument }
+        if item.itemIdentifier == Tool.modes { return mode == .edit && canPerformCommands && !largeDocument }
         if item.itemIdentifier == Tool.insert || item.itemIdentifier == Tool.format { return canFormat }
         return canPerformCommands
     }
@@ -287,10 +294,10 @@ extension WritingWindow: NSMenuItemValidation, NSToolbarItemValidation {
             item.title = writingString(task?.checked == true ? "reopenTask" : "completeTask")
             return task != nil
         case #selector(findInDocument(_:)):
-            return canPerformCommands && editor.allowsFindAction(item)
+            return canPerformCommands && visibleText.allowsFindAction(item)
         case #selector(toggleSource(_:)):
             item.title = writingString(live ? "sourceMode" : "liveMode")
-            return canPerformCommands && !largeDocument
+            return mode == .edit && canPerformCommands && !largeDocument
         case #selector(saveMarkdown(_:)): return canPerformCommands && (hasChanges || draft.fileURL == nil)
         default: break
         }

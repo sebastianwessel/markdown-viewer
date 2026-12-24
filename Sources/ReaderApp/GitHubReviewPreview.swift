@@ -65,7 +65,7 @@ struct GitHubReviewPreview {
     }
 
     init(
-        root: URL, drafts: [ReviewDraft], files: [File], head: String, mergeBase: String?,
+        root: URL, drafts: [ReviewDraft], files: [File], head: String, mergeBase: String?, verbatim: Bool = false,
         readBlob: (String, String) -> Data?
     ) {
         self.head = head
@@ -77,11 +77,17 @@ struct GitHubReviewPreview {
             let note = draft.note
             guard let path = CheckpointFile.path(of: draft.url.standardizedFileURL, in: root) else { continue }
             let body: String
-            switch note.intent {
-            case .note: continue
-            case .change: body = gitHubReviewString("Suggested change") + " — " + note.comment
-            case .question: body = gitHubReviewString("Question") + " — " + note.comment
-            case .preserve: body = gitHubReviewString("Keep") + " — " + note.comment
+            if verbatim {
+                body = note.comment
+            } else {
+                switch note.intent {
+                case .note: continue
+                case .change:
+                    let separator = note.comment.hasPrefix("```") ? "\n\n" : " — "
+                    body = gitHubReviewString("Suggested change") + separator + note.comment
+                case .question: body = gitHubReviewString("Question") + " — " + note.comment
+                case .preserve: body = gitHubReviewString("Keep") + " — " + note.comment
+                }
             }
 
             func location() -> Payload.Comment? {
@@ -122,7 +128,38 @@ struct GitHubReviewPreview {
         }
     }
 
-    // Keep replacements local to this preview. A new PR or refreshed head gets a fresh preview.
+    // A reloaded diff can reorder the comments or move a draft into the summary.
+    // Restore replacements only for the same verified message and source lines.
+    struct Suggestion {
+        fileprivate let head: String
+        fileprivate let draft: UUID
+        fileprivate let comment: Payload.Comment
+        fileprivate let original: String
+        fileprivate let replacement: String
+    }
+
+    var suggestions: [Suggestion] {
+        replacements.compactMap { index, replacement in
+            guard let original = originalLines(at: index) else { return nil }
+            return Suggestion(
+                head: head, draft: matchedDrafts[index].id, comment: comments[index],
+                original: original, replacement: replacement)
+        }
+    }
+
+    mutating func restore(_ saved: [Suggestion]) {
+        for item in saved where item.head == head {
+            let matches = matchedDrafts.indices.filter { matchedDrafts[$0].id == item.draft }
+            guard matches.count == 1, let index = matches.first,
+                comments[index].path.utf8.elementsEqual(item.comment.path.utf8),
+                comments[index].line == item.comment.line, comments[index].startLine == item.comment.startLine,
+                comments[index].body.utf8.elementsEqual(item.comment.body.utf8),
+                let source = originalLines(at: index), source.utf8.elementsEqual(item.original.utf8)
+            else { continue }
+            _ = suggest(item.replacement, at: index)
+        }
+    }
+
     private(set) var replacements: [Int: String] = [:]
 
     func originalLines(at index: Int) -> String? {
@@ -157,14 +194,18 @@ struct GitHubReviewPreview {
         return true
     }
 
+    static func suggestionBlock(_ replacement: String) -> String {
+        // A Markdown example may contain its own closing backticks.
+        let longest = replacement.utf8.split { $0 != 96 }.map(\.count).max() ?? 0
+        let fence = String(repeating: "`", count: max(3, longest + 1))
+        let lines = replacement.isEmpty ? "" : replacement + "\n"
+        return fence + "suggestion\n" + lines + fence
+    }
+
     private func outgoingComments() -> [Payload.Comment] {
         var result = comments
         for (index, replacement) in replacements {
-            // A Markdown example may contain its own closing backticks.
-            let longest = replacement.utf8.split { $0 != 96 }.map(\.count).max() ?? 0
-            let fence = String(repeating: "`", count: max(3, longest + 1))
-            let lines = replacement.isEmpty ? "" : replacement + "\n"
-            result[index].body += "\n\n" + fence + "suggestion\n" + lines + fence
+            result[index].body += "\n\n" + Self.suggestionBlock(replacement)
         }
         return result
     }

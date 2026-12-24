@@ -1,0 +1,12 @@
+"sent" = "In #%ld geteilt";
+"pending" = "Entwurf in #%ld";
+"unconfirmed" = "Versand in #%ld prüfen";
+"includeLinked" = "Verlinkte Datei hinzufügen";
+"missingLinked" = "Die verlinkte Datei „%@“ fehlt in dieser Auswahl.";
+"download" = "Laden und vergleichen";
+"downloadHelp" = "Lade die benötigten Versionen von GitHub. Deine Dateien und dein Branch bleiben unverändert.";
+"downloading" = "Versionen zum Vergleichen werden geladen …";
+"authorRequired" = "Dieser Pull Request stammt von einem anderen GitHub-Konto. Gib Feedback oder erstelle einen eigenen Pull Request.";
+"replyUpdate" = "Mit Update antworten …";
+"updateText" = "Ich habe das Dokument in %@ aktualisiert. Kannst du die neue Formulierung prüfen?";
+"earlierDrafts" = "Entwürfe aus früheren Versionen · Nur auf diesem Mac";

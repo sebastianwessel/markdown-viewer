@@ -7,6 +7,15 @@ enum GitHubReviewError: String, Error {
 
     var message: String { gitHubReviewString(rawValue) }
 
+    /// Only for a read or a failed check before sending. An unconfirmed write
+    /// always has its own recovery path.
+    static func retryableReadMessage(_ error: Error) -> String? {
+        guard let failure = error as? Self,
+            [.offline, .rateLimited, .cannotRead, .signIn, .insufficientAccess].contains(failure)
+        else { return nil }
+        return failure.message
+    }
+
     func message(for number: Int?) -> String {
         guard self == .missingRevisions, let number, number > 0 else { return message }
         return String(format: gitHubReviewString("fetchRevisions"), number)
@@ -36,6 +45,8 @@ actor GitHubReviewClient {
         let state: String
         let head: Branch
         let base: Branch
+        struct Author: Decodable, Equatable { let login: String }
+        var user: Author? = nil
 
         func belongs(to repository: String) -> Bool {
             number > 0 && base.repo?.name.lowercased() == repository.lowercased()
@@ -62,6 +73,12 @@ actor GitHubReviewClient {
     }
 
     private struct Review: Decodable {
+        enum CodingKeys: String, CodingKey {
+            case state, user, id
+            case commit = "commit_id"
+        }
+        let id: Int?
+        let commit: String?
         let state: String
         let user: User?
     }
@@ -269,15 +286,20 @@ actor GitHubReviewClient {
             ref: ref, name: "origin/" + pull.base.ref, isRemote: true, pinnedCommit: pull.base.sha)
     }
 
-    private func verifiedMergeBase(for pull: Pull, session: Session, drafts: [ReviewDraft]) throws -> String? {
+    private func verifiedMergeBase(
+        for pull: Pull, session: Session, drafts: [ReviewDraft], copies: GitHubCommentBatch? = nil
+    ) throws -> String? {
         let base = try? git(["merge-base", "--", pull.base.sha, pull.head.sha])
         guard session.isPinned else { return base }
         // Never let an unmatched note from a different branch slip into the opt-in summary.
         guard let base,
             drafts.allSatisfy({ draft in
-                guard let source = draft.note.source else { return false }
+                // Explicit working-file copies may be unpinned. Inline placement
+                // still needs a matching blob, path and diff in the preview.
+                guard let source = draft.note.source else { return copies != nil }
                 switch source.side {
                 case "current":
+                    if copies != nil, source.commit == nil, source.comparisonHead == nil { return true }
                     return source.commit == pull.head.sha
                         && (source.comparisonHead == nil || source.comparisonHead == pull.head.sha)
                 case "previous":
@@ -289,26 +311,38 @@ actor GitHubReviewClient {
         return base
     }
 
-    func preview(_ drafts: [ReviewDraft], pull: Pull, session: Session) throws -> GitHubReviewPreview {
+    func preview(_ requests: [ReviewDraft], pull: Pull, session: Session, copies: GitHubCommentBatch? = nil) throws
+        -> GitHubReviewPreview
+    {
+        // A selected batch is the complete scope, never an addition to folder feedback.
+        guard copies == nil || requests.isEmpty else { throw GitHubReviewError.stale }
+        let drafts = try copies?.prepare(root: root) ?? requests
         let files: [GitHubReviewPreview.File] = try pages("repos/\(session.repository)/pulls/\(pull.number)/files")
         try verify(pull, session: session, checkPending: true)
-        let base = try verifiedMergeBase(for: pull, session: session, drafts: drafts)
+        let base = try verifiedMergeBase(for: pull, session: session, drafts: drafts, copies: copies)
         return GitHubReviewPreview(
             root: root, drafts: drafts, files: files, head: pull.head.sha,
-            mergeBase: base
+            mergeBase: base, verbatim: copies != nil
         ) { revision, path in
             try? run(.git(["cat-file", "blob", revision + ":" + path]))
         }
     }
 
+    @discardableResult
     func create(
         _ payload: GitHubReviewPreview.Payload, pull: Pull, session: Session, drafts: [ReviewDraft],
+        copies: GitHubCommentBatch? = nil,
         willPost: @MainActor @Sendable () throws -> Void = {}
-    ) async throws {
+    ) async throws -> Int? {
         guard payload.commitID == pull.head.sha else { throw GitHubReviewError.stale }
-        if session.isPinned { _ = try verifiedMergeBase(for: pull, session: session, drafts: drafts) }
+        if session.isPinned { _ = try verifiedMergeBase(for: pull, session: session, drafts: drafts, copies: copies) }
         let input = try JSONEncoder().encode(payload)
-        do { try ReviewDraft.validate(drafts) } catch { throw GitHubReviewError.stale }
+        func validateSources() throws {
+            do {
+                if let copies { try copies.validate(drafts, root: root) } else { try ReviewDraft.validate(drafts) }
+            } catch { throw GitHubReviewError.stale }
+        }
+        try validateSources()
         try Task.checkCancellation()
         let store = ReviewCheckpointStore(root: root)
         guard let checkpoint = try? store.capture(drafts) else { throw GitHubReviewError.checkpoint }
@@ -318,7 +352,7 @@ actor GitHubReviewClient {
             try verify(pull, session: session, checkPending: true)
             try Task.checkCancellation()
             try await willPost()
-            do { try ReviewDraft.validate(drafts) } catch { throw GitHubReviewError.stale }
+            try validateSources()
             try Task.checkCancellation()
         } catch {
             try? store.delete(checkpoint)
@@ -339,8 +373,10 @@ actor GitHubReviewClient {
             throw GitHubReviewError.uncertain
         }
         guard let review = try? JSONDecoder().decode(Review.self, from: output),
-            review.state == (payload.event == nil ? "PENDING" : "COMMENTED"), review.user?.login == session.login
+            review.state == (payload.event == nil ? "PENDING" : "COMMENTED"), review.user?.login == session.login,
+            review.commit == nil || review.commit == payload.commitID
         else { throw GitHubReviewError.uncertain }
+        return review.id.flatMap { $0 > 0 ? $0 : nil }
     }
 
     #if !APP_STORE

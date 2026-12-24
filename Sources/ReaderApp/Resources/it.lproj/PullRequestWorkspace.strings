@@ -58,6 +58,7 @@
 "publishFailed" = "Impossibile creare la pull request. Controlla account, branch e permessi di scrittura. Copia la descrizione prima di chiudere.";
 "createHelp" = "La creazione diretta richiede l’accesso a GitHub CLI e branch aggiornati. Invia il tuo branch e scarica quello predefinito oppure continua nel browser.";
 "openOnly" = "Solo discussioni aperte (%ld)";
+"unknownThreads" = "Manca lo stato di alcune discussioni. Aggiorna per vedere quali sono ancora aperte.";
 "resolved" = "Risolta";
 "resolve" = "Risolvi su GitHub";
 "reopen" = "Riapri su GitHub";
@@ -69,8 +70,9 @@
 "threadUncertain" = "Controlla la discussione su GitHub prima di riprovare.";
 "threadRejected" = "GitHub ha rifiutato l’aggiornamento. Verifica l’accesso e aggiorna.";
 "deleteLines" = "Rimuovi le righe selezionate";
-"checkoutRequired" = "Passa all’ultimo commit del branch di origine della PR aperta. Per gli aggiornamenti servono un file Markdown tracciato e un branch nello stesso repository.";
-"changeRequired" = "Nessuna modifica salvata idonea. Salva prima le modifiche ai file Markdown tracciati.";
+"reviewPendingCommits" = "Impossibile verificare i commit locali. Prima di inviarli, controlla ogni commit e il branch della pull request nel tuo client Git.";
+"checkoutRequired" = "Apri l’ultima versione del ramo della richiesta pull in questo repository.";
+"changeRequired" = "Nessuna modifica Markdown salvata. Salva prima un documento nuovo o modificato.";
 "stagedFile" = "Il file ha modifiche nell’area di staging o opzioni speciali nell’indice. Controlla la voce nel client Git prima di riprovare.";
 "unsafeCheckout" = "Controlla blocchi Git, merge, hook, requisiti di firma o conversioni di file. Se il progetto li richiede, completa l’aggiornamento nel client Git.";
 "commitFailed" = "Impossibile confermare il commit locale. Verifica branch e file in Git prima di riprovare.";

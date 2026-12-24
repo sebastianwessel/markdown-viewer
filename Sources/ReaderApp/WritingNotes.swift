@@ -4,21 +4,30 @@ import SwiftUI
 /// A read-only view of open notes. Highlights are TextKit decorations, never draft attributes.
 @MainActor
 final class WritingNotes: NSObject, ObservableObject {
-    private weak var editor: MarkdownWritingTextView?
+    private weak var writer: WritingWindow?
+    private var editor: MarkdownWritingTextView? { writer?.editor }
     private var tracker: WritingNoteTracker
     @Published private(set) var entries: [WritingNoteTracker.Entry]
     @Published var visible = true { didSet { paint() } }
     private var scheduled = false
 
-    init(editor: MarkdownWritingTextView, notes: [ReviewNote], saved: Data) {
-        self.editor = editor
+    init(writer: WritingWindow, notes: [ReviewNote], saved: Data) {
+        self.writer = writer
         let source = String(decoding: saved, as: UTF8.self)
         tracker = WritingNoteTracker(notes: notes, source: source)
+        tracker.update(writer.editor.string)
         entries = tracker.entries
         super.init()
         NotificationCenter.default.addObserver(
             self, selector: #selector(changed(_:)),
-            name: NSTextStorage.didProcessEditingNotification, object: editor.textStorage)
+            name: NSTextStorage.didProcessEditingNotification, object: writer.editor.textStorage)
+        paint()
+    }
+
+    func refresh(notes: [ReviewNote], saved: Data) {
+        guard let editor, tracker.entries.map(\.note) != notes else { return }
+        tracker.refresh(notes: notes, source: String(decoding: saved, as: UTF8.self), current: editor.string)
+        entries = tracker.entries
         paint()
     }
 
@@ -42,7 +51,7 @@ final class WritingNotes: NSObject, ObservableObject {
         NotificationCenter.default.removeObserver(self)
         scheduled = false
         visible = false
-        editor = nil
+        writer = nil
     }
 
     private static let highlight = NSAttributedString.Key("WritingNoteHighlight")
@@ -74,10 +83,12 @@ final class WritingNotes: NSObject, ObservableObject {
     }
 
     func show(_ id: UUID) {
-        guard let editor, !editor.hasMarkedText(),
+        guard let writer, writer.canPerformCommands, let editor,
             let range = tracker.entries.first(where: { $0.note.id == id })?.range,
             NSMaxRange(range) <= editor.string.utf16.count
         else { return }
+        writer.showEditor()
+        guard writer.mode == .edit else { return }
         editor.window?.makeFirstResponder(editor)
         editor.setSelectedRange(range)
         editor.scrollRangeToVisible(range)

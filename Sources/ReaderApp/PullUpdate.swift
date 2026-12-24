@@ -1,21 +1,10 @@
 import Foundation
 import ReaderRendering
-import Synchronization
 
 struct PullUpdateFile: Sendable {
     let path: String
     let original: String?
     let current: String
-}
-
-// A reopened review owns a new client. Remember only positive evidence for
-// this exact push, in memory, without advancing origin before verification.
-private struct AcceptedPush: Hashable, Sendable {
-    let root: URL
-    let repository: String
-    let branch: String
-    let commit: String
-    static let receipts = Mutex(Set<AcceptedPush>())
 }
 
 struct PullUpdatePreview: Sendable {
@@ -32,18 +21,7 @@ struct PullUpdatePreview: Sendable {
     let pendingMessage: String?
     let base: GitHubReviewClient.Pull.Branch
     var unsavedTabs = 0
-
-    private func receipt(_ commit: String) -> AcceptedPush {
-        AcceptedPush(root: root, repository: repository, branch: branch, commit: commit)
-    }
-
-    func rememberPush(_ commit: String) {
-        AcceptedPush.receipts.withLock { _ = $0.insert(receipt(commit)) }
-    }
-
-    func pushAccepted(_ commit: String) -> Bool {
-        AcceptedPush.receipts.withLock { $0.contains(receipt(commit)) }
-    }
+    var topics: [PullUpdateTopic] = []
 
     var selectedFiles: [PullUpdateFile] {
         guard selection.last.map({ $0 < files.count }) != false else { return [] }
@@ -51,6 +29,7 @@ struct PullUpdatePreview: Sendable {
     }
 
     var message: String {
+        if let first = topics.first { return first.message }
         if let pendingMessage { return pendingMessage }
         if selection.count == 1, let file = selectedFiles.first {
             return String(
@@ -74,6 +53,18 @@ struct PullUpdatePreview: Sendable {
         return result
     }
 
+    /// Keep a handoff from approved drafts exact even if a different tab is active.
+    mutating func selectOnly(_ urls: Set<URL>) throws {
+        let paths = Set(urls.map { Data($0.standardizedFileURL.path.utf8) })
+        let matching = IndexSet(
+            files.indices.filter {
+                paths.contains(Data(root.appendingPathComponent(files[$0].path).path.utf8))
+            })
+        guard !matching.isEmpty, matching.count == paths.count, pendingCommit == nil || matching == selection
+        else { throw PullUpdateError.updateChanged }
+        selection = matching
+    }
+
     static func isValidSummary(_ summary: String) -> Bool {
         !summary.isEmpty && summary.count <= 256 && summary.rangeOfCharacter(from: .controlCharacters) == nil
             && !summary.contains(where: \.isNewline)
@@ -90,17 +81,18 @@ enum PullUpdateResult: Equatable, Sendable {
 }
 
 enum PullUpdateError: String, LocalizedError {
-    case checkoutRequired, changeRequired, stagedFile, unsafeCheckout, commitFailed, updateChanged, ambiguousPull,
+    case authorRequired, checkoutRequired, changeRequired, stagedFile, unsafeCheckout, commitFailed, updateChanged,
+        ambiguousPull,
         invalidSummary, unsavedDraft, selectFiles, updateTooLarge, branchSupport, branchExists, invalidBranch,
-        baseNotPushed, creationChanged, noProposedFiles, invalidDetails
-    var errorDescription: String? { pullRequestString(rawValue) }
+        baseNotPushed, creationChanged, noProposedFiles, invalidDetails, reviewPendingCommits
+    var errorDescription: String? { self == .authorRequired ? handoffString(rawValue) : pullRequestString(rawValue) }
 }
 
 extension GitHubReviewClient.Pull {
     func withHead(_ sha: String) -> Self {
         Self(
             number: number, title: title, state: state,
-            head: Branch(ref: head.ref, sha: sha, repo: head.repo), base: base)
+            head: Branch(ref: head.ref, sha: sha, repo: head.repo), base: base, user: user)
     }
 }
 
@@ -146,23 +138,36 @@ extension GitHubReviewClient {
             throw PullUpdateError.checkoutRequired
         }
         let author = try commitAuthor()
+        guard pull.user?.login.lowercased() == author.login.lowercased() else {
+            throw PullUpdateError.authorRequired
+        }
         let pending = checkout.head == pull.head.sha ? nil : checkout.head
         let pendingMessage = try pending.map { try local.summary(of: $0) }
-        let files = try local.reviewFiles(at: pull.head.sha, pending: pending, active: path, saved: saved)
+        let files = try local.reviewFiles(
+            at: pull.head.sha, pending: pending, active: path, saved: saved,
+            newPaths: pending == nil ? try PullUpdateGit.untrackedMarkdown(in: root) : nil)
         let selection: IndexSet
         if pending != nil {
             selection = IndexSet(files.indices)
-        } else if let index = files.firstIndex(where: { $0.path.utf8.elementsEqual(path.utf8) }) {
+        } else if let index = files.firstIndex(where: { $0.original != nil && $0.path.utf8.elementsEqual(path.utf8) }) {
             selection = [index]
         } else {
             selection = []
         }
-        let preview = PullUpdatePreview(
+        var preview = PullUpdatePreview(
             root: root, files: files, selection: selection, repository: checkout.repository, number: pull.number,
             branch: branch, head: pull.head.sha, login: author.login, email: author.email,
             pendingCommit: pending, pendingMessage: pendingMessage, base: pull.base)
         try local.validateCheckout(preview, commit: pending)
-        if let pending { try local.verifyCommit(pending, for: preview) }
+        if let pending {
+            try preview.recoverTopics(local)
+            do {
+                try local.verifyCommit(pending, for: preview)
+            } catch PullUpdateError.checkoutRequired {
+                // A net diff alone cannot establish which changes were approved per commit.
+                throw PullUpdateError.reviewPendingCommits
+            }
+        }
         return preview
     }
 
@@ -175,9 +180,11 @@ extension GitHubReviewClient {
         guard !preview.selectedFiles.isEmpty else { throw PullUpdateError.selectFiles }
         let pending = retry ?? preview.pendingCommit
         let summary = message.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard PullUpdatePreview.isValidSummary(summary) else { throw PullUpdateError.invalidSummary }
+        guard PullUpdatePreview.isValidSummary(summary),
+            preview.topics.first.map({ $0.message.utf8.elementsEqual(summary.utf8) }) != false
+        else { throw PullUpdateError.invalidSummary }
         guard root == preview.root, try origin() == preview.repository else { throw PullUpdateError.updateChanged }
-        guard let number = preview.number, !preview.selectedFiles.contains(where: { $0.original == nil }) else {
+        guard let number = preview.number else {
             throw PullUpdateError.updateChanged
         }
         let target = try PullRequestTarget(input: String(number), repository: preview.repository)
@@ -185,6 +192,7 @@ extension GitHubReviewClient {
             let author = try commitAuthor()
             let pull = try pullRequest(target)
             guard author.login == preview.login, author.email == preview.email,
+                pull.user?.login.lowercased() == author.login.lowercased(),
                 isSource(pull, repository: preview.repository, branch: preview.branch),
                 preview.base.matches(pull.base), try origin() == preview.repository
             else { throw PullUpdateError.updateChanged }
@@ -210,6 +218,7 @@ extension GitHubReviewClient {
         try local.validate(preview, commit: pending)
         let tracking = local.trackingTip(preview)
         func confirmed(_ commit: String) -> PullUpdateResult {
+            preview.clearTopics(commit)
             if let tracking { local.recordPush(preview, commit: commit, replacing: tracking) }
             return .pushed(commit)
         }
@@ -232,6 +241,7 @@ extension GitHubReviewClient {
         } else {
             do {
                 sha = try local.commit(preview, message: summary)
+                preview.rememberTopics(sha)
             } catch let failure as PullUpdateGit.Incomplete {
                 return .indexFailure(failure.commit)
             }

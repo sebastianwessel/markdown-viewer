@@ -59,7 +59,9 @@
 "largeDocument" = "大きな書類・ソースのみ";
 "commands" = "Markdownコマンド";
 "outlineHint" = "# とスペースで見出しを追加します。";
-"saveToRead" = "閲覧するには書類を保存してください。";
+"lastSaved" = "前回の保存";
+"draft" = "下書き";
+"emptyDocument" = "空の書類";
 "noLocalCopy" = "読み取れるローカルコピーがありません。";
 "noLocalCopyDetail" = "このタブで過去の版を表示するには、下書きを保存するか閉じてください。";
 "showNoteHighlights" = "ハイライトを表示";

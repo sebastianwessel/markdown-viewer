@@ -88,7 +88,7 @@
                         }
                         let reported = delayedPullHeads.isEmpty ? head : delayedPullHeads.removeFirst()
                         let data = """
-                            {"number":5,"title":"Rollback","state":"\(state)",
+                            {"number":5,"title":"Rollback","state":"\(state)","user":{"login":"alice"},
                             "head":{"ref":"docs/topic","sha":"\(reported)","repo":{"full_name":"\(source)"}},
                             "base":{"ref":"main","sha":"\(String(repeating:"c",count:40))","repo":{"full_name":"editor/docs"}}}
                             """
@@ -96,6 +96,57 @@
                     }
                 }
             }
+        }
+
+        func testReviewerCannotPrepareUpdatesEvenOnTheSameBranch() async throws {
+            let remote = Remote(head)
+            remote.login = "bob"
+            do {
+                _ = try await remote.client(root).prepareUpdate(file: file)
+                XCTFail("Prepared an update for someone else’s pull request")
+            } catch PullUpdateError.authorRequired {}
+            XCTAssertEqual(try git("rev-parse", "HEAD"), head)
+        }
+
+        func testLinkedNewFileIsOptionalAndRecoversAfterRejectedPush() async throws {
+            let added = root.appendingPathComponent("Return terms.md")
+            let unrelated = root.appendingPathComponent("Personal.md")
+            try Data("Return terms".utf8).write(to: added)
+            try Data("Not for review".utf8).write(to: unrelated)
+            let source = """
+                `[Literal](../Personal.md)`
+                [Remote](https://example.invalid/Personal.md)
+                [Return policy](../Return%20terms.md#timing)
+                """
+            try Data(source.utf8).write(to: second)
+            let remote = Remote(head)
+            let client = remote.client(root)
+            let newOnly = try await client.prepareUpdate(file: added)
+            XCTAssertTrue(newOnly.selection.isEmpty)
+            var draft = try await client.prepareUpdate(file: second)
+            XCTAssertEqual(draft.selectedFiles.map(\.path), ["docs/Guide [1].md"])
+            let links = PullLinkedFiles(draft)
+            let index = try XCTUnwrap(links.missing(in: draft))
+            XCTAssertEqual(draft.files[index].path, "Return terms.md")
+            XCTAssertThrowsError(try draft.selectOnly([root.appendingPathComponent("absent.md")]))
+            try draft.selectOnly([second, added])
+            XCTAssertNil(links.missing(in: draft))
+            let outcome = try await client.publishUpdate(draft, message: summary, retry: nil) { _, _ in
+                throw GitInspectionError.failed
+            }
+            let sha = try git("rev-parse", "HEAD")
+            XCTAssertEqual(outcome, .committed(sha))
+            let reopened = try await remote.client(root).prepareUpdate(file: second)
+            XCTAssertEqual(reopened.pendingCommit, sha)
+            XCTAssertEqual(Set(reopened.selectedFiles.map(\.path)), ["Return terms.md", "docs/Guide [1].md"])
+            XCTAssertEqual(try git("show", "HEAD:Return terms.md"), "Return terms")
+            XCTAssertEqual(try git("show", "HEAD:docs/Guide [1].md"), source)
+            XCTAssertThrowsError(try git("show", "HEAD:Personal.md"))
+            let result = try await client.publishUpdate(reopened, message: summary, retry: sha) { _, tip in
+                remote.head = tip
+            }
+            XCTAssertEqual(result, .pushed(sha))
+            XCTAssertEqual(try git("rev-parse", "HEAD^"), head)
         }
 
         func testRealPushOfTwoSelectedFilesKeepsUncheckedAndStagedWork() async throws {
@@ -115,7 +166,7 @@
             let remote = Remote(head)
             let client = remote.client(root)
             var preview = try await client.prepareUpdate(file: file)
-            XCTAssertEqual(preview.files.map(\.path), ["Guide [1].md", "Later.md", "docs/Guide [1].md"])
+            XCTAssertEqual(preview.files.map(\.path), ["Guide [1].md", "Later.md", "docs/Guide [1].md", "New.md"])
             XCTAssertEqual(preview.selection, [0])
             XCTAssertEqual(preview.selectedFiles.first?.original, before)
             XCTAssertEqual(preview.selectedFiles.first?.current, after)
@@ -169,7 +220,7 @@
             XCTAssertEqual(try git("diff", "--cached", "--name-only"), "Other.md")
             XCTAssertEqual(try git("diff", "--name-only"), "Later.md\nOther.md\ncode.swift")
             let remaining = try await client.prepareUpdate(file: file)
-            XCTAssertEqual(remaining.files.map(\.path), ["Later.md"])
+            XCTAssertEqual(remaining.files.map(\.path), ["Later.md", "New.md"])
             XCTAssertTrue(remaining.selection.isEmpty)
         }
 

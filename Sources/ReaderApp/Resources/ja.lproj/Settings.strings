@@ -32,7 +32,9 @@
 "state.insufficientAccess" = "アクセスが拒否されました。アカウントの権限を確認してください。";
 "state.ready" = "使用可能";
 "state.unavailable" = "確認できませんでした。接続を確認してからやり直してください。";
+"gitUnavailable" = "このMacでGitを確認できませんでした。Appleのコマンドラインツールを確認してから再スキャンしてください。";
 "newChat" = "新規チャット";
+"noAssistants" = "利用可能なアシスタントがありません。「ツール」で設定を確認してください。";
 "noDestination" = "利用できません。別のアシスタントを選んでください。";
 "newChatDestination" = "新規チャットでは%@を使用します。";
 "blockedDestination" = "%@との共有はオフです。";

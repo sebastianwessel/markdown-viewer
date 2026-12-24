@@ -22,7 +22,7 @@ final class ReaderSelectionActionsTests: XCTestCase {
         XCTAssertTrue(window.makeFirstResponder(view.textView))
         view.selectionActions = {
             ReaderSelectionActions(
-                commentTitle: "Kommentar", highlightTitle: "Privat markieren", comment: {}, highlight: {})
+                commentTitle: "Kommentar", comment: {})
         }
         return (window, view)
     }
@@ -39,15 +39,15 @@ final class ReaderSelectionActionsTests: XCTestCase {
             }
             view.selectionActions = {
                 ReaderSelectionActions(
-                    commentTitle: "Kommentar", highlightTitle: "Privat markieren",
+                    commentTitle: "Kommentar",
                     askAssistant: ("Assistenten fragen", { calls.append("ask") }),
-                    comment: { calls.append("comment") }, highlight: { calls.append("highlight") })
+                    comment: { calls.append("comment") })
             }
             let range = NSRange(location: 0, length: 3)
             view.textView.setSelectedRange(range)
             view.finishSelection()
             let bar = try XCTUnwrap(view.selectionToolbar, "Width \(width)")
-            let labels = ["Verwandte Textstellen", "Kommentar", "Privat markieren", "Assistenten fragen"]
+            let labels = ["Verwandte Textstellen", "Kommentar", "Assistenten fragen"]
             XCTAssertEqual(bar.buttons.map { $0.accessibilityLabel() }, labels)
             let anchor = try XCTUnwrap(view.selectionAnchorRect(for: range))
             XCTAssertFalse(anchor.intersects(bar.frame))
@@ -66,7 +66,7 @@ final class ReaderSelectionActionsTests: XCTestCase {
             XCTAssertTrue(calls.isEmpty)
             view.finishSelection()
             let reduced = try XCTUnwrap(view.selectionToolbar)
-            XCTAssertEqual(reduced.buttons.map(\.title), [labels[1], labels[2], labels[3]])
+            XCTAssertEqual(reduced.buttons.map(\.title), [labels[1], labels[2]])
             try XCTUnwrap(reduced.buttons.last).performClick(nil)
             XCTAssertEqual(calls, ["ask"])
             XCTAssertEqual(view.selectedPassageRange, range)
@@ -83,8 +83,8 @@ final class ReaderSelectionActionsTests: XCTestCase {
         var changes: [String] = []
         view.selectionActions = {
             ReaderSelectionActions(
-                commentTitle: "Kommentar", highlightTitle: "Privat markieren",
-                comment: { changes.append("comment") }, highlight: { changes.append("highlight") })
+                commentTitle: "Kommentar",
+                comment: { changes.append("comment") })
         }
         text.setSelectedRange(selected)
         XCTAssertNil(view.selectionToolbar)
@@ -95,7 +95,7 @@ final class ReaderSelectionActionsTests: XCTestCase {
         let anchor = try XCTUnwrap(view.selectionAnchorRect(for: selected))
         XCTAssertFalse(toolbar.frame.intersects(anchor))
         XCTAssertTrue(text.visibleRect.contains(toolbar.frame))
-        XCTAssertEqual(toolbar.buttons.map { $0.accessibilityLabel() }, ["Kommentar", "Privat markieren"])
+        XCTAssertEqual(toolbar.buttons.map { $0.accessibilityLabel() }, ["Kommentar"])
         for button in toolbar.buttons {
             XCTAssertEqual(button.imagePosition, .imageLeading)
             XCTAssertGreaterThanOrEqual(button.frame.width, button.fittingSize.width)
@@ -109,8 +109,8 @@ final class ReaderSelectionActionsTests: XCTestCase {
         XCTAssertNil(view.pendingSelectionComment)
         view.finishSelection()
         let active = try XCTUnwrap(view.selectionToolbar)
-        _ = active.buttons[1].accessibilityPerformPress()
-        XCTAssertEqual(changes, ["comment", "highlight"])
+        _ = active.buttons[0].accessibilityPerformPress()
+        XCTAssertEqual(changes, ["comment", "comment"])
         XCTAssertTrue(window.firstResponder === text)
         XCTAssertEqual(text.selectedRange(), selected)
         XCTAssertEqual(text.string, content)
@@ -148,8 +148,8 @@ final class ReaderSelectionActionsTests: XCTestCase {
         XCTAssertNil(view.selectionToolbar)
         view.selectionActions = {
             ReaderSelectionActions(
-                commentTitle: "Comment", highlightTitle: "Highlight",
-                comment: { XCTFail("Stale callback") }, highlight: { XCTFail("Stale callback") })
+                commentTitle: "Comment",
+                comment: { XCTFail("Stale callback") })
         }
         old.buttons[0].performClick(nil)
     }
@@ -161,8 +161,8 @@ final class ReaderSelectionActionsTests: XCTestCase {
         var opened = 0
         view.selectionActions = {
             ReaderSelectionActions(
-                commentTitle: "Comment", highlightTitle: "Highlight", autoCompose: true,
-                comment: { opened += 1 }, highlight: { XCTFail() })
+                commentTitle: "Comment", autoCompose: true,
+                comment: { opened += 1 })
         }
         text.setSelectedRange((text.string as NSString).range(of: " "))
         view.finishSelection()
@@ -184,9 +184,8 @@ final class ReaderSelectionActionsTests: XCTestCase {
         view.finishSelection()
         let toolbar = try XCTUnwrap(view.selectionToolbar, "viewport: \(view.textView.visibleRect)")
         XCTAssertTrue(view.textView.visibleRect.contains(toolbar.frame))
-        XCTAssertEqual(toolbar.buttons.last?.imagePosition, .imageOnly)
-        XCTAssertEqual(toolbar.buttons.last?.accessibilityLabel(), "Privat markieren")
-        XCTAssertEqual(toolbar.buttons.last?.toolTip, "Privat markieren")
+        XCTAssertEqual(toolbar.buttons.last?.accessibilityLabel(), "Kommentar")
+        XCTAssertEqual(toolbar.buttons.last?.toolTip, "Kommentar")
     }
 
     func testImmediateSelectionAfterRevealHasAnAnchorAndActions() throws {
@@ -243,9 +242,9 @@ final class ReaderSelectionActionsTests: XCTestCase {
         view.selectionRelated = { ("Related", { action = "related" }) }
         view.selectionActions = {
             ReaderSelectionActions(
-                commentTitle: "Comment", highlightTitle: "Highlight",
+                commentTitle: "Comment",
                 askAssistant: ("Ask Assistant", { action = "ask assistant" }),
-                comment: { action = "comment" }, highlight: { action = "highlight" })
+                comment: { action = "comment" })
         }
         text.setSelectedRange(range)
         let anchor = try XCTUnwrap(view.selectionAnchorRect(for: range))
@@ -262,7 +261,7 @@ final class ReaderSelectionActionsTests: XCTestCase {
         XCTAssertTrue(view.selectionMenu(addingTo: original, at: .zero) === original)
         XCTAssertEqual(view.selectionMenu(addingTo: original, at: point)?.items.last?.title, "Original")
         XCTAssertEqual(original.numberOfItems, 1)
-        for label in ["Comment", "Highlight", "History", "Related", "Ask Assistant"] {
+        for label in ["Comment", "History", "Related", "Ask Assistant"] {
             let item = try XCTUnwrap(menu.item(withTitle: label))
             let selector = try XCTUnwrap(item.action)
             XCTAssertTrue(NSApp.sendAction(selector, to: item.target, from: item))

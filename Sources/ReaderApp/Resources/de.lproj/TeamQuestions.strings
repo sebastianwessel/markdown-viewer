@@ -1,5 +1,5 @@
 "question" = "Frage";
-"owner" = "Zuständig";
+"owner" = "Wer kann antworten?";
 "author" = "Dein Name";
 "action" = "Aktion";
 "Reply" = "Antworten";
@@ -8,16 +8,15 @@
 "reason" = "Entscheidung und Begründung";
 "message" = "Nachricht";
 "confirm" = "Ich habe die aktuellen Textstellen geprüft.";
-"waiting" = "Antwort ausstehend";
+"waiting" = "Offene Frage";
 "answered" = "Antwort gesichert";
 "resolved" = "Geklärt";
 "recheck" = "Quellen erneut prüfen";
 "open" = "Markdown öffnen";
-"save" = "Markdown sichern";
 "suggest" = "Welche Anweisung gilt hier?";
-"visibility" = "Wer Zugriff auf die Datei hat, kann Namen, Diskussion und Quellenlinks lesen. Die Datei wird nur in diesem Ordner gesichert. Teile sie wie gewohnt.";
 "changed" = "Quellen haben sich geändert oder sind nicht verfügbar. Prüfe vor der Entscheidung die aktuellen Zeilen.";
 "failed" = "Öffnen oder Sichern fehlgeschlagen. Schließe offene Editoren für diese Dateien, aktualisiere den Ordner und prüfe deine Zugriffsrechte.";
 "updated" = "Die Diskussion oder ihre Quellen haben sich geändert. Lade sie erneut, um die Änderungen zu prüfen. Dein Entwurf bleibt erhalten.";
 "reload" = "Neu laden und Entwurf behalten";
 "conflict" = "Die Diskussion oder die Quellen haben sich geändert. Kopiere deinen Text, brich ab und prüfe die aktuelle Version, bevor du sicherst.";
+"saving" = "Diskussion wird in diesem Ordner gesichert…";

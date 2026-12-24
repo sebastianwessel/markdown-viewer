@@ -6,6 +6,20 @@ import XCTest
 final class ReaderRepositoryStatusTests: XCTestCase {
     private let root = URL(fileURLWithPath: "/tmp/Atlas", isDirectory: true)
 
+    func testPublicationOverviewOnlyShowsReadyLocalFilesForThisCheckout() {
+        let status = ReaderRepositoryStatus()
+        let a = GitChange(root: root, path: "A.md", oldPath: nil, status: .untracked)
+        let b = GitChange(root: root, path: "B.md", oldPath: nil, status: .modified)
+        let changes = ProjectChanges(markdown: [b, a], other: ["private.txt": .modified])
+        status.display(changes, in: root, baseline: .workingTree, loading: false)
+        XCTAssertEqual(status.localChanges(in: root), [a, b])
+        XCTAssertTrue(status.localChanges(in: root.appendingPathComponent("sibling")).isEmpty)
+        status.display(changes, in: root, baseline: .branch("someone"), loading: false)
+        XCTAssertTrue(status.localChanges(in: root).isEmpty)
+        status.display(changes, in: root, baseline: .workingTree, loading: true)
+        XCTAssertTrue(status.localChanges(in: root).isEmpty)
+    }
+
     func testSharedRefreshCannotReplaceAnotherCheckoutOrNewerBaseline() {
         let status = ReaderRepositoryStatus()
         let first = status.beginSharedRefresh(in: root)

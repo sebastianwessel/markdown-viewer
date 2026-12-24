@@ -1,6 +1,23 @@
 import AppKit
 import SwiftUI
 
+private enum QuestionDestination {
+    case folder
+    case open
+    case comment(String)
+}
+
+struct ShareQuestion: View {
+    let item: TeamQuestion
+
+    var body: some View {
+        ShareLink(item: item.shareText) {
+            Label(maintenanceString("share"), systemImage: "square.and.arrow.up")
+        }
+        .help(maintenanceString("share"))
+    }
+}
+
 struct TeamQuestionRow: View {
     let item: TeamQuestion
     let open: () -> Void
@@ -9,6 +26,9 @@ struct TeamQuestionRow: View {
         Button(action: open) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(verbatim: item.question).fontWeight(.medium).lineLimit(3)
+                Text(verbatim: item.sourcePaths)
+                    .font(.callout).foregroundStyle(.secondary)
+                    .lineLimit(2).truncationMode(.middle).help(item.sourcePaths)
                 if let latest = item.messages.last {
                     Text(verbatim: latest.author + " · " + latest.text).lineLimit(2)
                 }
@@ -58,7 +78,7 @@ extension ReaderWindow {
         panel.title = knowledgeString(item.bytes == nil ? "ask" : "discussion")
         panel.contentMinSize = NSSize(width: 380, height: 345)
         let sheet = TeamQuestionSheet(folder: folder, item: item, suggest: suggest, action: item.actions[0]) {
-            [weak panel, weak self, weak folder] proposal, open in
+            [weak panel, weak self, weak folder] proposal, destination in
             guard let self, let panel, let parent = panel.sheetParent else { return false }
             guard let proposal else {
                 parent.endSheet(panel)
@@ -66,19 +86,30 @@ extension ReaderWindow {
             }
             guard let folder, folder.authorized, folder === relatedPassages.folder else { return false }
             do {
-                if open {
+                switch destination {
+                case .comment(let text):
+                    let write = Task.detached(priority: .userInitiated) {
+                        try proposal.savePrivate(text, grant: grant, checkout: checkout)
+                    }
+                    try await write.value
+                    parent.endSheet(panel)
+                    folder.savedPrivateQuestion()
+                case .open:
                     let check = Task.detached(priority: .userInitiated) {
                         try proposal.verify(grant: grant, checkout: checkout, recordOnly: true)
                     }
-                    try await check.value
-                    guard folder.authorized, let visit = onOpenSourceTab, panel.sheetParent === parent else {
+                    try await withTaskCancellationHandler(
+                        operation: { try await check.value }, onCancel: { check.cancel() })
+                    guard !Task.isCancelled, folder.authorized, let visit = onOpenSourceTab,
+                        panel.sheetParent === parent
+                    else {
                         return false
                     }
                     parent.endSheet(panel)
                     if let target = visit(proposal.file), target !== self, target.knowledgeRoot == proposal.root {
                         target.rememberPassageReturn(to: self) { [weak folder] in folder?.refresh(delayed: true) }
                     }
-                } else {
+                case .folder:
                     guard let writingSessions else { return false }
                     try await writingSessions.reserveFiles(proposal.files) {
                         let write = Task.detached(priority: .userInitiated) {
@@ -88,11 +119,12 @@ extension ReaderWindow {
                     }
                     parent.endSheet(panel)
                     writingSessions.onSave?(proposal.file)
+                    folder.showQuestions(savedID: proposal.id)
                     folder.refresh()
                 }
                 return true
             } catch {
-                folder.refresh()
+                if !Task.isCancelled { folder.refresh() }
                 return false
             }
         }
@@ -112,11 +144,16 @@ private struct TeamQuestionSheet: View {
     @State var item: TeamQuestion
     let suggest: Bool
     @State var action: TeamQuestion.Action
-    let finish: @MainActor (TeamQuestion?, Bool) async -> Bool
+    let finish: @MainActor (TeamQuestion?, QuestionDestination) async -> Bool
+    @AppStorage("FolderQuestionAuthor") private var savedAuthor = ""
+    @State private var privateNote = false
+    @State private var remember = false
     @State private var author = ""
     @State private var text = ""
     @State private var checked = false
-    @State private var busy = false
+    @State private var opening: Task<Void, Never>?
+    @State private var saving = false
+    private var busy: Bool { opening != nil || saving }
     @State private var failed = false
     @FocusState private var composing: Bool
 
@@ -129,18 +166,21 @@ private struct TeamQuestionSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     if fresh {
-                        Label(knowledgeString("ask"), systemImage: "bubble.left.and.bubble.right")
-                            .font(.headline).accessibilityAddTraits(.isHeader)
+                        Picker(maintenanceString("destination"), selection: $privateNote) {
+                            Text(maintenanceString("folder")).tag(false)
+                            Text(maintenanceString("private")).tag(true)
+                        }.pickerStyle(.segmented).labelsHidden()
                     } else {
                         history
                     }
-                    ForEach(item.sources.indices, id: \.self) { i in
-                        let source = item.sources[i]
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(verbatim: source.label).font(.caption).foregroundStyle(.secondary)
-                            Text(verbatim: source.passage?.quote ?? passageString("unavailable"))
-                                .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                    if fresh && suggest {
+                        DisclosureGroup {
+                            evidence
+                        } label: {
+                            Text(verbatim: item.sourcePaths).lineLimit(2).truncationMode(.middle)
                         }
+                    } else {
+                        evidence
                     }
                     if item.needsCheck {
                         Label(teamString("changed"), systemImage: "exclamationmark.triangle")
@@ -149,62 +189,122 @@ private struct TeamQuestionSheet: View {
                     if item.available {
                         Divider()
                         composer(current: update.isCurrent)
-                        if update.isCurrent, let proposal {
+                        if !privateNote, update.isCurrent, let proposal {
                             DisclosureGroup(decisionRecordString("Markdown preview")) {
                                 Text(verbatim: proposal.markdown).font(.callout.monospaced())
                                     .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
                             }
                         }
                     }
-                    let path = item.root.lastPathComponent + "/" + item.id
-                    VStack(alignment: .leading, spacing: 5) {
-                        HStack {
-                            Label {
-                                Text(verbatim: path).lineLimit(1).truncationMode(.middle).textSelection(.enabled)
-                            } icon: {
-                                Image(systemName: "folder")
-                            }
-                            .help(item.file.path)
-                            if !fresh {
-                                Button(teamString("open")) { perform(item, open: true) }
-                                    .buttonStyle(.link).fixedSize().disabled(!text.isEmpty || !update.isCurrent)
-                            }
-                        }
-                        Text(teamString("visibility")).fixedSize(horizontal: false, vertical: true)
+                    if privateNote {
+                        Label(maintenanceString("privateHint", item.sources.first?.label ?? ""), systemImage: "lock")
+                            .font(.callout).foregroundStyle(.secondary)
+                    } else {
+                        destination(current: update.isCurrent)
                     }
-                    .font(.callout).foregroundStyle(.secondary)
                 }.frame(maxWidth: .infinity, alignment: .leading).padding(3)
             }
-            switch update {
-            case .reload(let latest):
-                Text(teamString("updated")).fixedSize(horizontal: false, vertical: true)
-                Button(teamString("reload"), systemImage: "arrow.clockwise") {
-                    item = latest
-                    checked = false
-                    failed = false
-                }
-            case .conflict:
-                Label(teamString("conflict"), systemImage: "exclamationmark.triangle")
-                    .fixedSize(horizontal: false, vertical: true)
-            case .current:
-                if failed { Text(teamString("failed")).fixedSize(horizontal: false, vertical: true) }
+            .disabled(busy)
+            if busy {
+                ReviewActivityLine(
+                    saving
+                        ? (privateNote ? maintenanceString("savingPrivate") : teamString("saving"))
+                        : relatedString("localProgress"))
+            } else if folder.checking {
+                ReviewActivityLine(relatedString("localProgress"), cancel: folder.stop)
+            } else {
+                status(update)
             }
             HStack {
                 Spacer()
-                if busy { ProgressView().controlSize(.small) }
-                Button(localized("Cancel")) { perform(nil) }.keyboardShortcut(.cancelAction)
+                Button(opening == nil ? localized("Cancel") : assistantString("Stop")) {
+                    if let opening {
+                        opening.cancel()
+                    } else {
+                        perform(nil)
+                    }
+                }.keyboardShortcut(.cancelAction).disabled(saving)
                 if item.available {
-                    Button(teamString("save")) { perform(proposal) }.disabled(!update.isCurrent || proposal == nil)
-                        .keyboardShortcut(.defaultAction)
+                    Button(maintenanceString(privateNote ? "savePrivate" : "save")) {
+                        if privateNote { perform(item, to: .comment(text)) } else { perform(proposal) }
+                    }
+                    .disabled(
+                        busy || folder.checking || !update.isCurrent
+                            || (privateNote
+                                ? text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty : proposal == nil)
+                    )
+                    .keyboardShortcut(.defaultAction)
                 }
             }
-        }.disabled(busy).padding(18)
+        }.padding(18)
             .onAppear {
+                if !savedAuthor.isEmpty && author.isEmpty {
+                    author = savedAuthor
+                    remember = true
+                }
                 if fresh {
-                    if suggest && text.isEmpty { text = teamString("suggest") }
+                    if suggest && text.isEmpty { text = item.suggestedQuestion }
+                    if item.owner.isEmpty { item.owner = item.suggestedOwner ?? "" }
                     composing = true
                 }
             }
+    }
+
+    @ViewBuilder private var evidence: some View {
+        ForEach(item.sources.indices, id: \.self) { i in
+            let source = item.sources[i]
+            VStack(alignment: .leading, spacing: 3) {
+                Text(verbatim: source.label).font(.caption).foregroundStyle(.secondary)
+                Text(verbatim: source.passage?.quote ?? passageString("unavailable"))
+                    .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+            }
+        }
+    }
+
+    private func destination(current: Bool) -> some View {
+        let path = item.root.lastPathComponent
+        return VStack(alignment: .leading, spacing: 5) {
+            HStack {
+                Label {
+                    Text(verbatim: path).lineLimit(1).truncationMode(.middle).textSelection(.enabled)
+                } icon: {
+                    Image(systemName: "folder")
+                }
+                .help(item.file.path)
+                if !fresh {
+                    Spacer(minLength: 0)
+                    ShareQuestion(item: item).labelStyle(.iconOnly)
+                        .disabled(!text.isEmpty || !current || folder.checking)
+                    Button(teamString("open")) { perform(item, to: .open) }
+                        .buttonStyle(.link).fixedSize().disabled(!text.isEmpty || !current)
+                }
+            }
+            Text(maintenanceString("visibility")).fixedSize(horizontal: false, vertical: true)
+        }
+        .font(.callout).foregroundStyle(.secondary)
+    }
+
+    @ViewBuilder private func status(_ update: TeamQuestions.Update) -> some View {
+        switch update {
+        case .reload(let latest):
+            Text(teamString("updated")).fixedSize(horizontal: false, vertical: true)
+            Button(teamString("reload"), systemImage: "arrow.clockwise") {
+                item = latest
+                checked = false
+                failed = false
+            }
+        case .conflict:
+            Label(teamString("conflict"), systemImage: "exclamationmark.triangle")
+                .fixedSize(horizontal: false, vertical: true)
+        case .current:
+            if failed { Text(teamString("failed")).fixedSize(horizontal: false, vertical: true) }
+        }
+        if folder.authorized && (failed || folder.snapshot == nil) {
+            Button(passageString("refresh"), systemImage: "arrow.clockwise") {
+                failed = false
+                folder.refresh()
+            }
+        }
     }
 
     private var history: some View {
@@ -238,20 +338,29 @@ private struct TeamQuestionSheet: View {
                         text = value.split(whereSeparator: \.isNewline).joined(separator: " ")
                     }
                 }
-            HStack {
-                TextField(teamString("author"), text: $author).accessibilityLabel(teamString("author"))
-                if fresh { TextField(teamString("owner"), text: $item.owner).accessibilityLabel(teamString("owner")) }
+            if !privateNote {
+                HStack {
+                    TextField(teamString("author"), text: $author).accessibilityLabel(teamString("author"))
+                    if fresh {
+                        TextField(teamString("owner"), text: $item.owner).accessibilityLabel(teamString("owner"))
+                    }
+                }
+                Toggle(maintenanceString("remember"), isOn: $remember).font(.callout)
             }
             if current && action == .resolve { Toggle(teamString("confirm"), isOn: $checked) }
         }.textFieldStyle(.roundedBorder)
     }
 
-    private func perform(_ proposal: TeamQuestion?, open: Bool = false) {
+    private func perform(_ proposal: TeamQuestion?, to destination: QuestionDestination = .folder) {
         guard !busy else { return }
-        busy = true
-        Task { @MainActor in
-            failed = !(await finish(proposal, open))
-            busy = false
+        failed = false
+        let task = Task { @MainActor in
+            let success = await finish(proposal, destination)
+            if success, proposal != nil, case .folder = destination { savedAuthor = remember ? author : "" }
+            failed = !Task.isCancelled && !success
+            opening = nil
+            saving = false
         }
+        if case .open = destination { opening = task } else { saving = proposal != nil }
     }
 }

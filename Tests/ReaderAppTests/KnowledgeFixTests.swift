@@ -1,4 +1,5 @@
 import AppKit
+import ReaderRendering
 import XCTest
 
 @testable import ReaderApp
@@ -131,28 +132,134 @@ final class KnowledgeFixTests: XCTestCase {
         }
         for _ in 0..<250 where opened?.writer == nil { try await Task.sleep(for: .milliseconds(10)) }
         let writer = try XCTUnwrap(opened?.writer)
+        let notes = try ReviewStore(document: fix.source.url).load()
+        XCTAssertEqual(notes.count, 1)
+        XCTAssertEqual(notes.first?.acceptedSuggestion, fix.change.acceptance(fix.replacement))
+        XCTAssertEqual(notes.first?.topic, fix.change.suggestedTopic)
         XCTAssertFalse(fix.available(in: writing))
+        XCTAssertEqual(writer.guidance?.status, .unsaved)
+        let draftWindow = try XCTUnwrap(writer.host)
+        try await captureExploreWindow(draftWindow, named: "accepted-edit")
+        let accessory = try XCTUnwrap(draftWindow.titlebarAccessoryViewControllers.last)
+        let tab = try XCTUnwrap(opened)
+        tab.showWorkspace(.comments)
+        XCTAssertFalse(draftWindow.titlebarAccessoryViewControllers.contains(accessory))
+        XCTAssertFalse(writer.canRevertToSaved)
+        tab.showWorkspace(.work)
+        XCTAssertTrue(draftWindow.titlebarAccessoryViewControllers.contains(accessory))
+        XCTAssertTrue(writer.canRevertToSaved)
+        XCTAssertEqual(
+            (writer.editor.string as NSString).substring(with: writer.editor.selectedRange()), fix.replacement)
         XCTAssertEqual(writer.editor.string, MarkdownDraft.normalized(revised))
         XCTAssertEqual(try Data(contentsOf: fix.source.url), Data(previous.utf8))
         let undo = try XCTUnwrap(writer.editor.undoManager)
         undo.undo()
         XCTAssertFalse(writer.hasChanges)
         XCTAssertEqual(writer.editor.string, MarkdownDraft.normalized(previous))
+        XCTAssertEqual(writer.guidance?.status, .reverted)
         undo.redo()
+        XCTAssertEqual(writer.guidance?.status, .unsaved)
         var saved: Bool?
         writer.save(asCopy: false) { saved = $0 }
         for _ in 0..<200 where saved == nil { try await Task.sleep(for: .milliseconds(10)) }
         XCTAssertEqual(saved, true)
+        for _ in 0..<200 where writer.guidance?.status != .verified { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(writer.guidance?.status, .verified)
         XCTAssertEqual(try Data(contentsOf: fix.source.url), Data(revised.utf8))
         XCTAssertEqual(try Data(contentsOf: fix.evidence.url), Data(definition.utf8))
         XCTAssertTrue(try KnowledgeIndex.scan(root: root).fixes.isEmpty)
+        try Data("The upload timeout is measured in hours.".utf8).write(to: fix.evidence.url)
+        writer.guidance?.revalidateSavedFiles()
+        XCTAssertEqual(writer.guidance?.status, .recheck)
+    }
+
+    func testDeclineRestoreCancelAndAdjustReuseThePrivateCommentWithoutSavingMarkdown() async throws {
+        try XCTSkipUnless(CGSessionCopyCurrentDictionary() != nil, "Requires a window session")
+        _ = NSApplication.shared
+        let original = "# East Quay pilot\n\n📌 " + link + "\n\n" + instruction
+        let root = try folder(original)
+        let fix = try XCTUnwrap(KnowledgeIndex.scan(root: root).fixes.first)
+        let store = ReviewStore(document: fix.source.url)
+        let reader = try ReaderWindow(root: root, document: fix.source.url)
+        let sessions = WritingSessions()
+        reader.writingSessions = sessions
+        var target: ReaderWindow?
+        defer {
+            reader.onOpenSourceTab = nil
+            target?.close()
+            reader.close()
+        }
+        reader.showWindow(nil)
+        let host = try XCTUnwrap(reader.window)
+        reader.onOpenSourceTab = { url in
+            guard let tab = try? ReaderWindow(root: root, document: url) else { return nil }
+            tab.writingSessions = sessions
+            tab.onEditMarkdown = { _, _, _ in }
+            tab.showWindow(nil)
+            target = tab
+            return tab
+        }
+        let decision = SuggestionDecision(fix, destination: .local, owner: reader, current: { true })
+        let action = decision.bind(current: { true })
+        XCTAssertEqual(decision.topic, "East Quay pilot")
+        decision.toggleDeclined()
+        action.perform()
+        decision.customize(later: false)
+        XCTAssertTrue(decision.declined)
+        XCTAssertNil(host.attachedSheet)
+        decision.toggleDeclined()
+        decision.customize(later: false)
+        let adjust = try XCTUnwrap(host.attachedSheet)
+        XCTAssertEqual(adjust.title, suggestionString("adjust"))
+        host.endSheet(adjust, returnCode: .cancel)
+        for _ in 0..<150 where host.attachedSheet != nil { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertNil(target)
+        XCTAssertTrue(try store.load().isEmpty)
+
+        var saved: CommentItem?
+        let topic = "Upload time limit"
+        reader.inspectChange(fix.change, topic: topic, saveForLater: { saved = $0 }, stillActive: { true })
+        for _ in 0..<250 where saved == nil { try await Task.sleep(for: .milliseconds(10)) }
+        let deferred = try XCTUnwrap(saved)
+        XCTAssertNil(deferred.note.acceptedSuggestion)
+        XCTAssertEqual(deferred.topic, topic)
+        XCTAssertNil(target)
+        let wording = "Use a one-minute upload timeout."
+        reader.inspectChange(fix.change, topic: topic, wording: wording, stillActive: { true })
+        for _ in 0..<250 where target?.writer == nil { try await Task.sleep(for: .milliseconds(10)) }
+        let writer = try XCTUnwrap(target?.writer)
+        let notes = try store.load()
+        XCTAssertEqual(notes.count, 1)
+        let note = try XCTUnwrap(notes.first)
+        XCTAssertEqual(note.id, deferred.note.id)
+        XCTAssertEqual(note.comment, fix.replacement)
+        let accepted = try XCTUnwrap(note.acceptedSuggestion)
+        XCTAssertTrue(accepted.adjusted)
+        XCTAssertEqual(accepted.before, instruction)
+        XCTAssertEqual(accepted.after, wording)
+        XCTAssertEqual(accepted.range, (original as NSString).range(of: instruction))
+        XCTAssertEqual(accepted.digest, PassageAnchor.fingerprint(original))
+        XCTAssertEqual(writer.guidance?.recordedTopic, topic)
+        XCTAssertEqual(writer.editor.string, original.replacingOccurrences(of: instruction, with: wording))
+        XCTAssertEqual(try Data(contentsOf: fix.source.url), Data(original.utf8))
+        writer.editor.undoManager?.undo()
+        XCTAssertEqual(writer.editor.string, original)
+    }
+
+    func testAdjustmentRejectsInvalidOrUnchangedTextAndKeepsTheVerifiedVersionDistinct() throws {
+        let change = try XCTUnwrap(KnowledgeIndex.scan(root: folder()).fixes.first?.change)
+        for invalid in [instruction, "", "  ", "\n", "A\0B", "A\r\nB"] {
+            XCTAssertNil(change.acceptance(invalid))
+        }
+        XCTAssertEqual(change.acceptance(change.replacement)?.adjusted, false)
+        XCTAssertEqual(change.acceptance("Use a one-minute upload timeout.")?.adjusted, true)
     }
 
     #if !APP_STORE
         func testAnalyzeChangesOffersOneLocalReviewWithoutSharingTheDefinition() async throws {
             try XCTSkipUnless(CGSessionCopyCurrentDictionary() != nil, "Requires a window session")
             _ = NSApplication.shared
-            let root = try folder()
+            let root = try folder(link + "\n\n" + instruction + "\n\nCheck the queue.\n")
             _ = try GitInspection().run(["init", "--quiet", "--template="], in: root)
             let file = root.appendingPathComponent("pilot.md")
             let owner = try ReaderWindow(root: root, document: file)
@@ -171,6 +278,10 @@ final class KnowledgeFixTests: XCTestCase {
                     document: file, markdown: nil, diff: snapshot.diff, selection: nil,
                     current: try String(contentsOf: file, encoding: .utf8)))
             defer { chat.close() }
+            owner.onOpenSourceTab = { _ in
+                XCTFail("No edit was requested")
+                return nil
+            }
             chat.knowledgeOwner = owner
             chat.services.defaults = UserDefaults(suiteName: UUID().uuidString)!
             chat.services.availability = { .available }
@@ -179,15 +290,31 @@ final class KnowledgeFixTests: XCTestCase {
             let cite = "[[cite:+" + instruction + "]]"
             chat.services.localAnswer = { text in
                 prompts.append(text)
-                return "Review\n[risk] Timeout unit missing \(cite)\n[question] Which unit applies? \(cite)"
+                return
+                    "Review\n[risk] Timeout unit missing \(cite)\n[question] Which unit applies? \(cite)\n[fact] Clarify the destination [[cite:+Check the queue.]] => Check the delivery queue."
             }
             chat.present(in: host)
             XCTAssertTrue(chat.prepareChangeSummary())
             for _ in 0..<400 where chat.analysis.knowledgeFixes.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
             XCTAssertEqual(prompts.count, 1)
             XCTAssertFalse(try XCTUnwrap(prompts.first).contains(definition))
+            let original = chat.analysis
+            let picker = chat.panel.source
+            func choose(_ scope: AssistantConversation.Scope) throws {
+                picker.selectItem(withTitle: assistantString(scope.rawValue))
+                XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(picker.action), to: picker.target, from: picker))
+            }
+            try choose(.current)
+            XCTAssertTrue(original.knowledgeFixes.isEmpty)
+            XCTAssertTrue(original.comparisonActions.isEmpty)
+            XCTAssertFalse(chat.analysis.isAnalysis)
+            try choose(.diff)
             let model = chat.analysis
-            XCTAssertEqual(model.total, 1)
+            XCTAssertFalse(model === original)
+            await model.knowledgeTask?.value
+            XCTAssertEqual(model.total, 2)
+            XCTAssertEqual(model.comparisonActions[1]?.title, proposalReviewString("draft"))
+            XCTAssertNil(model.comparisonActions[0])
             let fix = try XCTUnwrap(model.knowledgeFixes[0])
             XCTAssertEqual(fix.evidence.quote, definition)
             XCTAssertTrue(model.copyForTab().knowledgeFixes.isEmpty)

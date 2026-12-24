@@ -48,6 +48,9 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
     private let favoriteButton = ReaderActionButton()
     private let newDocumentButton = ReaderActionButton()
     private let checkButton = NSButton()
+    private let findButton = NSButton()
+    var findFolder: (() -> Void)?
+    @objc private func beginFolderFind() { findFolder?() }
     var checkFolder: (() -> Void)? {
         didSet { if isViewLoaded { updateContext() } }
     }
@@ -362,9 +365,17 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
         checkButton.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         checkButton.target = self
         checkButton.action = #selector(beginFolderReview)
-        let actions = NSStackView(views: [checkButton])
-        actions.orientation = .vertical
-        actions.alignment = .leading
+        findButton.image = NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: flowString("find"))
+        findButton.title = ""
+        findButton.bezelStyle = .rounded
+        findButton.imagePosition = .imageOnly
+        findButton.toolTip = flowString("find") + " (⇧⌘F)"
+        findButton.setAccessibilityLabel(flowString("find"))
+        findButton.target = self
+        findButton.action = #selector(beginFolderFind)
+        let actions = NSStackView(views: [checkButton, findButton])
+        actions.orientation = .horizontal
+        actions.alignment = .centerY
         actions.detachesHiddenViews = true
         for child in [actions, fileScope, favoriteButton, newDocumentButton, folder, places, files.view, footer]
             as [NSView]
@@ -395,7 +406,7 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
             actions.topAnchor.constraint(equalTo: folder.bottomAnchor, constant: 6),
             actions.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 12),
             actions.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -12),
-            checkButton.widthAnchor.constraint(equalTo: actions.widthAnchor),
+            findButton.widthAnchor.constraint(equalToConstant: ReaderChrome.actionSize),
             files.view.topAnchor.constraint(equalTo: actions.bottomAnchor, constant: 6),
             files.view.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             files.view.trailingAnchor.constraint(equalTo: root.trailingAnchor),
@@ -504,6 +515,7 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
     private func updateContext() {
         let folder = (isShowingChangedFiles ? changeRoot : nil) ?? repositoryRoot
         checkButton.isHidden = folder == nil || checkFolder == nil
+        findButton.isHidden = folder == nil || findFolder == nil
         files.view.isHidden = folder == nil
         fileScope.isHidden = folder == nil
         favoriteButton.isHidden = folder == nil

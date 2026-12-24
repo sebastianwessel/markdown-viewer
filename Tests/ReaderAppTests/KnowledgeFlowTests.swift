@@ -79,6 +79,46 @@ extension KnowledgeFlowTests {
         }
     }
 
+    func testFolderFindPinsNestedScopeAndSelectsHiddenLinkDestinationWithoutEditing() async throws {
+        let project = try folder()
+        let root = project.appendingPathComponent("Department", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+        let file = root.appendingPathComponent("Checklist.md")
+        let source = "# 🚲 Dispatch\n\n[Open](handover.md) for handover."
+        try Data(source.utf8).write(to: file)
+        try Data("handover".utf8).write(to: project.appendingPathComponent("Outside.md"))
+        let parent = try reader(project, file: nil)
+        let results = try reader(root, file: nil)
+        let target = try reader(root, file: file)
+        defer {
+            target.close()
+            results.close()
+            parent.close()
+        }
+        results.inheritProjectAccess(from: parent)
+        target.inheritProjectAccess(from: parent)
+        let scope = try XCTUnwrap(results.knowledgeScope)
+        XCTAssertNotEqual(scope.grant, scope.project)
+        XCTAssertEqual(scope.grant, ProjectFolderIdentity(root))
+        let search = FolderFind(owner: results, scope: scope, text: "handover")
+        search.search()
+        try await wait { !search.loading }
+        XCTAssertEqual(search.results.map(\.passage.url), [file])
+        let item = try XCTUnwrap(search.results.first)
+        results.onOpenSourceTab = { $0 == file ? target : nil }
+        search.visit(item)
+        try await wait { !search.loading }
+        XCTAssertNil(search.notice)
+        XCTAssertNil(target.writer)
+        XCTAssertFalse(target.reader.textView.isEditable)
+        XCTAssertEqual(target.reader.textView.string, source)
+        XCTAssertEqual(target.reader.textView.selectedRange(), (source as NSString).range(of: "handover"))
+        XCTAssertEqual(try Data(contentsOf: file), Data(source.utf8))
+        try FileManager.default.moveItem(at: root, to: project.appendingPathComponent("Old"))
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+        XCTAssertFalse(search.current)
+    }
+
     func testEmptyFolderCanStartWithoutInventingASelectionAndRevocationDiscardsIt() async throws {
         let root = try folder()
         let owner = try reader(root, file: nil)
@@ -191,6 +231,44 @@ extension KnowledgeFlowTests {
         try await wait { owner.exploreActive }
         XCTAssertEqual(model.selection, issue.id)
         XCTAssertTrue(owner.relatedPassages.folder === model)
+    }
+
+    func testStoppingFolderAndSourceChecksKeepsThePriorResultsAndAllowsLocalRetry() async throws {
+        let root = try folder()
+        let file = root.appendingPathComponent("guide.md")
+        try Data("[Policy](missing.md)".utf8).write(to: file)
+        let owner = try reader(root, file: file)
+        defer { owner.close() }
+        owner.checkFolder(nil)
+        let review = try XCTUnwrap(owner.relatedPassages.folder)
+        try await wait { review.snapshot != nil }
+        review.filter = .links
+        let issue = try XCTUnwrap(review.issues.first)
+        let generation = review.snapshot?.generation
+        review.selection = issue.id
+        owner.onOpenSourceTab = { _ in
+            XCTFail("Cancelled checks cannot open a new tab")
+            return nil
+        }
+        review.visit(issue, passage: issue.source, explore: false)
+        XCTAssertTrue(review.checkingPassage)
+        review.stop()
+        review.refresh()
+        XCTAssertTrue(review.checking)
+        review.stop()
+        await Task.yield()
+        XCTAssertFalse(review.checkingPassage)
+        XCTAssertFalse(review.checking)
+        XCTAssertEqual(review.notice, assistantString("Stopped."))
+        XCTAssertEqual(review.selection, issue.id)
+        XCTAssertEqual(review.snapshot?.generation, generation)
+        try Data("Policy".utf8).write(to: root.appendingPathComponent("missing.md"))
+        review.refresh()
+        try await wait { review.snapshot?.coverage.checked == 2 && !review.checking }
+        XCTAssertEqual(review.filter, .links)
+        XCTAssertTrue(review.issues.isEmpty)
+        XCTAssertNil(review.selection)
+        XCTAssertNil(owner.relatedPassages.chat)
     }
 
     func testFreshFolderTaskFiltersAndReconcilesOnSaveWithoutOpeningAProvider() async throws {

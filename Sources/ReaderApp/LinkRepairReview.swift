@@ -97,6 +97,7 @@ extension LinkRepair {
                 result.remaining.append(url)
                 continue
             }
+            writer.showEditor()
             owner.window?.makeFirstResponder(writer.editor)
             writer.editor.breakUndoCoalescing()
             if !writer.editor.insertLiteral(edit.replacement, replacing: range) { result.remaining.append(url) }

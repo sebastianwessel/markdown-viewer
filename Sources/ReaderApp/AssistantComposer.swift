@@ -4,14 +4,13 @@ import AppKit
 /// question or changes the chat's provider, source or sharing preferences.
 @MainActor
 final class AssistantComposer {
-    enum Recovery { case setup, rescan }
     enum StaleSource { case files, unchanged, refresh, exploration, comparison, unavailable }
 
     private let panel: AssistantPanel
     private let destination: AssistantDestination
     private var provider: AssistantModel? { destination.provider }
     private var copyOnly: Bool { destination.copyOnly }
-    var recovery: Recovery?
+    var recovery: AssistantFailure.Recovery?
     var notice: String? { didSet { recovery = nil } }
 
     init(panel: AssistantPanel, destination: AssistantDestination) {
@@ -40,8 +39,9 @@ final class AssistantComposer {
         panel.replyBanner.isHidden = replying == nil || pending
         guard let replying else { return }
         panel.suggestions.isHidden = true
-        panel.replyTitle.stringValue = replying.question
-        panel.replyTitle.toolTip = names.isEmpty ? replying.question : replying.question + "\n" + names
+        let question = replying.pendingQuestion
+        panel.replyTitle.stringValue = question
+        panel.replyTitle.toolTip = names.isEmpty ? question : question + "\n" + names
         panel.replyFiles.title =
             files.isEmpty ? replyString("files") : String(format: replyString("count"), files.count)
         panel.replyFiles.image = NSImage(systemSymbolName: "paperclip", accessibilityDescription: nil)
@@ -49,7 +49,7 @@ final class AssistantComposer {
         panel.replyFiles.setAccessibilityLabel(panel.replyFiles.title)
         panel.replyFiles.toolTip = names.isEmpty ? replyString("filesHelp") : replyString("filesHelp") + "\n" + names
         panel.replyFiles.setAccessibilityHelp(panel.replyFiles.toolTip)
-        panel.replyTitle.setAccessibilityLabel(replying.question)
+        panel.replyTitle.setAccessibilityLabel(question)
         panel.replyFiles.isHidden = !canIncludeReplyFiles
         panel.replyFiles.isEnabled = !busy && !stale
         panel.replyCancel.isEnabled = !busy
@@ -94,8 +94,9 @@ final class AssistantComposer {
     }
 
     func showSubmission(
-        busy: Bool, blocked: Bool, stale: StaleSource?, hasRecentContext: @autoclosure () -> Bool
+        activity: String?, blocked: Bool, stale: StaleSource?, hasRecentContext: @autoclosure () -> Bool
     ) {
+        let busy = activity != nil
         panel.recovery.isHidden = true
         if busy {
             panel.submit.title = assistantString("Stop")
@@ -115,22 +116,28 @@ final class AssistantComposer {
             showUnavailable(stale)
             return
         }
-        if tooLong && !busy {
+        if let activity {
+            panel.status.stringValue = activity
+            return
+        }
+        if tooLong {
             panel.status.stringValue = assistantString("Please shorten your question.")
             return
         }
-        if panel.ready && (provider == nil || recovery == .rescan)
+        if panel.ready && provider == nil
             && !(copyOnly && destination.availability == .unsupported)
         {
             panel.recovery.title = assistantString("Rescan")
             panel.recovery.isHidden = false
         }
-        #if !APP_STORE
-            if panel.ready && recovery == .setup && !blocked {
-                panel.recovery.title = assistantString("setup.open")
-                panel.recovery.isHidden = false
+        if panel.ready, let recovery, !blocked, provider != nil {
+            switch recovery {
+            case .setup: panel.recovery.title = assistantString("setup.open")
+            case .rescan: panel.recovery.title = assistantString("Rescan")
+            case .retry: panel.recovery.title = pullRequestString("retry")
             }
-        #endif
+            panel.recovery.isHidden = false
+        }
         if provider == nil {
             if copyOnly {
                 panel.status.stringValue =
@@ -145,11 +152,11 @@ final class AssistantComposer {
             }
             return
         }
-        if blocked && !busy {
+        if blocked {
             panel.status.stringValue = assistantString("Sending blocked. Use the lock to change sharing.")
             return
         }
-        if !busy && !hasRecentContext() {
+        if !hasRecentContext() {
             panel.status.stringValue =
                 notice ?? assistantString("Last exchange too long to include. Ask a standalone question.")
         } else {

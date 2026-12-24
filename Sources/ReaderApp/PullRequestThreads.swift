@@ -57,7 +57,15 @@ extension GitHubReviewClient {
     func feedback(_ target: PullRequestTarget) throws -> PullRequestComments {
         var list = try inlineComments(target)
         if !list.items.isEmpty, let login = list.login {
-            list.setThreads((try? reviewThreads(for: list, login: login)) ?? [:])
+            do {
+                list.setThreads(try reviewThreads(for: list, login: login))
+            } catch GitHubReviewError.stale {
+                // A verified account or revision mismatch invalidates the
+                // discussion. Missing thread metadata alone is recoverable.
+                throw GitHubReviewError.stale
+            } catch {
+                list.setThreads([:])
+            }
         }
         try Task.checkCancellation()
         return list
@@ -111,16 +119,11 @@ extension GitHubReviewClient {
             let login = list.login
         else { throw GitHubReviewError.stale }
         let current = try feedback(list.target)
-        guard current.login == login, current.pull.matches(list.pull), current.pull.state == "open",
-            current.threads[item.id] == thread,
-            current.discussion(item.id).elementsEqual(
-                list.discussion(item.id),
-                by: {
-                    $0.id == $1.id && $0.body.utf8.elementsEqual($1.body.utf8)
-                }),
+        guard let discussion = PullDiscussion(list, root: item.id), discussion.matches(current),
             current.items.contains(where: {
                 $0.id == item.id && $0.inReplyTo == nil && $0.body.utf8.elementsEqual(item.body.utf8)
                     && $0.path.utf8.elementsEqual(item.path.utf8)
+                    && $0.startLine == item.startLine && $0.startSide == item.startSide
             }), try origin() == list.target.repository
         else { throw GitHubReviewError.stale }
         let action = thread.isResolved ? "unresolveReviewThread" : "resolveReviewThread"
@@ -175,7 +178,7 @@ extension GitHubReviewClient {
         } else {
             try changeResolution(of: item, in: list)
         }
-        let refreshed = try? feedback(list.target)
+        let refreshed = try? (list.conversation == nil ? feedback(list.target) : allFeedback(list.target))
         let latest = refreshed.flatMap { $0.pull.matches(list.pull) && $0.login == list.login ? $0 : nil }
         if reply != nil {
             return PullThreadUpdate(

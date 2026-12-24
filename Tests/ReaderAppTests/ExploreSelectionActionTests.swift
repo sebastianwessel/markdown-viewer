@@ -209,6 +209,126 @@
             XCTAssertEqual(requests, 1)
         }
 
+        func testCaptureSuggestionDecision() async throws {
+            let environment = ProcessInfo.processInfo.environment
+            try XCTSkipUnless(
+                environment["MD_EXPLORE_CONTENT_ONLY"] == "1" && environment["MD_EXPLORE_CAPTURE"]?.isEmpty == false,
+                "Set MD_EXPLORE_CAPTURE and MD_EXPLORE_CONTENT_ONLY for the in-process Atlas capture.")
+            let owner = try reader(.connected)
+            let sessions = WritingSessions()
+            owner.writingSessions = sessions
+            owner.onOpenSourceTab = { _ in
+                XCTFail("No edit requested")
+                return nil
+            }
+            let window = try XCTUnwrap(owner.window)
+            let controller = owner.relatedPassages
+            let language = appStringsBundle.preferredLocalizations.first ?? "en"
+            let explanation =
+                language == "de"
+                ? "Die Anleitung nennt nur die Zahl 30. Laut den Konsoleneinstellungen gilt die Zeit in Sekunden."
+                : "The instruction gives only the number 30. The console settings define the unit as seconds."
+            var requests = 0
+            controller.chatServices.answer = { [pin, definition] _, _ in
+                requests += 1
+                return explanation + " [[cite:\(pin)]] [[cite:\(definition)]]"
+            }
+            try XCTUnwrap(controller.selectionAction()).perform()
+            try await waitFor {
+                controller.chat?.assistant.lastExplorationTurn != nil && controller.list?.fixAction?.decision != nil
+            }
+            let transcript = try XCTUnwrap(controller.chat?.assistant.panel.transcript)
+            let decision = try XCTUnwrap(controller.list?.fixAction?.decision)
+            let text = transcript.textView
+            try await waitFor { text.string.contains(decision.fix.replacement) }
+            let name = "decision-" + language
+            for dark in [false, true] {
+                window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+                window.setContentSize(NSSize(width: dark ? 996 : 1306, height: dark ? 728 : 880))
+                window.contentView?.layoutSubtreeIfNeeded()
+                try await Task.sleep(for: .milliseconds(260))
+                text.scrollToEndOfDocument(nil)
+                try await captureExploreWindow(window, named: name + (dark ? "-compact" : "-wide"))
+                let card = try XCTUnwrap(text.subviews.first { $0.identifier?.rawValue == "ExploreEvidenceWidget" })
+                XCTAssertFalse(card.isHiddenOrHasHiddenAncestor)
+                XCTAssertTrue(card.visibleRect.contains(card.bounds))
+                XCTAssertLessThanOrEqual(
+                    card.frame.maxY, transcript.documentVisibleRect.maxY - transcript.contentInsets.bottom,
+                    "\(card.frame), \(transcript.documentVisibleRect), \(transcript.contentInsets), \(text.bounds)")
+            }
+            for later in [false, true] {
+                decision.customize(later: later)
+                let sheet = try XCTUnwrap(window.attachedSheet)
+                try await captureExploreWindow(sheet, named: name + (later ? "-later" : "-adjust"))
+                window.endSheet(sheet, returnCode: .cancel)
+                try await waitFor { window.attachedSheet == nil }
+            }
+            decision.toggleDeclined()
+            text.scrollToEndOfDocument(nil)
+            try await captureExploreWindow(window, named: name + "-declined")
+            XCTAssertFalse(text.string.contains(decision.fix.replacement))
+            decision.toggleDeclined()
+            XCTAssertTrue(text.string.contains(decision.fix.replacement))
+            window.contentView?.layoutSubtreeIfNeeded()
+            text.scrollToEndOfDocument(nil)
+            let card = try XCTUnwrap(text.subviews.first { $0.identifier?.rawValue == "ExploreEvidenceWidget" })
+            try await waitFor { !card.isHiddenOrHasHiddenAncestor && card.visibleRect.contains(card.bounds) }
+            text.scrollToEndOfDocument(nil)
+            let point = card.convert(NSPoint(x: card.bounds.midX, y: card.bounds.maxY - 22), to: nil)
+            let hit = try XCTUnwrap(window.contentView?.hitTest(point))
+            XCTAssertTrue(hit === card || hit.isDescendant(of: card), "\(point) hit \(hit), card \(card.frame)")
+            try sendEvidenceClick(at: point, in: window)
+            try await waitFor { owner.reviewContent?.identifier?.rawValue == "ExplorePaperCanvas" }
+            owner.closeReviewBrief()
+            XCTAssertNil(owner.writer)
+            XCTAssertEqual(requests, 1)
+        }
+
+        func testInlineComparisonOpensFromAtlasWithoutSharingAgain() async throws {
+            let owner = try reader(.connected)
+            owner.window?.appearance = NSAppearance(named: .aqua)
+            let controller = owner.relatedPassages
+            var requests = 0
+            controller.chatServices.answer = { [definition] _, _ in
+                requests += 1
+                return "Use seconds for the request timeout. [[cite:\(definition)]]"
+            }
+            try XCTUnwrap(controller.selectionAction()).perform()
+            try await waitFor { controller.chat?.assistant.lastExplorationTurn != nil }
+            let window = try XCTUnwrap(owner.window)
+            let list = try XCTUnwrap(controller.list)
+            let checked = list.selected
+            let transcript = try XCTUnwrap(controller.chat?.assistant.panel.transcript)
+            func cards(in view: NSView) -> [NSView] {
+                if view.identifier?.rawValue == "ExploreEvidenceWidget" { return [view] }
+                return view.subviews.flatMap(cards)
+            }
+            try await waitFor {
+                window.contentView?.layoutSubtreeIfNeeded()
+                guard let card = cards(in: list.view).first else { return false }
+                return !card.isHiddenOrHasHiddenAncestor && !card.visibleRect.isEmpty
+            }
+            let card = try XCTUnwrap(cards(in: list.view).first)
+            XCTAssertTrue(card.isDescendant(of: transcript.textView))
+            XCTAssertEqual(cards(in: list.view).count, 1)
+            try await captureExploreWindow(window, named: "atlas-inline-comparison")
+            try sendEvidenceClick(
+                at: card.convert(NSPoint(x: card.bounds.midX, y: card.bounds.midY), to: nil), in: window)
+            try await waitFor { owner.reviewContent?.identifier?.rawValue == "ExplorePaperCanvas" }
+            XCTAssertEqual(list.selected, checked)
+            XCTAssertEqual(requests, 1)
+            XCTAssertNil(window.attachedSheet)
+            owner.closeReviewBrief()
+            let message = passageString("changed")
+            list.notice(message)
+            func showsNotice(_ view: NSView) -> Bool {
+                guard !view.isHiddenOrHasHiddenAncestor else { return false }
+                if let label = view as? NSTextField, label.stringValue == message { return true }
+                return view.subviews.contains(where: showsNotice)
+            }
+            XCTAssertTrue(showsNotice(list.view))
+        }
+
         func testSelectionAsksBeforeSendingAndCancelLeavesAnExplicitRetry() async throws {
             let owner = try reader(.ask)
             let controller = owner.relatedPassages
@@ -248,6 +368,31 @@
             try await waitFor { controller.list?.explainTitle != nil }
             XCTAssertEqual(controller.chat?.assistant.project?.highlight, "timeout to 30")
             XCTAssertFalse(try XCTUnwrap(controller.chat).hasConversation)
+        }
+
+        func testStoppingDiscoveryKeepsTheSelectionAndNeverSendsThePendingQuestion() async throws {
+            let owner = try reader(.connected)
+            let controller = owner.relatedPassages
+            let release = delayDiscovery(controller)
+            defer { release.signal() }
+            controller.chatServices.answer = { _, _ in
+                XCTFail("Stopping an explanation must discard its pending send")
+                return ""
+            }
+            try XCTUnwrap(controller.selectionAction()).perform()
+            try await waitFor { controller.chat != nil && controller.list?.isChecking == true }
+            let list = try XCTUnwrap(controller.list)
+            let sources = list.rows.map(\.quote)
+            let selection = list.selected
+            list.cancelOperation(nil)
+            XCTAssertFalse(list.isChecking)
+            XCTAssertTrue(list.sourcesReady)
+            release.signal()
+            try await waitFor { controller.chat?.assistant.panel.ready == true }
+            XCTAssertTrue(controller.list === list)
+            XCTAssertFalse(try XCTUnwrap(controller.chat).hasConversation)
+            XCTAssertEqual(list.rows.map(\.quote), sources)
+            XCTAssertEqual(list.selected, selection)
         }
 
         func testHidingBeforeDiscoveryCancelsTheRequestEvenAfterResume() async throws {

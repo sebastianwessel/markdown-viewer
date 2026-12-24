@@ -1,2 +1,13 @@
 "check" = "A linked file defines the unit. Check that it applies here.";
 "unavailable" = "The files changed or are being edited. Check both saved files again.";
+"comment" = "Draft suggestion";
+"suggest" = "Could we make the unit explicit here?";
+"ask" = "Draft a question";
+"edit" = "Edit passage";
+"unsaved" = "Unsaved changes. Review the wording or undo.";
+"verified" = "Saved. The change matches the linked definition.";
+"recheck" = "Saved. Check the linked definition again.";
+"saved" = "Saved. Review the changes before updating your pull request.";
+"dismiss" = "Dismiss guidance";
+"preparing" = "Preparing a summary on this Mac…";
+"checking" = "Checking the source passages…";

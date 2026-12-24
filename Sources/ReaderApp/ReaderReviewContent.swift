@@ -4,21 +4,35 @@ import AppKit
 /// interrupting its editor, selection, comparison, or conversation.
 @MainActor
 extension ReaderWindow {
-    func presentReviewBrief(_ view: NSView, title: String = assistantString("Findings"), onClose: @escaping () -> Void)
-    {
+    func presentReviewBrief(
+        _ view: NSView, title: String = assistantString("Findings"),
+        destination: ReaderWorkspaceDestination = .work, onClose: @escaping () -> Void
+    ) {
         guard reviewContent !== view else { return }
-        closeReviewBrief()
+        // Keep a paper comparison or analysis alive when the user briefly
+        // checks comments. Passive navigation must not cancel its owner.
+        if destination != .work, workspaceDestination == .work, let previous = reviewContent,
+            let title = reviewContentTitle, let close = onCloseReviewContent
+        {
+            dismissReviewBrief(previous)
+            suspendedBrief = (previous, title, close)
+        } else {
+            if destination == .work { discardSuspendedBrief() }
+            dismissCurrentContent()
+        }
         let pane = comparison.view
         let paper = ReviewContentSurface(frame: pane.bounds)
         paper.priorFocus = window?.firstResponder as? NSView
         paper.autoresizingMask = [.width, .height]
+        workspaceDestination = destination
+        if destination != .work {
+            if destination == .comments || activePull == nil { coverDocumentInspector(true) }
+            refreshWorkspaceToolbar()
+        }
         reviewContent = view
         reviewContentTitle = title
         updateExploreTabAppearance()
-        if let window, window.isVisible, window.tabGroup?.isTabBarVisible == false {
-            window.toggleTabBar(nil)
-            revealedReviewTabBar = true
-        }
+        if destination == .work { showDocumentTabs() }
         onCloseReviewContent = onClose
         comparison.coverForReview(true)
         pane.addSubview(paper)
@@ -37,29 +51,54 @@ extension ReaderWindow {
     }
 
     func dismissReviewBrief(_ view: NSView) {
+        if suspendedBrief?.view === view {
+            suspendedBrief = nil
+            return
+        }
         guard reviewContent === view else { return }
         let paper = view.superview as? ReviewContentSurface
         let focus = window?.firstResponder as? NSView
         let restore = paper.map { focus?.isDescendant(of: $0) == true } ?? false
         reviewContent = nil
+        if workspaceDestination != .work {
+            workspaceDestination = .work
+            coverDocumentInspector(false)
+            refreshWorkspaceToolbar()
+        }
         reviewContentTitle = nil
         updateExploreTabAppearance()
-        if revealedReviewTabBar, let window, window.isVisible,
-            let group = window.tabGroup, group.windows.count == 1, group.isTabBarVisible
-        {
-            window.toggleTabBar(nil)
-        }
-        revealedReviewTabBar = false
         onCloseReviewContent = nil
         view.removeFromSuperview()
         paper?.removeFromSuperview()
         comparison.coverForReview(false)
-        if restore, let prior = paper?.priorFocus, prior.window === window, !prior.isHiddenOrHasHiddenAncestor {
-            window?.makeFirstResponder(prior)
+        if restore {
+            if let prior = paper?.priorFocus, prior.window === window, !prior.isHiddenOrHasHiddenAncestor {
+                window?.makeFirstResponder(prior)
+            } else if let writer {
+                window?.makeFirstResponder(writer.visibleText)
+            }
         }
     }
 
+    func restoreWork() {
+        let saved = suspendedBrief
+        suspendedBrief = nil
+        dismissCurrentContent()
+        if let saved { presentReviewBrief(saved.view, title: saved.title, onClose: saved.close) }
+    }
+
+    private func discardSuspendedBrief() {
+        let saved = suspendedBrief
+        suspendedBrief = nil
+        saved?.close()
+    }
+
     func closeReviewBrief() {
+        discardSuspendedBrief()
+        dismissCurrentContent()
+    }
+
+    private func dismissCurrentContent() {
         guard let view = reviewContent else { return }
         let notify = onCloseReviewContent
         dismissReviewBrief(view)

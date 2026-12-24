@@ -31,9 +31,10 @@
 "previous" = "Risultato precedente";
 "discussion" = "Apri discussione";
 "fix" = "Verifica correzione";
-"ask" = "Chiedi al team";
+"ask" = "Prepara una domanda";
 "openSource" = "Apri passaggio";
 "openTask" = "Apri attività";
 "which" = "I passaggi sono diversi. Quale istruzione si applica qui?";
 "unit" = "La definizione collegata indica l’unità. Verifica il valore separatamente.";
 "verified" = "Salvato e verificato con la definizione · %@";
+"failed" = "Impossibile controllare questa cartella. Verifica l’accesso e riprova.";

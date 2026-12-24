@@ -31,9 +31,10 @@
 "previous" = "Vorheriges Ergebnis";
 "discussion" = "Diskussion öffnen";
 "fix" = "Korrektur prüfen";
-"ask" = "Team fragen";
+"ask" = "Frage vorbereiten";
 "openSource" = "Textstelle öffnen";
 "openTask" = "Aufgabe öffnen";
 "which" = "Die Textstellen unterscheiden sich. Welche Anweisung gilt hier?";
 "unit" = "Die verlinkte Definition nennt die Einheit. Prüfe den Zahlenwert separat.";
 "verified" = "Gespeichert und mit der Definition abgeglichen · %@";
+"failed" = "Der Ordner konnte nicht geprüft werden. Prüfe den Zugriff und versuche es erneut.";

@@ -64,8 +64,13 @@ struct PullRequestComments {
     let isCheckedOut: Bool
     let items: [PullRequestComment]
     let login: String?
+    var conversation: PullConversation? = nil
     private(set) var threads: [Int: PullRequestThread] = [:]
     private(set) var openCount: Int?
+
+    func matchesDestination(_ expected: GitHubReviewClient.Pull) -> Bool {
+        pull.matches(expected) && target.number == expected.number && expected.belongs(to: target.repository)
+    }
 
     func thread(for item: PullRequestComment) -> PullRequestThread? {
         threads[item.inReplyTo ?? item.id]
@@ -86,8 +91,16 @@ struct PullRequestComments {
 
     var canCheckOut: Bool { !isCheckedOut && pull.supportsCheckout(in: target.repository) }
 
+    var canPrepareLocalEdit: Bool {
+        guard let login, !login.isEmpty, login.lowercased() == pull.user?.login.lowercased() else { return false }
+        return canCheckOut || ReviewDestination.forPull(pull, feedback: self).pull != nil
+    }
+
+    var hasMessages: Bool { !items.isEmpty || conversation?.messages.isEmpty == false }
+
     func help(canEdit: Bool) -> String {
-        guard !items.isEmpty else { return pullRequestString("empty") }
+        if conversation?.partial == true { return gitHubReviewString("incomplete") }
+        guard !items.isEmpty else { return hasMessages ? discussionString("conversation") : pullRequestString("empty") }
         if login == nil && pull.state == "open" { return discussionString("account") }
         guard canCompare else { return pullRequestString(canEdit && canCheckOut ? "checkoutHelp" : "browserOnly") }
         guard canEdit, items.contains(where: { $0.anchor(in: self)?.previous == false }) else {
@@ -185,6 +198,24 @@ struct FullCommentButton<Label: View>: View {
 @MainActor
 final class PullRequestReplyDrafts: ObservableObject {
     @Published var text: [Int: String] = [:]
+    @Published var suggestedUpdates: [Int: String] = [:]
+    private var locations = [Int: String]()
+    func beginReply(to comment: PullRequestComment) {
+        let id = comment.inReplyTo ?? comment.id
+        let line = comment.line ?? comment.originalLine
+        locations[id] = comment.path + (line.map { ":\($0)" } ?? "")
+        guard text[id] == nil, let suggested = suggestedUpdates.removeValue(forKey: id) else { return }
+        text[id] = suggested
+    }
+
+    @Published var general = ""
+    var hasDraft: Bool { !text.isEmpty || !general.isEmpty }
+    var browsing = PullDiscussionState()
+    private var uncertainGeneral: (text: String, previous: Set<String>)?
+
+    func awaitingGeneralConfirmation(_ text: String, in list: PullRequestComments) {
+        uncertainGeneral = (text, Set(list.conversation?.messages.map(\.id) ?? []))
+    }
 
     private struct Unconfirmed {
         let body: String
@@ -199,6 +230,15 @@ final class PullRequestReplyDrafts: ObservableObject {
 
     func reconcile(_ list: PullRequestComments) {
         guard let login = list.login else { return }
+        if let pending = uncertainGeneral, let conversation = list.conversation, !conversation.partial,
+            conversation.messages.contains(where: {
+                $0.kind == .comment && $0.login == login && !pending.previous.contains($0.id)
+                    && $0.body.utf8.elementsEqual(pending.text.utf8)
+            })
+        {
+            if general.utf8.elementsEqual(pending.text.utf8) { general = "" }
+            uncertainGeneral = nil
+        }
         for (root, pending) in uncertain {
             if let posted = list.items.first(where: {
                 $0.inReplyTo == root && !pending.previous.contains($0.id)
@@ -214,6 +254,31 @@ final class PullRequestReplyDrafts: ObservableObject {
         uncertain[root] = nil
         if let draft = text[root], draft.utf8.elementsEqual(body.utf8) { text[root] = nil }
     }
+
+    fileprivate func snapshots(head: String, base: String) -> [EarlierReplyDraft] {
+        var result = text.keys.sorted().compactMap { root -> EarlierReplyDraft? in
+            guard let body = text[root], !body.isEmpty else { return nil }
+            return EarlierReplyDraft(
+                head: head, base: base, location: locations[root] ?? "#\(root)", body: body,
+                unconfirmed: uncertain[root]?.body == body)
+        }
+        if !general.isEmpty {
+            result.append(
+                EarlierReplyDraft(
+                    head: head, base: base, location: gitHubReviewString("conversation"), body: general,
+                    unconfirmed: uncertainGeneral?.text == general))
+        }
+        return result
+    }
+}
+
+/// Plain values only. The previous composer and its delivery actions stay on the original revision.
+struct EarlierReplyDraft {
+    let head: String
+    let base: String
+    let location: String
+    let body: String
+    let unconfirmed: Bool
 }
 
 /// One in-memory draft per GitHub discussion in this window. A newly signed-in
@@ -226,8 +291,54 @@ final class PullReplySession {
         let login: String
         let head: String
         let base: String
+
+        func matches(_ list: PullRequestComments) -> Bool {
+            repository == list.target.repository.lowercased() && number == list.target.number
+                && login == list.login?.lowercased() && list.pull.belongs(to: repository) && list.pull.number == number
+        }
     }
     private var sessions = [Key: PullRequestReplyDrafts]()
+    private var revisions = [Key]()
+    private var sources = [Key: [Int: PullRequestComment]]()
+    private var published = [Key: [Int: PullRequestComment]]()
+
+    /// An actual edit entry point links the work to a discussion. Never infer
+    /// that every comment mentioning a document was addressed by its update.
+    func addressing(_ item: PullRequestComment, in pull: GitHubReviewClient.Pull) {
+        guard let repository = pull.base.repo?.name, let author = pull.user?.login, !author.isEmpty else { return }
+        let key = Key(
+            repository: repository.lowercased(), number: pull.number, login: author.lowercased(),
+            head: pull.head.sha, base: pull.base.sha)
+        sources[key, default: [:]][item.inReplyTo ?? item.id] = item
+    }
+
+    func didPublish(_ preview: PullUpdatePreview, head: String) {
+        guard let number = preview.number, GitInspection.isCommitID(head) else { return }
+        let key = Key(
+            repository: preview.repository.lowercased(), number: number, login: preview.login.lowercased(),
+            head: preview.head, base: preview.base.sha)
+        guard let items = sources.removeValue(forKey: key) else { return }
+        let included = Set(preview.fullyIncludedPaths.map { Data($0.utf8) })
+        let latest = Key(repository: key.repository, number: number, login: key.login, head: head, base: key.base)
+        published[latest] = items.filter { included.contains(Data($0.value.path.utf8)) }
+    }
+
+    private func offerUpdates(in list: PullRequestComments, key: Key, drafts: PullRequestReplyDrafts) {
+        guard let items = published[key], list.login?.lowercased() == list.pull.user?.login.lowercased(),
+            list.pull.state == "open"
+        else { return }
+        for (root, original) in items {
+            guard list.threads[root]?.isResolved == false, drafts.text[root] == nil,
+                list.discussion(root).contains(where: {
+                    $0.id == original.id && $0.user?.login == original.user?.login
+                        && $0.path.utf8.elementsEqual(original.path.utf8)
+                        && $0.body.utf8.elementsEqual(original.body.utf8)
+                })
+            else { continue }
+            drafts.suggestedUpdates[root] = String(format: handoffString("updateText"), String(key.head.prefix(12)))
+        }
+        published[key] = nil
+    }
 
     // A window can present its overview and a Comments sheet for the same PR.
     // Reserve delivery before starting the task, even if the initiating view closes.
@@ -241,26 +352,66 @@ final class PullReplySession {
 
     func endWrite() { writing = false }
 
+    func hasPrivateDrafts(for list: PullRequestComments) -> Bool {
+        sessions.contains { $0.key.matches(list) && $0.value.hasDraft }
+    }
+
+    func earlierDrafts(for list: PullRequestComments) -> [EarlierReplyDraft] {
+        revisions.reversed().compactMap { key -> [EarlierReplyDraft]? in
+            guard key.matches(list), key.head != list.pull.head.sha || key.base != list.pull.base.sha
+            else { return nil }
+            return sessions[key]?.snapshots(head: key.head, base: key.base)
+        }.flatMap { $0 }
+    }
+
     func drafts(for list: PullRequestComments) -> PullRequestReplyDrafts {
         guard let login = list.login, !login.isEmpty, list.pull.belongs(to: list.target.repository),
             list.pull.number == list.target.number
         else { return PullRequestReplyDrafts() }
         let key = Key(
-            repository: list.target.repository.lowercased(), number: list.target.number, login: login,
+            repository: list.target.repository.lowercased(), number: list.target.number, login: login.lowercased(),
             head: list.pull.head.sha, base: list.pull.base.sha)
-        if let drafts = sessions[key] {
-            drafts.reconcile(list)
-            return drafts
-        }
-        let drafts = PullRequestReplyDrafts()
+        if sessions[key] == nil { revisions.append(key) }
+        let drafts = sessions[key, default: PullRequestReplyDrafts()]
         sessions[key] = drafts
+        // A refresh after the branch moves may also confirm an earlier delivery.
+        for (revision, saved) in sessions where revision.matches(list) { saved.reconcile(list) }
+        if !drafts.suggestedUpdates.isEmpty {
+            drafts.suggestedUpdates = drafts.suggestedUpdates.filter { list.threads[$0.key]?.isResolved == false }
+        }
+        offerUpdates(in: list, key: key, drafts: drafts)
         return drafts
+    }
+}
+
+struct EarlierReplyDrafts: View {
+    let entries: [EarlierReplyDraft]
+
+    var body: some View {
+        if !entries.isEmpty {
+            DisclosureGroup(handoffString("earlierDrafts")) {
+                ForEach(entries.indices, id: \.self) { index in
+                    let entry = entries[index]
+                    VStack(alignment: .leading, spacing: ReaderChrome.gap) {
+                        Text(verbatim: entry.location).font(.headline)
+                        Text(verbatim: "\(entry.base.prefix(12)) → \(entry.head.prefix(12))")
+                            .font(.caption.monospaced()).foregroundStyle(.secondary)
+                        Text(verbatim: entry.body).fixedSize(horizontal: false, vertical: true)
+                        if entry.unconfirmed {
+                            Text(decisionString("uncertain")).font(.callout).foregroundStyle(.secondary)
+                        }
+                    }.textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding(
+                        .vertical, ReaderChrome.gap)
+                }
+            }
+        }
     }
 }
 
 struct PullRequestCommentList: View {
     let generation: UUID
     let drafts: PullRequestReplyDrafts
+    let earlierDrafts: [EarlierReplyDraft]
     let comments: PullRequestComments
     let canReveal: Bool
     let open: (URL) -> Void
@@ -271,7 +422,7 @@ struct PullRequestCommentList: View {
     @State private var openOnly = false
     var enabled = true
     var canCheckOut = false
-    var canReply = true
+    var canRespond = true
     var filter: String
 
     var body: some View {
@@ -279,19 +430,35 @@ struct PullRequestCommentList: View {
             if let count = comments.openCount {
                 Toggle(String(format: pullRequestString("openOnly"), count), isOn: $openOnly)
                     .toggleStyle(.checkbox).frame(maxWidth: .infinity, alignment: .leading)
+            } else if comments.login != nil && comments.pull.state == "open" && !comments.items.isEmpty {
+                Text(pullRequestString("unknownThreads"))
+                    .font(.callout).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
             }
-            let items = comments.matching(filter, openOnly: openOnly && comments.openCount != nil)
-            if items.isEmpty {
+            let onlyThreads = openOnly && comments.openCount != nil
+            let items = comments.matching(filter, openOnly: onlyThreads)
+            let messages = onlyThreads ? [] : comments.conversation?.matching(filter) ?? []
+            if items.isEmpty && messages.isEmpty && earlierDrafts.isEmpty {
                 Spacer()
                 Text(pullRequestString("noMatches")).foregroundStyle(.secondary)
                 Spacer()
             } else {
-                List(items) { item in
-                    VStack(alignment: .leading, spacing: ReaderChrome.gap) {
-                        identity(item)
-                        CommentExcerpt(bodyText: item.body, searching: !filter.isEmpty)
-                        actions(item)
-                    }.padding(.vertical, ReaderChrome.gap)
+                List {
+                    EarlierReplyDrafts(entries: earlierDrafts)
+                    ForEach(items) { item in
+                        VStack(alignment: .leading, spacing: ReaderChrome.gap) {
+                            identity(item)
+                            CommentExcerpt(bodyText: item.body, searching: !filter.isEmpty)
+                            actions(item)
+                        }.padding(.vertical, ReaderChrome.gap)
+                    }
+                    if !messages.isEmpty {
+                        Section(discussionString("conversation")) {
+                            ForEach(messages) { message in
+                                PullConversationMessage(message: message, target: comments.target)
+                                    .padding(.vertical, ReaderChrome.gap)
+                            }
+                        }
+                    }
                 }.listStyle(.inset).id(generation)
             }
         }
@@ -331,20 +498,20 @@ struct PullRequestCommentList: View {
             }
             if canReveal, let edit, item.location(on: comments.pull)?.previous == false {
                 if comments.isCheckedOut {
-                    Button(pullRequestString("editLocal")) { edit(item) }
+                    Button(pullRequestString("editLocal")) { edit(item) }.disabled(!canRespond)
                 } else if canCheckOut && comments.canCheckOut {
-                    Button(pullRequestString("switchAndEdit")) { edit(item) }
+                    Button(pullRequestString("switchAndEdit")) { edit(item) }.disabled(!canRespond)
                 }
             }
             Spacer(minLength: 0)
             if comments.pull.state == "open" {
                 if let login = comments.login {
-                    ReplyButton(comment: item, login: login, enabled: canReply, drafts: drafts, send: reply)
-                        .disabled(!canReply).fixedSize()
+                    ReplyButton(comment: item, login: login, enabled: canRespond, drafts: drafts, send: reply)
+                        .disabled(!canRespond).fixedSize()
                 }
             }
             PullThreadActions(
-                item: item, comments: comments, canReply: canReply, open: open, changeResolution: changeResolution)
+                item: item, comments: comments, canReply: canRespond, open: open, changeResolution: changeResolution)
         }.buttonStyle(.bordered).lineLimit(1)
     }
 }
@@ -432,7 +599,10 @@ struct ReplyButton: View {
         return Binding(get: { drafts.text[key] ?? "" }, set: { drafts.text[key] = $0.isEmpty ? nil : $0 })
     }
     var body: some View {
-        Button(bodyText.wrappedValue.isEmpty ? pullRequestString("reply") : discussionString("resume")) {
+        let hasUpdate = drafts.suggestedUpdates[comment.inReplyTo ?? comment.id] != nil
+        let title = hasUpdate ? handoffString("replyUpdate") : pullRequestString("reply")
+        Button(bodyText.wrappedValue.isEmpty ? title : discussionString("resume")) {
+            drafts.beginReply(to: comment)
             preview = false
             showing = true
         }

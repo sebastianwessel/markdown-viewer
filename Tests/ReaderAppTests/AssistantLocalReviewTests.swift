@@ -355,4 +355,45 @@ final class AssistantLocalReviewTests: XCTestCase {
             }
         }
     #endif
+    func testBackgroundPreparationYieldsWhenAnExplicitCheckAlreadyOwnsProgress() async throws {
+        let (file, review) = try fixture()
+        var checked = false
+        review.onPreparing = {
+            checked = true
+            return nil
+        }
+        review.generate = { _ in
+            XCTFail("An active user request must keep its place")
+            throw CancellationError()
+        }
+        review.schedule(url: file, source: source, current: { true }, completed: { XCTFail("No answer") })
+        try await wait { checked }
+        XCTAssertNil(review.take(url: file, source: source))
+        var prepared = false
+        review.onPreparing = nil
+        let text = answer
+        review.generate = { _ in text }
+        review.schedule(url: file, source: source, current: { true }, completed: { prepared = true })
+        try await wait { prepared }
+        XCTAssertNotNil(review.take(url: file, source: source))
+    }
+
+    func testPreparationIndicatesOnlyActiveInferenceAndStopsOnFailure() async throws {
+        let (file, review) = try fixture()
+        var events = [String]()
+        review.onPreparing = {
+            events.append("started")
+            return { events.append("stopped") }
+        }
+        review.generate = { _ in
+            XCTAssertEqual(events, ["started"])
+            throw AppleAssistant.Failure.busy
+        }
+        review.schedule(url: file, source: source, current: { true }, completed: { XCTFail("No answer") })
+        XCTAssertTrue(events.isEmpty)
+        try await wait { events.last == "stopped" }
+        review.cancel()
+        XCTAssertEqual(events, ["started", "stopped"])
+        XCTAssertNil(review.take(url: file, source: source))
+    }
 }

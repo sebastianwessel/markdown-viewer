@@ -20,6 +20,33 @@ final class LinkRepairTests: XCTestCase {
         return try XCTUnwrap(LinkRepair.scan(root: root, original: file, destination: destination))
     }
 
+    func testImpactAndFolderFindUseAdmittedPagesBeforeAMove() throws {
+        let root = try folder()
+        let target = root.appendingPathComponent("West Hall.md")
+        try Data("# Plan d’entrée".utf8).write(to: target)
+        let source = "# Accueil\n\n🗝 Passez par la [réception](West%20Hall.md#porte).\n"
+        try Data(source.utf8).write(to: root.appendingPathComponent("Visite.md"))
+        try Data("\u{60}[inline](West%20Hall.md)\u{60}".utf8).write(to: root.appendingPathComponent("Snippet.md"))
+        try FileManager.default.createSymbolicLink(
+            at: root.appendingPathComponent("Alias.md"), withDestinationURL: target)
+        let file = try WorkspaceFile(target, in: root)
+        XCTAssertEqual(try LinkRepair.incoming(to: file, in: root).paths, ["Visite.md"])
+        let inventory = try RelatedPassageInventory.scan(root: root)
+        let result = try XCTUnwrap(FolderMatch.find("ReCePTion", in: inventory, root: root).first)
+        XCTAssertEqual(result.passage.quote, "réception")
+        XCTAssertEqual(result.passage.heading, "Accueil")
+        XCTAssertEqual(result.passage.sourceLine, 3)
+        XCTAssertEqual(result.passage.range, (source as NSString).range(of: "réception"))
+        XCTAssertEqual(try FolderMatch.find("Plan d’entrée", in: inventory, root: root).map(\.path), ["West Hall.md"])
+        XCTAssertTrue(try FolderMatch.find("Alias", in: inventory, root: root).isEmpty)
+        XCTAssertTrue(result.passage.current)
+        try Data("# Moved".utf8).write(to: result.passage.url)
+        XCTAssertFalse(result.passage.current)
+        XCTAssertEqual(
+            WritingWindow.suggestedName(for: "# Events / 2028: **Opening**", fallback: "New"), "Events 2028 Opening.md")
+        XCTAssertEqual(WritingWindow.suggestedName(for: "No heading", fallback: "New"), "New")
+    }
+
     func testOnlyConcreteMarkdownDestinationsChange() throws {
         let root = try folder()
         try Data("# Map".utf8).write(to: root.appendingPathComponent("Maps 2028.md"))

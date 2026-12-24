@@ -8,6 +8,8 @@ final class LocalDocumentReview {
     static let key = "PrepareLocalDocumentReview"
     static let changed = Notification.Name("PrepareLocalDocumentReviewChanged")
 
+    var onPreparing: (() -> (() -> Void)?)?
+    private var finishActivity: (() -> Void)?
     private var work: Task<Void, Never>?
     private var generation = UUID()
     private var prepared: (url: URL, source: String, turn: AssistantConversation.Turn)?
@@ -39,6 +41,8 @@ final class LocalDocumentReview {
     func cancel() {
         generation = UUID()
         work?.cancel()
+        finishActivity?()
+        finishActivity = nil
         work = nil
     }
 
@@ -72,6 +76,16 @@ final class LocalDocumentReview {
                 let prompt = conversation.prompt(
                     question, scope: .document, provider: .onDevice, includeCitations: false,
                     instructions: AssistantConversation.analysisInstructions(for: .onDevice))
+                if let onPreparing {
+                    guard let finish = onPreparing() else { return }
+                    finishActivity = finish
+                }
+                defer {
+                    if generation == id {
+                        finishActivity?()
+                        finishActivity = nil
+                    }
+                }
                 let answer = try await generate(prompt)
                 guard !Task.isCancelled, generation == id, enabled, current(), unchanged(url, source) else { return }
                 attempted = url

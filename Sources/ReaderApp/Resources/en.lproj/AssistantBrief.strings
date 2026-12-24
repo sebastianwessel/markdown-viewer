@@ -13,3 +13,5 @@
 "clarify" = "Clarify in chat";
 "ask" = "Explain in chat";
 "openCount" = "%ld open";
+"nextOpen" = "Next open item";
+"finished" = "No open findings in this review. Recheck the text after editing.";

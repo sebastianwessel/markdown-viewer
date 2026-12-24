@@ -31,9 +31,10 @@
 "previous" = "Previous result";
 "discussion" = "View discussion";
 "fix" = "Review fix";
-"ask" = "Ask the team";
+"ask" = "Draft a question";
 "openSource" = "Open passage";
 "openTask" = "Open task";
 "which" = "These passages differ. Which instruction applies here?";
 "unit" = "The linked definition supplies the unit. Check the value separately.";
 "verified" = "Saved and checked against the definition · %@";
+"failed" = "Couldn’t check this folder. Check access and try again.";

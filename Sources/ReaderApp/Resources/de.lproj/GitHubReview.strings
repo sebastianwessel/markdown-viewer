@@ -56,3 +56,13 @@
 "updateSuggestion" = "Vorschlag aktualisieren";
 "removeSuggestion" = "Vorschlag entfernen";
 "uncertain" = "GitHub hat das Review nicht bestätigt. Prüfe den Pull Request vor einem neuen Versuch. Der lokale Stand bleibt gesichert.";
+"copyText" = "Kommentartext einsetzen";
+"teamMessage" = "Nachricht an das Team schreiben";
+"copyHelp" = "Nur deine Nachrichten kommen in die Vorschau. Die ursprünglichen Kommentare bleiben privat.";
+"fillCopies" = "Schreibe zu jedem ausgewählten Kommentar eine Nachricht.";
+"editCopies" = "Nachrichten bearbeiten";
+"conversation" = "Gespräch zur Anfrage";
+"incomplete" = "Einige Kommentare oder Reviews fehlen. Versuche es mit „Aktualisieren“ erneut.";
+"askOpen" = "Offene Diskussionen besprechen";
+"askThread" = "Assistent fragen";
+"askAll" = "Nachrichten besprechen";

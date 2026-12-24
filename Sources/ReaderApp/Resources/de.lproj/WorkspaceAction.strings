@@ -1,0 +1,13 @@
+"share" = "PR-Kommentar vorbereiten …";
+"changed" = "Die Textstelle oder der Kommentar hat sich geändert oder das Dokument lässt sich nicht öffnen. Prüfe das Original und versuche es erneut.";
+"busy" = "Schließe zuerst deine aktuelle Nachricht ab.";
+"open" = "Änderungen lesen und mitdiskutieren.";
+"create" = "Prüfe deine Änderungen gemeinsam, bevor du das Team um Rückmeldung bittest.";
+"update" = "Änderungen prüfen und deine bestehende Anfrage aktualisieren.";
+"collect" = "Eine Frage aufgreifen oder Feedback für das Team vorbereiten.";
+"propose" = "Was muss sich ändern? Schlage Formulierungen für die betroffenen Stellen vor und nenne offene Fragen.";
+"discuss" = "Fasse das Wesentliche zusammen und schlage eine Antwort vor.";
+"quotes" = "Erkläre anhand der gespeicherten Zitate und Kommentare, was zu klären ist, und entwirf eine Antwort. Der Originaltext kann sich geändert haben.";
+"saveCreate" = "Sichern und für neuen Pull Request prüfen …";
+"saveUpdate" = "Sichern und für Aktualisierung prüfen …";
+"saveFirst" = "Alle Änderungen in %@ werden auf diesem Mac gesichert. Danach wählst du aus, was du teilen möchtest.";

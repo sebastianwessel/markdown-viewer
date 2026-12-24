@@ -113,6 +113,59 @@
         }
 
         @MainActor
+        func testRetryAfterCheckoutMismatchIsReadOnlyAndKeepsOnlyPreviouslyChosenFiles() async throws {
+            _ = NSApplication.shared
+            let snapshot = try await GitInspection().snapshot(for: page, baseline: .branch("refs/heads/main"))
+            func entry(_ id: Int, _ text: String, replyTo: Int? = nil) -> PullRequestComment {
+                .init(
+                    id: id, path: page.lastPathComponent, body: text, user: nil, line: 3, originalLine: 3,
+                    side: "RIGHT", commit: head, startLine: nil, startSide: nil, kind: "line", inReplyTo: replyTo)
+            }
+            let answer = entry(10, "Allow five working days.", replyTo: 9)
+            let discussion = try XCTUnwrap(
+                PullDiscussion(
+                    PullRequestComments(
+                        target: try PullRequestTarget(input: "#12", repository: "editor/docs"),
+                        pull: pull, canCompare: true, isCheckedOut: true,
+                        items: [entry(9, "When do we confirm?"), answer], login: "editor"),
+                    root: 9))
+            let writers = WritingSessions()
+            let model = PullDecisionReview(
+                discussion: discussion, reply: answer, root: root, relatedRoot: root, snapshot: snapshot,
+                destination: "Local", writers: writers, current: { true })
+            func waitForCompletion() async throws {
+                for _ in 0..<600 where model.loading { try await Task.sleep(for: .milliseconds(10)) }
+                XCTAssertFalse(model.loading)
+            }
+            model.load()
+            XCTAssertEqual(model.activity, .files)
+            XCTAssertTrue(model.canCancel)
+            model.close()
+            try await waitForCompletion()
+            XCTAssertNil(model.scope)
+            XCTAssertNil(model.message)
+            model.load()
+            try await waitForCompletion()
+            XCTAssertNotNil(model.scope)
+            model.selected = [page]
+            try git("checkout", "-qb", "another")
+            model.suggest()
+            try await waitForCompletion()
+            XCTAssertTrue(model.checkout)
+            XCTAssertNil(model.scope)
+            model.load()
+            try await waitForCompletion()
+            XCTAssertEqual(try git("branch", "--show-current"), "another")
+            XCTAssertTrue(model.checkout)
+            try git("checkout", "-q", "invitations")
+            model.load()
+            try await waitForCompletion()
+            XCTAssertFalse(model.checkout)
+            XCTAssertNotNil(model.scope)
+            XCTAssertEqual(model.selected, [page])
+        }
+
+        @MainActor
         func testDecisionOpensWorkingCopiesInSiblingTabsAndPreservesPullForPublication() async throws {
             try await exerciseDecision(changedDuringApproval: false)
         }
@@ -196,6 +249,17 @@
             try await waitForState { chat.proposalReview != nil }
             let review = try XCTUnwrap(chat.proposalReview)
             XCTAssertEqual(Set(review.files.map(\.id)), [page, companion])
+            XCTAssertTrue(siblings.isEmpty)
+            let selection = review.selected
+            review.close(.OK)
+            XCTAssertEqual(review.verificationState, .checking)
+            XCTAssertFalse(review.canConfirm)
+            review.stopChecking()
+            await Task.yield()
+            XCTAssertEqual(review.verificationState, .stopped)
+            XCTAssertEqual(review.selected, selection)
+            XCTAssertTrue(review.canConfirm)
+            XCTAssertFalse(chat.analysis.stale)
             XCTAssertTrue(siblings.isEmpty)
             threadCurrent = !changedDuringApproval
             review.close(.OK)

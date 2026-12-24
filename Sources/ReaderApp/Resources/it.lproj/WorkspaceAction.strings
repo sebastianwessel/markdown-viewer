@@ -1,0 +1,13 @@
+"share" = "Prepara un commento per la PR…";
+"changed" = "Il passaggio o il commento è cambiato oppure il documento non è accessibile. Controlla l’originale e riprova.";
+"busy" = "Completa prima il messaggio in corso.";
+"open" = "Leggi le modifiche e partecipa alla discussione.";
+"create" = "Rivedi tutte le modifiche prima di chiedere un parere al gruppo.";
+"update" = "Controlla le modifiche e aggiorna la tua richiesta.";
+"collect" = "Riprendi una domanda o prepara un commento per il gruppo.";
+"propose" = "Cosa deve cambiare? Suggerisci il testo per i passaggi coinvolti e indica le domande aperte.";
+"discuss" = "Riassumi i punti più importanti e suggerisci una risposta.";
+"quotes" = "Usa i brani e i commenti salvati per spiegare cosa va chiarito e preparare una risposta. Il testo originale potrebbe essere cambiato.";
+"saveCreate" = "Salva e rivedi per una nuova pull request…";
+"saveUpdate" = "Salva e rivedi per un aggiornamento…";
+"saveFirst" = "Tutte le modifiche a %@ vengono salvate su questo Mac. Poi scegli cosa condividere.";

@@ -2,7 +2,8 @@
 "context" = "Kontext zeigen";
 "review" = "Zur Prüfung";
 "related" = "Verwandte Passage";
-"previous" = "Vorherige verwandte Passage";
-"next" = "Nächste verwandte Passage";
-"position" = "Verwandte Passage %1$ld von %2$ld";
+"previous" = "Vorherige Passage";
+"next" = "Nächste Passage";
+"position" = "Passage %1$ld von %2$ld";
 "definition" = "Definition";
+"read" = "Dokument lesen";

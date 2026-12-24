@@ -371,7 +371,7 @@ video { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; backgro
 .guide-content figure [data-zoom] img:not([width]) { aspect-ratio: 2320 / 1504 }
 .guide-content figure.composer { max-width: 398px; margin-inline: auto }
 .guide-content figcaption { text-align: center; color: #59647a; font-size: 14px; margin-top: 14px }
-.guide-content button.variant { color: var(--blue); text-decoration: underline; text-underline-offset: .15em; min-height: 28px }
+.guide-content button.variant { flex-shrink: 0; color: var(--blue); text-decoration: underline; text-underline-offset: .15em; min-height: 28px }
 .guide-content code, kbd { font: .9em/1.5 ui-monospace, monospace; background: #eceff5; border-radius: 5px; padding: 2px 6px }
 kbd { border: 1px solid #d5dce7; white-space: nowrap; background: white; box-shadow: 0 1px #d5dce7 }
 .terminal { margin-top: 16px; background: #172137; color: #fff; overflow: hidden; border-radius: 12px }
@@ -423,7 +423,7 @@ summary:hover { color: var(--blue) }
   .spread { display: flex; flex-direction: column; gap: 34px; align-items: stretch; max-width: 540px }
   .story h2 br { display: none }
   .controls button { font-size: 14px; padding: 0 14px; gap: 6px }
-  .chapter figcaption { flex-direction: column; gap: 8px; text-wrap: balance }
+  .guide-content figcaption, .chapter figcaption { flex-direction: column; gap: 8px; text-wrap: balance }
   .bottom { flex-direction: column }
   .bottom .brand { margin: auto }
   .bottom nav { gap: 20px; flex-wrap: wrap; justify-content: center }

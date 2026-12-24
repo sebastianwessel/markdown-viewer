@@ -1,0 +1,214 @@
+import Foundation
+import ReaderRendering
+import SwiftUI
+
+/// General conversation and review summaries have independent server IDs. Neither
+/// is a diff thread and neither can be resolved as one.
+struct PullConversation: Equatable, Sendable {
+    enum Kind: String, Sendable, Encodable { case comment, review }
+
+    struct Message: Identifiable, Equatable, Sendable, Encodable {
+        let kind: Kind
+        let number: Int
+        let login: String?
+        let body: String
+        let timestamp: String
+        var id: String { "\(kind.rawValue)-\(number)" }
+
+        func destination(in target: PullRequestTarget) -> URL? {
+            guard number > 0, let url = target.conversation else { return nil }
+            let fragment = kind == .comment ? "issuecomment-" : "pullrequestreview-"
+            return URL(string: url.absoluteString + "#" + fragment + String(number))
+        }
+    }
+
+    struct Entry: Decodable {
+        enum CodingKeys: String, CodingKey {
+            case id, user, state, body
+            case createdAt = "created_at"
+            case submittedAt = "submitted_at"
+        }
+
+        let id: Int
+        let user: PullRequestComment.Author?
+        let state: String?
+        let body: String?
+        let createdAt: String?
+        let submittedAt: String?
+    }
+
+    let messages: [Message]
+    let partial: Bool
+
+    static func context(for selected: [Message], in list: PullRequestComments) -> String? {
+        guard let conversation = list.conversation, !selected.isEmpty,
+            list.pull.belongs(to: list.target.repository), list.pull.number == list.target.number
+        else { return nil }
+        let ids = Set(selected.map(\.id))
+        let messages = conversation.messages.filter { ids.contains($0.id) }
+        guard messages == selected else { return nil }
+        struct Context: Encodable {
+            let repository: String
+            let pull: Int
+            let base, head: String
+            let partial: Bool
+            let messages: [Message]
+        }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        let context = Context(
+            repository: list.target.repository, pull: list.target.number, base: list.pull.base.sha,
+            head: list.pull.head.sha, partial: conversation.partial || messages.count != conversation.messages.count,
+            messages: messages)
+        return (try? encoder.encode(context)).flatMap { String(data: $0, encoding: .utf8) }
+    }
+
+    func matching(_ search: String) -> [Message] {
+        guard !search.isEmpty else { return messages }
+        return messages.filter {
+            $0.body.localizedCaseInsensitiveContains(search)
+                || $0.login?.localizedCaseInsensitiveContains(search) == true
+        }
+    }
+    init(comments: [Entry]?, reviews: [Entry]?) {
+        partial = comments == nil || reviews == nil
+        var ordered: [Message] = []
+        var seen = Set<String>()
+        func collect(_ rows: [Entry], kind: Kind) {
+            for entry in rows where entry.id > 0 {
+                guard let body = entry.body, !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                    continue
+                }
+                if kind == .review && (entry.state?.uppercased() == "PENDING" || entry.submittedAt == nil) { continue }
+                let message = Message(
+                    kind: kind, number: entry.id, login: entry.user?.login, body: body,
+                    timestamp: entry.submittedAt ?? entry.createdAt ?? "")
+                if seen.insert(message.id).inserted { ordered.append(message) }
+            }
+        }
+        collect(comments ?? [], kind: .comment)
+        collect(reviews ?? [], kind: .review)
+        messages = ordered.sorted { $0.timestamp < $1.timestamp }
+    }
+}
+
+extension GitHubReviewClient {
+    private func conversation(_ target: PullRequestTarget) throws -> PullConversation {
+        let base = "repos/\(target.repository)"
+        let comments: [PullConversation.Entry]? = try? pages("\(base)/issues/\(target.number)/comments")
+        try Task.checkCancellation()
+        let reviews: [PullConversation.Entry]? = try? pages("\(base)/pulls/\(target.number)/reviews")
+        try Task.checkCancellation()
+        return PullConversation(comments: comments, reviews: reviews)
+    }
+
+    func allFeedback(_ target: PullRequestTarget) throws -> PullRequestComments {
+        var list = try feedback(target)
+        list.conversation = try conversation(target)
+        return list
+    }
+
+    func postConversation(_ text: String, in list: PullRequestComments) throws {
+        guard let expected = list.conversation, !expected.partial, let login = list.login,
+            !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+            list.pull.state == "open", try origin() == list.target.repository,
+            try conversation(list.target) == expected, try signedInLogin() == login
+        else { throw GitHubReviewError.stale }
+        let current = try pullRequest(list.target)
+        guard current.state == "open", current.matches(list.pull), try origin() == list.target.repository
+        else { throw GitHubReviewError.stale }
+        let body = try JSONSerialization.data(withJSONObject: ["body": text])
+        try Task.checkCancellation()
+        do {
+            let bytes = try post(body, to: "repos/\(list.target.repository)/issues/\(list.target.number)/comments")
+            let sent = try JSONDecoder().decode(PullConversation.Entry.self, from: bytes)
+            guard sent.id > 0, sent.user?.login == login, sent.body?.utf8.elementsEqual(text.utf8) == true else {
+                throw GitHubReviewError.uncertain
+            }
+        } catch GitHubReviewError.rejected { throw GitHubReviewError.rejected } catch {
+            throw GitHubReviewError.uncertain
+        }
+    }
+}
+
+struct PullConversationMessage: View {
+    let message: PullConversation.Message
+    let target: PullRequestTarget
+    var ask: (([PullConversation.Message]) -> Void)?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: ReaderChrome.gap) {
+            HStack {
+                Text(verbatim: message.login.map { "@" + $0 } ?? discussionString("unknown"))
+                    .fontWeight(.semibold)
+                if message.kind == .review { Text(gitHubReviewString("Review summary")) }
+                Spacer()
+                if let url = message.destination(in: target) {
+                    Link(destination: url) { Image(systemName: "arrow.up.right.square") }
+                        .accessibilityLabel(gitHubReviewString("Open on GitHub"))
+                }
+            }.font(.callout).foregroundStyle(.secondary)
+            Text(verbatim: message.body).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+            if let ask {
+                Button(gitHubReviewString("askThread"), systemImage: "sparkles") { ask([message]) }
+                    .buttonStyle(.link)
+            }
+        }.frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+struct PullConversationView: View {
+    @ObservedObject var report: PullReviewReport
+    @ObservedObject var drafts: PullRequestReplyDrafts
+    let list: PullRequestComments
+    let messages: [PullConversation.Message]
+    let ask: (([PullConversation.Message]) -> Void)?
+    let refresh: () -> Void
+    @State private var composing = false
+    @State private var preview = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: ReaderChrome.gap) {
+            if let ask, messages.count > 1 {
+                Button(gitHubReviewString("askAll"), systemImage: "sparkles") { ask(messages) }
+            }
+            ForEach(messages) { message in
+                PullConversationMessage(message: message, target: list.target, ask: ask)
+                Divider()
+            }
+            if let login = list.login, report.acceptsChanges, list.conversation?.partial == false {
+                if composing {
+                    Text(verbatim: String(format: pullRequestString("replyAs"), login) + " · #\(list.pull.number)")
+                        .font(.callout).foregroundStyle(.secondary)
+                    if preview {
+                        Text(verbatim: drafts.general).textSelection(.enabled)
+                    } else {
+                        TextField(gitHubReviewString("teamMessage"), text: $drafts.general, axis: .vertical)
+                            .textFieldStyle(.roundedBorder).lineLimit(2...8)
+                    }
+                    HStack {
+                        Button(reviewString("Cancel")) { composing = false }
+                        Spacer()
+                        if preview {
+                            Button(gitHubReviewString("editCopies")) { preview = false }
+                            Button(pullRequestString("sendReply")) {
+                                composing = false
+                                report.sendConversation(in: list, refresh: refresh)
+                            }
+                        } else {
+                            Button(gitHubReviewString("Review preview")) { preview = true }
+                                .disabled(drafts.general.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        }
+                    }
+                } else {
+                    Button(drafts.general.isEmpty ? gitHubReviewString("teamMessage") : discussionString("resume")) {
+                        preview = false
+                        composing = true
+                    }
+                }
+            }
+        }
+        .onChange(of: list.conversation) { preview = false }
+        .disabled(report.busy).reviewCard(selected: false)
+    }
+}

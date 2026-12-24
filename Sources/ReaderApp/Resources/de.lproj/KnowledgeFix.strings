@@ -1,2 +1,13 @@
 "check" = "Eine verknüpfte Datei nennt die Einheit. Prüfe, ob sie hier gilt.";
 "unavailable" = "Die Dateien wurden geändert oder werden gerade bearbeitet. Prüfe beide gespeicherten Dateien erneut.";
+"comment" = "Vorschlag formulieren";
+"suggest" = "Könnten wir hier die Einheit angeben?";
+"ask" = "Frage formulieren";
+"edit" = "Textstelle bearbeiten";
+"unsaved" = "Noch nicht gesichert. Prüfe den Text oder mache die Änderung rückgängig.";
+"verified" = "Gesichert. Die Änderung stimmt mit der verlinkten Definition überein.";
+"recheck" = "Gesichert. Prüfe die verlinkte Definition erneut.";
+"saved" = "Gesichert. Prüfe die Änderungen vor dem Aktualisieren des Pull Requests.";
+"dismiss" = "Hinweis schließen";
+"preparing" = "Zusammenfassung auf diesem Mac wird erstellt …";
+"checking" = "Textstellen werden geprüft …";

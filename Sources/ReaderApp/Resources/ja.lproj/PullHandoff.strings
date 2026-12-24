@@ -1,0 +1,12 @@
+"sent" = "#%ld で共有済み";
+"pending" = "#%ld の下書き";
+"unconfirmed" = "#%ld で送信状況を確認";
+"includeLinked" = "リンク先のファイルを含める";
+"missingLinked" = "リンク先のファイル「%@」が選択されていません。";
+"download" = "ダウンロードして比較";
+"downloadHelp" = "必要なバージョンを GitHub からダウンロードします。現在のファイルとブランチは変更されません。";
+"downloading" = "比較するバージョンをダウンロード中…";
+"authorRequired" = "このプルリクエストは別の GitHub アカウントが作成しました。レビューを送るか、別のプルリクエストを作成してください。";
+"replyUpdate" = "更新内容を返信…";
+"updateText" = "%@ でこの書類を更新しました。新しい表現をご確認いただけますか？";
+"earlierDrafts" = "以前のバージョンの下書き · このMacのみ";

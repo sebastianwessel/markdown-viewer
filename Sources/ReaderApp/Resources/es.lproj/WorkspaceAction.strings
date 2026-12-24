@@ -1,0 +1,13 @@
+"share" = "Preparar comentario para la PR…";
+"changed" = "El pasaje o el comentario ha cambiado, o el documento no está disponible. Comprueba el original e inténtalo de nuevo.";
+"busy" = "Termina primero tu mensaje actual.";
+"open" = "Lee los cambios y participa en la conversación.";
+"create" = "Revisa todos tus cambios antes de consultar al equipo.";
+"update" = "Revisa los cambios y actualiza tu solicitud.";
+"collect" = "Retoma una pregunta o prepara comentarios para el equipo.";
+"propose" = "¿Qué debe cambiar? Sugiere una redacción para los pasajes afectados e indica las preguntas pendientes.";
+"discuss" = "Resume lo esencial y sugiere cómo responder.";
+"quotes" = "Usa las citas y los comentarios guardados para explicar qué hay que aclarar y redactar una respuesta. El texto original puede haber cambiado.";
+"saveCreate" = "Guardar y revisar para una nueva solicitud de cambios…";
+"saveUpdate" = "Guardar y revisar para actualizar…";
+"saveFirst" = "Se guardan todos los cambios de %@ en este Mac. Después eliges qué compartir.";

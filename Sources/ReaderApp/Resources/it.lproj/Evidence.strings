@@ -2,7 +2,8 @@
 "context" = "Mostra contesto";
 "review" = "Da verificare";
 "related" = "Passaggio correlato";
-"previous" = "Passaggio correlato precedente";
-"next" = "Passaggio correlato successivo";
-"position" = "Passaggio correlato %1$ld di %2$ld";
+"previous" = "Passaggio precedente";
+"next" = "Passaggio successivo";
+"position" = "Passaggio %1$ld di %2$ld";
 "definition" = "Definizione";
+"read" = "Leggi documento";

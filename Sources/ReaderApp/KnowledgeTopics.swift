@@ -14,11 +14,12 @@ struct KnowledgeTopics {
         let task: String?
         let header: RelatedPassage?
         let technical: Bool
+        let rule: KnowledgeRule?
         var links: [RelatedPassage]
 
         init(
             passage: RelatedPassage, facts: [String], task: String?, links: [RelatedPassage],
-            header: RelatedPassage?, technical: Bool
+            header: RelatedPassage?, technical: Bool, scope: [String: String]
         ) {
             self.passage = passage
             self.task = task
@@ -32,6 +33,9 @@ struct KnowledgeTopics {
                 ? raw.replacing(#/\[([^\]]+)\]\([^)]*\)/#) { String($0.1) } : raw
             // Preserve operators, punctuation and units in the equality check.
             normalized = body.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            rule =
+                task == nil && (!technical || header != nil)
+                ? KnowledgeRule(normalized, header: header?.quote, heading: passage.heading, scope: scope) : nil
             let words = PassageQuery.Words(body)
             terms = words.terms.filter { $0.contains(where: \.isLetter) }
             identifiers = Set(
@@ -70,7 +74,7 @@ struct KnowledgeTopics {
             return passage.heading ?? String(normalized.prefix(120))
         }
 
-        var features: Set<String> { pairs.union(triples).union(identifiers) }
+        var features: Set<String> { pairs.union(triples).union(identifiers).union(rule?.features ?? []) }
 
         /// A table row and its units must fit together. A long checklist
         /// can exhaust the local preview before we reach the next row.
@@ -89,7 +93,6 @@ struct KnowledgeTopics {
             let overlap = terms.intersection(other.terms)
             let identifier = !identifiers.isDisjoint(with: other.identifiers)
             let common = triples.intersection(other.triples).count
-            let smaller = min(triples.count, other.triples.count)
             let pair = !pairs.isDisjoint(with: other.pairs)
             let sameTitle = passage.heading != nil && passage.heading == other.passage.heading
             let distinct =
@@ -97,17 +100,26 @@ struct KnowledgeTopics {
                 && (sameTitle || task != nil || other.task != nil
                     || (overlap.count >= 4 && (common >= 1 || pairs.intersection(other.pairs).count >= 2)))
             let score = overlap.count + (identifier ? 10 : 0) + common * 2 + (sameTitle ? 2 : 0)
+            if let rule, let peer = other.rule, rule.differs(from: peer) {
+                return (.changedCopy, score)
+            }
             if technical || other.technical {
                 return identifier ? (.topic, score) : nil
             }
             if task == nil, other.task == nil {
                 if normalized == other.normalized, normalized.count >= 32 { return (.repeated, score) }
-                // Compare one-way containment as well as near-identical clauses.
-                // Keep one changed boundary visible even if all other tokens match.
-                if smaller >= 4, common >= 2, common * 2 >= smaller,
-                    max(triples.count, other.triples.count) <= smaller * 3, overlap.count >= 3
-                {
-                    return (.changedCopy, score)
+                // A role added to an otherwise identical procedure changes who
+                // can carry out the step. Merely sharing a prefix is insufficient.
+                if rule == nil && other.rule == nil && common >= 2 {
+                    let short = normalized.count < other.normalized.count ? normalized : other.normalized
+                    let long = short == normalized ? other.normalized : normalized
+                    let base = short.trimmingCharacters(in: CharacterSet(charactersIn: ".。"))
+                    if long.hasPrefix(base),
+                        long.dropFirst(base.count).firstMatch(
+                            of: #/^ (?:as|by|als|par|comme|por|como|da|come|ως|από) \S/#) != nil
+                    {
+                        return (.changedCopy, score)
+                    }
                 }
             }
             guard
@@ -174,16 +186,18 @@ struct KnowledgeTopics {
             // Keep explicit tasks, including short ones. Exclude headings,
             // tables of links and repeated navigation links from topic evidence.
             guard
-                task != nil || (technical && !line.facts.isEmpty)
-                    || (passage.isBodyEvidence && body.count >= 12 && !body.hasPrefix("|")
+                task != nil || (technical && !line.facts.isEmpty) || (header != nil && body.contains(where: \.isNumber))
+                    || (passage.isBodyEvidence && (body.count >= 12 || body.contains(where: \.isNumber))
+                        && !body.hasPrefix("|")
                         && !body.contains("[[") && !body.hasPrefix("![") && linked.count < 2
                         && body.firstMatch(of: #/^[-*+]\s+\[[xX]\]/#) == nil)
             else { continue }
             let entry = Entry(
-                passage: passage, facts: line.facts, task: task, links: linked, header: header, technical: technical)
+                passage: passage, facts: line.facts, task: task, links: linked, header: header, technical: technical,
+                scope: page.ruleScope)
             let features = entry.features
             if features.isEmpty && task == nil { continue }
-            if technical && entry.identifiers.isEmpty { continue }
+            if technical && entry.identifiers.isEmpty && entry.rule == nil { continue }
             tokens += features.count
             let index = entries.count
             if task != nil { activeTask = index }
@@ -203,7 +217,7 @@ struct KnowledgeTopics {
             entries.indices.filter { entries[$0].task != nil } + entries.indices.filter { entries[$0].task == nil }
         for i in order {
             try Task.checkCancellation()
-            if review.issues.count >= 1024 || comparisons >= 65_536 {
+            if review.issues.count >= KnowledgeIndex.Review.maximumIssues || comparisons >= 65_536 {
                 review.coverage.limited = true
                 break
             }
@@ -271,6 +285,14 @@ struct KnowledgeTopics {
             var rows = [RelatedPassage]()
             if let header = seed.header { rows.append(header) }
             for match in related { entries[match.index].appendEvidence(to: &rows) }
+            // Show the two competing statements in the list. Keep the table
+            // headings as evidence, never as the other side of a difference.
+            if kind == .changedCopy, let first = related.first,
+                let index = rows.firstIndex(where: { $0.sameSource(as: entries[first.index].passage) }), index != 0
+            {
+                let counterpart = rows.remove(at: index)
+                rows.insert(counterpart, at: 0)
+            }
             review.record(kind, seed.label, seed.passage, rows)
         }
     }

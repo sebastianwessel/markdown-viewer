@@ -32,7 +32,9 @@
 "state.insufficientAccess" = "Access denied. Check account permissions.";
 "state.ready" = "Ready";
 "state.unavailable" = "Couldn’t check. Check the connection and try again.";
+"gitUnavailable" = "Couldn’t check Git on this Mac. Check Apple’s Command Line Tools, then rescan.";
 "newChat" = "New chat";
+"noAssistants" = "No assistants available. Open Tools to check setup.";
 "noDestination" = "Unavailable. Choose another assistant.";
 "newChatDestination" = "New chats start with %@.";
 "blockedDestination" = "Sharing with %@ is off.";

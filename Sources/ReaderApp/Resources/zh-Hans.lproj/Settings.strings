@@ -32,7 +32,9 @@
 "state.insufficientAccess" = "访问被拒绝。请检查账号权限。";
 "state.ready" = "就绪";
 "state.unavailable" = "无法检查。请确认网络连接后重试。";
+"gitUnavailable" = "无法在此 Mac 上检查 Git。请检查 Apple 的命令行工具，然后重新扫描。";
 "newChat" = "新对话";
+"noAssistants" = "无可用助理。请在“工具”中检查设置。";
 "noDestination" = "不可用。请选择其他助理。";
 "newChatDestination" = "新对话将使用%@。";
 "blockedDestination" = "已关闭与%@的共享。";

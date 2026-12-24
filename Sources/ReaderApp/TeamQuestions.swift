@@ -12,7 +12,8 @@ struct TeamQuestions: Sendable {
 
     /// Metadata-only suggestions must not read an unselected file to inspect its header.
     static func hasRecordName(_ url: URL) -> Bool {
-        url.lastPathComponent.wholeMatch(of: #/Review-[a-f0-9]{20}\.md/#) != nil
+        url.lastPathComponent.hasPrefix("Review-")
+            && url.lastPathComponent.wholeMatch(of: #/Review-[a-f0-9]{20}\.md/#) != nil
     }
 
     static func isRecord(_ file: URL, bytes: Data) -> Bool {
@@ -49,6 +50,10 @@ struct TeamQuestions: Sendable {
     func status(for issue: KnowledgeIndex.Issue) -> String? { existing(for: issue)?.status }
 
     func matching(_ query: String) -> [TeamQuestion] {
+        Self.matching(query, in: records)
+    }
+
+    static func matching(_ query: String, in records: [TeamQuestion]) -> [TeamQuestion] {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !term.isEmpty else { return records }
         return records.filter { item in
@@ -165,6 +170,49 @@ struct TeamQuestion: Identifiable, Sendable {
         let key =
             needsCheck ? "recheck" : resolved ? "resolved" : messages.last?.action == .reply ? "answered" : "waiting"
         return teamString(key) + " · " + owner
+    }
+
+    /// Share the saved conversation, without hidden fingerprints, absolute paths or source contents.
+    var shareText: String {
+        (["\(askedBy) · \(question)", status] + sources.map(\.label)
+            + messages.map { "\($0.author) · \(teamString($0.action.rawValue)) · \($0.text)" })
+            .joined(separator: "\n")
+    }
+
+    var suggestedOwner: String? {
+        let files = Dictionary(grouping: sources.compactMap(\.passage), by: \.url)
+        var owners = Set<String>()
+        for rows in files.values {
+            guard let data = rows.first?.bytes, let body = String(data: data, encoding: .utf8),
+                let fields = ReaderDocumentProperties(markdown: body)?.items
+            else { continue }
+            for field in fields where field.key?.lowercased() == "owner" {
+                guard field.kind == .string, let name = field.value, validText(name), !name.contains(" · ") else {
+                    return nil
+                }
+                owners.insert(name)
+            }
+        }
+        return owners.count == 1 ? owners.first : nil
+    }
+
+    var suggestedQuestion: String {
+        let rows = sources.compactMap { $0.passage?.quote.trimmingCharacters(in: .whitespacesAndNewlines) }
+        if rows.count == 2, rows.allSatisfy({ !$0.contains("|") && $0.count <= 120 }) {
+            return maintenanceString("whichValue", rows[0], rows[1])
+        }
+        let subject = sources.first?.passage?.heading ?? sources.first?.path
+        let question: String
+        if let choices = KnowledgeRule.alternatives(in: rows) {
+            question = maintenanceString("whichValue", choices[0], choices[1])
+        } else {
+            question = teamString("suggest")
+        }
+        return subject.map { $0 + " — " + question } ?? question
+    }
+
+    var sourcePaths: String {
+        Set(sources.map(\.path)).sorted().joined(separator: " · ")
     }
 
     fileprivate static func locations(_ issue: KnowledgeIndex.Issue, in root: URL) -> [String] {
@@ -299,12 +347,14 @@ struct TeamQuestion: Identifiable, Sendable {
 
     var files: [URL] { Array(Set(sources.compactMap { $0.passage?.url })) + [file] }
 
-    func verify(grant: ProjectFolderIdentity, checkout: URL?, recordOnly: Bool = false) throws {
+    func verify(grant: ProjectFolderIdentity, checkout: URL?, recordOnly: Bool = false, privateNote: Bool = false)
+        throws
+    {
         guard ProjectFolderIdentity(root) == grant, GitInspection.root(containing: root) == checkout,
             !recordOnly || bytes != nil
         else { throw MarkdownDraft.Failure.conflict }
         #if !APP_STORE
-            if bytes == nil, let checkout {
+            if !privateNote, bytes == nil, let checkout {
                 let relative = file.pathComponents.dropFirst(checkout.pathComponents.count).joined(separator: "/")
                 var options = [String]()
                 if let path = try PullUpdateGit.userIgnoreFile(in: checkout, user: .init()).first {
@@ -325,6 +375,34 @@ struct TeamQuestion: Identifiable, Sendable {
             }), bytes.map({ ReaderFileData.matchesSingleLink(file, bytes: $0) }) != false,
             recordOnly || sources.allSatisfy({ $0.passage?.current == true })
         else { throw MarkdownDraft.Failure.conflict }
+    }
+
+    /// An unassigned question uses the regular private comment store. It belongs
+    /// to the first passage and never creates a Markdown file in the project.
+    func savePrivate(_ text: String, grant: ProjectFolderIdentity, checkout: URL?) throws {
+        guard bytes == nil, validText(text), let source = sources.first?.passage,
+            let original = String(data: source.bytes, encoding: .utf8),
+            let range = Range(source.range, in: original), original[range].utf8.elementsEqual(source.quote.utf8)
+        else { throw MarkdownDraft.Failure.conflict }
+        try verify(grant: grant, checkout: checkout, privateNote: true)
+        let digest = PassageAnchor.fingerprint(original)
+        guard
+            let anchor = PassageAnchor(
+                text: original, selection: source.range, sourceRange: source.range, digest: digest)
+        else { throw MarkdownDraft.Failure.conflict }
+        let location = ReviewSource(digest: digest, range: source.range, heading: source.heading)
+        var note = ReviewNote(anchor: anchor, comment: text, intent: .question, source: location)
+        note.author = .local
+        try ReviewStore(pinnedDocument: source.url).update { notes in
+            guard ProjectFolderIdentity(root) == grant, sources.allSatisfy({ $0.passage?.current == true })
+            else { throw MarkdownDraft.Failure.conflict }
+            if !notes.contains(where: {
+                !$0.resolved && $0.intent == .question && $0.author == .local && $0.source == location
+                    && $0.comment == text
+            }) {
+                notes.append(note)
+            }
+        }
     }
 
     func save(grant: ProjectFolderIdentity, checkout: URL?) throws {

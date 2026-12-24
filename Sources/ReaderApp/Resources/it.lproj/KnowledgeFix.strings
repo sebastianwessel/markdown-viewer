@@ -1,2 +1,13 @@
 "check" = "Un file collegato definisce l’unità. Verifica che valga anche qui.";
 "unavailable" = "I file sono cambiati o in fase di modifica. Ricontrolla entrambi i file salvati.";
+"comment" = "Prepara suggerimento";
+"suggest" = "Possiamo specificare qui l’unità?";
+"ask" = "Prepara domanda";
+"edit" = "Modifica passaggio";
+"unsaved" = "Modifiche non salvate. Rileggi il testo o annulla.";
+"verified" = "Salvato. Il testo corrisponde alla definizione collegata.";
+"recheck" = "Salvato. Ricontrolla la definizione collegata.";
+"saved" = "Salvato. Verifica le modifiche prima di aggiornare la pull request.";
+"dismiss" = "Nascondi suggerimento";
+"preparing" = "Preparazione del riepilogo su questo Mac…";
+"checking" = "Verifica dei passaggi originali…";

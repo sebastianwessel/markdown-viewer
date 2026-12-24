@@ -1,5 +1,9 @@
 # A shared foundation for knowledge maintenance
 
+See [Comments that lead to decisions](workspace-journeys.md) for the proposed unified workflow across private capture, team discussion and publication.
+
+[Review journeys and implementation sequence](review-journeys.md) extends this plan across reading, maintenance and team review.
+
 [Product walkthrough and research](knowledge-maintenance.md) · [Current acceptance scenarios](acceptance.yaml) · Existing reader guide (`docs/reader-guide.md`)
 
 **Implementation record · 23 December 2026.** Work started on the tree based on `d109b3a` with existing Explore changes. See [Folder review](reader.md#folder-review), MD-KNOWLEDGE and [verification](verification.md#folder-review) for the implemented scope. The phases below describe the design and ways to evaluate it. The interactive walkthrough uses simulated results. It is not test evidence for the app.

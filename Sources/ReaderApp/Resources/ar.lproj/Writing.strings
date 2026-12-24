@@ -59,7 +59,9 @@
 "largeDocument" = "مستند كبير · مصدر عادي";
 "commands" = "أوامر Markdown";
 "outlineHint" = "أضف عنوانًا باستخدام # ثم مسافة.";
-"saveToRead" = "احفظ المستند لقراءته.";
+"lastSaved" = "آخر نسخة محفوظة";
+"draft" = "مسودة";
+"emptyDocument" = "مستند فارغ";
 "noLocalCopy" = "لا توجد نسخة محلية قابلة للقراءة لهذا الملف.";
 "noLocalCopyDetail" = "احفظ المسودة أو أغلقها لعرض النسخة في علامة التبويب هذه.";
 "showNoteHighlights" = "إظهار التمييزات";

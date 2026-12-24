@@ -13,3 +13,5 @@
 "clarify" = "Im Chat klären";
 "ask" = "Im Chat erklären";
 "openCount" = "%ld offen";
+"nextOpen" = "Nächster offener Punkt";
+"finished" = "Keine offenen Punkte in dieser Prüfung. Prüfe den Text nach Änderungen erneut.";

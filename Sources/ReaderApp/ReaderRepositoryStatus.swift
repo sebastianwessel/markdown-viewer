@@ -1,9 +1,10 @@
+import Combine
 import Foundation
 
 /// One tab can have a working-tree scan, a folder comparison lookup or a
 /// shared post-push refresh in flight. Only the latest may publish results.
 @MainActor
-final class ReaderRepositoryStatus {
+final class ReaderRepositoryStatus: ObservableObject {
     enum Phase { case outsideRepository, loading, ready, unavailable }
     enum Destination {
         case review(URL, PullRequestComment.Anchor?)
@@ -17,8 +18,15 @@ final class ReaderRepositoryStatus {
 
     private(set) var root: URL?
     private(set) var baseline: GitComparisonBaseline = .workingTree
-    private(set) var phase: Phase = .outsideRepository
-    private(set) var files = [String: GitChange]()
+    @Published private(set) var phase: Phase = .outsideRepository
+    @Published private(set) var files = [String: GitChange]()
+
+    /// A comparison can show a different branch or even a different author's
+    /// work. Only a current working-tree scan belongs on the publication page.
+    func localChanges(in repository: URL) -> [GitChange] {
+        guard phase == .ready, root == repository, baseline == .workingTree else { return [] }
+        return files.values.sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending }
+    }
     private var request: Task<Void, Never>?
     private var revision = 0
     private var sharedRoot: URL?

@@ -32,7 +32,9 @@
 "state.insufficientAccess" = "Accesso negato. Controlla i permessi dell’account.";
 "state.ready" = "Pronto";
 "state.unavailable" = "Verifica non riuscita. Controlla la connessione e riprova.";
+"gitUnavailable" = "Impossibile verificare Git sul Mac. Controlla gli strumenti da riga di comando di Apple e ripeti la scansione.";
 "newChat" = "Nuova chat";
+"noAssistants" = "Nessun assistente disponibile. Verifica la configurazione in Strumenti.";
 "noDestination" = "Non disponibile. Scegli un altro assistente.";
 "newChatDestination" = "Le nuove chat iniziano con %@.";
 "blockedDestination" = "Condivisione con %@ disattivata.";

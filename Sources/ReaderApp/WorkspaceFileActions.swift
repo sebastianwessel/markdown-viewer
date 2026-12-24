@@ -24,16 +24,26 @@ final class WorkspaceFileActions {
         Task {
             do {
                 let file = try WorkspaceFile(url, in: root)
+                if action != .propose, let draft = writing.existing(for: url) {
+                    let alert = NSAlert()
+                    alert.messageText = flowString("draft", url.lastPathComponent)
+                    alert.informativeText = flowString("draftDetail")
+                    alert.addButton(withTitle: flowString("goDraft"))
+                    alert.addButton(withTitle: writingString("cancel"))
+                    if await alert.beginSheetModal(for: window) == .alertFirstButtonReturn { draft.activate() }
+                    return
+                }
                 switch action {
                 case .propose:
                     guard ReaderDistribution.current.supportsExternalTools else { return }
                     try await propose(file, from: window)
                 case .rename:
                     try checkAvailability(file)
+                    guard let impact = await incomingLinks(file, reader: reader) else { return }
                     var proposed = url.lastPathComponent
                     var issue: String?
                     while let name = await askForName(
-                        in: window, proposed: proposed, file: url, root: root, issue: issue)
+                        in: window, proposed: proposed, file: url, root: root, issue: issue, impact: impact)
                     {
                         do {
                             guard try file.destination(named: name).path != url.path else { return }
@@ -53,9 +63,10 @@ final class WorkspaceFileActions {
                     }
                 case .trash:
                     try checkAvailability(file)
+                    guard let impact = await incomingLinks(file, reader: reader) else { return }
                     let alert = NSAlert.reviewConfirmation(
                         String(format: title("trashTitle"), url.lastPathComponent),
-                        detail: title("trashDetail"), action: localized("trash", table: "Files"),
+                        detail: title("trashDetail") + impact, action: localized("trash", table: "Files"),
                         cancel: writingString("cancel"))
                     guard await alert.beginSheetModal(for: window) == .alertSecondButtonReturn else { return }
                     try await apply(file, renameTo: nil)
@@ -144,12 +155,35 @@ final class WorkspaceFileActions {
         return parent.pathComponents.dropFirst(root.pathComponents.count - 1).joined(separator: "/")
     }
 
+    private func incomingLinks(_ file: WorkspaceFile, reader: ReaderWindow) async -> String? {
+        guard let root = reader.knowledgeRoot, let grant = reader.projectIdentity,
+            file.url.pathComponents.starts(with: root.pathComponents)
+        else { return "" }
+        var summary: String?
+        let checked = await reader.activity.check(knowledgeFixString("checking"), on: reader.comparison.view) {
+            let links = await Task.detached(priority: .userInitiated) {
+                try? LinkRepair.incoming(to: file, in: root)
+            }.value
+            guard reader.knowledgeRoot == root, reader.projectIdentity == grant else { return false }
+            var lines = [String]()
+            if let paths = links?.paths, let first = paths.first {
+                lines.append(flowString("incoming", paths.count, first))
+            }
+            if links?.partial != false { lines.append(flowString("partialLinks")) }
+            summary = lines.isEmpty ? "" : "\n\n" + lines.joined(separator: "\n")
+            return true
+        }
+        guard checked == true, reader.window?.attachedSheet == nil else { return nil }
+        return summary
+    }
+
     private func askForName(
-        in window: NSWindow, proposed: String, file: URL, root: URL, issue: String?
+        in window: NSWindow, proposed: String, file: URL, root: URL, issue: String?, impact: String
     ) async -> String? {
         let alert = NSAlert()
         alert.messageText = String(format: title("renameTitle"), file.lastPathComponent)
-        alert.informativeText = issue ?? String(format: title("folder"), Self.folderLabel(for: file, in: root))
+        alert.informativeText =
+            (issue ?? String(format: title("folder"), Self.folderLabel(for: file, in: root))) + impact
         let field = NSTextField()
         field.toolTip = file.deletingLastPathComponent().path
         field.usesSingleLineMode = true

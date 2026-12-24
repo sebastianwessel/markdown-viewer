@@ -112,12 +112,12 @@ extension ReaderWindow {
             // an old blob on the deleted side alone cannot grant file access.
             return comparison.summaryInput != nil && availableOriginalURL == document
         }
-        guard isReadingPassage, let readingSource, readingSource.utf8.count <= 512 * 1024 else { return false }
         if let writer {
-            guard writer.draft.fileURL == document,
-                writer.editor.string.utf8.count <= 512 * 1024
-            else { return false }
+            guard let saved = writer.draft.savedBytes else { return false }
+            return writer.draft.fileURL == document && saved.count <= 512 * 1024
+                && writer.editor.string.utf8.count <= 512 * 1024
         }
+        guard isReadingPassage, let readingSource, readingSource.utf8.count <= 512 * 1024 else { return false }
         return true
     }
 
@@ -130,7 +130,7 @@ extension ReaderWindow {
     }
 
     var canExploreSelection: Bool {
-        window?.attachedSheet == nil && writer?.canPerformCommands != false
+        window?.attachedSheet == nil && writer?.canPerformCommands != false && writer?.isViewingBaseline != true
             && (standaloneExploreDocument || exploreDocumentRoot != nil)
     }
 
@@ -142,12 +142,14 @@ extension ReaderWindow {
         let surface: NSTextView
         var revision: ExploreAnchor.Revision?
         if let writer {
-            guard writer.editor.selectedRanges.count == 1, !writer.editor.hasMarkedText(),
-                let captured = PassagePosition.captureEditor(writer.editor)
+            // Read and Compare render projections of the same private buffer.
+            // Resolve the visible range before looking at the editor bytes.
+            surface = writer.visibleText
+            guard surface.selectedRanges.count == 1, !surface.hasMarkedText(),
+                let captured = writer.capturePosition()
             else { return nil }
             position = captured
             source = writer.editor.string
-            surface = writer.editor
         } else if let input = comparison.summaryInput {
             let panes = comparison.reviewContexts
             let last = (window as? ReaderHostWindow)?.lastFocusedReader
@@ -235,9 +237,16 @@ extension ReaderWindow {
             guard exploreAnchorIsCurrent(anchor) else { return false }
         }
         if let writer, anchor.isDraft {
-            guard window.makeFirstResponder(writer.editor) else { return false }
+            guard window.makeFirstResponder(writer.visibleText) else { return false }
+            writer.restorePosition(anchor.position)
+            if writer.capturePosition()?.selection == anchor.range { return true }
+            // Hidden markup or a removed comparison line cannot identify
+            // the original selection exactly. Restore it in source instead.
+            writer.showEditor()
+            guard writer.mode == .edit, exploreAnchorIsCurrent(anchor), window.makeFirstResponder(writer.editor)
+            else { return false }
             anchor.position.restoreEditor(writer.editor)
-            return true
+            return writer.editor.selectedRange() == anchor.range
         }
         guard writer == nil, !anchor.isDraft, reader.assistantDisplayRange(forSourceRange: anchor.range) != nil,
             window.makeFirstResponder(reader.textView)
@@ -252,22 +261,31 @@ extension ReaderWindow {
     /// Rendering can collapse markup or display the same phrase more than once.
     func showKnowledgeSource(
         _ item: RelatedPassage, explore: Bool, related: [RelatedPassage], retained: Bool = false,
-        needsRanking: Bool = false
+        needsRanking: Bool = false, exactMatch: Bool = false
     ) -> Bool {
         guard documentURL == item.url, writer == nil, !comparison.isActive,
             let source = readingSource, source.utf8.elementsEqual(item.bytes),
             let span = Range(item.range, in: source), source[span].utf8.elementsEqual(item.quote.utf8)
         else { return false }
-        if ReaderMedia.isMermaidFile(item.url) { try? reader.showRawMarkdown(source, at: item.url) }
-        if let display = reader.assistantDisplayRange(forSourceRange: item.range)
+        let rendered =
+            reader.assistantDisplayRange(forSourceRange: item.range)
             ?? reader.displayRange(forSourceRange: item.range)
+        let display: NSRange
+        if !ReaderMedia.isMermaidFile(item.url), let rendered,
+            !exactMatch
+                || (reader.textView.string as NSString).substring(with: rendered).utf8.elementsEqual(item.quote.utf8)
         {
-            reader.textView.setSelectedRange(display)
-            reader.revealRange(display)
-            window?.makeFirstResponder(reader.textView)
+            display = rendered
         } else {
-            _ = reader.showAssistantHighlights([item.range], selected: 0, scroll: true)
+            // Link destinations, front matter and Markdown syntax can have
+            // no visible glyphs. Reveal the exact saved hit without editing.
+            do { try reader.showRawMarkdown(source, at: item.url) } catch { return false }
+            guard reader.textView.string.utf8.elementsEqual(source.utf8) else { return false }
+            display = item.range
         }
+        reader.textView.setSelectedRange(display)
+        reader.revealRange(display)
+        window?.makeFirstResponder(reader.textView)
         if explore {
             guard let root = exploreRoot, !relatedPassages.hasWorkspace else { return false }
             var position = PassagePosition.capture(reader)

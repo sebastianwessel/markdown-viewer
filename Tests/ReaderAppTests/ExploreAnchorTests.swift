@@ -63,6 +63,69 @@ final class ExploreAnchorTests: XCTestCase {
         }
     }
 
+    func testDraftReadAndCompareExploreOnlyVisibleCurrentSelections() throws {
+        try XCTSkipIf(CGSessionCopyCurrentDictionary() == nil, "AppKit requires a desktop session.")
+        _ = NSApplication.shared
+        let saved = "# Staffing\n\nLast Monday.\n"
+        let root = try project(["shift.md": saved])
+        let url = root.appendingPathComponent("shift.md")
+        let owner = try ReaderWindow(root: root, document: url)
+        defer { owner.close() }
+        let window = try XCTUnwrap(owner.window)
+        window.setContentSize(NSSize(width: 1280, height: 720))
+        owner.showWindow(nil)
+        let sessions = WritingSessions()
+        let writer = try sessions.show(MarkdownDraft(contentsOf: url), owner: owner)
+        let phrase = "Next Friday"
+        XCTAssertTrue(
+            writer.editor.insertLiteral("**Next Friday**.", replacing: (saved as NSString).range(of: "Last Monday.")))
+        writer.editor.setSelectedRange(NSRange(location: 2, length: 8))
+        var oldAction: (() -> Void)?
+        for mode in [ReaderDocumentMode.read, .compare] {
+            owner.showDraftMode(mode)
+            XCTAssertEqual(writer.mode, mode)
+            window.contentView?.layoutSubtreeIfNeeded()
+            let visible = writer.visibleText
+            XCTAssertTrue(window.makeFirstResponder(visible))
+            let occurrence = (visible.string as NSString).range(of: phrase)
+            guard occurrence.location != NSNotFound else { return XCTFail("Missing rendered draft") }
+            visible.setSelectedRange(occurrence)
+            oldAction?()
+            XCTAssertFalse(owner.exploreActive)
+            oldAction = try XCTUnwrap(owner.relatedPassages.selectionAction()).perform
+            let pin = try XCTUnwrap(owner.captureExploreAnchor())
+            XCTAssertTrue(pin.isDraft)
+            XCTAssertEqual(pin.source, writer.editor.string)
+            XCTAssertEqual(pin.saved, saved)
+            XCTAssertEqual((pin.source as NSString).substring(with: pin.range), phrase)
+            visible.setSelectedRange(NSRange())
+            XCTAssertNil(owner.captureExploreAnchor())
+            XCTAssertTrue(owner.restoreExploreAnchor(pin))
+            XCTAssertEqual(writer.mode, mode)
+            XCTAssertEqual(visible.selectedRange(), occurrence)
+            if mode == .compare {
+                func readers(_ view: NSView) -> [ReaderView] {
+                    if let reader = view as? ReaderView { return [reader] }
+                    return view.subviews.flatMap(readers)
+                }
+                let comparison = try XCTUnwrap(writer.presentation?.view)
+                let previous = try XCTUnwrap(
+                    readers(comparison).first {
+                        $0 !== writer.draftSurface && !$0.isHiddenOrHasHiddenAncestor
+                            && $0.textView.string.contains("Last Monday.")
+                    })
+                XCTAssertTrue(window.makeFirstResponder(previous.textView))
+                XCTAssertTrue(writer.isViewingBaseline)
+                XCTAssertNil(owner.captureExploreAnchor())
+                XCTAssertNil(owner.relatedPassages.selectionAction())
+            }
+        }
+        writer.showEditor()
+        XCTAssertTrue(writer.hasChanges)
+        XCTAssertEqual(try Data(contentsOf: url), Data(saved.utf8))
+        XCTAssertNil(window.attachedSheet)
+    }
+
     func testReadAndEditorPinExactOccurrenceAcrossFocusModeAndRevisionChanges() async throws {
         try XCTSkipIf(CGSessionCopyCurrentDictionary() == nil, "AppKit requires a desktop session.")
         _ = NSApplication.shared

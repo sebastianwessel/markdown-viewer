@@ -86,6 +86,41 @@ final class EvidencePagesTests: XCTestCase {
         }
     }
 
+    func testSameDocumentKeepsDistinctExactMarksAndIsolatesRevisionsAndInvalidQuotes() throws {
+        let text = "🧭\r\nCheck 30.\r\nCheck 30.\r\n![image](https://example.invalid/ignore)"
+        let first = passage(text, "Check 30.")
+        let second = passage(text, "Check 30.", range: (text as NSString).range(of: "Check 30.", options: .backwards))
+        let focus = (text as NSString).range(of: "30")
+        let older = passage("Earlier: 40.", "40")
+        let invalid = passage(text, "40", range: focus)
+        let papers = EvidencePapers(source: first, related: [older, second, invalid], focus: focus, revision: nil)
+        XCTAssertEqual(papers.pages, [[0, 2], [1], [3]])
+        let document = try XCTUnwrap(papers.document(at: 2))
+        XCTAssertEqual(document.marks, [focus, second.range])
+        XCTAssertEqual(document.active, second.range)
+        XCTAssertEqual(document.text, text)
+        XCTAssertEqual(papers.document(at: 1)?.marks, [older.range])
+        XCTAssertNil(papers.document(at: 3))
+        XCTAssertNil(papers.document(at: Int.max))
+        let historical = EvidencePapers(source: first, related: [second], focus: focus, revision: "Previous")
+        XCTAssertEqual(historical.pages, [[0], [1]])
+    }
+
+    func testSteppingReusesOnlyVerifiedPapers() throws {
+        let lens = EvidenceLens()
+        let current = passage("Plan: 30.", "30")
+        let older = passage("Plan: 20.", "20")
+        let wrongQuote = passage("Plan: 30.", "20", range: current.range)
+        func snapshot(_ row: RelatedPassage) -> EvidencePapers {
+            lens.papers(source: row, related: [], focus: nil, revision: nil)
+        }
+        let board = snapshot(current)
+        XCTAssertEqual(board.id, snapshot(current).id)
+        XCTAssertNil(snapshot(wrongQuote).document(at: 0))
+        XCTAssertNotEqual(board.id, snapshot(older).id)
+        XCTAssertEqual(snapshot(older).document(at: 0)?.text, "Plan: 20.")
+    }
+
     func testConnectorTracksMarkedLineAfterReflowAndMirrorsItsGutter() {
         let first = CGRect(x: 12, y: 58, width: 222, height: 34)
         let second = CGRect(x: 12, y: 340, width: 222, height: 16)

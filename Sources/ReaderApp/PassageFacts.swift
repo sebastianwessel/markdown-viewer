@@ -105,10 +105,15 @@ extension PassageFacts {
 
     // Match value and unit together. A nearby duration, currency or time
     // zone does not establish a unit for every other number on the line.
-    private static let quantity = try? NSRegularExpression(
+    static let quantity = try? NSRegularExpression(
         pattern:
             #"(?:([\p{Sc}])\h{0,3})?([+−-]?\d+(?:[.,:٫]\d+)*)(?:\h{0,3}(?:([%％٪]|(?i:percent|per cent|prozent|pour cent|por ciento|per cento)\b)|(毫秒|秒|分間|分钟|時間|小时|(?:\#(durationUnit)|(?i:\#(translatedPattern)))(?![\p{L}_]))|([\p{Sc}]|(?:[KMGT]i?[Bb]|kB|[kmµ]?g|[kcmµ]?m|[mµ]?L|°[CF]|UTC|GMT|Z|EUR|GBP|USD)\b)))?"#
     )
+
+    static func durationSymbol(_ duration: String) -> String? {
+        if duration == "時間" || duration == "小时" { return UnitDuration.hours.symbol }
+        return translatedUnits[duration.lowercased()] ?? units(in: "1 " + duration).first?.symbol
+    }
 
     /// Clock punctuation varies by locale. Do not equate elapsed times
     /// with clock readings or discard a day period when translating.
@@ -153,13 +158,7 @@ extension PassageFacts {
                 if !value(3).isEmpty {
                     unit = "%"
                 } else if !duration.isEmpty {
-                    if duration == "時間" || duration == "小时" {
-                        unit = UnitDuration.hours.symbol
-                    } else {
-                        unit =
-                            translatedUnits[duration.lowercased()] ?? units(in: "1 " + duration).first?.symbol
-                            ?? duration
-                    }
+                    unit = durationSymbol(duration) ?? duration
                 } else {
                     unit = value(5)
                 }

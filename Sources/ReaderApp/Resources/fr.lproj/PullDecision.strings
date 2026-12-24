@@ -1,6 +1,6 @@
-"title" = "Vérifier la décision de l’équipe";
+"title" = "Examiner la modification proposée";
 "question" = "Question";
-"decision" = "Formulation retenue ou décision";
+"decision" = "Réponse à examiner";
 "documents" = "Documents à vérifier";
 "related" = "Document associé";
 "discussed" = "Évoqué ici";

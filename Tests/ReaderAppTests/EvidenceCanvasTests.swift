@@ -65,10 +65,21 @@ final class EvidenceCanvasTests: XCTestCase {
             var releases = 0
             override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
             override func mouseDown(with event: NSEvent) {
-                let release = NSApp.nextEvent(
-                    matching: .leftMouseUp, until: Date(timeIntervalSinceNow: 1), inMode: .eventTracking, dequeue: true)
-                XCTAssertEqual(release?.windowNumber, event.windowNumber)
-                if release != nil { releases += 1 }
+                // AppKit's event queue is shared by all test windows. A release
+                // from an earlier gesture must not count as this one.
+                var unrelated = [NSEvent]()
+                defer { for other in unrelated.reversed() { NSApp.postEvent(other, atStart: true) } }
+                let deadline = Date(timeIntervalSinceNow: 1)
+                while let release = NSApp.nextEvent(
+                    matching: .leftMouseUp, until: deadline, inMode: .eventTracking, dequeue: true)
+                {
+                    if release.windowNumber == event.windowNumber {
+                        releases += 1
+                        return
+                    }
+                    unrelated.append(release)
+                }
+                XCTFail("No matching release while tracking the pressed control")
             }
             override func mouseUp(with event: NSEvent) { releases += 1 }
         }
@@ -81,8 +92,21 @@ final class EvidenceCanvasTests: XCTestCase {
         let view = TrackingView()
         panel.contentView = view
         panel.orderBack(nil)
+        let other = NSPanel(contentRect: panel.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        other.isReleasedWhenClosed = false
+        defer { other.close() }
+        let unrelated = try XCTUnwrap(
+            NSEvent.mouseEvent(
+                with: .leftMouseUp, location: .zero, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: other.windowNumber,
+                context: nil, eventNumber: 2, clickCount: 1, pressure: 0))
+        NSApp.postEvent(unrelated, atStart: true)
         try click(NSPoint(x: 60, y: 50), in: view)
         XCTAssertEqual(view.releases, 1)
+        let remaining = NSApp.nextEvent(
+            matching: .leftMouseUp, until: .distantPast, inMode: .eventTracking, dequeue: true)
+        XCTAssertEqual(remaining?.windowNumber, other.windowNumber)
+        XCTAssertEqual(remaining?.eventNumber, unrelated.eventNumber)
     }
 
     private func viewport(in view: NSView?) -> EvidenceViewport? {
@@ -161,7 +185,7 @@ final class EvidenceCanvasTests: XCTestCase {
                 XCTAssertTrue(visits.isEmpty, "Canvas navigation must not open a file.")
                 canvas.fit()
                 let link = try XCTUnwrap(canvas.linkFrames[1])
-                try click(NSPoint(x: link.midX, y: link.midY), in: XCTUnwrap(canvas.documentView))
+                try click(NSPoint(x: link.maxX - 4, y: link.maxY - 5), in: XCTUnwrap(canvas.documentView))
                 for _ in 0..<120 where visits.isEmpty { try await Task.sleep(for: .milliseconds(20)) }
                 XCTAssertEqual(visits.count, 1)
                 XCTAssertTrue(visits.first?.sameSource(as: related[0]) == true)
@@ -219,6 +243,94 @@ final class EvidenceCanvasTests: XCTestCase {
         }
     }
 
+    private func document(_ view: NSView) -> NSTextView? {
+        if view.identifier?.rawValue == "EvidenceDocument" { return view as? NSTextView }
+        for child in view.subviews { if let match = document(child) { return match } }
+        return nil
+    }
+
+    func testNarrowMainCanvasReadsSameFileOfflineAndKeepsSourceNavigationSeparate() async throws {
+        try XCTSkipUnless(CGSessionCopyCurrentDictionary() != nil, "Requires a window session.")
+        _ = NSApplication.shared
+        let first = try passage("product/clarity.md", containing: "Set the request timeout to 30.")
+        let second = try passage("product/clarity.md", containing: "Set the export timeout to 10 seconds.")
+        let panel = NSPanel(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: false)
+        panel.isReleasedWhenClosed = false
+        defer { panel.close() }
+        var visits = [RelatedPassage]()
+        let pages = EvidencePages(source: first, related: [second], onOpen: { _ in XCTFail() })
+            .canvas(close: { XCTFail() }, open: { visits.append($0) })
+        let host = NSHostingView(rootView: pages.frame(width: 350, height: 480).environment(\.colorScheme, .dark))
+        panel.appearance = NSAppearance(named: .darkAqua)
+        panel.contentView = host
+        panel.setContentSize(host.fittingSize)
+        panel.orderBack(nil)
+        host.layoutSubtreeIfNeeded()
+        for _ in 0..<100 where viewport(in: host)?.readFrames.count != 2 {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let canvas = try XCTUnwrap(viewport(in: host))
+        let read = try XCTUnwrap(canvas.readFrames[0])
+        try await captureExploreWindow(panel, named: "atlas-narrow-group")
+        try click(NSPoint(x: read.minX + 8, y: read.midY), in: XCTUnwrap(canvas.documentView))
+        for _ in 0..<100 where document(host) == nil { try await Task.sleep(for: .milliseconds(10)) }
+        let text = try XCTUnwrap(document(host))
+        XCTAssertEqual(text.selectedRange().location, first.range.location)
+        XCTAssertLessThanOrEqual(text.bounds.width, 350)
+        XCTAssertTrue(visits.isEmpty)
+        XCTAssertNil(panel.attachedSheet)
+        try await captureExploreWindow(panel, named: "atlas-narrow-read")
+    }
+
+    func testReadAtlasAtSecondMarkAndReturnToSameCanvas() async throws {
+        let source = try passage("product/clarity.md", containing: "Set the request timeout to 30.")
+        let next = try passage("product/clarity.md", containing: "Set the export timeout to 10 seconds.")
+        try await mounted(source: source, related: [next], definition: false, dark: false) { sheet, canvas in
+            let content = try XCTUnwrap(sheet.contentView)
+            @MainActor func key(_ value: String, _ code: UInt16, _ flags: NSEvent.ModifierFlags = []) throws {
+                sheet.sendEvent(
+                    try XCTUnwrap(
+                        NSEvent.keyEvent(
+                            with: .keyDown, location: .zero, modifierFlags: flags,
+                            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: sheet.windowNumber,
+                            context: nil, characters: value, charactersIgnoringModifiers: value, isARepeat: false,
+                            keyCode: code)))
+            }
+            canvas.focus(1)
+            let zoom = canvas.magnification
+            let button = try XCTUnwrap(canvas.readFrames[1])
+            try click(NSPoint(x: button.midX, y: button.midY), in: XCTUnwrap(canvas.documentView))
+            for _ in 0..<100 where self.document(content) == nil { try await Task.sleep(for: .milliseconds(10)) }
+            let view = try XCTUnwrap(self.document(content))
+            XCTAssertEqual(view.string, String(decoding: next.bytes, as: UTF8.self))
+            let storage = try XCTUnwrap(view.textStorage)
+            let font = try XCTUnwrap(storage.attribute(.font, at: next.range.location, effectiveRange: nil) as? NSFont)
+            XCTAssertFalse(font.isFixedPitch)
+            storage.enumerateAttribute(.link, in: NSRange(0..<storage.length)) { link, _, _ in XCTAssertNil(link) }
+            XCTAssertFalse(view.isEditable)
+            XCTAssertTrue(view.isSelectable)
+            XCTAssertEqual(view.selectedRange().location, next.range.location)
+            let layout = try XCTUnwrap(view.layoutManager)
+            for mark in [source, next] {
+                XCTAssertNotNil(
+                    layout.temporaryAttribute(
+                        .backgroundColor, atCharacterIndex: mark.range.location,
+                        effectiveRange: nil))
+            }
+            try await captureExploreWindow(sheet, named: "atlas-read-marks")
+            try key("\u{f700}", 126, [.command, .option, .function, .numericPad])
+            for _ in 0..<100 where view.selectedRange().location != source.range.location {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            XCTAssertEqual(view.selectedRange().location, source.range.location)
+            try key("\u{1b}", 53)
+            for _ in 0..<100 where self.document(content) != nil { try await Task.sleep(for: .milliseconds(10)) }
+            XCTAssertNil(self.document(content))
+            XCTAssertTrue(self.viewport(in: content) === canvas)
+            XCTAssertEqual(canvas.magnification, zoom, accuracy: 0.01)
+        }
+    }
+
     func testAtlasDefinitionUsesTwoDistinctPages() async throws {
         let source = try passage("product/clarity.md", containing: "Set the request timeout to 30.")
         let definition = try passage("product/settings.md", containing: "The request timeout is measured in seconds.")
@@ -236,9 +348,10 @@ final class EvidenceCanvasTests: XCTestCase {
     func testWidgetOpensTheProposalAndReviewsOnceAfterClosing() async throws {
         try await reviewWidget(direct: false)
         try await reviewWidget(direct: true)
+        try await reviewWidget(direct: true, comment: true)
     }
 
-    private func reviewWidget(direct: Bool) async throws {
+    private func reviewWidget(direct: Bool, comment: Bool = false) async throws {
         try XCTSkipUnless(CGSessionCopyCurrentDictionary() != nil, "Requires a window session.")
         _ = NSApplication.shared
         let source = try passage("product/clarity.md", containing: "Set the request timeout to 30.")
@@ -262,7 +375,14 @@ final class EvidenceCanvasTests: XCTestCase {
                 XCTAssertFalse(direct)
                 approve()
             },
-            widget: true, openDraft: direct ? approve : nil, onOpen: { _ in XCTFail("Review should not navigate.") })
+            widget: true,
+            openDraft: direct
+                ? {
+                    XCTAssertFalse(comment)
+                    approve()
+                } : nil,
+            fixAction: comment ? ReviewDestination.reviewer.action(approve) : nil,
+            onOpen: { _ in XCTFail("Review should not navigate.") })
         let host = NSHostingView(rootView: pages.frame(width: 295, height: 55))
         panel.contentView = host
         panel.setContentSize(host.fittingSize)
@@ -274,10 +394,16 @@ final class EvidenceCanvasTests: XCTestCase {
                 let canvas = viewport(in: content), canvas.pageFrames.count == 2
             {
                 content.layoutSubtreeIfNeeded()
-                try await captureExploreWindow(sheet, named: direct ? "atlas-open-widget" : "atlas-fix-widget")
+                try await captureExploreWindow(
+                    sheet, named: comment ? "atlas-comment-widget" : (direct ? "atlas-open-widget" : "atlas-fix-widget")
+                )
                 XCTAssertEqual(approvals, 0)
                 let button = try XCTUnwrap(reviewButton(in: content))
-                XCTAssertEqual(button.title, direct ? proposalReviewString("draft") : knowledgeString("fix"))
+                XCTAssertEqual(
+                    button.title,
+                    comment
+                        ? knowledgeFixString("comment")
+                        : (direct ? proposalReviewString("draft") : knowledgeString("fix")))
                 button.performClick(nil)
                 for _ in 0..<120 where approvals == 0 { try await Task.sleep(for: .milliseconds(20)) }
                 XCTAssertEqual(approvals, 1)

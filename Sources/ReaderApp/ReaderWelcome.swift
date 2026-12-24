@@ -1,4 +1,5 @@
 import AppKit
+import ReaderRendering
 import SwiftUI
 
 func welcomeString(_ key: String) -> String {
@@ -14,16 +15,20 @@ struct ReaderWelcome: View {
     let new: () -> Void
     let pullRequest: () -> Void
     let setup: () -> Void
+    var resume: (label: String, action: () -> Void)? = nil
     @State private var skipped = false
+    @FocusState private var openFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         GeometryReader { area in
             let wide = area.size.width >= 660
-            let layout = wide ? AnyLayout(HStackLayout(spacing: 48)) : AnyLayout(VStackLayout(spacing: 28))
+            let compact = !wide && area.size.height < 400
+            let layout =
+                wide ? AnyLayout(HStackLayout(spacing: 48)) : AnyLayout(VStackLayout(spacing: compact ? 16 : 28))
             ScrollView {
                 layout {
-                    actions.frame(maxWidth: 260).accessibilityElement(children: .contain)
+                    actions(compact: compact).frame(maxWidth: 260).accessibilityElement(children: .contain)
                     if firstSteps && !skipped && !folder {
                         tips.frame(maxWidth: 310).accessibilityElement(children: .contain)
                     }
@@ -35,25 +40,41 @@ struct ReaderWelcome: View {
         }
     }
 
-    private var actions: some View {
-        VStack(spacing: 12) {
-            Image(nsImage: NSApp.applicationIconImage)
-                .resizable().scaledToFit().frame(width: 64, height: 64).accessibilityHidden(true)
+    var detail: String {
+        guard folder else { return welcomeString("offline") }
+        #if !APP_STORE
+            if repository { return localized("welcome.repository") }
+        #endif
+        return localized("toolbar.chooseDocumentDetail")
+    }
+
+    private func actions(compact: Bool) -> some View {
+        VStack(spacing: compact ? 8 : 12) {
+            if !compact {
+                Image(nsImage: NSApp.applicationIconImage)
+                    .resizable().scaledToFit().frame(width: 64, height: 64).accessibilityHidden(true)
+            }
             Text(folder ? localized("toolbar.chooseDocument") : localized("Markdown Viewer"))
                 .font(.title2.bold()).accessibilityAddTraits(.isHeader)
-            Text(
-                folder
-                    ? localized(repository ? "welcome.repository" : "toolbar.chooseDocumentDetail")
-                    : welcomeString("offline")
-            )
-            .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            .padding(.bottom, 6)
-            action(localized("welcome.open"), "folder", open).buttonStyle(.borderedProminent)
+            Text(detail)
+                .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                .padding(.bottom, 6)
+            action(localized("welcome.open"), "folder", open)
+                .buttonStyle(.borderedProminent)
+                .accessibilityIdentifier("welcomeOpen")
+                .help(localized("welcome.open") + " (⌘O)")
+                .focused($openFocused)
+            if let resume {
+                action(resume.label, "clock.arrow.circlepath", resume.action)
+                    .accessibilityIdentifier("resumeDocument")
+            }
             action(writingString("newDocument"), "square.and.pencil", new)
+                .accessibilityIdentifier("welcomeNew")
+                .help(writingString("newDocument") + " (⌘N)")
             #if !APP_STORE
-                if !folder {
-                    action(PullRequestWorkspace.Action.open.title, "arrow.triangle.pull", pullRequest)
-                }
+                action(PullRequestWorkspace.Action.open.title, "arrow.triangle.pull", pullRequest)
+                    .accessibilityIdentifier("openPullRequest")
+                    .help(PullRequestWorkspace.Action.open.title + " (⇧⌘P)")
             #endif
         }
         .multilineTextAlignment(.center)
@@ -61,7 +82,10 @@ struct ReaderWelcome: View {
 
     private func action(_ title: String, _ symbol: String, _ perform: @escaping () -> Void) -> some View {
         Button(action: perform) {
-            Label(title, systemImage: symbol).frame(maxWidth: .infinity)
+            Label(title, systemImage: symbol)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, minHeight: ReaderChrome.actionSize)
+                .contentShape(Rectangle())
         }.controlSize(.large)
     }
 
@@ -70,12 +94,19 @@ struct ReaderWelcome: View {
             HStack {
                 Text(welcomeString("title")).font(.title3.bold()).accessibilityAddTraits(.isHeader)
                 Spacer()
-                Button(welcomeString("skip")) {
+                Button {
                     withAnimation(reduceMotion ? nil : .snappy(duration: 0.2)) { skipped = true }
+                    openFocused = true
+                } label: {
+                    Text(welcomeString("skip"))
+                        .frame(minHeight: ReaderChrome.actionSize)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.link)
                 .keyboardShortcut(.cancelAction)
                 .help(welcomeString("revisit"))
+                .accessibilityIdentifier("skipFirstSteps")
+                .accessibilityHint(welcomeString("revisit"))
             }
             tip("read", "book")
             tip("note", "highlighter")
@@ -84,7 +115,15 @@ struct ReaderWelcome: View {
                 tip("review", "arrow.triangle.pull")
             #endif
             tip("assistant", "sparkles")
-            Button(welcomeString("setup"), systemImage: "gearshape", action: setup)
+            Button(action: setup) {
+                #if APP_STORE
+                    Label(assistantString("Assistant"), systemImage: "gearshape")
+                #else
+                    Label(welcomeString("setup"), systemImage: "gearshape")
+                #endif
+            }
+            .accessibilityIdentifier("welcomeSetup")
+            .controlSize(.large)
         }
     }
 

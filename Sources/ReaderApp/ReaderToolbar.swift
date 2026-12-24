@@ -1,4 +1,5 @@
 import AppKit
+import ReaderRendering
 
 /// AppKit synchronizes items across toolbars with the same identifier. Keep
 /// the project, reader and editor toolbars separate and switch only this
@@ -6,7 +7,7 @@ import AppKit
 @MainActor
 final class ReaderToolbar: NSObject, NSToolbarDelegate {
     static let sidebarID = NSToolbarItem.Identifier("filesSidebar")
-    static let pullID = NSToolbarItem.Identifier("openPullRequest")
+    static let workspaceID = NSToolbarItem.Identifier("workspaceDestination")
     private static let commentID = NSToolbarItem.Identifier("addComment")
     private static let pathID = NSToolbarItem.Identifier("documentPath")
     private static let historyID = NSToolbarItem.Identifier("history")
@@ -14,7 +15,7 @@ final class ReaderToolbar: NSObject, NSToolbarDelegate {
     static let exploreID = NSToolbarItem.Identifier("explorePassage")
     static let assistantID = NSToolbarItem.Identifier("askAssistant")
     static let compareID = NSToolbarItem.Identifier("compareDocument")
-    private static let findID = NSToolbarItem.Identifier("findInDocument")
+    static let findID = NSToolbarItem.Identifier("findInDocument")
 
     private weak var reader: ReaderWindow?
     private let contents: NSSplitViewItem
@@ -72,9 +73,7 @@ final class ReaderToolbar: NSObject, NSToolbarDelegate {
     private func makeToolbar(_ identifier: NSToolbar.Identifier) -> NSToolbar {
         let toolbar = NSToolbar(identifier: identifier)
         toolbar.delegate = self
-        if identifier == "DocumentationReader" || identifier == "DocumentationEditing" {
-            toolbar.centeredItemIdentifiers = [Self.compareID]
-        }
+        toolbar.centeredItemIdentifiers = [Self.workspaceID]
         toolbar.displayMode = .iconOnly
         // Let AppKit group navigation separately from the active document's
         // commands, and keep the tab strip and title bar on one surface.
@@ -85,6 +84,7 @@ final class ReaderToolbar: NSObject, NSToolbarDelegate {
         if writer == nil, window?.toolbar !== browsingToolbar {
             window?.titleVisibility = documentURL == nil ? .visible : .hidden
             window?.toolbar = browsingToolbar
+            refreshWorkspace()
         }
     }
 
@@ -99,6 +99,7 @@ final class ReaderToolbar: NSObject, NSToolbarDelegate {
         }
         window?.titleVisibility = documentURL != nil ? .hidden : .visible
         window?.toolbar = writer == nil ? browsingToolbar : makeToolbar("DocumentationEditing")
+        refreshWorkspace()
         if let documentURL, let treeRoot = reader?.treeRoot {
             editingNavigator?.update(
                 documentURL: documentURL, rootURL: treeRoot,
@@ -137,22 +138,27 @@ final class ReaderToolbar: NSObject, NSToolbarDelegate {
     func choice(in group: NSToolbarItemGroup) -> ReaderDocumentMode? {
         let modes = toolbarModes
         let index = group.selectedIndex
-        guard group === changesItem, modes.indices.contains(index), group.subitems.indices.contains(index),
+        guard reader?.workspaceDestination == .work, group === changesItem,
+            modes.indices.contains(index), group.subitems.indices.contains(index),
             group.subitems[index].isEnabled
         else { return nil }
         return modes[index]
     }
 
-    func refreshModes(canEdit: @autoclosure () -> Bool, inRepository: @autoclosure () -> Bool, updatePull: () -> Void) {
+    func refreshModes(canEdit: @autoclosure () -> Bool, updatePull: () -> Void) {
         guard let reader else { return }
-        let exploreActive = reader.exploreActive
+        guard reader.workspaceDestination == .work else {
+            if let coveredToolbar { hideDocumentControls(in: coveredToolbar) }
+            return
+        }
         guard let group = changesItem else { return }
+        let exploreActive = reader.exploreActive
         let modes = toolbarModes
         if let item = window?.toolbar?.items.first(where: { $0.itemIdentifier == Self.exploreID }) {
             configureExplore(item)
         }
         // A pinned question has its own conversation. Keep Find and Comment
-        // available on the document, without a second chat entry or PR launcher.
+        // available on the document without a second chat entry.
         if let assistant = window?.toolbar?.items.first(where: { $0.itemIdentifier == Self.assistantID }),
             assistant.isHidden != exploreActive
         {
@@ -168,15 +174,15 @@ final class ReaderToolbar: NSObject, NSToolbarDelegate {
             switch choice {
             case .read:
                 available = true
-                hint = writer != nil && documentURL == nil ? writingString("saveToRead") : choice.title
+                hint = choice.title
             case .edit:
                 available = writer != nil || canEdit()
                 hint =
                     reader.comparison.isActive && !available
                     ? writingString("snapshotHelp") : writingString("edit") + " (⇧⌘E)"
             case .compare:
-                available = inRepository() || reader.comparison.isActive
-                hint = available ? choice.title + " (⇧⌘D)" : localized("toolbar.noRepository")
+                available = reader.canCompareDocument
+                hint = available ? choice.title + " (⇧⌘D)" : flowString("compareHint")
             }
             if segment.isEnabled != available { segment.isEnabled = available }
             if segment.toolTip != hint { segment.toolTip = hint }
@@ -185,11 +191,96 @@ final class ReaderToolbar: NSObject, NSToolbarDelegate {
         if group.selectedIndex != selected { group.selectedIndex = selected }
     }
 
-    // Let the same available width choose the mode control's representation
-    // in every mode. AppKit otherwise collapses it for the extra writing
-    // actions before moving any of those actions into overflow.
+    private var workspaceItem: NSToolbarItemGroup? {
+        window?.toolbar?.items.first { $0.itemIdentifier == Self.workspaceID } as? NSToolbarItemGroup
+    }
+
+    private var destinations: [ReaderWorkspaceDestination] {
+        reader?.workspaceReviewsAvailable == true ? [.work, .comments, .reviews] : [.work, .comments]
+    }
+
+    private var coveredToolbar: NSToolbar?
+    private var coveredControls: [NSToolbarItem] = []
+
+    // The global switch stays mounted. A conversation covers its document
+    // temporarily and must never format or save the editor underneath it.
+    func refreshWorkspace() {
+        guard let reader, let toolbar = window?.toolbar, let item = workspaceItem else { return }
+        let choices = destinations
+        let destination = reader.workspaceDestination
+        if item.subitems.count != choices.count {
+            // The repository origin may arrive asynchronously. Reconfigure
+            // this group's segments only, leaving other windows untouched.
+            item.selectedIndex = 0
+            item.subitems = makeWorkspacePicker().subitems
+        }
+        let selected = choices.firstIndex(of: destination) ?? 0
+        if item.selectedIndex != selected { item.selectedIndex = selected }
+        let coveringDocument = destination != .work
+        if coveredToolbar != nil && (coveredToolbar !== toolbar || !coveringDocument) {
+            coveredToolbar = nil
+            for control in coveredControls { control.isHidden = false }
+            coveredControls.removeAll()
+            if !coveringDocument {
+                reader.refreshModePicker()
+                writer?.updateWritingToolbar()
+            }
+        }
+        if coveringDocument {
+            if coveredToolbar !== toolbar {
+                coveredToolbar = toolbar
+                find.leaveDocument()
+            }
+            hideDocumentControls(in: toolbar)
+        }
+        updateNavigationLayout()
+    }
+
+    private func hideDocumentControls(in toolbar: NSToolbar) {
+        let shared: Set<NSToolbarItem.Identifier> = [
+            Self.workspaceID, Self.sidebarID, .flexibleSpace, .space, .toggleInspector,
+        ]
+        for item in toolbar.items where !item.isHidden && !shared.contains(item.itemIdentifier) {
+            if !coveredControls.contains(item) { coveredControls.append(item) }
+            item.isHidden = true
+        }
+    }
+
+    private func makeWorkspacePicker() -> NSToolbarItemGroup {
+        let choices = destinations
+        let titles = choices.map(\.title)
+        let item = NSToolbarItemGroup(
+            itemIdentifier: Self.workspaceID, titles: titles, selectionMode: .selectOne, labels: titles,
+            target: self, action: #selector(selectWorkspace(_:)))
+        #if compiler(>=6.4)
+            if #available(macOS 27, *) { item.role = .tabs }
+        #endif
+        item.label = localized("workspace", table: "WorkspaceNavigation")
+        item.paletteLabel = item.label
+        item.autovalidates = false
+        item.visibilityPriority = .user
+        for (index, button) in item.subitems.enumerated() {
+            button.autovalidates = false
+            button.toolTip = choices[index].help + " (⌃⌘\(index + 1))"
+        }
+        item.selectedIndex = choices.firstIndex(of: reader?.workspaceDestination ?? .work) ?? 0
+        return item
+    }
+
+    @objc private func selectWorkspace(_ sender: NSToolbarItemGroup) {
+        guard let reader, sender === workspaceItem else { return }
+        // A cancelled or blocked transition leaves the previous tab active.
+        defer { refreshWorkspace() }
+        let index = sender.selectedIndex
+        let choices = destinations
+        guard window?.attachedSheet == nil, choices.indices.contains(index), sender.subitems.indices.contains(index),
+            choices[index] != reader.workspaceDestination
+        else { return }
+        reader.showWorkspace(choices[index])
+    }
+
     @objc func updateNavigationLayout() {
-        guard let window, let group = changesItem else { return }
+        guard let window else { return }
         let sidebar = contents.isCollapsed ? 0 : contents.viewController.view.frame.width
         // A full-height Files pane consumes most of a 520 pt title bar. At
         // narrow widths let AppKit place Files below the shared toolbar.
@@ -197,11 +288,24 @@ final class ReaderToolbar: NSObject, NSToolbarDelegate {
         if contents.allowsFullHeightLayout != fullHeight { contents.allowsFullHeightLayout = fullHeight }
         let windowButtons: CGFloat = 84
         let available = window.frame.width - max(windowButtons, fullHeight ? sidebar : 0)
-        // Preserve one-click access between full labels and a single popup.
-        let expanded = available >= 660
-        let symbols = available < 520 || (expanded && available < 820)
-        group.useCompactSymbols(toolbarModes.map(\.symbol), when: symbols)
-        let representation: NSToolbarItemGroup.ControlRepresentation = expanded ? .expanded : .collapsed
+        // Keep the destination labels when they fit. In narrow windows
+        // collapse the secondary file picker before the main navigation.
+        let hasFileToolbar = changesItem != nil
+        if let item = workspaceItem {
+            let font = NSFont.systemFont(ofSize: NSFont.systemFontSize, weight: .medium)
+            let labelWidth = item.subitems.reduce(CGFloat.zero) {
+                $0 + ($1.label as NSString).size(withAttributes: [.font: font]).width + ReaderChrome.actionSize
+            }
+            // A temporary visit to Comments should not change the shape
+            // of the control a reader just used. Resize from the file's
+            // toolbar budget without consulting Git on each resize.
+            let reserved: CGFloat = hasFileToolbar ? 610 : 180
+            let representation: NSToolbarItemGroup.ControlRepresentation =
+                available - reserved < labelWidth ? .collapsed : .expanded
+            if item.controlRepresentation != representation { item.controlRepresentation = representation }
+        }
+        guard let group = changesItem, !group.isHidden else { return }
+        let representation: NSToolbarItemGroup.ControlRepresentation = available >= 660 ? .expanded : .collapsed
         if group.controlRepresentation != representation { group.controlRepresentation = representation }
         writer?.updateWritingStylePicker(compact: available < 610)
         // Move the entire history group to overflow before sacrificing
@@ -239,8 +343,9 @@ final class ReaderToolbar: NSObject, NSToolbarDelegate {
     private func makeModePicker() -> NSToolbarItemGroup {
         let modes = toolbarModes
         let titles = modes.map(\.title)
+        let images = modes.map { NSImage(systemSymbolName: $0.symbol, accessibilityDescription: $0.title) ?? NSImage() }
         let item = NSToolbarItemGroup(
-            itemIdentifier: Self.compareID, titles: titles, selectionMode: .selectOne,
+            itemIdentifier: Self.compareID, images: images, selectionMode: .selectOne,
             labels: titles, target: reader, action: #selector(ReaderWindow.toggleChanges(_:)))
         #if compiler(>=6.4)
             if #available(macOS 27, *) { item.role = .valueSelection }
@@ -261,18 +366,15 @@ final class ReaderToolbar: NSObject, NSToolbarDelegate {
         if let writer, toolbar.identifier == "DocumentationEditing" {
             var navigation = [Self.sidebarID]
             if editingNavigator != nil { navigation += [Self.historyID, Self.pathID] }
-            navigation += [.flexibleSpace, Self.compareID, Self.exploreID]
-            return navigation + writer.toolbarDefaultItemIdentifiers(toolbar) + [.toggleInspector]
+            navigation += [Self.compareID, .flexibleSpace, Self.workspaceID, .flexibleSpace, Self.exploreID]
+            return navigation + [Self.findID] + writer.toolbarDefaultItemIdentifiers(toolbar) + [.toggleInspector]
         }
         if toolbar.identifier == "DocumentationProject" {
-            return ReaderDistribution.current.supportsExternalTools
-                ? [Self.sidebarID, .flexibleSpace, Self.pullID] : [Self.sidebarID, .flexibleSpace]
+            return [Self.sidebarID, .flexibleSpace, Self.workspaceID, .flexibleSpace]
         }
-        var navigation: [NSToolbarItem.Identifier] = [
-            Self.sidebarID, Self.historyID, Self.pathID, .flexibleSpace, Self.compareID, .flexibleSpace,
-        ]
-        if ReaderDistribution.current.supportsExternalTools { navigation.append(Self.pullID) }
-        return navigation + [
+        return [
+            Self.sidebarID, Self.historyID, Self.pathID, Self.compareID, .flexibleSpace, Self.workspaceID,
+            .flexibleSpace,
             Self.commentID, Self.exploreID, Self.assistantID, Self.findID, Self.moreID,
             .toggleInspector,
         ]
@@ -303,22 +405,8 @@ final class ReaderToolbar: NSObject, NSToolbarDelegate {
         case Self.pathID: return (editingNavigator ?? navigator).makePathItem(identifier: identifier)
         case Self.historyID: return (editingNavigator ?? navigator).makeHistoryItem(identifier: identifier)
         case Self.moreID: return documentActions.makeItem(identifier: identifier)
-        case Self.findID:
-            let item = find.makeItem(identifier: identifier)
-            item.visibilityPriority = .user
-            return item
-        case Self.pullID:
-            let item = NSToolbarItem(itemIdentifier: identifier)
-            let label = PullRequestWorkspace.Action.open.title
-            item.image =
-                NSImage(systemSymbolName: "arrow.triangle.pull", accessibilityDescription: label)
-                ?? NSImage(systemSymbolName: "arrow.triangle.branch", accessibilityDescription: label)
-            item.label = label
-            item.paletteLabel = label
-            item.toolTip = label + " (⇧⌘P)"
-            item.target = reader
-            item.action = #selector(ReaderWindow.reviewPullRequest)
-            return item
+        case Self.findID: return find.makeItem(identifier: identifier)
+        case Self.workspaceID: return makeWorkspacePicker()
         case Self.commentID: return comment(identifier)
         case Self.exploreID:
             let item = NSToolbarItem(itemIdentifier: identifier)

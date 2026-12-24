@@ -3,7 +3,7 @@
 "skip" = "Salta";
 "revisit" = "Torna qui da Aiuto → Primi passi.";
 "read" = "Seleziona un titolo in Struttura. Scegli Modifica per scrivere in modalità Visiva o Sorgente.";
-"note" = "Seleziona ed evidenzia un passaggio solo per te. Ritrovalo in Note.";
+"note" = "Seleziona un passaggio e scegli Commenta. Ritrova le tue domande in Commenti.";
 "history" = "Nei progetti Git usa la cronologia per sfogliare le versioni e Confronta per vedere le modifiche.";
 "review" = "Apri una pull request in un progetto GitHub locale per rivedere le modifiche insieme.";
 "assistant" = "Se disponibile, chiedi all’assistente informazioni sulla selezione o sull’intero documento.";

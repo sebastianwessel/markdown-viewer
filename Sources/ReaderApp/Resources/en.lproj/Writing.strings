@@ -59,7 +59,9 @@
 "largeDocument" = "Large document · Plain source";
 "commands" = "Markdown Commands";
 "outlineHint" = "Add a heading with # and a space.";
-"saveToRead" = "Save the document to read it.";
+"lastSaved" = "Last saved";
+"draft" = "Draft";
+"emptyDocument" = "Empty document";
 "noLocalCopy" = "This file has no readable local copy.";
 "noLocalCopyDetail" = "Save or close your draft to view the revision in this tab.";
 "showNoteHighlights" = "Show highlights";

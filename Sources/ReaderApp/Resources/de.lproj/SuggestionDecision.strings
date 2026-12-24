@@ -1,0 +1,16 @@
+"heading" = "Verbesserungsvorschlag";
+"before" = "Original";
+"after" = "Vorschlag";
+"draft" = "Beim Annehmen öffnet sich ein ungesicherter Entwurf. Deine Wahl wird privat in „Kommentare“ vermerkt.";
+"private" = "Der Vorschlag bleibt unter „Kommentare“ auf diesem Mac. Das Dokument bleibt unverändert.";
+"topic" = "Thema";
+"accept" = "Als Entwurf übernehmen";
+"adjust" = "Anpassen…";
+"later" = "Zu Kommentaren…";
+"add" = "Hinzufügen";
+"added" = "In Kommentaren";
+"decline" = "Ablehnen";
+"declined" = "Vorschlag abgelehnt";
+"restore" = "Vorschlag wiederherstellen";
+"recordFailed" = "Der Entwurf ist geöffnet. Deine Wahl konnte in „Kommentare“ nicht vermerkt werden.";
+"recorded" = "Ungesicherter Entwurf · In Kommentaren · %@";

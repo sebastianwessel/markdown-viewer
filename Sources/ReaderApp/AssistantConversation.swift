@@ -136,6 +136,9 @@ struct AssistantConversation: Sendable {
         let answer: String
         let evidence: [AssistantEvidence]
         let proposals: [Int: String]
+        /// A file number is only meaningful in this turn's snapshot. Zero means
+        /// the proposed edit could not even be tied to a supplied document.
+        var unmatchedEdits: [Int] = []
         var analysis = false
         var focused = false
         /// Local coverage is presented separately from the answer. It must
@@ -315,6 +318,10 @@ struct AssistantConversation: Sendable {
     func hasRecentContext(scope: Scope, provider: AssistantModel?) -> Bool {
         guard let last = turns(scope: scope, provider: provider).last else { return true }
         return !history(for: [last]).isEmpty
+    }
+
+    func recentHistory(scope: Scope, provider: AssistantModel?) -> [String] {
+        history(for: turns(scope: scope, provider: provider))
     }
 
     static func analysisInstructions(for provider: AssistantModel?) -> String {

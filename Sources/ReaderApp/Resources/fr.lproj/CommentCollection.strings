@@ -1,0 +1,14 @@
+"comments" = "Commentaires";
+"status" = "État des commentaires";
+"open" = "En cours";
+"noMatch" = "Aucun commentaire correspondant";
+"empty" = "Aucun commentaire pour le moment";
+"back" = "Reprendre le travail";
+"selected" = "Sélection · %ld";
+"reference" = "Passage enregistré";
+"imported" = "Importé";
+"edit" = "Modifier le document";
+"finish" = "Terminé pour moi";
+"more" = "Actions sur le commentaire";
+"unavailable" = "Impossible de charger les commentaires. Vérifiez les autorisations et actualisez la vue.";
+"updateFailed" = "Impossible de mettre à jour le commentaire. Vérifiez la dernière version et réessayez.";

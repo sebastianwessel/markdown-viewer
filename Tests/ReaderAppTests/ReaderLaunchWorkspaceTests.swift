@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import XCTest
 
 @testable import ReaderApp
@@ -16,6 +17,45 @@ final class ReaderLaunchWorkspaceTests: XCTestCase {
             try? FileManager.default.removeItem(at: root)
         }
         return (ReaderLaunchWorkspace(defaults: defaults), root)
+    }
+
+    func testNestedResultsTabRestoresTheExplicitFolder() throws {
+        let (workspace, root) = try fixture()
+        let child = root.appendingPathComponent("Department", isDirectory: true)
+        try FileManager.default.createDirectory(at: child, withIntermediateDirectories: false)
+        let project = try ReaderWindow(root: root)
+        defer { project.close() }
+        let result = try ReaderWindow(root: child)
+        defer { result.close() }
+        result.inheritProjectAccess(from: project)
+        workspace.remember(result)
+        XCTAssertEqual(workspace.restore(recentDocuments: []), root)
+        XCTAssertEqual(workspace.restoredGrant(for: root), try XCTUnwrap(project.projectIdentity))
+        XCTAssertNil(workspace.restoredGrant(for: child))
+    }
+
+    func testOnlyAnExplicitMatchingFolderRestoresDiscovery() throws {
+        let (workspace, root) = try fixture()
+        let folder = root.appendingPathComponent("Volunteer office", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        let file = folder.appendingPathComponent("Welcome.md")
+        try Data("# Welcome".utf8).write(to: file)
+        workspace.remember(folder)
+        XCTAssertNil(workspace.restoredGrant(for: folder))
+        let restored = try ReaderWindow(root: folder, opening: .restored(workspace.restoredGrant(for: folder)))
+        defer { restored.close() }
+        XCTAssertEqual(restored.treeRoot, folder)
+        XCTAssertNil(restored.knowledgeRoot)
+        workspace.remember(folder, authorizedBy: try XCTUnwrap(ProjectFolderIdentity(folder)))
+        let grant = try XCTUnwrap(workspace.restoredGrant(for: folder))
+        try FileManager.default.moveItem(at: folder, to: root.appendingPathComponent("Moved"))
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        XCTAssertNil(workspace.restoredGrant(for: folder))
+        let replacement = try ReaderWindow(root: folder, opening: .restored(grant))
+        defer { replacement.close() }
+        XCTAssertNil(replacement.knowledgeRoot)
+        workspace.clear()
+        XCTAssertNil(workspace.restore(recentDocuments: []))
     }
 
     func testStartupUsesOnlyAccessibleExplicitFoldersAndForgetRemovesTheRoot() throws {
@@ -153,8 +193,18 @@ final class ReaderLaunchWorkspaceTests: XCTestCase {
         #endif
     }
 
+    func testFolderGuidanceOffersActionsThatWorkEvenWithoutVisibleFiles() {
+        for repository in [false, true] {
+            let welcome = ReaderWelcome(
+                folder: true, repository: repository, firstSteps: false, open: {}, new: {}, pullRequest: {}, setup: {})
+            let offersReview = repository && ReaderDistribution.current.supportsExternalTools
+            XCTAssertEqual(
+                welcome.detail, localized(offersReview ? "welcome.repository" : "toolbar.chooseDocumentDetail"))
+        }
+    }
+
     #if !APP_STORE
-        func testFolderWithoutDocumentOffersRepositorySelectionThroughToolbarAndReviewMenu() throws {
+        func testFolderOffersPullRequestInWelcomeAndReviewMenuWithoutOpeningADocument() async throws {
             _ = NSApplication.shared
             let (_, root) = try fixture()
             let reader = try ReaderWindow(root: root)
@@ -163,16 +213,33 @@ final class ReaderLaunchWorkspaceTests: XCTestCase {
             reader.onChoosePullRepository = { requests += 1 }
             XCTAssertFalse(reader.isWelcome)
             XCTAssertNil(reader.documentURL)
+            let window = try XCTUnwrap(reader.window)
+            let content = try XCTUnwrap(window.contentView)
+            func welcome(_ view: NSView) -> NSHostingView<ReaderWelcome>? {
+                if let host = view as? NSHostingView<ReaderWelcome> { return host }
+                return view.subviews.lazy.compactMap(welcome).first
+            }
+            let host = try XCTUnwrap(welcome(content))
+            XCTAssertTrue(host.rootView.folder)
+            XCTAssertFalse(host.rootView.repository)
+            XCTAssertEqual(host.rootView.detail, localized("toolbar.chooseDocumentDetail"))
+            XCTAssertEqual(requests, 0)
+            XCTAssertNil(window.attachedSheet)
+            try await captureExploreWindow(window, named: "empty-folder-pr")
+            host.rootView.pullRequest()
+            XCTAssertEqual(requests, 1)
             let menu = NSMenu()
             reader.populateReviewMenu(menu)
             let action = try XCTUnwrap(menu.item(withTitle: PullRequestWorkspace.Action.open.title))
             let toolbar = try XCTUnwrap(reader.window?.toolbar)
-            let pull = try XCTUnwrap(toolbar.items.first { $0.itemIdentifier.rawValue == "openPullRequest" })
-            XCTAssertEqual(pull.action, action.action)
+            let destinations = try XCTUnwrap(
+                toolbar.items.first { $0.itemIdentifier == ReaderToolbar.workspaceID } as? NSToolbarItemGroup)
+            XCTAssertEqual(
+                destinations.subitems.map(\.label),
+                [ReaderWorkspaceDestination.work.title, ReaderWorkspaceDestination.comments.title])
             XCTAssertTrue(reader.validateMenuItem(action))
-            XCTAssertTrue(reader.validateToolbarItem(pull))
-            XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(pull.action), to: pull.target, from: pull))
-            XCTAssertEqual(requests, 1)
+            XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(action.action), to: action.target, from: action))
+            XCTAssertEqual(requests, 2)
             XCTAssertNil(reader.documentURL)
         }
     #endif

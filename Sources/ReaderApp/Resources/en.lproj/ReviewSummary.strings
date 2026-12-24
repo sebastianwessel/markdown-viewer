@@ -1,6 +1,6 @@
 "menu" = "Show Change Highlights";
 "progress" = "%d of %d checked";
-"scope" = "These local highlights are excerpts. Checks and dismissals stay private to this window and revision.";
+"scope" = "Checking or dismissing an item moves to the next open one. It only records your review progress.";
 "more" = "Other spacing edits in the full comparison (%d).";
 "empty" = "No text changes in this file.";
 "rename" = "The file was renamed. Its text is unchanged.";
@@ -36,3 +36,5 @@
 "preparing" = "Checking changes…";
 "openFile" = "Open comparison";
 "nextBatch" = "Show next files";
+"finished" = "No open highlights in this file. Check the full comparison for other changes.";
+"summarizing" = "Summarizing %@ on this Mac…";

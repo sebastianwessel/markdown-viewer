@@ -58,6 +58,7 @@
 "publishFailed" = "Impossible de créer la demande de tirage. Vérifiez votre compte, la branche et votre accès en écriture. Copiez votre description avant de fermer.";
 "createHelp" = "La création directe requiert une connexion via GitHub CLI et des branches à jour. Publiez votre branche et récupérez la branche par défaut, ou continuez dans votre navigateur.";
 "openOnly" = "Discussions ouvertes uniquement (%ld)";
+"unknownThreads" = "Le statut de certaines discussions est indisponible. Actualisez pour voir celles qui restent ouvertes.";
 "resolved" = "Résolue";
 "resolve" = "Résoudre sur GitHub";
 "reopen" = "Rouvrir sur GitHub";
@@ -69,8 +70,9 @@
 "threadUncertain" = "Vérifiez la discussion sur GitHub avant de réessayer.";
 "threadRejected" = "GitHub a refusé la mise à jour. Vérifiez votre accès et actualisez.";
 "deleteLines" = "Supprimer les lignes sélectionnées";
-"checkoutRequired" = "Passez au dernier commit de la branche source de cette PR ouverte. Les mises à jour nécessitent un fichier Markdown suivi et une branche du même dépôt.";
-"changeRequired" = "Aucune modification enregistrée admissible. Enregistrez d’abord vos modifications dans les fichiers Markdown suivis.";
+"reviewPendingCommits" = "Impossible de vérifier les commits locaux. Avant tout envoi, examinez chaque commit et la branche de la pull request dans votre client Git.";
+"checkoutRequired" = "Ouvrez la dernière version de la branche de cette pull request dans ce dépôt.";
+"changeRequired" = "Aucune modification Markdown enregistrée. Enregistrez d’abord un document nouveau ou modifié.";
 "stagedFile" = "Ce fichier contient des modifications indexées ou des indicateurs d’index spéciaux. Vérifiez son entrée d’index dans votre client Git avant de réessayer.";
 "unsafeCheckout" = "Vérifiez les verrous Git, fusions, hooks, exigences de signature et conversions de fichiers. Si le projet les exige, terminez la mise à jour dans votre client Git.";
 "commitFailed" = "Commit local non confirmé. Vérifiez la branche et le fichier dans Git avant de réessayer.";

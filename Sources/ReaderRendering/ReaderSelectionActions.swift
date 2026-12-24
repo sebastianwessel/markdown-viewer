@@ -4,23 +4,26 @@ import AppKit
 @MainActor
 public struct ReaderSelectionActions {
     let commentTitle: String
-    let highlightTitle: String
     let autoCompose: Bool
     let askAssistant: (title: String, perform: () -> Void)?
-    let comment: () -> Void
-    let highlight: () -> Void
+    let comment: (() -> Void)?
+
+    public init(askAssistant: (title: String, perform: () -> Void)?) {
+        self.commentTitle = ""
+        self.autoCompose = false
+        self.askAssistant = askAssistant
+        self.comment = nil
+    }
 
     public init(
-        commentTitle: String, highlightTitle: String, autoCompose: Bool = false,
+        commentTitle: String, autoCompose: Bool = false,
         askAssistant: (title: String, perform: () -> Void)? = nil,
-        comment: @escaping () -> Void, highlight: @escaping () -> Void
+        comment: @escaping () -> Void
     ) {
         self.commentTitle = commentTitle
-        self.highlightTitle = highlightTitle
         self.autoCompose = autoCompose
         self.askAssistant = askAssistant
         self.comment = comment
-        self.highlight = highlight
     }
 }
 
@@ -85,8 +88,9 @@ extension ReaderView {
         else { return }
         let rects = selectionRects(for: range)
         guard let anchor = rects.nearest(to: pointer) else { return }
-        if actions.autoCompose {
-            actions.comment()
+        guard !commands(actions).isEmpty else { return }
+        if actions.autoCompose, let comment = actions.comment {
+            comment()
             return
         }
         let toolbar = SelectionToolbar(actions: actions, reader: self)
@@ -103,9 +107,9 @@ extension ReaderView {
     /// exact passage and invoke the same action as the contextual toolbar.
     @discardableResult
     public func commentOnSelection() -> Bool {
-        guard selectedPassageRange != nil, let actions = selectionActions?() else { return false }
+        guard selectedPassageRange != nil, let comment = selectionActions?()?.comment else { return false }
         dismissSelectionActions()
-        actions.comment()
+        comment()
         return true
     }
 
@@ -128,7 +132,7 @@ extension ReaderView {
     }
 
     fileprivate struct Command {
-        enum Kind: Int { case highlight, comment, assistant, related, history }
+        enum Kind: Int { case comment, assistant, related, history }
         let kind: Kind
         let title: String
         let symbol: String
@@ -137,10 +141,10 @@ extension ReaderView {
 
     /// Keep a stable identity when an optional action disappears while the menu or bar is open.
     fileprivate func commands(_ actions: ReaderSelectionActions, includeHistory: Bool = false) -> [Command] {
-        var items = [
-            Command(kind: .comment, title: actions.commentTitle, symbol: "text.bubble", perform: actions.comment),
-            Command(kind: .highlight, title: actions.highlightTitle, symbol: "highlighter", perform: actions.highlight),
-        ]
+        var items = [Command]()
+        if let comment = actions.comment {
+            items.append(Command(kind: .comment, title: actions.commentTitle, symbol: "text.bubble", perform: comment))
+        }
         if includeHistory, let history = selectionHistory?() {
             items.append(
                 Command(
@@ -173,9 +177,11 @@ extension ReaderView {
         guard let range = selectedPassageRange, let actions = selectionActions?(),
             selectionRects(for: range).contains(where: { $0.contains(point) })
         else { return menu }
+        let available = commands(actions, includeHistory: true)
+        guard !available.isEmpty else { return menu }
         let result = (menu?.copy() as? NSMenu) ?? NSMenu()
         if result.numberOfItems > 0 { result.insertItem(.separator(), at: 0) }
-        for (index, command) in commands(actions, includeHistory: true).enumerated() {
+        for (index, command) in available.enumerated() {
             let item = NSMenuItem(title: command.title, action: #selector(useSelectionMenu(_:)), keyEquivalent: "")
             item.image = NSImage(systemSymbolName: command.symbol, accessibilityDescription: nil)
             item.target = self

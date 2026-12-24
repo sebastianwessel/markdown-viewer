@@ -71,5 +71,27 @@
                 }
             }
         }
+
+        func testGitHubSignInHelpCanCloseWithoutRetryingTheRequest() async throws {
+            _ = NSApplication.shared
+            let parent = NSWindow(
+                contentRect: NSRect(x: 0, y: 0, width: 520, height: 520),
+                styleMask: [.titled], backing: .buffered, defer: false)
+            parent.isReleasedWhenClosed = false
+            defer { parent.close() }
+            PullRequestGuide.present(.login, on: parent) { XCTFail("Cancellation cannot retry a lookup") }
+            let panel = try XCTUnwrap(parent.attachedSheet)
+            let host = try XCTUnwrap(panel.contentView as? NSHostingView<PullRequestGuide>)
+            XCTAssertTrue(host.rootView.compact)
+            XCTAssertEqual(host.rootView.issue, .login)
+            XCTAssertTrue(host.rootView.issue.tools)
+            XCTAssertLessThanOrEqual(panel.contentLayoutRect.width, parent.frame.width)
+            try await captureExploreWindow(panel, named: "pr-recovery-compact")
+            host.rootView.finish(.cancel)
+            for _ in 0..<150 where parent.attachedSheet != nil {
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            XCTAssertNil(parent.attachedSheet)
+        }
     }
 #endif

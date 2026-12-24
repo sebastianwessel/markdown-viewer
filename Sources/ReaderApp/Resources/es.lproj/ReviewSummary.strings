@@ -1,6 +1,6 @@
 "menu" = "Mostrar cambios destacados";
 "progress" = "%d de %d revisados";
-"scope" = "Estos extractos se seleccionan en el Mac. Los elementos revisados y descartados son privados y solo se guardan en esta ventana y versión.";
+"scope" = "Al marcar o descartar un punto, se pasa al siguiente pendiente. Solo se registra el progreso de la revisión.";
 "more" = "Otros cambios de espaciado en la comparación completa (%d).";
 "empty" = "No ha cambiado el texto de este archivo.";
 "rename" = "Se ha cambiado el nombre del archivo. El texto sigue igual.";
@@ -36,3 +36,5 @@
 "preparing" = "Comprobando cambios…";
 "openFile" = "Abrir comparación";
 "nextBatch" = "Mostrar archivos siguientes";
+"finished" = "No quedan puntos pendientes en este archivo. Consulta la comparación completa para ver otros cambios.";
+"summarizing" = "Resumiendo %@ en este Mac…";

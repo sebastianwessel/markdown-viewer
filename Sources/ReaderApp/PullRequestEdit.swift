@@ -138,6 +138,7 @@ extension WritingSessions {
         content.frame = NSRect(x: 0, y: 0, width: writer.host?.frame.width ?? host.frame.width, height: 36)
         bar.view = content
         writer.reviewComment = bar
+        origin.rememberPullEdit(edit.comment, in: edit.pull)
         writer.reviewOrigin = origin
         writer.reviewPull = edit.pull
         writer.host?.makeFirstResponder(writer.editor)

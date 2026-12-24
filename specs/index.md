@@ -1,5 +1,9 @@
 # md-viewer specification
 
+See [From understanding to a decision](review-journeys.md) for the action and navigation refactor.
+
+The [comment workspace](workspace-journeys.md) connects private questions, attributed Assistant findings, Git history and team review. See the [native navigation and comment behavior](reader.md#work-comments-and-pull-requests).
+
 Use the [development worklist](worklist.md) to capture feedback, check current priorities and track outstanding verification.
 
 The [folder review contract](reader.md#folder-review) and [verification record](verification.md#folder-review) describe local knowledge maintenance. The [research](knowledge-maintenance.md), [implementation sequence](knowledge-refactor.md) and [interactive Atlas example](knowledge-walkthrough.html) include design experiments beyond the current app.

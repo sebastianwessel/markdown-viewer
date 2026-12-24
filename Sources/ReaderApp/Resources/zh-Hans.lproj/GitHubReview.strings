@@ -56,3 +56,13 @@
 "updateSuggestion" = "更新建议";
 "removeSuggestion" = "移除建议";
 "uncertain" = "GitHub 未确认审查。请先检查拉取请求再重试。本地快照已保留。";
+"copyText" = "使用评论内容";
+"teamMessage" = "给团队写消息";
+"copyHelp" = "预览中只会显示你撰写的消息。原始评论仍保持私密。";
+"fillCopies" = "请为每条选中的评论撰写消息。";
+"editCopies" = "编辑消息";
+"conversation" = "拉取请求讨论";
+"incomplete" = "未能载入部分评论或审查。请刷新后重试。";
+"askOpen" = "询问未解决的讨论";
+"askThread" = "询问助手";
+"askAll" = "询问这些消息";

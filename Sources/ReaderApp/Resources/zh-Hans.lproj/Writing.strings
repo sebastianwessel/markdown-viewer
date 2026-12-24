@@ -59,7 +59,9 @@
 "largeDocument" = "大型文稿 · 纯文本源码";
 "commands" = "Markdown 命令";
 "outlineHint" = "输入 # 和空格以添加标题。";
-"saveToRead" = "请先存储文稿再阅读。";
+"lastSaved" = "上次存储";
+"draft" = "草稿";
+"emptyDocument" = "空白文稿";
 "noLocalCopy" = "此文件没有可读取的本地副本。";
 "noLocalCopyDetail" = "请存储或关闭草稿，以在此标签页中查看历史版本。";
 "showNoteHighlights" = "显示高亮";

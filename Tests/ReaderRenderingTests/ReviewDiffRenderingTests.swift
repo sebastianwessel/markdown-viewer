@@ -17,7 +17,7 @@ final class ReviewDiffRenderingTests: XCTestCase {
         window.isReleasedWhenClosed = false
         window.contentView = view
         view.selectionActions = {
-            ReaderSelectionActions(commentTitle: "Comment", highlightTitle: "Highlight", comment: {}, highlight: {})
+            ReaderSelectionActions(commentTitle: "Comment", comment: {})
         }
         return (window, view)
     }
@@ -137,8 +137,8 @@ final class ReviewDiffRenderingTests: XCTestCase {
         var count = 0
         view.selectionActions = {
             ReaderSelectionActions(
-                commentTitle: "Comment", highlightTitle: "Highlight",
-                comment: { count += 1 }, highlight: { XCTFail() })
+                commentTitle: "Comment",
+                comment: { count += 1 })
         }
         XCTAssertFalse(view.commentOnSelection())
         view.textView.setSelectedRange(rendered.range(of: "carefully"))

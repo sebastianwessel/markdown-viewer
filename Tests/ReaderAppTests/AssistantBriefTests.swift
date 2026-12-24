@@ -44,7 +44,7 @@ final class AssistantBriefTests: XCTestCase {
         XCTAssertEqual(passages.map(\.quote), ["North.", "South."])
         model.mark(conflict, .reviewed, revision: revision)
         XCTAssertEqual(model.openInterpretations.first, "A weekend delay")
-        XCTAssertEqual(model.selection, conflict)
+        XCTAssertEqual(model.findings.items[model.selection].text, "A weekend delay")
         XCTAssertNil(model.status[proposal])
         let edit = turn("Suggested route [[cite:South.]]", source: source)
         model.reviewProposals(
@@ -85,6 +85,51 @@ final class AssistantBriefTests: XCTestCase {
         model.isDiff = false
         model.load(source: patch, turn: result)
         XCTAssertEqual(model.brief.sections.map(\.id), [.questions, .decisions, .facts])
+    }
+
+    func testProgressWrapsInDisplayOrderWithoutOpeningSourcesAndRechecksOnlyChangedEvidence() throws {
+        let model = AssistantOverview()
+        model.grouped = true
+        model.revealsSourceOnActivation = true
+        model.onAction = { _ in XCTFail("Checking a finding cannot start a second action") }
+        let source = "# Delivery\nNorth.\n\n# Team\nAnna.\n\n# Schedule\nFriday."
+        let answer = """
+            [question] Who owns this? [[cite:Anna.]]
+            [task] Confirm the route [[cite:North.]]
+            [risk] Holiday [[cite:Friday.]]
+            [fact] Delivery [[cite:North.]]
+            """
+        model.load(source: source, turn: turn(answer, source: source), partial: true)
+        let order = model.brief.order
+        XCTAssertEqual(order.count, 4)
+        let token = model.revision
+        model.go(to: order[2])
+        model.mark(order[2], .reviewed, revision: token)
+        XCTAssertEqual(model.selection, order[0], "Wrap past background facts")
+        model.mark(order[0], .dismissed, revision: token)
+        XCTAssertEqual(model.selection, order[1])
+        model.go(to: order[2])
+        XCTAssertEqual(model.nextOpen, order[1])
+        model.mark(order[1], .reviewed, revision: token)
+        XCTAssertEqual(model.aiRemaining, 0)
+        XCTAssertNil(model.nextOpen)
+        XCTAssertTrue(model.progress.contains(overviewString("partial")))
+        XCTAssertNil(model.status[order[3]])
+        model.mark(order[0], nil, revision: token)
+        XCTAssertEqual(model.selection, order[0])
+        XCTAssertEqual(model.aiRemaining, 1)
+        model.briefBusy = true
+        model.mark(order[0], .reviewed, revision: token)
+        XCTAssertEqual(model.aiRemaining, 1)
+        model.briefBusy = false
+        model.mark(order[0], .reviewed, revision: token)
+        let next = source.replacing("Anna.", with: "Mia.")
+        model.load(source: next, turn: turn(answer.replacing("Anna.", with: "Mia."), source: next))
+        XCTAssertEqual(model.openInterpretations, ["Who owns this?"])
+        XCTAssertEqual(model.selection, order[1])
+        XCTAssertEqual(model.status[order[2]], .reviewed)
+        model.mark(order[1], .reviewed, revision: token)
+        XCTAssertEqual(model.aiRemaining, 1, "The old card cannot check off a new question")
     }
 
     func testSourceCanvasUsesOnlyApprovedWholeFilesAndOriginalOffsets() throws {
@@ -341,5 +386,30 @@ final class AssistantBriefTests: XCTestCase {
         XCTAssertFalse(citation.validateMenuItem(back), "Reopening an overview cannot restore a retired Back action")
         XCTAssertEqual(try Data(contentsOf: url), Data(source.utf8))
         XCTAssertEqual(calls, 1)
+
+        var started = false
+        let answer = panel.question.string
+        chat.services.localAnswer = { _ in
+            started = true
+            try await Task.sleep(for: .seconds(15))
+            return "A response after Stop must not replace the overview."
+        }
+        XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(panel.submit.action), to: panel.submit.target, from: panel.submit))
+        try await wait { started }
+        XCTAssertNil(model.briefStatus)
+        inspector.showOutline()
+        try await wait { model.briefStatus != nil }
+        let status = try XCTUnwrap(model.briefStatus)
+        XCTAssertEqual(status, .working(panel.status.stringValue))
+        model.onBriefStatus?(status)
+        try await wait { panel.ready }
+        XCTAssertEqual(model.briefStatus, .notice(assistantString("Stopped.")))
+        model.onBriefStatus?(status)
+        XCTAssertFalse(inspector.showsChat)
+        model.onBriefStatus?(.notice(assistantString("Stopped.")))
+        XCTAssertTrue(inspector.showsChat)
+        XCTAssertNil(model.briefStatus)
+        XCTAssertEqual(panel.question.string, answer)
+        XCTAssertTrue(reader.reviewContent === mounted)
     }
 }

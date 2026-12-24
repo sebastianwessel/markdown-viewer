@@ -58,7 +58,7 @@ struct PullCheckoutGit: Sendable {
         return result
     }
 
-    private func hasCommit(_ sha: String) -> Bool {
+    func hasCommit(_ sha: String) -> Bool {
         (try? line(["rev-parse", "--verify", sha + "^{commit}"])) == sha
     }
 
@@ -178,7 +178,7 @@ struct PullCheckoutGit: Sendable {
 }
 
 extension PullCheckoutGit {
-    static func fetch(_ preview: PullCheckout) throws {
+    static func fetch(_ preview: PullDownload) throws {
         #if APP_STORE
             throw GitInspectionError.unavailable
         #else
@@ -191,7 +191,7 @@ extension PullCheckoutGit {
 
 #if !APP_STORE
     extension PullCheckoutGit {
-        static func fetchObjects(_ preview: PullCheckout, cli: URL, run: (Process) throws -> Void) throws {
+        static func fetchObjects(_ preview: PullDownload, cli: URL, run: (Process) throws -> Void) throws {
             let local = Self(root: preview.root)
             let refs = [preview.pull.head, preview.pull.base].filter { !local.hasCommit($0.sha) }.map {
                 "refs/heads/" + $0.ref

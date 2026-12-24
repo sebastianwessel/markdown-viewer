@@ -37,6 +37,8 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let recentMenu = NSMenu()
     private let editorMenu = NSMenu()
     private let reviewMenu = NSMenu()
+    private var workspaceCommands: [ReaderWorkspaceDestination: NSMenuItem] = [:]
+    private var workspaceSeparator = NSMenuItem.separator()
     private var writingItems: [NSMenuItem] = []
     private var comparisonItems: [NSMenuItem] = []
     private var writerCommands: [NSMenuItem] = []
@@ -82,7 +84,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         #if !APP_STORE
             NotificationCenter.default.addObserver(
-                self, selector: #selector(showToolSetup), name: .readerShowToolSetup, object: nil)
+                self, selector: #selector(showToolSetup(_:)), name: .readerShowToolSetup, object: nil)
         #endif
         NSApp.mainMenu = makeMenu()
         NotificationCenter.default.addObserver(
@@ -137,7 +139,10 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let showTips = workspace.shouldShowFirstSteps(recentDocuments: recents)
             let root = workspace.restore(recentDocuments: recents)
             let reader: ReaderWindow
-            if let root, let restored = try? ReaderWindow(root: root, textSize: preferences.textSize) {
+            if let root,
+                let restored = try? ReaderWindow(
+                    root: root, textSize: preferences.textSize, opening: .restored(workspace.restoredGrant(for: root)))
+            {
                 reader = restored
             } else {
                 reader = try ReaderWindow(textSize: preferences.textSize, firstSteps: showTips)
@@ -330,9 +335,13 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @discardableResult
-    private func open(_ input: URL, replacing origin: ReaderWindow? = nil) -> ReaderWindow? {
+    func open(_ input: URL, replacing origin: ReaderWindow? = nil) -> ReaderWindow? {
         let url = input.standardizedFileURL.resolvingSymlinksInPath()
-        let root = ReaderWindow.browsingRoot(for: url, within: origin?.treeRoot)
+        let front = origin ?? NSApp.mainWindow?.windowController as? ReaderWindow
+        let host = front.flatMap { readers[ObjectIdentifier($0)] }
+        let root = ReaderWindow.browsingRoot(for: url, within: host?.treeRoot)
+        let group =
+            host?.treeRoot == root ? host : readers.values.first { $0.treeRoot == root && $0.window?.isVisible == true }
         let editor = writing.existing(for: url)?.readerOwner
         if editor == nil, let origin, origin.reviewContent != nil || origin.exploreActive,
             root == origin.treeRoot, ReaderWindow.isReadableOriginal(url)
@@ -342,13 +351,30 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
             source.rememberPassageReturn(to: origin) {}
             return source
         }
-        if let reader = editor
+        if let reader = editor ?? group?.fileTab(for: url)
             ?? readers.values.first(where: {
-                $0.documentURL == url && $0.reviewContent == nil && (origin == nil || $0.treeRoot == root)
+                $0.documentURL == url && $0.showsLocalFile && (origin == nil || $0.treeRoot == root)
             })
         {
             reader.refreshIfChanged()
             return present(reader, replacing: origin)
+        }
+        if let group, group.window?.attachedSheet == nil {
+            if group.canReplaceEmptyWindow {
+                group.navigate(to: url)
+                guard group.documentURL == url else { return nil }
+                return present(group, replacing: origin)
+            }
+            guard let sibling = openSibling(of: group, document: url, destination: .tab) else { return nil }
+            sibling.recordFileVisit(from: group)
+            return sibling
+        }
+        // An explicitly opened document outside the current folder gets
+        // its own browsing root and does not inherit an unrelated grant.
+        if let host, host.hasDocumentTab, host.window?.attachedSheet == nil {
+            guard let sibling = openSibling(of: host, document: url, destination: .tab, root: root) else { return nil }
+            sibling.recordFileVisit(from: host)
+            return sibling
         }
         return showReader(root: root, document: url, replacing: origin, inheritAccess: true)
     }
@@ -368,7 +394,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func present(_ reader: ReaderWindow, replacing origin: ReaderWindow?) -> ReaderWindow {
-        if let root = reader.treeRoot { workspace.remember(root) }
+        workspace.remember(reader)
         reader.showWindow(nil)
         // Close only the empty window that initiated this successful open.
         // Another document may have arrived while the panel was on screen.
@@ -382,7 +408,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     // Explicit destinations keep the originating tab intact, even when it is a
-    // folder with no selected file. Routine Open still respects system settings.
+    // folder with no selected file.
     @discardableResult
     private func openSibling(
         of origin: ReaderWindow, document: URL?, destination: ReaderOpenDestination, root: URL? = nil
@@ -396,13 +422,14 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
             guard let window = sibling.window else { return nil }
             sibling.inheritProjectAccess(from: origin)
             register(sibling)
-            if let root = sibling.treeRoot { workspace.remember(root) }
+            workspace.remember(sibling)
             switch destination {
             case .tab: host.addTabbedWindow(window, ordered: .above)
             case .window: window.tabbingMode = .disallowed
             }
             sibling.showWindow(nil)
             window.tabbingMode = .automatic
+            sibling.showDocumentTabs()
             return sibling
         } catch {
             ProblemReporter.shared.present(error, during: .opening, in: host)
@@ -429,21 +456,22 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
         reader.writingChanged = { [weak self, weak reader] in
             if NSApp.keyWindow?.windowController === reader { self?.updateDocumentMenus(for: reader) }
         }
-        reader.onNewTab = { [weak self, weak reader] in
-            guard let reader else { return }
-            self?.openSibling(of: reader, document: nil, destination: .tab)
-        }
         reader.onFolderReviewTab = { [weak self, weak reader] in
             guard let reader, let root = reader.knowledgeRoot else { return nil }
             return self?.openSibling(of: reader, document: nil, destination: .tab, root: root)
         }
         reader.onOpenSourceTab = { [weak self, weak reader] url in
             guard let reader, ReaderWindow.isReadableOriginal(url) else { return nil }
-            return self?.openSibling(of: reader, document: url, destination: .tab)
+            let root = ReaderWindow.browsingRoot(for: url, within: reader.treeRoot)
+            return self?.openSibling(of: reader, document: url, destination: .tab, root: root)
         }
-        reader.onOpenComparisonTab = { [weak self, weak reader] in
+        reader.onOpenEmptyTab = { [weak self, weak reader] in
             guard let reader else { return nil }
             return self?.openSibling(of: reader, document: nil, destination: .tab)
+        }
+        reader.onOpenReviewTab = { [weak self, weak reader] folder in
+            guard let reader else { return nil }
+            return self?.openSibling(of: reader, document: nil, destination: .tab, root: folder)
         }
         reader.onOpenFile = { [weak self, weak reader] url, placement in
             guard let reader, let host = reader.window else { return }
@@ -476,7 +504,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
         reader.documentChanged = { [weak self, weak reader] url in
             if reader?.availableOriginalURL != nil {
                 NSDocumentController.shared.noteNewRecentDocumentURL(url)
-                if let root = reader?.treeRoot { self?.workspace.remember(root) }
+                if let reader { self?.workspace.remember(reader) }
             }
             if NSApp.keyWindow?.windowController === reader { self?.updateDocumentMenus(for: reader) }
         }
@@ -504,10 +532,22 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func updateDocumentMenus(for reader: ReaderWindow?) {
         guard let fileMenu else { return }
-        let reader = reader?.window?.attachedSheet == nil ? reader : nil
+        let close = fileMenu.items.first { $0.action == #selector(NSWindow.performClose(_:)) }
+        close?.title = localized(reader?.hasDocumentTab == true ? "Close Tab" : "Close Window")
+        let current = reader?.window?.attachedSheet == nil ? reader : nil
+        workspaceSeparator.isHidden = current?.isWelcome != false
+        for (destination, item) in workspaceCommands {
+            item.target = current
+            item.isHidden =
+                workspaceSeparator.isHidden || (destination == .reviews && current?.workspaceReviewsAvailable != true)
+            item.state = current?.workspaceDestination == destination ? .on : .off
+        }
+        // A covered document keeps its editor and undo history. Route
+        // commands only to the surface that currently has the user's focus.
+        let reader = current?.workspaceDestination == .work ? current : nil
         let writer = reader?.writer
         updateHistoryMenus(for: writer)
-        for item in writingItems { item.isHidden = writer == nil }
+        for item in writingItems { item.isHidden = writer?.mode != .edit }
         let comparing = reader?.showsComparisonCommands == true
         for item in comparisonItems { item.isHidden = !comparing }
         for item in writerCommands {
@@ -532,7 +572,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // Build the potentially long list of branches only when its submenu opens.
         baselineItem.isEnabled = comparing
         reviewMenu.removeAllItems()
-        reader?.populateReviewMenu(reviewMenu)
+        current?.populateReviewMenu(reviewMenu)
         reviewItem.isEnabled = reviewMenu.numberOfItems > 0
     }
 
@@ -553,7 +593,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let activeReader = NSApp.keyWindow?.windowController as? ReaderWindow
         let reader = activeReader?.window?.attachedSheet == nil ? activeReader : nil
         if menu === undoItem.menu {
-            updateHistoryMenus(for: reader?.writer)
+            updateHistoryMenus(for: reader?.workspaceDestination == .work ? reader?.writer : nil)
         } else if menu === recentMenu {
             recentMenu.removeAllItems()
             let urls = NSDocumentController.shared.recentDocumentURLs
@@ -575,7 +615,9 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 item.isEnabled = false
             }
         } else if menu === editorMenu {
-            if reader?.writer == nil, reader?.availableOriginalURL != nil, let editor = reader?.editor {
+            if reader?.workspaceDestination == .work, reader?.writer == nil, reader?.availableOriginalURL != nil,
+                let editor = reader?.editor
+            {
                 editor.menuNeedsUpdate(menu)
             } else {
                 editorMenu.removeAllItems()
@@ -721,6 +763,9 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
             withTitle: localized("Find…"), action: #selector(ReaderWindow.findInDocument(_:)),
             keyEquivalent: "f")
         find.tag = NSTextFinder.Action.showFindInterface.rawValue
+        let folderFind = edit.addItem(
+            withTitle: flowString("find"), action: #selector(ReaderWindow.findInFolder(_:)), keyEquivalent: "f")
+        folderFind.keyEquivalentModifierMask = [.command, .shift]
         let replace = edit.addItem(
             withTitle: localized("Find and Replace…"), action: find.action, keyEquivalent: "f")
         replace.keyEquivalentModifierMask = [.command, .option]
@@ -800,6 +845,20 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
             keyEquivalent: "f"
         ).keyEquivalentModifierMask = [.control, .command]
         let go = section(localized("Go"))
+        go.delegate = self
+        for (index, destination) in ReaderWorkspaceDestination.allCases.enumerated() {
+            if destination == .reviews && !ReaderDistribution.current.supportsExternalTools { continue }
+            let item = go.addItem(
+                withTitle: destination.title, action: #selector(ReaderWindow.navigateWorkspace(_:)),
+                keyEquivalent: String(index + 1))
+            item.keyEquivalentModifierMask = [.control, .command]
+            item.representedObject = destination.rawValue
+            item.isHidden = true
+            workspaceCommands[destination] = item
+        }
+        workspaceSeparator = .separator()
+        workspaceSeparator.isHidden = true
+        go.addItem(workspaceSeparator)
         go.addItem(withTitle: localized("Back"), action: #selector(ReaderWindow.goBack(_:)), keyEquivalent: "[")
         go.addItem(withTitle: localized("Forward"), action: #selector(ReaderWindow.goForward(_:)), keyEquivalent: "]")
         reviewItem = menu.addItem(withTitle: localized("Review"), action: nil, keyEquivalent: "")
@@ -832,7 +891,9 @@ private func workspaceLaunchString(_ key: String) -> String {
 
 #if !APP_STORE
     extension Application {
-        @objc private func showToolSetup() { settings.showSetup() }
+        @objc private func showToolSetup(_ request: Notification) {
+            settings.showSetup(returningTo: request.object as? ReviewAssistant)
+        }
 
         /// Only check local prerequisites. Account and repository access are
         /// checked by the actual review, after the reader chooses a folder.

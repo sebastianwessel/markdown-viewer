@@ -181,8 +181,12 @@ final class BranchOverview: ObservableObject {
                     guard self?.generation == token else { return }
                     self?.failure = error.message
                     return
-                } catch {
+                } catch AppleAssistant.Failure.context {
                     result = Result(text: summaryString("inspect"), generated: false)
+                } catch {
+                    guard !Task.isCancelled, self?.generation == token else { return }
+                    self?.failure = AppleAssistant.Failure.failed.message
+                    return
                 }
                 guard !Task.isCancelled, self?.generation == token else { return }
                 self?.answers[file.path] = result
@@ -199,14 +203,10 @@ struct BranchOverviewPane: View {
 
     @ViewBuilder private var action: some View {
         if overview.running {
-            HStack(spacing: ReaderChrome.gap) {
-                ProgressView().controlSize(.small)
-                    .accessibilityLabel(overview.currentFile ?? summaryString("preparing"))
-                Text(verbatim: overview.currentFile ?? summaryString("preparing"))
-                    .lineLimit(1).truncationMode(.middle)
-                Spacer(minLength: 0)
-                Button(summaryString("stop")) { overview.stop() }
-            }
+            ReviewActivityLine(
+                overview.currentFile.map {
+                    String(format: summaryString("summarizing"), $0)
+                } ?? summaryString("preparing"), cancel: overview.stop)
         } else if !overview.preview.isEmpty {
             if let error = overview.failure {
                 Text(error).font(.callout).fixedSize(horizontal: false, vertical: true)
@@ -215,8 +215,10 @@ struct BranchOverviewPane: View {
                 if overview.selected.isEmpty {
                     Button(summaryString("skip")) { overview.skip() }
                 } else {
-                    Button(summaryString("onDevice")) { overview.start() }
-                        .buttonStyle(.borderedProminent)
+                    Button(overview.failure == nil ? summaryString("onDevice") : pullRequestString("retry")) {
+                        overview.start()
+                    }
+                    .buttonStyle(.borderedProminent)
                 }
                 if overview.canSwitchBatch && !overview.selected.isEmpty {
                     Button {

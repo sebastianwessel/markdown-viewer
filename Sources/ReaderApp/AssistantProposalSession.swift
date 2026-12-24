@@ -6,7 +6,18 @@ import AppKit
 final class AssistantProposalSession {
     private(set) var sheet: AssistantProposalReview?
 
-    func reset() { approvedDrafts.removeAll() }
+    func reset() {
+        approvedDrafts.removeAll()
+        lastGroup = nil
+        lastProvider = nil
+    }
+
+    private weak var lastGroup: AssistantDraftGroup?
+    private var lastProvider: AssistantModel?
+
+    func canRecheck(_ project: AssistantProject, provider: AssistantModel) -> Bool {
+        provider == lastProvider && lastGroup?.matchesSavedProject(project) == true
+    }
 
     func present(_ review: AssistantProposalReview, on host: NSWindow, completed: @escaping (Bool) -> Void) {
         guard sheet == nil, host.attachedSheet == nil else { return }
@@ -20,6 +31,7 @@ final class AssistantProposalSession {
 
     func review(
         model: AssistantOverview, index: Int, project: AssistantProject?, document: URL, source: String,
+        provider: AssistantModel?,
         on host: NSWindow, validate: @escaping (AssistantOverview) -> Bool
     ) {
         guard
@@ -30,6 +42,16 @@ final class AssistantProposalSession {
             guard confirmed, let model else { return }
             Task { @MainActor [weak self] in
                 guard let self, model.revision == review.revision, validate(model) else { return }
+                if let project {
+                    let included = review.files.filter { file in file.hunks.contains { review.selected.contains($0.id) }
+                    }
+                    if included.count > 1 {
+                        openingGroup = AssistantDraftGroup(project: project, approved: included.map(\.id))
+                    }
+                }
+                lastGroup = openingGroup
+                lastProvider = provider
+                defer { openingGroup = nil }
                 model.approveSelection(review) { index in
                     let item = model.findings.items[index]
                     guard let passage = item.evidence.first, let replacement = item.replacement else { return }
@@ -58,6 +80,7 @@ final class AssistantProposalSession {
     }
 
     private var approvedDrafts = [URL: ApprovedDraft]()
+    private(set) var openingGroup: AssistantDraftGroup?
     private var approvedSelection: (url: URL, item: AssistantEvidence, replacement: String)?
 
     /// Valid only during synchronous dispatch from the confirmed grouped preview.

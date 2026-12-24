@@ -292,8 +292,11 @@ final class AssistantProjectSearchTests: XCTestCase {
                 $0.title == relatedString("replyBoth")
             })
         XCTAssertFalse(both.isHidden)
+        let progress = try XCTUnwrap(panel.related.arrangedSubviews.compactMap { $0 as? NSProgressIndicator }.first)
         if together {
             both.performClick(nil)
+            XCTAssertFalse(progress.isHidden)
+            XCTAssertFalse(both.isEnabled)
         } else {
             let first = try XCTUnwrap(panel.related.arrangedSubviews.first as? NSButton)
             first.performClick(nil)
@@ -307,6 +310,7 @@ final class AssistantProjectSearchTests: XCTestCase {
             XCTAssertEqual(panel.question.string, "Keep the approved value.")
         }
         try await wait { chat.project != nil }
+        XCTAssertTrue(progress.isHidden)
         XCTAssertEqual(chat.project?.files.map(\.url), [file, console, unlinked])
         XCTAssertFalse(panel.replyBanner.isHidden)
         XCTAssertEqual(panel.replyTitle.stringValue, "Which unit?")

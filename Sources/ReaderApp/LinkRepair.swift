@@ -146,6 +146,24 @@ struct LinkRepair: Sendable {
         }
     }
 
+    /// Use the same Markdown link recognition as repair, including code,
+    /// fragments and encoded names. This is an impact preview, never an edit.
+    static func incoming(to file: WorkspaceFile, in root: URL) throws -> (paths: [String], partial: Bool) {
+        let inventory = try RelatedPassageInventory.scan(root: root, includeDiagrams: false)
+        var partial = inventory.partial
+        var count = 0
+        var paths = [String]()
+        for document in inventory.documents where document.file != file.url {
+            try Task.checkCancellation()
+            let references = try changes(
+                for: document, from: file.url, to: file.url, root: root, count: &count, partial: &partial)
+            if !references.isEmpty {
+                paths.append(document.file.pathComponents.dropFirst(root.pathComponents.count).joined(separator: "/"))
+            }
+        }
+        return (paths.sorted(), partial)
+    }
+
     static func scan(root: URL, original: WorkspaceFile, destination: URL) throws -> Self? {
         guard destination.path == (try original.destination(named: destination.lastPathComponent)).path,
             original.url.path != destination.path, original.url.pathComponents.starts(with: root.pathComponents),

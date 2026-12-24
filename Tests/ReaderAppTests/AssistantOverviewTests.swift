@@ -30,6 +30,12 @@ final class AssistantOverviewTests: XCTestCase {
         model.canEdit = true
         model.perform(.propose, at: 0, revision: model.revision)
         XCTAssertEqual(actions, [.replace(passage, "- [x] Review *these words* 🔎")])
+        actions.removeAll()
+        model.mark(0, .reviewed, revision: model.revision)
+        model.perform(.propose, at: 0, revision: model.revision)
+        XCTAssertTrue(actions.isEmpty, "A reviewed suggestion cannot still apply a Markdown task")
+        model.perform(.show, at: 0, revision: model.revision)
+        XCTAssertEqual(actions, [.show(passage)], "Source inspection remains available")
     }
 
     @MainActor
@@ -53,7 +59,7 @@ final class AssistantOverviewTests: XCTestCase {
         model.onAction = { _ in XCTFail("Callback from a different tab") }
         let copy = model.copyForTab()
         XCTAssertEqual(copy.visible.count, 30)
-        XCTAssertEqual(copy.selection, 5)
+        XCTAssertEqual(copy.selection, 6)
         XCTAssertEqual(copy.remaining, 28)
         XCTAssertFalse(copy.canEdit)
         XCTAssertFalse(copy.canComment)
@@ -198,6 +204,12 @@ final class AssistantOverviewTests: XCTestCase {
             host.frame = NSRect(x: 0, y: 0, width: 290, height: 420)
             host.layoutSubtreeIfNeeded()
             XCTAssertLessThanOrEqual(host.fittingSize.width, 290)
+            model.mark(0, .reviewed, revision: model.revision)
+            model.mark(1, .dismissed, revision: model.revision)
+            host.layoutSubtreeIfNeeded()
+            XCTAssertLessThanOrEqual(host.fittingSize.width, 290)
+            model.mark(1, nil, revision: model.revision)
+            model.mark(0, nil, revision: model.revision)
         }
     }
 

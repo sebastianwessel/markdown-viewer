@@ -3,7 +3,7 @@
 "skip" = "Passer";
 "revisit" = "Retrouvez cette présentation dans Aide → Premiers pas.";
 "read" = "Rejoignez un titre dans le plan. Choisissez Modifier pour écrire en mode Visuel ou Source.";
-"note" = "Sélectionnez un passage et surlignez-le pour vous. Retrouvez-le dans Notes.";
+"note" = "Sélectionnez un passage et choisissez Commentaire. Retrouvez vos questions dans Commentaires.";
 "history" = "Dans un projet Git, parcourez les versions sur la chronologie. Choisissez Comparer pour voir les modifications.";
 "review" = "Ouvrez une demande de tirage dans un projet GitHub local pour examiner ensemble les modifications.";
 "assistant" = "Si l’Assistant est disponible, interrogez-le sur la sélection ou sur tout le document.";

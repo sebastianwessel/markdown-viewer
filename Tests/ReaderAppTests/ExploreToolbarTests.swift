@@ -13,12 +13,18 @@ func captureExploreWindow(_ window: NSWindow, named name: String) async throws {
     window.contentView?.layoutSubtreeIfNeeded()
     try await Task.sleep(for: .milliseconds(500))
     if ProcessInfo.processInfo.environment["MD_EXPLORE_CONTENT_ONLY"] == "1" {
-        // Opt-in inspection of mounted AppKit content, without the window server's chrome.
-        let view = try XCTUnwrap(window.contentView)
-        let bitmap = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
-        view.cacheDisplay(in: view.bounds, to: bitmap)
-        let png = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
-        try png.write(to: folder.appendingPathComponent(name + "-content.png"))
+        // Inspect mounted AppKit views without requiring Screen Recording.
+        // The compositor's glass and selected text can be transparent here.
+        func capture(_ view: NSView, suffix: String) throws {
+            let bitmap = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+            view.cacheDisplay(in: view.bounds, to: bitmap)
+            let png = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
+            try png.write(to: folder.appendingPathComponent(name + suffix + ".png"))
+        }
+        try capture(XCTUnwrap(window.contentView), suffix: "-content")
+        if let titlebar = window.standardWindowButton(.closeButton)?.superview, !titlebar.bounds.isEmpty {
+            try capture(titlebar, suffix: "-titlebar")
+        }
         return
     }
     let shot = Process()
@@ -287,8 +293,9 @@ final class ExploreToolbarTests: XCTestCase {
         let toolbar = try XCTUnwrap(window.toolbar)
         let assistant = try XCTUnwrap(toolbar.items.first { $0.itemIdentifier.rawValue == "askAssistant" })
         let find = try XCTUnwrap(toolbar.items.first { $0.itemIdentifier.rawValue == "findInDocument" })
-        let pull = toolbar.items.first { $0.itemIdentifier.rawValue == "openPullRequest" }
-        let pullWasHidden = pull?.isHidden
+        let destinations = try XCTUnwrap(
+            toolbar.items.first { $0.itemIdentifier == ReaderToolbar.workspaceID } as? NSToolbarItemGroup)
+        XCTAssertFalse(destinations.isHidden)
         XCTAssertFalse(assistant.isHidden)
         try toggleExplore(owner)
         XCTAssertTrue(owner.exploreActive)
@@ -296,7 +303,8 @@ final class ExploreToolbarTests: XCTestCase {
         XCTAssertFalse(owner.comparison.isActive)
         XCTAssertTrue(assistant.isHidden)
         XCTAssertFalse(find.isHidden)
-        XCTAssertTrue(pull?.isHidden ?? true)
+        XCTAssertFalse(destinations.isHidden)
+        XCTAssertEqual(destinations.selectedIndex, 0)
         XCTAssertNil(owner.writer)
         try await captureExploreWindow(window, named: "explore-toolbar-selected")
         window.setContentSize(NSSize(width: 835, height: 620))
@@ -317,7 +325,7 @@ final class ExploreToolbarTests: XCTestCase {
         XCTAssertEqual(group.selectedIndex, 0)
         XCTAssertEqual(text.selectedRange(), range)
         XCTAssertFalse(assistant.isHidden)
-        XCTAssertEqual(pull?.isHidden, pullWasHidden)
+        XCTAssertEqual(destinations.selectedIndex, 0)
         XCTAssertTrue(owner.relatedPassages.hasWorkspace)
         try toggleExplore(owner)
         XCTAssertTrue(owner.exploreActive)

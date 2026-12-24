@@ -1,0 +1,5 @@
+"workspace" = "工作区";
+"work" = "工作";
+"workHelp" = "阅读、编辑或比较当前文件";
+"commentsHelp" = "跟进评论并准备更改";
+"reviewsHelp" = "查看更改、打开拉取请求或更新自己的拉取请求";

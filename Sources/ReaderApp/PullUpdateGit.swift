@@ -178,6 +178,13 @@ struct PullUpdateGit {
         return directory
     }
 
+    func summaries(from head: String, to commit: String) throws -> [String] {
+        guard GitInspection.isCommitID(head), GitInspection.isCommitID(commit) else {
+            throw PullUpdateError.checkoutRequired
+        }
+        return try output(["log", "--reverse", "--format=%s", head + ".." + commit, "--"]).components(separatedBy: "\n")
+    }
+
     func summary(of sha: String) throws -> String {
         guard GitInspection.isCommitID(sha) else { throw PullUpdateError.checkoutRequired }
         let parts = try output(["cat-file", "commit", sha]).components(separatedBy: "\n\n")
@@ -214,7 +221,8 @@ struct PullUpdateGit {
         if let saved, try Data(savedFile(active).utf8) != saved { throw PullUpdateError.updateChanged }
         var paths = try changedPaths(from: head, to: pending)
         // Git may normalize line endings or skip checks for the active file.
-        let additions = try availableAdditions(pending == nil ? newPaths ?? [] : [], at: head, checkIndex: true)
+        let additions = try availableAdditions(
+            pending == nil ? newPaths ?? [] : paths, at: head, checkIndex: pending == nil)
         if pending == nil {
             var seen = Set(paths.map { Data($0.utf8) })
             if !active.isEmpty, seen.insert(Data(active.utf8)).inserted { paths.append(active) }
@@ -246,7 +254,8 @@ struct PullUpdateGit {
                 let current = try savedFile(path)
                 if isActive, let saved, Data(current.utf8) != saved { throw PullUpdateError.updateChanged }
                 try index.validate(
-                    path: path, current: current, expected: expected[key], adding: additions.contains(key))
+                    path: path, current: current, expected: expected[key],
+                    adding: pending == nil && additions.contains(key))
                 var original: String?
                 if let entry = originals[key] {
                     let data = try git.run(["cat-file", "blob", entry.blob], in: root)
@@ -376,7 +385,7 @@ struct PullUpdateGit {
         }
         // Check the bytes together after the slower Git calls, including under the real index lock.
         for file in selected {
-            guard preview.number != nil || Self.visiblePath(file.path, in: root),
+            guard (preview.number != nil && file.original != nil) || Self.visiblePath(file.path, in: root),
                 try savedFile(file.path).utf8.elementsEqual(file.current.utf8)
             else {
                 throw PullUpdateError.updateChanged
@@ -386,21 +395,38 @@ struct PullUpdateGit {
     }
 
     func verifyCommit(_ commit: String, for preview: PullUpdatePreview, message: String? = nil) throws {
+        let plan = try PullUpdatePlan(preview, message: message)
         let identity = "\(preview.login) <\(preview.email)>"
-        let lines = try output(["cat-file", "commit", commit]).components(separatedBy: "\n")
-        let changed = try changedPaths(from: preview.head, to: commit)
-        let selected = preview.selectedFiles
-        guard lines.count == 6, lines[0].hasPrefix("tree "), lines[1] == "parent " + preview.head,
-            lines[2].hasPrefix("author " + identity + " "), lines[3].hasPrefix("committer " + identity + " "),
-            lines[4].isEmpty, PullUpdatePreview.isValidSummary(lines[5]),
-            message.map({ $0.utf8.elementsEqual(lines[5].utf8) }) != false,
-            changed.count == selected.count,
+        var tip = commit
+        // Every intermediate tree will be public. Checking only the net diff
+        // would permit a hidden change followed by a revert in a later topic.
+        for step in plan.messages.indices.reversed() {
+            try Task.checkCancellation()
+            guard GitInspection.isCommitID(tip) else { throw PullUpdateError.checkoutRequired }
+            let lines = try output(["cat-file", "commit", tip]).components(separatedBy: "\n")
+            guard lines.count == 6, lines[0].hasPrefix("tree "), lines[1].hasPrefix("parent "),
+                lines[2].hasPrefix("author " + identity + " "), lines[3].hasPrefix("committer " + identity + " "),
+                lines[4].isEmpty, PullUpdatePreview.isValidSummary(lines[5]),
+                plan.messages[step].map({ $0.utf8.elementsEqual(lines[5].utf8) }) != false
+            else { throw PullUpdateError.checkoutRequired }
+            let parent = String(lines[1].dropFirst("parent ".count))
+            guard GitInspection.isCommitID(parent), step != 0 || parent == preview.head else {
+                throw PullUpdateError.checkoutRequired
+            }
+            try verifyFiles(plan.files(at: step), from: parent, to: tip)
+            tip = parent
+        }
+    }
+
+    private func verifyFiles(_ selected: [PullUpdateFile], from head: String, to commit: String) throws {
+        let changed = try changedPaths(from: head, to: commit)
+        guard changed.count == selected.count,
             Set(changed.map { Data($0.utf8) }) == Set(selected.map { Data($0.path.utf8) })
         else { throw PullUpdateError.checkoutRequired }
-        let before = try entries(changed, at: preview.head)
+        let before = try entries(changed, at: head)
         let after = try entries(changed, at: commit)
         let additions = try availableAdditions(
-            selected.filter { $0.original == nil }.map(\.path), at: preview.head, checkIndex: false)
+            selected.filter { $0.original == nil }.map(\.path), at: head, checkIndex: false)
         for file in selected {
             let key = Data(file.path.utf8)
             guard let new = after[key],
@@ -427,33 +453,48 @@ struct PullUpdateGit {
             at: temporary, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         defer { try? fileManager.removeItem(at: temporary) }
         let scratch = temporary.appendingPathComponent("index")
-        // A single literal, NUL-delimited input updates both indexes with exactly the same entries.
-        let original = try entries(preview.selectedFiles.map(\.path), at: preview.head)
-        var entries = Data()
-        for file in preview.selectedFiles {
-            let old = original[Data(file.path.utf8)]
-            guard (old == nil) == (file.original == nil) else { throw PullUpdateError.checkoutRequired }
-            let mode = old?.mode ?? "100644"
-            let blob = try output(["hash-object", "-w", "--no-filters", "--stdin"], input: Data(file.current.utf8))
-            guard GitInspection.isCommitID(blob) else { throw PullUpdateError.commitFailed }
-            entries.append(contentsOf: "\(mode) \(blob)\t\(file.path)\0".utf8)
-        }
+        let plan = try PullUpdatePlan(preview, message: message)
+        let selected = try plan.files()
+        let original = try entries(selected.map(\.path), at: preview.head)
         let stage = ["-c", "core.splitIndex=false", "update-index", "-z", "--index-info"]
-        _ = try output(["read-tree", preview.head], index: scratch)
-        _ = try output(stage, input: entries, index: scratch)
-        let tree = try output(["write-tree"], index: scratch)
-        guard GitInspection.isCommitID(tree) else { throw PullUpdateError.commitFailed }
         let identity = ["user", "author", "committer"].flatMap { key in
             ["-c", key + ".name=" + preview.login, "-c", key + ".email=" + preview.email]
         }
-        let commit = try output(
-            identity + [
-                "-c", "i18n.commitEncoding=UTF-8",
-                "commit-tree", tree, "-p", preview.head,
-            ], input: Data((message + "\n").utf8))
-        guard GitInspection.isCommitID(commit) else { throw PullUpdateError.commitFailed }
-
+        // Build the complete chain in isolation. Keep only the final entry
+        // for each path to advance the user's index in a single transaction.
+        _ = try output(["read-tree", preview.head], index: scratch)
+        var finalEntries = [Data: Data]()
+        var commit = preview.head
+        for step in plan.messages.indices {
+            try Task.checkCancellation()
+            var updates = Data()
+            for file in try plan.files(at: step) {
+                let key = Data(file.path.utf8)
+                let old = original[key]
+                guard (old == nil) == (file.original == nil) else { throw PullUpdateError.checkoutRequired }
+                let mode = old?.mode ?? "100644"
+                let blob = try output(["hash-object", "-w", "--no-filters", "--stdin"], input: Data(file.current.utf8))
+                guard GitInspection.isCommitID(blob) else { throw PullUpdateError.commitFailed }
+                let entry = Data("\(mode) \(blob)\t\(file.path)\0".utf8)
+                updates.append(entry)
+                finalEntries[key] = entry
+            }
+            _ = try output(stage, input: updates, index: scratch)
+            let tree = try output(["write-tree"], index: scratch)
+            guard GitInspection.isCommitID(tree), let summary = plan.messages[step] else {
+                throw PullUpdateError.commitFailed
+            }
+            commit = try output(
+                identity + ["-c", "i18n.commitEncoding=UTF-8", "commit-tree", tree, "-p", commit],
+                input: Data((summary + "\n").utf8))
+            guard GitInspection.isCommitID(commit) else { throw PullUpdateError.commitFailed }
+        }
         try verifyCommit(commit, for: preview, message: message)
+        var entries = Data()
+        for file in selected {
+            guard let entry = finalEntries[Data(file.path.utf8)] else { throw PullUpdateError.commitFailed }
+            entries.append(entry)
+        }
 
         // Hold Git's normal index lock so a concurrent add/checkout cannot lose staged work.
         guard (try index.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])).isRegularFile == true,

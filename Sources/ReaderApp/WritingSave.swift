@@ -4,7 +4,12 @@ import ReaderRendering
 extension WritingWindow {
     func activate() {
         if NSApp.isRunning || host?.isVisible == true { host?.makeKeyAndOrderFront(nil) }
-        if host?.attachedSheet == nil { host?.makeFirstResponder(editor) }
+        guard let owner = readerOwner, owner.writer === self, owner.canVisitWorkspaceSource else { return }
+        if owner.workspaceDestination != .work { owner.showWorkspace(.work) }
+        guard owner.workspaceDestination == .work else { return }
+        owner.closeReviewBrief()
+        showEditor()
+        host?.makeFirstResponder(visibleText)
     }
 
     @objc func saveMarkdown(_ sender: Any?) { save(asCopy: false) { _ in } }
@@ -16,6 +21,7 @@ extension WritingWindow {
 
     var canRevertToSaved: Bool {
         canPerformCommands && editor.isEditable && hasChanges && readerOwner?.writer === self
+            && readerOwner?.workspaceDestination == .work && readerOwner?.reviewContent == nil
     }
 
     @objc func revertToSaved(_ sender: Any?) {
@@ -41,6 +47,7 @@ extension WritingWindow {
                 else { return }
                 do {
                     let saved = try result.get()
+                    showEditor()
                     let offset = min(editor.selectedRange().location, saved.text.utf16.count)
                     let caret = NSRange(location: offset, length: 0)
                     adoptRevertedDraft(saved)
@@ -67,6 +74,19 @@ extension WritingWindow {
         }
     }
 
+    static func suggestedName(for source: String, fallback: String) -> String {
+        guard let heading = ReaderDraftOutline(source: source).headings.first(where: { $0.level == 1 }) else {
+            return fallback
+        }
+        let unsafe = CharacterSet(charactersIn: "/:").union(.controlCharacters)
+        let name = heading.title.components(separatedBy: unsafe).flatMap { $0.split(whereSeparator: \.isWhitespace) }
+            .joined(separator: " ")
+            .trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: ".")))
+        guard !name.isEmpty else { return fallback }
+        let filename = name.lowercased().hasSuffix(".md") ? name : name + ".md"
+        return filename.utf8.count <= NAME_MAX ? filename : fallback
+    }
+
     func save(asCopy: Bool, completion: @escaping (Bool) -> Void) {
         guard let window = host, canPerformCommands else {
             completion(false)
@@ -81,7 +101,8 @@ extension WritingWindow {
         panel.directoryURL = draft.fileURL?.deletingLastPathComponent() ?? directory
         panel.allowedContentTypes = ReaderView.markdownContentTypes
         // AppKit supplies the preferred Markdown extension for an untitled draft.
-        panel.nameFieldStringValue = draft.fileURL?.lastPathComponent ?? window.title
+        panel.nameFieldStringValue =
+            draft.fileURL?.lastPathComponent ?? Self.suggestedName(for: editor.string, fallback: window.title)
         panel.isExtensionHidden = false
         panel.beginSheetModal(for: window) { [weak self] response in
             guard let self, response == .OK, let url = panel.url else {
@@ -140,10 +161,17 @@ extension WritingWindow {
         }
     }
 
-    func windowShouldClose(_ sender: NSWindow) -> Bool {
+    func windowShouldClose(_ sender: NSWindow, afterConfirmation: @escaping () -> Void = {}) -> Bool {
         guard canPerformCommands else { return false }
         guard hasChanges else { return true }
-        confirmClose { [weak self] close in if close { self?.host?.close() } }
+        confirmClose { [weak self] close in
+            guard close, let host = self?.host else { return }
+            // AppKit can still have the confirmation sheet attached here.
+            DispatchQueue.main.async {
+                afterConfirmation()
+                host.close()
+            }
+        }
         return false
     }
 
@@ -298,7 +326,7 @@ final class WritingSessions {
     func didPublishPullUpdate(
         _ preview: PullUpdatePreview, head: String, sheetHost: NSWindow?, skipSource: ReaderWindow? = nil
     ) {
-        let included = Set(preview.selectedFiles.map(\.path))
+        let included = preview.fullyIncludedPaths
         var refreshed = Set<ObjectIdentifier>()
         for writer in windows.values {
             guard let pull = writer.reviewPull, pull.number == preview.number,

@@ -1,6 +1,6 @@
-"title" = "Verifica la decisione del team";
+"title" = "Esamina una modifica proposta";
 "question" = "Domanda";
-"decision" = "Formulazione o decisione concordata";
+"decision" = "Risposta da valutare";
 "documents" = "Documenti da verificare";
 "related" = "Documento correlato";
 "discussed" = "Discusso qui";

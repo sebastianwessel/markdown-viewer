@@ -10,6 +10,7 @@ struct EvidenceAction {
     let title: String
     let symbol: String
     let perform: () -> Void
+    var decision: SuggestionDecision?
 }
 
 /// The selected pair is a local reading choice, independent of checkmarks and Assistant scope.
@@ -28,6 +29,7 @@ struct EvidencePages: View {
     var widget = false
     var embedded = false
     var openDraft: (() -> Void)?
+    var fixAction: EvidenceAction?
     var presentCanvas: ((EvidencePages) -> Bool)?
     var closeCanvas: (() -> Void)?
     let onOpen: (RelatedPassage) -> Void
@@ -38,12 +40,16 @@ struct EvidencePages: View {
     @State private var destination: RelatedPassage?
     @State private var afterDismissal: (() -> Void)?
     @State private var proposalHeight: CGFloat = 0
+    @State private var inspection: (board: UUID, id: Int)?
+    @State private var textSize = ReaderTextSize.large
     @Environment(\.colorScheme) private var appearance
 
     private var title: String { evidenceString(related.isEmpty ? "context" : "compare") }
     private var selected: Int { min(index, max(0, related.count - 1)) }
 
     private var action: EvidenceAction? {
+        if fixAction?.decision?.declined == true { return nil }
+        if fix != nil, let fixAction { return fixAction }
         if fix != nil, let openDraft {
             return EvidenceAction(title: proposalReviewString("draft"), symbol: "square.and.pencil", perform: openDraft)
         }
@@ -59,6 +65,22 @@ struct EvidencePages: View {
                 workspace
             } else if launcherOnly {
                 expandButton
+            } else if widget, embedded, let fix, fixAction?.decision != nil {
+                Button {
+                    expand()
+                } label: {
+                    HStack(spacing: 6) {
+                        Label(title, systemImage: "rectangle.split.2x1")
+                        Spacer(minLength: 0)
+                        Image(systemName: "chevron.forward").font(.caption)
+                    }
+                    .frame(minHeight: 26).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle((appearance == .dark ? Color.white : Color.black).opacity(0.75))
+                .reviewHover()
+                .accessibilityIdentifier("EvidenceExpand")
+                .help(path(fix.source) + " · " + path(fix.evidence))
             } else if widget {
                 preview
             } else {
@@ -85,7 +107,7 @@ struct EvidencePages: View {
         Self(
             source: source, related: related, path: path, focus: focus, revision: revision,
             initialIndex: initialIndex, suppliesDefinition: suppliesDefinition, fix: fix, onReview: onReview,
-            next: next, openDraft: openDraft, closeCanvas: close, onOpen: open)
+            next: next, openDraft: openDraft, fixAction: fixAction, closeCanvas: close, onOpen: open)
     }
 
     private func expand() {
@@ -93,27 +115,53 @@ struct EvidencePages: View {
     }
 
     private var workspace: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 12) {
-                Text(verbatim: title).font(.headline).lineLimit(1)
-                    .foregroundStyle(appearance == .dark ? Color.white : Color.black)
-                Spacer(minLength: 0)
-                navigation
-                Button(sidebarString("Done")) {
-                    if let closeCanvas { closeCanvas() } else { expanded = false }
+        let papers = lens.papers(source: source, related: related, focus: focus, revision: revision)
+        let reading = inspection?.board == papers.id ? inspection?.id : nil
+        return VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                if let reading, let page = papers.pages.first(where: { $0.contains(reading) }) {
+                    Button(localized("Back"), systemImage: "chevron.backward") { inspection = nil }
+                        .labelStyle(.iconOnly).help(localized("Back")).keyboardShortcut(.cancelAction)
+                        .accessibilityIdentifier("EvidenceBack")
+                    documentHeader(papers, id: reading)
+                    Spacer(minLength: 0)
+                    if page.count > 1, let position = page.firstIndex(of: reading) {
+                        movement(position, count: page.count) { inspection = (papers.id, page[$0]) }
+                    }
+                } else {
+                    Text(verbatim: title).font(.headline).lineLimit(1)
+                        .foregroundStyle(appearance == .dark ? Color.white : Color.black)
+                    Spacer(minLength: 0)
+                    navigation
+                    Button(sidebarString("Done")) {
+                        if let closeCanvas { closeCanvas() } else { expanded = false }
+                    }
+                    .keyboardShortcut(.cancelAction)
                 }
-                .keyboardShortcut(.cancelAction)
             }.padding(14)
                 .background(appearance == .dark ? Color(white: 0.14) : Color(white: 0.97))
             Divider()
-            EvidenceCanvas(lens: lens, select: focusPage, open: openPage) {
-                graph.environment(\.colorScheme, appearance)
+            ZStack {
+                EvidenceCanvas(lens: lens, select: focusPage, open: openPage, read: { inspection = (papers.id, $0) }) {
+                    graph(papers).environment(\.colorScheme, appearance)
+                }
+                .id(papers.id)
+                .id(appearance)
+                .overlay(alignment: .bottom) { zoomControls.padding(.bottom, 14) }
+                .opacity(reading == nil ? 1 : 0)
+                .allowsHitTesting(reading == nil)
+                .accessibilityHidden(reading != nil)
+                if let reading, let document = papers.document(at: reading) {
+                    EvidenceDocumentView(document: document, size: textSize)
+                        .padding(.horizontal, 8).padding(.top, 22).padding(.bottom, 8)
+                        .background(EvidencePaper(dark: appearance == .dark))
+                        .frame(maxWidth: 880)
+                        .padding(12)
+                }
             }
-            .id(appearance)
             .background(EvidenceDesk(dark: appearance == .dark))
-            .overlay(alignment: .bottom) { zoomControls.padding(.bottom, 14) }
             .frame(minHeight: 200)
-            if let action {
+            if let action, reading == nil {
                 Divider()
                 decision(action)
             }
@@ -123,13 +171,60 @@ struct EvidencePages: View {
         .onChange(of: index) { _, _ in lens.viewport?.focus(selected + 1) }
     }
 
+    private func documentHeader(_ papers: EvidencePapers, id: Int) -> some View {
+        let name = "⁨" + path(papers.items[id]) + "⁩"
+        let line = proposalReviewString("line", papers.excerpts[id]?.line ?? 1)
+        let location = [id == 0 ? revision : nil, line].compactMap { $0 }.joined(separator: " · ")
+        return HStack(spacing: 6) {
+            Button {
+                openPage(id)
+            } label: {
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 4) {
+                        Text(verbatim: name).font(.headline).lineLimit(1).truncationMode(.middle)
+                        Image(systemName: "arrow.up.forward").font(.caption)
+                    }
+                    Text(verbatim: location).font(.callout).lineLimit(1).truncationMode(.middle)
+                        .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+                }
+                .frame(minHeight: ReaderChrome.actionSize).contentShape(Rectangle())
+            }
+            .buttonStyle(.link)
+            .help(name + " · " + location)
+            .accessibilityLabel([passageString("open"), name, location].joined(separator: ", "))
+            .layoutPriority(1)
+            Menu {
+                Picker(localized("Text Size"), selection: $textSize) {
+                    ForEach(ReaderTextSize.allCases, id: \.rawValue) { size in
+                        Text(verbatim: String(format: localized("%d pt"), size.rawValue)).tag(size)
+                    }
+                }
+            } label: {
+                Image(systemName: "textformat.size")
+            }
+            .menuIndicator(.hidden).fixedSize()
+            .accessibilityLabel(localized("Text Size")).help(localized("Text Size"))
+        }
+    }
+
     /// The small form uses one focusable button. Only the expanded version
     /// creates a scroll view, formats the full excerpts and measures the links.
     private var preview: some View {
         // The folder and analysis cards already show the proposed wording.
         // Show it here only when this preview stands alone in a conversation.
         let suggestion = embedded || next != nil ? nil : fix?.replacement
-        let detail = suggestion ?? ([source] + related).map { "⁨" + path($0) + "⁩" }.joined(separator: " · ")
+        var seen = Set<URL>()
+        let files = ([source] + related).filter { seen.insert($0.url).inserted }
+        let names = Dictionary(grouping: files, by: { $0.url.lastPathComponent.lowercased() })
+        let detail =
+            suggestion
+            ?? files.map { file in
+                let name = file.url.lastPathComponent
+                return "⁨" + (names[name.lowercased()]?.count == 1 ? name : path(file)) + "⁩"
+            }.joined(separator: " · ")
+        let full = files.map { "⁨" + path($0) + "⁩" }.joined(separator: " · ")
+        let description = [suggestion, full].compactMap { $0 }.joined(separator: "\n")
+        let hint = fix == nil ? "" : fixAction?.title ?? knowledgeString("fix")
         let ink = appearance == .dark ? Color.white : Color.black
         return Button {
             expand()
@@ -154,15 +249,15 @@ struct EvidencePages: View {
         }
         .buttonStyle(.plain)
         .reviewHover(radius: 14)
-        .help((fix == nil ? title : title + " · " + knowledgeString("fix")) + "\n" + detail)
-        .accessibilityLabel(title + ", " + detail)
-        .accessibilityHint(fix == nil ? "" : knowledgeString("fix"))
+        .help((hint.isEmpty ? title : title + " · " + hint) + "\n" + description)
+        .accessibilityLabel(title + ", " + description)
+        .accessibilityHint(hint)
         .accessibilityIdentifier("EvidenceExpand")
     }
 
     private func decision(_ action: EvidenceAction) -> some View {
         HStack(spacing: 16) {
-            if let fix, openDraft != nil || onReview != nil {
+            if let fix, fixAction != nil || openDraft != nil || onReview != nil {
                 proposal(fix)
             }
             Spacer(minLength: 0)
@@ -225,23 +320,21 @@ struct EvidencePages: View {
         .glassEffect(.regular, in: .capsule)
     }
 
-    private var graph: some View {
-        let home = EvidenceExcerpt(source, expanded: true, focus: focus)
-        let nodes = related.map { EvidenceExcerpt($0, expanded: true) }
-        let sides = related.indices
+    private func graph(_ papers: EvidencePapers) -> some View {
+        let sides = papers.pages.indices.dropFirst()
         return HStack(alignment: .center, spacing: 104) {
             if sides.count > 1 {
                 VStack(spacing: 52) {
-                    ForEach(sides.filter { !$0.isMultiple(of: 2) }, id: \.self) { i in
-                        sheetPage(i + 1, related[i], nodes[i], home)
+                    ForEach(sides.filter { $0.isMultiple(of: 2) }, id: \.self) { i in
+                        sheetPage(papers, ids: papers.pages[i])
                     }
                 }
             }
-            sheetPage(0, source, home, nodes.count == 1 ? nodes[0] : nil)
+            sheetPage(papers, ids: papers.pages[0])
             if !sides.isEmpty {
                 VStack(spacing: 52) {
-                    ForEach(sides.filter { $0.isMultiple(of: 2) }, id: \.self) { i in
-                        sheetPage(i + 1, related[i], nodes[i], home)
+                    ForEach(sides.filter { !$0.isMultiple(of: 2) }, id: \.self) { i in
+                        sheetPage(papers, ids: papers.pages[i])
                     }
                 }
             }
@@ -251,11 +344,14 @@ struct EvidencePages: View {
         .overlayPreferenceValue(EvidenceMarks.self) { marks in
             GeometryReader { proxy in
                 if let home = marks[0] {
-                    ForEach(sides, id: \.self) { i in
-                        if let end = marks[i + 1] {
+                    ForEach(papers.items.indices.dropFirst(), id: \.self) { id in
+                        if let end = marks[id] {
+                            let shared = papers.pages[0].contains(id)
+                            let edge = proxy[home].maxX + 20
                             EvidenceConnector.path(
-                                from: proxy[home], to: proxy[end], wide: true,
-                                width: proxy.size.width, suppliesDefinition: suppliesDefinition
+                                from: proxy[home], to: proxy[end], wide: !shared,
+                                width: shared ? edge : proxy.size.width, suppliesDefinition: suppliesDefinition,
+                                samePage: shared
                             )
                             .stroke(
                                 appearance == .dark ? Color.white.opacity(0.78) : Color(white: 0.33),
@@ -281,22 +377,32 @@ struct EvidencePages: View {
         expanded = false
     }
 
-    private func sheetPage(_ id: Int, _ passage: RelatedPassage, _ excerpt: EvidenceExcerpt?, _ other: EvidenceExcerpt?)
-        -> some View
-    {
-        page(passage, excerpt: excerpt, other: other, expanded: true, id: id)
-            .frame(width: 368)
-            .fixedSize(horizontal: false, vertical: true)
-            .onGeometryChange(for: CGRect.self) {
-                $0.frame(in: .named("paperDesk"))
-            } action: { frame in
-                lens.viewport?.pageFrames[id] = frame
+    private func sheetPage(_ papers: EvidencePapers, ids: [Int]) -> some View {
+        VStack(spacing: 0) {
+            ForEach(ids, id: \.self) { id in
+                if id != ids.first { Divider().padding(.horizontal, 25) }
+                let other = id == 0 ? (related.count == 1 ? papers.excerpts[1] : nil) : papers.excerpts[0]
+                page(
+                    papers.items[id], excerpt: papers.excerpts[id], other: other, expanded: true, id: id,
+                    grouped: ids.count > 1, showsMetadata: id == ids.last
+                )
+                .frame(width: 368)
+                .fixedSize(horizontal: false, vertical: true)
+                .onGeometryChange(for: CGRect.self) {
+                    $0.frame(in: .named("paperDesk"))
+                } action: { frame in
+                    lens.viewport?.pageFrames[id] = frame
+                }
+                .contentShape(Rectangle())
+                .accessibilityAction(named: Text(verbatim: localized("Zoom In"))) { focusPage(id) }
             }
-            .contentShape(Rectangle())
-            .accessibilityAction(named: Text(verbatim: localized("Zoom In"))) { lens.viewport?.focus(id) }
+        }
+        .background(EvidencePaper(dark: appearance == .dark))
     }
 
     private func openAfterDismissal() {
+        inspection = nil
+        lens = EvidenceLens()
         // SwiftUI invokes onDismiss while AppKit still reports an attached sheet.
         // Let it detach before the navigation controller revalidates the original.
         if let destination {
@@ -326,17 +432,25 @@ struct EvidencePages: View {
 
     @ViewBuilder private var navigation: some View {
         if related.count > 1 {
-            HStack(spacing: 4) {
-                Button(evidenceString("previous"), systemImage: "chevron.backward") { index = selected - 1 }
-                    .disabled(selected == 0).help(evidenceString("previous"))
-                Text(verbatim: "\(selected + 1) / \(related.count)")
-                    .font(.callout.monospacedDigit()).fixedSize()
-                    .accessibilityLabel(
-                        String.localizedStringWithFormat(evidenceString("position"), selected + 1, related.count))
-                Button(evidenceString("next"), systemImage: "chevron.forward") { index = selected + 1 }
-                    .disabled(selected + 1 >= related.count).help(evidenceString("next"))
-            }.labelStyle(.iconOnly).controlSize(.regular)
+            movement(selected, count: related.count) { index = $0 }
         }
+    }
+
+    private func movement(_ position: Int, count: Int, move: @escaping (Int) -> Void) -> some View {
+        HStack(spacing: 4) {
+            Button(evidenceString("previous"), systemImage: "chevron.backward") { move(position - 1) }
+                .disabled(position == 0).help(evidenceString("previous"))
+                .keyboardShortcut(.upArrow, modifiers: [.command, .option])
+                .accessibilityIdentifier("EvidencePrevious")
+            Text(verbatim: "\(position + 1) / \(count)")
+                .font(.callout.monospacedDigit()).fixedSize()
+                .accessibilityLabel(
+                    String.localizedStringWithFormat(evidenceString("position"), position + 1, count))
+            Button(evidenceString("next"), systemImage: "chevron.forward") { move(position + 1) }
+                .disabled(position + 1 >= count).help(evidenceString("next"))
+                .keyboardShortcut(.downArrow, modifiers: [.command, .option])
+                .accessibilityIdentifier("EvidenceNextMark")
+        }.labelStyle(.iconOnly).controlSize(.regular)
     }
 
     private var compactPages: some View {
@@ -370,7 +484,8 @@ struct EvidencePages: View {
 
     @ViewBuilder
     private func page(
-        _ passage: RelatedPassage, excerpt: EvidenceExcerpt?, other: EvidenceExcerpt?, expanded: Bool, id: Int
+        _ passage: RelatedPassage, excerpt: EvidenceExcerpt?, other: EvidenceExcerpt?, expanded: Bool, id: Int,
+        grouped: Bool = false, showsMetadata: Bool = true
     ) -> some View {
         if let excerpt {
             let name = "⁨" + path(passage) + "⁩"
@@ -392,13 +507,19 @@ struct EvidencePages: View {
                         onOpen(passage)
                     }
                 } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: "doc.text")
-                        Text(verbatim: name).lineLimit(1).truncationMode(.middle).fontWeight(.medium)
-                        Spacer(minLength: 0)
-                        Image(systemName: "arrow.up.forward").font(.caption)
-                    }.font(.system(size: 15, weight: .medium))
-                        .frame(minHeight: ReaderChrome.actionSize).contentShape(Rectangle())
+                    VStack(alignment: .leading, spacing: 5) {
+                        HStack(spacing: 5) {
+                            Image(systemName: "doc.text")
+                            Text(verbatim: name).lineLimit(1).truncationMode(.middle)
+                            Spacer(minLength: 0)
+                            Image(systemName: "arrow.up.forward").font(.caption)
+                        }.font(.system(size: 15, weight: .medium))
+                        Text(verbatim: label + " · " + location)
+                            .font(.body).foregroundStyle(quiet)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: ReaderChrome.actionSize, alignment: .leading)
+                    .padding(.vertical, expanded ? 5 : 2)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.link)
                 .onGeometryChange(for: CGRect.self) {
@@ -406,10 +527,8 @@ struct EvidencePages: View {
                 } action: { frame in
                     if expanded { lens.viewport?.linkFrames[id] = frame }
                 }
-                .accessibilityLabel([passageString("open"), name, location].joined(separator: ", "))
+                .accessibilityLabel([passageString("open"), name, label, location].joined(separator: ", "))
                 .help(name + " · " + location)
-                Text(verbatim: label + " · " + location)
-                    .font(.body).foregroundStyle(quiet)
                 Rectangle().fill(quiet.opacity(0.22)).frame(height: 1)
                 VStack(alignment: .leading, spacing: expanded ? 12 : 7) {
                     if let heading, !heading.isEmpty, heading != String(excerpt.marked.characters) {
@@ -431,19 +550,33 @@ struct EvidencePages: View {
                 .font(.system(size: expanded ? 17 : 15)).lineSpacing(expanded ? 4 : 3)
                 .foregroundStyle(ink)
                 .fixedSize(horizontal: false, vertical: true)
-                if expanded { Spacer(minLength: 0) }
-                if !passage.metadata.isEmpty {
+                if expanded {
+                    Spacer(minLength: 0)
+                    Button {
+                        lens.viewport?.read(id)
+                    } label: {
+                        Label(evidenceString("read"), systemImage: "book")
+                            .frame(maxWidth: .infinity, minHeight: ReaderChrome.actionSize, alignment: .leading)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.link)
+                    .onGeometryChange(for: CGRect.self) {
+                        $0.frame(in: .named("paperDesk"))
+                    } action: { frame in
+                        lens.viewport?.readFrames[id] = frame
+                    }
+                    .accessibilityLabel([evidenceString("read"), name, location].joined(separator: ", "))
+                }
+                if showsMetadata, !passage.metadata.isEmpty {
                     Rectangle().fill(quiet.opacity(0.22)).frame(height: 1)
                     Text(verbatim: passage.metadata).font(.body).foregroundStyle(quiet)
                         .lineLimit(expanded ? nil : 2).help(passage.metadata)
                 }
             }
             .padding(inset)
-            .frame(maxWidth: .infinity, minHeight: expanded ? 442 : nil, alignment: .topLeading)
+            .frame(maxWidth: .infinity, minHeight: expanded && !grouped ? 442 : nil, alignment: .topLeading)
             .background {
-                if expanded {
-                    EvidencePaper(dark: dark)
-                } else {
+                if !expanded {
                     let paper = RoundedRectangle(cornerRadius: 4)
                     paper.fill(dark ? Color(white: 0.165) : .white)
                         .overlay { paper.strokeBorder(quiet.opacity(0.25), lineWidth: 0.7) }
@@ -457,7 +590,7 @@ struct EvidencePages: View {
     }
 }
 
-private struct EvidenceButton: NSViewRepresentable {
+struct EvidenceButton: NSViewRepresentable {
     let action: EvidenceAction
     let isFix: Bool
     let activate: () -> Void
@@ -496,9 +629,10 @@ private struct EvidenceMarks: PreferenceKey {
 /// Only a verified definition has a direction. Other comparisons point to both passages.
 enum EvidenceConnector {
     static func path(
-        from first: CGRect, to second: CGRect, wide: Bool, width: CGFloat, suppliesDefinition: Bool = false
+        from first: CGRect, to second: CGRect, wide: Bool, width: CGFloat, suppliesDefinition: Bool = false,
+        samePage: Bool = false
     ) -> Path {
-        let mirrored = wide ? first.midX > second.midX : first.midX > width / 2
+        let mirrored = wide ? first.midX > second.midX : !samePage && first.midX > width / 2
         let sign: CGFloat = mirrored ? -1 : 1
         let start = CGPoint(x: mirrored ? first.minX - 4 : first.maxX + 4, y: first.midY)
         let end = CGPoint(x: mirrored != wide ? second.minX - 4 : second.maxX + 4, y: second.midY)

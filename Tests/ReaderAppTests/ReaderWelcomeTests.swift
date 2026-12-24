@@ -34,7 +34,7 @@ final class ReaderWelcomeTests: XCTestCase {
         XCTAssertFalse(ReaderLaunchWorkspace(defaults: defaults).shouldShowFirstSteps(recentDocuments: []))
     }
 
-    func testOpeningAndSetupAreExplicitAndTipsNeverCoverADocument() throws {
+    func testOpeningAndSetupAreExplicitAndTipsNeverCoverADocument() async throws {
         _ = NSApplication.shared
         let reader = try ReaderWindow(firstSteps: true)
         defer { reader.close() }
@@ -59,7 +59,10 @@ final class ReaderWelcomeTests: XCTestCase {
             XCTAssertFalse(area.isEmpty)
             XCTAssertTrue(content.bounds.contains(area))
             XCTAssertTrue(host.visibleRect.contains(host.bounds))
+            if width == 520 { try await captureExploreWindow(window, named: "welcome-compact") }
         }
+        window.setContentSize(NSSize(width: 1100, height: 660))
+        try await captureExploreWindow(window, named: "welcome-first-steps")
         XCTAssertTrue(host.rootView.firstSteps)
         XCTAssertTrue(events.isEmpty)
         XCTAssertNil(window.attachedSheet)

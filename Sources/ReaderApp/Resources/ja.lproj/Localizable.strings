@@ -1,4 +1,5 @@
 "About %@" = "%@について";
+"Close Tab" = "タブを閉じる";
 "Close Window" = "ウインドウを閉じる";
 "Contents" = "目次";
 "Copy" = "コピー";
@@ -126,7 +127,7 @@
 "toolbar.noRepository" = "変更を表示するにはGitリポジトリ内のMarkdownファイルを開いてください。";
 "toolbar.originalUnavailable" = "利用可能なMarkdownファイルが必要です。";
 "toolbar.chooseDocument" = "書類を選択";
-"toolbar.chooseDocumentDetail" = "サイドバーでMarkdownファイルを選んでください。";
+"toolbar.chooseDocumentDetail" = "Markdownファイルを開くか、新しい書類を作成してください。";
 "branchPicker.baseline" = "比較基準";
 "branchPicker.view" = "レビュー表示";
 "branchPicker.source" = "%@をレビュー中";
@@ -149,7 +150,7 @@
 "toolbar.findMany" = "一致する項目が999件を超えています。検索語を追加して絞り込んでください。";
 "Services" = "サービス";
 "openRecent.authorize" = "このファイルを開き直すには「%@」を選んでください。";
-"welcome.repository" = "サイドバーでファイルを選択するか、ブランチを比較するか、プルリクエストを開いてください。";
+"welcome.repository" = "ファイルを開く、書類を作成する、またはプルリクエストをレビューできます。";
 "welcome.open" = "ファイルまたはフォルダを開く…";
 "Find and Replace…" = "検索と置換…";
 "Make Text Bigger" = "テキストを拡大";

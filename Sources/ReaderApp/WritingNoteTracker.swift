@@ -65,6 +65,23 @@ struct WritingNoteTracker {
         entries = initial
     }
 
+    /// Keep locations established by actual keystrokes when a different
+    /// comment changes. The final draft alone can contain repeated lines.
+    mutating func refresh(notes: [ReviewNote], source: String, current: String) {
+        let previous = Dictionary(uniqueKeysWithValues: entries.map { ($0.note.id, $0) })
+        var next = Self(notes: notes, source: source)
+        next.update(current)
+        for index in next.entries.indices {
+            let note = next.entries[index].note
+            guard let prior = previous[note.id], prior.note.source == note.source,
+                prior.note.anchor == note.anchor, prior.note.isDocument == note.isDocument
+            else { continue }
+            next.entries[index].range = prior.range
+            next.entries[index].state = prior.state
+        }
+        self = next
+    }
+
     /// The edited range is in the new text, as reported by NSTextStorage.
     /// Without it, identical insertions or deletions can have several equally
     /// valid locations. A note must not silently jump to a surviving copy.

@@ -7,6 +7,7 @@ import SwiftUI
 @MainActor
 struct EvidenceExcerpt {
     let line: Int
+    let range: NSRange
     let before: AttributedString
     let marked: AttributedString
     let after: AttributedString
@@ -31,8 +32,9 @@ struct EvidenceExcerpt {
         } else {
             mark = range
         }
+        self.range = NSRange(mark, in: source)
         let prefix = source[..<mark.lowerBound]
-        line = passage.sourceLine ?? (1 + prefix.lazy.filter(\.isNewline).count)
+        line = (focus == nil ? passage.sourceLine : nil) ?? (1 + prefix.lazy.filter(\.isNewline).count)
         let diagram = ReaderMedia.isMermaidFile(passage.url)
         let limit = expanded ? 440 : 132
         let preceding = prefix.suffix(limit + 1)
@@ -136,5 +138,56 @@ struct EvidenceExcerpt {
         }
         result[start..<end].underlineStyle = .single
         return result
+    }
+}
+
+/// A paper can carry several marks, but only within the same admitted snapshot.
+/// In particular a draft or an earlier revision never inherits marks from disk.
+@MainActor
+struct EvidencePapers {
+    let id = UUID()
+    let focus: NSRange?
+    let revision: String?
+    let items: [RelatedPassage]
+    let excerpts: [EvidenceExcerpt?]
+    let pages: [[Int]]
+
+    init(source: RelatedPassage, related: [RelatedPassage], focus: NSRange?, revision: String?) {
+        let items = [source] + related
+        self.items = items
+        self.focus = focus
+        self.revision = revision
+        let excerpts = items.indices.map { EvidenceExcerpt(items[$0], expanded: true, focus: $0 == 0 ? focus : nil) }
+        self.excerpts = excerpts
+        var pages = [[0]]
+        for id in items.indices.dropFirst() {
+            if excerpts[id] != nil,
+                let page = pages.firstIndex(where: { group in
+                    guard let first = group.first, first != 0 || revision == nil, excerpts[first] != nil else {
+                        return false
+                    }
+                    return items[first].url == items[id].url && items[first].bytes == items[id].bytes
+                })
+            {
+                pages[page].append(id)
+            } else {
+                pages.append([id])
+            }
+        }
+        self.pages = pages
+    }
+
+    struct Document {
+        let url: URL
+        let text: String
+        let marks: [NSRange]
+        let active: NSRange
+    }
+
+    func document(at id: Int) -> Document? {
+        guard let page = pages.first(where: { $0.contains(id) }), let active = excerpts[id]?.range,
+            let text = String(data: items[id].bytes, encoding: .utf8)
+        else { return nil }
+        return Document(url: items[id].url, text: text, marks: page.compactMap { excerpts[$0]?.range }, active: active)
     }
 }

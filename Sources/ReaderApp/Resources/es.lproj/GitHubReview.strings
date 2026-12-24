@@ -56,3 +56,13 @@
 "updateSuggestion" = "Actualizar sugerencia";
 "removeSuggestion" = "Eliminar sugerencia";
 "uncertain" = "GitHub no ha confirmado la revisión. Comprueba la pull request antes de volver a intentarlo. Se ha conservado la copia local.";
+"copyText" = "Usar el texto del comentario";
+"teamMessage" = "Escribe un mensaje al equipo";
+"copyHelp" = "Solo tus mensajes aparecerán en la vista previa. Los comentarios originales seguirán siendo privados.";
+"fillCopies" = "Escribe un mensaje para cada comentario seleccionado.";
+"editCopies" = "Editar mensajes";
+"conversation" = "Conversación de la solicitud";
+"incomplete" = "Faltan algunos comentarios o revisiones. Actualiza para intentarlo de nuevo.";
+"askOpen" = "Consultar las conversaciones abiertas";
+"askThread" = "Preguntar al asistente";
+"askAll" = "Consultar estos mensajes";

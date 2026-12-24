@@ -59,7 +59,9 @@
 "largeDocument" = "Großes Dokument · Quelltext";
 "commands" = "Markdown-Befehle";
 "outlineHint" = "Beginne eine Überschrift mit # und einem Leerzeichen.";
-"saveToRead" = "Sichere das Dokument zum Lesen.";
+"lastSaved" = "Zuletzt gesichert";
+"draft" = "Entwurf";
+"emptyDocument" = "Leeres Dokument";
 "noLocalCopy" = "Es gibt keine lesbare lokale Kopie dieser Datei.";
 "noLocalCopyDetail" = "Sichere oder schließe deinen Entwurf, um die Version in diesem Tab anzusehen.";
 "showNoteHighlights" = "Markierungen zeigen";

@@ -7,11 +7,16 @@ func knowledgeString(_ key: String, _ arguments: CVarArg...) -> String {
     String(format: localized(key, table: "FolderReview"), arguments: arguments)
 }
 
+func maintenanceString(_ key: String, _ arguments: CVarArg...) -> String {
+    String(format: localized(key, table: "Maintenance"), arguments: arguments)
+}
+
 extension KnowledgeCoverage {
     var summary: String { summary(sampled: false) }
 
     func summary(sampled: Bool) -> String {
         var parts = [knowledgeString("checked", checked)]
+        if earlierFiles > 0 { parts.append(maintenanceString("earlier", earlierFiles)) }
         if unavailable > 0 { parts.append(knowledgeString("unavailable", unavailable)) }
         if truncated > 0 { parts.append(knowledgeString("truncated", truncated)) }
         if limited { parts.append(knowledgeString("limited")) }
@@ -21,7 +26,7 @@ extension KnowledgeCoverage {
 }
 
 /// A replacement at the same path needs a new user grant.
-struct ProjectFolderIdentity: Equatable, Sendable {
+struct ProjectFolderIdentity: Codable, Equatable, Sendable {
     private let device: dev_t
     private let inode: ino_t
 
@@ -90,6 +95,9 @@ final class FolderReview: ObservableObject {
     private weak var owner: ReaderWindow?
     @Published private(set) var snapshot: KnowledgeIndex?
     @Published private(set) var checking = false
+    @Published private(set) var checked = 0
+    @Published private(set) var checkingPassage = false
+    private var visitTask: Task<Void, Never>?
     @Published private(set) var notice: String?
     @Published var query = "" {
         didSet {
@@ -105,6 +113,7 @@ final class FolderReview: ObservableObject {
     }
     @Published var selection: String?
     @Published private(set) var changed = Set<String>()
+    private var recentEdits = Set<String>()
     private var worker: Task<Void, Never>?
     private var generation = UUID()
     private var visitID = UUID()
@@ -115,6 +124,8 @@ final class FolderReview: ObservableObject {
     private func invalidate() {
         pause()
         snapshot = nil
+        recentEdits.removeAll()
+        changed.removeAll()
         selection = nil
         deferred.removeAll()
         notice = passageString("unavailable")
@@ -123,6 +134,7 @@ final class FolderReview: ObservableObject {
     private var monitor: NSObjectProtocol?
     private var visible = false
     private var pending = false
+    private var requestedQuestion: TeamQuestion?
     private var deferred = Set<String>()
     @Published var dark = false
     var position: String?
@@ -159,10 +171,7 @@ final class FolderReview: ObservableObject {
                 case .changedCopy: guard [.changedCopy, .repeated].contains(item.kind) else { return false }
                 case .topic: guard item.kind == .topic else { return false }
                 case .changes:
-                    guard
-                        changed.contains(item.source.url.path)
-                            || item.related.contains(where: { changed.contains($0.url.path) })
-                    else { return false }
+                    guard affected(item) else { return false }
                 }
                 return search.isEmpty || item.title.localizedStandardContains(search)
                     || correction(for: item)?.replacement.localizedStandardContains(search) == true
@@ -172,13 +181,33 @@ final class FolderReview: ObservableObject {
             } ?? []
         // Return and Previous/Next must follow the same order as the sections on screen.
         let groups = Dictionary(grouping: filtered, by: \.group)
-        return Group.allCases.flatMap { groups[$0] ?? [] }
+        return Group.allCases.flatMap { group -> [KnowledgeIndex.Issue] in
+            let rows = groups[group] ?? []
+            guard !changed.isEmpty else { return rows }
+            return rows.filter { affected($0) } + rows.filter { !affected($0) }
+        }
+    }
+
+    private func affected(_ item: KnowledgeIndex.Issue) -> Bool {
+        changed.contains(item.source.url.path) || item.related.contains { changed.contains($0.url.path) }
     }
 
     var questions: [TeamQuestion] {
         guard filter == .team || (filter == .all && !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         else { return [] }
         return snapshot?.team.matching(query) ?? []
+    }
+
+    func showQuestions(_ record: TeamQuestion? = nil, savedID: String? = nil) {
+        selection = nil
+        query = ""
+        filter = .team
+        position = savedID ?? record?.id
+        requestedQuestion = record
+    }
+
+    func savedPrivateQuestion() {
+        notice = maintenanceString("privateSaved")
     }
 
     func openQuestion(_ record: TeamQuestion) {
@@ -234,27 +263,45 @@ final class FolderReview: ObservableObject {
     }
 
     func pause() {
-        visitID = UUID()
+        requestedQuestion = nil
+        cancelVisit()
         visible = false
         events = nil
         if let monitor { NSWorkspace.shared.notificationCenter.removeObserver(monitor) }
         monitor = nil
-        stop()
+        cancelScan()
     }
 
     func stop() {
+        requestedQuestion = nil
+        cancelVisit()
+        cancelScan()
+        notice = assistantString("Stopped.")
+    }
+
+    private func cancelVisit() {
+        visitID = UUID()
+        visitTask?.cancel()
+        visitTask = nil
+        checkingPassage = false
+    }
+
+    private func cancelScan() {
         generation = UUID()
         worker?.cancel()
         worker = nil
         checking = false
+        checked = 0
         pending = false
     }
 
     func updateChanges(_ paths: Set<String>) {
-        if changed != paths { changed = paths }
+        let all = paths.union(recentEdits)
+        let affected = snapshot?.affected(by: all) ?? all
+        if changed != affected { changed = affected }
     }
 
-    func refresh(delayed: Bool = false) {
+    func refresh(delayed: Bool = false, action: KnowledgeWindow.Action = .refresh) {
         guard visible else { return }
         guard authorized else {
             invalidate()
@@ -264,10 +311,13 @@ final class FolderReview: ObservableObject {
             pending = true
             return
         }
-        stop()
+        cancelScan()
         let token = generation
         let previous = snapshot
-        if !delayed { checking = true }
+        if !delayed {
+            notice = nil
+            checking = true
+        }
         worker = Task { [weak self, root] in
             if delayed {
                 do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
@@ -278,11 +328,20 @@ final class FolderReview: ObservableObject {
                 return
             }
             guard let session = self?.owner?.knowledgeSession, let identity = self?.identity else { return }
-            let scan = Task.detached(priority: delayed ? .utility : .userInitiated) {
-                try await session.reconcile(root, authorizedBy: identity)
+            self?.checking = true
+            let progress: @Sendable (Int) -> Void = { [weak self] count in
+                Task { @MainActor in
+                    guard let self, self.generation == token, self.checking else { return }
+                    self.checked = max(self.checked, count)
+                }
             }
-            let result = await withTaskCancellationHandler(
-                operation: { await scan.result }, onCancel: { scan.cancel() })
+            let result: Result<KnowledgeIndex, Error>
+            do {
+                result = .success(
+                    try await session.reconcile(root, authorizedBy: identity, action: action, progress: progress))
+            } catch {
+                result = .failure(error)
+            }
             guard let self, self.generation == token, !Task.isCancelled else { return }
             self.checking = false
             self.worker = nil
@@ -292,7 +351,9 @@ final class FolderReview: ObservableObject {
             }
             switch result {
             case .success(let next):
-                self.updateChanges(Set(owner.changedFiles.keys))
+                if previous?.generation != next.generation {
+                    self.recentEdits = next.edits(since: previous)
+                }
                 self.notice = nil
                 if let id = self.selection, let old = previous?.issues.first(where: { $0.id == id }),
                     next.issues.first(where: { $0.id == id })?.fingerprint != old.fingerprint
@@ -309,10 +370,22 @@ final class FolderReview: ObservableObject {
                 }
                 self.deferred.formIntersection(next.issues.map(\.fingerprint))
                 if previous?.generation != next.generation { self.snapshot = next }
+                self.updateChanges(Set(owner.changedFiles.keys))
+                if let record = self.requestedQuestion, self.filter == .team {
+                    if let current = next.team.records.first(where: {
+                        $0.file == record.file && $0.bytes == record.bytes
+                    }) {
+                        self.openQuestion(current)
+                    } else {
+                        self.notice = knowledgeString("rechecked")
+                    }
+                }
             case .failure:
                 self.snapshot = nil
-                self.notice = relatedString("failed")
+                self.selection = nil
+                self.notice = knowledgeString("failed")
             }
+            self.requestedQuestion = nil
             if self.pending { self.refresh(delayed: true) }
         }
     }
@@ -322,16 +395,21 @@ final class FolderReview: ObservableObject {
             snapshot?.issues.contains(where: { $0.id == item.id && $0.fingerprint == item.fingerprint }) == true,
             ([item.source] + item.related).contains(where: { $0.sameSource(as: passage) })
         else { return }
-        visitID = UUID()
+        cancelVisit()
         let expected = visitID
-        Task { [weak self, root] in
+        checkingPassage = true
+        visitTask = Task { [weak self, root] in
             let check = Task.detached(priority: .userInitiated) {
                 let context = AssistantRelatedContext(document: passage.url, source: "", root: root, included: [])
                 let checkout = GitInspection.root(containing: root)
                 return (try? context.admits([passage.url], checkout: checkout)) == true && passage.current
             }
-            let valid = await check.value
-            guard let self, self.visible, self.visitID == expected, self.selection == item.id, self.authorized,
+            let valid = await withTaskCancellationHandler(
+                operation: { await check.value }, onCancel: { check.cancel() })
+            guard let self, self.visitID == expected, !Task.isCancelled else { return }
+            self.checkingPassage = false
+            self.visitTask = nil
+            guard self.visible, self.selection == item.id, self.authorized,
                 self.snapshot?.issues.contains(where: { $0.fingerprint == item.fingerprint }) == true,
                 let owner = self.owner, owner.knowledgeRoot == root, owner.window?.attachedSheet == nil
             else { return }
@@ -370,17 +448,12 @@ struct FolderReviewPane: InspectorAppearance {
                     Text(verbatim: model.root.lastPathComponent).foregroundStyle(ink)
                         .font(.title2.bold()).lineLimit(1).truncationMode(.middle)
                         .accessibilityAddTraits(.isHeader)
-                    if let snapshot = model.snapshot {
-                        Text(verbatim: snapshot.coverage.summary)
-                            .font(.callout).foregroundStyle(detail).fixedSize(horizontal: false, vertical: true)
+                    if let snapshot = model.snapshot, !model.checking {
+                        coverage(snapshot)
                     }
                 }
                 Spacer(minLength: 0)
-                if model.checking {
-                    ProgressView().controlSize(.small).accessibilityLabel(knowledgeString("check"))
-                    Button(localized("Cancel"), systemImage: "stop.circle") { model.stop() }
-                        .help(localized("Cancel"))
-                } else {
+                if !model.checking && !model.checkingPassage && model.authorized && model.snapshot != nil {
                     Button(passageString("refresh"), systemImage: "arrow.clockwise") { model.refresh() }
                         .help(passageString("refresh"))
                 }
@@ -391,11 +464,24 @@ struct FolderReviewPane: InspectorAppearance {
             .buttonStyle(.borderless)
             .foregroundStyle(detail)
             .accessibilityElement(children: .contain)
-            if let notice = model.notice {
+            if model.checking || model.checkingPassage {
+                let count = model.checked > 0 && model.checking ? " · " + knowledgeString("checked", model.checked) : ""
+                ReviewActivityLine(relatedString("localProgress") + count, cancel: model.stop)
+            } else if let notice = model.notice {
                 Text(verbatim: notice).foregroundStyle(detail)
             }
             if let snapshot = model.snapshot {
                 controls
+                if snapshot.coverage.moreFiles || snapshot.coverage.earlierFiles > 0 {
+                    HStack {
+                        if snapshot.coverage.moreFiles {
+                            Button(maintenanceString("more")) { model.refresh(action: .more) }
+                        }
+                        if snapshot.coverage.earlierFiles > 0 {
+                            Button(maintenanceString("restart")) { model.refresh(action: .restart) }
+                        }
+                    }.disabled(model.checking || model.checkingPassage)
+                }
                 if model.filter == .team {
                     Button(knowledgeString("all"), systemImage: "chevron.backward") { model.filter = .all }
                         .buttonStyle(.borderless).foregroundStyle(linkColor)
@@ -406,7 +492,9 @@ struct FolderReviewPane: InspectorAppearance {
                 Text(verbatim: knowledgeString("purpose")).foregroundStyle(detail)
                     .frame(maxWidth: .infinity).multilineTextAlignment(.center)
                 if !model.checking, model.authorized {
-                    Button(knowledgeString("check")) { model.refresh() }.frame(maxWidth: .infinity)
+                    Button(model.notice == nil ? knowledgeString("check") : passageString("refresh")) {
+                        model.refresh()
+                    }.frame(maxWidth: .infinity)
                 }
                 Spacer()
             }
@@ -416,7 +504,9 @@ struct FolderReviewPane: InspectorAppearance {
         .environment(\.colorScheme, model.dark ? .dark : .light)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .onExitCommand {
-            if !model.query.isEmpty {
+            if model.checking || model.checkingPassage {
+                model.stop()
+            } else if !model.query.isEmpty {
                 model.query = ""
             } else if let id = model.selection {
                 model.position = id
@@ -425,6 +515,36 @@ struct FolderReviewPane: InspectorAppearance {
                 model.filter = .all
             } else {
                 model.onClose?()
+            }
+        }
+    }
+
+    @ViewBuilder private func coverage(_ snapshot: KnowledgeIndex) -> some View {
+        let summary = Text(verbatim: snapshot.coverage.summary).font(.callout)
+            .foregroundStyle(detail).fixedSize(horizontal: false, vertical: true)
+        if model.authorized && (!snapshot.skippedFiles.isEmpty || !snapshot.partialFiles.isEmpty) {
+            DisclosureGroup {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 4) {
+                        paths(snapshot.skippedFiles, label: "skipped")
+                        paths(snapshot.partialFiles, label: "partial")
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .frame(maxHeight: 130)
+                .textSelection(.enabled)
+            } label: {
+                summary
+            }
+        } else {
+            summary
+        }
+    }
+
+    @ViewBuilder private func paths(_ files: [String], label: String) -> some View {
+        if !files.isEmpty {
+            Text(maintenanceString(label)).font(.callout.weight(.medium)).foregroundStyle(ink)
+            ForEach(files, id: \.self) { path in
+                Text(verbatim: path).font(.callout).foregroundStyle(detail).fixedSize(horizontal: false, vertical: true)
             }
         }
     }
@@ -466,51 +586,20 @@ struct FolderReviewPane: InspectorAppearance {
                                 model.filter = .team
                             } label: {
                                 Label(
-                                    knowledgeString("team") + " · " + String(snapshot.team.count),
+                                    maintenanceString("folderQuestions") + " · " + String(snapshot.team.count),
                                     systemImage: "person.2")
                             }.buttonStyle(.borderless).foregroundStyle(linkColor)
                         }
                     }
                     ForEach(FolderReview.Group.allCases, id: \.self) { group in
                         if let items = groups[group] {
-                            let expandable = groups.count > 1 && model.query.isEmpty
-                            let open = !expandable || model.expandedGroups.contains(group)
-                            Button {
-                                if open {
-                                    model.expandedGroups.remove(group)
-                                } else {
-                                    model.expandedGroups.insert(group)
-                                }
-                            } label: {
-                                HStack {
-                                    Text(verbatim: knowledgeString(group.rawValue)).font(.headline).foregroundStyle(ink)
-                                    Text(verbatim: String(items.count)).foregroundStyle(detail).monospacedDigit()
-                                    Spacer()
-                                    if expandable {
-                                        Image(systemName: open ? "chevron.down" : "chevron.forward")
-                                            .foregroundStyle(detail).font(.caption)
-                                    }
-                                }.padding(.vertical, 7).padding(.horizontal, 8).contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            .disabled(!expandable)
-                            .reviewHover()
-                            .accessibilityValue(knowledgeString(open ? "expanded" : "collapsed"))
-                            .padding(.top, 4)
-                            if open {
-                                ForEach(items) { issue in
-                                    row(issue, status: snapshot.team.status(for: issue))
-                                }
-                            }
+                            section(
+                                group, items, team: snapshot.team, expandable: groups.count > 1 && model.query.isEmpty)
                             Divider()
                         }
                     }
                     if !questions.isEmpty {
-                        Text(verbatim: knowledgeString("team") + " · " + String(questions.count))
-                            .font(.headline).accessibilityAddTraits(.isHeader)
-                        ForEach(questions) { question in
-                            TeamQuestionRow(item: question) { model.openQuestion(question) }
-                        }
+                        questionList(questions)
                     } else if visible.isEmpty {
                         Text(
                             verbatim: knowledgeString(model.query.isEmpty && model.filter == .all ? "empty" : "noMatch")
@@ -524,7 +613,57 @@ struct FolderReviewPane: InspectorAppearance {
             }
             .scrollPosition(id: $scrollID, anchor: .top)
             .onAppear { scrollID = model.position }
+            .onChange(of: snapshot.generation) { _, _ in
+                if model.filter == .team, let position = model.position { scrollID = position }
+            }
             .onChange(of: scrollID) { _, value in model.position = value }
+        }
+    }
+
+    @ViewBuilder private func section(
+        _ group: FolderReview.Group, _ items: [KnowledgeIndex.Issue], team: TeamQuestions, expandable: Bool
+    ) -> some View {
+        let caption = group == .decisions ? maintenanceString("worthChecking") : knowledgeString(group.rawValue)
+        let open = !expandable || model.expandedGroups.contains(group)
+        Button {
+            if open {
+                model.expandedGroups.remove(group)
+            } else {
+                model.expandedGroups.insert(group)
+            }
+        } label: {
+            HStack {
+                Text(verbatim: caption).font(.headline).foregroundStyle(ink)
+                Text(verbatim: String(items.count)).foregroundStyle(detail).monospacedDigit()
+                Spacer()
+                if expandable {
+                    Image(systemName: open ? "chevron.down" : "chevron.forward")
+                        .foregroundStyle(detail).font(.caption)
+                }
+            }.padding(.vertical, 7).padding(.horizontal, 8).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!expandable)
+        .reviewHover()
+        .accessibilityValue(knowledgeString(open ? "expanded" : "collapsed"))
+        .padding(.top, 4)
+        if open {
+            ForEach(items) { issue in
+                row(issue, status: team.status(for: issue))
+            }
+        }
+    }
+
+    @ViewBuilder private func questionList(_ questions: [TeamQuestion]) -> some View {
+        Text(verbatim: maintenanceString("folderQuestions") + " · " + String(questions.count))
+            .font(.headline).accessibilityAddTraits(.isHeader)
+        Text(verbatim: maintenanceString("saved")).font(.callout).foregroundStyle(detail)
+        ForEach(questions) { question in
+            HStack {
+                TeamQuestionRow(item: question) { model.openQuestion(question) }
+                ShareQuestion(item: question)
+                    .disabled(model.checking || !model.authorized)
+            }.id(question.id)
         }
     }
 
@@ -659,7 +798,7 @@ struct FolderReviewPane: InspectorAppearance {
                     horizontal: false, vertical: true)
             }
             if item.kind == .changedCopy || item.kind == .clarification {
-                Text(verbatim: knowledgeString(item.kind == .changedCopy ? "which" : "unit"))
+                Text(verbatim: item.kind == .changedCopy ? maintenanceString("checkScope") : knowledgeString("unit"))
                     .foregroundStyle(detail).fixedSize(horizontal: false, vertical: true)
             }
             ViewThatFits(in: .horizontal) {
@@ -756,7 +895,19 @@ extension ReaderWindow {
     }
 
     @objc func checkFolder(_ sender: Any?) {
+        openFolderReview()
+    }
+
+    func showFolderQuestions(_ record: TeamQuestion? = nil) {
+        openFolderReview(questions: true, record: record)
+    }
+
+    private func openFolderReview(questions: Bool = false, record: TeamQuestion? = nil) {
         guard window?.attachedSheet == nil, let root = knowledgeRoot else { return }
+        func show(in target: ReaderWindow) {
+            target.relatedPassages.showFolder(root)
+            if questions { target.relatedPassages.folder?.showQuestions(record) }
+        }
         // The review belongs to one user grant and tab group. A tab displaying
         // a draft, comparison or conversation must never be repurposed for it.
         if let existing = window?.tabGroup?.windows.compactMap({ $0.windowController as? ReaderWindow }).first(
@@ -769,15 +920,17 @@ extension ReaderWindow {
             guard let host = existing.window else { return }
             host.tabGroup?.selectedWindow = host
             host.makeKeyAndOrderFront(nil)
-            if host.attachedSheet == nil { existing.relatedPassages.showFolder(root) }
+            if host.attachedSheet == nil { show(in: existing) }
             return
         }
         // A folder with no file open already has a suitable main pane.
-        if let onFolderReviewTab, documentURL != nil || writer != nil || relatedPassages.isPinned {
+        if let onFolderReviewTab,
+            documentURL != nil || writer != nil || relatedPassages.isPinned || workspaceDestination != .work
+        {
             guard let sibling = onFolderReviewTab(), sibling.knowledgeRoot == root, sibling.writer == nil,
                 sibling.documentURL == nil, sibling.knowledgeSession === knowledgeSession
             else { return }
-            sibling.relatedPassages.showFolder(root)
+            show(in: sibling)
             sibling.relatedPassages.folder?.onClose = { [weak sibling] in
                 guard let sibling, sibling.documentURL == nil, sibling.writer == nil else { return }
                 if sibling.window?.tabGroup?.windows.count ?? 0 > 1 {
@@ -789,6 +942,6 @@ extension ReaderWindow {
             return
         }
         guard writer == nil, !relatedPassages.isPinned else { return }
-        relatedPassages.showFolder(root)
+        show(in: self)
     }
 }

@@ -1,3 +1,4 @@
+import ReaderRendering
 import SwiftUI
 
 func proposalReviewString(_ key: String, _ arguments: CVarArg...) -> String {
@@ -47,12 +48,24 @@ final class AssistantProposalReview: ObservableObject {
     let summary: String
     private var checkpoint: [AssistantCheckpoint.Change]?
     private var reviewingLinks = false
-    private var discussion: String?
-    private var noEdits = [String]()
+    private(set) var discussion: (title: String, text: String)?
+    private var requiresPull = false
+    private(set) var noEdits = [String]()
+    private(set) var unmatchedNotice: String?
     private var validateDecision: PullDecisionReview.Check?
     private var verification: Task<Void, Never>?
-    @Published private var checking = false
-    @Published private var outdated = false
+    enum Verification { case ready, checking, stopped, outdated }
+    @Published private(set) var verificationState = Verification.ready
+    private var checking: Bool { verificationState == .checking }
+    private var outdated: Bool { verificationState == .outdated }
+    private var verificationTitle: String {
+        requiresPull ? pullUpdateString("checking") : relatedString("localProgress")
+    }
+    private var guidance: String {
+        if outdated { return requiresPull ? decisionString("stale") : workspaceAction("changed") }
+        let hint = proposalReviewString(isCheckpoint ? "scope" : "hint")
+        return verificationState == .stopped ? assistantString("Stopped.") + " " + hint : hint
+    }
     var isCheckpoint: Bool { checkpoint != nil }
 
     init(files: [File], summary: String, selected: Set<Int>) {
@@ -81,6 +94,7 @@ final class AssistantProposalReview: ObservableObject {
         return selected.sorted().map { checkpoint[$0].patch }.joined(separator: "\n@@\n")
     }
     @Published var selected: Set<Int>
+    @Published var commentTopic: String?
     private let window = NSPanel(contentRect: .zero, styleMask: [.titled, .resizable], backing: .buffered, defer: true)
 
     init?(model: AssistantOverview, index: Int, project: AssistantProject?, document: URL, source: String) {
@@ -88,10 +102,11 @@ final class AssistantProposalReview: ObservableObject {
             let batch = model.findings.items[index].proposalBatch, project?.current != false
         else { return nil }
         if let check = model.decisionChecks[batch] {
+            requiresPull = check.requiresPull
             let revision = model.revision
             validateDecision = { [weak model] in
                 guard let model, model.revision == revision, !model.stale else { return false }
-                let current = await check()
+                let current = await check.validate()
                 guard !Task.isCancelled, model.revision == revision else { return false }
                 if !current { model.stale = true }
                 return current && !model.stale
@@ -99,9 +114,14 @@ final class AssistantProposalReview: ObservableObject {
         }
         revision = model.revision
         let context = model.findings.items[index].question
-        if validateDecision != nil {
-            discussion = context
+        if let check = model.decisionChecks[batch] {
+            let title = check.requiresPull ? decisionString("title") : ReaderWorkspaceDestination.comments.title
+            discussion = context.map { (title, $0) }
             summary = model.findings.summary
+            if !check.comments.isEmpty {
+                let groups = CommentCollection.topicSections(check.comments)
+                commentTopic = groups.count == 1 ? groups.first?.topic : ""
+            }
         } else {
             summary = context ?? model.findings.summary
         }
@@ -138,15 +158,34 @@ final class AssistantProposalReview: ObservableObject {
         }
         guard included.contains(index) else { return nil }
         files = groups
+        let unmatched = model.findings.items[index].unmatchedEdits
+        let skipped = Set(unmatched)
+        if !unmatched.isEmpty {
+            let names = skipped.sorted().map { ordinal -> String in
+                guard ordinal > 0 else { return assistantDecisionString("unknown") }
+                guard let project else { return document.lastPathComponent }
+                guard ordinal <= project.files.count else { return assistantDecisionString("unknown") }
+                return project.displayName(project.files[ordinal - 1])
+            }
+            unmatchedNotice = assistantDecisionString(
+                "unmatched", unmatched.count, ListFormatter.localizedString(byJoining: names))
+        }
         if validateDecision != nil, let project {
             let covered = Set(groups.map(\.id))
-            noEdits = project.files.filter { !covered.contains($0.url) }.map { $0.url.lastPathComponent }
+            noEdits = project.files.enumerated().compactMap { offset, file in
+                covered.contains(file.url) || skipped.contains(offset + 1) ? nil : project.displayName(file)
+            }
         }
         selected = included
     }
 
     var anchors: [Int] {
-        files.compactMap { file in file.hunks.first(where: { selected.contains($0.id) })?.id }
+        files.filter(\.available).compactMap { file in file.hunks.first(where: { selected.contains($0.id) })?.id }
+    }
+
+    var canConfirm: Bool {
+        !checking && !outdated && !selected.isEmpty
+            && selected.isSubset(of: files.filter(\.available).flatMap { $0.hunks.map(\.id) })
     }
 
     func present(on host: NSWindow, done: @escaping (Bool) -> Void) {
@@ -157,25 +196,41 @@ final class AssistantProposalReview: ObservableObject {
                 width: min(files.count > 1 ? 960 : 660, max(390, host.frame.width - 56)),
                 height: min(565, max(335, host.frame.height - 96))))
         host.beginSheet(window) { [weak self] result in
+            self?.verification?.cancel()
+            self?.verification = nil
             self?.window.contentViewController = nil
             done(result == .OK)
         }
     }
 
+    func stopChecking() {
+        guard checking else { return }
+        verification?.cancel()
+        verification = nil
+        verificationState = .stopped
+    }
+
     func close(_ result: NSApplication.ModalResponse = .cancel) {
+        guard result != .OK || canConfirm else { return }
         guard result == .OK, let validateDecision else {
-            verification?.cancel()
+            stopChecking()
             window.sheetParent?.endSheet(window, returnCode: result)
             return
         }
-        guard !checking, !outdated else { return }
-        checking = true
+        let selection = selected
+        let topic = commentTopic
+        verificationState = .checking
         verification = Task {
+            guard !Task.isCancelled else { return }
             let current = await validateDecision()
             guard !Task.isCancelled else { return }
-            checking = false
+            verification = nil
             guard current else {
-                outdated = true
+                verificationState = .outdated
+                return
+            }
+            guard selection == selected, topic == commentTopic else {
+                verificationState = .stopped
                 return
             }
             window.sheetParent?.endSheet(window, returnCode: .OK)
@@ -194,17 +249,44 @@ final class AssistantProposalReview: ObservableObject {
                         Text(proposalReviewString("all")).tag(false)
                         Text(proposalReviewString("selected", model.selected.count)).tag(true)
                     }.pickerStyle(.segmented).labelsHidden()
+                        .disabled(model.selected.isEmpty)
+                        .onChange(of: model.selected.isEmpty) { _, empty in
+                            if empty { selectedOnly = false }
+                        }
                 }
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
+                        if let warning = model.unmatchedNotice {
+                            Label {
+                                Text(verbatim: warning).textSelection(.enabled).fixedSize(
+                                    horizontal: false, vertical: true)
+                            } icon: {
+                                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .accessibilityIdentifier("ProposalUnmatched")
+                        }
                         if !model.summary.isEmpty {
                             Text(verbatim: model.summary).textSelection(.enabled).fixedSize(
                                 horizontal: false, vertical: true)
                         }
                         if let discussion = model.discussion {
-                            ReviewDisclosure(title: decisionString("title")) {
-                                Text(verbatim: discussion).textSelection(.enabled).frame(
+                            ReviewDisclosure(title: discussion.title) {
+                                Text(verbatim: discussion.text).textSelection(.enabled).frame(
                                     maxWidth: .infinity, alignment: .leading)
+                            }
+                        }
+                        if model.commentTopic != nil {
+                            let title = commentTopicString("shared")
+                            LabeledContent(title) {
+                                TextField(
+                                    title,
+                                    text: Binding(get: { model.commentTopic ?? "" }, set: { model.commentTopic = $0 }),
+                                    prompt: Text(commentTopicString("keep"))
+                                )
+                                .textFieldStyle(.roundedBorder)
+                                .accessibilityIdentifier("ProposalCommentTopic")
+                                .help(commentTopicString("keep"))
                             }
                         }
                         if !model.noEdits.isEmpty {
@@ -228,24 +310,22 @@ final class AssistantProposalReview: ObservableObject {
                     .frame(maxWidth: .infinity, alignment: .leading).padding(10)
                 }
                 .disabled(model.checking || model.outdated)
-                Text(
-                    model.outdated
-                        ? decisionString("stale") : proposalReviewString(model.isCheckpoint ? "scope" : "hint")
-                ).font(.callout).foregroundStyle(
-                    .secondary
-                ).fixedSize(horizontal: false, vertical: true)
+                if model.checking {
+                    ReviewActivityLine(model.verificationTitle)
+                } else {
+                    Text(verbatim: model.guidance).font(.callout).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                }
                 HStack {
-                    if model.checking {
-                        ProgressView().controlSize(.small)
-                        Text(decisionString("waiting"))
-                    }
                     Spacer()
-                    Button(assistantString("Cancel")) { model.close() }.keyboardShortcut(.cancelAction)
+                    Button(assistantString(model.checking ? "Stop" : "Cancel")) {
+                        if model.checking { model.stopChecking() } else { model.close() }
+                    }.keyboardShortcut(.cancelAction)
                     Button(
                         model.isCheckpoint
                             ? proposalReviewString("include") : proposalReviewString("apply", model.anchors.count)
                     ) { model.close(.OK) }
-                    .buttonStyle(.borderedProminent).disabled(model.anchors.isEmpty || model.checking || model.outdated)
+                    .buttonStyle(.borderedProminent).disabled(!model.canConfirm)
                 }
             }.padding(16).frame(minWidth: 350, minHeight: 295)
         }
@@ -272,7 +352,10 @@ final class AssistantProposalReview: ObservableObject {
                     ) {
                         Text(verbatim: hunk.reason).fontWeight(.medium)
                             .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, minHeight: ReaderChrome.actionSize, alignment: .leading)
+                            .contentShape(Rectangle())
                     }.toggleStyle(.checkbox).reviewHover().disabled(!file.available)
+                        .accessibilityHint(file.title)
                     if !hunk.heading.isEmpty {
                         Text(verbatim: hunk.heading).font(.callout).foregroundStyle(.secondary)
                     }

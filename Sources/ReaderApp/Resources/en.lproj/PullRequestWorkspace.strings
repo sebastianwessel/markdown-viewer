@@ -58,6 +58,7 @@
 "publishFailed" = "Couldn’t create the pull request. Check your account, branch and write access. Copy your description before closing.";
 "createHelp" = "Direct creation needs a signed-in GitHub CLI and up-to-date branches. Push your branch and fetch the default branch, or continue in your browser.";
 "openOnly" = "Only open discussions (%ld)";
+"unknownThreads" = "Some discussion statuses are unavailable. Refresh to check which are still open.";
 "resolved" = "Resolved";
 "resolve" = "Resolve on GitHub";
 "reopen" = "Reopen on GitHub";
@@ -69,8 +70,9 @@
 "threadUncertain" = "Check the discussion on GitHub before trying again.";
 "threadRejected" = "GitHub declined the update. Check your access and refresh.";
 "deleteLines" = "Remove the selected lines";
-"checkoutRequired" = "Check out the source branch of this open PR at its latest commit. Updates require a tracked Markdown file and a branch in the same repository.";
-"changeRequired" = "No eligible saved changes. Save your edits to tracked Markdown files first.";
+"reviewPendingCommits" = "Couldn’t verify the local commits. Review each commit and the pull request branch in your Git client before pushing.";
+"checkoutRequired" = "Open the latest version of the pull request branch in this repository.";
+"changeRequired" = "No saved Markdown changes to share. Save a new or edited document first.";
 "stagedFile" = "This file has staged changes or special index flags. Review its index entry in your Git client before trying again.";
 "unsafeCheckout" = "Check for a Git lock, merge, hooks, signing requirements or file conversions. Finish this update in your Git client if the project requires them.";
 "commitFailed" = "Couldn’t confirm the local commit. Check the branch and file in Git before trying again.";

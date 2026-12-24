@@ -12,6 +12,9 @@ struct ReaderAssistantEdit {
     private let stillCurrent: () -> Bool
     private weak var decisionOrigin: ReaderWindow?
     private var decisionPull: GitHubReviewClient.Pull?
+    private var comments: [CommentItem] = []
+    private var topic: String?
+    private var group: AssistantDraftGroup?
 
     static func propose(
         _ passage: AssistantEvidence, replacement value: String, scope: ReviewAssistant.Scope,
@@ -28,6 +31,7 @@ struct ReaderAssistantEdit {
         let valid = { [weak origin, weak assistant] in
             (origin?.activeAssistant === assistant || assistant?.explorationIsCurrent == true)
                 && assistant?.analysis === review && review.revision == revision
+                && assistant?.canEditExploration?() != false
                 && !review.stale && proposals == review.proposals(for: passage)
         }
         if scope == .project {
@@ -36,9 +40,9 @@ struct ReaderAssistantEdit {
                 let text = String(data: file.bytes, encoding: .utf8)
             else { return }
             let approved = assistant.approvedSelection(at: url, item: edit.item, replacement: edit.replacement)
-            let decision = proposals.first?.proposalBatch.flatMap { review.decisionChecks[$0] } != nil
+            let decision = proposals.first?.proposalBatch.flatMap { review.decisionChecks[$0] }
             // Decisions require the grouped approval and its fresh thread check.
-            guard !decision || (approved && origin.activePull != nil) else { return }
+            guard decision == nil || approved else { return }
             // A worktree draft always lives in its own tab, including when
             // this file is the one currently shown in the pinned comparison.
             guard let target = origin.onOpenSourceTab?(url), target !== origin, target.documentURL == url else {
@@ -52,10 +56,14 @@ struct ReaderAssistantEdit {
                         && assistant?.project?.files.map(\.url) == project.files.map(\.url)
                         && project.current
                 })
-            if decision {
+            if approved { proposal.group = assistant.openingDraftGroup }
+            if decision?.requiresPull == true {
                 guard let pull = origin.activePull else { return }
                 proposal.decisionOrigin = origin
                 proposal.decisionPull = pull
+            } else if let decision {
+                proposal.comments = decision.comments.filter { $0.url == url }
+                proposal.topic = review.chosenTopic
             }
             proposal.offer(to: target, assistant: assistant, approved: approved)
         } else {
@@ -148,6 +156,7 @@ struct ReaderAssistantEdit {
             return
         }
         if let decisionPull, decisionOrigin?.activePull?.matches(decisionPull) != true { return }
+        writer.showEditor()
         target.window?.makeFirstResponder(writer.editor)
         writer.editor.breakUndoCoalescing()
         guard writer.editor.insertLiteral(replacement, replacing: match) else { return }
@@ -160,7 +169,18 @@ struct ReaderAssistantEdit {
                 writer.reviewPull = decisionPull
             }
             assistant.registerApprovedDraft(url: target.documentURL, writer: writer)
+            if !comments.isEmpty, let url = target.documentURL {
+                do {
+                    try CommentCollection.recordApprovals(
+                        edit, in: source, at: url, selected: comments, topic: topic)
+                    target.review?.reload()
+                } catch {
+                    assistant.commentRecordingFailed()
+                }
+            }
         }
+        writer.guideAppliedEdit(at: match.location, replacement: replacement)
+        if let group { writer.guidance?.join(group) }
         if let active = target.activeAssistant {
             active.appliedEdit(before: before, after: writer.editor.string, range: applied)
         } else {

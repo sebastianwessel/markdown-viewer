@@ -132,22 +132,21 @@ final class CommentModeTests: XCTestCase {
         defer { window.close() }
         let stale = try select(window)
         window.reader.textView.setSelectedRange(NSRange(location: 0, length: 2))
-        stale.highlight()
+        try XCTUnwrap(stale.comment)()
         XCTAssertTrue(try ReviewStore(document: url).load().isEmpty)
         let fromFirst = try select(window)
         let other = url.deletingLastPathComponent().appendingPathComponent("Second.md")
         try Data("# Guide\n\nRead **this** first.".utf8).write(to: other)
         window.navigate(to: other)
         let fromSecond = try select(window)
-        fromFirst.highlight()
+        try XCTUnwrap(fromFirst.comment)()
         XCTAssertTrue(try ReviewStore(document: other).load().isEmpty)
         XCTAssertFalse(sidebar.isShowingNotes)
-        XCTAssertEqual(fromSecond.highlightTitle, reviewString("Highlight Privately"))
-        fromSecond.highlight()
-        XCTAssertTrue(sidebar.isShowingNotes)
-        let saved = try XCTUnwrap(sidebar.selectedNote)
-        XCTAssertEqual(try ReviewStore(document: other).load(), [saved])
-        try ReviewStore(document: other).update { $0.removeAll() }
+        XCTAssertFalse(window.review?.isComposing == true)
+        try XCTUnwrap(fromSecond.comment)()
+        XCTAssertTrue(window.review?.isComposing == true)
+        window.review?.dismissComposer()
+        XCTAssertTrue(try ReviewStore(document: other).load().isEmpty)
     }
 
     func testActionFromReusedPaneCannotMarkADifferentRevision() throws {
@@ -164,7 +163,7 @@ final class CommentModeTests: XCTestCase {
         previous.textView.setSelectedRange(NSRange(location: 0, length: 4))
         let action = try XCTUnwrap(previous.selectionActions?())
         review.comparisonContexts = [.init(reader: previous, raw: raw, side: "previous", commit: "b")]
-        action.highlight()
+        try XCTUnwrap(action.comment)()
         XCTAssertTrue(try ReviewStore(document: url).load().isEmpty)
     }
 }

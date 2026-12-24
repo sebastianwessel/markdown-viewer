@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="de">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>Atlas · Vom Lesen zur Entscheidung</title>
+<style>
+:root{color-scheme:light dark;--paper:light-dark(#fff,#212326);--quiet:light-dark(#5b646e,#bac2d0);--text:light-dark(#20232a,#f0f1f3);--blue:light-dark(#075dc2,#91c2ff);--line:light-dark(#151b2a1c,#ffffff21);--wash:light-dark(#f4f6f8,#292c31);--pick:light-dark(#deebfc,#263e5a);--green:light-dark(#146c44,#82dfaf)}
+*{box-sizing:border-box}
+body{margin:0 auto;max-width:1390px;padding:4vh 3vw;background:linear-gradient(125deg,light-dark(#dceaf8,#15212d),light-dark(#f4f5f8,#17191d));color:var(--text);font:16px/1.53 -apple-system,BlinkMacSystemFont,system-ui,sans-serif;min-height:100vh}
+header,footer,.row,.tools,.tabs{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header,footer,.tools{justify-content:space-between;font-size:14px}
+header,footer{margin:15px 4px;color:var(--quiet)}
+header strong{color:var(--text);font-size:17px}
+button,select{background:transparent;cursor:pointer;font:inherit;color:var(--blue);border:0;border-radius:9px;padding:7px 11px;text-align:left;font-size:14px;font-weight:550}
+button:hover,select:hover{background:var(--line)}
+button:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+select,.chrome,.soft{background:var(--paper);box-shadow:0 1px 5px #17213912,inset 0 0 0 1px var(--line);color:var(--text)}
+.primary{background:#0966d3;color:white;padding:9px 16px}
+.primary:hover{background:#0053b0}
+main{border-radius:22px;border:1px solid var(--line);box-shadow:0 16px 48px #102f6021;overflow:hidden;background:var(--paper)}
+.tools{padding:12px 19px;min-height:63px}
+.lights{display:flex;gap:7px;margin-right:12px}
+.lights i{height:12px;width:12px;background:#ff6058;border-radius:50%}
+.lights i:nth-child(2){background:#ffbd44}.lights i:last-child{background:#29c840}
+.tabs{background:var(--wash);padding:4px 12px;border-block:1px solid var(--line);gap:4px}
+.tabs button{color:var(--quiet);flex:auto;text-align:center;padding:5px}
+.tabs [aria-current]{background:var(--paper);box-shadow:0 1px 4px var(--line);color:var(--text)}
+.layout{display:grid;grid-template-columns: minmax(0,1fr) minmax(300px,31%);min-height:520px}
+.layout.single{display:block}
+article{padding:clamp(23px,4vw,60px);max-width:820px;width:100%;margin:0 auto}
+aside{background:var(--wash);border-left:1px solid var(--line);padding:24px;min-width:0;font-size:15px}
+h1,h2,p{margin:0 0 17px}
+h1{font-size:clamp(24px,2.4vw,34px);line-height:1.16;letter-spacing:-.7px;outline:none}
+h2{font-size:18px;margin-top:27px}
+small,.meta{display:block;font-size:13px;font-weight:500;color:var(--quiet);margin-bottom:10px}
+.rule{margin:21px 0;border-top:1px solid var(--line);padding-top:18px}
+mark{background:light-dark(#ffe99b,#74551d);color:inherit;border-radius:3px}
+summary{cursor:pointer;color:var(--blue);font-size:14px;font-weight:550;padding:10px 0}
+details p{font-size:15px}
+textarea{width:100%;resize:vertical;min-height:130px;padding:14px;font:inherit;background:var(--paper);border-radius:10px;border:1px solid var(--line);color:inherit}
+.pages{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:14px;margin:26px 0}
+.paper{border:1px solid var(--line);padding:20px;box-shadow:0 7px 16px #132f500f;border-radius:3px;align-self:stretch}
+.paper button,.evidence{display:block;width:100%;padding:11px 5px}
+.paper h2{margin-top:10px}
+.evidence{background:var(--paper);padding:14px;box-shadow:0 1px 5px #1124420a}
+.evidence small{margin:4px 0 0}
+.good,ins{color:var(--green);font-weight:550;text-decoration:none}
+del{color:light-dark(#a33a27,#ffaea0)}
+a{color:var(--blue)}
+@media(max-width:850px){.layout{display:flex;flex-direction:column;min-height:0}aside{border-left:0;border-top:1px solid var(--line)}.lights{display:none}.tools{gap:5px;padding:11px}.row{gap:5px}body{padding:1vh 2vw}}
+@media(max-width:560px){.pages{grid-template-columns:1fr}.pages>span{display:none}aside{padding:20px}.tools strong{width:100%}.tabs{padding:4px}.tabs button{font-size:13px}.paper{padding:14px}}
+</style>
+<header><strong>Markdown Viewer · Entwurf</strong>
+<label>Beispiel wechseln <select id="demo">
+<option value="read">Eine Textstelle verstehen</option>
+<option value="review">Änderung im Team prüfen</option>
+<option value="author">Rückmeldung einarbeiten</option>
+<option value="resolved">Erledigte Diskussion ansehen</option>
+</select></label></header>
+<main id="window"></main>
+<footer><span>Fiktives Projekt Atlas · Lokale Simulation ohne Versand oder Speicherung.</span><a href="knowledge-walkthrough.html">Ordner prüfen</a><button id="restart">Beispiel neu starten</button></footer>
+<script>
+const demo = document.querySelector('#demo')
+const frame = document.querySelector('main')
+const deadline = 'Allow up to 20 seconds from when the export starts for the report to arrive.'
+const instruction = deadline+' If it has not arrived after 20 seconds, pause the handover and tell the duty lead. Do not retry on your own.'
+const original = 'Allow up to 10 seconds for the report to arrive.'
+const labels = {changes:'Änderungsverlauf',file:'desk.md',checklist:'shift.md',papers:'Wartezeit',review:'Übergabe #10',edit:'Entwurf · shift.md',preview:'Vorschlag',reply:'Antwort',publish:'Änderungen'}
+const action = (id,name,style='') => '<button data-id="'+id+'" class="'+style+'">'+name+'</button>'
+const escapeText = text => text.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
+let includeChecklist, view, historyStack, tabs, answer, saved, dirty, root, feedback, draft, variant, undo, opened, replacement
+function start(){
+  includeChecklist=true
+  variant=demo.value
+  root=variant==='read'?'file':'review'
+  view=root
+  historyStack=[]
+  tabs=[root]
+  answer=dirty=false
+  saved=null
+  draft=original
+  replacement=instruction
+  undo=[]
+  opened=new Set()
+  feedback='Bitte passe die Checkliste an die vereinbarten 20 Sekunden ab Exportstart an.'
+  render()
+}
+function go(next){
+  if(view===next)return
+  historyStack.push([view,scrollY,document.activeElement?.closest('article,aside')?document.activeElement?.dataset.id:null])
+  view=next
+  if(['checklist','file','papers','edit'].includes(next)&&!tabs.includes(next))tabs.push(next)
+  render()
+  frame.querySelector('h1').scrollIntoView({block:'nearest'})
+}
+function marked(text){return text.replace('Allow up to 20 seconds','<mark>Allow up to 20 seconds</mark>')}
+function checklist(){return variant==='read'||variant==='resolved'?instruction:original}
+function comparison(text=instruction){
+  return '<div class="rule"><small>shift.md · Checkliste</small><p lang="en"><del>Allow up to 10 seconds for the report to arrive.</del></p><p lang="en"><ins>'+(text.length?escapeText(text):'Absatz entfernt')+'</ins></p></div>'
+}
+function discussion(){
+ const done=variant==='resolved'
+ const thread='<p><strong>Schichtleitung</strong></p><p>Die Checkliste nennt 10 Sekunden, die Karte am Empfang 20. Wie lange soll ich warten?</p><p><strong>Dienstleitung</strong></p><p>Bis zu 20 Sekunden ab Exportstart. Das entspricht den freigegebenen Einstellungen.</p>'
+ if(done)return '<h1>Schichtübergabe</h1><p class="good">Keine offenen Diskussionen</p>'+action('changes','Änderungen prüfen','primary')+action('papers','Textstellen vergleichen')+'<details class="rule"><summary>Erledigt · Wie lange soll ich warten?</summary>'+thread+'</details>'
+ return '<h1>Wie lange soll der Empfang warten?</h1><p>Die Dienstleitung hat die Wartezeit auf <strong>20 Sekunden ab Exportstart</strong> festgelegt.</p><div class="rule"><p>Empfangskarte &nbsp; <strong>20 Sekunden</strong></p><p>Checkliste &nbsp; <strong>'+(saved!==null?'Lokal geändert':dirty?'Im Entwurf':'10 Sekunden')+'</strong></p></div><div class="row">'+
+ (saved!==null?action('publish','Änderungen prüfen','primary'):dirty?action('edit','Entwurf fortsetzen','primary'):variant==='review'?action('reply','Vorschlag formulieren','primary'):action('preview','Änderung prüfen','primary'))+action('papers','Textstellen vergleichen')+'</div><details class="rule"><summary>Diskussion · Frage und Antwort</summary>'+thread+'</details>'
+}
+function sharedText(){
+ return '<small>desk.md · Markierung im Satz</small><p lang="en">'+marked(deadline)+'</p>'+
+   (includeChecklist?'<small>shift.md · Ergänzende Anweisung</small><p lang="en">'+instruction+'</p>':'')
+}
+function scopeOptions(){
+ return '<details class="rule"><summary>Was wird geteilt?</summary><label><input id="include" type="checkbox" '+(includeChecklist?'checked':'')+'> Anweisung aus shift.md einbeziehen</label><div class="rule" id="scope" aria-live="polite">'+sharedText()+'</div></details>'
+}
+function content(){
+ switch(view){
+ case 'review': return discussion()
+ case 'changes': return '<small>Schichtübergabe #10 · Erledigt</small><h1>Die Checkliste nennt jetzt 20 Sekunden</h1>'+comparison()+action('review','Zurück zu #10','soft')
+ case 'file':
+ case 'checklist': {
+   const desk=view==='file'
+   return (root==='review'?'<small>Stand der Teamprüfung</small>':'')+'<h1 lang="en">'+(desk?'Who sends the report?':'Prepare the handover report')+'</h1><p lang="en">Ask the duty lead straight away to export the report. Only the duty lead may export it.</p><p lang="en">'+(desk?marked(instruction):checklist())+'</p>'+
+   (variant==='read'&&desk&&!answer?action('explain','Auswahl erklären','primary')+scopeOptions():root===view?'':action(root,root==='review'?'Zurück zu #10':'Zur Antwort','soft'))+
+   '<h2 lang="en">Before the next shift</h2><p lang="en">Check that the report covers all five minutes. If any figures are missing, wait for a corrected report.</p>'
+ }
+ case 'papers': return '<small>Atlas · '+(root==='review'?'Stand der Teamprüfung':'Zwei Quellen')+'</small><h1>Wartezeit ab Exportstart</h1><div class="pages">'+
+   ['file','checklist'].map((key,i)=>'<section class="paper">'+action(key,labels[key]+' ↗')+'<h2>'+(i?'Checkliste':'Empfangskarte')+'</h2><p lang="en">'+(i?checklist().replace('10 seconds','<mark>10 seconds</mark>').replace('pause the handover and tell the duty lead. Do not retry on your own.', '<mark>pause the handover and tell the duty lead. Do not retry on your own.</mark>'):marked(deadline))+'</p></section>').join('<span aria-hidden="true">↔</span>')+'</div>'+action(root,root==='file'?'Zurück zur Antwort':'Zurück zu #10','soft')
+ case 'preview':return '<small>Schichtübergabe #10 · Vorschlag</small><h1>Checkliste anpassen</h1><p>Die Wartezeit beginnt mit dem Export. Die Empfangskarte nennt auch den nächsten Schritt, falls der Bericht fehlt.</p>'+comparison()+action('apply',dirty?'Entwurf fortsetzen':'In Entwurf übernehmen','primary')+action('review','Zurück zu #10')
+ case 'reply':return '<small>Nur für dich sichtbar · Entwurf für das Team</small><h1>Änderung vorschlagen</h1><label>Kommentar<textarea id="feedback">'+escapeText(feedback)+'</textarea></label><label>Vorgeschlagener Text<textarea lang="en" id="replacement">'+escapeText(replacement)+'</textarea></label>'+action('outgoing','Vor dem Senden prüfen','primary')
+ case 'outgoing':return '<small>An das Team · Schichtübergabe #10</small><h1>Vorschlag prüfen</h1><p>'+escapeText(feedback)+'</p>'+comparison(replacement)+'<p>Hier endet das Beispiel. Dein Kommentar bleibt ein Entwurf.</p>'+action('reply','Weiter bearbeiten','soft')+action('review','Zurück zu #10')
+ case 'edit':return '<small>Atlas / shift.md'+(dirty?' · Bearbeitet':'')+'</small><h1 lang="en">Prepare the handover report</h1><label>Text der Checkliste<textarea lang="en" id="draft">'+escapeText(draft)+'</textarea></label><div class="row" id="actions" aria-live="polite">'+editActions()+'</div>'
+ case 'publish':return '<small>Schichtübergabe #10 · Nur lokal gesichert</small><h1>Änderung prüfen</h1><p class="'+(saved===instruction?'good':'')+'">'+(saved===instruction?'Der Wortlaut stimmt mit der Empfangskarte überein.':'Der Wortlaut weicht vom Vorschlag ab. Bitte prüfe die Änderung.')+'</p>'+comparison(saved)+'<p>Hier endet das Beispiel. Das Team hat noch keine Änderung erhalten.</p>'+action('review','Zurück zu #10','soft')
+ }
+}
+function editActions(){
+ return (undo.length?action('undo','Rückgängig'):'')+(dirty?action('save','Sichern','primary'):action('restore','Vorschlag übernehmen','soft'))
+}
+function render(){
+ const details=includeChecklist?
+   '<p>Fehlt der Bericht dann, pausiere die Übergabe und informiere die diensthabende Leitung. Starte den Export nicht selbst erneut.</p>'+
+    (view==='papers'?'':action('papers','Textstellen vergleichen <small>Empfangskarte und Checkliste ›</small>','evidence')):
+   '<p>Was bei einer Verzögerung zu tun ist, geht aus dem geteilten Satz allein nicht hervor.</p>'+action('expand','Mit Checkliste erklären','evidence')
+ const inspector=answer?
+   '<aside aria-label="Assistent"><small>Assistent · Beispielantwort</small><h2>Wie lange soll ich warten?</h2>'+
+   '<p><strong>Warte ab Exportstart höchstens 20 Sekunden.</strong></p>'+details+
+   '<details class="rule"><summary>Beispiel für geteilte Textstellen</summary>'+sharedText()+'</details></aside>':''
+ frame.innerHTML='<div class="tools"><div class="row"><span class="lights" aria-hidden="true"><i></i><i></i><i></i></span>'+(historyStack.length?action('back','‹ Zurück','chrome'):'')+'<strong>Atlas / '+(labels[view]||'Vorschau')+'</strong></div>'+(variant==='read'?'<span id="recipient">Codex · '+(includeChecklist?'Zwei Textstellen':'Nur der markierte Satz')+'</span>':(view==='review'?'':'<span>Schichtübergabe #10</span>'))+'</div>'+
+ (tabs.length>1?'<nav class="tabs" aria-label="Geöffnete Seiten">'+tabs.map(t=>'<button data-id="'+t+'" '+((tabs.includes(view)?view:root)===t?'aria-current="page"':'')+'>'+(labels[t]||'Vorschau')+(t==='edit'&&dirty?' •':'')+'</button>').join('')+'</nav>':'')+
+ '<div class="layout '+(answer?'':'single')+'"><article>'+content()+'</article>'+inspector+'</div>'
+ for(const el of frame.querySelectorAll('details')){
+   const key=el.closest('aside')?'evidence':view
+   el.open=opened.has(key)
+   el.ontoggle=()=>{if(el.isConnected){if(el.open)opened.add(key);else opened.delete(key)}}
+ }
+ const target=frame.querySelector('h1')
+ target.tabIndex=-1
+ target.focus({preventScroll:true})
+}
+frame.addEventListener('input',e=>{
+ if(e.target.id==='include'){
+  includeChecklist=e.target.checked
+  frame.querySelector('#scope').innerHTML=sharedText()
+  frame.querySelector('#recipient').textContent=includeChecklist?'Codex · Zwei Textstellen':'Codex · Nur der markierte Satz'
+ }
+ if(e.target.id==='replacement')replacement=e.target.value
+ if(e.target.id==='feedback')feedback=e.target.value
+ if(e.target.id==='draft'){
+  undo.push(draft)
+  draft=e.target.value
+  dirty=draft!==original
+  frame.querySelector('#actions').innerHTML=editActions()
+  frame.querySelector('article small').textContent='Atlas / shift.md'+(dirty?' · Bearbeitet':'')
+  frame.querySelector('.tabs [aria-current]').textContent=labels.edit+(dirty?' •':'')
+ }
+})
+frame.addEventListener('click',e=>{
+ const id=e.target.closest('button')?.dataset.id
+ if(!id)return
+ if(id==='back'){const [previous,y,id]=historyStack.pop();view=previous;render();frame.querySelector('article [data-id="'+id+'"],aside [data-id="'+id+'"]')?.focus({preventScroll:true});scrollTo(0,y);return}
+ if(id==='explain'||id==='expand'){
+  if(id==='expand'){includeChecklist=true;opened.delete('evidence')}
+  answer=true;render();const h=frame.querySelector('aside h2');h.tabIndex=-1;h.focus({preventScroll:true});frame.querySelector('aside').scrollIntoView({block:'nearest'});return}
+ if(id==='apply'||id==='restore'||id==='undo'){
+  if(id==='undo')draft=undo.pop()
+  else if(!dirty){undo.push(draft);draft=instruction}
+  dirty=draft!==original
+  if(view==='edit')render()
+  else go('edit')
+  return
+ }
+ if(id==='save'){
+  dirty=false
+  saved=draft
+  tabs=tabs.filter(t=>t!=='edit')
+  historyStack=historyStack.filter(([v])=>!['edit','preview'].includes(v))
+  view='review'
+  go('publish')
+  return
+ }
+ go(id)
+})
+demo.onchange=start
+document.querySelector('#restart').onclick=start
+start()
+</script>
+</html>

@@ -1,5 +1,6 @@
 #if !APP_STORE
     import AppKit
+    import SwiftUI
     import ReaderRendering
     import XCTest
 
@@ -57,6 +58,65 @@
                 try await Task.sleep(for: .milliseconds(20))
             }
             XCTAssertTrue(try condition())
+        }
+
+        func testTopicReviewSeparatesTwoChangesToTheSameDocumentAndSubmitsOnlyCheckedPassages() async throws {
+            let parent = try window()
+            defer { parent.close() }
+            let original =
+                "# Delivery guide\n\nWait for the report.\n\n## Missing reports\n\nTry again.\n\n## Daily updates\n\nCheck once a day.\n"
+            let current = original.replacingOccurrences(of: "Wait for", with: "Wait up to 20 seconds for")
+                .replacingOccurrences(of: "Try again.", with: "Contact the shift lead.")
+                .replacingOccurrences(of: "once a day", with: "at noon")
+            let file = PullUpdateFile(path: "Delivery.md", original: original, current: current)
+            let draft = PullUpdatePreview(
+                root: FileManager.default.temporaryDirectory, files: [file], selection: [0],
+                repository: "team/handbook", number: 42, branch: "delivery", head: sha,
+                login: "alex", email: "alex@example.invalid", pendingCommit: nil,
+                pendingMessage: nil, base: preview().base)
+            var submitted: PullUpdatePreview?
+            PullUpdateSheet.present(
+                on: parent, prepare: { draft },
+                publish: { [sha] snapshot, message, retry in
+                    XCTAssertEqual(message, "Explain the wait for a report")
+                    XCTAssertNil(retry)
+                    submitted = snapshot
+                    return .pushed(sha)
+                }, completion: { _ in })
+            let panel = try XCTUnwrap(parent.attachedSheet)
+            typealias Sidebar = NSHostingView<CommitTopicSidebar>
+            try await wait { try !self.visible(Sidebar.self, in: panel).isEmpty }
+            let model = try XCTUnwrap(visible(Sidebar.self, in: panel).first?.rootView.model)
+            let publish = try button(pullUpdateString("publish"), in: panel)
+            let entries = model.value.parts
+            guard entries.count == 3 else { return XCTFail("Each passage should be independently reviewable") }
+            model.include([entries[2].id], false)
+            model.rename(entries[0].topic, "Explain the wait for a report")
+            model.move(entries[1], to: nil)
+            XCTAssertFalse(publish.isEnabled)
+            let newTopic = try XCTUnwrap(model.value.focus?.topic)
+            model.rename(newTopic, "   ")
+            model.inspect(entries[0])
+            XCTAssertFalse(publish.isEnabled)
+            XCTAssertFalse(model.frozen)
+            model.inspect(entries[1])
+            model.rename(newTopic, "Clarify who handles a missing report")
+            XCTAssertTrue(publish.isEnabled)
+            let views = try visible(ReaderView.self, in: panel)
+            XCTAssertEqual(views.count, 2)
+            XCTAssertTrue(views.allSatisfy { $0.textView.string.contains("20 seconds") })
+            XCTAssertTrue(views.allSatisfy { $0.textView.string.contains("once a day") })
+            XCTAssertEqual(views.filter { $0.textView.string.contains("shift lead") }.count, 1)
+            try await captureExploreWindow(panel, named: "topic-review")
+            publish.performClick(nil)
+            try await wait { submitted != nil }
+            let final = try XCTUnwrap(submitted)
+            XCTAssertEqual(
+                final.topics.map(\.message), ["Explain the wait for a report", "Clarify who handles a missing report"])
+            XCTAssertTrue(final.fullyIncludedPaths.isEmpty)
+            XCTAssertTrue(try XCTUnwrap(final.topicFiles().first).current.contains("once a day"))
+            XCTAssertTrue(model.frozen)
+            try button(gitHubReviewString("Done"), in: panel).performClick(nil)
         }
 
         func testReviewShowsOnlyTheSavedFileAndRetriesWithoutRecommitting() async throws {
@@ -399,6 +459,51 @@
             field.stringValue = value
             field.delegate?.controlTextDidChange?(
                 Notification(name: NSControl.textDidChangeNotification, object: field))
+        }
+
+        func testGroupByTopicKeepsTheReviewedNewRequestIntactThroughBackAndConfirmation() async throws {
+            let parent = try window()
+            defer { parent.close() }
+            let draft = creation()
+            let url = try XCTUnwrap(URL(string: "https://github.com/editor/docs/pull/42"))
+            var submitted: PullUpdatePreview?
+            PullUpdateSheet.presentCreation(
+                on: parent, prepare: { draft },
+                publish: { [sha] snapshot, message, details, retry in
+                    XCTAssertEqual(snapshot.selectedFiles.map(\.path), ["docs/Rollback.md", "docs/Deploy.md"])
+                    XCTAssertEqual(snapshot.topics.map(\.message), ["Shorten the wait", "Check the queue"])
+                    XCTAssertEqual(message, "Shorten the wait")
+                    XCTAssertEqual(details.title, "Shorten the wait · Check the queue")
+                    XCTAssertNil(retry)
+                    submitted = snapshot
+                    return .created(sha, url)
+                }, completion: { _ in })
+            let panel = try XCTUnwrap(parent.attachedSheet)
+            try await wait { try self.visible(ReaderView.self, in: panel).count == 2 }
+            try button(commitTopicString("separate"), in: panel).performClick(nil)
+            let host = try XCTUnwrap(visible(NSHostingView<CommitTopicSidebar>.self, in: panel).first)
+            let model = host.rootView.model
+            let active = try XCTUnwrap(model.value.focus)
+            let added = try XCTUnwrap(model.value.parts.first(where: { $0.edit.path == "docs/Deploy.md" }))
+            model.rename(active.topic, "Shorten the wait")
+            model.move(added, to: nil)
+            model.include([added.id], true)
+            model.rename(try XCTUnwrap(model.value.focus?.topic), "Check the queue")
+            panel.setContentSize(panel.contentMinSize)
+            let next = try button(pullUpdateString("continue"), in: panel)
+            next.performClick(nil)
+            XCTAssertTrue(model.details)
+            XCTAssertNil(submitted)
+            try await captureExploreWindow(panel, named: "topic-create-request")
+            try button(pullUpdateString("back"), in: panel).performClick(nil)
+            XCTAssertFalse(model.details)
+            XCTAssertEqual(model.value.focus?.edit.path, "docs/Deploy.md")
+            XCTAssertEqual(model.value.parts.filter(\.included).count, 2)
+            next.performClick(nil)
+            XCTAssertTrue(next.isEnabled)
+            next.performClick(nil)
+            try await wait { submitted != nil }
+            try button(gitHubReviewString("Done"), in: panel).performClick(nil)
         }
 
         func testCreateReviewsAddedFilesAndRetriesOnlyTheMissingStep() async throws {

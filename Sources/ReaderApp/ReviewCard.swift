@@ -1,6 +1,15 @@
 import ReaderRendering
 import SwiftUI
 
+/// Skip finished entries in display order, then wrap once. Reaching the
+/// last open entry leaves its controls available for changing the decision.
+func nextReviewItem<Order: Collection>(
+    in order: Order, after index: Int, isOpen: (Int) -> Bool
+) -> Int? where Order.Element == Int {
+    guard let position = order.firstIndex(of: index) else { return nil }
+    return order[order.index(after: position)...].first(where: isOpen) ?? order[..<position].first(where: isOpen)
+}
+
 /// The cards contain selectable text. Keep them on a quiet content surface
 /// and reserve the window's glass for navigation and the floating composer.
 private struct ReviewCardSurface: ViewModifier {
@@ -93,11 +102,12 @@ struct ReviewEntryControls<Actions: View>: View {
             }.buttonStyle(.plain).reviewHover()
                 .accessibilityLabel(action + " · " + context)
                 .accessibilityValue(checked ? summaryString("checked") : "")
-                .accessibilityHint(summaryString("scope"))
-                .help(action)
+                .accessibilityHint(checked ? overviewString("reopen") : summaryString("scope"))
+                .help(checked ? action : action + "\n" + summaryString("scope"))
             Menu {
                 actions()
                 Button(overviewString("dismiss"), systemImage: "minus.circle", action: toggleDismissal)
+                    .accessibilityHint(summaryString("scope"))
             } label: {
                 Image(systemName: "ellipsis").font(.body.weight(.medium))
                     .frame(width: ReaderChrome.actionSize, height: ReaderChrome.actionSize)

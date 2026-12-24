@@ -46,7 +46,7 @@ private struct SummaryKey: Equatable, Sendable {
 @MainActor
 final class ReviewSummaryModel: ObservableObject {
     @Published private(set) var brief: ReviewBrief? { didSet { updateProgress() } }
-    @Published var checked = Set<Int>() { didSet { updateProgress() } }
+    @Published private(set) var checked = Set<Int>() { didSet { updateProgress() } }
     @Published private(set) var dismissed = Set<Int>() { didSet { updateProgress() } }
     @Published private(set) var progressText = ""
     @Published private(set) var selected: Int?
@@ -121,18 +121,53 @@ final class ReviewSummaryModel: ObservableObject {
             return
         }
         let status = String(format: summaryString("progress"), checked.count, count)
+        let open = String(format: briefString("openCount"), remaining)
         progressText =
-            dismissed.isEmpty ? status : status + " · " + String(format: summaryString("dismissed"), dismissed.count)
+            open + " · " + status
+            + (dismissed.isEmpty ? "" : " · " + String(format: summaryString("dismissed"), dismissed.count))
     }
 
     var visibleCount: Int { brief?.items.count ?? 0 }
+    var remaining: Int { visibleCount - checked.count - dismissed.count }
     var position: Int? { failed ?? selected }
 
-    func toggleDismissed(_ index: Int, snapshot: UUID?) {
+    private func nextOpen(after index: Int) -> Int? {
+        nextReviewItem(in: 0..<visibleCount, after: index) {
+            !checked.contains($0) && !dismissed.contains($0)
+        }
+    }
+
+    /// Browsing the checklist should not change a comparison's rendering,
+    /// selected source passage or comment target. Show remains explicit.
+    func selectNextOpen(after index: Int, snapshot: UUID) {
+        guard available, snapshot == input?.id, brief?.items.indices.contains(index) == true else { return }
+        failed = nil
+        selected = nextOpen(after: index) ?? index
+    }
+
+    func markChecked(_ index: Int, _ value: Bool, snapshot: UUID) {
+        guard available, snapshot == input?.id, brief?.items.indices.contains(index) == true,
+            !dismissed.contains(index)
+        else { return }
+        if value {
+            checked.insert(index)
+            selectNextOpen(after: index, snapshot: snapshot)
+        } else {
+            checked.remove(index)
+            failed = nil
+            selected = index
+        }
+    }
+
+    func toggleDismissed(_ index: Int, snapshot: UUID) {
         guard available, snapshot == input?.id, brief?.items.indices.contains(index) == true else { return }
         if dismissed.remove(index) == nil {
             checked.remove(index)
             dismissed.insert(index)
+            selectNextOpen(after: index, snapshot: snapshot)
+        } else {
+            failed = nil
+            selected = index
         }
     }
 
@@ -265,10 +300,7 @@ struct ReviewSummaryPane: View {
                         context: item.section + " · " + item.title,
                         checked: Binding(
                             get: { model.checked.contains(index) },
-                            set: { value in
-                                guard model.input?.id == snapshot, !model.dismissed.contains(index) else { return }
-                                if value { model.checked.insert(index) } else { model.checked.remove(index) }
-                            }),
+                            set: { model.markChecked(index, $0, snapshot: snapshot) }),
                         dismissed: model.dismissed.contains(index),
                         toggleDismissal: { model.toggleDismissed(index, snapshot: snapshot) }
                     ) { EmptyView() }
@@ -276,6 +308,20 @@ struct ReviewSummaryPane: View {
                 let title = item.changeTitle
                 if dismissed || checked {
                     Text(verbatim: title).foregroundStyle(detail).lineLimit(1)
+                    if model.remaining == 0 {
+                        Text(summaryString("finished")).font(.callout).foregroundStyle(detail)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    ReviewCardActions {
+                        if model.remaining > 0 {
+                            Button(briefString("nextOpen"), systemImage: "arrow.forward") {
+                                model.selectNextOpen(after: index, snapshot: snapshot)
+                            }
+                        }
+                        Button(summaryString("show"), systemImage: "scope") {
+                            model.show(index, comment: false, snapshot: snapshot)
+                        }
+                    }
                 } else {
                     if item.transition != nil {
                         Button {

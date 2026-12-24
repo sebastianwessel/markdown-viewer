@@ -1,4 +1,5 @@
 "About %@" = "Πληροφορίες για %@";
+"Close Tab" = "Κλείσιμο καρτέλας";
 "Close Window" = "Κλείσιμο παραθύρου";
 "Contents" = "Περιεχόμενα";
 "Copy" = "Αντιγραφή";
@@ -126,7 +127,7 @@
 "toolbar.noRepository" = "Ανοίξτε αρχείο Markdown σε αποθετήριο Git για εμφάνιση αλλαγών.";
 "toolbar.originalUnavailable" = "Απαιτείται διαθέσιμο αρχείο Markdown.";
 "toolbar.chooseDocument" = "Επιλογή εγγράφου";
-"toolbar.chooseDocumentDetail" = "Επιλέξτε αρχείο Markdown στην πλαϊνή στήλη.";
+"toolbar.chooseDocumentDetail" = "Ανοίξτε ένα αρχείο Markdown ή δημιουργήστε ένα έγγραφο.";
 "branchPicker.baseline" = "Βάση σύγκρισης";
 "branchPicker.view" = "Προβολή ελέγχου";
 "branchPicker.source" = "Έλεγχος %@";
@@ -149,7 +150,7 @@
 "toolbar.findMany" = "Πάνω από 999 αντιστοιχίες. Πληκτρολογήστε κι άλλο κείμενο για περιορισμό της αναζήτησης.";
 "Services" = "Υπηρεσίες";
 "openRecent.authorize" = "Επιλέξτε «%@» για να ανοίξετε ξανά αυτό το αρχείο.";
-"welcome.repository" = "Επιλέξτε αρχείο στην πλαϊνή στήλη, συγκρίνετε κλάδους ή ανοίξτε αίτημα ενσωμάτωσης.";
+"welcome.repository" = "Ανοίξτε ένα αρχείο, δημιουργήστε ένα έγγραφο ή εξετάστε ένα αίτημα ενσωμάτωσης.";
 "welcome.open" = "Άνοιγμα αρχείου ή φακέλου…";
 "Find and Replace…" = "Εύρεση και αντικατάσταση…";
 "Make Text Bigger" = "Μεγαλύτερο κείμενο";

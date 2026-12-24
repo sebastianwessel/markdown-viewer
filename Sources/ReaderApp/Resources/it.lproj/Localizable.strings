@@ -1,4 +1,5 @@
 "About %@" = "Informazioni su %@";
+"Close Tab" = "Chiudi pannello";
 "Close Window" = "Chiudi finestra";
 "Contents" = "Contenuti";
 "Copy" = "Copia";
@@ -126,7 +127,7 @@
 "toolbar.noRepository" = "Apri un file Markdown in un repository Git per vedere le modifiche.";
 "toolbar.originalUnavailable" = "Serve un file Markdown disponibile.";
 "toolbar.chooseDocument" = "Scegli un documento";
-"toolbar.chooseDocumentDetail" = "Seleziona un file Markdown nella barra laterale.";
+"toolbar.chooseDocumentDetail" = "Apri un file Markdown o crea un documento.";
 "branchPicker.baseline" = "Base di confronto";
 "branchPicker.view" = "Vista di revisione";
 "branchPicker.source" = "Revisione di %@";
@@ -149,7 +150,7 @@
 "toolbar.findMany" = "Oltre 999 risultati. Digita altri caratteri per restringere la ricerca.";
 "Services" = "Servizi";
 "openRecent.authorize" = "Seleziona “%@” per riaprire questo file.";
-"welcome.repository" = "Scegli un file nella barra laterale, confronta i branch o apri una pull request.";
+"welcome.repository" = "Apri un file, crea un documento o esamina una pull request.";
 "welcome.open" = "Apri file o cartella…";
 "Find and Replace…" = "Cerca e sostituisci…";
 "Make Text Bigger" = "Ingrandisci testo";

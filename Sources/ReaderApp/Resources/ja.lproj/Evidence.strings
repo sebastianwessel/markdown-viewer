@@ -2,7 +2,8 @@
 "context" = "前後の文を表示";
 "review" = "確認対象";
 "related" = "関連箇所";
-"previous" = "前の関連箇所";
-"next" = "次の関連箇所";
-"position" = "関連箇所 %1$ld / %2$ld";
+"previous" = "前の箇所";
+"next" = "次の箇所";
+"position" = "該当箇所 %1$ld / %2$ld";
 "definition" = "定義";
+"read" = "書類を読む";

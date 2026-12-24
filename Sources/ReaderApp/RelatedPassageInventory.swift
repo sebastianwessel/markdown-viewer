@@ -6,8 +6,13 @@ struct KnowledgeCoverage: Sendable, Equatable {
     var unavailable = 0
     var truncated = 0
     var limited = false
+    // Distinguish files still waiting from an unreadable page, a partial
+    // parse or a traversal failure, which another batch cannot repair.
+    var moreFiles = false
+    var byteLimit = false
+    var earlierFiles = 0
 
-    var partial: Bool { unavailable > 0 || truncated > 0 || limited }
+    var partial: Bool { unavailable > 0 || truncated > 0 || limited || earlierFiles > 0 }
 }
 
 /// Local discovery is independent of the smaller disclosure budget. A cached
@@ -48,6 +53,8 @@ struct RelatedPassageInventory: Sendable {
 
     let documents: [Document]
     let coverage: KnowledgeCoverage
+    // Review only. Never disclose a path rejected by Git or the file boundary.
+    let skipped: [String]
     /// Presence alone prevents a false broken-link report. No path found
     /// in an excluded or unavailable directory becomes evidence or context.
     let entries: Set<String>
@@ -73,7 +80,7 @@ struct RelatedPassageInventory: Sendable {
 
     static func scan(
         root: URL, includeDiagrams: Bool = true, limit: Int = 512,
-        excluding: Set<String> = [], previous: [Document] = []
+        excluding: Set<String> = [], previous: [Document] = [], review: KnowledgeWindow? = nil
     ) throws -> Self {
         var unavailable = 0
         // Content may be unreadable even though we enumerated every path.
@@ -81,7 +88,7 @@ struct RelatedPassageInventory: Sendable {
         var enumerationComplete = true
         guard AssistantProjectSearch.canSuggest(in: root),
             let permission = AssistantRelatedContext.Boundary(folder: root, allowMermaid: includeDiagrams),
-            let files = FileManager.default.enumerator(
+            let tree = FileManager.default.enumerator(
                 at: root,
                 includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey, .isPackageKey, .isHiddenKey],
                 options: [.skipsPackageDescendants],
@@ -94,29 +101,59 @@ struct RelatedPassageInventory: Sendable {
         let allowed = try AssistantProjectSearch.inventory(root)
         let cache = Dictionary(previous.map { ($0.file, $0) }, uniquingKeysWith: { first, _ in first })
         var coverage = KnowledgeCoverage()
+        coverage.earlierFiles = review?.earlier.count ?? 0
+        let capacity = review?.capacity ?? min(512, limit)
         var candidates = [Document]()
+        var skipped = [String]()
         var entries = Set<String>()
         var folders: Set<String> = [""]
         var budget = 16 * 1024 * 1024
         var visited = 0
         let base = permission.path + "/"
-        for case let entry as URL in files {
+        // A newly saved question must not disappear behind the file limit.
+        // Prioritize its root-level filename, then subject it to exactly the
+        // same admission and byte limits as any other document. No lookup
+        // through a question's links or outside the selected folder.
+        var records =
+            review == nil
+            ? nil
+            : FileManager.default.enumerator(
+                at: root, includingPropertiesForKeys: [], options: [.skipsHiddenFiles, .skipsSubdirectoryDescendants])
+        var priority = Set<String>()
+        func next() throws -> (URL, FileManager.DirectoryEnumerator)? {
+            while let record = records?.nextObject() as? URL {
+                try Task.checkCancellation()
+                if !record.hasDirectoryPath && TeamQuestions.hasRecordName(record), let records {
+                    priority.insert(record.path)
+                    return (record, records)
+                }
+            }
+            records = nil
+            while let file = tree.nextObject() as? URL {
+                try Task.checkCancellation()
+                if !priority.contains(file.path) { return (file, tree) }
+            }
+            return nil
+        }
+        while let (entry, files) = try next() {
             try Task.checkCancellation()
             visited += 1
-            if visited > 16_384 || candidates.count >= min(512, limit) || budget <= 0 {
+            if visited > 16_384 {
                 coverage.limited = true
                 enumerationComplete = false
                 break
             }
             let path = try ReaderFileData.physicalPath(entry)
+            // DirectoryEnumerator can carry skipDescendants past a file or
+            // symlink, silently skipping the next sibling directory instead.
             guard path.hasPrefix(base) else {
                 enumerationComplete = false
                 unavailable += 1
-                files.skipDescendants()
+                if entry.hasDirectoryPath { files.skipDescendants() }
                 continue
             }
             if entry.lastPathComponent.hasPrefix(".") {
-                files.skipDescendants()
+                if entry.hasDirectoryPath { files.skipDescendants() }
                 continue
             }
             let relative = String(path.dropFirst(base.count))
@@ -128,11 +165,11 @@ struct RelatedPassageInventory: Sendable {
                 ])
             else {
                 unavailable += 1
-                files.skipDescendants()
+                if entry.hasDirectoryPath { files.skipDescendants() }
                 continue
             }
             if info.isHidden == true || info.isSymbolicLink == true || info.isPackage == true {
-                files.skipDescendants()
+                if info.isDirectory == true && info.isSymbolicLink != true { files.skipDescendants() }
                 continue
             }
             if info.isDirectory == true {
@@ -151,8 +188,16 @@ struct RelatedPassageInventory: Sendable {
             guard
                 ["md", "markdown", "mkd", "mdown"].contains(file.pathExtension.lowercased())
                     || (includeDiagrams && ReaderMedia.isMermaidFile(file)),
-                !excluding.contains(file.path), allowed?.contains(file.standardizedFileURL.path) != false
+                !excluding.contains(file.path), review?.earlier.contains(file.path) != true,
+                allowed?.contains(file.standardizedFileURL.path) != false
             else { continue }
+            if candidates.count >= capacity || budget <= 0 {
+                coverage.limited = true
+                coverage.moreFiles = true
+                coverage.byteLimit = budget <= 0
+                enumerationComplete = false
+                break
+            }
             var candidate = permission
             let cloud = try? entry.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey])
             guard cloud?.ubiquitousItemDownloadingStatus != .notDownloaded,
@@ -161,9 +206,17 @@ struct RelatedPassageInventory: Sendable {
                 unavailable += 1
                 continue
             }
+            guard version.size <= 512 * 1024 else {
+                if review != nil { skipped.append(relative) }
+                unavailable += 1
+                continue
+            }
             guard version.size <= budget else {
                 coverage.limited = true
-                continue
+                coverage.moreFiles = true
+                coverage.byteLimit = true
+                enumerationComplete = false
+                break
             }
             if let cached = cache[file], cached.version == version {
                 budget -= cached.data.count
@@ -175,6 +228,7 @@ struct RelatedPassageInventory: Sendable {
                     file, maximumBytes: min(budget, 512 * 1024), requireSingleLink: true),
                 let text = String(data: data, encoding: .utf8), !text.contains("\0"), version == Version(file)
             else {
+                if review != nil, version == Version(file) { skipped.append(relative) }
                 unavailable += 1
                 continue
             }
@@ -185,7 +239,7 @@ struct RelatedPassageInventory: Sendable {
         coverage.checked = candidates.count
         coverage.unavailable = unavailable
         return Self(
-            documents: candidates, coverage: coverage, entries: entries,
+            documents: candidates, coverage: coverage, skipped: skipped.sorted(), entries: entries,
             enumeratedFolders: enumerationComplete ? folders : [])
     }
 }

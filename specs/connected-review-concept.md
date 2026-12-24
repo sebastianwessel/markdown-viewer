@@ -1,5 +1,7 @@
 # Review a decision across documents
 
+See [Comments that lead to decisions](workspace-journeys.md) for the proposed unified workflow across private capture, team discussion and publication.
+
 **Product proposal · 22 December 2026 · Markdown Viewer at `69a6552`**
 
 This document records the research baseline and proposed interactions. See the [implemented contract](reader.md#connected-review) and [verification record](verification.md#connected-review) for the current behavior, limitations and remaining evaluation. The sketches and pilot targets below are design goals.

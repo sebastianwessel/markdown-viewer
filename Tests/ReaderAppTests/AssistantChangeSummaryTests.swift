@@ -52,7 +52,7 @@ final class AssistantChangeSummaryTests: XCTestCase {
         let chat = try XCTUnwrap(
             ReviewAssistant(
                 document: URL(fileURLWithPath: "/sample/Deploy.md"), markdown: nil, diff: diff ?? patch,
-                selection: "Private"))
+                selection: "The unrelated North Hall key is missing."))
         chat.services.defaults = UserDefaults(suiteName: UUID().uuidString)!
         chat.services.defaults.set(lastUsed?.preference, forKey: AssistantModel.lastUsedKey)
         chat.services.availability = { .available }
@@ -97,6 +97,36 @@ final class AssistantChangeSummaryTests: XCTestCase {
         XCTAssertTrue(chat.prepareDraft("Keep my unsent question"))
         XCTAssertFalse(chat.prepareChangeSummary())
         XCTAssertEqual(chat.panel.question.string, "Keep my unsent question")
+    }
+
+    func testExplicitDiscussionRunsOnceAfterDiscoveryWithOnlyTheChosenQuote() async throws {
+        let chat = try showChat()
+        defer { chat.close() }
+        var prompts = [String]()
+        chat.services.localAnswer = { text in
+            prompts.append(text)
+            return "Check which team checks the gate."
+        }
+        chat.discussFeedback("Who checks the gate?", scope: .notes) { true }
+        try await settle(chat)
+        let prompt = try XCTUnwrap(prompts.first)
+        XCTAssertEqual(prompts.count, 1)
+        XCTAssertTrue(prompt.contains("Who checks the gate?"))
+        XCTAssertFalse(prompt.contains("North Hall"))
+        XCTAssertFalse(prompt.contains("Timeout"))
+    }
+
+    func testLeavingDiscussionDuringDiscoveryKeepsFeedbackUnsent() async throws {
+        let chat = try showChat()
+        defer { chat.close() }
+        chat.services.localAnswer = { _ in
+            XCTFail("The user left the discussion")
+            return ""
+        }
+        chat.discussFeedback("Who checks the gate?") { true }
+        chat.setChatVisible(false)
+        try await settle(chat)
+        XCTAssertEqual(chat.panel.question.string, workspaceAction("discuss"))
     }
 
     func testEditedDraftDuringDiscoveryCancelsLocalGeneration() async throws {
@@ -154,7 +184,82 @@ final class AssistantChangeSummaryTests: XCTestCase {
         XCTAssertEqual(chat.panel.question.string, AssistantConversation.Scope.diff.summaryQuestion)
     }
 
+    func testLeavingTabCancelsQueuedReviewWithoutDiscardingTheQuestion() async throws {
+        let chat = try showChat()
+        defer { chat.close() }
+        var sent = 0
+        chat.services.localAnswer = { _ in
+            sent += 1
+            return "Reviewed."
+        }
+        XCTAssertTrue(chat.prepareChangeSummary())
+        chat.cancelDeferredCommand()
+        try await settle(chat)
+        XCTAssertEqual(sent, 0)
+        XCTAssertEqual(chat.panel.question.string, AssistantConversation.Scope.diff.summaryQuestion)
+        let button = chat.panel.submit
+        XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(button.action), to: button.target, from: button))
+        try await settle(chat)
+        XCTAssertEqual(sent, 1)
+        XCTAssertTrue(chat.analysis.isAnalysis)
+    }
+
+    func testStopBeforeDiscoveryAndRetryOnlyTheRequestedReview() async throws {
+        let chat = try showChat()
+        defer { chat.close() }
+        let panel = chat.panel
+        var sent = [String]()
+        chat.services.localAnswer = { text in
+            sent.append(text)
+            if sent.count == 1 { throw AppleAssistant.Failure.busy }
+            return "Reviewed [[cite:+Timeout 60 s]]"
+        }
+        XCTAssertTrue(chat.prepareChangeSummary())
+        XCTAssertTrue(panel.submit.isEnabled)
+        XCTAssertEqual(panel.submit.title, assistantString("Stop"))
+        XCTAssertEqual(panel.status.stringValue, assistantString("Looking for assistants…"))
+        panel.submit.performClick(nil)
+        try await settle(chat)
+        XCTAssertTrue(sent.isEmpty)
+        XCTAssertEqual(panel.question.string, AssistantConversation.Scope.diff.summaryQuestion)
+        panel.submit.performClick(nil)
+        try await settle(chat)
+        XCTAssertEqual(sent.count, 1)
+        XCTAssertFalse(panel.recovery.isHidden)
+        XCTAssertEqual(panel.recovery.title, pullRequestString("retry"))
+        panel.recovery.performClick(nil)
+        try await settle(chat)
+        XCTAssertEqual(sent.count, 2)
+        XCTAssertEqual(sent.first, sent.last)
+        XCTAssertFalse(try XCTUnwrap(sent.last).contains("North Hall"))
+        XCTAssertTrue(chat.analysis.isAnalysis)
+        XCTAssertTrue(panel.recovery.isHidden)
+    }
+
     #if !APP_STORE
+        func testSharingChangeDuringDiscoveryRequiresANewSend() async throws {
+            let chat = try showChat(lastUsed: .external(.codex))
+            defer { chat.close() }
+            var requests = 0
+            chat.services.answer = { _, _ in
+                requests += 1
+                return "Reviewed."
+            }
+            chat.services.confirm = { _, _ in
+                XCTFail("No pending approval may survive a change of policy.")
+                return .cancel
+            }
+            XCTAssertTrue(chat.prepareChangeSummary())
+            AssistantPermission(provider: .codex, defaults: chat.services.defaults).mode = .connected
+            try await settle(chat)
+            XCTAssertEqual(requests, 0)
+            XCTAssertEqual(chat.panel.question.string, AssistantConversation.Scope.diff.summaryQuestion)
+            let button = chat.panel.submit
+            XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(button.action), to: button.target, from: button))
+            try await settle(chat)
+            XCTAssertEqual(requests, 1)
+        }
+
         func testExplicitChangeSummaryHonorsApprovedProviderWithoutASecondSend() async throws {
             let chat = try showChat(lastUsed: .external(.codex))
             defer { chat.close() }

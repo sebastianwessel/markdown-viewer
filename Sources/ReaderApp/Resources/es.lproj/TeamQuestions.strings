@@ -1,5 +1,5 @@
 "question" = "Pregunta";
-"owner" = "Responsable";
+"owner" = "¿Quién puede responder?";
 "author" = "Tu nombre";
 "action" = "Acción";
 "Reply" = "Responder";
@@ -8,16 +8,15 @@
 "reason" = "Decisión y motivo";
 "message" = "Mensaje";
 "confirm" = "He comprobado los pasajes actuales.";
-"waiting" = "En espera de respuesta";
+"waiting" = "Pregunta abierta";
 "answered" = "Respuesta guardada";
 "resolved" = "Resuelta";
 "recheck" = "Revisar las fuentes";
 "open" = "Abrir Markdown";
-"save" = "Guardar Markdown";
 "suggest" = "¿Qué instrucción se aplica aquí?";
-"visibility" = "Quien tenga acceso al archivo podrá leer los nombres, la conversación y los enlaces a las fuentes. Solo se guarda en esta carpeta. Compártelo como de costumbre.";
 "changed" = "Las fuentes han cambiado o no están disponibles. Revisa las líneas actuales antes de decidir.";
 "failed" = "No se ha podido abrir o guardar. Cierra los editores de estos archivos, actualiza la carpeta y comprueba tus permisos.";
 "updated" = "La conversación o sus fuentes han cambiado. Vuelve a cargarla para revisar los cambios y conservar tu borrador.";
 "reload" = "Recargar y conservar el borrador";
 "conflict" = "La conversación o sus fuentes han cambiado. Copia el texto, cancela y revisa la última versión antes de guardar.";
+"saving" = "Guardando la conversación en esta carpeta…";

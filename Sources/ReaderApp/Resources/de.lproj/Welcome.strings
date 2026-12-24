@@ -3,7 +3,7 @@
 "skip" = "Überspringen";
 "revisit" = "Du findest die Einführung unter Hilfe → Erste Schritte.";
 "read" = "Springe über die Gliederung zu einer Überschrift. Unter „Bearbeiten“ kannst du live oder im Quelltext schreiben.";
-"note" = "Markiere eine Textstelle privat. In den Notizen findest du sie wieder.";
+"note" = "Wähle eine Textstelle und dann „Kommentar“. Unter „Kommentare“ findest du deine Fragen.";
 "history" = "In Git-Projekten zeigt die Zeitleiste frühere Versionen. „Vergleichen“ zeigt die Änderungen.";
 "review" = "Öffne einen Pull Request in einem lokalen GitHub-Projekt, um Änderungen gemeinsam zu prüfen.";
 "assistant" = "Wenn der Assistent verfügbar ist, frage ihn zu einer Auswahl oder zum ganzen Dokument.";

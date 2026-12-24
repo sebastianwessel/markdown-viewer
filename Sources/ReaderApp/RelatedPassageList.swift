@@ -7,6 +7,9 @@ import SwiftUI
 final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableViewDataSource {
     var open: ((RelatedPassage) -> Void)?
     var onExplain: (() -> Void)?
+    var offerSetup = false {
+        didSet { if isViewLoaded && oldValue != offerSetup { updateActions() } }
+    }
     var explainTitle: String? {
         didSet { if isViewLoaded && oldValue != explainTitle { updateActions() } }
     }
@@ -33,7 +36,13 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
     private var pinRevision: String?
     var presentCanvas: ((EvidencePages) -> Bool)?
     private let evidence = NSHostingView<EvidencePages?>(rootView: nil)
-    private let evidenceWidget = NSHostingView<EvidencePages?>(rootView: nil)
+    private weak var conversation: AssistantTranscript?
+    var primaryAction: EvidenceAction? {
+        didSet { if isViewLoaded { updateWidget() } }
+    }
+    var fixAction: EvidenceAction? {
+        didSet { if isViewLoaded { updateWidget() } }
+    }
     var reviewFix: ((KnowledgeFix) -> Void)? {
         didSet { if isViewLoaded { updateWidget() } }
     }
@@ -46,6 +55,19 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
     private let closeButton = ReaderActionButton()
     private let disclosure = ReaderActionButton()
     private let introduction = NSTextField(wrappingLabelWithString: "")
+    private let activity = NSHostingView<ReviewActivityLine?>(rootView: nil)
+    var isChecking: Bool { activity.rootView != nil }
+
+    func showActivity(_ title: String, cancel: @escaping () -> Void) {
+        activity.rootView = ReviewActivityLine(title, cancel: cancel)
+        activity.isHidden = false
+        if preparingChat { introduction.isHidden = true }
+    }
+
+    func finishActivity() {
+        activity.rootView = nil
+        activity.isHidden = true
+    }
     private var documentChat = false
     private var docked = false
     private lazy var excerptHeight = excerpt.heightAnchor.constraint(equalToConstant: 0)
@@ -132,7 +154,7 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
     @objc private func toggleExpansion() { expand?() }
     @objc private func startChat() {
         guard ask.isEnabled, !ask.isHidden else { return }
-        if compactExplanation != nil { onExplain?() } else { switchSurface?(true) }
+        if compactExplanation != nil || offerSetup { onExplain?() } else { switchSurface?(true) }
     }
 
     // The shared tab strip and the window toolbar handle leaving Explore.
@@ -143,6 +165,7 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
     }
 
     override func cancelOperation(_ sender: Any?) {
+        if let stop = activity.rootView?.cancel { return stop() }
         if let dismiss { dismiss() } else { super.cancelOperation(sender) }
     }
 
@@ -174,11 +197,23 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
             NSAccessibility.post(element: emptyHint, notification: .valueChanged)
             return
         }
-        status.stringValue = message
-        NSAccessibility.post(element: status, notification: .valueChanged)
+        // The source column is hidden in compact chat. Keep a failed
+        // passage action or stale-source warning visible where it happened.
+        if pinned && body.isHidden {
+            introduction.stringValue = historical ? passageString("historical") + " " + message : message
+            introduction.isHidden = false
+            NSAccessibility.post(element: introduction, notification: .valueChanged)
+        } else {
+            status.stringValue = message
+            NSAccessibility.post(element: status, notification: .valueChanged)
+        }
     }
 
-    func mount(_ chat: NSView, discussing: Bool) {
+    func mount(_ chat: NSView, discussing: Bool, conversation: AssistantTranscript? = nil) {
+        if self.conversation !== conversation {
+            self.conversation?.setEvidence(nil)
+            self.conversation = conversation
+        }
         if chat.superview !== transcript {
             chat.translatesAutoresizingMaskIntoConstraints = false
             transcript.addSubview(chat)
@@ -194,6 +229,8 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
     }
 
     func unmount() {
+        conversation?.setEvidence(nil)
+        conversation = nil
         for child in transcript.subviews { child.removeFromSuperview() }
         discussing = false
         updateColumns()
@@ -422,17 +459,16 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
         body.leadingAnchor.constraint(equalTo: columns.leadingAnchor, constant: ReaderChrome.inset).isActive = true
         transcript.trailingAnchor.constraint(equalTo: columns.trailingAnchor).isActive = true
         transcript.isHidden = true
-        evidenceWidget.identifier = .init("ExploreEvidenceWidget")
-        evidenceWidget.sizingOptions = []
-        evidenceWidget.heightAnchor.constraint(equalToConstant: 55).isActive = true
-        evidenceWidget.isHidden = true
-        let header = NSStackView(views: [heading, introduction, evidenceWidget, evidence])
+        // The split item sets the width, even when the hosted line is empty.
+        activity.sizingOptions = [.intrinsicContentSize]
+        activity.isHidden = !isChecking
+        let header = NSStackView(views: [heading, activity, introduction, evidence])
         header.orientation = .vertical
         header.alignment = .leading
         header.spacing = 4
         heading.widthAnchor.constraint(equalTo: header.widthAnchor).isActive = true
+        activity.widthAnchor.constraint(equalTo: header.widthAnchor).isActive = true
         evidence.widthAnchor.constraint(equalTo: header.widthAnchor).isActive = true
-        evidenceWidget.widthAnchor.constraint(equalTo: header.widthAnchor).isActive = true
         introduction.widthAnchor.constraint(equalTo: header.widthAnchor).isActive = true
         for item in [header, columns] {
             item.translatesAutoresizingMaskIntoConstraints = false
@@ -586,7 +622,7 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
     func wait() {
         emptyHint.isHidden = true
         partial = false
-        status.stringValue = relatedString("searching")
+        status.stringValue = ""
         table.isEnabled = false
         // Do not tear down the list while refreshing the same evidence.
         table.enumerateAvailableRowViews { row, _ in
@@ -837,6 +873,11 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
         ask.isHidden = !visible || !pinned || !selected.isEmpty
         ask.isEnabled = ready
         ask.title = !ask.isHidden ? title ?? passageString(mounted ? "continue" : "ask") : passageString("ask")
+        if offerSetup && pinned && !canDiscuss && !body.isHidden {
+            ask.title = assistantString("setup.button")
+            ask.isHidden = false
+            ask.isEnabled = table.isEnabled
+        }
         attach.isHidden = !visible || selected.isEmpty
         let attachTitle = passageString(pinned ? "discussPassages" : "attach")
         attach.title = !attach.isHidden ? title ?? attachTitle : attachTitle
@@ -857,52 +898,38 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
         text.scrollToBeginningOfDocument(nil)
     }
 
-    /// Keep a compact page comparison beside the conversation. The checkbox
-    /// set is the sole source of chat scope. A local fix never adds a file.
+    /// The local launcher in Sources includes all matches. Only checked
+    /// passages can accompany a cited reply, including in the wide layout.
     private func updateWidget() {
-        guard pinned, !transcript.isHidden, !preparingChat, table.isEnabled,
+        guard let conversation else { return }
+        guard pinned, canDiscuss, !preparingChat, table.isEnabled,
             let source = rows.first, source.reason == .selection
-        else { return hideWidget() }
+        else { return conversation.setEvidence(nil) }
         let matches = selected.sorted().compactMap { rows.indices.contains($0) ? rows[$0] : nil }
-        guard body.isHidden || currentFix != nil else { return hideWidget() }
-        // The controller already verified the pin and its definition. A row
-        // can still be unchecked before the next asynchronous lookup starts.
         let proposal = currentFix.flatMap { fix in
-            reviewFix != nil && source.overlaps(fix.source) && matches.contains(where: { $0.overlaps(fix.evidence) })
-                ? fix : nil
+            (fixAction != nil || reviewFix != nil) && source.overlaps(fix.source)
+                && matches.contains(where: { $0.overlaps(fix.evidence) }) ? fix : nil
         }
-        let pages = proposal.map { [$0.evidence] } ?? matches
-        let first = proposal?.source ?? source
         let review = proposal.map { fix in
             { [weak self] in
                 guard let self, table.isEnabled, currentFix?.matches(fix) == true else { return }
                 reviewFix?(fix)
             }
         }
-        let ask = EvidenceAction(title: passageString("ask"), symbol: "bubble.left") { [weak self] in
-            // Return to the existing composer, preserving the question and
-            // checked sources. Only an explicit send contacts the provider.
-            guard let self, table.isEnabled, canDiscuss else { return }
-            switchSurface?(true)
-        }
-        evidenceWidget.rootView = EvidencePages(
-            source: first, related: pages,
+        let action = proposal == nil ? primaryAction : fixAction
+        let pages = EvidencePages(
+            source: proposal?.source ?? source, related: proposal.map { [$0.evidence] } ?? matches,
             path: { [weak self] item in self?.relativePath(item.url) ?? item.url.lastPathComponent },
             focus: proposal == nil ? pinRange : nil, revision: pinRevision,
             suppliesDefinition: proposal != nil, fix: proposal,
-            next: proposal == nil && switchSurface != nil ? ask : nil, widget: true, openDraft: review,
-            presentCanvas: presentCanvas,
+            next: proposal == nil ? action : nil, widget: true, embedded: true, openDraft: review,
+            fixAction: proposal == nil ? nil : action, presentCanvas: presentCanvas,
             onOpen: { [weak self] item in
                 guard let self, table.isEnabled else { return }
                 guard let match = rows.first(where: { $0.overlaps(item) }) else { return }
                 open?(match)
             })
-        evidenceWidget.isHidden = false
-    }
-
-    private func hideWidget() {
-        evidenceWidget.isHidden = true
-        evidenceWidget.rootView = nil
+        conversation.setEvidence(pages)
     }
 
     private func updateEvidence(_ row: Int) {
@@ -948,7 +975,7 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
     private func updateScopeTitle() {
         guard !disclosure.isHidden else {
             if preparingChat { introduction.stringValue = relatedString("searching") }
-            introduction.isHidden = !preparingChat
+            introduction.isHidden = !preparingChat || isChecking
             return
         }
         let showSources = body.isHidden

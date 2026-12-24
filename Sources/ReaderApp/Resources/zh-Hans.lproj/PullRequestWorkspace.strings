@@ -58,6 +58,7 @@
 "publishFailed" = "无法创建拉取请求。请检查账号、分支和写入权限。关闭前请拷贝描述内容。";
 "createHelp" = "直接创建需要登录 GitHub CLI，并保持分支为最新。请推送你的分支并获取默认分支，或在浏览器中继续。";
 "openOnly" = "仅未解决的讨论（%ld）";
+"unknownThreads" = "部分讨论的状态暂不可用。请刷新以查看哪些讨论尚未解决。";
 "resolved" = "已解决";
 "resolve" = "在 GitHub 上标记为已解决";
 "reopen" = "在 GitHub 上重新打开";
@@ -69,8 +70,9 @@
 "threadUncertain" = "请先在 GitHub 上检查讨论再重试。";
 "threadRejected" = "GitHub 拒绝了更新。请检查访问权限并刷新。";
 "deleteLines" = "移除所选行";
-"checkoutRequired" = "请检出此开放拉取请求的源分支的最新提交。更新需要同一仓库中的分支和已跟踪的 Markdown 文件。";
-"changeRequired" = "没有符合条件的已存储更改。请先存储对已跟踪 Markdown 文件的编辑。";
+"reviewPendingCommits" = "无法验证本地提交。推送前，请在 Git 客户端中检查每次提交和拉取请求的分支。";
+"checkoutRequired" = "请在此仓库中打开拉取请求分支的最新版本。";
+"changeRequired" = "没有已保存的 Markdown 更改。请先保存新建或编辑过的文稿。";
 "stagedFile" = "此文件有已暂存的更改或特殊索引标志。请在 Git 客户端中检查索引条目后重试。";
 "unsafeCheckout" = "请检查 Git 锁、合并、钩子、签名要求或文件转换。如项目需要，请在 Git 客户端中完成更新。";
 "commitFailed" = "无法确认本地提交。请先在 Git 中检查分支和文件再重试。";

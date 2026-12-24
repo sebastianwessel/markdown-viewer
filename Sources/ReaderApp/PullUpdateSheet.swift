@@ -1,5 +1,6 @@
 import AppKit
 import ReaderRendering
+import SwiftUI
 
 func pullUpdateString(_ key: String) -> String {
     localized(key, table: "PullUpdate")
@@ -34,6 +35,13 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
     private let path = NSTextField(labelWithString: "")
     private let singleFile = NSButton(checkboxWithTitle: "", target: nil, action: nil)
     private var fileList: PullUpdateFileList?
+    private var topicScope = CommitTopics.Scope()
+    private var availableTopics: CommitTopics?
+    private var topicSelection: TopicSelection?
+    private var links: PullLinkedFiles?
+    private let linkedFile = NSButton(title: handoffString("includeLinked"), target: nil, action: nil)
+    private let titleRow = NSStackView()
+    private let topicCount = NSTextField(labelWithString: "")
     private var customMessage = false
     private let progress = NSProgressIndicator.smallSpinner()
     private let cancel = NSButton(title: reviewString("Cancel"), target: nil, action: nil)
@@ -55,23 +63,29 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
     private var lastResult: PullUpdateResult?
 
     static func present(
-        on parent: NSWindow, prepare: @escaping Prepare, publish: @escaping Publish,
+        on parent: NSWindow, scope: CommitTopics.Scope = .init(), prepare: @escaping Prepare,
+        publish: @escaping Publish,
         completion: @escaping (PullUpdateResult) -> Void
     ) {
-        PullUpdateSheet(action: .update(publish)).begin(on: parent, prepare: prepare, completion: completion)
+        PullUpdateSheet(action: .update(publish)).begin(
+            on: parent, scope: scope, prepare: prepare, completion: completion)
     }
 
     static func presentCreation(
-        on parent: NSWindow, prepare: @escaping Prepare, publish: @escaping PublishCreation,
+        on parent: NSWindow, scope: CommitTopics.Scope = .init(), prepare: @escaping Prepare,
+        publish: @escaping PublishCreation,
         completion: @escaping (PullUpdateResult) -> Void
     ) {
-        PullUpdateSheet(action: .create(publish)).begin(on: parent, prepare: prepare, completion: completion)
+        PullUpdateSheet(action: .create(publish)).begin(
+            on: parent, scope: scope, prepare: prepare, completion: completion)
     }
 
     private func begin(
-        on parent: NSWindow, prepare: @escaping Prepare, completion: @escaping (PullUpdateResult) -> Void
+        on parent: NSWindow, scope: CommitTopics.Scope, prepare: @escaping Prepare,
+        completion: @escaping (PullUpdateResult) -> Void
     ) {
         guard parent.attachedSheet == nil else { return }
+        topicScope = scope
         parent.beginSheet(panel) { [self] _ in
             loading?.cancel()
             if let lastResult { completion(lastResult) }
@@ -117,9 +131,12 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
         primary.isHidden = true
         primary.target = self
         primary.action = #selector(confirm)
+        linkedFile.isHidden = true
+        linkedFile.target = self
+        linkedFile.action = #selector(includeLinked)
         ReviewSheetLayout.install(stack, in: panel)
         let buttons = ReviewSheetLayout.footer(
-            leading: [back, open], progress: progress, cancel: cancel, primary: primary)
+            leading: [back, open, linkedFile], progress: progress, cancel: cancel, primary: primary)
         for row in [title, status, buttons] as [NSView] {
             addRow(row)
         }
@@ -140,12 +157,21 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
         loading = Task {
             do {
                 let draft = try await prepare()
+                try Task.checkCancellation()
+                let scope = topicScope
+                let scan = Task.detached(priority: .userInitiated) {
+                    (CommitTopics(draft, scope: scope), PullLinkedFiles(draft))
+                }
+                let (topics, links) = await withTaskCancellationHandler(
+                    operation: { await scan.value }, onCancel: { scan.cancel() })
                 guard !Task.isCancelled, let parent = panel.sheetParent else { return }
+                self.links = links
+                if !topics.parts.isEmpty { availableTopics = topics }
                 progress.indicate(nil)
                 show(draft, in: parent)
             } catch {
                 guard !Task.isCancelled, panel.sheetParent != nil else { return }
-                if let message = Self.retryableReadMessage(error) {
+                if let message = GitHubReviewError.retryableReadMessage(error) {
                     progress.indicate(nil)
                     retryPreparation = prepare
                     primary.title = pullRequestString("retry")
@@ -162,7 +188,11 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
     private func show(_ draft: PullUpdatePreview, in parent: NSWindow) {
         guard !draft.files.isEmpty else { return fail(PullUpdateError.changeRequired) }
         guard creating == (draft.number == nil) else { return fail(PullUpdateError.updateChanged) }
-        let multiple = creating || draft.files.count > 1
+        let automatic =
+            availableTopics.map {
+                $0.matched || $0.initialTopicMissing || $0.parts.count > draft.files.count
+            } ?? false
+        let multiple = creating || draft.files.count > 1 || automatic
         let size = parent.contentLayoutRect.size
         let minimum: CGFloat = multiple ? 780 : 520
         let minimumHeight: CGFloat = creating ? 520 : 440
@@ -189,7 +219,12 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
         summary.stringValue = draft.message
         summary.setPullFieldReadOnly(draft.pendingCommit != nil)
         summary.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        let message = NSStackView(views: [NSTextField(labelWithString: pullUpdateString("summary")), summary])
+        titleRow.addArrangedSubview(NSTextField(labelWithString: pullUpdateString("summary")))
+        titleRow.addArrangedSubview(summary)
+        if !automatic, let topics = availableTopics, topics.parts.count > 1 {
+            titleRow.addArrangedSubview(
+                NSButton(title: commitTopicString("separate"), target: self, action: #selector(groupByTopic)))
+        }
         let row = draft.selection.first ?? 0
         if multiple {
             let list = PullUpdateFileList(draft)
@@ -225,17 +260,19 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
             addRow(NSStackView(views: [singleFile, path]), at: 1)
             addRow(session.view, at: 2)
         }
-        addRow(message, at: 3)
+        addRow(titleRow, at: 3)
         addRow(author, at: 4)
         session.view.setContentHuggingPriority(.init(1), for: .vertical)
         panel.contentView?.layoutSubtreeIfNeeded()
         fileList?.scrollRowToVisible(row)
         preview = draft
-        inspect(row)
+        if automatic { groupByTopic() } else { inspect(row) }
         guard preview != nil else { return }
         if let commit = draft.pendingCommit {
             freezeSelection()
             offerRetry(commit, key: "pending")
+        } else if topicSelection != nil {
+            panel.makeFirstResponder(cancel)
         } else if let fileList {
             panel.makeFirstResponder(fileList)
         } else {
@@ -245,7 +282,82 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
         validate()
     }
 
+    @objc private func groupByTopic() {
+        guard !writing, !publishing, let draft = preview, var topics = availableTopics,
+            let list = fileList, let scroll = list.enclosingScrollView,
+            let header = list.controls.superview as? NSStackView
+        else { return }
+        if draft.pendingCommit == nil && topicScope.requested == nil {
+            let paths = Set(draft.selectedFiles.map { Data($0.path.utf8) })
+            for index in topics.parts.indices {
+                topics.parts[index].included = paths.contains(Data(topics.parts[index].edit.path.utf8))
+            }
+            topics.updateTitles(from: draft)
+            if customMessage, topics.groups.count == 1 {
+                topics.groups[0].title = message
+                topics.groups[0].automatic = false
+            }
+        }
+        let selection = TopicSelection(topics, draft: draft)
+        topicSelection = selection
+        availableTopics = nil
+        fileList = nil
+        titleRow.isHidden = true
+        let sidebar = NSHostingView(rootView: CommitTopicSidebar(model: selection))
+        sidebar.sizingOptions = []
+        sidebar.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        review.removeArrangedSubview(scroll)
+        scroll.removeFromSuperview()
+        header.removeArrangedSubview(list.controls)
+        list.controls.removeFromSuperview()
+        header.insertArrangedSubview(topicCount, at: 0)
+        review.insertArrangedSubview(sidebar, at: 0)
+        topicCount.font = .preferredFont(forTextStyle: .headline)
+        let proportional = sidebar.widthAnchor.constraint(equalTo: review.widthAnchor, multiplier: 0.32)
+        proportional.priority = .defaultHigh
+        NSLayoutConstraint.activate([
+            proportional, sidebar.widthAnchor.constraint(greaterThanOrEqualToConstant: 242),
+            sidebar.widthAnchor.constraint(lessThanOrEqualToConstant: 360),
+            topicCount.widthAnchor.constraint(equalTo: sidebar.widthAnchor),
+            sidebar.heightAnchor.constraint(equalTo: review.heightAnchor),
+        ])
+        selection.changed = { [weak self] inspect in self?.refreshTopics(inspect: inspect) }
+        refreshTopics(inspect: true)
+    }
+
+    private func refreshTopics(inspect: Bool) {
+        guard !writing, !publishing, let draft = preview, let selection = topicSelection else { return }
+        let topics = selection.value
+        let updated = topics.applying(to: draft)
+        preview = updated
+        topicCount.stringValue = String(
+            format: commitTopicString("selected"), updated.topics.count, topics.parts.filter(\.included).count)
+        if inspect, let focus = topics.focus {
+            guard let file = try? topics.inspection(in: updated) else {
+                return finish(pullUpdateString("previewFailure"))
+            }
+            path.font = ReviewSheetLayout.pathFont
+            path.stringValue = file.path + (focus.included ? "" : " · " + commitTopicString("excluded"))
+            path.toolTip = path.stringValue
+            session.showCheckpoint(
+                root: draft.root, path: file.path, original: file.original, current: file.current,
+                excerpt: "",
+                labels: (commitTopicString("previous"), commitTopicString("next")),
+                rendering: session.isReady ? nil : .rendered)
+            if session.reviewContexts.isEmpty { return finish(pullUpdateString("previewFailure")) }
+            if let passage = topics.inspectedPassage(in: file),
+                let reader = session.reviewContexts.first(where: { $0.side == passage.side })?.reader,
+                let range = reader.assistantDisplayRange(forSourceRange: passage.range)
+            {
+                reader.revealRange(range)
+                session.followPassage(reader, range: range)
+            }
+        }
+        validate()
+    }
+
     private func inspect(_ row: Int) {
+        guard topicSelection == nil else { return }
         guard !writing, let draft = preview, draft.files.indices.contains(row) else { return }
         let file = draft.files[row]
         path.font = ReviewSheetLayout.pathFont
@@ -274,12 +386,30 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
         validate()
     }
 
-    private func freezeSelection(_ frozen: Bool = true) {
-        singleFile.isEnabled = !frozen
-        fileList?.freeze(frozen)
+    @objc private func includeLinked() {
+        guard !writing, !publishing, localCommit == nil, let draft = preview,
+            let index = links?.missing(in: draft)
+        else { return }
+        if let topicSelection {
+            let ids = topicSelection.value.parts.filter {
+                $0.edit.path.utf8.elementsEqual(draft.files[index].path.utf8)
+            }.map(\.id)
+            topicSelection.include(Set(ids), true)
+        } else {
+            fileList?.includeAndInspect(index)
+        }
     }
 
-    private var message: String { summary.stringValue.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private func freezeSelection(_ frozen: Bool = true) {
+        if frozen { linkedFile.isHidden = true }
+        singleFile.isEnabled = !frozen
+        fileList?.freeze(frozen)
+        topicSelection?.frozen = frozen
+    }
+
+    private var message: String {
+        preview?.topics.first?.message ?? summary.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
 
     func controlTextDidChange(_ notification: Notification) {
         if notification.object as? NSTextField === summary { customMessage = true }
@@ -287,7 +417,7 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
     }
 
     private func writeDetails() {
-        guard let fileList else { return }
+        guard fileList != nil || topicSelection != nil else { return }
         panel.makeFirstResponder(nil)
         writing = true
         let form: PullRequestComposer
@@ -298,8 +428,10 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
             form.onValidation = { [weak self] _ in self?.validate() }
             composer = form
         }
-        form.suggestTitle(message)
-        fileList.showCheckedFiles(true)
+        form.suggestTitle(preview?.suggestedTopicTitle ?? message)
+        fileList?.showCheckedFiles(true)
+        topicSelection?.details = true
+        for item in titleRow.arrangedSubviews.dropFirst(2) { item.isHidden = true }
         replaceReviewPane(session.view, with: form)
         path.font = .systemFont(ofSize: 12, weight: .medium)
         path.stringValue = pullUpdateString("details")
@@ -319,15 +451,21 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
     }
 
     @objc private func returnToReview() {
-        guard writing, !publishing, frozenDetails == nil, let composer, let fileList else { return }
+        guard writing, !publishing, frozenDetails == nil, let composer else { return }
         panel.makeFirstResponder(nil)
         replaceReviewPane(composer, with: session.view)
-        fileList.showCheckedFiles(false)
+        fileList?.showCheckedFiles(false)
+        topicSelection?.details = false
+        for item in titleRow.arrangedSubviews.dropFirst(2) { item.isHidden = false }
         writing = false
         back.isHidden = true
         primary.title = pullUpdateString("continue")
-        inspect(fileList.selectedRow)
-        panel.makeFirstResponder(fileList)
+        if let fileList {
+            inspect(fileList.selectedRow)
+            panel.makeFirstResponder(fileList)
+        } else {
+            refreshTopics(inspect: true)
+        }
         validate()
     }
 
@@ -345,7 +483,17 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
                 preview.unsavedTabs > 0
                 ? String(format: pullUpdateString("unsavedTabs"), preview.unsavedTabs)
                 : pullUpdateString("eligible")
-            if preview.selection.isEmpty {
+            let unsaved = preview.unsavedTabs > 0 ? " " + eligibility : ""
+            if let topicSelection, preview.selection.isEmpty {
+                status.stringValue =
+                    commitTopicString(topicSelection.value.initialTopicMissing ? "unmatched" : "empty") + unsaved
+            } else if topicSelection != nil
+                && (preview.topics.isEmpty
+                    || preview.topics.contains(where: { !PullUpdatePreview.isValidSummary($0.message) }))
+            {
+                primary.isEnabled = false
+                status.stringValue = commitTopicString("invalid")
+            } else if preview.selection.isEmpty {
                 status.stringValue = pullUpdateString("chooseFiles") + " " + eligibility
             } else if !PullUpdatePreview.isValidSummary(message) {
                 primary.isEnabled = false
@@ -360,12 +508,23 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
                     primary.isEnabled = false
                     status.stringValue = pullRequestString("invalidDetails")
                 } else {
-                    status.stringValue = pullUpdateString("createHelp")
+                    status.stringValue =
+                        topicSelection == nil ? pullUpdateString("createHelp") : commitTopicString("create")
                 }
+            } else if topicSelection != nil {
+                status.stringValue = commitTopicString("explain") + unsaved
             } else {
                 let key = creating ? "chooseForBranch" : (preview.files.count == 1 ? "onlyFile" : "checkedFiles")
                 status.stringValue = pullUpdateString(key) + " " + eligibility
             }
+        }
+        linkedFile.isHidden = true
+        if let index = links?.missing(in: preview), localCommit == nil, primary.isEnabled {
+            let path = preview.files[index].path
+            let warning = String(format: handoffString("missingLinked"), path)
+            status.stringValue += " " + warning
+            linkedFile.setAccessibilityHelp(warning)
+            linkedFile.isHidden = writing
         }
         // AppKit can clear the Return equivalent when the field editor takes focus.
         if primary.isEnabled {
@@ -376,18 +535,17 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
 
     @objc private func confirm() {
         guard !publishing, primary.isEnabled, !primary.isHidden else { return }
-        // A double-click or held shortcut must never send the next step or retry a write.
-        if let event = panel.currentEvent,
-            (event.type == .keyDown && event.isARepeat) || (event.type == .leftMouseUp && event.clickCount > 1)
-        {
-            return
-        }
+        guard panel.beginReviewAction() else { return }
         if let retryPreparation { return load(retryPreparation) }
-        guard let preview else { return }
-        if creating && !writing { return writeDetails() }
-        panel.makeFirstResponder(nil)
         validate()
         guard primary.isEnabled else { return }
+        guard let preview else { return }
+        if topicSelection != nil {
+            guard !preview.topics.isEmpty, (try? preview.topicFiles()) != nil else {
+                return fail(PullUpdateError.updateChanged)
+            }
+        }
+        if creating && !writing { return writeDetails() }
         let text = message
         let submit: @MainActor () async throws -> PullUpdateResult
         let retry = localCommit
@@ -403,6 +561,11 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
             back.isHidden = true
             submit = { try await publish(preview, text, details, retry) }
         }
+        if let topicSelection, topicSelection.value.focus?.included == false,
+            let first = topicSelection.value.parts.first(where: \.included)
+        {
+            topicSelection.inspect(first)
+        }
         publishing = true
         freezeSelection()
         summary.stringValue = text
@@ -411,6 +574,7 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
         cancel.isEnabled = false
         status.stringValue = pullUpdateString(
             creating ? (retry == nil ? "creating" : "retrying") : (retry == nil ? "publishing" : "pushing"))
+        if preview.topics.count > 1 && retry == nil { status.stringValue = commitTopicString("progress") }
         progress.indicate(status.stringValue)
         Task {
             do {
@@ -428,7 +592,10 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
                 case .branchPushed(let sha):
                     offerRetry(sha, key: "branchPushed", retry: "retryCreation")
                 case .pushed(let sha):
-                    finish(description("pushed", sha))
+                    finish(
+                        preview.topics.count > 1
+                            ? String(format: commitTopicString("finished"), preview.topics.count)
+                            : description("pushed", sha))
                 case .indexFailure(let sha):
                     finish(description("indexFailure", sha))
                 case .committed(let sha):
@@ -462,16 +629,9 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
             cancel.title = gitHubReviewString("Done")
         }
         if refresh { inspect(row) }
-        report(description(key, sha))
+        report(key == "pending" && topicSelection != nil ? commitTopicString("retry") : description(key, sha))
         primary.title = pullUpdateString(retry)
         validate()
-    }
-
-    private static func retryableReadMessage(_ error: Error) -> String? {
-        guard let failure = error as? GitHubReviewError,
-            [.offline, .rateLimited, .cannotRead, .signIn, .insufficientAccess].contains(failure)
-        else { return nil }
-        return failure.message
     }
 
     private func fail(_ error: Error) {
@@ -484,7 +644,7 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
         let editBranch = writing && (issue == .branchExists || issue == .invalidBranch)
         if let localCommit {
             finish(description("retained", localCommit) + " " + errorMessage)
-        } else if preview != nil, editBranch || Self.retryableReadMessage(error) != nil {
+        } else if preview != nil, editBranch || GitHubReviewError.retryableReadMessage(error) != nil {
             // These failures precede commit creation. Restore the exact draft,
             // then require another explicit confirmation and full validation.
             frozenDetails = nil
@@ -617,6 +777,15 @@ private final class PullUpdateFileList: NSTableView, NSTableViewDataSource, NSTa
         // A full reload would move the highlighted file back to the first row.
         let rows = row.map { IndexSet(integer: $0) } ?? IndexSet(files.indices)
         reloadData(forRowIndexes: rows, columnIndexes: [0])
+    }
+
+    func includeAndInspect(_ index: Int) {
+        guard !frozen, isEnabled, let row = rows.firstIndex(of: index) else { return }
+        checked.insert(index)
+        updateControls(row: row)
+        onInclude?(checked)
+        selectRowIndexes([row], byExtendingSelection: false)
+        scrollRowToVisible(row)
     }
 
     @objc private func changeAll(_ button: NSButton) {

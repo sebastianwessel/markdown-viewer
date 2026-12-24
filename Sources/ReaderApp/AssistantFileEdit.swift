@@ -6,6 +6,7 @@ struct AssistantFileEdit {
     let item: AssistantEvidence
     let replacement: String
     let review: String
+    let passages: [(AssistantEvidence, String)]
 
     init?(
         passage: AssistantEvidence, replacement: String, proposals: [AssistantFindings.Item], source: String,
@@ -62,6 +63,7 @@ struct AssistantFileEdit {
             changes.append("− " + quote.quote + "\n\n+ " + value)
         }
         let span = NSRange(start..<position)
+        passages = edits
         item = AssistantEvidence(
             number: number, quote: text.substring(with: span), sourceRange: span,
             markerRange: markerRange)

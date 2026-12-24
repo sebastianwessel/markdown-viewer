@@ -1,5 +1,141 @@
 # Verification
 
+## Following one decision
+
+24 December 2026 on this Mac · MD-WRITE · MD-WINDOW-DESIGN · MD-REVIEW-ASSISTANT · MD-REVIEW-PULL · MD-CONNECTED-REVIEW
+
+### A reader finds a difference
+
+- Mounted windows exercised explicit folder access across launch, selection in unsaved drafts, local search and return from Comments. Fresh courier instructions gave conflicting four- and six-hour limits. Search kept the result tab and Draft a question prefilled the differing passages. Scope checks covered replaced directories, nested repositories, hidden files, links and ignored paths. A separate filesystem check reproduced a missing visible subfolder after a hidden file. Restricting the enumerator’s skip operation to directories fixed the missing results.
+- Replayed the independent review examples. Five of six differing pairs appeared under Worth checking, up from one. The check found short durations, a German permission change, rewording with a shared subject, a contradiction and a table value. It still missed “Return unused items within 14 days of delivery.” paired with “We accept unopened goods for a month after they arrive.” Equivalent durations, different locations and historical material did not appear as actionable differences. A vague instruction without an owner or date did not generate a finding. These are individual cases, not a population estimate.
+- Refreshing the first 512 of 522 synthetic pages kept the same tasks. Continue checking reached all 522 and found all 520 tasks. In Atlas the local review covered 15 pages, surfaced two possible differences and one proposed clarification, and separated 24 tasks and 26 related topics. The unit suggestion came from a linked source.
+- A controlled response with one valid and one ambiguous proposed edit reported one of two ready. A second question kept the first answer. Regression tests covered partial saves, later edits, undo, setup recovery, unselected material and changed sources.
+
+### Live decisions and follow-up
+
+Used Codex `gpt-6.1-terra` with low reasoning on fictional material in temporary copies. Times are individual observations including the app exercise. `Tests/KnowledgeEvaluation/README.md` and `Tests/DiscoveryEvaluation/README.md` describe the separate opt-in runs.
+
+| Journey | Observation | Elapsed |
+| --- | --- | --- |
+| Atlas pilot | With just the document, Terra explained the factor of 1,000 between seconds and milliseconds. With the answer and settings it proposed both corrections. Reviewed, undid, restored, saved and checked the cited result. | 29.27 s |
+| Atlas comments | An earlier attempt proposed just one edit. The test stopped before writing. After clarifying the instruction to account for every selected comment, the repeat proposed both edits, kept unselected notes out and verified both saved instructions. | 16.46 s |
+| New museum shuttle notices | Terra asked for confirmation before replacing the provisional weekday time. Approved both English and French edits, exercised undo and redo, saved together and rechecked both sources. Weekdays changed to 18:45 and 18 h 45. Sunday times remained 18:15 and 18 h 15. | 21.35 s |
+| Atlas Explore | Visited a citation and returned. The selection, draft and chat survived Edit, Compare and Read. Asked a follow-up, accepted the canvas proposal, undid, restored, saved and rechecked. The two displayed responses took 5.79 and 4.21 seconds. | 18.47 s |
+
+### Handoff and limits
+
+- The full coverage run across four bundles reported 1,348 tests, 1,336 passed, 12 opt-in skips and no failures. Changed-line Swift formatting, localization for nine languages, the spec check with 49 scenarios, Atlas fixtures, casks, workflow and website checks passed.
+- In the same four-comment fixture, the centers of the topic checkbox and group Assistant action were about 73% of the content width apart before and 25% after, measured on 818-pixel copies. The group action works without checking each row. This is a layout measurement, not an observed reduction in mouse travel.
+- A focused run completed 117 tests with one opt-in skip and zero failures. Ran that read-only GitHub check separately against [PR #10](https://github.com/sebastianwessel/markdown-viewer/pull/10). It returned two changed files, four resolved line discussions, ten replies and two broader messages in 4.04 seconds. No GitHub writes. Controlled responses and temporary Git repositories exercised linked new files, role checks, topic publication, recovery after interruption and reply drafts.
+- Captured the native Atlas review in light, dark and compact layouts and inspected the refreshed guide in Chrome at 390 and 1,310 CSS pixels. The direct arm64 app and ZIP passed release preparation and Launch Services opened Field Notes. The executable recorded macOS 26.0 and SDK 27.3. It is locally signed without Developer ID or notarization.
+- Still outstanding are independent-account delivery and interruption on GitHub, VoiceOver with a person, native-speaker review and a usability comparison with people unfamiliar with Git. Unsent replies retained after a revision change last only in the running session. Saving several files is sequential. A failure leaves earlier saves intact and the remaining work in drafts.
+
+## Draft continuity and Assistant recovery
+
+24 December 2026 on this Mac · MD-WRITE · MD-WINDOW-DESIGN · MD-REVIEW-ASSISTANT · MD-REVIEW-PULL · MD-CONNECTED-REVIEW
+
+- Mounted readers used French text with CRLF, inline formatting and Unicode, an untitled Japanese document, and temporary nested Git repositories. Read and Compare kept disk bytes untouched. Undo, Redo, the selected passage and editor survived a Comments visit. A local save during Comments retired the obsolete diff without moving focus. An existing editor was revealed before receiving input from another tab.
+- Checked the local save label from Work, Comments and Pull Requests. A request opened alongside an existing draft retained the original folder grant and did not edit the draft. All 44 focused workspace and source-selection tests passed.
+- The first full run across four bundles exercised 1,316 tests with 11 opt-in skips and no failures. Follow-up work changed the request lifecycle, transcript layout and suggestion checks. The targeted checks below cover those changes.
+- On the first live attempts Codex Terra sometimes asked for a value already present in a draft. It had a separate definition of the unit. The revised instructions check whether the subject and conditions match before combining passages and preserve the distinction between a draft and approved guidance. A clarification leaves the question and files together. A proposal that fails source validation offers another attempt without changing text.
+- The focused run passed 34 tests. With two selected Atlas comments, Terra proposed edits to both documents in 4.85 seconds and answered the saved recheck in 4.30 seconds. The complete exercise took 15.61 seconds. In the repeat it took 16.06 seconds, including provider calls of 5.09 and 4.66 seconds. Both runs exercised approval, an unchanged disk before save, Undo and Redo and a recheck of the two saved instructions. These are observations on this Mac. A model can still return a question or make a mistake.
+- The final 158 tests passed, including both live journeys. Explore took 17.15 seconds for the complete exercise. The first answer used two cited sources, with local search taking 302 ms and the model taking 3.78 seconds. The follow-up reused the sources and took 3.75 seconds of model time. Visiting a source, returning to the editor and changing between Compare and Read retained the selection and conversation. The paper comparison led to a draft, Undo, Redo, Save and a verified recheck.
+- A mounted regression reproduced a late suggestion behind the composer. After laying out the transcript before revealing the new action, the card cleared the composer and a person reading older replies kept their position. Separate tests exercised Stop during discovery and source verification, late results, provider failure, partial review recovery and cancelling before a proposal opens.
+- The read-only check on GitHub PR #10 returned four conversations, ten replies and two other messages, two changed files and four resolved threads. No public comment, commit, push or release was made.
+- The direct 0.4.0 arm64 build passed signature and release preparation checks. It is locally signed without Developer ID or notarization. The executable recorded macOS 26.0 and SDK 27.3. Five download tests passed with the final ZIP and checksum. The ZIP contained no Atlas files. Separate Launch Services instances presented a window with no file, with Field Notes and with the Atlas folder from the checkout.
+- Rendered the eight Mermaid diagrams in [workspace journeys](workspace-journeys.md) through the project renderer with no warnings. In-process panel captures do not include every system-composited control. VoiceOver, separate accounts, disrupted real publication, Store signing and a second Mac remain unverified in this pass.
+
+## Topic review and publication
+
+December 24, 2026 on this Mac. The native decision card was exercised at compact and wide widths in English and German using an isolated answer. Inspected in-process captures of the Atlas answer, adjustment, defer, decline, empty folder, pull request picker and a two-topic comparison. Some system materials and selected labels are absent in these captures. A compact-window failure placed the last action behind the composer. The mounted check now verifies the comparison action receives a pointer hit after declining and restoring.
+
+Using copies of the two audited Atlas pages, live Codex with the Terra model and low reasoning completed the selected-comments workflow in 26.6 seconds and the Explore continuity workflow in 15.1 seconds. The former applied proposals to both drafts, checked disk before save, undid and redid them and rechecked the two complete gateway instructions. The latter retained a question and selection across source visits, Edit, Compare and Read, followed by canvas approval, undo, redo, save and recheck. Timings describe these runs only.
+
+On the follow-up run the live Comments flow passed again in 18.4 seconds, including the private topic and approved edits on the two original comments. The mounted offline test then verified the saved two-file proposal projects into one topic without leaking the private name. On a separate live read of [Atlas PR #10](https://github.com/sebastianwessel/markdown-viewer/pull/10) the report kept both files, all four resolved discussions, ten replies and two other messages. No PR text was shared with a model.
+
+The coverage run exercised 1,276 tests across four bundles with 11 opt-in skips and no failures. Subsequent targeted runs covered the final decision controls, topic matches, filters, multi-file approvals, partial commit retries, editable titles and the new-request Back path. The last focused run passed 88 tests. Rechecked the welcome action, compact PR details and mixed selection indicator in the native captures. Site, spec and localization checks passed across all nine locales.
+
+Built the direct 0.4.0 package. The ZIP passed `scripts/prepare-release.sh` with a local ad-hoc signature, macOS 26.0 minimum and SDK 27.3. Verified separate Launch Services processes presented windows without a document, with Field Notes and with Atlas. The first two test processes closed and the Atlas instance was left available. Swift formatting checks passed for changed lines and new files.
+
+Local Git checks use a disposable receiver and controlled GitHub responses. They exercise a new request and an update, disjoint edits to the same Unicode line, intermediate commits, an unchecked change, existing staging, a rejected push and retry. They do not publish to the project. Verify a fresh two-account GitHub handoff, the native compositor, VoiceOver announcements and right-to-left layouts on a desktop. Restarting after a failed push can require inspecting local history in a Git client. The app does not reconstruct a private topic sequence it cannot verify.
+
+## Document tabs and empty folders
+
+24 December 2026 · MD-OPEN · MD-BROWSE-DOCS · MD-NAVIGATE · MD-WRITE · MD-WINDOW-DESIGN
+
+- Mounted AppKit readers through the app’s actual open path. Checked the first file’s visible native tab bar, a second file, reuse, a heading link, Back and Forward through repeated visits, branching, saved and dirty editing, and undoable edits retained in their original tab. Closing the final file returned to its folder. A file opened without an explicit folder grant still had no grant after closing. An explicitly opened folder retained its scope, including Comments, after a visit to a different project.
+- Inspected the mounted dark folder state. AppKit initially copied the previous file’s inspector into the empty folder. Collapsing it removed the second “Choose a document” prompt. In-process capture omits native tab chrome and composited glass. Checked tab selection and visibility using the native tab group.
+- Exercised Cancel and Discard on the native unsaved sheet and verified the original bytes. An actual click on the standard close button exposed a different AppKit action path from the menu command. Both passed after separating those paths. The Atlas PR fixture also exposed a return destination invalidated by an independent chat refresh. Bound it to the report’s pinned input and repeated the source visit with capture enabled.
+- Full coverage run before the last refinements passed 1,246 cases. Ten opt-in checks were skipped. These include live provider and GitHub requests. After the last changes, all 53 focused AppKit tests passed, including Atlas PR return and the standard close button. The workflow, website, Swift formatting for the tab changes and whitespace checks passed.
+- Built the direct app and validated the locally signed ZIP with the release preparation script. Launch Services reported a visible window for each new process started without a document, with Field Notes and with Atlas. This verified window presentation. Remaining manual checks include VoiceOver traversal, tab dragging and detachment, full-screen behavior and different system tab preferences.
+
+## Native comment workspace
+
+[Design and follow-up work](workspace-journeys.md) · [Reader contract](reader.md#work-comments-and-pull-requests)
+
+24 December 2026 · MD-WINDOW-DESIGN · MD-REVIEW-PRIVATE · MD-REVIEW-PULL · MD-REVIEW-ASSISTANT
+
+- Exercised the native toolbar at minimum width and with an unsaved edit. Returning from Comments restored the selection, Undo and file controls. A failing canvas return test exposed a view being marked as suspended before it was detached. Reversed the order and verified the same view and its close handler survive the trip.
+- Inspected native in-process captures of the toolbar and dark Comments list. Hid the file inspector while reading local comments and restored it on return. The window server declined full-window capture. The in-process captures omit some composited material and selected toolbar text.
+- Ran the mounted Atlas workflow with a controlled response. Selected two comments across the pilot and settings, checked that unselected private comments stayed out of the request, cancelled and reopened the proposal, applied both selected edits to unsaved drafts, saved and rechecked. Checked stale sources and replaced folders. Tested first-click discussion during provider discovery and cancellation when the chat is hidden.
+- The checkout fixture initially lacked an author. Supplied the matching identity and tested the other reader with the same checkout. Confirmed the role restriction, discussion ordering, account changes, separate outgoing copies and the local working-tree overview in the focused suite.
+
+- The full Swift coverage run passed 1,242 cases across four bundles with eight opt-in checks skipped. After the last copy change, 44 focused cases passed with the live PR read skipped in that group. The live checks below run separately. Workflow validation checked nine languages and 49 acceptance scenarios.
+
+### Real comments and responses
+
+The two checks use different data. No GitHub conversation went to a provider. Neither check posts to GitHub.
+
+- **Comments to saved changes.** Ran `AtlasCodexTests.testSelectedCommentsThroughSavedRecheck` with `MD_ATLAS_COMMENTS_CODEX=1`. On temporary copies of the audited public Atlas pilot and settings, chose two of four synthetic local comments. The test required the exact preview, prompt, source bytes and Codex `gpt-6.1-terra` at low reasoning. The first call took 5.01 seconds. The returned changes specified 30 seconds in the gateway instruction and definition, leaving the search timeout alone. Verified the two changes before approving them. Checked unchanged disk contents, Undo and Redo on both drafts, saved and checked the stale review. The second call took 3.88 seconds and cited both saved sentences. The mounted test took 14.97 seconds. These are observations from one run. One comment supplied the value and unit, so this measures application and verification of a clarification.
+- **Review wording.** The captured proposal called those private comments a team decision. Changed the disclosure to Comments and verified it contains both selected questions without unselected text. A team decision retains its separate wording and validation.
+- **Read a real review.** Ran `PullReviewReportTests.testLiveConversationPreservesEveryMessage` with `MD_READ_REVIEW_URL` set to [Atlas PR #10](https://github.com/sebastianwessel/markdown-viewer/pull/10). The app loaded four line discussions, ten replies and two nonempty general or review messages, matching GitHub's timeline. The first read lacked the head commit locally. Fetched the PR head into the Git object cache without changing branches. At `bce8042c`, the pinned report had two files, four resolved discussions and none open. All inline message identities and reply order matched. This read took 3.96 seconds.
+- Built the direct 0.4.0 package and ran `scripts/prepare-release.sh` against the locally signed ZIP. Verified macOS 26.0 minimum and SDK 27.3. Launch Services opened a new instance with the local Atlas folder and the process presented a visible window. The examples remained unchanged.
+- Remaining checks include a fresh handoff between two real accounts, VoiceOver, composited glass and recovery across a relaunch during partial delivery. New posts, PR creation and pushes were exercised with controlled clients only.
+
+## Comment-driven study (earlier prototype)
+
+24 December 2026 · [Current design](workspace-journeys.md)
+
+- Followed a private question and an explicitly retained Assistant example through two proposed edits, a simulated PR, two suggestions, a rewritten change, a disagreement, reviewer comparison and resolution. Checked the private question was absent on the other Mac.
+- Loaded an existing request. Sent a separately worded question outside the changed lines as a general comment, received an answer and kept the original private. Added a new reply during a preview. The obsolete preview could not send. The draft survived and was reviewed again.
+- Checked overlapping questions, preservation of a quote when the passage changed during composition, a deferred draft and a narrow dark view. Inspected the German study in Playwright. The example uses simulated identities, messages and prepared text. It supports one request per session and clears on reload.
+- At the time of this study the native reader still had separate highlighting and review controls. The prototype made no provider or GitHub calls. See the native checks above for current evidence.
+
+## Reading through team review
+
+24 December 2026 · Earlier iteration of the two-person study, before private marks were replaced with comments.
+
+- Used Playwright with the German study. Marked two excerpts, retained a private note through publication, withheld a reviewer draft, edited one suggestion and kept the other passage with a reason. The returning reviewer saw the change since an explicit checkpoint and the explanation beside the unchanged text.
+- Excluded a file, added it to the same simulated request later and checked that a preview from before that update could no longer send. Closing one thread retained its local draft and allowed a separate answer through. Sending a review left the earlier checkpoint intact. Rechecked a draft after a new question and sent an answer without changing the revision.
+- Inspected a wide light view and narrow dark view. Exercised keyboard activation of a mark, removal and restoration of edited wording, and checked horizontal fit at 405 CSS pixels. Rendered all six Mermaid diagrams with ReaderRendering without warnings and inspected the new flow.
+- Current behavior differs from the study. The reader guide describes creating a PR from saved files and reopening after an update. In source, `GitHubReviewSheet` distinguishes pending and submitted outcomes internally but returns selected drafts for both. `ReviewWorkspace.openGitHub` can display “GitHub review sent.” for either. Preserve the outcome through the callback. Also verify the author can see summary-only questions when no inline comment exists.
+- These are simulated people in one browser session. They use prepared suggestions and an in-memory copy of published passages. Native private capture and recovery, simultaneous clients, provider calls, real GitHub delivery, offline recovery, VoiceOver and first-time user trials remain open. No live review was sent.
+- The repository checks for the existing app passed. Swift coverage reported 1,227 passes, eight skips and no failures. The direct build, locally signed archive, release preparation and project workflow checks passed. They do not establish native support for this proposal.
+
+## Workspace design study
+
+24 December 2026 · [Proposal and five Mermaid diagrams](workspace-journeys.md) · [Interactive German example](workspace-walkthrough.html)
+
+- Replayed the local search split on the separate Atlas handover exercise. In `team-review/shift.md` line 7, the 371-character paragraph yields 313 characters ending in “pause the ” and 58 beginning “handover and tell the duty lead.” The relevant three sentences fit in 185 characters. These measurements describe this example. `PassageLibrary` splits at whitespace, `RelatedPassageIndex` suppresses a second match on the same line and `EvidenceExcerpt` can display additional text. `ExploreAnchor` captures the selected sentence, while `ExploreChat` and `AssistantSources` can carry the incomplete related range. This reproduces the boundary, without the original ranking, payload or provider session.
+- Traced provider decisions. `AssistantConsent` admits routine Git requests. `ExploreAnchor` and `ExploreChat` classify a committed side as a snapshot. `ReviewAssistant` requires a single-use decision for that context. Snapshot approval is deliberate under the current contract. This explains a possible repeat prompt, without identifying which dialog the person saw. A separate second opinion, broader data and a chat replacement are different decisions.
+- Traced a known PR opening the number field in `PullRequestWorkspace`. `PullReviewReport` already groups replies. The design proposes reusing that report and retaining its own state across file visits.
+- Rendered the five diagrams with the local ReaderRendering module. Shortened an edge label after a layout warning and rendered again without diagnostics. Reviewed the shapes and paths. Ran all four simulated journeys in Chrome via Playwright. Checked the explanation, source comparison and return, editable comment and proposed wording, draft Undo, saving and returning, and a resolved discussion at narrow width. Inspected light and dark views. Checked keyboard activation and return focus, both walkthrough links, and the difference between a restricted sentence and explicit inclusion of the checklist.
+- Current-tree regression checks passed. Swift coverage ran 1,235 cases across four bundles with 1,227 passes and eight opt-in skips. The direct app build and local release preparation verified the locally signed ZIP. Workflow and spec checks passed. These checks cover existing behavior. The proposed interactions are confined to the study.
+- Still open for implementation are a controlled payload comparison, live explanation quality, equivalent consent behavior on a mounted comparison and selection, actual AppKit focus and VoiceOver, draft restoration, account changes, GitHub delivery and usability with first-time readers. The example uses simulated content. It does not exercise a live provider or a real PR.
+
+## Review journeys
+
+24 December 2026 · MD-CONNECTED-REVIEW · MD-KNOWLEDGE · MD-REVIEW-PULL · MD-REVIEW-SUMMARY · MD-REVIEW-ASSISTANT
+
+- A separate live run with the app in German used Codex `gpt-6.1-terra` at low reasoning. Only the two approved Atlas excerpts were in scope. The first turn took 5.723 s including 0.473 s for search and 3.976 s in the model call. The follow-up took 4.888 s including 4.565 s in the model call. Both responses cited the instruction and definition. The second returned “Set the request timeout to 30 seconds.” within a German explanation. Source visit and return, unsaved editing, switching Compare and Read, review on the canvas, Undo, Redo, save and exact local recheck passed on temporary copies. These are observations from one session, without a performance threshold.
+- The mounted Atlas test used controlled provider output and copies of the pilot and settings. The cited reply opened the paper comparison, visited a source and returned to the same canvas. Opening the draft kept the original on disk, supported Undo and Redo and saved only the intended change. A separate CRLF fixture checked the selected replacement, saved text and linked definition.
+- The inline preview tests exercised scrolling, resizing, stale turns and cancellation. Inspected English and German captures, including a narrow dark document and the light sheet. The paper tests exercised distinct revisions of one file, multiple marks, the second mark’s scroll position, keyboard movement, header-edge clicks and zoom restoration.
+- A local repository with controlled GitHub feedback exercised reviewer and checked-out author paths for the same change. One opened an editable suggestion and one an unsaved editor. Both preserved the working file. Tests cover a different account, repository, branch at the same commit, changed definition, whole-line quoting and fenced suggestions in outgoing review data. No outgoing review was posted. The generic comparison test retained an unrelated wording suggestion after duplicate questions merged.
+- Reviewed and dismissed findings advance in display order. Tests exercise reopening, closing the overview, switching source and returning, and partial results. The checkmark does not change Markdown or a GitHub discussion.
+- The full direct test rerun reported 1,235 cases, eight opt-in skips and no failures. The previous run exposed an order-dependent outline test. Reproduced the exact sequence and corrected it to activate the real table action and check both repeated headings and history. After the final typography change, 24 targeted checks with the German locale passed, including a noneditable full document with Live styling, precise mark navigation and no active links. Inspected mounted AppKit content captures. Window-server screenshots were unavailable.
+- The direct release build, ZIP validation, checksum, local signature verification and packaged Launch Services test passed. The executable reports macOS 26.0 minimum and SDK 27.3. The workflow check validated 49 scenarios and nine localizations. No release or GitHub review was published.
+- Remaining manual evidence includes VoiceOver listening, real account changes during an open review and a live multi-user GitHub submission. The separate earlier Terra and GitHub exercise below predates these changes.
+
 ## Atlas decision and review tabs
 
 24 December 2026 · MD-KNOWLEDGE · MD-CONNECTED-REVIEW · MD-REVIEW-PULL · MD-REVIEW-ASSISTANT

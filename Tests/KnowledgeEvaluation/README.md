@@ -63,3 +63,18 @@ MD_ATLAS_CODEX=1 xcrun xctest -XCTest ReaderAppTests.AtlasCodexTests/testPilotCl
 ```
 
 It analyzes a temporary copy of Atlas’s product clarity guide, answers the timeout question with the settings page included, checks both proposed sentences in the review sheet, exercises undo and redo, saves the copies and requests citations from both updated files. The original examples must match the pinned public bytes. A model can miss the question or propose different text. Unexpected edits stop the check before approval.
+
+## From selected comments to checked drafts
+
+The two optional tests below use the same signed Codex installation and Terra model gate. Each test sends selected fictional comments, two saved documents and the requested recheck. The provider may ask for confirmation before proposing edits. The tests verify each outgoing request against its approved input. They reject missing pages, invented paths, edits outside the intended passages and unexpected wording before applying anything. Only temporary copies are edited.
+
+Use the same explicit permission and account precautions as the preceding live test. Run these separately so the opt-in flags only apply to their own fixture.
+
+```sh
+MD_ATLAS_COMMENTS_CODEX=1 xcrun swift test --force-resolved-versions --filter AtlasCodexTests.testSelectedCommentsThroughSavedRecheck
+MD_NOTICES_CODEX=1 xcrun swift test --force-resolved-versions --filter AtlasCodexTests.testNewBilingualNoticesThroughGroupedSave
+```
+
+The first test combines the instruction and its definition in Atlas. The second uses English and French shuttle notices with identical starting times on weekdays and Sundays. The changed time must apply to weekdays only. Both exercises check undo and redo before saving. The bilingual case uses the grouped save action. Only a separate, explicit recheck asks the provider about the new wording. Timings are observations, with no speed cutoff for quality.
+
+The provider-free tests in `KnowledgeMaintenanceTests`, `KnowledgeFlowTests`, `AssistantReplyTests`, `WorkspaceToolbarTests` and `PullReviewReportTests` cover the corresponding local actions and failure cases. Git publication tests use temporary repositories and simulated GitHub responses.

@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 import ReaderRendering
 import XCTest
+
 @testable import ReaderApp
 
 final class GitInspectionTests: XCTestCase {
@@ -76,8 +77,13 @@ final class GitInspectionTests: XCTestCase {
             XCTAssertEqual(menu.item(withTitle: PullRequestWorkspace.Action.create.title) != nil, gitHub)
             XCTAssertEqual(menu.item(withTitle: PullRequestWorkspace.Action.comments.title) != nil, gitHub)
             XCTAssertEqual(menu.item(withTitle: pullRequestString("createFromFiles")) != nil, gitHub)
-            let pull = reader.window?.toolbar?.items.first { $0.itemIdentifier.rawValue == "openPullRequest" }
-            XCTAssertEqual(pull?.isHidden, !gitHub)
+            let destinations =
+                reader.window?.toolbar?.items.first {
+                    $0.itemIdentifier == ReaderToolbar.workspaceID
+                } as? NSToolbarItemGroup
+            XCTAssertEqual(
+                destinations?.subitems.contains { $0.label == ReaderWorkspaceDestination.reviews.title }, gitHub)
+            XCTAssertEqual(destinations?.selectedIndex, 0)
         }
         try await waitForReview { reader.changedFiles[doc.path] != nil }
         verify(gitHub: false)
@@ -257,7 +263,10 @@ final class GitInspectionTests: XCTestCase {
         XCTAssertEqual(options.root.path, root.path)
         XCTAssertEqual(options.source, "docs/review")
         XCTAssertTrue(options.branches.contains { $0.ref == "refs/heads/main" && $0.name == "main" && !$0.isRemote })
-        XCTAssertTrue(options.branches.contains { $0.ref == "refs/remotes/origin/main" && $0.name == "origin/main" && $0.isRemote })
+        XCTAssertTrue(
+            options.branches.contains {
+                $0.ref == "refs/remotes/origin/main" && $0.name == "origin/main" && $0.isRemote
+            })
         XCTAssertFalse(options.branches.contains { $0.ref == "refs/remotes/origin/HEAD" })
 
         let comparison = try await inspection.snapshot(for: guide, baseline: .branch("refs/heads/main"))
@@ -338,7 +347,8 @@ final class GitInspectionTests: XCTestCase {
         defer { controller.close() }
         let window = try XCTUnwrap(controller.window)
         let split = try XCTUnwrap(window.contentViewController as? NSSplitViewController)
-        let session = try XCTUnwrap(split.splitViewItems.compactMap { $0.viewController as? DocumentReviewSession }.first)
+        let session = try XCTUnwrap(
+            split.splitViewItems.compactMap { $0.viewController as? DocumentReviewSession }.first)
         XCTAssertEqual(controller.reader.documentProperties?.items?.first?.key, "status")
         XCTAssertFalse(controller.reader.textView.string.contains("status"))
         let selected = (controller.reader.textView.string as NSString).range(of: "current")
@@ -359,7 +369,8 @@ final class GitInspectionTests: XCTestCase {
         XCTAssertTrue(session.hasPropertyChanges)
         let added = (compared.textView.string as NSString).range(of: "current")
         let visibleAddition = try XCTUnwrap(added.location == NSNotFound ? nil : added.location)
-        XCTAssertNotNil(compared.textView.textStorage?.attribute(.underlineStyle, at: visibleAddition, effectiveRange: nil))
+        XCTAssertNotNil(
+            compared.textView.textStorage?.attribute(.underlineStyle, at: visibleAddition, effectiveRange: nil))
         XCTAssertTrue(controller.reader.textView.string.contains("current"))
         XCTAssertFalse(controller.reader.textView.string.contains("previous"))
         controller.toggleChanges(nil)
@@ -390,7 +401,8 @@ final class GitInspectionTests: XCTestCase {
         defer { controller.close() }
         let window = try XCTUnwrap(controller.window)
         let split = try XCTUnwrap(window.contentViewController as? NSSplitViewController)
-        let session = try XCTUnwrap(split.splitViewItems.compactMap { $0.viewController as? DocumentReviewSession }.first)
+        let session = try XCTUnwrap(
+            split.splitViewItems.compactMap { $0.viewController as? DocumentReviewSession }.first)
         let sidebar = try XCTUnwrap(split.splitViewItems.first?.viewController as? ReviewSidebar)
         let base = GitComparisonBaseline.branch("refs/heads/main")
         controller.toggleChanges(nil)
@@ -400,9 +412,10 @@ final class GitInspectionTests: XCTestCase {
         session.setDisplayMode(.inline)
 
         let pickers = descendants(of: sidebar.comparisonFooter.view).compactMap { $0 as? NSPopUpButton }
-        let picker = try XCTUnwrap(pickers.first { popup in
-            popup.itemArray.contains { $0.representedObject as? GitComparisonBaseline == base }
-        })
+        let picker = try XCTUnwrap(
+            pickers.first { popup in
+                popup.itemArray.contains { $0.representedObject as? GitComparisonBaseline == base }
+            })
         let branch = try XCTUnwrap(picker.itemArray.first { $0.representedObject as? GitComparisonBaseline == base })
         let pick = try XCTUnwrap(picker.action)
         picker.select(branch)
@@ -418,9 +431,10 @@ final class GitInspectionTests: XCTestCase {
         scope.selectItem(at: 1)
         let filter = try XCTUnwrap(scope.action)
         XCTAssertTrue(NSApp.sendAction(filter, to: scope.target, from: scope))
-        let changes = try XCTUnwrap(sidebarViews.compactMap { $0 as? NSOutlineView }.first {
-            $0.tableColumns.first?.identifier.rawValue == "repositoryFile"
-        })
+        let changes = try XCTUnwrap(
+            sidebarViews.compactMap { $0 as? NSOutlineView }.first {
+                $0.tableColumns.first?.identifier.rawValue == "repositoryFile"
+            })
         let files = sidebar.repositoryNavigation.files
         XCTAssertEqual(changes.numberOfChildren(ofItem: files), 2)
         let offlineRow = try XCTUnwrap(
@@ -444,9 +458,10 @@ final class GitInspectionTests: XCTestCase {
         try await waitForReview {
             controller.documentURL == guide && session.focusedReader !== controller.reader
         }
-        let working = try XCTUnwrap(picker.itemArray.first {
-            $0.representedObject as? GitComparisonBaseline == .workingTree
-        })
+        let working = try XCTUnwrap(
+            picker.itemArray.first {
+                $0.representedObject as? GitComparisonBaseline == .workingTree
+            })
         picker.select(working)
         XCTAssertTrue(NSApp.sendAction(pick, to: picker.target, from: picker))
         try await waitForReview {
@@ -463,7 +478,9 @@ final class GitInspectionTests: XCTestCase {
         _ = NSApplication.shared
         let guide = root.appendingPathComponent("Guide.md")
         let next = root.appendingPathComponent("Next.md")
-        let repeated = (0..<35).map { "Paragraph \($0) describes a distinct working procedure and enough text for wrapping.\n\n" }.joined()
+        let repeated = (0..<35).map {
+            "Paragraph \($0) describes a distinct working procedure and enough text for wrapping.\n\n"
+        }.joined()
         let inserted = (0..<12).map { "New instruction \($0) should appear only in the current revision.\n\n" }.joined()
         let old = "# Guide\n\n" + repeated + "## Earlier wording\n\n" + repeated + "## Finish\n\n" + repeated
         let new = "# Guide\n\n" + repeated + "## Updated wording\n\n" + inserted + repeated + "## Finish\n\n" + repeated
@@ -516,8 +533,9 @@ final class GitInspectionTests: XCTestCase {
         XCTAssertEqual(session.renderMode, .rendered)
         XCTAssertEqual(session.displayMode, .sideBySide)
         let current = session.focusedReader
-        let prior = try XCTUnwrap(descendants(of: session.view).compactMap { $0 as? ReaderView }
-            .first { $0 !== current && $0 !== controller.reader })
+        let prior = try XCTUnwrap(
+            descendants(of: session.view).compactMap { $0 as? ReaderView }
+                .first { $0 !== current && $0 !== controller.reader })
         XCTAssertTrue(prior.textView.string.contains("Earlier wording"))
         XCTAssertFalse(prior.textView.string.contains("Updated wording"))
         XCTAssertTrue(current.textView.string.contains("Updated wording"))
@@ -528,7 +546,8 @@ final class GitInspectionTests: XCTestCase {
         let gutter = try XCTUnwrap(descendants(of: session.view).compactMap { $0 as? ComparisonGutter }.first)
         XCTAssertFalse(gutter.isHidden)
         XCTAssertEqual(gutter.frame.width, ComparisonGutter.width, accuracy: 1)
-        XCTAssertEqual(prior.frame.width + gutter.frame.width + current.frame.width, session.view.bounds.width, accuracy: 3)
+        XCTAssertEqual(
+            prior.frame.width + gutter.frame.width + current.frame.width, session.view.bounds.width, accuracy: 3)
         let earlierHeading = (prior.textView.string as NSString).range(of: "Earlier wording")
         prior.restoreScrollPosition(
             CGPoint(x: 0, y: try XCTUnwrap(prior.verticalPosition(for: earlierHeading)) - prior.contentInsets.top - 10))
@@ -601,7 +620,9 @@ final class GitInspectionTests: XCTestCase {
         XCTAssertFalse(path.visibleRect.isEmpty)
         XCTAssertFalse(current.documentVisibleRect.isEmpty)
         XCTAssertEqual(prior.frame.width, current.frame.width, accuracy: 1)
-        XCTAssertFalse(session.view.convert(path.bounds, from: path).intersects(session.view.convert(modeControl.bounds, from: modeControl)))
+        XCTAssertFalse(
+            session.view.convert(path.bounds, from: path).intersects(
+                session.view.convert(modeControl.bounds, from: modeControl)))
         window.setContentSize(NSSize(width: 1200, height: 760))
         window.contentView?.layoutSubtreeIfNeeded()
         try selectSegment("reviewControls.layout", 0)
@@ -807,8 +828,7 @@ extension GitInspectionTests {
         var captured: ReviewNote?
         prior.reader.selectionActions = {
             ReaderSelectionActions(
-                commentTitle: "Comment", highlightTitle: "Highlight", comment: { captured = prior.capture() },
-                highlight: {})
+                commentTitle: "Comment", comment: { captured = prior.capture() })
         }
         defer { prior.reader.selectionActions = nil }
         session.commentOnChange(at: 0)
@@ -854,15 +874,15 @@ extension GitInspectionTests {
         var selected = ""
         current.reader.selectionActions = {
             ReaderSelectionActions(
-                commentTitle: "Comment", highlightTitle: "Highlight",
+                commentTitle: "Comment",
                 comment: {
                     selected = current.capture()?.anchor.quote ?? ""
-                }, highlight: {})
+                })
         }
         defer { current.reader.selectionActions = nil }
         model.show(index, comment: true)
         XCTAssertTrue(selected.contains("5 minutes"))
-        model.checked.insert(index)
+        model.markChecked(index, true, snapshot: id)
         session.setDisplayMode(.inline)
         model.show(link, comment: false)
         XCTAssertEqual(model.selected, link)

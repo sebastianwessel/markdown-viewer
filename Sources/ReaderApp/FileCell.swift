@@ -113,7 +113,7 @@ final class FileCell: NSTableCellView {
     required init?(coder: NSCoder) { nil }
 }
 
-private struct FileMarker {
+struct FileMarker {
     let description: String
     let symbol: String
     let color: NSColor

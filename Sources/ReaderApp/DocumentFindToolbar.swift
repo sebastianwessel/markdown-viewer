@@ -6,6 +6,18 @@ import ReaderRendering
 @MainActor
 final class ReaderHostWindow: NSWindow {
     private(set) weak var lastFocusedReader: ReaderView?
+    // AppKit highlights the red button even when a menu command simulates
+    // a close. A real click goes directly to the standard button action.
+    private var performingTabClose = false
+    var closingWindow: Bool {
+        !performingTabClose && standardWindowButton(.closeButton)?.isHighlighted == true
+    }
+
+    override func performClose(_ sender: Any?) {
+        performingTabClose = sender == nil || sender as? NSButton !== standardWindowButton(.closeButton)
+        defer { performingTabClose = false }
+        super.performClose(sender)
+    }
 
     /// Notes can select a passage on either side while the sidebar keeps focus.
     /// Editing a marker alone must not adopt a different, stale selection.
@@ -136,6 +148,13 @@ final class DocumentFindToolbar: NSObject, NSSearchFieldDelegate {
         let items = displaced
         displaced = []
         for item in items { item.isHidden = false }
+    }
+
+    // At narrow widths Find can temporarily own the entire toolbar.
+    // Release that ownership before another surface takes its place.
+    func leaveDocument() {
+        if toolbarItem?.searchField.currentEditor() != nil { toolbarItem?.endSearchInteraction() }
+        restoreToolbar()
     }
 
     func controlTextDidEndEditing(_ notification: Notification) {

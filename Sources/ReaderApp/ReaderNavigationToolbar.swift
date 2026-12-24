@@ -1,6 +1,40 @@
 import AppKit
 import ReaderRendering
 
+/// A destination can change without altering the file's presentation or
+/// draft. The last destination requires an eligible review or repository.
+enum ReaderWorkspaceDestination: String, CaseIterable {
+    case work, comments, reviews
+
+    var title: String {
+        switch self {
+        case .work: localized("work", table: "WorkspaceNavigation")
+        case .comments: localized("comments", table: "CommentCollection")
+        case .reviews: localized("pulls", table: "RepositoryNavigation")
+        }
+    }
+    var help: String { localized(rawValue + "Help", table: "WorkspaceNavigation") }
+
+    var symbol: String {
+        switch self {
+        case .work: "doc.text"
+        case .comments: "bubble.left.and.bubble.right"
+        case .reviews: "arrow.triangle.pull"
+        }
+    }
+}
+
+@MainActor
+extension ReaderWindow {
+    @objc func navigateWorkspace(_ item: NSMenuItem) {
+        guard let value = item.representedObject as? String,
+            let destination = ReaderWorkspaceDestination(rawValue: value),
+            !isWelcome, canVisitWorkspaceSource
+        else { return }
+        showWorkspace(destination)
+    }
+}
+
 /// Segment indices depend on the edition.
 /// Keep each label, symbol and action tied to the same mode in every layout.
 enum ReaderDocumentMode {

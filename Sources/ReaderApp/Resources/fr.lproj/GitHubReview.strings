@@ -56,3 +56,13 @@
 "updateSuggestion" = "Mettre à jour la suggestion";
 "removeSuggestion" = "Supprimer la suggestion";
 "uncertain" = "GitHub n’a pas confirmé la révision. Vérifiez la demande de tirage avant de réessayer. L’instantané local a été conservé.";
+"copyText" = "Reprendre le texte du commentaire";
+"teamMessage" = "Écrire à l’équipe";
+"copyHelp" = "Seuls vos messages figureront dans l’aperçu. Les commentaires d’origine restent privés.";
+"fillCopies" = "Rédigez un message pour chaque commentaire sélectionné.";
+"editCopies" = "Modifier les messages";
+"conversation" = "Discussion de la demande";
+"incomplete" = "Certains commentaires ou avis manquent. Actualisez pour réessayer.";
+"askOpen" = "Examiner les discussions ouvertes";
+"askThread" = "Demander à l’assistant";
+"askAll" = "Examiner ces messages";

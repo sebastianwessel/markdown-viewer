@@ -1,0 +1,17 @@
+"group" = "对评论分组";
+"byTopic" = "按主题";
+"byFile" = "按文件";
+"find" = "搜索主题、评论或文件";
+"select" = "选择主题";
+"deselect" = "取消选择主题";
+"actions" = "主题操作";
+"assign" = "设置主题…";
+"rename" = "重命名主题…";
+"name" = "主题名称";
+"existing" = "选择已有主题";
+"automatic" = "使用自动主题";
+"failed" = "部分主题无法更新。请查看最新评论并重试。";
+"accepted" = "已在草稿中接受";
+"adjusted" = "已在草稿中调整";
+"shared" = "私密主题";
+"keep" = "留空可保留每条评论的原有主题。";

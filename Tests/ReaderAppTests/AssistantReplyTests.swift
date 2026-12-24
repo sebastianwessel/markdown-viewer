@@ -1,5 +1,6 @@
 import AppKit
 import CoreGraphics
+import ReaderRendering
 import XCTest
 
 @testable import ReaderApp
@@ -47,6 +48,22 @@ final class AssistantReplyTests: XCTestCase {
         ])
         let result = try reply.review(batch, answer: answer, source: source, project: project)
         XCTAssertTrue(result.partial)
+        XCTAssertEqual(result.turn.unmatchedEdits, [1, 2, 0, 0, 0, 2, 1, 1])
+        XCTAssertTrue(result.turn.answer.hasPrefix(flowString("ready", 2, 10)))
+        XCTAssertFalse(result.turn.answer.contains("Timer review"))
+        for citation in result.turn.evidence {
+            XCTAssertEqual(
+                (result.turn.answer as NSString).substring(with: citation.markerRange), "[\(citation.number)]")
+        }
+        let model = AssistantOverview()
+        model.canEdit = true
+        model.reviewProposals(result.turn, source: source, project: project, partial: result.partial)
+        let review = try XCTUnwrap(
+            AssistantProposalReview(model: model, index: 0, project: project, document: urls.first, source: source))
+        let notice = try XCTUnwrap(review.unmatchedNotice)
+        XCTAssertTrue(notice.contains(assistantDecisionString("unknown")))
+        XCTAssertTrue(notice.contains("Operations/Timer.md"))
+        XCTAssertEqual(review.selected.count, 2)
         let findings = AssistantFindings.analysis(result.turn, source: source, project: project)
         XCTAssertEqual(findings.items.map(\.replacement), [fix, fix])
         XCTAssertTrue(result.turn.evidence.allSatisfy { $0.projectRevision == project.revision })
@@ -134,6 +151,79 @@ final class AssistantReplyTests: XCTestCase {
         chat.panel.question.string = answer
         chat.textDidChange(Notification(name: NSText.didChangeNotification, object: chat.panel.question))
         XCTAssertNil(chat.unsentQuestion)
+    }
+
+    func testClarificationKeepsItsFilesAndASecondAnswerCanProduceReviewableEdits() async throws {
+        let urls = try fixtures()
+        let chat = try await chat(urls.first)
+        try start(chat)
+        chat.includeFilesInReply([urls.other])
+        let panel = chat.panel
+        let question = "Which wording is approved for both editions?"
+        let response = try json([change(1), change(2)])
+        var calls = 0
+        chat.services.localProposal = { prompt in
+            calls += 1
+            if calls == 1 { return #"{"summary":"Which wording is approved for both editions?","changes":[]}"# }
+            XCTAssertTrue(prompt.contains(question))
+            XCTAssertTrue(prompt.contains(self.answer))
+            XCTAssertTrue(prompt.contains("Use the full form in both editions."))
+            if calls == 2 { return #"{"summary":"Which environments?","changes":[]}"# }
+            XCTAssertTrue(prompt.contains("Which environments?"))
+            XCTAssertTrue(prompt.contains("Production only."))
+            return response
+        }
+        try send(panel.submit)
+        try await wait { panel.ready }
+        XCTAssertFalse(panel.replyBanner.isHidden)
+        XCTAssertEqual(panel.replyTitle.stringValue, question)
+        XCTAssertTrue(panel.transcript.textView.string.contains(question))
+        XCTAssertEqual(chat.project?.files.map(\.url), [urls.first, urls.other])
+        XCTAssertTrue(panel.question.string.isEmpty)
+        XCTAssertTrue(panel.recovery.isHidden)
+        XCTAssertNil(chat.proposalReview)
+        panel.question.string = "Use the full form in both editions."
+        chat.textDidChange(Notification(name: NSText.didChangeNotification, object: panel.question))
+        try send(panel.submit)
+        try await wait { panel.ready }
+        XCTAssertEqual(calls, 2)
+        XCTAssertEqual(panel.replyTitle.stringValue, "Which environments?")
+        panel.question.string = "Production only."
+        chat.textDidChange(Notification(name: NSText.didChangeNotification, object: panel.question))
+        XCTAssertTrue(chat.sharedContent.contains(answer))
+        try send(panel.submit)
+        try await wait { panel.ready }
+        XCTAssertEqual(calls, 3)
+        XCTAssertTrue(panel.replyBanner.isHidden)
+        XCTAssertEqual(chat.analysis.findings.items.filter(\.isProposal).count, 2)
+        XCTAssertEqual(try Data(contentsOf: urls.first), Data(line.utf8))
+    }
+
+    func testUnmatchedSuggestionPreservesAnswerAndRetriesOnlyOnRequest() async throws {
+        let urls = try fixtures()
+        let chat = try await chat(urls.first)
+        try start(chat)
+        let rejected = try json([change(1, before: "a passage that does not exist")])
+        let accepted = try json([change(1)])
+        var calls = 0
+        chat.services.localProposal = { _ in
+            calls += 1
+            return calls == 1 ? rejected : accepted
+        }
+        let panel = chat.panel
+        try send(panel.submit)
+        try await wait { panel.ready }
+        XCTAssertEqual(panel.question.string, answer)
+        XCTAssertEqual(panel.status.stringValue, replyString("unverified"))
+        XCTAssertFalse(panel.recovery.isHidden)
+        XCTAssertEqual(calls, 1)
+        XCTAssertNil(chat.proposalReview)
+        try send(panel.recovery)
+        try await wait { panel.ready }
+        XCTAssertEqual(calls, 2)
+        XCTAssertTrue(panel.recovery.isHidden)
+        XCTAssertEqual(chat.analysis.findings.items.filter(\.isProposal).count, 1)
+        XCTAssertEqual(try Data(contentsOf: urls.first), Data(line.utf8))
     }
 
     func testAnswerThenAddFilesAndReviewBothChangesWithoutWriting() async throws {
@@ -370,6 +460,89 @@ final class AssistantReplyTests: XCTestCase {
     }
 
     #if !APP_STORE
+        func testPrepareChangesFromCitedAnswerKeepsScopeAndOpensReview() async throws {
+            try XCTSkipIf(CGSessionCopyCurrentDictionary() == nil, "Requires a window session.")
+            _ = NSApplication.shared
+            let urls = try fixtures()
+            let reader = try XCTUnwrap(ReviewAssistant(document: urls.first, markdown: nil, diff: nil, selection: line))
+            let suite = UUID().uuidString
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+            reader.services.defaults = defaults
+            reader.services.availability = { .unsupported }
+            reader.services.discover = { [.init(provider: .codex, executable: URL(fileURLWithPath: "/stub/codex"))] }
+            defaults.set(AssistantModel.external(.codex).preference, forKey: AssistantModel.defaultKey)
+            reader.services.confirm = { _, _ in .alertFirstButtonReturn }
+            let input = try AssistantPassage(
+                url: urls.first, bytes: Data(contentsOf: urls.first), range: NSRange(0..<line.utf16.count))
+            let selection = try XCTUnwrap(AssistantProject(passages: [input]))
+            let host = NSWindow(
+                contentRect: CGRect(x: 0, y: 0, width: 420, height: 640), styleMask: [.titled], backing: .buffered,
+                defer: false)
+            host.isReleasedWhenClosed = false
+            defer {
+                reader.proposalReview?.close()
+                reader.close()
+                host.close()
+                defaults.removePersistentDomain(forName: suite)
+            }
+            let view = try XCTUnwrap(reader.embedExploration(selection, question: nil, validate: { true }))
+            reader.validateExploreFiles = { $0.revision == selection.revision }
+            host.contentView = view
+            host.setContentSize(NSSize(width: 420, height: 640))
+            host.orderBack(nil)
+            reader.setChatVisible(true)
+            let panel = reader.panel
+            let document = RelatedPassage(
+                url: urls.first, bytes: input.bytes, range: input.range,
+                quote: line, heading: nil, metadata: "", reason: .selection, score: 0)
+            panel.transcript.setEvidence(
+                EvidencePages(
+                    source: document, related: [], widget: true, embedded: true,
+                    presentCanvas: { _ in true }, onOpen: { _ in }))
+            try await wait { panel.ready }
+            let result = try json([change(1)])
+            var requests = [String]()
+            reader.services.answer = { prompt, _ in
+                requests.append(prompt)
+                return requests.count == 1 ? "A duration needs a unit. [[cite:\(self.line)]]" : result
+            }
+            XCTAssertTrue(reader.prepareDraft("We use seconds. Why might this instruction confuse the cashier?"))
+            try send(panel.submit)
+            try await wait { panel.ready }
+            XCTAssertTrue(panel.transcript.offersPreparation)
+            XCTAssertFalse(panel.transcript.textView.string.contains(assistantString("View sources")))
+            view.layoutSubtreeIfNeeded()
+            let transcript = panel.transcript
+            let text = transcript.textView
+            let marker = (text.string as NSString).range(of: "[1]")
+            guard marker.location != NSNotFound else { return XCTFail("The checked citation is missing") }
+            let token = try XCTUnwrap(text.textStorage?.attribute(.link, at: marker.location, effectiveRange: nil))
+            var navigated = false
+            transcript.onCitation = { _, _ in navigated = true }
+            XCTAssertTrue(transcript.textView(text, clickedOnLink: token, at: marker.location))
+            XCTAssertFalse(navigated)
+            let peek = try XCTUnwrap(transcript.citationPreview)
+            XCTAssertTrue(peek.isShown)
+            peek.close()
+            XCTAssertTrue(reader.prepareDraft("Don't overwrite this"))
+            reader.prepareFromExplanation()
+            XCTAssertEqual(panel.question.string, "Don't overwrite this")
+            XCTAssertEqual(requests.count, 1)
+            panel.question.string = ""
+            reader.textDidChange(Notification(name: NSText.didChangeNotification, object: panel.question))
+            reader.prepareFromExplanation()
+            try await wait { panel.ready }
+            XCTAssertEqual(requests.count, 2)
+            let sent = try XCTUnwrap(requests.last)
+            XCTAssertTrue(sent.contains("A duration needs a unit."))
+            XCTAssertTrue(sent.contains("We use seconds."))
+            XCTAssertTrue(sent.contains("Why might this instruction confuse the cashier?"))
+            XCTAssertFalse(sent.contains("Don't overwrite this"))
+            XCTAssertFalse(sent.contains("Common"))
+            XCTAssertEqual(reader.proposalReview?.files.map(\.id), [urls.first])
+            XCTAssertEqual(try Data(contentsOf: urls.first), input.bytes)
+        }
+
         func testIncludingFilesNeedsFreshConsentAndRejectsReplacementDuringApproval() async throws {
             let urls = try fixtures()
             let chat = try await chat(urls.first, external: true)
@@ -449,7 +622,11 @@ final class AssistantReplyTests: XCTestCase {
         try await reviewTogether(saveFirst: false, atlas: true)
     }
 
-    private func reviewTogether(saveFirst: Bool, atlas: Bool = false) async throws {
+    func testAtlasCommentsToReviewedDraftsAndRecheck() async throws {
+        try await reviewTogether(saveFirst: false, atlas: true, fromComments: true)
+    }
+
+    private func reviewTogether(saveFirst: Bool, atlas: Bool = false, fromComments: Bool = false) async throws {
         try XCTSkipIf(CGSessionCopyCurrentDictionary() == nil, "AppKit sheets require a desktop session.")
         _ = NSApplication.shared
         var urls = try fixtures()
@@ -497,9 +674,6 @@ final class AssistantReplyTests: XCTestCase {
         try await wait { assistant.panel.ready }
         assistant.panel.providers.selectItem(withTitle: AssistantModel.onDevice.title)
         try send(assistant.panel.providers)
-        try start(assistant)
-        assistant.includeFilesInReply([urls.other])
-        let project = try XCTUnwrap(assistant.project)
         let original = "The request timeout is measured in seconds."
         let setting = "The request timeout is 30 seconds."
         let json = try json(
@@ -508,11 +682,52 @@ final class AssistantReplyTests: XCTestCase {
                     change(1), change(2, before: original, after: setting),
                     change(2, before: "Set the export timeout to 20 seconds.", after: "Hidden"),
                 ] : [change(1), change(2), change(2, before: "Café", after: "Hidden")])
-        assistant.services.localProposal = { _ in json }
-        try send(assistant.panel.submit)
-        try await wait { assistant.panel.ready }
-        assistant.reviewProposals(at: 0)
+        if fromComments {
+            owner.openedProjectRoot = urls.first.deletingLastPathComponent()
+            for (file, question) in [
+                (urls.first, "Which unit does the gateway use?"), (urls.other, "State the approved duration."),
+            ] {
+                let text = try String(contentsOf: file, encoding: .utf8)
+                let source = ReviewSource(digest: PassageAnchor.fingerprint(text), range: nil)
+                var note = ReviewNote(anchor: .document, comment: question, source: source, isDocument: true)
+                note.author = .local
+                let store = ReviewStore(document: file)
+                let hidden = ReviewNote(
+                    anchor: .document, comment: "Not shared with the provider", source: source, isDocument: true)
+                try store.update { $0 = [note, hidden] }
+                addTeardownBlock { _ = try? store.update { $0.removeAll() } }
+            }
+            assistant.services.localProposal = { prompt in
+                XCTAssertTrue(prompt.contains("Which unit does the gateway use?"))
+                XCTAssertTrue(prompt.contains("State the approved duration."))
+                XCTAssertFalse(prompt.contains("Not shared with the provider"))
+                return json
+            }
+            owner.showWorkspace(.comments)
+            let collection = owner.commentsWorkspace
+            try await wait { collection.items.count == 4 }
+            try await captureExploreWindow(try XCTUnwrap(owner.window), named: "atlas-comment-review")
+            let items = collection.items.filter { !$0.note.comment.hasPrefix("Not shared") }
+            XCTAssertEqual(items.count, 2)
+            try XCTUnwrap(collection.onAssistant)(items)
+            XCTAssertEqual(owner.workspaceDestination, .work)
+            try await wait { assistant.proposalReview != nil }
+        } else {
+            try start(assistant)
+            assistant.includeFilesInReply([urls.other])
+            assistant.services.localProposal = { _ in json }
+            try send(assistant.panel.submit)
+            try await wait { assistant.panel.ready }
+            assistant.reviewProposals(at: 0)
+        }
+        let project = try XCTUnwrap(assistant.project)
         let cancelled = try XCTUnwrap(assistant.proposalReview)
+        if fromComments {
+            XCTAssertEqual(cancelled.commentTopic, "")
+            cancelled.commentTopic = "Discarded private topic"
+        } else {
+            XCTAssertNil(cancelled.commentTopic)
+        }
         cancelled.close()
         try await wait { assistant.proposalReview == nil }
         XCTAssertTrue(siblings.isEmpty)
@@ -520,7 +735,17 @@ final class AssistantReplyTests: XCTestCase {
         let preview = try XCTUnwrap(assistant.proposalReview)
         XCTAssertEqual(preview.files.map(\.id), [urls.first, urls.other])
         XCTAssertEqual(preview.files[1].hunks.count, 2)
-        XCTAssertTrue(preview.summary.contains(answer))
+        if fromComments {
+            XCTAssertEqual(preview.commentTopic, "")
+            preview.commentTopic = "Gateway timing discussion"
+            let discussion = try XCTUnwrap(preview.discussion)
+            XCTAssertEqual(discussion.title, ReaderWorkspaceDestination.comments.title)
+            XCTAssertTrue(discussion.text.contains("Which unit does the gateway use?"))
+            XCTAssertTrue(discussion.text.contains("State the approved duration."))
+            XCTAssertFalse(discussion.text.contains("Not shared with the provider"))
+        } else {
+            XCTAssertTrue(preview.summary.contains(answer))
+        }
         preview.selected = saveFirst ? [0] : [0, 1]
         preview.close(.OK)
         try await wait { siblings.first?.writer?.hasChanges == true }
@@ -548,29 +773,102 @@ final class AssistantReplyTests: XCTestCase {
             XCTAssertTrue(second.editor.string.contains(setting))
             XCTAssertTrue(second.editor.string.contains("Set the export timeout to 20 seconds."))
             XCTAssertFalse(second.editor.string.contains("Hidden"))
-            for writer in [first, second] {
-                var saved: Bool?
-                writer.save(asCopy: false) { saved = $0 }
-                try await wait { saved != nil }
-                XCTAssertEqual(saved, true)
+            if fromComments {
+                for (file, replacement) in [(urls.first, fix), (urls.other, setting)] {
+                    let notes = try ReviewStore(document: file).load()
+                    XCTAssertEqual(notes.count, 2)
+                    XCTAssertEqual(notes.first?.author, .local)
+                    XCTAssertEqual(notes.first?.topic, "Gateway timing discussion")
+                    XCTAssertEqual(notes.first?.acceptedEdits.map(\.after), [replacement])
+                    XCTAssertNil(notes.last?.acceptedSuggestion)
+                    XCTAssertNil(notes.last?.topic)
+                }
+            }
+            if fromComments {
+                let group = try XCTUnwrap(first.guidance?.group)
+                XCTAssertTrue(second.guidance?.group === group)
+                XCTAssertEqual(Set(group.pending), [urls.first, urls.other])
+                XCTAssertTrue(group.checked.isEmpty)
+                let bar = try XCTUnwrap(
+                    first.host?.titlebarAccessoryViewControllers.compactMap { $0.view as? NSStackView }
+                        .flatMap(\.arrangedSubviews).first { $0.identifier?.rawValue == "DraftGuidanceAction" }
+                        as? NSButton)
+                XCTAssertFalse(bar.isHidden)
+                XCTAssertEqual(bar.title, assistantDecisionString("save", 2))
+                try send(bar)
+                try await wait { !group.busy }
+                XCTAssertEqual(group.checked, [urls.first, urls.other])
+                XCTAssertTrue(group.pending.isEmpty)
+                XCTAssertTrue(group.skipped.isEmpty)
+                let approvedBytes = try Data(contentsOf: urls.other)
+                let undo = try XCTUnwrap(second.editor.undoManager)
+                second.editor.breakUndoCoalescing()
+                XCTAssertTrue(
+                    second.editor.insertLiteral(
+                        "!", replacing: NSRange(location: second.editor.string.utf16.count, length: 0)))
+                second.editor.breakUndoCoalescing()
+                XCTAssertEqual(group.checked, [urls.first])
+                XCTAssertEqual(group.skipped, [urls.other])
+                undo.undo()
+                try await wait { !group.busy }
+                XCTAssertFalse(second.hasChanges)
+                XCTAssertEqual(group.checked, [urls.first, urls.other])
+                XCTAssertTrue(group.skipped.isEmpty)
+                XCTAssertEqual(second.guidance?.status, .saved)
+                XCTAssertEqual(try Data(contentsOf: urls.other), approvedBytes)
+            } else {
+                for writer in [first, second] {
+                    var saved: Bool?
+                    writer.save(asCopy: false) { saved = $0 }
+                    try await wait { saved != nil }
+                    XCTAssertEqual(saved, true)
+                }
             }
             XCTAssertTrue(assistant.analysis.stale)
             try send(assistant.panel.recovery)
             let current = try XCTUnwrap(assistant.project)
             XCTAssertTrue(current.current)
             XCTAssertEqual(current.files.map(\.url), [urls.first, urls.other])
+            if fromComments {
+                let root = urls.first.deletingLastPathComponent()
+                let files = zip(project.files, current.files).map { old, saved in
+                    PullUpdateFile(
+                        path: old.url.lastPathComponent, original: String(decoding: old.bytes, as: UTF8.self),
+                        current: String(decoding: saved.bytes, as: UTF8.self))
+                }
+                let publish = PullUpdatePreview(
+                    root: root, files: files, selection: [0], repository: "team/guide", number: 5, branch: "docs",
+                    head: String(repeating: "a", count: 40), login: "alex", email: "alex@example.invalid",
+                    pendingCommit: nil, pendingMessage: nil,
+                    base: .init(ref: "main", sha: String(repeating: "b", count: 40), repo: .init(name: "team/guide")))
+                let scope = CommitTopics.Scope(folder: root, requested: "Gateway timing discussion")
+                let selection = CommitTopics(publish, scope: scope).applying(to: publish)
+                XCTAssertEqual(selection.topics.count, 1)
+                XCTAssertEqual(selection.topics.first?.edits.map(\.replacement), [fix, setting])
+                XCTAssertFalse(selection.message.contains("Gateway timing discussion"))
+                XCTAssertEqual(try selection.topicFiles().map(\.current), files.map(\.current))
+            }
             var rechecked = false
             let expected = fix
             assistant.services.localAnswer = { prompt in
                 XCTAssertTrue(prompt.contains(expected))
                 XCTAssertTrue(prompt.contains(setting))
                 XCTAssertFalse(prompt.contains(original))
+                XCTAssertFalse(prompt.contains("Gateway timing discussion"))
                 rechecked = true
                 return "Both say 30 seconds. [[cite:" + expected + "]] [[cite:" + setting + "]]"
             }
-            assistant.panel.question.string = "Did I fix both request timeout instructions?"
-            assistant.textDidChange(Notification(name: NSText.didChangeNotification, object: assistant.panel.question))
-            try send(assistant.panel.submit)
+            if fromComments {
+                let recheck = try XCTUnwrap(assistant.panel.suggestions.arrangedSubviews.first as? NSButton)
+                XCTAssertEqual(recheck.title, assistantDecisionString("recheck"))
+                XCTAssertFalse(rechecked)
+                try send(recheck)
+            } else {
+                assistant.panel.question.string = "Did I fix both request timeout instructions?"
+                assistant.textDidChange(
+                    Notification(name: NSText.didChangeNotification, object: assistant.panel.question))
+                try send(assistant.panel.submit)
+            }
             try await wait { assistant.panel.ready }
             XCTAssertTrue(rechecked)
             XCTAssertTrue(assistant.panel.transcript.textView.string.contains("Both say 30 seconds."))
@@ -583,5 +881,23 @@ final class AssistantReplyTests: XCTestCase {
         second.editor.undoManager?.undo()
         XCTAssertFalse(second.hasChanges)
         XCTAssertTrue(second.editor.string.contains(line))
+        if !saveFirst {
+            let first = try XCTUnwrap(siblings[0].writer)
+            let group = try XCTUnwrap(first.guidance?.group)
+            XCTAssertEqual(group.skipped, [urls.other])
+            XCTAssertEqual(group.pending, [urls.first])
+            try Data("Changed on disk".utf8).write(to: urls.other)
+            group.advance(from: first, review: false)
+            try await wait { !group.busy }
+            XCTAssertEqual(group.conflicts, [urls.other])
+            XCTAssertEqual(try Data(contentsOf: urls.first), project.files[0].bytes)
+            try project.files[1].bytes.write(to: urls.other)
+            group.advance(from: first, review: false)
+            try await wait { !group.busy }
+            XCTAssertEqual(group.checked, [urls.first])
+            XCTAssertEqual(group.skipped, [urls.other])
+            XCTAssertEqual(try Data(contentsOf: urls.other), project.files[1].bytes)
+            XCTAssertEqual(try Data(contentsOf: urls.first), Data(fix.utf8))
+        }
     }
 }

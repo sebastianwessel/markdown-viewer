@@ -44,13 +44,14 @@ struct AssistantTurn {
 
     enum Result {
         case chat
+        case clarification(AssistantReply)
         case analysis(AssistantConversation.Turn, partial: Bool)
         case edits(AssistantConversation.Turn, partial: Bool)
 
         @MainActor
         func present(on model: AssistantOverview, source: String, project: AssistantProject?) -> Bool {
             switch self {
-            case .chat: return false
+            case .chat, .clarification: return false
             case .analysis(let turn, let partial):
                 model.load(source: source, turn: turn, partial: partial, project: project, background: true)
             case .edits(let turn, let partial):
@@ -65,8 +66,14 @@ struct AssistantTurn {
         if let replying, replying.canEdit {
             guard let source = conversation.contexts[scope] else { return nil }
             let result = try replying.review(answer, answer: question, source: source, project: project)
+            // An empty proposal list is a valid request for a human decision.
+            // Rejected edits instead need a visible recovery path.
+            if result.partial && result.turn.proposals.isEmpty { throw AssistantReply.Failure.unverified }
             conversation.append(result.turn, scope: scope, provider: provider)
-            return result.turn.proposals.isEmpty ? .chat : .edits(result.turn, partial: result.partial)
+            if result.turn.proposals.isEmpty {
+                return .clarification(replying.asking(result.turn.answer, after: question))
+            }
+            return .edits(result.turn, partial: result.partial)
         }
         guard
             let turn = conversation.append(

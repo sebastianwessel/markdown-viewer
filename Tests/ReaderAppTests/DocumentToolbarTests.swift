@@ -1,6 +1,7 @@
 import AppKit
 import ReaderRendering
 import XCTest
+
 @testable import ReaderApp
 
 @MainActor
@@ -54,6 +55,26 @@ final class DocumentToolbarTests: XCTestCase {
             XCTAssertEqual(source.title, writingString(live ? "sourceMode" : "liveMode"))
             XCTAssertEqual(mode.selectedIndex, live ? 0 : 1)
         }
+        let go = try XCTUnwrap(menu.item(withTitle: localized("Go"))?.submenu)
+        let comments = try XCTUnwrap(go.item(withTitle: ReaderWorkspaceDestination.comments.title))
+        let work = try XCTUnwrap(go.item(withTitle: ReaderWorkspaceDestination.work.title))
+        XCTAssertFalse(comments.isHidden)
+        XCTAssertEqual(comments.keyEquivalent, "2")
+        XCTAssertEqual(work.keyEquivalent, "1")
+        XCTAssertEqual(comments.keyEquivalentModifierMask, [.control, .command])
+        XCTAssertEqual(work.keyEquivalentModifierMask, [.control, .command])
+        XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(comments.action), to: comments.target, from: comments))
+        app.updateDocumentMenus(for: owner)
+        XCTAssertEqual(owner.workspaceDestination, .comments)
+        XCTAssertEqual(comments.state, .on)
+        XCTAssertTrue(save.isHidden && source.isHidden && format.isHidden)
+        XCTAssertNil(save.target)
+        XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(work.action), to: work.target, from: work))
+        app.updateDocumentMenus(for: owner)
+        XCTAssertEqual(owner.workspaceDestination, .work)
+        XCTAssertEqual(work.state, .on)
+        XCTAssertTrue(save.target === writer)
+        XCTAssertTrue(owner.writer === writer)
         owner.editMarkdown(nil)
         app.updateDocumentMenus(for: owner)
         XCTAssertTrue(save.isHidden && source.isHidden && format.isHidden)
@@ -206,20 +227,21 @@ final class DocumentToolbarTests: XCTestCase {
         defer { reader.close() }
         let toolbar = try XCTUnwrap(reader.window?.toolbar)
         let ids = toolbar.items.map { $0.itemIdentifier.rawValue }
-        #if APP_STORE
-            XCTAssertEqual(Array(ids.prefix(3)), ["filesSidebar", "history", "documentPath"])
-            XCTAssertFalse(ids.contains("openPullRequest"))
-            XCTAssertEqual((toolbar.items[4] as? NSToolbarItemGroup)?.subitems.count, 2)
-        #else
-            XCTAssertEqual(Array(ids.prefix(3)), ["filesSidebar", "history", "documentPath"])
-            XCTAssertEqual(ids[4], "compareDocument")
-            XCTAssertEqual(ids[6], "openPullRequest")
-            let modes = try XCTUnwrap(toolbar.items[4] as? NSToolbarItemGroup)
-            XCTAssertFalse(modes.isNavigational)
-            XCTAssertEqual(modes.subitems.count, 3)
-            XCTAssertEqual(modes.selectedIndex, 0)
-            XCTAssertFalse(reader.validateToolbarItem(toolbar.items[6]))
-        #endif
+        XCTAssertFalse(ids.contains("openPullRequest"))
+        let modes = try XCTUnwrap(
+            toolbar.items.first { $0.itemIdentifier == ReaderToolbar.compareID } as? NSToolbarItemGroup)
+        XCTAssertEqual(ids.prefix(4), ["filesSidebar", "history", "documentPath", "compareDocument"])
+        XCTAssertTrue(modes.subitems.allSatisfy { $0.image != nil && !$0.label.isEmpty })
+        XCTAssertEqual(modes.subitems.count, ReaderDistribution.current.supportsExternalTools ? 3 : 2)
+        XCTAssertEqual(modes.selectedIndex, 0)
+        let destinations = try XCTUnwrap(
+            toolbar.items.first { $0.itemIdentifier == ReaderToolbar.workspaceID } as? NSToolbarItemGroup)
+        XCTAssertEqual(
+            destinations.subitems.map(\.label),
+            [ReaderWorkspaceDestination.work.title, ReaderWorkspaceDestination.comments.title])
+        XCTAssertTrue(toolbar.centeredItemIdentifiers.contains(destinations.itemIdentifier))
+        XCTAssertFalse(toolbar.centeredItemIdentifiers.contains(modes.itemIdentifier))
+        XCTAssertEqual(destinations.selectedIndex, 0)
         XCTAssertTrue(ids.contains("askAssistant"))
         XCTAssertTrue(Set(ids).isDisjoint(with: ["shareDocument", "editDocument", "readingAppearance", "properties"]))
         let more = try XCTUnwrap(toolbar.items.first { $0.itemIdentifier.rawValue == "more" } as? NSMenuToolbarItem)
@@ -311,7 +333,10 @@ final class DocumentToolbarTests: XCTestCase {
         XCTAssertNotEqual(window.tabbingIdentifier, other.window?.tabbingIdentifier)
         XCTAssertEqual(window.tab.toolTip, file.path)
         var requested = false
-        original.onNewTab = { requested = true }
+        original.onOpenEmptyTab = {
+            requested = true
+            return nil
+        }
         original.newWindowForTab(nil)
         XCTAssertTrue(requested)
         XCTAssertEqual(original.documentURL, file)

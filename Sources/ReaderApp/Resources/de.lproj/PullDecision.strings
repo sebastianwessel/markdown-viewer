@@ -1,6 +1,6 @@
-"title" = "Teamentscheidung prüfen";
+"title" = "Änderungsvorschlag prüfen";
 "question" = "Frage";
-"decision" = "Vereinbarte Formulierung oder Entscheidung";
+"decision" = "Antwort zur Prüfung";
 "documents" = "Dokumente zur Prüfung";
 "related" = "Zugehöriges Dokument";
 "discussed" = "Hier besprochen";

@@ -1,4 +1,5 @@
 import AppKit
+import ReaderRendering
 import SwiftUI
 
 /// The canvas owns navigation only. Panning or enlarging a page never selects
@@ -6,6 +7,24 @@ import SwiftUI
 @MainActor
 final class EvidenceLens {
     weak var viewport: EvidenceViewport?
+    private var prepared: EvidencePapers?
+
+    // Stepping between marks should not parse every paper on the board again.
+    func papers(source: RelatedPassage, related: [RelatedPassage], focus: NSRange?, revision: String?) -> EvidencePapers
+    {
+        if let prepared, prepared.focus == focus, prepared.revision == revision,
+            prepared.items.count == related.count + 1,
+            zip(prepared.items, [source] + related).allSatisfy({ old, new in
+                old.sameSource(as: new) && old.quote.utf8.elementsEqual(new.quote.utf8)
+                    && old.sourceLine == new.sourceLine && old.heading == new.heading && old.metadata == new.metadata
+            })
+        {
+            return prepared
+        }
+        let pages = EvidencePapers(source: source, related: related, focus: focus, revision: revision)
+        prepared = pages
+        return pages
+    }
 }
 
 /// Resolve clicks in the same document coordinates used to draw the graph.
@@ -24,7 +43,7 @@ private final class EvidenceBoard<Content: View>: NSHostingView<Content> {
         for rect in viewport.pageFrames.values where rect.intersects(visibleRect) {
             addCursorRect(rect.intersection(visibleRect), cursor: .zoomIn)
         }
-        for rect in viewport.linkFrames.values where rect.intersects(visibleRect) {
+        for rect in Array(viewport.linkFrames.values) + viewport.readFrames.values where rect.intersects(visibleRect) {
             addCursorRect(rect.intersection(visibleRect), cursor: .pointingHand)
         }
     }
@@ -37,6 +56,7 @@ private final class EvidenceBoard<Content: View>: NSHostingView<Content> {
         guard let viewport, let press else { return }
         let point = event.locationInWindow
         if dragOrigin == nil {
+            guard hypot(press.x - point.x, press.y - point.y) >= 3 else { return }
             dragOrigin = viewport.contentView.bounds.origin
             NSCursor.closedHand.push()
         }
@@ -55,6 +75,8 @@ private final class EvidenceBoard<Content: View>: NSHostingView<Content> {
         let release = convert(event.locationInWindow, from: nil)
         if let link = viewport.linkFrames.first(where: { $0.value.contains(point) }) {
             if link.value.contains(release) { viewport.open(link.key) }
+        } else if let read = viewport.readFrames.first(where: { $0.value.contains(point) }) {
+            if read.value.contains(release) { viewport.read(read.key) }
         } else if let page = viewport.pageFrames.first(where: { $0.value.contains(point) && $0.value.contains(release) }
         ) {
             viewport.select(page.key)
@@ -86,8 +108,15 @@ private final class EvidenceClip: NSClipView {
 }
 
 final class EvidenceViewport: NSScrollView {
-    var pageFrames = [Int: CGRect]()
-    var linkFrames = [Int: CGRect]()
+    var pageFrames = [Int: CGRect]() { didSet { invalidateTargets() } }
+    var linkFrames = [Int: CGRect]() { didSet { invalidateTargets() } }
+    var readFrames = [Int: CGRect]() { didSet { invalidateTargets() } }
+    var read: (Int) -> Void = { _ in }
+
+    private func invalidateTargets() {
+        if let documentView { window?.invalidateCursorRects(for: documentView) }
+    }
+
     var select: (Int) -> Void = { _ in }
     var open: (Int) -> Void = { _ in }
     private var fitting = true
@@ -151,6 +180,7 @@ final class EvidenceViewport: NSScrollView {
         let size = contentView.bounds.size
         contentView.scroll(to: NSPoint(x: rect.midX - size.width / 2, y: rect.midY - size.height / 2))
         reflectScrolledClipView(contentView)
+        invalidateTargets()
     }
 
     func pan(by delta: CGSize) {
@@ -158,6 +188,7 @@ final class EvidenceViewport: NSScrollView {
         let start = contentView.bounds.origin
         contentView.scroll(to: NSPoint(x: start.x + delta.width, y: start.y + delta.height))
         reflectScrolledClipView(contentView)
+        invalidateTargets()
     }
 }
 
@@ -165,6 +196,7 @@ struct EvidenceCanvas<Content: View>: NSViewRepresentable {
     let lens: EvidenceLens
     let select: (Int) -> Void
     let open: (Int) -> Void
+    let read: (Int) -> Void
     @ViewBuilder let content: () -> Content
 
     func makeNSView(context: Context) -> EvidenceViewport {
@@ -172,6 +204,7 @@ struct EvidenceCanvas<Content: View>: NSViewRepresentable {
         lens.viewport = viewport
         viewport.select = select
         viewport.open = open
+        viewport.read = read
         let board = EvidenceBoard(rootView: content().fixedSize())
         let size = board.fittingSize
         board.sizingOptions = []
@@ -253,13 +286,15 @@ struct EvidenceThumbnail: View {
     let definition: Bool
     @Environment(\.colorScheme) private var appearance
 
+    private var ink: Color { appearance == .dark ? .white : .black }
+
     var body: some View {
         HStack(spacing: 3) {
             paper
             if paired {
                 Image(systemName: definition ? "arrow.backward" : "arrow.left.and.right")
                     .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(ink.opacity(0.7))
                 paper
             }
         }
@@ -268,12 +303,92 @@ struct EvidenceThumbnail: View {
 
     private var paper: some View {
         VStack(alignment: .leading, spacing: 3) {
-            Capsule().fill(.secondary).frame(width: 8, height: 2)
-            Capsule().fill(.tertiary).frame(width: 14, height: 1)
+            Capsule().fill(ink.opacity(0.76)).frame(width: 8, height: 2)
+            Capsule().fill(ink.opacity(0.49)).frame(width: 14, height: 1)
             Rectangle().fill(.yellow).frame(width: 13, height: 3)
-            Capsule().fill(.tertiary).frame(width: 10, height: 1)
+            Capsule().fill(ink.opacity(0.49)).frame(width: 10, height: 1)
         }
         .frame(width: 22, height: 29)
         .background(EvidencePaper(dark: appearance == .dark))
+    }
+}
+
+/// Read the admitted source without creating a reader session, resolving links
+/// or loading media. Source styling preserves offsets even across Markdown syntax.
+struct EvidenceDocumentView: NSViewRepresentable {
+    let document: EvidencePapers.Document
+    let size: ReaderTextSize
+
+    @MainActor final class Coordinator {
+        var style: MarkdownWritingStyle?
+        var current: EvidencePapers.Document?
+        var size: ReaderTextSize?
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeNSView(context: Context) -> NSScrollView {
+        let scroll = NSTextView.scrollableTextView()
+        scroll.drawsBackground = false
+        scroll.hasVerticalScroller = true
+        if let text = scroll.documentView as? NSTextView {
+            text.identifier = .init("EvidenceDocument")
+            text.drawsBackground = false
+            text.isEditable = false
+            text.isSelectable = true
+            text.isAutomaticLinkDetectionEnabled = false
+            text.textContainerInset = NSSize(width: 14, height: 12)
+            text.usesFindBar = true
+        }
+        return scroll
+    }
+
+    func updateNSView(_ scroll: NSScrollView, context: Context) {
+        guard let text = scroll.documentView as? NSTextView, let storage = text.textStorage else { return }
+        let state = context.coordinator
+        let changed =
+            state.current?.url != document.url || state.size != size
+            || state.current?.text.utf8.elementsEqual(document.text.utf8) != true
+        guard changed || state.current?.active != document.active || state.current?.marks != document.marks else {
+            return
+        }
+        if changed {
+            text.string = document.text
+            state.style = nil
+            if !ReaderMedia.isMermaidFile(document.url), storage.length <= MarkdownWritingStyle.liveCharacterLimit {
+                state.style = MarkdownWritingStyle()
+            } else {
+                let font = NSFont.monospacedSystemFont(ofSize: CGFloat(size.rawValue) * 0.85, weight: .regular)
+                storage.setAttributes(
+                    [.font: font, .foregroundColor: NSColor.labelColor], range: NSRange(0..<storage.length))
+            }
+        }
+        // Keep the exact source offsets, with the same typography as Live editing.
+        // No navigation, URL loading, or rendered HTML is enabled in the preview.
+        state.style?.apply(to: text, selection: document.active, live: true, textSize: size)
+        state.current = document
+        state.size = size
+        text.setAccessibilityLabel(document.url.lastPathComponent)
+        guard let layout = text.layoutManager else { return }
+        let whole = NSRange(location: 0, length: storage.length)
+        layout.removeTemporaryAttribute(.backgroundColor, forCharacterRange: whole)
+        layout.removeTemporaryAttribute(.underlineStyle, forCharacterRange: whole)
+        for mark in document.marks {
+            layout.addTemporaryAttribute(
+                .backgroundColor, value: NSColor.systemYellow.withAlphaComponent(0.35),
+                forCharacterRange: mark)
+        }
+        layout.addTemporaryAttributes(
+            [
+                .backgroundColor: NSColor.systemOrange.withAlphaComponent(0.48),
+                .underlineStyle: NSUnderlineStyle.single.rawValue,
+            ], forCharacterRange: document.active)
+        let active = document.active
+        text.setSelectedRange(NSRange(location: active.location, length: 0))
+        DispatchQueue.main.async { [weak text, weak state] in
+            guard let text, state?.current?.active == active, text.window != nil else { return }
+            text.scrollRangeToVisible(active)
+            text.centerSelectionInVisibleArea(nil)
+        }
     }
 }

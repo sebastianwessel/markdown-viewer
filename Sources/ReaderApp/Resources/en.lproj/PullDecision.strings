@@ -1,6 +1,6 @@
-"title" = "Review the team decision";
+"title" = "Review a proposed change";
 "question" = "Question";
-"decision" = "Agreed wording or decision";
+"decision" = "Reply to consider";
 "documents" = "Documents to check";
 "related" = "Related document";
 "discussed" = "Discussed here";

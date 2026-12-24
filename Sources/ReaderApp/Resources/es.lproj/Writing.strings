@@ -59,7 +59,9 @@
 "largeDocument" = "Documento grande · Código sin formato";
 "commands" = "Comandos de Markdown";
 "outlineHint" = "Añade un título con # y un espacio.";
-"saveToRead" = "Guarda el documento para leerlo.";
+"lastSaved" = "Última versión guardada";
+"draft" = "Borrador";
+"emptyDocument" = "Documento vacío";
 "noLocalCopy" = "No hay una copia local legible de este archivo.";
 "noLocalCopyDetail" = "Guarda o cierra el borrador para ver la revisión en esta pestaña.";
 "showNoteHighlights" = "Mostrar resaltados";

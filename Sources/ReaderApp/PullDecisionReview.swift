@@ -30,13 +30,29 @@ struct PullDiscussion {
     }
 
     func verify(_ client: GitHubReviewClient) async throws {
-        guard try await client.origin() == list.target.repository, try await matches(client.feedback(list.target))
+        guard list.canPrepareLocalEdit, try await client.origin() == list.target.repository else {
+            throw GitHubReviewError.stale
+        }
+        let current = try await client.feedback(list.target)
+        guard matches(current), ReviewDestination.forPull(list.pull, feedback: current).pull != nil
         else { throw GitHubReviewError.stale }
     }
 }
 
 @MainActor
 final class PullDecisionReview: ObservableObject {
+    enum Activity {
+        case files, checkingBranch, switchingBranch
+
+        var title: String {
+            switch self {
+            case .files: relatedString("localProgress")
+            case .checkingBranch: pullRequestString("checkingPRBranch")
+            case .switchingBranch: pullRequestString("switchingPR")
+            }
+        }
+    }
+
     typealias Check = @MainActor () async -> Bool
     let discussion: PullDiscussion
     let reply: PullRequestComment
@@ -53,7 +69,9 @@ final class PullDecisionReview: ObservableObject {
     @Published var selected = Set<URL>()
     @Published var answers = Set<Int>()
     @Published private(set) var scope: PullDecisionScope?
-    @Published private(set) var loading = false
+    @Published private(set) var activity: Activity?
+    var loading: Bool { activity != nil }
+    var canCancel: Bool { activity != .switchingBranch && panel.attachedSheet == nil }
     @Published private(set) var checkout = false
     @Published private(set) var message: String?
 
@@ -88,52 +106,82 @@ final class PullDecisionReview: ObservableObject {
     }
 
     func close() {
+        guard canCancel else { return }
         work?.cancel()
         panel.sheetParent?.endSheet(panel, returnCode: .cancel)
     }
 
     func load() {
-        perform {
-            if self.checkout {
-                guard let writers = self.writers,
-                    try await PullBranchAction(client: self.client, writers: writers).run(
-                        target: self.discussion.list.target, expected: self.discussion.list.pull, panel: self.panel,
-                        willSwitch: { _ in }) != nil
-                else { return }
-                self.checkout = false
+        perform(.files) { try await self.checkFiles() }
+    }
+
+    /// Retry always starts with a read-only check. Only this explicitly
+    /// named action may present the branch confirmation.
+    func openReviewedVersion() {
+        guard checkout, let writers else { return }
+        perform(.checkingBranch) {
+            let result = try await PullBranchAction(client: self.client, writers: writers).run(
+                target: self.discussion.list.target, expected: self.discussion.list.pull, panel: self.panel,
+                willSwitch: { _ in self.activity = .switchingBranch })
+            guard result != nil else {
+                self.message = decisionString("checkoutInfo")
+                return
             }
-            let scope = try await PullDecisionScope.load(
-                root: self.root, pull: self.discussion.list.pull,
-                snapshot: self.snapshot, reply: self.reply, question: self.discussion.question,
-                relatedRoot: self.relatedRoot)
-            self.selected = scope.suggested
-            self.scope = scope
+            self.activity = .files
+            try await self.checkFiles()
         }
     }
 
-    private func perform(_ action: @escaping () async throws -> Void) {
+    private func checkFiles() async throws {
+        let next = try await PullDecisionScope.load(
+            root: root, pull: discussion.list.pull, snapshot: snapshot, reply: reply, question: discussion.question,
+            relatedRoot: relatedRoot)
+        try Task.checkCancellation()
+        guard current() else { throw GitHubReviewError.stale }
+        selected = selected.isEmpty ? next.suggested : selected.intersection(next.files)
+        if let primary = next.files.first { selected.insert(primary) }
+        scope = next
+        checkout = false
+    }
+
+    private func perform(_ phase: Activity, _ action: @escaping () async throws -> Void) {
         guard !loading else { return }
-        loading = true
+        guard current() else {
+            message = decisionString("stale")
+            return
+        }
+        activity = phase
         message = nil
         work = Task {
-            defer { loading = false }
-            do { try await action() } catch PullUpdateError.checkoutRequired {
-                checkout = writers != nil && discussion.list.canCheckOut
-                message = decisionString("checkoutInfo")
-            } catch let error as GitHubReviewError where error != .stale {
-                message = error.message
-            } catch { message = decisionString("stale") }
+            defer {
+                activity = nil
+                work = nil
+            }
+            do {
+                try Task.checkCancellation()
+                try await action()
+            } catch {
+                guard !Task.isCancelled else { return }
+                scope = nil
+                checkout = false
+                switch error {
+                case PullUpdateError.checkoutRequired:
+                    checkout =
+                        writers != nil && discussion.list.pull.supportsCheckout(in: discussion.list.target.repository)
+                    message = decisionString("checkoutInfo")
+                case let error as PullCheckoutError: message = error.errorDescription
+                case let error as GitHubReviewError where error != .stale: message = error.message
+                default: message = decisionString("stale")
+                }
+            }
         }
     }
 
     func suggest() {
         guard let scope, scope.canSelect(selected), answers.contains(reply.id) else { return }
-        guard current() else {
-            message = decisionString("stale")
-            return
-        }
         let files = selected
-        let text = discussion.replies.filter { answers.contains($0.id) }.map(\.body).joined(separator: "\n\n")
+        let selectedAnswers = answers
+        let text = discussion.replies.filter { selectedAnswers.contains($0.id) }.map(\.body).joined(separator: "\n\n")
         let available = { [weak writers] in
             files.allSatisfy { writers?.isReserved($0) == false && writers?.existing(for: $0) == nil }
         }
@@ -145,13 +193,15 @@ final class PullDecisionReview: ObservableObject {
                 return !Task.isCancelled && current() && available()
             } catch { return false }
         }
-        perform {
+        perform(.files) {
             guard available() else {
                 self.message = decisionString("editor")
                 return
             }
             let project = try await scope.project(selecting: files)
-            guard !Task.isCancelled, self.current(), available() else { throw GitHubReviewError.stale }
+            guard !Task.isCancelled, self.current(), available(), self.selected == files,
+                self.answers == selectedAnswers
+            else { throw GitHubReviewError.stale }
             self.approved = (text, project, check)
             self.panel.sheetParent?.endSheet(self.panel, returnCode: .OK)
         }
@@ -217,23 +267,27 @@ private struct DecisionSheet: View {
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading).padding(3).disabled(model.loading)
             }
-            if let message = model.message { Text(verbatim: message) }
+            if let message = model.message {
+                Text(verbatim: message).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+            }
             if model.scope != nil {
                 Text(String(format: decisionString("consent"), model.destination)).foregroundStyle(.secondary)
             }
+            if let activity = model.activity { ReviewActivityLine(activity.title) }
             HStack {
-                if model.loading {
-                    ProgressView().controlSize(.small)
-                    Text(decisionString("waiting"))
-                }
                 Spacer()
                 Button(decisionString("cancel")) { model.close() }.keyboardShortcut(.cancelAction)
+                    .disabled(!model.canCancel)
                 if let scope = model.scope {
                     Button(decisionString("suggest")) { model.suggest() }
                         .keyboardShortcut(.return, modifiers: .command).disabled(
                             model.loading || !scope.canSelect(model.selected))
                 } else if !model.loading {
-                    Button(decisionString(model.checkout ? "checkout" : "retry")) { model.load() }
+                    if model.checkout {
+                        Button(decisionString("checkout")) { model.openReviewedVersion() }
+                    } else {
+                        Button(decisionString("retry")) { model.load() }
+                    }
                 }
             }
         }.padding(20).frame(minWidth: 380, minHeight: 340)

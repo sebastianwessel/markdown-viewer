@@ -1,6 +1,6 @@
 "menu" = "Afficher les principales modifications";
 "progress" = "%d sur %d vérifiés";
-"scope" = "Ces extraits sont repérés sur ce Mac. Vos vérifications et les éléments ignorés restent privés et propres à cette fenêtre et à cette version.";
+"scope" = "Cocher ou ignorer un point sélectionne le prochain point en attente. Seule votre progression est enregistrée.";
 "more" = "Autres modifications d’espacement dans la comparaison complète (%d).";
 "empty" = "Aucun changement de texte dans ce fichier.";
 "rename" = "Ce fichier a été renommé. Son texte est inchangé.";
@@ -36,3 +36,5 @@
 "preparing" = "Vérification des modifications…";
 "openFile" = "Ouvrir la comparaison";
 "nextBatch" = "Afficher les fichiers suivants";
+"finished" = "Aucun point en attente dans ce fichier. Vérifiez les autres changements dans la comparaison complète.";
+"summarizing" = "Résumé de %@ sur ce Mac…";

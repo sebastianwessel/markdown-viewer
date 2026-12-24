@@ -28,17 +28,20 @@ struct AssistantFeedback: Encodable {
     let head: String
     let discussions: [Discussion]
 
-    init?(_ list: PullRequestComments) {
+    init?(_ list: PullRequestComments, including selection: [PullRequestComment]? = nil) {
         guard list.pull.belongs(to: list.target.repository), list.pull.number == list.target.number else { return nil }
         pull = list.pull.number
         repository = list.target.repository
         base = list.pull.base.sha
         head = list.pull.head.sha
         let groups = Dictionary(grouping: list.items) { $0.inReplyTo ?? $0.id }
+        let selected = selection.map { Set($0.map { $0.inReplyTo ?? $0.id }) }
         var seen = Set<Int>()
         discussions = list.items.compactMap { item in
             let root = item.inReplyTo ?? item.id
-            guard seen.insert(root).inserted, let entries = groups[root] else { return nil }
+            guard selected?.contains(root) != false, seen.insert(root).inserted, let entries = groups[root] else {
+                return nil
+            }
             let thread = list.threads[root]
             guard thread?.isResolved != true else { return nil }
             let comments = entries.map {
@@ -52,6 +55,9 @@ struct AssistantFeedback: Encodable {
             return Discussion(root: root, id: thread?.id, resolved: thread?.isResolved, comments: comments)
         }
         guard !discussions.isEmpty else { return nil }
+        if let selection, Set(selection.map(\.id)) != Set(discussions.flatMap { $0.comments.map(\.id) }) {
+            return nil
+        }
     }
 
     var source: String? {

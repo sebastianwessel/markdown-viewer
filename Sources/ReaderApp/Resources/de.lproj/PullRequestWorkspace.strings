@@ -58,6 +58,7 @@
 "publishFailed" = "Pull Request konnte nicht erstellt werden. Prüfe Konto, Branch und Schreibrechte. Kopiere die Beschreibung vor dem Schließen.";
 "createHelp" = "Melde dich bei GitHub CLI an und aktualisiere die Branches. Pushe deinen Branch und hole den Standardbranch oder fahre im Browser fort.";
 "openOnly" = "Nur offene Diskussionen (%ld)";
+"unknownThreads" = "Der Status einiger Diskussionen fehlt. Aktualisiere die Ansicht, um offene Diskussionen zu sehen.";
 "resolved" = "Erledigt";
 "resolve" = "Auf GitHub erledigen";
 "reopen" = "Auf GitHub erneut öffnen";
@@ -69,8 +70,9 @@
 "threadUncertain" = "Prüfe die Diskussion auf GitHub vor einem erneuten Versuch.";
 "threadRejected" = "GitHub hat die Änderung abgelehnt. Prüfe deinen Zugriff und aktualisiere die Kommentare.";
 "deleteLines" = "Ausgewählte Zeilen entfernen";
-"checkoutRequired" = "Wechsle zum aktuellen Stand des Quellbranches dieses offenen PRs. Aktualisierungen erfordern eine versionierte Markdown-Datei und einen Branch im selben Repository.";
-"changeRequired" = "Keine passenden Änderungen gefunden. Sichere zuerst deine Änderungen an versionierten Markdown-Dateien.";
+"reviewPendingCommits" = "Die lokalen Commits konnten nicht überprüft werden. Prüfe vor dem Push jeden Commit und den Branch des Pull Requests in deinem Git-Client.";
+"checkoutRequired" = "Öffne die neueste Version des Pull-Request-Branches in diesem Repository.";
+"changeRequired" = "Keine gesicherten Markdown-Änderungen. Sichere zuerst ein neues oder bearbeitetes Dokument.";
 "stagedFile" = "Für diese Datei gibt es vorgemerkte Änderungen oder besondere Indexoptionen. Kläre sie zuerst in Git.";
 "unsafeCheckout" = "Prüfe Git-Sperren, laufende Zusammenführungen, Hooks, Signaturen oder Dateikonvertierungen. Wenn das Projekt diese erfordert, schließe die Aktualisierung im Git-Client ab.";
 "commitFailed" = "Der lokale Commit konnte nicht bestätigt werden. Prüfe Branch und Datei vor einem erneuten Versuch in Git.";

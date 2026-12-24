@@ -59,7 +59,9 @@
 "largeDocument" = "Document volumineux · Source brute";
 "commands" = "Commandes Markdown";
 "outlineHint" = "Ajoutez un titre avec # suivi d’une espace.";
-"saveToRead" = "Enregistrez le document pour le lire.";
+"lastSaved" = "Dernière sauvegarde";
+"draft" = "Brouillon";
+"emptyDocument" = "Document vide";
 "noLocalCopy" = "Ce fichier n’a pas de copie locale lisible.";
 "noLocalCopyDetail" = "Enregistrez ou fermez le brouillon pour voir la révision dans cet onglet.";
 "showNoteHighlights" = "Afficher les surlignages";

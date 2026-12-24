@@ -506,6 +506,38 @@
             }
         }
 
+        func testRetryAfterTimeoutRechecksApprovalAndKeepsTheCheckedScope() async throws {
+            let (chat, _) = try await mount()
+            let panel = chat.assistant.panel
+            var prompts = [String]()
+            var approvals = 0
+            chat.assistant.services.confirm = { _, _ in
+                approvals += 1
+                return .alertFirstButtonReturn
+            }
+            chat.assistant.services.answer = { [reference] prompt, installation in
+                prompts.append(prompt)
+                XCTAssertEqual(panel.status.stringValue, relatedString("checking", installation.provider.title))
+                XCTAssertFalse(panel.progress.isHidden)
+                XCTAssertEqual(panel.submit.title, assistantString("Stop"))
+                if prompts.count == 1 { throw AssistantRunner.Failure.timeout }
+                return "Follow the instructions. [[cite:\(reference)]]"
+            }
+            try explain(chat)
+            try await wait { panel.ready }
+            XCTAssertEqual(prompts.count, 1)
+            XCTAssertFalse(panel.recovery.isHidden)
+            XCTAssertEqual(panel.status.stringValue, assistantString("Timed out. Try again."))
+            try press(panel.recovery)
+            try await wait { panel.ready }
+            XCTAssertEqual(approvals, 2)
+            XCTAssertEqual(prompts.count, 2)
+            XCTAssertEqual(prompts.first, prompts.last)
+            XCTAssertTrue(panel.progress.isHidden)
+            XCTAssertTrue(panel.recovery.isHidden)
+            XCTAssertTrue(chat.hasConversation)
+        }
+
         func testCancellationAndStaleApprovalNeverReachTheProvider() async throws {
             let (chat, passage) = try await mount()
             let panel = chat.assistant.panel

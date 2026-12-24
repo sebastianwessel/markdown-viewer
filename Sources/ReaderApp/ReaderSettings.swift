@@ -18,7 +18,8 @@ final class ReaderSettings: NSObject, NSWindowDelegate, NSMenuItemValidation {
     private var discovery: Task<Void, Never>?
     private var available = [AssistantModel]()
     #if !APP_STORE
-        let toolSetup = ToolSetup()
+        var toolSetup = ToolSetup()
+        private weak var setupOrigin: ReviewAssistant?
         var updates: UpdateController?
         private let nextAssistant = NSTextField(wrappingLabelWithString: "")
         private let defaultAssistant = NSPopUpButton()
@@ -45,10 +46,12 @@ final class ReaderSettings: NSObject, NSWindowDelegate, NSMenuItemValidation {
         if !window.isKeyWindow { scanAssistants() }
     }
 
-    func showSetup() {
+    func showSetup(returningTo origin: ReviewAssistant? = nil) {
         #if APP_STORE
             navigation.visit(.assistant)
         #else
+            setupOrigin = origin
+            toolSetup.returnToAssistant = origin == nil ? nil : { [weak self] in self?.window.close() }
             navigation.visit(.setup)
         #endif
         show()
@@ -103,6 +106,19 @@ final class ReaderSettings: NSObject, NSWindowDelegate, NSMenuItemValidation {
             defaultAssistant.target = self
             defaultAssistant.action = #selector(setDefaultAssistant)
             defaultAssistant.setAccessibilityLabel(localized("defaultAssistant", table: "Settings"))
+            // After an install or removal in Tools, update the Assistant pane
+            // from its normal local scan. Never use a login result as consent.
+            toolSetup.scanned = { [weak self] reports in
+                guard let self,
+                    AssistantProvider.allCases.contains(where: { provider in
+                        guard let tool = SetupTool(rawValue: provider.rawValue), let report = reports[tool] else {
+                            return false
+                        }
+                        return (report.status == .installed) != self.available.contains(.external(provider))
+                    })
+                else { return }
+                scanAssistants()
+            }
             root.toolSetup = toolSetup
             root.defaultAssistant = defaultAssistant
             nextAssistant.font = .preferredFont(forTextStyle: .callout)
@@ -229,7 +245,13 @@ final class ReaderSettings: NSObject, NSWindowDelegate, NSMenuItemValidation {
     }
 
     #if !APP_STORE
-        @objc private func stopSetup() { toolSetup.cancel() }
+        @objc private func stopSetup() {
+            toolSetup.cancel()
+            let origin = setupOrigin
+            setupOrigin = nil
+            toolSetup.returnToAssistant = nil
+            origin?.returnFromSetup()
+        }
 
         @objc private func setDefaultAssistant() {
             preferences.defaults.set(
@@ -241,7 +263,8 @@ final class ReaderSettings: NSObject, NSWindowDelegate, NSMenuItemValidation {
         private func refreshDestination() {
             let defaults = preferences.defaults
             guard let destination = chatDestination else {
-                nextAssistant.stringValue = localized("noDestination", table: "Settings")
+                nextAssistant.stringValue = localized(
+                    available.isEmpty ? "noAssistants" : "noDestination", table: "Settings")
                 return
             }
             let blocked =
@@ -514,6 +537,9 @@ private struct SettingsView: View {
                             }
                             Spacer(minLength: 0)
                             SettingControl(tool.sharing).fixedSize()
+                        }
+                        if let toolSetup, let provider = SetupTool(rawValue: tool.provider.rawValue) {
+                            LastToolCheck(model: toolSetup, tool: provider)
                         }
                         LabeledContent(localized("model", table: "Settings")) {
                             SettingControl(tool.model).fixedSize()

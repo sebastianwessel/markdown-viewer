@@ -1,4 +1,5 @@
 "About %@" = "关于%@";
+"Close Tab" = "关闭标签页";
 "Close Window" = "关闭窗口";
 "Contents" = "目录";
 "Copy" = "拷贝";
@@ -126,7 +127,7 @@
 "toolbar.noRepository" = "打开 Git 仓库中的 Markdown 文件以显示更改。";
 "toolbar.originalUnavailable" = "需要可用的 Markdown 文件。";
 "toolbar.chooseDocument" = "选择文稿";
-"toolbar.chooseDocumentDetail" = "请在边栏中选择 Markdown 文件。";
+"toolbar.chooseDocumentDetail" = "打开 Markdown 文件或新建文稿。";
 "branchPicker.baseline" = "比较基准";
 "branchPicker.view" = "审查视图";
 "branchPicker.source" = "正在审查%@";
@@ -149,7 +150,7 @@
 "toolbar.findMany" = "匹配项超过 999 个。请输入更多字符以缩小范围。";
 "Services" = "服务";
 "openRecent.authorize" = "选择“%@”以重新打开此文件。";
-"welcome.repository" = "在边栏中选择文件、比较分支或打开拉取请求。";
+"welcome.repository" = "打开文件、新建文稿或审阅拉取请求。";
 "welcome.open" = "打开文件或文件夹…";
 "Find and Replace…" = "查找并替换…";
 "Make Text Bigger" = "放大文本";

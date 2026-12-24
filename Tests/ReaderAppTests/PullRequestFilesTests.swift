@@ -95,7 +95,8 @@ final class PullRequestFilesTests: XCTestCase {
                 }
                 return Data(
                     """
-                    {"state":"open","title":"Review","number":42,"head":{"ref":"topic","sha":"\(head)","repo":{"full_name":"editor/docs"}},
+                    {"state":"open","title":"Review","number":42,"user":{"login":"alice"},
+                     "head":{"ref":"topic","sha":"\(head)","repo":{"full_name":"editor/docs"}},
                      "base":{"ref":"main","sha":"\(base)","repo":{"full_name":"editor/docs"}}}
                     """.utf8)
             }
@@ -189,7 +190,7 @@ final class PullRequestFilesTests: XCTestCase {
         let nested = try ReaderWindow(url: nestedFile)
         defer { nested.close() }
         let nestedWriter = sessions.show(try MarkdownDraft(contentsOf: nestedFile), owner: nested)
-        nestedWriter.host?.isDocumentEdited = true
+        XCTAssertTrue(nestedWriter.editor.insertLiteral("Pending edit", replacing: NSRange()))
         firstWriter.reviewComment = NSTitlebarAccessoryViewController()
         secondWriter.reviewComment = NSTitlebarAccessoryViewController()
         firstWriter.reviewPull = list.pull
@@ -209,7 +210,7 @@ final class PullRequestFilesTests: XCTestCase {
         XCTAssertFalse(
             sessions.validatePullUpdate(
                 preview, sheetHost: nil, writers: ["Plan.md": ObjectIdentifier(secondWriter)]))
-        secondWriter.host?.isDocumentEdited = true
+        XCTAssertTrue(secondWriter.editor.insertLiteral("Pending edit", replacing: NSRange()))
         let filtered = try sessions.filterPullUpdate(preview, sheetHost: nil)
         XCTAssertEqual(filtered.files.map(\.path), ["Plan.md"])
         XCTAssertEqual(filtered.unsavedTabs, 1)
@@ -225,9 +226,9 @@ final class PullRequestFilesTests: XCTestCase {
         XCTAssertThrowsError(try sessions.filterPullUpdate(pending, sheetHost: nil)) {
             XCTAssertEqual($0 as? PullUpdateError, .unsavedDraft)
         }
-        secondWriter.host?.isDocumentEdited = false
+        secondWriter.undoMarkdown(nil)
         XCTAssertEqual(try sessions.filterPullUpdate(preview, sheetHost: nil).unsavedTabs, 0)
-        nestedWriter.host?.isDocumentEdited = false
+        nestedWriter.undoMarkdown(nil)
         preview.selection = IndexSet(integer: 0)
         XCTAssertTrue(sessions.validatePullUpdate(preview, sheetHost: nil))
         let newHead = String(repeating: "d", count: 40)
@@ -434,6 +435,13 @@ final class PullRequestFilesTests: XCTestCase {
             let current = try await client.inlineComments(source.target)
             XCTAssertFalse(current.isCheckedOut)
             XCTAssertTrue(current.canCheckOut)
+            XCTAssertTrue(current.canPrepareLocalEdit)
+            let reviewer = PullRequestComments(
+                target: current.target, pull: current.pull, canCompare: current.canCompare, isCheckedOut: false,
+                items: current.items, login: "reviewer")
+            XCTAssertTrue(reviewer.canCheckOut)
+            XCTAssertFalse(
+                reviewer.canPrepareLocalEdit, "A reviewer can inspect the branch without editing the author’s files.")
             let owner = try ReaderWindow(url: root.appendingPathComponent("Target only.md"))
             defer { owner.close() }
             let window = try XCTUnwrap(owner.window)

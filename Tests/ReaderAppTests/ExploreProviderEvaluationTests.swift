@@ -307,17 +307,29 @@
             let revised = "Set the request timeout to 30 seconds."
             let expected = String(decoding: original, as: UTF8.self)
                 .replacingOccurrences(of: instruction, with: revised)
+            try await waitFor { list.currentFix != nil }
             guard let fix = list.currentFix, fix.source.url == file, fix.source.quote == instruction,
                 fix.evidence.url == reference, fix.evidence.quote == "The request timeout is measured in seconds.",
                 fix.replacement == revised
             else { return XCTFail("No exact two-source correction for the selected instruction") }
-            let widget = try XCTUnwrap(
-                descendants(list.view).first { $0.identifier?.rawValue == "ExploreEvidenceWidget" })
+            let transcript = try XCTUnwrap(owner.relatedPassages.chat?.assistant.panel.transcript)
+            let text = transcript.textView
+            try await waitFor { text.string.contains(revised) }
             window.contentView?.layoutSubtreeIfNeeded()
-            guard !widget.isHiddenOrHasHiddenAncestor && !widget.visibleRect.isEmpty else {
-                return XCTFail("The proposal is not reachable in the conversation")
+            text.scrollToEndOfDocument(nil)
+            let cards = descendants(list.view).filter { $0.identifier?.rawValue == "ExploreEvidenceWidget" }
+            XCTAssertEqual(cards.count, 1)
+            let widget = try XCTUnwrap(cards.first)
+            XCTAssertTrue(widget.isDescendant(of: text))
+            try await waitFor {
+                window.contentView?.layoutSubtreeIfNeeded()
+                return !widget.isHiddenOrHasHiddenAncestor && widget.visibleRect.contains(widget.bounds)
             }
-            let point = widget.convert(CGPoint(x: widget.bounds.midX, y: widget.bounds.midY), to: nil)
+            let inline = try XCTUnwrap(
+                descendants(widget).first { $0.identifier?.rawValue == "EvidenceReviewFix" } as? NSButton)
+            XCTAssertEqual(inline.title, suggestionString("accept"))
+            XCTAssertTrue(inline.isEnabled)
+            let point = widget.convert(CGPoint(x: widget.bounds.midX, y: widget.bounds.maxY - 22), to: nil)
             try sendEvidenceClick(at: point, in: window)
             var button: NSButton?
             try await waitFor {

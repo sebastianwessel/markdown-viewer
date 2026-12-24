@@ -6,6 +6,26 @@ Capture new feedback here while work is in progress. Use [GitHub Issues](https:/
 
 ## Team knowledge maintenance
 
+- [x] [Keep a question and its verified outcome together](workspace-journeys.md#following-one-decision) across Work, Comments and Pull Requests. Checked launch scope, draft selection, folder search, follow-up context, partial results, linked new pages, grouped saving and delivery recovery. See [verification and limits](verification.md#following-one-decision).
+- [ ] Revisit differences with no shared subject wording. The [independent examples](verification.md#following-one-decision) still miss two differently worded return policies. Evaluate on new cases alongside equivalent durations, distinct audiences and historical controls.
+- [ ] Observe first-time readers finding a rule, asking privately, sharing, correcting two pages and resuming after interruption. Check whether they can name the audience, affected pages and open work. Compare steps, changes of focus and unintended actions.
+
+- [x] [Keep drafts while changing views](workspace-journeys.md#file-presentation-and-work-in-progress). Project Read and Compare from the current editor. Preserve the active passage, undo stack and file while visiting Comments. Retire a covered comparison after a local save. Make that save explicit before review.
+- [x] [Show progress and recovery in context](workspace-journeys.md#waiting-and-recovery). Tie each pending request to its owner and keep reviewed actions separate from provisional output. Restore a stopped question, give failed operations a relevant next action and discard late results.
+- [ ] [Validate with assistive technology and independent accounts](verification.md#draft-continuity-and-assistant-recovery). Repeat the draft and approval paths with VoiceOver in light and dark appearances. Check a multi-topic request and an author reply from a fresh checkout. Interrupt a real team handoff between accounts and confirm delivery before retrying.
+
+- [x] [From an explanation to a decision](workspace-journeys.md#review-a-decision-across-files). Keep a private topic across comments, drafts and saved changes. Review separate contributions to the same file, with one public title per topic. Offer a pull request from the empty folder.
+
+- [x] [Keep files in native tabs](verification.md#document-tabs-and-empty-folders). Show the first file’s tab, keep editors and pinned reviews available, and return to the folder after closing the final document.
+
+- [x] [Native comment workspace](workspace-journeys.md). Move document modes beside the filename. Collect private comments from the opened folder, keep older passages, work through selected questions with Assistant and prepare independent messages for a PR. Show general messages and review summaries alongside line discussions.
+- [ ] [Follow-up verification and design](workspace-journeys.md#how-to-get-there). Check live two-account handoffs, multiple PRs, recovery after relaunch, partial delivery and VoiceOver. Evaluate a durable link from each local question to confirmed team messages and revisions.
+
+- [x] [Check the Comments workflow](verification.md#real-comments-and-responses). Inspect the real PR report with nested replies and separately verify a selected pair of Atlas questions through a live Terra proposal, Undo, Redo, Save and cited recheck.
+- [ ] [Keep the question in view](workspace-journeys.md). Check complete instructions in explanations and align provider choices across Compare and Explain. Review remaining duplicate toolbar, draft and discussion actions against the [journeys](workspace-journeys.md#how-to-get-there).
+
+- [x] [Guide the next decision](review-journeys.md) from an inline paper comparison to a local draft or review suggestion. Preserve review context across source visits, inspect multiple marks per page, verify a saved correction and advance through open findings. [Checks and limits](verification.md#review-journeys).
+
 - [x] [Keep findings and marked pages available across file visits](verification.md#atlas-decision-and-review-tabs). Explain a standalone selection, open the paper comparison beside chat, group issues ahead of background updates and return to the same review after checking sources.
 
 [Research](knowledge-maintenance.md) · [Plan](knowledge-refactor.md) · [Results and remaining checks](verification.md#folder-review)
@@ -103,10 +123,10 @@ See [verification](verification.md) for completed checks and their limitations. 
 | Improve connector routing. | The deployment diagram now has zero crossing pairs, down from four. The [benchmark](mermaid-baseline.md) retains the remaining dense and review crossings. | MD-DIAGRAMS |
 | Show the end-to-end author workflow. | Updated screen captures and the product film show checkout, edits, review, one push and a new PR. See the [native interaction review](native-review.md) and [verification record](verification.md). | MD-DISTRIBUTION |
 | Tables, links and code are hard to edit. | Live tables align and support Tab from the first header, even in a new blank table. ⌘K edits inline link titles and destinations. Read, Live, Source and comparison share TypeScript and TSX colors. | MD-WRITE, MD-READ, MD-GIT-MIXED-RENDERING |
-| Address comments across several documents. | Open the matching passage, apply a suggestion or write changes, review the saved diffs together and push the checked files in one commit. Working changes refresh across tabs even after a failed push. Reply, resolve and reopen GitHub discussions. | MD-REVIEW-PULL |
+| Address comments across several documents. | Open the matching passage, apply a suggestion or write changes, review the saved changes together and push one commit per selected topic or one for the checked files. Working changes refresh across tabs even after a failed push. Reply, resolve and reopen GitHub discussions. | MD-REVIEW-PULL |
 | Publish new and modified files together. | Review → Create Pull Request… creates a branch from the verified current tip, commits only checked Markdown files, pushes and opens a PR. The single-file proposal and already-pushed branch remain available. | MD-WRITE, MD-REVIEW-PULL |
 | Create and revise Markdown directly. | Edit a local document in place. Live keeps underlined headings styled while typing and Tab skips generated closers. Start a project draft in Files and navigate unsaved headings in either writing mode. | MD-WRITE |
-| Remember a passage without sending feedback. | Highlight Privately opens Notes at the saved entry. Convert it to a review request only when needed. | MD-REVIEW-PRIVATE |
+| Remember a passage without sending feedback. | Save a private comment. Old highlights stay available as saved passages in Comments. | MD-REVIEW-PRIVATE |
 | Switch files without losing edits. | Use native project tabs and separate windows. Selecting a sibling while editing an unsaved draft keeps the draft open. | MD-OPEN, MD-BROWSE-DOCS, MD-WRITE |
 | Use existing Finder favorites. | Open the system sidebar directly from the welcome screen or via ⌘O. Project stars stay separate. | MD-OPEN, MD-FILE-SHORTCUTS |
 | Launch forces a file choice. | Start in the last accessible folder or show Locations. Open a file, folder or PR directly. | MD-OPEN, MD-PROJECT-README |

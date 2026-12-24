@@ -61,21 +61,29 @@
             if canInspect && permission.mode != .never {
                 menu.addItem(.separator())
                 let inspect = menu.addItem(
-                    withTitle: assistantString("Review Shared Content"), action: #selector(inspectSharing),
+                    withTitle: assistantString("Review Shared Content"), action: #selector(inspectSharing(_:)),
                     keyEquivalent: "")
                 inspect.target = self
+                inspect.identifier = NSUserInterfaceItemIdentifier(provider.rawValue)
                 if matching() {
-                    menu.addItem(
-                        withTitle: assistantString("focused.review"), action: #selector(inspectMatchingPassages),
+                    let focused = menu.addItem(
+                        withTitle: assistantString("focused.review"), action: #selector(inspectSharing(_:)),
                         keyEquivalent: ""
-                    ).target = self
+                    )
+                    focused.identifier = inspect.identifier
+                    focused.representedObject = true
+                    focused.target = self
                 }
             }
             return menu
         }
 
-        @objc private func inspectSharing() { onInspect?(false) }
-        @objc private func inspectMatchingPassages() { onInspect?(true) }
+        @objc private func inspectSharing(_ item: NSMenuItem) {
+            guard button.isEnabled, let permission, item.identifier?.rawValue == permission.provider.rawValue else {
+                return
+            }
+            onInspect?(item.representedObject as? Bool == true)
+        }
 
         @objc private func setSharing(_ item: NSMenuItem) {
             guard button.isEnabled, let permission, item.identifier?.rawValue == permission.provider.rawValue,

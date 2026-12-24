@@ -26,6 +26,7 @@ struct AssistantFindings: Sendable {
         var judgment: String?
         var question: String?
         var proposalBatch: UUID?
+        var unmatchedEdits = [Int]()
         var isProposal: Bool { proposalBatch != nil }
         var needsReview: Bool {
             replacement != nil || [.risk, .conflict, .task, .question].contains(kind)
@@ -68,7 +69,7 @@ struct AssistantFindings: Sendable {
         items.append(
             Item(
                 kind: item.kind, text: item.text, evidence: [updated], replacement: item.replacement,
-                question: item.question, proposalBatch: item.proposalBatch))
+                question: item.question, proposalBatch: item.proposalBatch, unmatchedEdits: item.unmatchedEdits))
         fileLabels[range] = "\(index + 1) · \(url.lastPathComponent)"
     }
 
@@ -147,7 +148,7 @@ struct AssistantFindings: Sendable {
                     result.items.append(
                         Item(
                             kind: .interpretation, text: body, evidence: [citation], replacement: replacement,
-                            question: turn.question, proposalBatch: batch))
+                            question: turn.question, proposalBatch: batch, unmatchedEdits: turn.unmatchedEdits))
                 } else if range.location == 0 {
                     result.summary = body
                 }

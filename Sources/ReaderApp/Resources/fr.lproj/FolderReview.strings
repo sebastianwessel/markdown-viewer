@@ -31,9 +31,10 @@
 "previous" = "Résultat précédent";
 "discussion" = "Voir la discussion";
 "fix" = "Vérifier la correction";
-"ask" = "Demander à l’équipe";
+"ask" = "Préparer une question";
 "openSource" = "Ouvrir le passage";
 "openTask" = "Ouvrir la tâche";
 "which" = "Ces passages diffèrent. Quelle consigne s’applique ici ?";
 "unit" = "La définition en lien précise l’unité. Vérifiez la valeur séparément.";
 "verified" = "Enregistré et vérifié avec la définition · %@";
+"failed" = "Impossible de vérifier ce dossier. Vérifiez vos droits d’accès et réessayez.";

@@ -13,3 +13,5 @@
 "clarify" = "Chiarisci nella chat";
 "ask" = "Spiega nella chat";
 "openCount" = "%ld in sospeso";
+"nextOpen" = "Prossimo punto aperto";
+"finished" = "Nessun punto aperto in questa revisione. Ricontrolla il testo dopo le modifiche.";

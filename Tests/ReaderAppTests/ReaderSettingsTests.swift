@@ -89,6 +89,11 @@ final class ReaderSettingsTests: XCTestCase {
             #if APP_STORE
                 XCTAssertFalse(buttons.contains { $0.title == localized("checkTools", table: "Settings") })
             #else
+                if availability != .available {
+                    let status = try XCTUnwrap(
+                        fields.first { $0.accessibilityLabel() == localized("newChat", table: "Settings") })
+                    XCTAssertEqual(status.stringValue, localized("noAssistants", table: "Settings"))
+                }
                 for provider in AssistantProvider.allCases {
                     let status = try XCTUnwrap(fields.first { $0.accessibilityLabel() == provider.title })
                     let found = provider == .codex && availability == .available

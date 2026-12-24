@@ -31,9 +31,10 @@
 "previous" = "Resultado anterior";
 "discussion" = "Ver conversación";
 "fix" = "Revisar corrección";
-"ask" = "Preguntar al equipo";
+"ask" = "Preparar una pregunta";
 "openSource" = "Abrir pasaje";
 "openTask" = "Abrir tarea";
 "which" = "Los pasajes difieren. ¿Qué instrucción corresponde aquí?";
 "unit" = "La definición enlazada indica la unidad. Comprueba el valor por separado.";
 "verified" = "Guardado y cotejado con la definición · %@";
+"failed" = "No se pudo revisar esta carpeta. Comprueba el acceso e inténtalo de nuevo.";

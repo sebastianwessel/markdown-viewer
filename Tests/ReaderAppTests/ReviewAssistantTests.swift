@@ -66,6 +66,68 @@ final class ReviewAssistantTests: XCTestCase {
         XCTAssertEqual(chat.analysis.remaining, 0)
     }
 
+    func testSwitchingScopeRestoresOnlyTheExactSelectionReview() async throws {
+        let chat = try await localChat(markdown: "Pilot: Deploy Friday.\nMain: Deploy Friday.")
+        defer { chat.close() }
+        var calls = 0
+        chat.services.localAnswer = { _ in
+            calls += 1
+            return "[task] Pilot [[cite:Deploy Friday.]]"
+        }
+        let panel = chat.panel
+        try press(XCTUnwrap(panel.suggestions.arrangedSubviews.first as? NSButton))
+        try await wait { panel.ready && chat.analysis.total == 1 }
+        chat.analysis.mark(0, .reviewed, revision: chat.analysis.revision)
+        panel.source.selectItem(withTitle: assistantString("Document"))
+        try press(panel.source)
+        XCTAssertFalse(chat.analysis.isAnalysis)
+        chat.preferSelection()
+        XCTAssertEqual(chat.analysis.total, 1)
+        XCTAssertEqual(chat.analysis.remaining, 0)
+        // A new range with identical text is a different passage.
+        XCTAssertTrue(chat.replaceSelection("Deploy Friday."))
+        XCTAssertFalse(chat.analysis.isAnalysis)
+        XCTAssertTrue(panel.reviewDisclosure.isHidden)
+        XCTAssertFalse(chat.sharedContent.contains("Pilot"))
+        XCTAssertEqual(calls, 1)
+    }
+
+    func testOnDeviceRequestRechecksTheSelectionBeforeGenerationStarts() async throws {
+        let chat = try await localChat()
+        defer { chat.close() }
+        var selection = "Deploy Friday."
+        chat.currentSource = { _ in selection }
+        type("Which day?", in: chat)
+        try press(chat.panel.submit)
+        selection = "Deploy Monday."
+        try await wait { chat.panel.ready }
+        XCTAssertTrue(chat.analysis.stale)
+        XCTAssertEqual(chat.panel.question.string, "Which day?")
+        XCTAssertFalse(chat.panel.submit.isEnabled)
+    }
+
+    func testRetryAfterSourceChangeCannotReuseTheFailedTurn() async throws {
+        let chat = try await localChat()
+        defer { chat.close() }
+        var selection = "Deploy Friday."
+        var calls = 0
+        chat.currentSource = { _ in selection }
+        chat.services.localAnswer = { _ in
+            calls += 1
+            throw AppleAssistant.Failure.busy
+        }
+        type("Which day?", in: chat)
+        try press(chat.panel.submit)
+        try await wait { chat.panel.ready }
+        XCTAssertEqual(chat.panel.recovery.title, pullRequestString("retry"))
+        selection = "Deploy Monday."
+        try press(chat.panel.recovery)
+        try await wait { chat.panel.ready }
+        XCTAssertTrue(chat.analysis.stale)
+        XCTAssertEqual(calls, 1)
+        XCTAssertEqual(chat.panel.question.string, "Which day?")
+    }
+
     func testNewAssistantWaitsForExplicitAnalysisAndKeepsNavigationSeparate() async throws {
         let source = """
             # 運用手順
@@ -195,8 +257,8 @@ final class ReviewAssistantTests: XCTestCase {
         defer { chat.close() }
         var allowed = true
         var opened = 0
-        chat.feedback = .init(title: "PR Comments…", available: { allowed }, perform: { opened += 1 })
-        chat.publish = .init(title: "Review PR Changes…", available: { allowed }, perform: { opened += 1 })
+        chat.feedback = .init(title: { "PR Comments…" }, available: { allowed }, perform: { opened += 1 })
+        chat.publish = .init(title: { "Review PR Changes…" }, available: { allowed }, perform: { opened += 1 })
         chat.configure(summary: nil, revision: "base", pull: true, writer: false)
         let menu = try XCTUnwrap(chat.panel.scopeMenu.menu)
         let comments = try XCTUnwrap(menu.item(withTag: 6))
@@ -1206,6 +1268,26 @@ final class ReviewAssistantTests: XCTestCase {
             XCTAssertEqual(decisions, cancellations.count)
         }
 
+        func testSharingPreviewCannotSurviveEditsOrFollowARecipientSwitch() async throws {
+            let chat = try await makeChat([claude, codex], selection: nil)
+            defer { chat.close() }
+            type("Check this date.", in: chat)
+            let menu = try XCTUnwrap(chat.sharingMenu())
+            let item = try XCTUnwrap(menu.item(withTitle: assistantString("Review Shared Content")))
+            try press(item)
+            XCTAssertNotNil(chat.sharingPreview)
+            type("Check this number.", in: chat)
+            XCTAssertNil(chat.sharingPreview)
+            try press(item)
+            XCTAssertNotNil(chat.sharingPreview)
+            chat.panel.providers.selectItem(withTitle: "Codex")
+            try press(chat.panel.providers)
+            XCTAssertNil(chat.sharingPreview)
+            try press(item)
+            XCTAssertNil(chat.sharingPreview)
+            XCTAssertEqual(chat.panel.question.string, "Check this number.")
+        }
+
         func testSharedContentFollowupsSwitchAndReset() async throws {
             let chat = try await makeChat([claude, codex], selection: nil)
             let panel = chat.panel
@@ -1343,8 +1425,8 @@ final class ReviewAssistantTests: XCTestCase {
             let panel = chat.panel
             type("Private draft", in: chat)
             XCTAssertFalse(panel.setup.isHiddenOrHasHiddenAncestor)
-            let setup = expectation(forNotification: .readerShowToolSetup, object: nil) {
-                $0.object == nil && $0.userInfo == nil
+            let setup = expectation(forNotification: .readerShowToolSetup, object: chat) {
+                $0.userInfo == nil
             }
             try press(panel.setup)
             await fulfillment(of: [setup], timeout: 1)
@@ -1397,6 +1479,9 @@ final class ReviewAssistantTests: XCTestCase {
                 case .installation:
                     XCTAssertFalse(panel.recovery.isHidden)
                     XCTAssertEqual(panel.recovery.title, assistantString("Rescan"))
+                case .network, .process:
+                    XCTAssertFalse(panel.recovery.isHidden)
+                    XCTAssertEqual(panel.recovery.title, pullRequestString("retry"))
                 default:
                     XCTAssertTrue(panel.recovery.isHidden)
                 }

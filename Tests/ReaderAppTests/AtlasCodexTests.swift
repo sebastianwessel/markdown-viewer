@@ -1,6 +1,7 @@
 #if !APP_STORE
     import AppKit
     import CryptoKit
+    import ReaderRendering
     import XCTest
 
     @testable import ReaderApp
@@ -26,8 +27,8 @@
         }
     }
 
-    /// Optional, paid integration check. Only two audited public examples can be
-    /// sent. A proposal must reproduce the operator's two edits before any write.
+    /// Optional, paid integration check. Only the pinned Atlas pages or the
+    /// two fictional notices below can be sent. A proposal must reproduce the operator's two edits before any write.
     @MainActor
     final class AtlasCodexTests: XCTestCase {
         private func wait(_ condition: () -> Bool) async throws {
@@ -77,14 +78,53 @@
             try XCTSkipUnless(
                 ProcessInfo.processInfo.environment["MD_ATLAS_CODEX"] == "1"
                     && CGSessionCopyCurrentDictionary() != nil)
+            try await exercisePilot(fromComments: false)
+        }
+
+        func testSelectedCommentsThroughSavedRecheck() async throws {
+            try XCTSkipUnless(
+                ProcessInfo.processInfo.environment["MD_ATLAS_COMMENTS_CODEX"] == "1"
+                    && CGSessionCopyCurrentDictionary() != nil)
+            try await exercisePilot(fromComments: true)
+        }
+
+        func testNewBilingualNoticesThroughGroupedSave() async throws {
+            try XCTSkipUnless(
+                ProcessInfo.processInfo.environment["MD_NOTICES_CODEX"] == "1"
+                    && CGSessionCopyCurrentDictionary() != nil)
+            try await exercisePilot(fromComments: true, notices: true)
+        }
+
+        private func exercisePilot(fromComments: Bool, notices: Bool = false) async throws {
             _ = NSApplication.shared
             let folder = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
                 .appendingPathComponent(UUID().uuidString)
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
             defer { try? FileManager.default.removeItem(at: folder) }
-            let (files, originals) = try AtlasPilot.copy(to: folder)
-            let before = ["Set the request timeout to 30.", "The request timeout is measured in seconds."]
-            let after = ["Set the request timeout to 30 seconds.", "The request timeout is 30 seconds."]
+            let files: [URL]
+            let originals: [String]
+            let topic: String
+            let before: [String]
+            let after: [String]
+            if notices {
+                // Both languages have a deliberately similar exception that must be left alone.
+                topic = "Evening shuttle departure"
+                before = ["The evening shuttle leaves at 18:15.", "La navette du soir part à 18 h 15."]
+                after = ["The evening shuttle leaves at 18:45.", "La navette du soir part à 18 h 45."]
+                originals = [
+                    "# Visitor services\n\n## Weekdays\n\n\(before[0])\n\nOn Sundays the shuttle still leaves at 18:15.\n",
+                    "# Accueil du musée\n\n## En semaine\n\n\(before[1])\n\nLe dimanche, le départ reste à 18 h 15.\n",
+                ]
+                files = ["counter.md", "visites.md"].map { folder.appendingPathComponent($0) }
+                for (file, text) in zip(files, originals) {
+                    try Data(text.utf8).write(to: file, options: .withoutOverwriting)
+                }
+            } else {
+                (files, originals) = try AtlasPilot.copy(to: folder)
+                topic = "Gateway timing discussion"
+                before = ["Set the request timeout to 30.", "The request timeout is measured in seconds."]
+                after = ["Set the request timeout to 30 seconds.", "The request timeout is 30 seconds."]
+            }
             let revised = originals.indices.map { originals[$0].replacingOccurrences(of: before[$0], with: after[$0]) }
             let suite = UUID().uuidString
             let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -132,13 +172,14 @@
                 AssistantConversation(markdown: originals[0], diff: nil, selection: nil), scope: .document)
             var approvals = 0
             var calls = 0
+            var requestCount = fromComments ? 2 : 3
             let run = chat.services.answer
             chat.services.confirm = { [weak chat] alert, _ in
-                guard let chat, approvals == calls, calls < 3, alert.messageText.contains("OpenAI"),
+                guard let chat, approvals == calls, calls < requestCount, alert.messageText.contains("OpenAI"),
                     alert.informativeText.contains(LiveCodex.model),
                     chat.sharedContent.utf8.elementsEqual(expected.preview.utf8),
                     !chat.sharedContent.contains(folder.path),
-                    calls == 0 ? chat.project == nil : chat.project?.files.map(\.url) == files
+                    calls == 0 && !fromComments ? chat.project == nil : chat.project?.files.map(\.url) == files
                 else {
                     XCTFail("Unexpected scope or provider")
                     return .cancel
@@ -147,13 +188,15 @@
                 return .alertFirstButtonReturn
             }
             chat.services.answer = { prompt, installation in
-                guard LiveCodex.permits(installation), calls < 3, approvals == calls + 1,
+                guard LiveCodex.permits(installation), calls < requestCount, approvals == calls + 1,
                     prompt.utf8.elementsEqual(expected.prompt.utf8), !prompt.contains(folder.path)
                 else { throw CocoaError(.fileReadNoPermission) }
                 calls += 1
                 let start = ContinuousClock.now
-                defer { print("Atlas Terra request", calls, start.duration(to: .now)) }
-                return try await run(prompt, installation)
+                defer { print(topic, LiveCodex.model, calls, start.duration(to: .now)) }
+                let answer = try await run(prompt, installation)
+                if fromComments && calls < requestCount { print("Proposed changes for", topic, answer) }
+                return answer
             }
             chat.rescan()
             try await wait { panel.ready }
@@ -166,34 +209,100 @@
             guard panel.providers.titleOfSelectedItem == AssistantProvider.codex.title else {
                 return XCTFail("Verified Codex unavailable")
             }
-            try press(try XCTUnwrap(panel.suggestions.arrangedSubviews.first as? NSButton))
-            try await wait { panel.ready && !chat.analysis.loading }
-            try await captureExploreWindow(try XCTUnwrap(owner.window), named: "atlas-findings")
-            let findings = chat.analysis.findings.items
-            let index = try XCTUnwrap(
-                findings.firstIndex { item in
-                    item.acceptsReply && item.evidence.contains { before[0].contains($0.quote) }
-                }, "No grounded timeout question in the analysis")
-            print("Atlas findings", findings.count, "timeout", findings[index].text)
-            chat.analysis.perform(.reply, at: index, revision: chat.analysis.revision)
-            XCTAssertFalse(panel.replyBanner.isHidden)
-            panel.question.string = """
-                The request timeout is 30 seconds. Update the gateway instruction in clarity.md to read
-                “Set the request timeout to 30 seconds.” and the definition in settings.md to read
-                “The request timeout is 30 seconds.” Change just those two sentences.
-                """
-            chat.textDidChange(Notification(name: NSText.didChangeNotification, object: panel.question))
-            chat.includeFilesInReply([files[1]])
-            expected = ApprovedRequest(
-                reply: try XCTUnwrap(AssistantReply(findings[index], source: originals[0], canEdit: true)),
-                answer: panel.question.string, source: try approvedProject(files, contents: originals))
-            try press(panel.submit)
-            try await wait { panel.ready && !chat.analysis.loading }
-            let first = try XCTUnwrap(chat.analysis.findings.items.firstIndex(where: \.isProposal))
-            chat.reviewProposals(at: first)
-            let sheet = try XCTUnwrap(chat.proposalReview)
+            if fromComments {
+                owner.openedProjectRoot = folder
+                let messages =
+                    notices
+                    ? [
+                        "Transport confirmed the weekday evening shuttle now leaves at 18:45. Update only its time. Keep Sunday as it is.",
+                        "Le départ du soir en semaine passe à 18 h 45. Modifier uniquement cette heure. Le dimanche reste inchangé.",
+                    ]
+                    : [
+                        "The gateway instruction needs the approved unit after 30. Can we spell it out?",
+                        "The approved request timeout is 30 seconds. Can we state that value in the gateway definition?",
+                    ]
+                let selected = try files.enumerated().map { index, file in
+                    let source = ReviewSource(digest: PassageAnchor.fingerprint(originals[index]), range: nil)
+                    var note = ReviewNote(anchor: .document, comment: messages[index], source: source, isDocument: true)
+                    note.author = .local
+                    note.topic = topic
+                    let store = ReviewStore(document: file)
+                    let other = ReviewNote(anchor: .document, comment: "Unselected", source: source, isDocument: true)
+                    try store.update { $0 = [note, other] }
+                    addTeardownBlock { _ = try? store.update { $0.removeAll() } }
+                    return CommentItem(url: file, note: note, path: file.lastPathComponent)
+                }
+                let batch = try XCTUnwrap(CommentReviewBatch(items: selected))
+                expected = ApprovedRequest(
+                    reply: AssistantReply(comments: batch, editable: true), answer: workspaceAction("propose"),
+                    source: try approvedProject(files, contents: originals))
+                owner.showWorkspace(.comments)
+                let collection = owner.commentsWorkspace
+                try await wait { collection.items.count == 4 }
+                let chosen = collection.items.filter { selected.contains($0) }
+                guard chosen == selected else { throw CocoaError(.fileReadNoPermission) }
+                try XCTUnwrap(collection.onAssistant)(chosen)
+                try await wait { panel.ready && !chat.analysis.loading }
+                XCTAssertEqual(owner.workspaceDestination, .work)
+                if chat.proposalReview == nil {
+                    XCTAssertFalse(panel.replyBanner.isHidden)
+                    let question = panel.replyTitle.stringValue
+                    guard !question.isEmpty, panel.transcript.textView.string.contains(question) else {
+                        return XCTFail("No clarification to answer")
+                    }
+                    let confirmation =
+                        notices
+                        ? "Yes. Weekday evenings only. Change the departure in both notices to 18:45. Leave Sunday unchanged."
+                        : "Yes. I confirm the gateway request timeout is 30 seconds. State that value and unit in both the pilot instruction and the console definition."
+                    let followUp = AssistantReply(comments: batch, editable: true).asking(
+                        question, after: workspaceAction("propose"))
+                    expected = ApprovedRequest(
+                        reply: followUp, answer: confirmation, source: try approvedProject(files, contents: originals))
+                    requestCount += 1
+                    panel.question.string = confirmation
+                    chat.textDidChange(Notification(name: NSText.didChangeNotification, object: panel.question))
+                    try press(panel.submit)
+                    try await wait { panel.ready && !chat.analysis.loading }
+                }
+            } else {
+                try press(try XCTUnwrap(panel.suggestions.arrangedSubviews.first as? NSButton))
+                try await wait { panel.ready && !chat.analysis.loading }
+                try await captureExploreWindow(try XCTUnwrap(owner.window), named: "atlas-findings")
+                let findings = chat.analysis.findings.items
+                let index = try XCTUnwrap(
+                    findings.firstIndex { item in
+                        item.acceptsReply && item.evidence.contains { before[0].contains($0.quote) }
+                    }, "No grounded timeout question in the analysis")
+                print("Atlas findings", findings.count, "timeout", findings[index].text)
+                chat.analysis.perform(.reply, at: index, revision: chat.analysis.revision)
+                XCTAssertFalse(panel.replyBanner.isHidden)
+                panel.question.string = """
+                    The request timeout is 30 seconds. Update the gateway instruction in clarity.md to read
+                    “Set the request timeout to 30 seconds.” and the definition in settings.md to read
+                    “The request timeout is 30 seconds.” Change just those two sentences.
+                    """
+                chat.textDidChange(Notification(name: NSText.didChangeNotification, object: panel.question))
+                chat.includeFilesInReply([files[1]])
+                expected = ApprovedRequest(
+                    reply: try XCTUnwrap(AssistantReply(findings[index], source: originals[0], canEdit: true)),
+                    answer: panel.question.string, source: try approvedProject(files, contents: originals))
+                try press(panel.submit)
+                try await wait { panel.ready && !chat.analysis.loading }
+                let first = try XCTUnwrap(chat.analysis.findings.items.firstIndex(where: \.isProposal))
+                chat.reviewProposals(at: first)
+            }
+            let sheet = try XCTUnwrap(
+                chat.proposalReview,
+                "Calls: \(calls), approvals: \(approvals), proposals: \(chat.analysis.findings.items.filter(\.isProposal).count), sheet: \(owner.window?.attachedSheet != nil)"
+            )
+            if fromComments {
+                XCTAssertEqual(sheet.commentTopic, topic)
+            }
             guard Set(sheet.files.map(\.id)) == Set(files), sheet.files.count == files.count else {
-                return XCTFail("Expected one proposal in each file")
+                sheet.close()
+                return XCTFail(
+                    "Expected both files. Proposed: \(sheet.files.map { $0.id.lastPathComponent }). Omitted: \(sheet.noEdits). \(sheet.unmatchedNotice ?? sheet.summary)"
+                )
             }
             for file in sheet.files {
                 let i = try XCTUnwrap(files.firstIndex(of: file.id))
@@ -206,7 +315,8 @@
                 }
             }
             sheet.selected = Set(sheet.files.flatMap { $0.hunks.map(\.id) })
-            try await captureExploreWindow(try XCTUnwrap(owner.window?.attachedSheet), named: "atlas-proposals")
+            try await captureExploreWindow(
+                try XCTUnwrap(owner.window?.attachedSheet), named: notices ? "new-notices" : "atlas-proposals")
             sheet.close(.OK)
             try await wait { siblings.filter { $0.writer?.hasChanges == true }.count == 2 }
             for reader in siblings {
@@ -220,27 +330,48 @@
                 XCTAssertEqual(writer.editor.string, originals[i])
                 undo.redo()
                 guard writer.editor.string == revised[i] else { return XCTFail("Redo lost the approved edit") }
+                if notices { continue }
                 var saved: Bool?
                 writer.save(asCopy: false) { saved = $0 }
                 try await wait { saved != nil }
                 XCTAssertEqual(saved, true)
             }
+            if notices {
+                let first = try XCTUnwrap(siblings.first?.writer)
+                let group = try XCTUnwrap(first.guidance?.group)
+                XCTAssertEqual(group.pending.count, 2)
+                group.advance(from: first, review: false)
+                try await wait { !group.busy }
+                XCTAssertEqual(group.checked, Set(files))
+            }
             guard try files.map({ try String(contentsOf: $0, encoding: .utf8) }) == revised else {
                 return XCTFail("Unexpected content on disk")
+            }
+            if fromComments {
+                for file in files {
+                    let notes = try ReviewStore(document: file).load()
+                    XCTAssertEqual(notes.count, 2)
+                    XCTAssertEqual(notes.first?.acceptedEdits.count, 1)
+                    XCTAssertNil(notes.last?.acceptedSuggestion)
+                    XCTAssertEqual(notes.first?.topic, topic)
+                }
             }
             XCTAssertTrue(chat.analysis.stale)
             try press(panel.recovery)
             let updated = try XCTUnwrap(chat.project)
             let source = try approvedProject(files, contents: revised)
             XCTAssertEqual(updated.source, source)
-            let question = "Did I fix the request timeout in both files? Cite each complete gateway sentence."
+            let question =
+                notices
+                ? "When does the weekday evening shuttle leave now? Cite each complete weekday sentence in its original language."
+                : "Did I fix the request timeout in both files? Cite each complete gateway sentence."
             var recheck = AssistantConversation(markdown: nil, diff: nil, selection: nil)
             recheck.setContext(source, for: .project)
             expected = ApprovedRequest(recheck, scope: .project, question: question)
             XCTAssertTrue(chat.prepareDraft(question))
             try press(panel.submit)
             try await wait { panel.ready }
-            XCTAssertEqual(calls, 3)
+            XCTAssertEqual(calls, requestCount)
             let transcript = panel.transcript.textView.attributedString()
             var sources = Set<String>()
             transcript.enumerateAttribute(.toolTip, in: NSRange(location: 0, length: transcript.length)) {
@@ -248,7 +379,7 @@
                 if let text = value as? String { sources.formUnion(after.filter { text.contains($0) }) }
             }
             XCTAssertEqual(sources, Set(after))
-            print("Atlas recheck", sources.count, "verified sentences", transcript.string.suffix(450))
+            print(topic, "recheck", sources.count, "verified sentences", transcript.string.suffix(450))
         }
     }
 #endif

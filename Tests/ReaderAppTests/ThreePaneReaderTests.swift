@@ -1,6 +1,7 @@
 import AppKit
 import ReaderRendering
 import XCTest
+
 @testable import ReaderApp
 
 @MainActor
@@ -72,19 +73,30 @@ final class ThreePaneReaderTests: XCTestCase {
         window.setContentSize(NSSize(width: 940, height: 760))
         window.contentView?.layoutSubtreeIfNeeded()
         let split = try XCTUnwrap(window.contentViewController as? NSSplitViewController)
-        let outline = split.splitViewItems[2].viewController.view
-        let table = try XCTUnwrap(descendants(outline).compactMap { $0 as? NSTableView }.first)
+        let outline = try XCTUnwrap(split.splitViewItems[2].viewController as? ContentsSidebar)
+        let table = try XCTUnwrap(
+            descendants(outline.view).compactMap { $0 as? NSTableView }.first { $0.delegate === outline })
         XCTAssertEqual(table.numberOfRows, 3)
         XCTAssertEqual(browser.reader.headings.map(\.title), ["First", "Repeat", "Repeat"])
         let initialPosition = browser.reader.contentView.bounds.origin.y
 
-        table.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
-        let first = browser.reader.contentView.bounds.origin.y
+        func activateHeading(_ row: Int) throws -> CGFloat {
+            // A click sends the table action. Selection notifications alone
+            // deliberately skip navigation during a mouse-down event.
+            table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+            XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(table.action), to: table.target, from: table))
+            XCTAssertEqual(table.selectedRow, row)
+            let reader = browser.reader
+            let y = try XCTUnwrap(reader.verticalPosition(forHeading: reader.headings[row].id))
+            let viewport = reader.documentVisibleRect
+            XCTAssertTrue((viewport.minY...viewport.maxY).contains(y), "Heading at \(y) outside \(viewport)")
+            return reader.contentView.bounds.origin.y
+        }
+
+        let first = try activateHeading(1)
         XCTAssertGreaterThan(first, initialPosition)
-        table.selectRowIndexes(IndexSet(integer: 2), byExtendingSelection: false)
-        let second = browser.reader.contentView.bounds.origin.y
+        let second = try activateHeading(2)
         XCTAssertGreaterThan(second, first)
-        XCTAssertEqual(table.selectedRow, 2)
         browser.goBack(nil)
         XCTAssertEqual(table.selectedRow, 1)
         XCTAssertEqual(browser.reader.contentView.bounds.origin.y, first, accuracy: 1)
@@ -118,10 +130,12 @@ final class ThreePaneReaderTests: XCTestCase {
         func markedRow() -> Int? {
             (0..<table.numberOfRows).first { row in
                 guard let item = table.item(atRow: row),
-                      let cell = table.delegate?.outlineView?(table, viewFor: table.outlineTableColumn,
-                                                              item: item) as? NSTableCellView else { return false }
-                return cell.textField?.stringValue == changed.lastPathComponent &&
-                    cell.toolTip?.components(separatedBy: "\n").contains(localized("comparison.modified")) == true
+                    let cell = table.delegate?.outlineView?(
+                        table, viewFor: table.outlineTableColumn,
+                        item: item) as? NSTableCellView
+                else { return false }
+                return cell.textField?.stringValue == changed.lastPathComponent
+                    && cell.toolTip?.components(separatedBy: "\n").contains(localized("comparison.modified")) == true
             }
         }
         for _ in 0..<150 where markedRow() == nil { try await Task.sleep(for: .milliseconds(20)) }
@@ -140,8 +154,9 @@ final class ThreePaneReaderTests: XCTestCase {
             try await Task.sleep(for: .milliseconds(20))
         }
         XCTAssertEqual(session.displayMode, .sideBySide)
-        let earlier = try XCTUnwrap(descendants(session.view).compactMap { $0 as? ReaderView }
-            .first { $0 !== browser.reader && $0 !== session.focusedReader })
+        let earlier = try XCTUnwrap(
+            descendants(session.view).compactMap { $0 as? ReaderView }
+                .first { $0 !== browser.reader && $0 !== session.focusedReader })
         XCTAssertTrue(earlier.textView.string.contains("Previous"))
         XCTAssertFalse(session.focusedReader.textView.string.contains("Previous"))
         XCTAssertTrue(session.focusedReader.textView.string.contains("Current"))
@@ -209,7 +224,11 @@ final class ThreePaneReaderTests: XCTestCase {
             XCTAssertTrue(navigation.isPresent)
             XCTAssertEqual(navigation.sections.count, 2)
             XCTAssertEqual(ReaderWindow.inferredRoot(for: rollout), checkout)
-            for _ in 0..<150 where !session.isActive { try await Task.sleep(for: .milliseconds(20)) }
+            while reader.repositoryStatus.isBusy { try await Task.sleep(for: .milliseconds(20)) }
+            XCTAssertNotNil(reader.changedFiles[rollout.path])
+            XCTAssertFalse(session.isActive)
+            sidebar.showChangedFiles()
+            sidebar.onOpenFile?(rollout)
             XCTAssertTrue(session.isActive)
             XCTAssertFalse(reader.canReviewGitHub)
             reader.goBack(nil)

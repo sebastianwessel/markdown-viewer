@@ -1,14 +1,22 @@
 #if !APP_STORE
+    import ReaderRendering
     import SwiftUI
 
     @MainActor
     final class ToolSetup: ObservableObject {
+        struct Check {
+            let report: SetupTool.Report
+            let at: Date
+        }
+        @Published private(set) var lastChecks: [SetupTool: Check] = [:]
+        @Published var returnToAssistant: (() -> Void)?
         @Published private(set) var states: [SetupTool: SetupTool.Report] = [:]
         @Published private(set) var scanning = false
         @Published private(set) var checking: SetupTool?
         private var work: Task<Void, Never>?
         private let scan: () async -> [SetupTool: SetupTool.Report]
         private let probe: (SetupTool) async -> SetupTool.Report
+        var scanned: (([SetupTool: SetupTool.Report]) -> Void)?
 
         init(
             scan: @escaping () async -> [SetupTool: SetupTool.Report] = { await SetupTool.scan() },
@@ -26,9 +34,16 @@
                 guard !Task.isCancelled else { return }
                 let result = await scan()
                 guard !Task.isCancelled else { return }
-                self?.states = result
-                self?.scanning = false
-                self?.work = nil
+                guard let self else { return }
+                // A local discovery is never an account check. Keep a dated
+                // result only while the matching installation is still present.
+                self.lastChecks = self.lastChecks.filter { tool, check in
+                    result[tool]?.status == .installed && result[tool]?.source == check.report.source
+                }
+                self.states = result
+                self.scanning = false
+                self.work = nil
+                self.scanned?(result)
             }
         }
 
@@ -40,6 +55,7 @@
                 guard !Task.isCancelled else { return }
                 let result = await probe(tool)
                 guard !Task.isCancelled else { return }
+                self?.lastChecks[tool] = result.status.allowsCheck ? Check(report: result, at: Date()) : nil
                 self?.states[tool] = result
                 self?.checking = nil
                 self?.work = nil
@@ -55,6 +71,30 @@
     }
 
     private func setupString(_ key: String) -> String { localized(key, table: "Settings") }
+
+    struct LastToolCheck: View {
+        @ObservedObject var model: ToolSetup
+        let tool: SetupTool
+
+        var body: some View {
+            if let check = model.lastChecks[tool] {
+                let date = check.at.formatted(date: .abbreviated, time: .shortened)
+                let text =
+                    assistantDecisionString("checkedAt", date) + " · " + tool.explanation(for: check.report.status)
+                Text(verbatim: text)
+                    .font(.callout).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityLabel(tool.title + " · " + text)
+            }
+        }
+    }
+
+    extension SetupTool {
+        func explanation(for status: Status) -> String {
+            if self == .git, status == .unavailable { return setupString("gitUnavailable") }
+            return setupString("state." + status.rawValue)
+        }
+    }
 
     extension SetupTool.Status {
         var allowsCheck: Bool {
@@ -84,15 +124,27 @@
                 row(.git)
                 row(.github)
             } header: {
-                HStack {
-                    Text(setupString("historyTools"))
-                    Spacer()
-                    if model.scanning {
-                        ProgressView().controlSize(.small).accessibilityLabel(setupString("checking"))
+                VStack(alignment: .leading, spacing: ReaderChrome.gap) {
+                    HStack {
+                        Text(setupString("historyTools"))
+                        Spacer()
+                        if let resume = model.returnToAssistant {
+                            Button(assistantDecisionString("return"), action: resume)
+                                .accessibilityIdentifier("returnToAssistant")
+                        }
+                        if model.scanning {
+                            ProgressView().controlSize(.small).accessibilityLabel(setupString("checking"))
+                        }
+                        Button(model.scanning ? setupString("cancelCheck") : assistantString("Rescan")) {
+                            if model.scanning { model.cancel() } else { model.rescan() }
+                        }
+                        .disabled(model.checking != nil)
+                        .accessibilityIdentifier("rescanTools")
+                        .help(model.scanning ? setupString("cancelCheck") : setupString("optionalHelp"))
                     }
-                    Button(assistantString("Rescan"), action: model.rescan)
-                        .disabled(model.scanning || model.checking != nil)
-                        .help(setupString("optionalHelp"))
+                    Text(model.states.isEmpty ? setupString("optionalHelp") : setupString("accountHelp"))
+                        .font(.callout).fontWeight(.regular).foregroundStyle(.secondary)
+                        .textCase(nil).fixedSize(horizontal: false, vertical: true)
                 }
             }
 
@@ -105,7 +157,6 @@
                 if model.states.values.contains(where: { $0.source == .desktopOnly }) {
                     Text(setupString("cliHelp"))
                 }
-                Text(setupString("accountHelp"))
             }
         }
 
@@ -116,18 +167,26 @@
             let detail = report?.source?.label ?? setupString("purpose." + tool.rawValue)
             return HStack(alignment: .top, spacing: 10) {
                 Image(systemName: status?.symbol ?? "circle.dotted")
-                    .foregroundStyle(status == .ready || status == .signedIn ? Color.green : Color.secondary)
+                    .foregroundStyle(status == .ready && tool == .git ? Color.green : Color.secondary)
                     .frame(width: 18)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 5) {
+                    HStack(alignment: .firstTextBaseline, spacing: 5) {
                         Text(tool.title).fontWeight(.medium)
                         Text("· " + detail).foregroundStyle(.secondary)
                     }
                     if let status {
-                        Text(setupString(checking ? "checking" : "state." + status.rawValue))
-                            .font(.callout).foregroundStyle(.secondary)
-                        if let link = guide(tool, status: status), !checking {
+                        if checking {
+                            ProgressView(setupString("checking")).controlSize(.small).progressViewStyle(.circular)
+                        } else if model.lastChecks[tool] != nil {
+                            LastToolCheck(model: model, tool: tool)
+                        } else {
+                            let explanation = tool.explanation(for: status)
+                            Text(explanation)
+                                .font(.callout).foregroundStyle(.secondary)
+                                .accessibilityLabel(tool.title + " · " + explanation)
+                        }
+                        if let link = guide(tool, status: model.lastChecks[tool]?.report.status ?? status), !checking {
                             Link(link.0, destination: link.1)
                                 .accessibilityLabel(tool.title + " · " + link.0)
                         }
@@ -141,7 +200,8 @@
                         if checking { model.cancel() } else { model.check(tool) }
                     }
                     .accessibilityLabel(tool.title + " · " + title)
-                    .help(tool == .git ? setupString("checkGit") : setupString("accountHelp"))
+                    .accessibilityIdentifier("check." + tool.rawValue)
+                    .help(checking || tool == .git ? title : setupString("accountHelp"))
                     .disabled(model.checking != nil && !checking)
                     .fixedSize()
                 }
@@ -154,6 +214,7 @@
             case .missing, .unsupported, .unverified:
                 return (setupString("installHelp"), tool.setupGuide)
             default:
+                if tool == .git { return (setupString("installHelp"), tool.setupGuide) }
                 return tool.signInGuide.map { (setupString("loginHelp"), $0) }
             }
         }

@@ -56,3 +56,13 @@
 "updateSuggestion" = "Update Suggestion";
 "removeSuggestion" = "Remove Suggestion";
 "uncertain" = "GitHub didn’t confirm the review. Check the pull request before trying again. The local snapshot was kept.";
+"copyText" = "Use comment text";
+"teamMessage" = "Write a message to the team";
+"copyHelp" = "Only your messages below will enter the preview. The original comments stay private.";
+"fillCopies" = "Write a message for each selected comment.";
+"editCopies" = "Edit messages";
+"conversation" = "PR conversation";
+"incomplete" = "Some comments or reviews could not be loaded. Refresh to try again.";
+"askOpen" = "Ask about open discussions";
+"askThread" = "Ask Assistant";
+"askAll" = "Ask about these messages";

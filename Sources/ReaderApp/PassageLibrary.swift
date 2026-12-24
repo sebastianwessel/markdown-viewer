@@ -63,6 +63,7 @@ struct PassageLibrary: Sendable {
         let hasCustomAnchors: Bool
         let metadata: String
         let status: String?
+        let ruleScope: [String: String]
         let aliases: [String]
         let partial: Bool
 
@@ -73,6 +74,16 @@ struct PassageLibrary: Sendable {
             let header = diagram ? nil : ReaderDocumentProperties(markdown: source)
             let fields = header?.items ?? []
             status = fields.first { $0.key == "status" }?.value?.lowercased()
+            let scopeKeys: Set<String> = [
+                "version", "release", "environment", "audience", "region", "period", "jurisdiction",
+            ]
+            ruleScope = Dictionary(
+                fields.compactMap { field -> (String, String)? in
+                    guard let key = field.key?.lowercased(), scopeKeys.contains(key), let value = field.value else {
+                        return nil
+                    }
+                    return (key, value.lowercased())
+                }, uniquingKeysWith: { first, _ in first })
             let keys = [
                 "status", "decision", "release", "version", "owner", "audience", "environment",
                 "superseded_by", "supersedes",

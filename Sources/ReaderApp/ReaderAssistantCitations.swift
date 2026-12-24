@@ -130,7 +130,7 @@ final class ReaderAssistantCitations {
                 items[selected].quote, title: assistantString(scope.rawValue), in: window)
         }
         let surface = owner.comparison.focusedReader
-        let position = writer.map { PassagePosition.captureEditor($0.editor) } ?? PassagePosition.capture(surface)
+        let position = writer.map { $0.capturePosition() } ?? PassagePosition.capture(surface)
         guard show(scope, items: items, selected: selected, scroll: true) else { return false }
         rememberReturn(from: owner, surface: surface, position: position)
         return true
@@ -146,7 +146,7 @@ final class ReaderAssistantCitations {
             }
             reveal()
             if let writer = owner.writer, let editorText, writer.editor.string.utf8.elementsEqual(editorText.utf8) {
-                position?.restoreEditor(writer.editor)
+                if let position { writer.restorePosition(position) }
             } else if owner.writer == nil, let surface, !surface.isHiddenOrHasHiddenAncestor {
                 position?.restore(in: surface)
             }
@@ -190,6 +190,9 @@ final class ReaderAssistantCitations {
             guard let writer, let range = Range(ranges[selected], in: writer.editor.string),
                 writer.editor.string[range].utf8.elementsEqual(items[selected].quote.utf8)
             else { return false }
+            if let surface = writer.draftSurface {
+                return surface.showAssistantHighlights(ranges, selected: selected, scroll: scroll)
+            }
             if scroll {
                 writer.editor.setSelectedRange(ranges[selected])
                 writer.editor.scrollRangeToVisible(ranges[selected])
@@ -202,12 +205,15 @@ final class ReaderAssistantCitations {
             return owner.reader.showAssistantHighlights(ranges, selected: selected, scroll: scroll)
         case .selection:
             guard let selection else { return false }
-            if let writer {
+            if let writer, selection.view === writer.editor {
                 let range = NSRange(
                     location: selection.range.location + ranges[selected].location, length: ranges[selected].length)
                 guard let span = Range(range, in: writer.editor.string),
                     writer.editor.string[span].utf8.elementsEqual(items[selected].quote.utf8)
                 else { return false }
+                if let surface = writer.draftSurface {
+                    return surface.showAssistantHighlights([range], selected: 0, scroll: scroll)
+                }
                 if scroll { writer.editor.scrollRangeToVisible(range) }
                 return true
             }

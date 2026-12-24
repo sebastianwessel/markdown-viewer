@@ -425,6 +425,11 @@ final class NavigationStateCoherenceTests: XCTestCase {
         XCTAssertNil(controller.documentURL)
         XCTAssertFalse(controller.validateMenuItem(menuItem(#selector(ReaderWindow.printMarkdown(_:)))))
         sidebar.onOpenFile?(files.edited)
+        XCTAssertEqual(controller.documentURL, files.edited)
+        try await waitUntil { controller.changedFiles[files.edited.path] != nil }
+        XCTAssertFalse(session.isActive)
+        sidebar.showChangedFiles()
+        sidebar.onOpenFile?(files.edited)
         try await waitUntil { session.isReady }
         XCTAssertEqual(controller.documentURL, files.edited)
         let toolbar = try XCTUnwrap(controller.window?.toolbar)
@@ -461,12 +466,28 @@ final class NavigationStateCoherenceTests: XCTestCase {
         try await waitUntil { controller.canReviewGitHub }
         let window = try XCTUnwrap(controller.window)
         let toolbar = try XCTUnwrap(window.toolbar)
-        let pull = try XCTUnwrap(toolbar.items.first { $0.itemIdentifier.rawValue == "openPullRequest" })
-        XCTAssertTrue(controller.validateToolbarItem(pull))
+        let destinations = try XCTUnwrap(
+            toolbar.items.first { $0.itemIdentifier == ReaderToolbar.workspaceID } as? NSToolbarItemGroup)
+        XCTAssertEqual(destinations.subitems.last?.label, ReaderWorkspaceDestination.reviews.title)
+        XCTAssertTrue(destinations.isEnabled)
+        destinations.selectedIndex = 2
+        let navigate = try XCTUnwrap(destinations.action)
+        XCTAssertTrue(NSApp.sendAction(navigate, to: destinations.target, from: destinations))
+        XCTAssertEqual(controller.workspaceDestination, .reviews)
+        XCTAssertEqual(destinations.selectedIndex, 2)
+        XCTAssertNil(window.attachedSheet)
+        destinations.selectedIndex = 1
+        XCTAssertTrue(NSApp.sendAction(navigate, to: destinations.target, from: destinations))
+        XCTAssertEqual(controller.workspaceDestination, .comments)
+        XCTAssertEqual(destinations.selectedIndex, 1)
+        destinations.selectedIndex = 0
+        XCTAssertTrue(NSApp.sendAction(navigate, to: destinations.target, from: destinations))
+        XCTAssertEqual(controller.workspaceDestination, .work)
+        XCTAssertNil(controller.documentURL)
         let menu = NSMenu()
         controller.populateReviewMenu(menu)
         let open = try XCTUnwrap(menu.item(withTitle: PullRequestWorkspace.Action.open.title))
-        XCTAssertEqual(open.action, pull.action)
+        XCTAssertEqual(open.action, #selector(ReaderWindow.reviewPullRequest))
         XCTAssertTrue(controller.validateMenuItem(open))
         XCTAssertNil(toolbar.items.first { $0.itemIdentifier.rawValue == "compareDocument" })
         let split = try XCTUnwrap(window.contentViewController as? NSSplitViewController)
@@ -497,6 +518,93 @@ final class NavigationStateCoherenceTests: XCTestCase {
     }
 
     #if !APP_STORE
+        func testPinnedCorrectionPreparesReviewOrOpensVerifiedAuthorsDraft() async throws {
+            try XCTSkipUnless(CGSessionCopyCurrentDictionary() != nil)
+            _ = NSApplication.shared
+            let files = try Fixture()
+            defer { try? FileManager.default.removeItem(at: files.root) }
+            func commit() throws -> String {
+                try files.git("commit", "-qam", "Edit wording")
+                return String(decoding: try GitInspection().run(["rev-parse", "HEAD"], in: files.root), as: UTF8.self)
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+            try Data("The upload timeout is measured in minutes.".utf8).write(to: files.clean)
+            let base = try commit()
+            try files.git("switch", "-qc", "review-instructions")
+            let text = "[Limits](Clean.md)\n\nSet the upload timeout to 1.\n"
+            try Data(text.utf8).write(to: files.edited)
+            let head = try commit()
+            let repo = "reader/docs"
+            let pull = GitHubReviewClient.Pull(
+                number: 31, title: "Check wording", state: "open",
+                head: .init(ref: "review-instructions", sha: head, repo: .init(name: repo)),
+                base: .init(ref: "main", sha: base, repo: .init(name: repo)), user: .init(login: "editor"))
+            let branch = GitComparisonBranch(
+                ref: "refs/remotes/origin/main", name: "origin/main", isRemote: true, pinnedCommit: base)
+            let target = try PullRequestTarget(input: "31", repository: repo)
+            let writing = WritingSessions()
+            for author in [false, true] {
+                let owner = try ReaderWindow(root: files.root, document: files.edited)
+                var opened: ReaderWindow?
+                defer {
+                    owner.onOpenSourceTab = nil
+                    opened?.close()
+                    owner.close()
+                }
+                owner.writingSessions = writing
+                owner.localReview.cancel()
+                owner.localReview.ready = { false }
+                owner.showWindow(nil)
+                owner.beginPullReview(in: files.root, target: branch, pull: pull)
+                try await waitUntil { owner.reviewContent != nil && owner.comparison.isReady }
+                owner.closeReviewBrief()
+                owner.acceptPullComments(
+                    .init(
+                        target: target, pull: pull, canCompare: true, isCheckedOut: true, items: [],
+                        login: author ? "editor" : "reviewer"), for: pull)
+                XCTAssertEqual(owner.reviewDestination, author ? .author(pull) : .reviewer)
+                let snapshot = try XCTUnwrap(owner.comparison.summaryInput?.snapshot)
+                let fix = try XCTUnwrap(KnowledgeIndex.scan(root: files.root).corrections(for: snapshot).first)
+                owner.onOpenSourceTab = { url in
+                    XCTAssertTrue(author)
+                    guard let tab = try? ReaderWindow(root: files.root, document: url) else { return nil }
+                    tab.writingSessions = writing
+                    tab.onEditMarkdown = { _, _, _ in }
+                    tab.showWindow(nil)
+                    opened = tab
+                    return tab
+                }
+                var verified = false
+                owner.verifyReviewAuthor = { root, candidate in
+                    XCTAssertEqual(candidate, pull)
+                    XCTAssertEqual(root, files.root)
+                    verified = true
+                }
+                owner.reviewKnowledgeFix(fix, previewed: true)
+                if author {
+                    try await waitUntil { opened?.writer != nil }
+                    let editor = try XCTUnwrap(opened?.writer)
+                    XCTAssertEqual(editor.reviewPull, pull)
+                    XCTAssertTrue(editor.hasChanges)
+                    XCTAssertTrue(editor.editor.string.contains("1 minute."))
+                    editor.editor.undoManager?.undo()
+                } else {
+                    func proposed(in view: NSView) -> Bool {
+                        if let editor = view as? NSTextView, editor.string == fix.proposedComment { return true }
+                        return view.subviews.contains { proposed(in: $0) }
+                    }
+                    try await waitUntil {
+                        NSApp.windows.filter(\.isVisible).compactMap(\.contentView).contains { proposed(in: $0) }
+                    }
+                    XCTAssertNil(opened)
+                    XCTAssertNil(writing.existing(for: files.edited))
+                    NSApp.keyWindow?.firstResponder?.tryToPerform(#selector(NSResponder.cancelOperation(_:)), with: nil)
+                }
+                XCTAssertEqual(verified, author)
+                XCTAssertEqual(try Data(contentsOf: files.edited), Data(text.utf8))
+            }
+        }
+
         func testAtlasPullSummarizesCommittedValuesWithoutWorkingChanges() async throws {
             let project = try Fixture()
             defer { try? FileManager.default.removeItem(at: project.root) }
@@ -568,24 +676,26 @@ final class NavigationStateCoherenceTests: XCTestCase {
             XCTAssertTrue(report.latestReplies.isEmpty)
             let sibling = try ReaderWindow(root: project.root)
             defer {
-                controller.onOpenComparisonTab = nil
+                controller.onOpenEmptyTab = nil
                 sibling.close()
             }
             let targetWindow = try XCTUnwrap(sibling.window)
             targetWindow.setFrameAutosaveName("")
             window.makeKeyAndOrderFront(nil)
             var requests = 0
-            controller.onOpenComparisonTab = {
+            controller.onOpenEmptyTab = {
                 requests += 1
                 window.addTabbedWindow(targetWindow, ordered: .above)
                 sibling.showWindow(nil)
                 return sibling
             }
+            controller.acceptPullComments(list, for: pull)
             host.rootView.openFile(files[0])
             try await waitUntil { sibling.comparison.isReady && window.tabGroup?.selectedWindow === targetWindow }
             XCTAssertTrue(controller.reviewContent === host)
             XCTAssertEqual(controller.documentURL, files[1])
             XCTAssertEqual(sibling.activePull?.number, pull.number)
+            XCTAssertEqual(sibling.pullCommentsCache?.login, list.login)
             XCTAssertEqual(sibling.comparison.summaryInput?.snapshot.new, Data(updated.utf8))
             XCTAssertEqual(sibling.comparison.summaryInput?.snapshot.currentCommit, head)
             XCTAssertEqual(sibling.comparison.summaryInput?.snapshot.targetCommit, base)
@@ -596,7 +706,7 @@ final class NavigationStateCoherenceTests: XCTestCase {
             XCTAssertEqual(requests, 1)
             sibling.goBack(nil)
             try await waitUntil { window.tabGroup?.selectedWindow === window }
-            controller.onOpenComparisonTab = nil
+            controller.onOpenEmptyTab = nil
             // A standalone controller can still open the comparison in place.
             host.rootView.openFile(files[0])
             try await waitUntil { controller.comparison.isReady && controller.documentURL == files[0] }
@@ -833,6 +943,7 @@ final class NavigationStateCoherenceTests: XCTestCase {
         try await waitUntil { scope.toolTip == nil && scope.item(at: 1)?.isHidden == false }
         XCTAssertEqual(controller.documentURL, files.clean)
         XCTAssertFalse(session.isActive)
+        sidebar.showChangedFiles()
         open(files.edited)
         XCTAssertTrue(session.isActive)
         controller.navigate(to: files.edited, fragment: "end")

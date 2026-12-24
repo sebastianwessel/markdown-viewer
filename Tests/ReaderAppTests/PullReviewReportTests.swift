@@ -7,14 +7,63 @@ import XCTest
 final class PullReviewReportTests: XCTestCase {
     private let path = "Delivery/Friday.md"
 
+    #if !APP_STORE
+        /// Explicitly opted in, read-only. Report counts only. No PR text goes
+        /// to an Assistant, no checkout occurs and no feedback is posted.
+        func testLiveConversationPreservesEveryMessage() async throws {
+            guard let url = ProcessInfo.processInfo.environment["MD_READ_REVIEW_URL"],
+                url.hasPrefix("https://github.com/")
+            else { throw XCTSkip("Set MD_READ_REVIEW_URL to a PR in this checkout to test live reading.") }
+            let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+                .deletingLastPathComponent().resolvingSymlinksInPath()
+            let client = GitHubReviewClient(root: root)
+            let repository = try await client.origin()
+            let target = try PullRequestTarget(input: url, repository: repository)
+            let list = try await client.allFeedback(target)
+            let conversation = try XCTUnwrap(list.conversation)
+            XCTAssertFalse(conversation.partial)
+            XCTAssertEqual(Set(conversation.messages.map(\.id)).count, conversation.messages.count)
+            XCTAssertEqual(conversation.messages.map(\.timestamp), conversation.messages.map(\.timestamp).sorted())
+            let roots = list.items.filter { $0.inReplyTo == nil }
+            let replies = list.items.count - roots.count
+            print("PR conversations", roots.count, "replies", replies, "other messages", conversation.messages.count)
+            guard list.canCompare else {
+                XCTAssertFalse(list.isCheckedOut)
+                return
+            }
+            let pull = list.pull
+            let git = GitInspection()
+            let files = try await git.pullRequestFiles(in: root, base: pull.base.sha, head: pull.head.sha)
+            guard let file = files.first else { return }
+            let source = GitComparisonBranch(
+                ref: "refs/pull/\(pull.number)/head", name: pull.head.ref, isRemote: true, pinnedCommit: pull.head.sha)
+            let base = GitComparisonBranch(
+                ref: "refs/remotes/origin/\(pull.base.ref)", name: pull.base.ref, isRemote: true,
+                pinnedCommit: pull.base.sha)
+            let snapshot = try await git.snapshot(
+                for: file.url, baseline: .pair(source: source, target: base),
+                context: GitComparisonOptions(root: root, source: nil, branches: []))
+            let view = PullReviewReport(pull: pull, input: SummaryInput(id: UUID(), snapshot: snapshot))
+            view.update(list, failed: false)
+            let displayed = (view.conversations + view.resolved).flatMap { [$0] + view.replies(to: $0) }
+            XCTAssertEqual(displayed.count, list.items.count)
+            XCTAssertEqual(Set(displayed.map(\.id)), Set(list.items.map(\.id)))
+            for question in roots {
+                XCTAssertEqual(
+                    view.replies(to: question).map(\.id), list.items.filter { $0.inReplyTo == question.id }.map(\.id))
+            }
+            print("PR report", files.count, "files", view.conversations.count, "open", view.resolved.count, "resolved")
+        }
+    #endif
+
     private func report() -> PullReviewReport {
         let pull = GitHubReviewClient.Pull(
             number: 73, title: "Friday deliveries", state: "open",
-            head: .init(ref: "route", sha: "new", repo: .init(name: "reader/docs")),
-            base: .init(ref: "main", sha: "old", repo: .init(name: "reader/docs")))
+            head: .init(ref: "route", sha: String(repeating: "e", count: 40), repo: .init(name: "reader/docs")),
+            base: .init(ref: "main", sha: "old", repo: .init(name: "reader/docs")), user: .init(login: "dispatch"))
         let change = GitChange(root: URL(fileURLWithPath: "/tmp"), path: path, oldPath: nil, status: .modified)
         let snapshot = GitSnapshot(
-            change: change, changes: [change], baseCommit: "old", currentCommit: "new",
+            change: change, changes: [change], baseCommit: "old", currentCommit: pull.head.sha,
             old: Data("Deliver on Thursday.".utf8), new: Data("Deliver on Friday.".utf8),
             diff: "@@ -1 +1 @@\n-Deliver on Thursday.\n+Deliver on Friday.")
         return PullReviewReport(pull: pull, input: SummaryInput(id: UUID(), snapshot: snapshot))
@@ -23,7 +72,8 @@ final class PullReviewReportTests: XCTestCase {
     private func message(_ id: Int, _ author: String, _ body: String, parent: Int? = nil) -> PullRequestComment {
         PullRequestComment(
             id: id, path: path, body: body, user: .init(login: author), line: 1, originalLine: nil,
-            side: "RIGHT", commit: "new", startLine: nil, startSide: nil, kind: nil, inReplyTo: parent)
+            side: "RIGHT", commit: String(repeating: "e", count: 40), startLine: nil, startSide: nil, kind: nil,
+            inReplyTo: parent)
     }
 
     private func comments(
@@ -42,6 +92,46 @@ final class PullReviewReportTests: XCTestCase {
         return list
     }
 
+    func testLocalEditingRequiresAnOpenThreadOnTheVerifiedAuthorsCheckout() throws {
+        let head = String(repeating: "a", count: 40)
+        let pull = GitHubReviewClient.Pull(
+            number: 73, title: "Friday deliveries", state: "open",
+            head: .init(ref: "route", sha: head, repo: .init(name: "reader/docs")),
+            base: .init(ref: "main", sha: String(repeating: "b", count: 40), repo: .init(name: "reader/docs")))
+        let view = PullReviewReport(pull: pull, input: report().input)
+        let question = PullRequestComment(
+            id: 1, path: path, body: "When will the parcel arrive?", user: .init(login: "shop"), line: 1,
+            originalLine: nil, side: "RIGHT", commit: head, startLine: nil, startSide: nil, kind: nil, inReplyTo: nil)
+        let list = try comments(view, [question])
+        func set(_ author: String?, checkedOut: Bool = true, resolved: Bool = false) {
+            var pull = list.pull
+            pull.user = author.map { .init(login: $0) }
+            var next = PullRequestComments(
+                target: list.target, pull: pull, canCompare: true, isCheckedOut: checkedOut,
+                items: list.items, login: list.login)
+            next.setThreads([
+                1: .init(
+                    comments: .init(nodes: [.init(databaseId: 1)]), id: "discussion",
+                    isResolved: resolved, viewerCanResolve: true, viewerCanUnresolve: true)
+            ])
+            view.update(next, failed: false)
+        }
+        set(nil)
+        XCTAssertFalse(view.ownsCheckout)
+        XCTAssertFalse(view.canEdit(question))
+        set("reviewer")
+        XCTAssertFalse(view.ownsCheckout)
+        XCTAssertFalse(view.canEdit(question))
+        set("dispatch", checkedOut: false)
+        XCTAssertFalse(view.ownsCheckout)
+        XCTAssertFalse(view.canEdit(question))
+        set("dispatch", resolved: true)
+        XCTAssertTrue(view.ownsCheckout)
+        XCTAssertFalse(view.canEdit(question))
+        set("Dispatch")
+        XCTAssertTrue(view.canEdit(question))
+    }
+
     func testReplyFollowsTheDiscussionOnlyForTheSameAccountAndRevision() async throws {
         let session = PullReplySession()
         let first = report()
@@ -58,7 +148,7 @@ final class PullReviewReportTests: XCTestCase {
         XCTAssertTrue(session.beginWrite())
         XCTAssertFalse(session.beginWrite())
         session.endWrite()
-        func changed(_ login: String?, head: String = "new") -> PullRequestComments {
+        func changed(_ login: String?, head: String = String(repeating: "e", count: 40)) -> PullRequestComments {
             let pull = GitHubReviewClient.Pull(
                 number: first.pull.number, title: first.pull.title, state: "open",
                 head: .init(ref: "route", sha: head, repo: .init(name: "reader/docs")), base: first.pull.base)
@@ -79,6 +169,114 @@ final class PullReviewReportTests: XCTestCase {
         XCTAssertTrue(drafts.text.isEmpty)
     }
 
+    func testEarlierDraftsAreReadOnlyAndScopedToTheSameAccountRepositoryAndPull() throws {
+        let session = PullReplySession()
+        let previous = report()
+        let question = message(1, "shop", "Which entrance?")
+        let list = try comments(previous, [question])
+        let old = session.drafts(for: list)
+        old.beginReply(to: question)
+        old.text[1] = "Use the loading dock."
+        old.general = "Please confirm the new delivery time."
+        old.awaitingConfirmation("Use the loading dock.", to: question, in: list)
+
+        func moved(
+            _ login: String? = "dispatch", repository: String = "reader/docs", number: Int = 73,
+            head: String = String(repeating: "a", count: 40), base: String = "old", items: [PullRequestComment] = []
+        ) throws -> PullRequestComments {
+            let pull = GitHubReviewClient.Pull(
+                number: number, title: previous.pull.title, state: "open",
+                head: .init(ref: "route", sha: head, repo: .init(name: repository)),
+                base: .init(ref: "main", sha: base, repo: .init(name: repository)))
+            return PullRequestComments(
+                target: try PullRequestTarget(input: "#\(number)", repository: repository),
+                pull: pull, canCompare: true, isCheckedOut: false, items: items, login: login)
+        }
+
+        let next = try moved("Dispatch")
+        let overview = PullReviewReport(pull: next.pull, input: previous.input, session: session)
+        XCTAssertTrue(session.hasPrivateDrafts(for: next))
+        overview.update(next, failed: false)
+        XCTAssertFalse(overview.drafts.hasDraft)
+        XCTAssertEqual(overview.earlierDrafts.map(\.body), ["Use the loading dock.", old.general])
+        XCTAssertEqual(overview.earlierDrafts.first?.location, path + ":1")
+        XCTAssertEqual(overview.earlierDrafts.first?.head, previous.pull.head.sha)
+        XCTAssertEqual(overview.earlierDrafts.first?.base, previous.pull.base.sha)
+        XCTAssertEqual(overview.earlierDrafts.first?.unconfirmed, true)
+        XCTAssertTrue(session.earlierDrafts(for: list).isEmpty)
+        let rebased = try moved(head: previous.pull.head.sha, base: "later")
+        XCTAssertEqual(session.earlierDrafts(for: rebased).count, 2)
+        for other in try [moved(nil), moved("another"), moved(repository: "other/docs"), moved(number: 74)] {
+            XCTAssertFalse(session.hasPrivateDrafts(for: other))
+            XCTAssertTrue(session.earlierDrafts(for: other).isEmpty)
+        }
+        overview.update(nil, failed: true)
+        XCTAssertTrue(overview.earlierDrafts.isEmpty)
+        let received = message(2, "dispatch", "Use the loading dock.", parent: 1)
+        overview.update(try moved(items: [question, received]), failed: false)
+        XCTAssertEqual(overview.earlierDrafts.map(\.body), [old.general])
+        XCTAssertFalse(overview.drafts.hasDraft)
+    }
+
+    func testReturningToCommentsRestoresFilterEarlierAnswersAndGeneralDraftOnlyForSameAccount() throws {
+        let session = PullReplySession()
+        let example = report()
+        let overview = PullReviewReport(pull: example.pull, input: example.input, session: session)
+        let root = message(1, "shop", "Which entrance?")
+        let early = message(2, "buyer", "The loading dock", parent: 1)
+        let latest = message(3, "driver", "Understood", parent: 1)
+        let other = message(4, "shop", "Which route?")
+        let list = try comments(overview, [root, early, latest, other], resolved: [1: true, 4: false])
+        overview.update(list, failed: false)
+        overview.browsing.filter = "DOCK"
+        overview.browsing.expanded.insert(root.id)
+        overview.browsing.resolved = true
+        overview.browsing.conversation = true
+        overview.drafts.general = "Please confirm the new delivery time."
+        XCTAssertTrue(overview.drafts.hasDraft)
+        XCTAssertTrue(overview.drafts.text.isEmpty)
+        let reopened = PullReviewReport(pull: example.pull, input: example.input, session: session)
+        reopened.update(list, failed: false)
+        XCTAssertEqual(reopened.browsing, overview.browsing)
+        XCTAssertEqual(reopened.matching(reopened.resolved, search: reopened.browsing.filter).map(\.id), [1])
+        XCTAssertTrue(reopened.matching(reopened.conversations, search: reopened.browsing.filter).isEmpty)
+        XCTAssertEqual(reopened.matching(reopened.conversations, search: "").map(\.id), [4])
+        let differentAccount = PullRequestComments(
+            target: list.target, pull: list.pull, canCompare: true, isCheckedOut: false,
+            items: list.items, login: "someone-else")
+        reopened.update(differentAccount, failed: false)
+        XCTAssertEqual(reopened.browsing, .init())
+        XCTAssertFalse(reopened.drafts.hasDraft)
+        reopened.update(nil, failed: true)
+        XCTAssertFalse(reopened.acceptsChanges)
+        reopened.update(list, failed: false)
+        XCTAssertEqual(reopened.browsing, overview.browsing)
+        XCTAssertEqual(reopened.drafts.general, overview.drafts.general)
+        reopened.update(try comments(overview, [other]), failed: false)
+        XCTAssertTrue(reopened.browsing.expanded.isEmpty)
+    }
+
+    func testCommentsReturnsToLocalSegmentUntilAnExplicitRequestOrChangedRevision() {
+        _ = NSApplication.shared
+        let pull = report().pull
+        let workspace = CommentWorkspace(frame: .zero)
+        workspace.setPullView(NSView(), for: pull)
+        XCTAssertTrue(workspace.showingPull)
+        workspace.showDiscussion(false)
+        workspace.detachDiscussion()
+        workspace.setPullView(NSView(), for: pull)
+        XCTAssertFalse(workspace.showingPull)
+        workspace.showDiscussion(true)
+        XCTAssertTrue(workspace.showingPull)
+        workspace.showDiscussion(false)
+        workspace.detachDiscussion()
+        let updated = GitHubReviewClient.Pull(
+            number: pull.number, title: pull.title, state: "open",
+            head: .init(ref: "route", sha: "next", repo: pull.head.repo), base: pull.base)
+        workspace.setPullView(NSView(), for: updated)
+        XCTAssertTrue(workspace.showingPull)
+    }
+
     func testUnconfirmedReplyNeedsNewMatchingMessageFromSameAccountInSameThread() async throws {
         let snapshot = report()
         let session = PullReplySession()
@@ -96,6 +294,58 @@ final class PullReviewReportTests: XCTestCase {
         let delivered = message(5, "dispatch", body, parent: 1)
         let confirmed = try comments(snapshot, refreshed.items + [delivered])
         XCTAssertNil(session.drafts(for: confirmed).text[1])
+    }
+
+    func testVerifiedPublishedFileOffersAnEditableReplyOnlyForItsOpenDiscussion() throws {
+        let session = PullReplySession()
+        let view = report()
+        let root = message(1, "shop", "Where should deliveries go?")
+        let other = message(2, "buyer", "What time?", parent: nil)
+        let list = try comments(view, [root, other], resolved: [1: false, 2: false])
+        session.addressing(root, in: list.pull)
+        let draft = PullUpdatePreview(
+            root: view.input.snapshot.change.root, files: [.init(path: path, original: "East", current: "West")],
+            selection: [0], repository: list.target.repository, number: list.pull.number,
+            branch: list.pull.head.ref, head: list.pull.head.sha, login: "dispatch", email: "private@example.invalid",
+            pendingCommit: nil, pendingMessage: nil, base: list.pull.base)
+        let updated = String(repeating: "d", count: 40)
+        session.didPublish(draft, head: updated)
+        XCTAssertTrue(session.drafts(for: list).suggestedUpdates.isEmpty)
+        func refreshed(_ login: String) -> PullRequestComments {
+            var next = PullRequestComments(
+                target: list.target, pull: list.pull.withHead(updated), canCompare: true, isCheckedOut: true,
+                items: list.items, login: login)
+            next.setThreads(list.threads)
+            return next
+        }
+        XCTAssertTrue(session.drafts(for: refreshed("other")).suggestedUpdates.isEmpty)
+        let fresh = refreshed("dispatch")
+        let replies = session.drafts(for: fresh)
+        XCTAssertTrue(replies.text.isEmpty)
+        XCTAssertNil(replies.suggestedUpdates[2])
+        XCTAssertTrue(try XCTUnwrap(replies.suggestedUpdates[1]).contains(updated.prefix(12)))
+        replies.beginReply(to: root)
+        XCTAssertTrue(try XCTUnwrap(replies.text[1]).contains(updated.prefix(12)))
+        replies.text[1] = "Different wording"
+        session.drafts(for: fresh).beginReply(to: root)
+        XCTAssertEqual(replies.text[1], "Different wording")
+    }
+
+    func testOnlyVerifiedAuthorCanProposeLocalEditsFromTeamReply() throws {
+        let view = report()
+        let root = message(1, "shop", "Where should deliveries go?")
+        let reply = message(2, "buyer", "Use the west entrance.", parent: 1)
+        let list = try comments(view, [root, reply])
+        for login in ["other", "", nil] {
+            let reviewer = PullRequestComments(
+                target: list.target, pull: list.pull, canCompare: true, isCheckedOut: true,
+                items: list.items, login: login)
+            view.update(reviewer, failed: false)
+            XCTAssertFalse(view.canUse(reply))
+            XCTAssertEqual(view.acceptsChanges, login == "other")
+        }
+        view.update(list, failed: false)
+        XCTAssertTrue(view.canUse(reply))
     }
 
     func testKeepsInterveningRepliesAndSpeakersAndCanUseAnEarlierDecision() async throws {
@@ -207,5 +457,32 @@ extension PullReviewReportTests {
                     report, [root, answer, message(4, "buyer", "Only before lunch.", parent: 1)], resolved: [1: false]))
         )
         XCTAssertFalse(agreed.matches(try comments(report, [root], resolved: [1: false])))
+    }
+    func testFeedbackIsPinnedToCheckoutAndRevisionAndCanOnlySeedOneReopen() throws {
+        let view = report()
+        let response = try comments(view, [message(7, "alex", "Is Tuesday correct?")])
+        let firstRoot = URL(fileURLWithPath: "/tmp/first")
+        let secondRoot = URL(fileURLWithPath: "/tmp/second")
+        let session = PullFeedbackSession()
+        session.bind(root: firstRoot, pull: view.pull)
+        XCTAssertFalse(session.receive(response, in: secondRoot, for: view.pull))
+        XCTAssertFalse(session.receive(response, in: firstRoot, for: view.pull.withHead("moved")))
+        XCTAssertNil(session.feedback)
+        XCTAssertTrue(session.receive(response, in: firstRoot, for: view.pull))
+        session.display(in: view)
+        XCTAssertEqual(view.conversations.map(\.id), [7])
+        XCTAssertNil(session.takeInitialComments(in: secondRoot, for: view.pull))
+        XCTAssertNotNil(session.takeInitialComments(in: firstRoot, for: view.pull))
+        XCTAssertNil(session.takeInitialComments(in: firstRoot, for: view.pull))
+        session.bind(root: secondRoot, pull: view.pull)
+        XCTAssertNil(session.feedback)
+        XCTAssertFalse(session.receive(response, in: firstRoot, for: view.pull))
+        XCTAssertTrue(session.receive(nil, in: secondRoot, for: view.pull, notice: "Offline"))
+        session.display(in: view)
+        XCTAssertTrue(view.conversations.isEmpty)
+        XCTAssertEqual(view.notice, "Offline")
+        XCTAssertFalse(view.refreshing)
+        session.reset()
+        XCTAssertFalse(session.receive(response, in: secondRoot, for: view.pull))
     }
 }

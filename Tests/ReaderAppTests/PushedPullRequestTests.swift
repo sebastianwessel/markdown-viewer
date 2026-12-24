@@ -12,6 +12,7 @@
             var login = "editor"
             var posts = 0
             var postError: GitHubReviewError?
+            var readError: GitHubReviewError?
             var sent: Data?
             func client() -> GitHubReviewClient {
                 GitHubReviewClient(root: URL(fileURLWithPath: "/")) { [self] command in
@@ -32,6 +33,7 @@
                                 "{\"number\":5,\"state\":\"open\",\"title\":\"Docs\",\"head\":{\"ref\":\"topic\",\"sha\":\"\(head)\",\"repo\":{\"full_name\":\"Editor/docs\"}},\"base\":{\"ref\":\"main\",\"sha\":\"\(base)\",\"repo\":{\"full_name\":\"Editor/docs\"}}}"
                                     .utf8)
                         }
+                        if let readError { throw readError }
                         if path == "user" { return Data("{\"login\":\"\(login)\"}".utf8) }
                         let sha = path.hasSuffix("/topic") ? remoteHead : remoteBase
                         return Data("{\"object\":{\"sha\":\"\(sha)\"}}".utf8)
@@ -87,6 +89,17 @@
             XCTAssertFalse(rendered.string.contains("**"))
             XCTAssertEqual(fixture.posts, 0)
             guard desktop else { return }
+            fixture.readError = .offline
+            button.performClick(nil)
+            for _ in 0..<150 where !button.isEnabled && !button.isHidden {
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            XCTAssertTrue(button.isEnabled)
+            XCTAssertTrue(title.isEditable)
+            XCTAssertEqual(composer.title, "Explain rollback")
+            XCTAssertEqual(composer.body, "**Two percent**")
+            XCTAssertEqual(fixture.posts, 0)
+            fixture.readError = nil
             button.performClick(nil)
             for _ in 0..<150 where !button.isHidden { try await Task.sleep(for: .milliseconds(20)) }
             XCTAssertTrue(button.isHidden)

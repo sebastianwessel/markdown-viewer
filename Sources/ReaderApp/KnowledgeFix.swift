@@ -21,7 +21,7 @@ struct KnowledgeFix: Sendable {
     static func selected(in library: PassageLibrary, anchor: ExploreAnchor, passages: [RelatedPassage]) throws
         -> KnowledgeFix?
     {
-        guard !anchor.historical, !anchor.isDraft, anchor.root == library.root, anchor.range.length > 0,
+        guard !anchor.previous, !anchor.isDraft, anchor.root == library.root, anchor.range.length > 0,
             let page = library.pages[anchor.document], page.bytes.elementsEqual(anchor.source.utf8),
             AssistantClarity.Durations.mayContainInstruction(anchor.source)
         else { return nil }
@@ -40,7 +40,7 @@ struct KnowledgeFix: Sendable {
         try find(in: library, origin: nil)
     }
 
-    private static func find(in library: PassageLibrary, origin: PassageLibrary.Page?) throws -> [KnowledgeFix] {
+    static func find(in library: PassageLibrary, origin: PassageLibrary.Page?) throws -> [KnowledgeFix] {
         let directory = PassageLibrary.Directory(library)
         let admitted = Dictionary(uniqueKeysWithValues: library.documents.map { ($0.file, $0.data) })
         var parsed = [URL: AssistantClarity.Durations]()
@@ -67,17 +67,24 @@ struct KnowledgeFix: Sendable {
             let source = durations(page)
             guard source.needsUnit else { continue }
             var linked = [URL: Set<String>]()
-            var ambiguous = false
+            var unchecked = false
             for link in page.links where !link.target.isEmpty {
                 let targets = directory.targets(link, from: page)
-                if targets.count > 1 { ambiguous = true }
+                // A missing or unreadable local instruction may contain a
+                // competing definition. Never infer agreement from omission.
+                if targets.count > 1 || (link.wiki && library.coverage.partial)
+                    || (targets.isEmpty && (link.wiki || ReaderView.isMarkdownFile(URL(fileURLWithPath: link.target))))
+                {
+                    unchecked = true
+                    break
+                }
                 guard let target = targets.first, target != page.url, !ReaderMedia.isMermaidFile(target) else {
                     continue
                 }
                 if let page = library.pages[target], TeamQuestions.isRecord(target, bytes: page.bytes) { continue }
                 linked[target, default: []].insert(link.fragment ?? "")
             }
-            guard !ambiguous, !linked.isEmpty else { continue }
+            guard !unchecked, !linked.isEmpty else { continue }
             let references = linked.keys.compactMap { url -> AssistantClarity.Durations? in
                 guard let page = library.pages[url], !page.partial, admitted[url] == page.bytes
                 else { return nil }

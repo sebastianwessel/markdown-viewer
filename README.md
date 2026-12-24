@@ -56,7 +56,7 @@ Edit in Live or Source and switch between them as you work. Navigate table cells
 
 ### Follow a change from sentence to pull request
 
-Compare local edits, branches or a pull request side by side or inline. Follow a document or selected paragraph through its history. [Check two changes together](docs/reader-guide.md#check-two-changes-together) before a new link points to a deleted page. Add private notes, prepare line comments and submit a GitHub review. Authors can review changes across files and use the app to commit, push and create a pull request.
+Compare local edits, branches or a pull request side by side or inline. Follow a document or selected paragraph through its history. [Check two changes together](docs/reader-guide.md#check-two-changes-together) before a new link points to a deleted page. Leave a private question and keep reading. In [Comments](docs/reader-guide.md#work-through-comments), ask Assistant about several passages together, prepare suggested wording or send a separate message on a pull request. Authors can review changes across files and use the app to commit, push and create a pull request.
 
 ![A rendered Markdown comparison showing changes alongside the source](site/assets/mixed-dark.webp)
 

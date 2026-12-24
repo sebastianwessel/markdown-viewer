@@ -13,3 +13,5 @@
 "clarify" = "Aclarar en el chat";
 "ask" = "Explicar en el chat";
 "openCount" = "%ld pendientes";
+"nextOpen" = "Siguiente punto pendiente";
+"finished" = "No quedan puntos pendientes en esta revisión. Vuelve a revisar el texto después de editarlo.";

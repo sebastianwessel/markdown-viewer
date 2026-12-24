@@ -15,7 +15,12 @@ final class AssistantOverview: ObservableObject {
         case reply(AssistantFindings.Item)
     }
 
-    var decisionChecks = [UUID: PullDecisionReview.Check]()
+    struct ProposalCheck {
+        let requiresPull: Bool
+        let validate: PullDecisionReview.Check
+        var comments: [CommentItem] = []
+    }
+    var decisionChecks = [UUID: ProposalCheck]()
 
     enum Status { case reviewed, dismissed }
 
@@ -44,6 +49,14 @@ final class AssistantOverview: ObservableObject {
     @Published var dark = false
     @Published var canEdit = false
     @Published var briefBusy = false
+    // When the inspector switches to Outline or Notes, keep the same
+    // request reachable from the already-open findings in this window.
+    enum BriefStatus: Equatable {
+        case working(String)
+        case notice(String)
+    }
+    @Published var briefStatus: BriefStatus?
+    var onBriefStatus: ((BriefStatus) -> Void)?
     @Published var composingReply = false
     var grouped = false
     var isDiff = false
@@ -53,9 +66,9 @@ final class AssistantOverview: ObservableObject {
     /// action. Start with the first open row in reading order. Late evidence
     /// must never move a selection made by the reader.
     private func selectFirstOpenGroup() {
-        guard grouped, !choseFinding, !composingReply,
-            let first = brief.order.first(where: { status[$0] == nil })
-        else { return }
+        guard grouped, !choseFinding, !composingReply else { return }
+        let order = brief.order
+        guard let first = order.first(where: needsReview) ?? order.first(where: { status[$0] == nil }) else { return }
         if selection != first { selection = first }
     }
     weak var timeline: TimelineController? {
@@ -65,7 +78,11 @@ final class AssistantOverview: ObservableObject {
     @Published private var traceable = Set<NSRange>()
 
     var knowledgeTask: Task<Void, Never>?
+    // Prepared local reviews must never trigger a linked-file lookup.
+    var requestedReviewActions = false
     @Published private(set) var knowledgeFixes = [Int: KnowledgeFix]()
+    @Published var comparisonActions: [Int: EvidenceAction] = [:]
+    @Published var fixActionTitle: String?
     var onKnowledgeFix: ((KnowledgeFix, RelatedPassage?) -> Void)?
     var onOpenReviewedDraft: ((KnowledgeFix) -> Void)?
 
@@ -128,6 +145,8 @@ final class AssistantOverview: ObservableObject {
     func clearKnowledgeFixes() {
         knowledgeTask?.cancel()
         knowledgeTask = nil
+        if !comparisonActions.isEmpty { comparisonActions.removeAll() }
+        if fixActionTitle != nil { fixActionTitle = nil }
         onKnowledgeFix = nil
         onOpenReviewedDraft = nil
         if !knowledgeFixes.isEmpty { knowledgeFixes = [:] }
@@ -200,12 +219,15 @@ final class AssistantOverview: ObservableObject {
     var onAction: ((Action) -> Void)?
     var onReview: ((Int) -> Void)?
     private var chosen: Set<Int>?
+    private(set) var chosenTopic: String?
 
     func approveSelection(_ review: AssistantProposalReview, dispatch: (Int) -> Void) {
         guard canEdit, !stale, revision == review.revision else { return }
         let included = review.selected
-        guard !included.isEmpty else { return }
+        guard !included.isEmpty, included.allSatisfy({ status[$0] == nil }) else { return }
         chosen = included
+        chosenTopic = CommentItem.topicName(review.commentTopic)
+        defer { chosenTopic = nil }
         for anchor in review.anchors { dispatch(anchor) }
     }
 
@@ -216,6 +238,7 @@ final class AssistantOverview: ObservableObject {
     func copyForTab() -> AssistantOverview {
         let copy = AssistantOverview()
         copy.isAnalysis = isAnalysis
+        copy.requestedReviewActions = requestedReviewActions
         copy.fullAnalysis = fullAnalysis
         copy.findings = findings
         copy.decisionChecks = decisionChecks
@@ -231,15 +254,26 @@ final class AssistantOverview: ObservableObject {
     var total: Int { findings.items.count }
     var remaining: Int { total - status.count }
     var aiTotal: Int { isAnalysis ? findings.items.count { $0.needsReview } : 0 }
+    private var reviewOrder: [Int] { grouped ? brief.order : Array(visible) }
+    private func needsReview(_ index: Int) -> Bool {
+        status[index] == nil && findings.items[index].needsReview
+    }
     var openInterpretations: [String] {
-        guard isAnalysis else { return [] }
-        let order = grouped ? brief.order : Array(visible)
-        return order.compactMap { index in
-            let item = findings.items[index]
-            return item.needsReview && status[index] == nil ? item.text : nil
+        isAnalysis ? reviewOrder.filter(needsReview).map { findings.items[$0].text } : []
+    }
+    var aiRemaining: Int { isAnalysis ? visible.count(where: needsReview) : 0 }
+
+    /// Only risks, questions, tasks and edits count toward review progress.
+    /// When the answer is entirely informational the reader can still step
+    /// through the context without manufacturing an issue count.
+    var nextOpen: Int? { nextOpen(after: selection) }
+    private func nextOpen(after index: Int) -> Int? {
+        guard !stale, !loading else { return nil }
+        let factsOnly = aiTotal == 0
+        return nextReviewItem(in: reviewOrder, after: index) {
+            factsOnly ? status[$0] == nil : needsReview($0)
         }
     }
-    var aiRemaining: Int { openInterpretations.count }
     var progress: String {
         if stale { return overviewString("stale") }
         if loading { return overviewString("loading") }
@@ -330,6 +364,7 @@ final class AssistantOverview: ObservableObject {
         clearKnowledgeFixes()
         revision = UUID()
         isAnalysis = true
+        requestedReviewActions = false
         fullAnalysis = !partial && project == nil
         if !status.isEmpty { inherited = judgments }
         status.removeAll()
@@ -400,10 +435,12 @@ final class AssistantOverview: ObservableObject {
     }
 
     func mark(_ index: Int, _ value: Status?, revision: UUID) {
-        guard !stale, revision == self.revision, findings.items.indices.contains(index) else { return }
+        guard !stale, !briefBusy, revision == self.revision, findings.items.indices.contains(index) else { return }
         chosen = nil
         status[index] = value
-        go(to: index)
+        // Move only the card. Activating a citation here would leave the
+        // review, change the reader's selection or interrupt a drafted reply.
+        go(to: value == nil ? index : (nextOpen(after: index) ?? index))
     }
 
     func canReply(to item: AssistantFindings.Item) -> Bool {
@@ -439,7 +476,7 @@ final class AssistantOverview: ObservableObject {
             action = .compare(item.evidence)
         case .explain: action = .explain(passage)
         case .propose:
-            guard knowledgeFixes[index] == nil, canEdit, citation == 0, item.evidence.count == 1,
+            guard status[index] == nil, knowledgeFixes[index] == nil, canEdit, citation == 0, item.evidence.count == 1,
                 let change = item.replacement
             else { return }
             action = .replace(passage, change)
@@ -452,6 +489,7 @@ final class AssistantOverview: ObservableObject {
 struct AssistantOverviewPane: InspectorAppearance {
     @ObservedObject var model: AssistantOverview
     var briefContext: AssistantBriefContext?
+    var returnToChat: (() -> Void)?
 
     func setDark(_ dark: Bool) {
         if model.dark != dark { model.dark = dark }
@@ -467,6 +505,18 @@ struct AssistantOverviewPane: InspectorAppearance {
         VStack(spacing: 0) {
             if let briefContext, let brief {
                 AssistantBriefHeader(context: briefContext, model: model, order: brief.order)
+                if let status = model.briefStatus {
+                    switch status {
+                    case .working(let message):
+                        ReviewActivityLine(message) { model.onBriefStatus?(status) }
+                            .padding(ReaderChrome.gap)
+                    case .notice(let message):
+                        HStack {
+                            Text(verbatim: message).font(.callout).fixedSize(horizontal: false, vertical: true)
+                            Button(assistantString("Conversation")) { model.onBriefStatus?(status) }
+                        }.padding(ReaderChrome.gap)
+                    }
+                }
             }
             ScrollViewReader { proxy in
                 ScrollView {
@@ -486,7 +536,7 @@ struct AssistantOverviewPane: InspectorAppearance {
                                 .fixedSize(horizontal: false, vertical: true).padding(ReaderChrome.gap)
                         }
                         if model.loading {
-                            ProgressView(overviewString("loading")).controlSize(.small).padding(8)
+                            ReviewActivityLine(overviewString("loading")).padding(ReaderChrome.gap)
                         } else if model.total == 0 {
                             Text(overviewString("empty"))
                                 .font(.callout).foregroundStyle(detail).padding(.horizontal, ReaderChrome.gap).padding(
@@ -581,7 +631,7 @@ struct AssistantOverviewPane: InspectorAppearance {
                     }
                     Spacer(minLength: 0)
                     ReviewEntryControls(
-                        context: label + " \(index + 1)",
+                        context: label + " · " + item.text.prefix(96),
                         checked: Binding(
                             get: { model.status[index] == .reviewed },
                             set: { model.mark(index, $0 ? .reviewed : nil, revision: revision) }),
@@ -612,13 +662,17 @@ struct AssistantOverviewPane: InspectorAppearance {
                     }
                 }
                 if let fix, marker == nil {
+                    let approve = { model.approveCanvasDraft(fix, at: index, revision: revision) }
+                    let action =
+                        model.fixActionTitle.map {
+                            EvidenceAction(title: $0, symbol: "bubble.left", perform: approve)
+                        } ?? ReviewDestination.local.action(approve)
                     Text(knowledgeFixString("check")).font(.system(size: 15)).fixedSize(
                         horizontal: false, vertical: true)
                     EvidencePages(
                         source: fix.source, related: [fix.evidence], suppliesDefinition: true, fix: fix,
                         onReview: { model.inspectKnowledgeFix(at: index, revision: revision) }, widget: true,
-                        embedded: true,
-                        openDraft: { model.approveCanvasDraft(fix, at: index, revision: revision) }
+                        embedded: true, openDraft: approve, fixAction: action
                     ) { passage in
                         model.inspectKnowledgeFix(at: index, revision: revision, passage: passage)
                     }
@@ -631,9 +685,7 @@ struct AssistantOverviewPane: InspectorAppearance {
                     }
                     ReviewCardActions {
                         show(index, 0, revision)
-                        Button(overviewString("fix")) {
-                            model.inspectKnowledgeFix(at: index, revision: revision)
-                        }
+                        Button(action.title, systemImage: action.symbol, action: action.perform)
                     }
                 } else {
                     if !singleLineHeader {
@@ -681,7 +733,41 @@ struct AssistantOverviewPane: InspectorAppearance {
                         ReviewCardActions { actions(item, index, revision) }
                     }
                 }
+                if marker != nil, !model.stale {
+                    followUp(item, index, revision)
+                }
             }.disabled(model.stale).reviewCard(selected: active && marker == nil)
+        }
+    }
+
+    @ViewBuilder private func followUp(_ item: AssistantFindings.Item, _ index: Int, _ revision: UUID) -> some View {
+        let next = model.nextOpen
+        if next == nil {
+            Text(model.findings.partial ? overviewString("partialHint") : briefString("finished"))
+                .font(.callout).foregroundStyle(detail).fixedSize(horizontal: false, vertical: true)
+        }
+        ReviewCardActions {
+            if let next {
+                Button(briefString("nextOpen"), systemImage: "arrow.forward") {
+                    guard model.revision == revision, model.nextOpen == next else { return }
+                    model.go(to: next)
+                }
+            }
+            if item.evidence.count == 1 {
+                show(index, 0, revision)
+            } else if item.canCompare {
+                Button(overviewString("compare")) { model.perform(.compare, at: index, revision: revision) }
+            }
+            if next == nil {
+                if let briefContext {
+                    if let showFiles = briefContext.showFiles {
+                        Button(sidebarString("Changed files"), systemImage: "doc.on.doc", action: showFiles)
+                    }
+                    Button(briefString("close"), action: briefContext.close)
+                } else if let returnToChat {
+                    Button(assistantString("Conversation"), action: returnToChat)
+                }
+            }
         }
     }
 
@@ -744,6 +830,11 @@ struct AssistantOverviewPane: InspectorAppearance {
         }
         if item.kind == .diagram && !item.evidence.isEmpty {
             Button(overviewString("explain")) { model.perform(.explain, at: index, revision: revision) }
+        } else if let action = model.comparisonActions[index] {
+            Button(action.title, systemImage: action.symbol) {
+                guard revision == model.revision, model.status[index] == nil else { return }
+                action.perform()
+            }
         } else if model.canEdit && item.replacement != nil {
             if item.isProposal, let onReview = model.onReview {
                 Button(proposalReviewString("title")) {

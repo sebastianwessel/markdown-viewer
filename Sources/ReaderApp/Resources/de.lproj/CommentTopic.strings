@@ -1,0 +1,17 @@
+"group" = "Kommentare gruppieren";
+"byTopic" = "Nach Thema";
+"byFile" = "Nach Datei";
+"find" = "Thema, Kommentar oder Datei suchen";
+"select" = "Thema auswählen";
+"deselect" = "Thema abwählen";
+"actions" = "Aktionen zum Thema";
+"assign" = "Thema festlegen …";
+"rename" = "Thema umbenennen …";
+"name" = "Name des Themas";
+"existing" = "Vorhandenes Thema wählen";
+"automatic" = "Automatisches Thema verwenden";
+"failed" = "Einige Themen konnten nicht aktualisiert werden. Prüfe die aktuellen Kommentare und versuche es erneut.";
+"accepted" = "Im Entwurf übernommen";
+"adjusted" = "Im Entwurf angepasst";
+"shared" = "Privates Thema";
+"keep" = "Leer lassen, um die bisherigen Themen der Kommentare zu behalten.";

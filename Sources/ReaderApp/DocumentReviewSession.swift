@@ -127,7 +127,7 @@ final class DocumentReviewSession: NSViewController {
 
     /// Resolve a source passage on its own revision. Only a deliberate jump
     /// can reveal a hidden revision or switch a pane to Markdown.
-    private func passage(_ id: UUID, source: NSRange, earlier: Bool, citation: Bool = false) -> (ReaderView, NSRange)? {
+    func passage(_ id: UUID, source: NSRange, earlier: Bool, citation: Bool = false) -> (ReaderView, NSRange)? {
         guard summaryInput?.id == id,
             let revision = revisions.first(where: { $0.side == (earlier ? "previous" : "current") }),
             source.location >= 0, source.length > 0, source.location <= revision.rawLength,
@@ -363,9 +363,11 @@ final class DocumentReviewSession: NSViewController {
     /// the reader's history, working copy and selected Git baseline.
     func showCheckpoint(
         root: URL, path: String, original: String?, current: String?, excerpt: String,
-        labels: (previous: String, current: String)? = nil, rendering: DocumentChangesView.RenderMode? = .raw
+        labels: (previous: String, current: String)? = nil, rendering: DocumentChangesView.RenderMode? = .raw,
+        layout: DocumentChangesView.DisplayMode? = nil
     ) {
         _ = view
+        if let layout { displayMode = layout }
         isActive = true
         checkpointLabels = labels ?? (sidebarString("At handoff"), sidebarString("Now"))
         let renderingLabel = reviewControlsString("reviewControls.rendering")
@@ -498,18 +500,25 @@ final class DocumentReviewSession: NSViewController {
         nextPassage = (position, source)
     }
 
+    var isViewingBaseline: Bool {
+        guard displayMode == .sideBySide, let window = view.window else { return false }
+        return window.firstResponder === previous.textView
+            || (window as? ReaderHostWindow)?.lastFocusedReader === previous
+    }
+
+    func restoreCurrentPassage(_ position: PassagePosition) {
+        scrollLink.withoutLink { position.restore(in: comparison) }
+        followPassage(comparison, range: comparison.textView.selectedRange())
+    }
+
     func capturePassage(source: String) -> PassagePosition? {
-        guard isReady, !isCheckpoint, !revisions.isEmpty, let snapshot,
+        guard isReady, !revisions.isEmpty, let snapshot,
             MarkdownDraft.matches(snapshot.new, source: source)
         else { return nil }
         // Current already follows Previous's scroll through the change landmarks.
         // The active selection, however, may belong to a different revision.
         var position = PassagePosition.capture(comparison)
-        let host = view.window as? ReaderHostWindow
-        if displayMode == .sideBySide,
-            host?.lastFocusedReader === previous || view.window?.firstResponder === previous.textView,
-            let old = snapshot.old, let before = String(data: old, encoding: .utf8)
-        {
+        if isViewingBaseline, let old = snapshot.old, let before = String(data: old, encoding: .utf8) {
             position.selection = PassagePosition.capture(previous).selection.flatMap {
                 Self.currentRange($0, from: before, to: source)
             }
@@ -847,8 +856,7 @@ final class DocumentReviewSession: NSViewController {
                 if let entryPassage, destination == nil, isReady, !revisions.isEmpty,
                     MarkdownDraft.matches(snapshot.new, source: entryPassage.source)
                 {
-                    scrollLink.withoutLink { entryPassage.position.restore(in: self.comparison) }
-                    followPassage(comparison, range: comparison.textView.selectedRange())
+                    restoreCurrentPassage(entryPassage.position)
                 } else if let passage {
                     _ = revealSource(snapshotID, range: passage, earlier: false, comment: false)
                 } else if let viewport = destination?.viewport {

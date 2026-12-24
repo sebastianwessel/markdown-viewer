@@ -1,6 +1,20 @@
 import AppKit
 import ReaderRendering
 
+extension NSPanel {
+    /// The same button can advance from preview to publication. Require
+    /// a fresh gesture and commit any in-progress text composition first.
+    @MainActor func beginReviewAction() -> Bool {
+        guard sheetParent != nil, attachedSheet == nil else { return false }
+        if let event = currentEvent,
+            (event.type == .keyDown && event.isARepeat) || (event.type == .leftMouseUp && event.clickCount > 1)
+        {
+            return false
+        }
+        return makeFirstResponder(nil)
+    }
+}
+
 @MainActor
 final class PullRequestComposer: NSStackView, NSTextFieldDelegate, NSTextViewDelegate {
     private let titleField = NSTextField()

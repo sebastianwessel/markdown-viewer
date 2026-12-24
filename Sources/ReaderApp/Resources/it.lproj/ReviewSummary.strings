@@ -1,6 +1,6 @@
 "menu" = "Mostra modifiche principali";
 "progress" = "%d di %d verificate";
-"scope" = "Queste modifiche locali sono estratti. Controlli ed esclusioni restano privati in questa finestra e revisione.";
+"scope" = "Se contrassegni o ignori un elemento, passi al prossimo punto aperto. Si registra solo lo stato della revisione.";
 "more" = "Altre modifiche alla spaziatura nel confronto completo (%d).";
 "empty" = "Nessuna modifica al testo in questo file.";
 "rename" = "File rinominato. Testo invariato.";
@@ -36,3 +36,5 @@
 "preparing" = "Verifica delle modifiche…";
 "openFile" = "Apri confronto";
 "nextBatch" = "Mostra file successivi";
+"finished" = "Nessun punto aperto in questo file. Controlla se ci sono altre modifiche nel confronto completo.";
+"summarizing" = "Riepilogo di %@ su questo Mac…";

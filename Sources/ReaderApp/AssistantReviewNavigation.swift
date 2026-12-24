@@ -35,6 +35,9 @@ final class AssistantReviewNavigation: NSObject {
     private var summary: ReviewSummaryModel?
     private var progressObservation: AnyCancellable?
     private var session = AssistantMemory()
+    // Equal text in another pane or range is a different selection. Only
+    // switching away and back within this pin may restore its judgments.
+    private var selectionMemory = AssistantMemory()
     private(set) var memoryKey: AssistantMemory.Key?
 
     init(panel: AssistantPanel, document: URL) {
@@ -73,8 +76,18 @@ final class AssistantReviewNavigation: NSObject {
     }
 
     func detach() {
+        analysis.clearKnowledgeFixes()
         unmountBrief()
         memoryKey = nil
+    }
+
+    func replaceSelection() {
+        selectionMemory = AssistantMemory()
+        detach()
+    }
+
+    private func memory(for key: AssistantMemory.Key) -> AssistantMemory {
+        key.scope == .selection ? selectionMemory : session
     }
 
     private func unmountBrief() {
@@ -115,7 +128,7 @@ final class AssistantReviewNavigation: NSObject {
     }
 
     func resetConversation() {
-        if let memoryKey { session.forget(memoryKey) }
+        if let memoryKey { memory(for: memoryKey).forget(memoryKey) }
         detach()
     }
 
@@ -168,10 +181,10 @@ final class AssistantReviewNavigation: NSObject {
             document: document, revision: revision, scope: scope, provider: provider,
             digest: revisionKey ?? SHA256.hash(data: Data(source.utf8)))
 
-        unmountBrief()
+        detach()
         memoryKey = key
         reviewPage = nil
-        analysis = session.overview(key) { AssistantOverview() }
+        analysis = memory(for: key).overview(key) { AssistantOverview() }
         stale = !isCurrent()
         analysis.stale = stale
         analysis.grouped = usesBrief
@@ -191,7 +204,11 @@ final class AssistantReviewNavigation: NSObject {
                 guard let self, self.analysis === analysis else { return }
                 self.closeBrief()
             } : nil
-        let view = InspectorHost(rootView: AssistantOverviewPane(model: analysis, briefContext: context))
+        let view = InspectorHost(
+            rootView: AssistantOverviewPane(model: analysis, briefContext: context) { [weak self, weak analysis] in
+                guard let self, self.analysis === analysis, self.showingAnalysis else { return }
+                self.foldReview()
+            })
         view.sizingOptions = []
         analysisView = view
         page =
@@ -258,7 +275,9 @@ final class AssistantReviewNavigation: NSObject {
         }
         let progress: String
         if hasCentralReview, let model, !model.stale, !model.loading {
-            progress = model.aiTotal == 0 ? "" : String(format: briefString("openCount"), model.aiRemaining)
+            let open = model.aiTotal == 0 ? "" : String(format: briefString("openCount"), model.aiRemaining)
+            let coverage = model.findings.partial ? overviewString("partial") : ""
+            progress = [open, coverage].filter { !$0.isEmpty }.joined(separator: " · ")
         } else {
             progress = model?.progress ?? file?.progressText ?? ""
         }

@@ -58,6 +58,7 @@
 "publishFailed" = "No se ha podido crear la pull request. Comprueba la cuenta, la rama y los permisos de escritura. Copia la descripción antes de cerrar.";
 "createHelp" = "Para crearla directamente, inicia sesión con GitHub CLI y actualiza las ramas. Publica tu rama y descarga la rama por omisión o continúa en el navegador.";
 "openOnly" = "Solo conversaciones abiertas (%ld)";
+"unknownThreads" = "Falta el estado de algunas conversaciones. Actualiza para ver cuáles siguen abiertas.";
 "resolved" = "Resuelta";
 "resolve" = "Resolver en GitHub";
 "reopen" = "Reabrir en GitHub";
@@ -69,8 +70,9 @@
 "threadUncertain" = "Comprueba la conversación en GitHub antes de volver a intentarlo.";
 "threadRejected" = "GitHub ha rechazado la actualización. Comprueba tu acceso y actualiza.";
 "deleteLines" = "Eliminar líneas seleccionadas";
-"checkoutRequired" = "Cambia al último commit de la rama de origen de esta PR abierta. Las actualizaciones requieren un archivo Markdown con seguimiento y una rama del mismo repositorio.";
-"changeRequired" = "No hay cambios guardados que se puedan incluir. Guarda primero los cambios en archivos Markdown con seguimiento.";
+"reviewPendingCommits" = "No se pudieron verificar los commits locales. Antes de enviarlos, revisa cada commit y la rama de la solicitud de incorporación en tu cliente Git.";
+"checkoutRequired" = "Abre la última versión de la rama de la solicitud en este repositorio.";
+"changeRequired" = "No hay cambios guardados en Markdown. Guarda primero un documento nuevo o modificado.";
 "stagedFile" = "Este archivo tiene cambios preparados o indicadores especiales en el índice. Comprueba su entrada del índice en tu cliente de Git antes de volver a intentarlo.";
 "unsafeCheckout" = "Comprueba si hay bloqueos de Git, fusiones, hooks, requisitos de firma o conversiones de archivos. Si el proyecto los requiere, termina la actualización en tu cliente de Git.";
 "commitFailed" = "No se ha podido confirmar el commit local. Comprueba la rama y el archivo en Git antes de volver a intentarlo.";

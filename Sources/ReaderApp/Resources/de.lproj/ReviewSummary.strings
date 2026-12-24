@@ -1,6 +1,6 @@
 "menu" = "Änderungen im Assistenten anzeigen";
 "progress" = "%d von %d geprüft";
-"scope" = "Diese lokalen Hinweise zeigen Ausschnitte. Häkchen und ausgeblendete Hinweise bleiben in diesem Fenster und dieser Version privat.";
+"scope" = "Wenn du einen Punkt abhakst oder ausblendest, geht es zum nächsten offenen Punkt. Das hält nur deinen Prüffortschritt fest.";
 "more" = "Weitere Abstandsänderungen im vollständigen Vergleich (%d).";
 "empty" = "Keine Textänderungen in dieser Datei.";
 "rename" = "Die Datei wurde umbenannt. Der Text ist unverändert.";
@@ -36,3 +36,5 @@
 "preparing" = "Änderungen werden geprüft …";
 "openFile" = "Vergleich öffnen";
 "nextBatch" = "Nächste Dateien anzeigen";
+"finished" = "Keine offenen Hinweise in dieser Datei. Prüfe im vollständigen Vergleich, ob es weitere Änderungen gibt.";
+"summarizing" = "%@ wird auf diesem Mac zusammengefasst …";
