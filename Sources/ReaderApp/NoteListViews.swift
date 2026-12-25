@@ -7,6 +7,14 @@ final class NotesTableView: NSTableView {
     var deleteSelection: (() -> Void)?
     var menuForRow: ((Int) -> NSMenu?)?
 
+    override func setFrameSize(_ newSize: NSSize) {
+        let resized = frame.width != newSize.width
+        super.setFrameSize(newSize)
+        // The source list may receive its final clip width after AppKit has
+        // sized its only column. Keep the row target aligned with that width.
+        if resized, newSize.width > 0, numberOfColumns > 0 { sizeLastColumnToFit() }
+    }
+
     // On mouse-down AppKit can claim the hit for row selection. Trash acts
     // on the clicked note without switching the reader to that passage.
     override func hitTest(_ point: NSPoint) -> NSView? {
@@ -40,30 +48,59 @@ final class NotesTableView: NSTableView {
     }
 }
 
+/// The text of a short warning takes precedence over its decorative symbol
+/// when a permanent scrollbar leaves room for just the text.
+@MainActor
+private final class NoteStatus: NSView {
+    let icon = NSImageView()
+    let label = NSTextField(labelWithString: "")
+    var warning = false
+    private let symbolSize: CGFloat = 12
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        icon.setAccessibilityElement(false)
+        icon.symbolConfiguration = .init(textStyle: .caption1, scale: .small)
+        label.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        label.lineBreakMode = .byTruncatingTail
+        label.textColor = .secondaryLabelColor
+        addSubview(icon)
+        addSubview(label)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override var intrinsicContentSize: NSSize {
+        NSSize(width: NSView.noIntrinsicMetric, height: max(symbolSize, label.intrinsicContentSize.height))
+    }
+
+    override func layout() {
+        super.layout()
+        let leading = symbolSize + 4
+        let rtl = userInterfaceLayoutDirection == .rightToLeft
+        icon.isHidden = warning && label.intrinsicContentSize.width + leading > bounds.width
+        let offset = icon.isHidden ? 0 : leading
+        icon.frame = NSRect(
+            x: rtl ? bounds.width - symbolSize : 0, y: (bounds.height - symbolSize) / 2,
+            width: symbolSize, height: symbolSize)
+        label.frame = NSRect(
+            x: rtl ? 0 : offset, y: 0, width: max(0, bounds.width - offset), height: bounds.height)
+    }
+}
+
 @MainActor
 final class SidebarSummaryCell: NSTableCellView {
     private let title = NSTextField(labelWithString: "")
-    private let detail = NSTextField(labelWithString: "")
+    private let status = NoteStatus(frame: .zero)
+    private var detail: NSTextField { status.label }
     var onLabelResize: (() -> Void)?
     let deleteButton = ReaderActionButton()
 
     init() {
         super.init(frame: .zero)
-        let icon = NSImageView()
-        icon.contentTintColor = .secondaryLabelColor
-        icon.setAccessibilityElement(false)
-        icon.symbolConfiguration = .init(textStyle: .caption1, scale: .small)
-        imageView = icon
+        imageView = status.icon
         title.font = .systemFont(ofSize: NSFont.systemFontSize, weight: .medium)
         title.lineBreakMode = .byTruncatingTail
-        detail.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
-        detail.lineBreakMode = .byTruncatingTail
-        detail.textColor = .secondaryLabelColor
-        // Put the status icon with the status. The comment gets the full
-        // width up to its trash button, even at the narrowest inspector size.
-        let status = NSStackView(views: [icon, detail])
-        status.spacing = 4
-        status.alignment = .centerY
         let labels = NSStackView(views: [title, status])
         labels.orientation = .vertical
         labels.alignment = .leading
@@ -88,11 +125,9 @@ final class SidebarSummaryCell: NSTableCellView {
         deleteButton.translatesAutoresizingMaskIntoConstraints = false
         addSubview(deleteButton)
         NSLayoutConstraint.activate([
-            icon.widthAnchor.constraint(equalToConstant: 12),
-            icon.heightAnchor.constraint(equalToConstant: 12),
-            title.widthAnchor.constraint(lessThanOrEqualTo: labels.widthAnchor),
-            status.widthAnchor.constraint(lessThanOrEqualTo: labels.widthAnchor),
-            labels.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 4),
+            title.widthAnchor.constraint(equalTo: labels.widthAnchor),
+            status.widthAnchor.constraint(equalTo: labels.widthAnchor),
+            labels.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 2),
             labels.trailingAnchor.constraint(equalTo: deleteButton.leadingAnchor, constant: -4),
             labels.centerYAnchor.constraint(equalTo: centerYAnchor),
             deleteButton.centerYAnchor.constraint(equalTo: centerYAnchor),
@@ -116,8 +151,10 @@ final class SidebarSummaryCell: NSTableCellView {
         imageView?.contentTintColor = warning == nil ? .secondaryLabelColor : .systemOrange
         self.title.stringValue = title
         self.detail.stringValue = warning ?? detail
+        status.warning = warning != nil
+        status.needsLayout = true
         toolTip = help
-        setAccessibilityLabel(title + ", " + detail)
+        setAccessibilityLabel(title + ", " + self.detail.stringValue)
         setAccessibilityHelp(help)
     }
 }

@@ -1,6 +1,8 @@
 "resume" = "Seguir con %@";
 "compareHint" = "Edita un archivo guardado para comparar el borrador o abre uno con historial.";
 "find" = "Buscar en la carpeta…";
+"resultCount" = "Resultados · %ld";
+"searchKeys" = "Elige un resultado con ↑ o ↓ y pulsa Retorno para abrirlo.";
 "saved" = "Buscar en páginas guardadas en %@";
 "partial" = "Búsqueda parcial · %ld páginas revisadas";
 "more" = "Buscar en las páginas siguientes";
@@ -16,6 +18,6 @@
 "goDraft" = "Ir al borrador";
 "incoming" = "Páginas que enlazan aquí (%ld), entre ellas %@. Los enlaces podrían romperse.";
 "partialLinks" = "Algunos enlaces no se pudieron comprobar.";
-"stopped" = "Búsqueda detenida. Actualiza para reintentar.";
+"stopped" = "Búsqueda detenida.";
 "ready" = "Cambios listos para revisar · %ld de %ld";
 "private" = "Privado en este Mac";

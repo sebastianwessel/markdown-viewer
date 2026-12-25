@@ -4,6 +4,12 @@ See [Comments that lead to decisions](workspace-journeys.md) for the native work
 
 The document is the largest and most legible surface. Readers can navigate to a document, read it, edit it and review local edits or branch changes in the same window. The reading position and selection survive entering or leaving comparison.
 
+## Keep the next step near its subject
+
+Let a short list end where its content ends. In Notes, put Edit and Resolve in one leading group just below that list. When it grows, scroll the list above the group. Leave the separate action for the whole review at the bottom of the inspector. Preserve the inline trash target and use destructive emphasis in the confirmation. A selected row must remain visible after its details appear.
+
+Use the system search field and its clear control. Keep results legible on a solid surface, with a highlighted term, the page name and a quieter location. While a check is in progress, offer cancellation in the same row. If results need refreshing, replace the icon with a named action. Keyboard and pointer users must get the same outcome.
+
 ## Distinguish reading from taking action
 
 Keep a heading descriptive. When a comparison names a field, group its earlier and current values directly underneath. Label the versions in words so a change to a number cannot be mistaken for a negative quantity. Align keys and values within each group. Let long text wrap. Put navigation between versions above the scroll area so the control stays in place.

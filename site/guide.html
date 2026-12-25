@@ -232,7 +232,7 @@ brew upgrade --cask sebastianwessel/tap/markdown-viewer</code></pre>
       <p>In a Git checkout, expand <strong>Branches</strong> above the tree to compare your current branch with another local or fetched branch. If a branch is missing, fetch it in your Git client and reopen the section. Expand <strong>Pull Requests</strong> to load open requests from GitHub. Click a title to review the listed revisions without switching branches. The open list refreshes after you commit in the app. After an external push, collapse and reopen the section. Browsing files alone doesn’t request the PR list.</p>
       <p>With more than 12 branches, type part of a name in <strong>Filter branches</strong>. Filtering keeps your current file selected. Use ↑ or ↓ and press <kbd>Return</kbd> to compare. For your last open review, look for <strong>Resume #…</strong> under Pull Requests. This checks the current revisions again.</p>
       <h3>Find a phrase again</h3>
-      <p>Open a folder, select a phrase and press <kbd>⇧⌘F</kbd> or click the magnifying glass beside <strong>Review documents</strong>. Search saved pages by text or filename. Use <strong>Comments</strong> for discussions. If a link address matches, the app can show the exact Markdown in a read-only view. Each match opens in another tab, so your results stay available. Choose <strong>Search the next pages</strong> when the search is partial. No sign-in is needed.</p>
+      <p>Open a folder, select a phrase and press <kbd>⇧⌘F</kbd> or click the magnifying glass beside <strong>Review documents</strong>. Search saved pages by text or filename. Use <strong>Comments</strong> for discussions. If a link address matches, the app can show the exact Markdown in a read-only view. Click a highlighted match or use <kbd>↑</kbd> and <kbd>↓</kbd>, then <kbd>Return</kbd>. The page opens in another tab, so your results stay available. After stopping or changing a file, choose <strong>Check again</strong> to refresh. Choose <strong>Search the next pages</strong> when the search is partial. No sign-in is needed.</p>
       <p>Select a phrase and press <kbd>⌘E</kbd>, then <kbd>⌘G</kbd> to step through matches. The search field shows your position when there’s room. A zero means no match. Press <kbd>Escape</kbd> to return to the text. To search just a draft, Assistant reply, review preview or GitHub review, click inside it and press <kbd>⌘F</kbd>. In a draft, use <kbd>⌥⌘F</kbd> to replace text.</p>
       <h3 id="files">Manage local files</h3>
       <p>Drag a local file from <strong>Files</strong> to Finder to copy it. To open another document beside your work, drop one Markdown file on the page in <strong>Read</strong> or <strong>Compare</strong>. Release it when <strong>Open in New Tab</strong> appears.</p>
@@ -549,7 +549,7 @@ ATLAS_DEBUG=true
       <h3>Leave a quick note</h3>
       <ol>
         <li>In <strong>Read</strong>, drag across a passage and choose <strong>Comment</strong> beside it. With text selected, you can also click the <strong>Add Comment</strong> speech bubble in the toolbar or press <kbd>⇧⌘M</kbd>.</li>
-        <li>Start typing beside the passage. Keep <strong>Private Note</strong> for yourself or choose <strong>Question</strong>, <strong>Change</strong> or <strong>Preserve</strong> to add a request to your <a href="#feedback">review preview</a>.</li>
+        <li>Hover over a shortened quote to see the whole selection. Type beside the passage. The lock identifies a <strong>Private Note</strong>. You can choose <strong>Question</strong>, <strong>Change</strong> or <strong>Preserve</strong> to add a request to your <a href="#feedback">review preview</a>.</li>
         <li>Press <kbd>Return</kbd> for a new line. Choose <strong>Save</strong> or press <kbd>⌘Return</kbd> to save on your Mac. Your sidebar stays in place. Nothing is sent.</li>
       </ol>
       <figure class="composer">
@@ -594,7 +594,7 @@ ATLAS_DEBUG=true
       </figure>
       <h3>Edit, resolve or delete</h3>
       <ul>
-        <li>Click a margin bubble to edit a comment beside the passage. In <strong>Notes</strong>, double-click an item or select it and press <kbd>Return</kbd>.</li>
+        <li>Click a margin bubble to edit a comment beside the passage. In <strong>Notes</strong>, select an item and choose <strong>Edit…</strong> below the list or press <kbd>Return</kbd>.</li>
         <li>Choose <strong>Resolve</strong> to hide the marker. The comment stays in <strong>Notes</strong>, where you can choose <strong>Reopen</strong>.</li>
         <li>To remove a comment or highlight, click the trash button beside its entry in Notes or in the editor. You can also select the item in <strong>Notes</strong> and press <kbd>Delete</kbd>. Confirm the deletion.</li>
       </ul>
@@ -617,7 +617,7 @@ ATLAS_DEBUG=true
       </figure>
       <p>If two requests belong together, you can link them before preparing a review. Select one in <strong>Notes</strong>, choose <strong>Review → Link to Another Request…</strong>, select the other and click <strong>Link</strong>. Choose <strong>Unlink Request</strong> on the first request to remove the link.</p>
       <h3 id="agent">Reply to a waiting agent</h3>
-      <p>When you see <strong>Agent waiting</strong> in Notes, select a passage to start a <strong>Change</strong> request. Choose <strong>Preview feedback…</strong> to check the selected requests for that file. Only <strong>Return Feedback</strong> sends them to the agent, which may forward them to its model provider. Use <strong>… → Cancel request</strong> to stop. See the <a href="https://github.com/sebastianwessel/markdown-viewer/blob/main/docs/agent-review.md">Terminal and MCP setup guide</a>.</p>
+      <p>When you see <strong>Agent waiting</strong> in Notes, select a passage to start a <strong>Change</strong> request. Choose <strong>Preview feedback…</strong> to check the selected requests for that file. Choose <strong>Back</strong> to keep editing. <strong>Return Feedback</strong> sends your selection to the agent, which may forward it to its model provider. If there are no open requests, <strong>Finish Review</strong> sends only an acknowledgment. <strong>Cancel</strong> returns to the file and keeps the agent waiting. Use <strong>… → Cancel request</strong> to stop. See the <a href="https://github.com/sebastianwessel/markdown-viewer/blob/main/docs/agent-review.md">Terminal and MCP setup guide</a>.</p>
       <h3 id="github-review">Submit a GitHub review</h3>
       <ol>
         <li>Use a checkout with a GitHub.com <code>origin</code>. Install GitHub CLI and sign in with <code>gh auth login</code>. Fetch the latest changes. You can leave your branch and local edits in place.</li>

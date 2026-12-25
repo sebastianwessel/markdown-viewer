@@ -21,9 +21,7 @@ private final class ReviewBackground: NSView {
 final class ReviewWorkspace: NSWindowController, NSMenuItemValidation {
     private let prefersGitHub: Bool
     var onGitHub: ((NSWindow, [ReviewDraft], @escaping ([ReviewDraft]) -> Void) -> Void)?
-    var onReturnFeedback: ((String) throws -> Void)? {
-        didSet { mode.setEnabled(onReturnFeedback == nil, forSegment: 1) }
-    }
+    var onReturnFeedback: ((String) throws -> Void)?
     var onCompare: ((NSWindow, ReviewCheckpoint, ReviewEvidence) -> Void)?
     var onDecision: ((ReviewItem, ReviewDecision) throws -> Void)?
     var onClose: (() -> Void)?
@@ -61,6 +59,7 @@ final class ReviewWorkspace: NSWindowController, NSMenuItemValidation {
     private var fullDetail: NSLayoutConstraint!
     private let titleField = NSTextField(labelWithString: "")
     private let folder = NSTextField(labelWithString: "")
+    private let destination = NSTextField(labelWithString: sidebarString("Agent waiting"))
     private let text = NSTextView()
     private let progress = NSProgressIndicator.smallSpinner()
     private let status = NSTextField(wrappingLabelWithString: "")
@@ -237,6 +236,13 @@ final class ReviewWorkspace: NSWindowController, NSMenuItemValidation {
             field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         }
         done.keyEquivalent = "\u{1b}"
+        send.bezelColor = .controlAccentColor
+        send.image = NSImage(systemSymbolName: "paperplane.fill", accessibilityDescription: nil)
+        send.imagePosition = .imageLeading
+        send.setContentCompressionResistancePriority(.required, for: .horizontal)
+        export.image = NSImage(systemSymbolName: "square.and.arrow.up", accessibilityDescription: nil)
+        export.toolTip = export.title + " (⌘S)"
+        export.setAccessibilityLabel(export.title)
 
         export.keyEquivalent = "s"
         export.keyEquivalentModifierMask = [.command]
@@ -249,7 +255,9 @@ final class ReviewWorkspace: NSWindowController, NSMenuItemValidation {
         keep.keyEquivalentModifierMask = [.command, .shift]
         github.toolTip = workspaceString("Preview selected requests on GitHub without Markdown focus instructions.")
         for control in [dates, refresh, trash, responses] { control.isHidden = true }
-        let header = NSStackView(views: [mode, NSView(), profiles, refresh, responses, trash])
+        destination.isHidden = true
+        destination.font = ReviewSheetLayout.headingFont
+        let header = NSStackView(views: [mode, destination, NSView(), profiles, refresh, responses, trash])
         header.spacing = ReaderChrome.gap
         let host = NSView()
         let bar = ReaderChrome.glass(around: host, radius: 20)
@@ -358,6 +366,12 @@ final class ReviewWorkspace: NSWindowController, NSMenuItemValidation {
     @objc private func changeReviewMode() {
         loading?.cancel()
         progress.indicate(nil)
+        let returning = onReturnFeedback != nil
+        if returning { mode.selectedSegment = 0 }
+        mode.isHidden = returning
+        destination.isHidden = !returning
+        done.title = workspaceString(returning ? "Back" : "Done")
+        export.imagePosition = returning ? .imageOnly : .noImage
         folder.stringValue =
             checking || branch == nil ? selection.root.lastPathComponent : workspaceString("This comparison")
         refresh.isHidden = !checking
@@ -396,7 +410,7 @@ final class ReviewWorkspace: NSWindowController, NSMenuItemValidation {
         }
         let empty = !checking && selection.drafts.isEmpty
         profiles.isHidden = checking || empty
-        all.isHidden = checking || empty
+        all.isHidden = checking || selection.drafts.count < 2
         copy.isHidden = !preview || empty
         export.isHidden = !preview || empty
         send.isHidden = checking || onReturnFeedback == nil
@@ -584,7 +598,9 @@ final class ReviewWorkspace: NSWindowController, NSMenuItemValidation {
                     try store.delete(saved)
                     throw error
                 }
-                message(success + " " + workspaceString("Choose Check Changes to compare with this snapshot."))
+                let hint =
+                    mode.isHidden ? "" : " " + workspaceString("Choose Check Changes to compare with this snapshot.")
+                message(success + hint)
                 if close { dismiss() }
             } catch {
                 selection.removeStaleRequests()
@@ -602,7 +618,8 @@ final class ReviewWorkspace: NSWindowController, NSMenuItemValidation {
     @objc private func selectDate() { loadHistory(preferred: checkpoint?.id) }
 
     private func updateHistoryControls(available: Bool) {
-        folder.isHidden = available
+        // Agent previews already identify their one file in the request list.
+        folder.isHidden = available || onReturnFeedback != nil
         for view in [dates, responses, trash] { view.isHidden = !available }
         dates.toolTip = available ? dates.selectedItem?.toolTip : nil
     }

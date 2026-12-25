@@ -1220,18 +1220,22 @@ final class RelatedPassageController: NSObject, NSPopoverDelegate {
     private func explainSelectionIfReady(_ chat: ExploreChat) {
         #if !APP_STORE
             let assistant = chat.assistant
-            guard pendingExplanation.isPending, worker == nil else { return }
+            guard worker == nil, let list, list.sourcesReady else { return }
+            // The compass and an explicit explanation share discovery. Either
+            // can return to the local sources before a provider becomes ready.
             guard assistant.panel.ready else {
-                list?.showActivity(assistantString("Looking for assistants…")) { [weak self] in
-                    guard let self, self.pendingExplanation.isPending else { return }
+                guard pendingExplanation.isPending || list.preparingChat else { return }
+                list.showActivity(assistantString("Looking for assistants…")) { [weak self, weak chat] in
+                    guard let self, let chat, self.chat === chat, self.worker == nil else { return }
                     self.cancelSelectionExplanation()
                     self.workspace?.discussing = false
+                    self.list?.finishActivity()
                     self.list?.notice(assistantString("Stopped."))
                 }
                 return
             }
-            list?.finishActivity()
-            guard let owner, let window = owner.window,
+            list.finishActivity()
+            guard pendingExplanation.isPending, let owner, let window = owner.window,
                 pendingExplanation.take(in: window, defaults: chatServices.defaults) == revision,
                 window.isVisible,
                 assistant.canExplainSelection(preferred: AssistantModel.preferred(in: chatServices.defaults)),

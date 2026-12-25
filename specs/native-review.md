@@ -4,6 +4,20 @@ December 21, 2026 · Direct build and offline App Store rehearsal
 
 This review compares the app’s main journeys with the [design guide](design.md) and [acceptance scenarios](acceptance.yaml). [Verification](verification.md) records completed checks.
 
+## Follow a question
+
+25 December 2026 · Direct build · [Verification](verification.md#follow-a-question)
+
+| Task | Where people could get stuck | Revised interaction |
+| --- | --- | --- |
+| Find a phrase across pages | A filename looked like an empty heading. The keyboard could select stale results. | Highlight a matching filename or a line. Keep the selected result on return. After an interruption, Check again and Return in the field both refresh. |
+| Check a selection | The status could still say it was finding pages during provider discovery. | Name the current step. Stop reveals local results and retains the selection. |
+| Filter related files | A selected file could move above the matches with a blank checkbox. | Show the checkmark when a file changes group. Keep it visible during verification and release the controls after Stop. |
+| Ask a question | A shortened quote could join nonadjacent text. A private note looked like a request. | Show the beginning in order. Offer the full passage on hover. Pair the audience with an icon and a sentence. |
+| Act on the answer | Edit was far from a short list. In a long list, the last selected question could disappear when the details opened. | Keep actions immediately under the list. Scroll the selected row into the remaining viewport. Keep handoff separate. |
+| Compare an older version | The passage name was clipped. The ruler changed length under the pointer. | Measure the selector and keep the visit control in place while previewing the past. |
+| Return feedback | A waiting agent looked like a general review. With no open requests, the next step was unclear. | Identify the waiting agent. Back keeps it waiting. Confirm an empty acknowledgment separately. Dismiss an obsolete preview on navigation. |
+
 ## Inspect and act
 
 25 December 2026 · Direct build · [Verification](verification.md#inspect-and-act)

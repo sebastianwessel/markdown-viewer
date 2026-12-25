@@ -309,22 +309,36 @@ final class DocumentToolbarTests: XCTestCase {
     }
 
     func testFindShowsTheActiveMatchAndReturnsToTheDocument() async throws {
+        try await checkFind(width: 1180, prefix: "find")
+    }
+
+    func testFindAtCompactDesktopWidth() async throws {
+        try await checkFind(width: 1024, prefix: "compact-find")
+    }
+
+    private func checkFind(width: CGFloat, prefix: String) async throws {
         _ = NSApplication.shared
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".md")
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let folder = root.appendingPathComponent("Library")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let url = folder.appendingPathComponent("Schedule.md")
         try Data("# Library\n\nCafé\n\nHours\n\nCafe\n\nموعد في المكتبة".utf8).write(to: url)
-        defer { try? FileManager.default.removeItem(at: url) }
         let reader = try ReaderWindow(url: url)
         let window = try XCTUnwrap(reader.window)
         defer { reader.close() }
-        window.setContentSize(NSSize(width: 1180, height: 540))
+        window.setContentSize(NSSize(width: width, height: 540))
         reader.showWindow(nil)
         window.contentView?.superview?.layoutSubtreeIfNeeded()
+        // The system can constrain the initial frame to a smaller desktop.
+        // Expanding or clearing Find must preserve that actual window size.
+        let initialSize = window.frame.size
         let item = try XCTUnwrap(window.toolbar?.items.compactMap { $0 as? NSSearchToolbarItem }.first)
         let field = item.searchField
         let command = NSMenuItem()
         command.tag = NSTextFinder.Action.showFindInterface.rawValue
         let path = try XCTUnwrap(window.toolbar?.items.first { $0.itemIdentifier.rawValue == "documentPath" }?.view)
-        try await captureExploreWindow(window, named: "find-start")
+        try await captureExploreWindow(window, named: prefix + "-start")
         let pathWidth = path.intrinsicContentSize.width
         reader.findInDocument(command)
         for _ in 0..<100 where field.currentEditor() == nil { try await Task.sleep(for: .milliseconds(10)) }
@@ -338,19 +352,19 @@ final class DocumentToolbarTests: XCTestCase {
         }
         try await search("cafe")
         XCTAssertEqual(field.accessibilityHelp(), String(format: localized("toolbar.findCount"), 1, 2))
-        try await captureExploreWindow(window, named: "find-match")
+        try await captureExploreWindow(window, named: prefix + "-match")
         XCTAssertGreaterThan(coordinator.expansionWidth, 0)
         let visible = field.convert(field.bounds, to: nil)
         XCTAssertLessThanOrEqual(visible.maxX, window.frame.width)
         XCTAssertGreaterThanOrEqual(visible.minX, 0)
-        XCTAssertEqual(window.frame.width, 1180)
+        XCTAssertEqual(window.frame.size, initialSize)
         XCTAssertFalse(field.visibleRect.intersection(field.bounds).isEmpty)
         try await search("موعد")
         XCTAssertEqual(field.accessibilityHelp(), String(format: localized("toolbar.findCount"), 1, 1))
-        try await captureExploreWindow(window, named: "find-reversed")
+        try await captureExploreWindow(window, named: prefix + "-reversed")
         try await search("book")
         XCTAssertEqual(field.accessibilityHelp(), localized("toolbar.noMatch"))
-        try await captureExploreWindow(window, named: "find-miss")
+        try await captureExploreWindow(window, named: prefix + "-miss")
         XCTAssertTrue(
             coordinator.control(field, textView: editor, doCommandBy: #selector(NSResponder.cancelOperation(_:))))
         XCTAssertNil(field.currentEditor())
@@ -358,7 +372,7 @@ final class DocumentToolbarTests: XCTestCase {
         XCTAssertTrue(field.stringValue.isEmpty)
         XCTAssertNil(field.accessibilityHelp())
         XCTAssertTrue((window.firstResponder as? NSTextView)?.enclosingScrollView is ReaderView)
-        try await captureExploreWindow(window, named: "find-dismissed")
+        try await captureExploreWindow(window, named: prefix + "-dismissed")
         XCTAssertEqual(coordinator.expansionWidth, 0)
         XCTAssertEqual(path.intrinsicContentSize.width, pathWidth)
         XCTAssertNil(field.currentEditor())
@@ -367,8 +381,11 @@ final class DocumentToolbarTests: XCTestCase {
         item.beginSearchInteraction()
         for _ in 0..<100 where coordinator.expansionWidth == 0 { try await Task.sleep(for: .milliseconds(10)) }
         XCTAssertGreaterThan(coordinator.expansionWidth, 0)
-        try await captureExploreWindow(window, named: "find-native")
-        XCTAssertLessThanOrEqual(field.convert(field.bounds, to: nil).maxX, window.frame.width)
+        try await captureExploreWindow(window, named: prefix + "-native")
+        let nativeField = field.convert(field.bounds, to: nil)
+        XCTAssertLessThanOrEqual(nativeField.maxX, window.frame.width)
+        XCTAssertGreaterThanOrEqual(nativeField.minX, 0)
+        XCTAssertEqual(window.frame.size, initialSize)
         item.endSearchInteraction()
         for _ in 0..<100 where coordinator.expansionWidth != 0 { try await Task.sleep(for: .milliseconds(10)) }
         XCTAssertEqual(coordinator.expansionWidth, 0)

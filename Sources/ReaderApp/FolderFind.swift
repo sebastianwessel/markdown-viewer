@@ -13,14 +13,55 @@ struct FolderMatch: Sendable, Identifiable {
     let passage: RelatedPassage
     let path: String
     let context: String
+    let startsPage: Bool
     var id: String { path + "#" + String(passage.range.location) }
 
-    /// Highlight the actual match, preserving accents and case in the saved document.
+    var detail: String {
+        guard let number = passage.sourceLine else { return "" }
+        let heading = passage.heading.flatMap { context.hasPrefix("#") ? nil : $0 }
+        return [proposalReviewString("line", number), heading].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    var spokenLabel: String {
+        [path, detail, String(highlightedLine.characters)].filter { !$0.isEmpty }.joined(separator: ", ")
+    }
+
+    private func highlight(_ text: String) -> AttributedString {
+        var match = AttributedString(text)
+        match.inlinePresentationIntent = .stronglyEmphasized
+        match.backgroundColor = Color(nsColor: .findHighlightColor)
+        match.foregroundColor = .black
+        return match
+    }
+
+    /// A page found by name has no matching line. Make the reason it is in
+    /// the list visible without inventing a passage or repeating the path.
+    func displayPath(for query: String) -> AttributedString {
+        guard context.isEmpty, !query.isEmpty,
+            let match = path.range(of: query, options: [.backwards, .caseInsensitive, .diacriticInsensitive])
+        else { return AttributedString(path) }
+        var result = AttributedString(path[..<match.lowerBound])
+        result += highlight(String(path[match]))
+        result += AttributedString(path[match.upperBound...])
+        return result
+    }
+
+    /// Keep the hit in view on long lines without changing the saved source
+    /// range. The preview has room for a short phrase either side of the hit.
     var highlightedLine: AttributedString {
-        var line = AttributedString(context)
-        if !passage.quote.isEmpty, let match = line.range(of: passage.quote) {
-            line[match].inlinePresentationIntent = .stronglyEmphasized
-        }
+        let term = passage.quote
+        guard !term.isEmpty, let hit = context.range(of: term) else { return AttributedString(context) }
+        let before = context[..<hit.lowerBound]
+        let after = context[hit.upperBound...]
+        var left = before.suffix(48)
+        var right = after.prefix(48)
+        let trimmedStart = left.startIndex > before.startIndex
+        let trimmedEnd = right.endIndex < after.endIndex
+        if trimmedStart, let space = left.firstIndex(where: \.isWhitespace) { left = left[space...] }
+        if trimmedEnd, let space = right.lastIndex(where: \.isWhitespace) { right = right[...space] }
+        var line = AttributedString((trimmedStart ? "…" : "") + left)
+        line += highlight(term)
+        line += AttributedString(right + (trimmedEnd ? "…" : ""))
         return line
     }
 
@@ -59,13 +100,13 @@ struct FolderMatch: Sendable, Identifiable {
                 let passage = RelatedPassage(
                     url: doc.file, bytes: doc.data, range: match, quote: source.substring(with: match),
                     heading: heading, metadata: "", reason: .selection, score: 0, sourceLine: line)
-                result.append(Self(passage: passage, path: path, context: text))
+                result.append(Self(passage: passage, path: path, context: text, startsPage: start == result.count))
             }
             if start == result.count, doc.file.lastPathComponent.range(of: term, options: options) != nil {
                 let passage = RelatedPassage(
                     url: doc.file, bytes: doc.data, range: NSRange(), quote: "",
                     heading: nil, metadata: "", reason: .selection, score: 0)
-                result.append(Self(passage: passage, path: path, context: ""))
+                result.append(Self(passage: passage, path: path, context: "", startsPage: true))
             }
         }
         return result
@@ -85,12 +126,28 @@ final class FolderFind: ObservableObject {
     weak var owner: ReaderWindow?
     let scope: KnowledgeScope
     var root: URL { scope.root }
-    @Published var text: String
-    @Published var results = [FolderMatch]()
-    @Published var notice: String?
-    @Published var loading = false
-    @Published var more = false
+    @Published var text: String {
+        didSet { if text != oldValue { search() } }
+    }
+    enum Notice: Equatable {
+        case stopped, changed
+        case partial(Int, more: Bool)
+
+        var message: String {
+            switch self {
+            case .stopped: flowString("stopped")
+            case .changed: passageString("changed")
+            case .partial(let pages, _): flowString("partial", pages)
+            }
+        }
+    }
+
+    @Published private(set) var results = [FolderMatch]()
+    @Published private(set) var notice: Notice?
+    @Published private(set) var selection: String?
+    @Published private(set) var loading = false
     @Published var focus = UUID()
+    private var activeQuery: String?
     private var skipped = false
     private var earlier = Set<String>()
     private var firstBatch = [RelatedPassageInventory.Document]()
@@ -108,34 +165,64 @@ final class FolderFind: ObservableObject {
     private func invalidate() {
         firstBatch.removeAll()
         results.removeAll()
-        more = false
-        notice = passageString("changed")
+        selection = nil
+        notice = .changed
     }
 
     func cancel() {
-        if loading { notice = flowString("stopped") }
+        if loading { notice = .stopped }
         worker?.cancel()
         worker = nil
         loading = false
     }
 
+    var needsRetry: Bool { notice == .stopped || notice == .changed }
+    var canNavigate: Bool { !loading && !needsRetry }
+    var more: Bool {
+        guard canNavigate, case .partial(_, true) = notice else { return false }
+        return true
+    }
+
+    func move(_ step: Int, in control: NSControl) {
+        guard canNavigate, !results.isEmpty else { return }
+        let index = selection.flatMap { id in results.firstIndex { $0.id == id } }
+        let target = index.map { min(max(0, $0 + step), results.count - 1) } ?? (step > 0 ? 0 : results.count - 1)
+        selection = results[target].id
+        NSAccessibility.post(
+            element: control, notification: .announcementRequested,
+            userInfo: [
+                .announcement: results[target].spokenLabel, .priority: NSAccessibilityPriorityLevel.medium.rawValue,
+            ])
+    }
+
+    func openSelection() {
+        guard !loading else { return }
+        if needsRetry { return search() }
+        if let item = results.first(where: { $0.id == selection }) ?? results.first {
+            visit(item)
+        } else if more {
+            search(next: true)
+        }
+    }
+
     func search(next: Bool = false) {
+        guard !next || more else { return }
         cancel()
-        if !next {
-            skipped = false
-            earlier.removeAll()
+        let query = self.query
+        let continuing = next && query == activeQuery
+        if query != activeQuery {
+            activeQuery = query
+            selection = nil
             results.removeAll()
-            more = false
         }
         notice = nil
-        let query = self.query
         guard current else { return invalidate() }
         guard !query.isEmpty else { return }
         loading = true
-        let excluding = earlier
+        let excluding = continuing ? earlier : []
         // Reuse unchanged page bytes during typing. The inventory still checks
         // folder membership, permissions and file versions for every search.
-        let previous = next ? [] : firstBatch
+        let previous = continuing ? [] : firstBatch
         worker = Task { [weak self, root, grant = scope.grant] in
             let operation = Task.detached(priority: .userInitiated) {
                 guard ProjectFolderIdentity(root) == grant else { throw CocoaError(.fileReadNoPermission) }
@@ -149,22 +236,34 @@ final class FolderFind: ObservableObject {
             self.loading = false
             guard self.current else { return self.invalidate() }
             guard case .success(let (matches, coverage, pages)) = batch else {
-                self.notice = passageString("changed")
+                self.notice = .changed
                 return
             }
-            self.results.append(contentsOf: matches)
-            if !next { self.firstBatch = pages }
+            if continuing {
+                self.results.append(contentsOf: matches)
+            } else {
+                self.firstBatch = pages
+                if let selection = self.selection, let selected = self.results.first(where: { $0.id == selection }),
+                    !matches.contains(where: { $0.id == selection && $0.passage.sameSource(as: selected.passage) })
+                {
+                    self.selection = nil
+                }
+                self.results = matches
+                self.earlier.removeAll()
+                self.skipped = false
+            }
             self.earlier.formUnion(pages.map(\.file.path))
-            self.more = coverage.moreFiles && !pages.isEmpty
+            let more = coverage.moreFiles && !pages.isEmpty
             self.skipped =
-                self.skipped || coverage.unavailable > 0 || coverage.truncated > 0 || (coverage.limited && !self.more)
-            if coverage.partial || self.skipped { self.notice = flowString("partial", self.earlier.count) }
+                self.skipped || coverage.unavailable > 0 || coverage.truncated > 0 || (coverage.limited && !more)
+            if coverage.partial || self.skipped { self.notice = .partial(self.earlier.count, more: more) }
         }
     }
 
     func visit(_ item: FolderMatch) {
-        guard let owner, !loading else { return }
+        guard let owner, canNavigate else { return }
         guard current else { return invalidate() }
+        selection = item.id
         let passage = item.passage
         loading = true
         worker = Task { [weak self, root] in
@@ -181,7 +280,7 @@ final class FolderFind: ObservableObject {
                 passage.range.length == 0
                     || target.showKnowledgeSource(passage, explore: false, related: [], exactMatch: true)
             else {
-                self.notice = passageString("changed")
+                self.notice = .changed
                 return
             }
             target.rememberPassageReturn(to: owner) {}
@@ -189,59 +288,147 @@ final class FolderFind: ObservableObject {
     }
 }
 
+/// Keep typing in the native field while moving through hits. Return opens
+/// the selected line, and the system supplies Clear and input-method handling.
+private struct FolderQuery: NSViewRepresentable {
+    @ObservedObject var model: FolderFind
+
+    @MainActor
+    final class Coordinator: NSObject, NSSearchFieldDelegate {
+        let model: FolderFind
+        var focus: UUID?
+        var notice: FolderFind.Notice?
+
+        init(_ model: FolderFind) { self.model = model }
+
+        func controlTextDidChange(_ notification: Notification) {
+            guard let field = notification.object as? NSSearchField,
+                (field.currentEditor() as? NSTextView)?.hasMarkedText() != true
+            else { return }
+            model.text = field.stringValue
+        }
+
+        func control(_ control: NSControl, textView: NSTextView, doCommandBy command: Selector) -> Bool {
+            guard !textView.hasMarkedText() else { return false }
+            switch command {
+            case #selector(NSResponder.moveDown(_:)): model.move(1, in: control)
+            case #selector(NSResponder.moveUp(_:)): model.move(-1, in: control)
+            case #selector(NSResponder.insertNewline(_:)): model.openSelection()
+            default: return false
+            }
+            return true
+        }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(model) }
+
+    func makeNSView(context: Context) -> NSSearchField {
+        let field = NSSearchField()
+        field.maximumRecents = 0
+        field.placeholderString = flowString("find")
+        field.setAccessibilityLabel(flowString("saved", model.root.lastPathComponent))
+        field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        field.delegate = context.coordinator
+        return field
+    }
+
+    func updateNSView(_ field: NSSearchField, context: Context) {
+        let help = model.needsRetry ? passageString("refresh") : flowString("searchKeys")
+        if field.toolTip != help {
+            field.toolTip = help
+            field.setAccessibilityHelp(help)
+        }
+        if context.coordinator.notice != model.notice {
+            context.coordinator.notice = model.notice
+            if let notice = model.notice {
+                NSAccessibility.post(
+                    element: field, notification: .announcementRequested,
+                    userInfo: [.announcement: notice.message, .priority: NSAccessibilityPriorityLevel.medium.rawValue])
+            }
+        }
+        if field.stringValue != model.text, (field.currentEditor() as? NSTextView)?.hasMarkedText() != true {
+            field.stringValue = model.text
+        }
+        if context.coordinator.focus != model.focus {
+            context.coordinator.focus = model.focus
+            DispatchQueue.main.async { [weak field] in field?.selectText(nil) }
+        }
+    }
+}
+
 private struct FolderResults: View {
     @ObservedObject var model: FolderFind
-    @FocusState private var focused: Bool
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: ReaderChrome.gap) {
             HStack {
-                TextField(flowString("saved", model.root.lastPathComponent), text: $model.text)
-                    .focused($focused)
-                    .onSubmit { if !model.loading { model.search() } }
-                    .onChange(of: model.text) { model.search() }
-                    .onChange(of: model.focus, initial: true) { focused = true }
+                FolderQuery(model: model).frame(maxWidth: .infinity).fixedSize(horizontal: false, vertical: true)
                 if model.loading {
                     ProgressView().controlSize(.small).accessibilityLabel(flowString("find"))
-                    Button(writingString("cancel")) { model.cancel() }
-                } else {
-                    ReviewIconButton(title: passageString("refresh"), symbol: "arrow.clockwise") {
-                        model.search()
+                    ReviewIconButton(title: writingString("cancel"), symbol: "xmark.circle") { model.cancel() }
+                } else if model.needsRetry {
+                    Button(passageString("refresh")) { model.search() }
+                } else if !model.query.isEmpty {
+                    if !model.results.isEmpty {
+                        Text(flowString("resultCount", model.results.count)).foregroundStyle(.secondary)
+                            .monospacedDigit().fixedSize()
                     }
-                    .disabled(model.query.isEmpty)
+                    ReviewIconButton(title: passageString("refresh"), symbol: "arrow.clockwise") { model.search() }
                 }
             }
-            if let message = model.notice { Text(message).foregroundStyle(.secondary) }
-            if model.more && !model.loading { Button(flowString("more")) { model.search(next: true) } }
+            if let notice = model.notice {
+                Label(notice.message, systemImage: model.needsRetry ? "exclamationmark.triangle" : "info.circle")
+                    .foregroundStyle(.secondary)
+            }
+            if model.more { Button(flowString("more")) { model.search(next: true) } }
             if model.results.isEmpty && !model.loading && model.notice == nil {
                 ContentUnavailableView(
-                    model.query.isEmpty ? flowString("find") : flowString("noResults"),
-                    systemImage: "magnifyingglass", description: Text(flowString("saved", model.root.lastPathComponent))
-                )
+                    model.query.isEmpty ? flowString("saved", model.root.lastPathComponent) : flowString("noResults"),
+                    systemImage: "magnifyingglass",
+                    description: Text(
+                        model.query.isEmpty
+                            ? flowString("searchKeys") : flowString("saved", model.root.lastPathComponent))
+                ).frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                List(model.results) { item in
-                    let source = [item.path, item.passage.heading].compactMap { $0 }.joined(separator: "  ·  ")
-                    Button {
-                        model.visit(item)
-                    } label: {
-                        HStack(alignment: .firstTextBaseline, spacing: ReaderChrome.gap) {
-                            Image(systemName: "doc.text").foregroundStyle(.tint).accessibilityHidden(true)
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(verbatim: source).font(.headline)
-                                if !item.context.isEmpty {
-                                    Text(item.highlightedLine).textSelection(.disabled)
-                                }
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading).multilineTextAlignment(.leading)
-                            Image(systemName: "arrow.up.forward").foregroundStyle(.secondary).accessibilityHidden(true)
-                        }
-                        .padding(ReaderChrome.gap).contentShape(Rectangle())
+                ScrollViewReader { proxy in
+                    List(model.results) { item in
+                        hit(item)
                     }
-                    .buttonStyle(.plain).reviewHover().disabled(model.loading)
-                    .help(knowledgeString("openSource") + " · " + source)
-                    .accessibilityHint(knowledgeString("openSource"))
-                }.listStyle(.plain)
+                    .listStyle(.plain)
+                    .onChange(of: model.selection) { if let id = model.selection { proxy.scrollTo(id) } }
+                }
             }
-        }.padding().onAppear { if model.results.isEmpty && !model.loading && model.notice == nil { model.search() } }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .padding()
+    }
+
+    private func hit(_ item: FolderMatch) -> some View {
+        let selected = item.id == model.selection
+        return Button {
+            model.visit(item)
+        } label: {
+            HStack(alignment: .firstTextBaseline, spacing: ReaderChrome.gap) {
+                Image(systemName: "doc.text").foregroundStyle(.tint).opacity(item.startsPage ? 1 : 0)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 4) {
+                    if item.startsPage { Text(item.displayPath(for: model.query)).font(.headline) }
+                    if !item.context.isEmpty {
+                        Text(item.highlightedLine)
+                        Text(verbatim: item.detail).font(.callout).foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .multilineTextAlignment(.leading)
+            .padding(ReaderChrome.gap).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).reviewHover().disabled(!model.canNavigate)
+        .background(selected ? Color.accentColor.opacity(0.13) : Color.clear, in: RoundedRectangle(cornerRadius: 9))
+        .help(knowledgeString("openSource") + " · " + item.path)
+        .accessibilityLabel(item.spokenLabel)
+        .accessibilityHint(model.canNavigate ? knowledgeString("openSource") : "")
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 
@@ -275,6 +462,7 @@ extension ReaderWindow {
         guard let tab = onFolderReviewTab?(), tab.knowledgeScope == scope else { return }
         let model = FolderFind(owner: tab, scope: scope, text: term)
         tab.folderFind = model
+        model.search()
         let host = NSHostingView(rootView: FolderResults(model: model))
         host.sizingOptions = []
         tab.displayFolderContent(host, title: flowString("find"), root: scope.root) { [weak tab] in

@@ -61,9 +61,10 @@ final class TimelineController {
 
     private var visit: TimelineVisit?
     private var previousVisit: Int?
-    var canCompareVisit: Bool {
-        readingURL != nil && previousVisit != nil && !readingPast && !focused && available
+    private var hasVisitComparison: Bool {
+        readingURL != nil && previousVisit != nil && !focused && available
     }
+    var canCompareVisit: Bool { hasVisitComparison && !readingPast }
 
     private var collapsed: NSLayoutConstraint!
     private var history: History?
@@ -217,9 +218,11 @@ final class TimelineController {
     }
 
     private func updateVisitButton() {
-        if canCompareVisit {
+        // Keep the ruler in place when a drag previews an older revision.
+        // Comparing a visit is only possible on the latest version.
+        if hasVisitComparison, bar.onVisit == nil {
             bar.onVisit = { [weak self] in self?.compareVisit() }
-        } else {
+        } else if !hasVisitComparison, bar.onVisit != nil {
             bar.onVisit = nil
         }
     }

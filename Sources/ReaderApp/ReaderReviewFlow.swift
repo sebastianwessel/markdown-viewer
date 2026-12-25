@@ -9,6 +9,7 @@ final class ReaderReviewFlow {
     private weak var window: NSWindow?
     private weak var controller: ReviewController?
     private var request: ReviewBridge?
+    private weak var agentSheet: NSWindow?
     private var load: Task<Void, Never>?
     private var inspection: Task<Void, Never>?
     private var root: URL?
@@ -84,6 +85,12 @@ final class ReaderReviewFlow {
     private func cancelRequest() {
         guard let bridge = request else { return }
         request = nil
+        load?.cancel()
+        load = nil
+        if let sheet = agentSheet, let parent = sheet.sheetParent {
+            parent.endSheet(sheet, returnCode: .cancel)
+        }
+        agentSheet = nil
         bridge.cancel()
         controller?.isWaiting = false
         controller?.reviewRoot = root
@@ -92,17 +99,20 @@ final class ReaderReviewFlow {
     }
 
     private func confirmNoRequests() {
-        guard controller?.isComposing != true, let window, let request else { return }
+        guard controller?.isComposing != true, let window, window.attachedSheet == nil, let request else { return }
         let alert = NSAlert()
         alert.messageText = sidebarString("Finish without requests?")
-        alert.informativeText = sidebarString(
-            "Return a short acknowledgment. No notes or document content will be sent.")
+        alert.informativeText =
+            request.documentURL.lastPathComponent + "\n\n"
+            + sidebarString("Return a short acknowledgment. No notes or document content will be sent.")
         alert.addButton(withTitle: sidebarString("Finish Review"))
-        alert.addButton(withTitle: reviewString("Cancel"))
+        alert.addButton(withTitle: reviewString("Cancel")).keyEquivalent = "\u{1b}"
+        agentSheet = alert.window
         alert.beginSheetModal(for: window) { [weak self, weak request] response in
             guard let self, let request, response == .alertFirstButtonReturn, self.request === request else { return }
             do {
                 try request.send("Review complete. No requests were submitted.")
+                agentSheet = nil
                 cancelRequest()
             } catch { window.presentError(error) }
         }
@@ -162,7 +172,13 @@ final class ReaderReviewFlow {
                 bridge != nil || branchScope?() == branch
             else { return }
             do {
-                let workspace = makeWorkspace(root: root, drafts: try result.get(), checking: checking)
+                let drafts = try result.get()
+                if bridge != nil, drafts.isEmpty {
+                    confirmNoRequests()
+                    return
+                }
+                let workspace = makeWorkspace(root: root, drafts: drafts, checking: checking)
+                if bridge != nil { agentSheet = workspace.window }
                 workspace.present(in: window)
             } catch { window.presentError(error) }
         }
@@ -180,10 +196,12 @@ final class ReaderReviewFlow {
             workspace.onReturnFeedback = { [weak self, weak request] text in
                 guard let self, let request, self.request === request else { throw CancellationError() }
                 try request.send(text)
+                // Successful handoff closes its own preview after recording the snapshot.
+                agentSheet = nil
                 cancelRequest()
             }
         }
-        if ReaderDistribution.current.supportsExternalTools, hasGitHubOrigin?(root) == true {
+        if request == nil, ReaderDistribution.current.supportsExternalTools, hasGitHubOrigin?(root) == true {
             workspace.onGitHub = { parent, selection, completion in
                 GitHubReviewSheet.present(
                     on: parent, root: root, drafts: selection, preferredPull: pull, completion: completion)

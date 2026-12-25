@@ -6,6 +6,8 @@ Capture new feedback here while work is in progress. Use [GitHub Issues](https:/
 
 ## Team knowledge maintenance
 
+- [x] [Follow a question](native-review.md#follow-a-question) from a saved page through local search, a private note or request, reattachment and feedback. Keep the action with the selected item. Check [coverage and remaining manual checks](verification.md#follow-a-question).
+
 - [x] [Keep controls aligned while inspecting and acting](native-review.md#inspect-and-act). Verify Find, document properties, slash commands, insert sheets, zoom, source returns and GitHub delivery states in mounted windows. See the [remaining desktop and service checks](verification.md#inspect-and-act).
 
 - [x] [Keep actions with their current task](native-review.md#actions-and-recovery). Check progress, stopping and resuming, changed account status, compact folder review, keyboard selection and reopening Files. [Local evidence and remaining checks](verification.md#actions-and-recovery).

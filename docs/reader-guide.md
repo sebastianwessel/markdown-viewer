@@ -380,7 +380,7 @@ This lookup works offline inside a folder you opened. It skips hidden files and 
 
 To find a rule across documents, open its folder. Select a phrase and press **⇧⌘F** or choose the magnifying glass beside **Review documents**. You can also choose **Edit → Find in Folder…** and type a phrase or filename.
 
-Results use saved pages on this Mac. Search for discussions separately in **Comments**. Choose a match to open it at the passage. If the match is hidden in Markdown, such as a link address, you’ll see the source text in a read-only view. Return to the results tab to try another match. If the search is partial, choose **Search the next pages** when available. Refresh after saving edits. This search works without an Assistant.
+Results use saved pages on this Mac. Search for discussions separately in **Comments**. The highlighted words show what matched in a filename or line. Click a result or use **↑** and **↓** to choose one and **Return** to open it. If the match is hidden in Markdown, such as a link address, you’ll see the source text in a read-only view. Return to the results tab to try another match. If the search is partial, choose **Search the next pages** when available. If a source changed or you stopped searching, choose **Check again** or press **Return** in the search field to refresh. This search works without an Assistant.
 
 Press **⌘F** and type a phrase, or select text and press **⌘E** to use it for Find. In a split comparison, click the version to search first. Find defaults to **Current**, or **Previous** for a removed file. Switching files clears the query. Returning from Edit to the same file keeps it.
 
@@ -420,7 +420,7 @@ If a guide says “Wait 20 seconds”, you might wonder when the clock starts. W
 
 Drag across a passage and choose **Comment** beside the selection. With text selected, you can also click the **Add Comment** speech bubble in the toolbar or press **⇧⌘M**. For the whole file, choose **Review → Add Document Comment…**.
 
-Type beside the passage. **Return** adds a line. Keep **Private Note** for yourself or choose **Question**, **Change** or **Preserve** to include a request in your [review preview](#prepare-a-review). Click **Save** or press **⌘Return** to save locally. Saving sends nothing.
+Hover over a shortened quote to see the full selection. Type beside the passage. **Return** adds a line. The lock means **Private Note**. A speech bubble means **Question**, **Change** or **Preserve** can go into your [review preview](#prepare-a-review). Click **Save** or press **⌘Return** to save locally. Saving sends nothing.
 
 ### Follow up on one question or several
 
@@ -465,7 +465,7 @@ In a Git comparison, select text in either **Previous** or **Current**, in raw o
 
 ### Edit, resolve or delete
 
-- Click a margin bubble to edit its comment beside the passage. If several comments share a line, choose one from the bubble. In **Notes**, double-click an item or select it and press **Return**.
+- Click a margin bubble to edit its comment beside the passage. If several comments share a line, choose one from the bubble. In **Notes**, select an item and choose **Edit…** just below the list. You can also double-click the item or press **Return**.
 - Choose **Resolve** to hide the marker and keep the comment in **Notes**. Choose **Reopen** there to bring it back.
 - To remove a comment or highlight, click the trash button beside its entry in Notes or in the editor. You can also select the item in **Notes** and press **Delete**. Confirm the deletion.
 - If an external edit moves a passage, reopen the file. If you see **Passage unavailable**, switch to **Read**, select the note in **Notes**, select the intended text and choose **Review → Attach to Selection**.
@@ -478,9 +478,9 @@ Notes are saved by file path in Application Support on this Mac. Saving leaves t
 2. Read the **Overview**. **Linked requests** keeps related passages together across files. The rest are grouped by file. Optionally add a focus such as **Consistency**. Select a request and switch to **Markdown** to see its exact path, excerpt, ID and comment. Switching back keeps the same request selected.
 3. Choose **Copy Markdown** for the clipboard or **Export…** to save a separate file.
 
-If two requests belong together, select one in **Notes** before preparing the review. Choose **Review → Link to Another Request…**, select the other request and click **Link**. It can be in another file. The Markdown lists the related request’s ID only when both requests are selected. Use **Unlink Request** on the first request to remove the link.
+If two requests belong together, select one in **Notes** before preparing the review. Choose **Review → Link to Another Request…**, select the other request and click **Link**. It can be in another file. When the only other request is already linked, **Linked requests** shows both comments. Choose **Done** to return. The Markdown lists the related request’s ID only when both requests are selected. Use **Unlink Request** on the first request to remove the link.
 
-If **Notes** shows **Agent waiting**, selecting a passage opens a **Change** request. Choose **Preview feedback…** to check the requests for that file. **Return Feedback** sends the selection to the waiting process, which may pass it to its model provider. Use **… → Cancel request** to stop. See the [local agent guide](agent-review.md) for Terminal and MCP setup.
+If **Notes** shows **Agent waiting**, selecting a passage opens a **Change** request. Choose **Preview feedback…** to check the requests for that file. Choose **Back** to keep editing while the agent waits. **Return Feedback** sends the selection to the waiting process, which may pass it to its model provider. If there are no open requests, choose **Finish Review** to send just an acknowledgment, or **Cancel** to return to the file. Use **… → Cancel request** to stop. See the [local agent guide](agent-review.md) for Terminal and MCP setup.
 
 When you send a copy of a private comment, return to **Comments** to see its GitHub link. A draft can still be waiting on GitHub. If you see **Check delivery**, open the link before sending again. Sharing never closes the private comment.
 
@@ -528,7 +528,7 @@ Hover over a tick to bring nearby dates into focus without moving the selected v
 
 ### Compare with your last visit
 
-In Read, choose **Review → Changes Since Last Visit** or the clock in the document timeline. It appears when Git can recover the exact earlier text from the same checkout, branch and path and that text differs from today’s copy. An unsaved draft, a rename or a revision outside the loaded history may leave no match. A visit records what was open. It never marks a review complete. **File → Open Recent → Clear Menu** clears these markers.
+In Read, choose **Review → Changes Since Last Visit** or the clock in the document timeline. It appears when Git can recover the exact earlier text from the same checkout, branch and path and that text differs from today’s copy. If you are looking at an older version, return to the latest version to use the clock. An unsaved draft, a rename or a revision outside the loaded history may leave no match. A visit records what was open. It never marks a review complete. **File → Open Recent → Clear Menu** clears these markers.
 
 ### Trace a change through time
 

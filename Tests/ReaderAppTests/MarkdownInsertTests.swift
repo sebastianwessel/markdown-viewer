@@ -315,10 +315,21 @@ extension MarkdownInsertTests {
 
     func testAddingTableCellsRevealsNewContentWithoutLosingPosition() async throws {
         _ = NSApplication.shared
-        let sheet = InsertSheet(.table, url: nil, selection: "", available: NSSize(width: 520, height: 340))
+        for style in [NSScroller.Style.legacy, .overlay] {
+            for width: CGFloat in [520, 1024] {
+                try await exerciseTableResize(style: style, width: width)
+            }
+        }
+    }
+
+    private func exerciseTableResize(style: NSScroller.Style, width: CGFloat) async throws {
+        let sheet = InsertSheet(.table, url: nil, selection: "", available: NSSize(width: width, height: 340))
         defer { sheet.panel.orderOut(nil) }
-        sheet.panel.contentView?.layoutSubtreeIfNeeded()
         let grid = try XCTUnwrap(sheet.grid)
+        grid.scroll.scrollerStyle = style
+        grid.firstField?.stringValue = "Interval"
+        sheet.panel.makeKeyAndOrderFront(nil)
+        sheet.panel.contentView?.layoutSubtreeIfNeeded()
         let canvas = try XCTUnwrap(grid.firstField?.superview)
         let steppers = grid.controls.arrangedSubviews.compactMap { $0 as? NSStepper }
         let columns = try XCTUnwrap(steppers.first)
@@ -328,19 +339,20 @@ extension MarkdownInsertTests {
             XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(stepper.action), to: stepper.target, from: stepper))
             sheet.panel.contentView?.layoutSubtreeIfNeeded()
         }
-        grid.firstField?.stringValue = "Interval"
         try grow(columns, to: 5)
         let lastHeader = try XCTUnwrap(
             canvas.subviews.compactMap { $0 as? NSTextField }.first {
                 $0.placeholderString == String(format: insertString("Header %ld"), 5)
             })
         XCTAssertTrue(canvas.visibleRect.contains(lastHeader.frame))
+        XCTAssertTrue(canvas.bounds.contains(lastHeader.frame))
         for menu in canvas.subviews.compactMap({ $0 as? NSPopUpButton }) where menu.frame.intersects(canvas.visibleRect)
         {
             XCTAssertTrue(canvas.visibleRect.contains(menu.frame))
         }
         lastHeader.stringValue = "Notes"
-        try await captureExploreWindow(sheet.panel, named: "insert-table-column")
+        let suffix = (style == .legacy ? "-legacy" : "") + (width == 520 ? "" : "-wide")
+        try await captureExploreWindow(sheet.panel, named: "insert-table-column" + suffix)
         let x = canvas.visibleRect.minX
         try grow(rows, to: 8)
         let lastCell = try XCTUnwrap(canvas.subviews.compactMap { $0 as? NSTextField }.last)

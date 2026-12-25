@@ -115,15 +115,13 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
     private lazy var collapsedDetail = detailScroll.heightAnchor.constraint(equalToConstant: 0)
     private lazy var expandedDetail = details.heightAnchor.constraint(
         greaterThanOrEqualTo: notesView.heightAnchor, multiplier: 0.30)
-    private lazy var preferredDetail = details.heightAnchor.constraint(
-        equalTo: notesView.heightAnchor, multiplier: 0.30)
-    private lazy var fitMissingNoteList = scroll.heightAnchor.constraint(equalToConstant: 0)
+    private lazy var fitNoteList = scroll.heightAnchor.constraint(equalToConstant: 0)
     private let detailText = NSTextView()
     private let editButton = NoteCommandButton()
     private let resolveButton = NoteCommandButton()
     private var canEditNotes = true
     private let attachButton = NoteCommandButton()
-    private lazy var noteCommands = NSStackView(views: [editButton, NSView(), attachButton, resolveButton])
+    private lazy var noteCommands = NSStackView(views: [editButton, attachButton, resolveButton])
     var requestDeletion: ((ReviewNote) -> Void)?
     var attachSelected: (() -> Void)? {
         didSet { if isViewLoaded { updateDetail() } }
@@ -269,6 +267,7 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
         scroll.documentView = table
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
+        scroll.autohidesScrollers = true
         emptyTitle.font = .systemFont(ofSize: 13, weight: .semibold)
         emptyTitle.alignment = .center
         emptyTitle.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -329,20 +328,24 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
             separator.topAnchor.constraint(equalTo: details.topAnchor),
             separator.leadingAnchor.constraint(equalTo: details.leadingAnchor),
             separator.trailingAnchor.constraint(equalTo: details.trailingAnchor),
-            detailScroll.topAnchor.constraint(equalTo: separator.bottomAnchor, constant: 6),
+            commands.topAnchor.constraint(equalTo: separator.bottomAnchor, constant: 8),
+            detailScroll.topAnchor.constraint(equalTo: commands.bottomAnchor, constant: 8),
             detailScroll.leadingAnchor.constraint(equalTo: details.leadingAnchor, constant: 8),
             detailScroll.trailingAnchor.constraint(equalTo: details.trailingAnchor, constant: -8),
-            commands.topAnchor.constraint(equalTo: detailScroll.bottomAnchor, constant: 6),
             commands.leadingAnchor.constraint(equalTo: details.leadingAnchor, constant: ReaderChrome.inset),
-            commands.trailingAnchor.constraint(equalTo: details.trailingAnchor, constant: -ReaderChrome.inset),
-            commands.bottomAnchor.constraint(equalTo: details.bottomAnchor, constant: -12),
+            commands.trailingAnchor.constraint(
+                lessThanOrEqualTo: details.trailingAnchor, constant: -ReaderChrome.inset),
+            detailScroll.bottomAnchor.constraint(equalTo: details.bottomAnchor, constant: -8),
         ])
         for child in [noteContext, addInHeader, scroll, empty, details, actions] as [NSView] {
             child.translatesAutoresizingMaskIntoConstraints = false
             notesView.addSubview(child)
         }
-        preferredDetail.priority = .fittingSizeCompression
-        fitMissingNoteList.priority = .defaultHigh
+        // A short list puts the actions immediately below the last note. With
+        // more notes, keep the actions visible and scroll the list above them.
+        fitNoteList.priority = .defaultLow
+        let fillDetails = details.bottomAnchor.constraint(equalTo: actions.topAnchor)
+        fillDetails.priority = .fittingSizeCompression
         NSLayoutConstraint.activate([
             addInHeader.trailingAnchor.constraint(equalTo: notesView.trailingAnchor, constant: -ReaderChrome.inset),
             addInHeader.topAnchor.constraint(equalTo: notesView.topAnchor, constant: 4),
@@ -363,8 +366,8 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
             details.leadingAnchor.constraint(equalTo: notesView.leadingAnchor),
             details.trailingAnchor.constraint(equalTo: notesView.trailingAnchor),
             expandedDetail,
-            preferredDetail,
-            details.bottomAnchor.constraint(equalTo: actions.topAnchor),
+            fillDetails,
+            details.bottomAnchor.constraint(lessThanOrEqualTo: actions.topAnchor),
             actions.leadingAnchor.constraint(equalTo: notesView.leadingAnchor),
             actions.trailingAnchor.constraint(equalTo: notesView.trailingAnchor),
             actions.bottomAnchor.constraint(equalTo: notesView.bottomAnchor),
@@ -379,9 +382,8 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
 
     @objc private func updateNoteButtons() {
         let buttons = [editButton, attachButton, resolveButton].filter { !$0.isHidden }
-        // The flexible spacer between groups adds one gap. Reserve room for
-        // every icon first, then show as many complete labels as will fit.
-        let padding = 2 * ReaderChrome.inset + CGFloat(buttons.count) * noteCommands.spacing
+        // Reserve room for every icon before measuring complete labels.
+        let padding = 2 * ReaderChrome.inset + CGFloat(max(0, buttons.count - 1)) * noteCommands.spacing
         var space = notesView.bounds.width - padding - buttons.reduce(0) { $0 + $1.iconWidth }
         for button in buttons {
             let showTitle = space >= button.titleExtra
@@ -882,7 +884,6 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
     func selectSilently(_ id: UUID) {
         guard let row = notes.firstIndex(where: { $0.id == id }) else { return }
         selectRow(row)
-        table.scrollRowToVisible(row)
     }
 
     func deselectNote() {
@@ -898,7 +899,16 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
             table.deselectAll(nil)
         }
         updatingNotes = false
+        showSelection()
+    }
+
+    private func showSelection() {
         updateDetail()
+        guard selectedNote != nil else { return }
+        // Opening the detail pane shrinks the list. Scroll once the actual
+        // viewport is known, including for a click on the last visible row.
+        notesView.layoutSubtreeIfNeeded()
+        table.scrollRowToVisible(table.selectedRow)
     }
 
     func indicateChanges(_ changed: Bool) {
@@ -980,7 +990,6 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
         }
         guard compact != collapsedDetail.isActive else { return }
         detailScroll.isHidden = compact
-        preferredDetail.isActive = !compact
         (compact ? expandedDetail : collapsedDetail).isActive = false
         (compact ? collapsedDetail : expandedDetail).isActive = true
     }
@@ -988,18 +997,18 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
     private func updateDetail() {
         let note = selectedNote
         details.isHidden = note == nil
-        listToBottom.isActive = false
-        listToDetail.isActive = false
-        (note == nil ? listToBottom : listToDetail)?.isActive = true
+        let anchor = note == nil ? listToBottom : listToDetail
+        if anchor?.isActive == false {
+            (note == nil ? listToDetail : listToBottom)?.isActive = false
+            anchor?.isActive = true
+        }
         let missing = note.map { !$0.isDocument && !$0.resolved && !canReveal($0) } ?? false
         let hideAttach = !missing || attachSelected == nil
         fitSelectedNote()
-        // A short list can yield its unused space to the missing passage,
-        // the complete comment and recovery instructions. Long lists scroll.
-        if !hideAttach {
-            fitMissingNoteList.constant = table.rect(ofRow: notes.count - 1).maxY + table.rect(ofRow: 0).minY
+        if note != nil {
+            fitNoteList.constant = table.rect(ofRow: notes.count - 1).maxY + table.rect(ofRow: 0).minY
         }
-        fitMissingNoteList.isActive = !hideAttach
+        fitNoteList.isActive = note != nil
         guard note != displayedNote || hideAttach != attachButton.isHidden else { return }
         attachButton.isHidden = hideAttach
         displayedNote = note
@@ -1191,7 +1200,7 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
 
     func tableViewSelectionDidChange(_ notification: Notification) {
         guard !updatingNotes, notification.object as? NSTableView === table else { return }
-        updateDetail()
+        showSelection()
         if NSApp.currentEvent?.type != .leftMouseDown { jump() }
     }
 

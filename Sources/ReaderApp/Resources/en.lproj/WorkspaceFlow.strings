@@ -1,6 +1,8 @@
 "resume" = "Continue with %@";
 "compareHint" = "Edit a saved file to compare it with your draft, or open a file with history.";
 "find" = "Find in Folder…";
+"resultCount" = "Results · %ld";
+"searchKeys" = "Choose a result with ↑ or ↓ and press Return to open it.";
 "saved" = "Search saved pages in %@";
 "partial" = "Partial search · %ld pages checked";
 "more" = "Search the next pages";
@@ -16,6 +18,6 @@
 "goDraft" = "Go to draft";
 "incoming" = "Pages linking here (%ld) include %@. Their links may break.";
 "partialLinks" = "Some links couldn’t be checked.";
-"stopped" = "Search stopped. Refresh to try again.";
+"stopped" = "Search stopped.";
 "ready" = "Edits ready for review · %ld of %ld";
 "private" = "Private on this Mac";

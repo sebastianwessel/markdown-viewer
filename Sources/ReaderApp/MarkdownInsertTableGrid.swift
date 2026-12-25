@@ -125,16 +125,16 @@ final class InsertTableGrid: NSObject, NSTextFieldDelegate {
             window.makeFirstResponder(nil)
         }
         let previous = canvas.bounds.size
+        let origin = scroll.documentVisibleRect.origin
         resize()
-        // Keep the user's place on the other axis. In a compact sheet the
-        // new column or row can otherwise be entirely outside the viewport.
-        var viewport = canvas.visibleRect
+        // The clip view can also shift horizontally during a vertical resize
+        // in right-to-left layouts. Preserve the user's original position on
+        // the other axis and reveal the new edge in the final viewport.
+        let viewport = scroll.contentSize
         if sender === columns, canvas.bounds.width > previous.width {
-            viewport.origin.x = canvas.bounds.maxX - viewport.width
-            canvas.scrollToVisible(viewport)
+            canvas.scroll(NSPoint(x: canvas.bounds.maxX - viewport.width, y: origin.y))
         } else if sender === rows, canvas.bounds.height > previous.height {
-            viewport.origin.y = canvas.bounds.maxY - viewport.height
-            canvas.scrollToVisible(viewport)
+            canvas.scroll(NSPoint(x: origin.x, y: canvas.bounds.maxY - viewport.height))
         }
         onDimensionsChanged?()
     }
@@ -157,7 +157,6 @@ final class InsertTableGrid: NSObject, NSTextFieldDelegate {
             : max(minimumWidth, floor(available / CGFloat(width)))
         let size = NSSize(
             width: cellWidth * CGFloat(width) + inset, height: CGFloat(height + 1) * rowHeight + inset)
-        if canvas.frame.size != size { canvas.setFrameSize(size) }
         while alignment.count < width {
             let choice = NSPopUpButton()
             choice.target = self
@@ -198,6 +197,10 @@ final class InsertTableGrid: NSObject, NSTextFieldDelegate {
                     width: cellWidth - inset, height: field.intrinsicContentSize.height)
             }
         }
+        // Adding a conventional scrollbar can change the clip width and
+        // synchronously trigger another resize. Publish the canvas size last
+        // so that pass lays out the cells using the final visible width.
+        if canvas.frame.size != size { canvas.setFrameSize(size) }
         canvas.window?.recalculateKeyViewLoop()
     }
 }

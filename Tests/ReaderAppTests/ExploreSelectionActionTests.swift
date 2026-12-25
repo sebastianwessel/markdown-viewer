@@ -370,6 +370,38 @@
             XCTAssertFalse(try XCTUnwrap(controller.chat).hasConversation)
         }
 
+        func testCompassCanShowLocalSourcesWhileProviderDiscoveryIsPending() async throws {
+            let owner = try reader(.connected)
+            let controller = owner.relatedPassages
+            let release = delayDiscovery(controller)
+            defer { release.signal() }
+            controller.chatServices.answer = { _, _ in
+                XCTFail("Opening local sources must not send a question")
+                return ""
+            }
+            try toggleExplore(owner)
+            try await waitFor { controller.chat != nil && controller.list?.sourcesReady == true }
+            let list = try XCTUnwrap(controller.list)
+            XCTAssertTrue(list.isChecking)
+            let chosen = list.selected
+            let window = try XCTUnwrap(owner.window)
+            try await captureExploreWindow(window, named: "explore-availability")
+            list.cancelOperation(nil)
+            XCTAssertFalse(list.preparingChat)
+            XCTAssertFalse(list.isChecking)
+            XCTAssertTrue(list.sourcesReady)
+            func visibleSources(_ view: NSView) -> Bool {
+                !view.isHidden && (view is NSTableView || view.subviews.contains(where: visibleSources))
+            }
+            XCTAssertTrue(visibleSources(list.view))
+            try await captureExploreWindow(window, named: "explore-local")
+            release.signal()
+            try await waitFor { controller.chat?.assistant.panel.ready == true }
+            XCTAssertEqual(list.selected, chosen)
+            XCTAssertTrue(visibleSources(list.view))
+            XCTAssertFalse(try XCTUnwrap(controller.chat).hasConversation)
+        }
+
         func testStoppingDiscoveryKeepsTheSelectionAndNeverSendsThePendingQuestion() async throws {
             let owner = try reader(.connected)
             let controller = owner.relatedPassages

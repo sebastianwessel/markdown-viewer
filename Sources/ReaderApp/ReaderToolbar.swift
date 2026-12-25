@@ -40,7 +40,14 @@ final class ReaderToolbar: NSObject, NSToolbarDelegate {
         documentActions = DocumentActionToolbar(reader: reader)
         super.init()
         (window as? ReaderHostWindow)?.documentFind = find
-        find.onFocusChange = { [weak self] in self?.updateNavigationLayout() }
+        find.onFocusChange = { [weak self] in
+            guard let self else { return }
+            updateNavigationLayout()
+            // The native toolbar button starts expanding before its field
+            // editor takes focus. Commit the shorter path and compact pickers
+            // in the same pass so the field never straddles the window edge.
+            window?.contentView?.superview?.layoutSubtreeIfNeeded()
+        }
         // When Files reopens, AppKit can assign its final width after the
         // split resize notification. Observe the actual column as well.
         let sidebar = files.viewController.view

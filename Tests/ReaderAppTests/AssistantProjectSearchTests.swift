@@ -6,9 +6,11 @@ import XCTest
 @MainActor
 final class AssistantProjectSearchTests: XCTestCase {
     private func sample() throws -> AssistantRelatedContext {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let temporary = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let root = temporary.appendingPathComponent("Field operations", isDirectory: true)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        addTeardownBlock { try FileManager.default.removeItem(at: root) }
+        addTeardownBlock { try FileManager.default.removeItem(at: temporary) }
         let doc = root.appendingPathComponent("pilot.md")
         let source = "For gateway requests, set ATLAS_TIMEOUT to 30 seconds."
         try Data(source.utf8).write(to: doc)

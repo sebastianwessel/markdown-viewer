@@ -293,23 +293,25 @@ final class AssistantProjectSearchSheet: ObservableObject {
                         Text(relatedString("empty")).frame(maxWidth: .infinity, maxHeight: .infinity)
                     } else {
                         let rows = model.rows
-                        List {
-                            if !rows.kept.isEmpty {
-                                Section(assistantString("Selected files")) {
-                                    ForEach(rows.kept) { row($0) }
+                        // Filtering may move a checked file between groups. Use
+                        // native checkboxes without a second selection model.
+                        ScrollView {
+                            LazyVStack(alignment: .leading, spacing: 4) {
+                                if !rows.kept.isEmpty {
+                                    groupTitle(assistantString("Selected files"))
+                                    ForEach(rows.kept) { MatchRow(model: model, match: $0) }
+                                    if !rows.matches.isEmpty {
+                                        Divider()
+                                        groupTitle(passageString("otherMatches"))
+                                    }
                                 }
-                            }
-                            if rows.matches.isEmpty {
-                                Text(knowledgeString("noMatch")).foregroundStyle(.secondary)
-                            } else if rows.kept.isEmpty {
-                                ForEach(rows.matches) { row($0) }
-                            } else {
-                                Section(passageString("otherMatches")) {
-                                    ForEach(rows.matches) { row($0) }
+                                if rows.matches.isEmpty {
+                                    Text(knowledgeString("noMatch")).foregroundStyle(.secondary)
                                 }
-                            }
+                                ForEach(rows.matches) { MatchRow(model: model, match: $0) }
+                            }.padding(10)
                         }
-                        .listStyle(.inset)
+                        .background(Color(nsColor: .controlBackgroundColor))
                         .clipShape(RoundedRectangle(cornerRadius: 10))
                     }
                 } else if model.error == nil {
@@ -370,11 +372,25 @@ final class AssistantProjectSearchSheet: ObservableObject {
             }.padding(20).frame(minWidth: 410, minHeight: 340)
         }
 
-        private func row(_ match: Search.Match) -> some View {
+        private func groupTitle(_ title: String) -> some View {
+            Text(verbatim: title).font(.headline).foregroundStyle(.secondary)
+                .accessibilityAddTraits(.isHeader)
+        }
+    }
+
+    // Filtering can move a row between groups without changing its file.
+    // Read selection and availability together on each presentation.
+    private struct MatchRow: View {
+        @ObservedObject var model: AssistantProjectSearchSheet
+        let match: Search.Match
+
+        var body: some View {
+            let selected = model.selection.contains(match.id)
             Toggle(
                 isOn: Binding(
-                    get: { model.selection.contains(match.id) },
+                    get: { selected },
                     set: {
+                        guard model.canToggle(match.id) else { return }
                         if $0 {
                             model.selection.insert(match.id)
                         } else {

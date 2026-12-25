@@ -5,61 +5,6 @@ import XCTest
 @testable import ReaderRendering
 
 @MainActor
-func captureExploreWindow(_ window: NSWindow, named name: String) async throws {
-    guard let path = ProcessInfo.processInfo.environment["MD_EXPLORE_CAPTURE"], !path.isEmpty else { return }
-    let folder = URL(fileURLWithPath: path, isDirectory: true)
-    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-    if let appearance = ProcessInfo.processInfo.environment["MD_EXPLORE_APPEARANCE"] {
-        window.appearance = NSAppearance(named: appearance == "light" ? .aqua : .darkAqua)
-    }
-    window.makeKeyAndOrderFront(nil)
-    window.contentView?.layoutSubtreeIfNeeded()
-    try await Task.sleep(for: .milliseconds(500))
-    if ProcessInfo.processInfo.environment["MD_EXPLORE_CONTENT_ONLY"] == "1" {
-        // Inspect mounted AppKit views without requiring Screen Recording.
-        // The compositor's glass and selected text can be transparent here.
-        func capture(_ view: NSView, suffix: String) throws {
-            let bitmap = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
-            view.cacheDisplay(in: view.bounds, to: bitmap)
-            // Detached system materials cache with an empty backdrop. Use the
-            // actual window color behind transparent pixels so labels stay legible.
-            if let context = NSGraphicsContext(bitmapImageRep: bitmap) {
-                NSGraphicsContext.saveGraphicsState()
-                NSGraphicsContext.current = context
-                view.effectiveAppearance.performAsCurrentDrawingAppearance {
-                    NSColor.windowBackgroundColor.setFill()
-                    NSRect(origin: .zero, size: bitmap.size).fill(using: .destinationOver)
-                }
-                NSGraphicsContext.restoreGraphicsState()
-            }
-            let png = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
-            try png.write(to: folder.appendingPathComponent(name + suffix + ".png"))
-        }
-        try capture(XCTUnwrap(window.contentView), suffix: "-content")
-        if let titlebar = window.standardWindowButton(.closeButton)?.superview, !titlebar.bounds.isEmpty {
-            try capture(titlebar, suffix: "-titlebar")
-        }
-        return
-    }
-    let shot = Process()
-    shot.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
-    shot.arguments = [
-        "-x", "-o", "-l", String(window.windowNumber), folder.appendingPathComponent(name + ".png").path,
-    ]
-    try shot.run()
-    shot.waitUntilExit()
-    XCTAssertEqual(shot.terminationStatus, 0)
-}
-
-@MainActor
-func captureAlert(_ alert: NSAlert, named name: String) async throws {
-    guard ProcessInfo.processInfo.environment["MD_EXPLORE_CAPTURE"]?.isEmpty == false else { return }
-    alert.layout()
-    defer { alert.window.orderOut(nil) }
-    try await captureExploreWindow(alert.window, named: name)
-}
-
-@MainActor
 func exploreControl(_ owner: ReaderWindow) throws -> NSToolbarItem {
     try XCTUnwrap(owner.window?.toolbar?.items.first { $0.itemIdentifier == ReaderToolbar.exploreID })
 }

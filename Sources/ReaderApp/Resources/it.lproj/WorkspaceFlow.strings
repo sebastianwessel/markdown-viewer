@@ -1,6 +1,8 @@
 "resume" = "Continua con %@";
 "compareHint" = "Modifica un file salvato per confrontare la bozza o apri un file con cronologia.";
 "find" = "Cerca nella cartella…";
+"resultCount" = "Risultati · %ld";
+"searchKeys" = "Seleziona un risultato con ↑ o ↓ e premi Invio per aprirlo.";
 "saved" = "Cerca nelle pagine salvate in %@";
 "partial" = "Ricerca parziale · %ld pagine esaminate";
 "more" = "Cerca nelle pagine successive";
@@ -16,6 +18,6 @@
 "goDraft" = "Vai alla bozza";
 "incoming" = "Pagine collegate (%ld), tra cui %@. I link potrebbero non funzionare più.";
 "partialLinks" = "Non è stato possibile verificare tutti i link.";
-"stopped" = "Ricerca interrotta. Aggiorna per riprovare.";
+"stopped" = "Ricerca interrotta.";
 "ready" = "Modifiche da verificare · %ld di %ld";
 "private" = "Privato su questo Mac";

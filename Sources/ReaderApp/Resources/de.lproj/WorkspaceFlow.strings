@@ -1,6 +1,8 @@
 "resume" = "Weiter mit %@";
 "compareHint" = "Ändere eine gespeicherte Datei, um den Entwurf zu vergleichen, oder öffne eine Datei mit Verlauf.";
 "find" = "Im Ordner suchen …";
+"resultCount" = "Treffer · %ld";
+"searchKeys" = "Wähle mit ↑ oder ↓ einen Treffer und öffne ihn mit der Eingabetaste.";
 "saved" = "Gespeicherte Seiten in %@ durchsuchen";
 "partial" = "Teilsuche · %ld Seiten durchsucht";
 "more" = "Weitere Seiten durchsuchen";
@@ -16,6 +18,6 @@
 "goDraft" = "Zum Entwurf";
 "incoming" = "Verlinkende Seiten (%ld), darunter %@. Die Links könnten ungültig werden.";
 "partialLinks" = "Einige Links konnten nicht geprüft werden.";
-"stopped" = "Suche angehalten. Aktualisiere die Ansicht, um erneut zu suchen.";
+"stopped" = "Suche angehalten.";
 "ready" = "Änderungen zur Prüfung · %ld von %ld";
 "private" = "Privat auf diesem Mac";

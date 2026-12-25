@@ -251,6 +251,57 @@ final class TimelineBarTests: XCTestCase {
         try await captureExploreWindow(window, named: "timeline-keyboard-contrast")
     }
 
+    func testParagraphScopeFitsBesideBothSidebarsAndKeepsItsNameWhenCollapsed() throws {
+        _ = NSApplication.shared
+        let bar = TimelineBar(frame: NSRect(x: 0, y: 0, width: 490, height: 32))
+        bar.reading = true
+        let paragraph = timelineString("paragraph")
+        bar.update(items: items, selected: 1, scope: paragraph, focused: true, partial: false)
+        bar.layoutSubtreeIfNeeded()
+        let picker = try XCTUnwrap(controls(bar).compactMap { $0 as? NSSegmentedControl }.first)
+        let slider = try XCTUnwrap(controls(bar).compactMap { $0 as? NSSlider }.first)
+        XCTAssertFalse(picker.isHidden)
+        XCTAssertEqual(picker.label(forSegment: picker.selectedSegment), paragraph)
+        let track = slider.frame
+        XCTAssertTrue(slider.accessibilityPerformIncrement())
+        bar.layoutSubtreeIfNeeded()
+        XCTAssertEqual(slider.frame, track)
+        bar.setFrameSize(NSSize(width: 350, height: 32))
+        bar.layoutSubtreeIfNeeded()
+        XCTAssertTrue(picker.isHidden)
+        let scope = try XCTUnwrap(
+            controls(bar).compactMap { $0 as? NSTextField }.first {
+                !$0.isHiddenOrHasHiddenAncestor && $0.stringValue == paragraph
+            })
+        XCTAssertGreaterThanOrEqual(scope.frame.width, scope.intrinsicContentSize.width)
+        XCTAssertTrue(slider.accessibilityValueDescription()?.contains(paragraph) == true)
+    }
+
+    func testVisitComparisonNeverMovesTheStopsWhilePreviewingAnEarlierChange() throws {
+        _ = NSApplication.shared
+        let bar = TimelineBar(frame: NSRect(x: 0, y: 0, width: 490, height: 32))
+        bar.reading = true
+        var opened = 0
+        bar.onVisit = { opened += 1 }
+        bar.update(items: items, selected: items.count - 1, scope: nil, focused: false, partial: false)
+        bar.layoutSubtreeIfNeeded()
+        let slider = try XCTUnwrap(controls(bar).compactMap { $0 as? NSSlider }.first)
+        let track = slider.frame
+        let compare = try button("sinceVisit", in: bar)
+        XCTAssertTrue(compare.isEnabled)
+        XCTAssertTrue(slider.accessibilityPerformDecrement())
+        bar.layoutSubtreeIfNeeded()
+        XCTAssertEqual(track, slider.frame)
+        XCTAssertFalse(compare.isEnabled)
+        compare.performClick(nil)
+        XCTAssertEqual(opened, 0)
+        XCTAssertTrue(slider.accessibilityPerformIncrement())
+        bar.layoutSubtreeIfNeeded()
+        compare.performClick(nil)
+        XCTAssertEqual(opened, 1)
+        XCTAssertEqual(track, slider.frame)
+    }
+
     func testMinimumWidthAllowsDraggingToEveryStopWithoutLosingScopeOrPosition() throws {
         _ = NSApplication.shared
         let history = Array(repeating: items[0], count: 49)

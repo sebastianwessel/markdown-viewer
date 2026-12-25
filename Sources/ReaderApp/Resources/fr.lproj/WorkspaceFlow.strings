@@ -1,6 +1,8 @@
 "resume" = "Continuer avec %@";
 "compareHint" = "Modifiez un fichier enregistré pour comparer le brouillon ou ouvrez un fichier avec historique.";
 "find" = "Rechercher dans le dossier…";
+"resultCount" = "Résultats · %ld";
+"searchKeys" = "Sélectionnez un résultat avec ↑ ou ↓ et appuyez sur Retour pour l’ouvrir.";
 "saved" = "Rechercher dans les pages enregistrées de %@";
 "partial" = "Recherche partielle · %ld pages consultées";
 "more" = "Rechercher dans les pages suivantes";
@@ -16,6 +18,6 @@
 "goDraft" = "Voir le brouillon";
 "incoming" = "Pages liées (%ld), dont %@. Ces liens risquent de ne plus fonctionner.";
 "partialLinks" = "Certains liens n’ont pas pu être vérifiés.";
-"stopped" = "Recherche interrompue. Actualisez pour réessayer.";
+"stopped" = "Recherche interrompue.";
 "ready" = "Modifications à vérifier · %ld sur %ld";
 "private" = "Privé sur ce Mac";

@@ -29,7 +29,9 @@ final class TimelineBar: NSView {
         }
     }
     private let visit = ReaderActionButton()
-    @objc private func compareVisit() { onVisit?() }
+    @objc private func compareVisit() {
+        if visit.isEnabled { onVisit?() }
+    }
 
     var onWillExpand: (() -> Void)?
     var onFocus: ((Bool) -> Void)?
@@ -54,6 +56,9 @@ final class TimelineBar: NSView {
     var reading = false {
         didSet {
             guard reading != oldValue else { return }
+            button(
+                last, reading ? "arrow.right.to.line" : "clock.arrow.circlepath",
+                reading ? "latest" : "last", #selector(step(_:)))
             setExpanded(false)
             invalidateIntrinsicContentSize()
             needsLayout = true
@@ -146,11 +151,7 @@ final class TimelineBar: NSView {
         older.isEnabled = index > 0
         newer.isEnabled = index + 1 < items.count
         last.isEnabled = newer.isEnabled
-        if reading {
-            button(last, "arrow.right.to.line", "latest", #selector(step(_:)))
-        } else {
-            button(last, "clock.arrow.circlepath", "last", #selector(step(_:)))
-        }
+        visit.isEnabled = !newer.isEnabled
         let item = items.isEmpty ? nil : items[index]
         let ordinal = items.isEmpty ? 0 : index + 1
         let count = String(format: timelineString("position"), ordinal, items.count)
@@ -188,6 +189,7 @@ final class TimelineBar: NSView {
             ofSize: slim ? NSFont.smallSystemFontSize : NSFont.systemFontSize, weight: .medium)
         // Expanded metadata already includes the full revision timestamp.
         date.isHidden = expanded && !partial
+        ruler.showsCurrentDate = !expanded && !partial && !slim
         date.stringValue = partial ? timelineString("partialLabel") : ruler.dateLabel(selected)
         if slim {
             layoutRead(width)
@@ -235,20 +237,24 @@ final class TimelineBar: NSView {
         // The ruler stays put as dates, digit counts and the selected change
         // vary. Extended metadata remains available by expansion and VoiceOver.
         let picker = scopePicker.intrinsicContentSize
-        scopePicker.isHidden = !hasScope || width < 380 + picker.width
+        let countWidth = max(52, counterWidth)
+        // Fit the scope next to the ruler when both arrows and a draggable
+        // track still fit. Reserve the same date column at every stop.
+        let trackRoom = end - countWidth - 58 - picker.width - 12 - 2 * size
+        scopePicker.isHidden = !hasScope || trackRoom < 2 * size + 2 * TimelineRuler.standardInset
         scopePicker.frame = NSRect(x: 8, y: 16 - picker.height / 2, width: picker.width, height: picker.height)
         let scoped = hasScope && scopePicker.isHidden
         // A scope or coverage warning can replace the date, never the ordinal.
         if scoped && !partial {
             date.stringValue = scopePicker.label(forSegment: focused ? 1 : 0) ?? ""
         }
+        let labelWidth = scoped || partial ? max(58, ceil(date.intrinsicContentSize.width)) : 58
         if width < 350 {
-            layoutPosition(endingAt: end, center: 16, width: max(58, counterWidth))
+            layoutPosition(endingAt: end, center: 16, width: max(labelWidth, countWidth))
         } else {
-            let dateWidth: CGFloat = scoped || partial || width >= 400 ? 58 : 0
+            let dateWidth: CGFloat = scoped || partial || width >= 400 ? labelWidth : 0
             date.isHidden = dateWidth == 0
             date.frame = NSRect(x: end - dateWidth, y: 8, width: dateWidth, height: 16)
-            let countWidth = max(52, counterWidth)
             position.frame = NSRect(x: date.frame.minX - countWidth, y: 8, width: countWidth, height: 16)
         }
         layoutRuler(
@@ -348,6 +354,7 @@ private final class TimelineRuler: NSSlider {
         }
     }
     var slim = false { didSet { if oldValue != slim { needsDisplay = true } } }
+    var showsCurrentDate = false { didSet { if oldValue != showsCurrentDate { needsDisplay = true } } }
     private var travel: CGFloat = 0
     private var lastScroll: TimeInterval = 0
     private var tracking: NSTrackingArea?
@@ -361,7 +368,8 @@ private final class TimelineRuler: NSSlider {
 
     func dateLabel(_ index: Int) -> String { dateLabels.indices.contains(index) ? dateLabels[index] : "" }
 
-    private var endInset: CGFloat { bounds.width < 120 ? 7 : 12 }
+    static let standardInset: CGFloat = 12
+    private var endInset: CGFloat { bounds.width < 120 ? 7 : Self.standardInset }
     private var length: CGFloat { max(1, bounds.width - 2 * endInset) }
 
     // The system slider's knob is not drawn here. Give keyboard focus to
@@ -479,6 +487,8 @@ private final class TimelineRuler: NSSlider {
         var previous = ""
         for i in 0...spans {
             let index = Int((CGFloat(steps * i) / CGFloat(spans)).rounded())
+            // The adjacent status already says “Now” at the working copy.
+            if showsCurrentDate, index == steps, index == integerValue, items[index].commit == nil { continue }
             let label = dateLabel(index)
             let width = label.size(withAttributes: attributes).width
             let x = endInset + length * CGFloat(index) / CGFloat(steps)

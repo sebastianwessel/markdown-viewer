@@ -1,5 +1,6 @@
 import AppKit
 import ReaderRendering
+import ReviewTransport
 import XCTest
 
 @testable import ReaderApp
@@ -94,9 +95,10 @@ final class ReviewWorkspaceTests: XCTestCase {
         window.isReleasedWhenClosed = false
         window.orderFront(nil)
         defer { window.close() }
-        picker.present(on: window, root: folder) { _ in XCTFail("No selection was confirmed") }
+        var linked: ReviewDraft?
+        picker.present(on: window, root: folder) { linked = $0 }
         let sheet = try XCTUnwrap(window.attachedSheet)
-        defer { window.endSheet(sheet, returnCode: .alertSecondButtonReturn) }
+        defer { if sheet.sheetParent === window { window.endSheet(sheet, returnCode: .alertSecondButtonReturn) } }
         let content = try XCTUnwrap(sheet.contentView)
         try await waitFor { picker.targets.count == 2 }
         picker.display([original, first, second], root: folder)
@@ -115,6 +117,8 @@ final class ReviewWorkspaceTests: XCTestCase {
         try await captureExploreWindow(sheet, named: "review-link-request")
         picker.display([original], root: folder)
         XCTAssertEqual(detail.stringValue, reviewString("No other open requests in this folder."))
+        XCTAssertTrue(button.isHiddenOrHasHiddenAncestor)
+        try await captureExploreWindow(sheet, named: "review-link-empty")
         picker.display([first], root: folder)
         content.layoutSubtreeIfNeeded()
         XCTAssertEqual(
@@ -122,6 +126,127 @@ final class ReviewWorkspaceTests: XCTestCase {
         XCTAssertTrue(popup.isHiddenOrHasHiddenAncestor)
         XCTAssertFalse(button.isEnabled)
         XCTAssertTrue(content.bounds.contains(detail.convert(detail.bounds, to: content)))
+        XCTAssertNil(linked)
+        try await captureExploreWindow(sheet, named: "review-link-stale")
+        picker.display([original, second], root: folder)
+        XCTAssertTrue(popup.isHiddenOrHasHiddenAncestor)
+        XCTAssertTrue(button.isEnabled)
+        XCTAssertFalse(button.isHiddenOrHasHiddenAncestor)
+        XCTAssertTrue(
+            descendants(NSTextField.self, in: content).contains {
+                $0.stringValue == second.url.lastPathComponent && !$0.isHiddenOrHasHiddenAncestor
+            })
+        try await captureExploreWindow(sheet, named: "review-link-single")
+        button.performClick(nil)
+        try await waitFor { linked != nil }
+        XCTAssertEqual(linked?.id, second.id)
+    }
+
+    func testOnlyAvailableRequestIsAlreadyLinked() async throws {
+        _ = NSApplication.shared
+        let folder = try makeFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let source = try request(in: folder, file: "Guide.md", comment: "Which transfer is covered?")
+        let target = try request(in: folder, file: "Schedule.md", comment: "Check the ferry connection.")
+        var note = source.note
+        note.relatedID = target.id
+        try ReviewStore(document: source.url).update { $0 = [note] }
+        let picker = ReviewRequestPicker(request: note)
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 660, height: 480),
+            styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.orderFront(nil)
+        defer { window.close() }
+        picker.present(on: window, root: folder) { _ in XCTFail("No new link was requested") }
+        let sheet = try XCTUnwrap(window.attachedSheet)
+        let content = try XCTUnwrap(sheet.contentView)
+        try await waitFor { picker.targets.count == 1 }
+        content.layoutSubtreeIfNeeded()
+        XCTAssertTrue(
+            descendants(NSTextField.self, in: content).contains {
+                !$0.isHiddenOrHasHiddenAncestor && $0.stringValue == workspaceString("Linked requests")
+            })
+        let buttons = descendants(NSButton.self, in: content).filter { !$0.isHiddenOrHasHiddenAncestor }
+        XCTAssertFalse(buttons.contains { $0.title == reviewString("Link") })
+        let done = try XCTUnwrap(buttons.first { $0.title == sidebarString("Done") })
+        try await captureExploreWindow(sheet, named: "review-link-existing")
+        done.performClick(nil)
+        try await waitFor { window.attachedSheet == nil }
+    }
+
+    func testAgentPreviewStaysOnTheRequestedFileAndRequiresExplicitCompletion() async throws {
+        _ = NSApplication.shared
+        let folder = try makeFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let active = try request(in: folder, file: "Guide.md", comment: "Confirm the return deadline.")
+        let other = try request(in: folder, file: "Policy.md", comment: "Do not send this request.")
+        let controller = try ReaderWindow(url: active.url)
+        defer { controller.close() }
+        let window = try XCTUnwrap(controller.window)
+        let split = try XCTUnwrap(window.contentViewController as? NSSplitViewController)
+        let sidebar = try XCTUnwrap(split.splitViewItems.first?.viewController as? ReviewSidebar)
+        let review = ReviewController(reader: controller.reader, window: window)
+        let flow = ReaderReviewFlow()
+        defer { flow.close() }
+        flow.bind(window: window, sidebar: sidebar, controller: review)
+        flow.navigate(root: folder, document: active.url)
+        flow.hasGitHubOrigin = { _ in
+            XCTFail("An agent handoff does not need a GitHub lookup")
+            return false
+        }
+        window.orderFront(nil)
+        func preview() async throws -> NSWindow {
+            sidebar.actions.performPrimary()
+            try await waitFor { window.attachedSheet != nil }
+            return try XCTUnwrap(window.attachedSheet)
+        }
+        func button(_ title: String, on sheet: NSWindow) throws -> NSButton {
+            let content = try XCTUnwrap(sheet.contentView)
+            return try XCTUnwrap(descendants(NSButton.self, in: content).first { $0.title == title })
+        }
+
+        let initial = try ReviewChannel(documentURL: active.url)
+        flow.receive(try XCTUnwrap(ReviewBridge.open(initial.url)))
+        let ready = try await preview()
+        let text = try XCTUnwrap(descendants(NSTextView.self, in: XCTUnwrap(ready.contentView)).first)
+        XCTAssertTrue(text.string.contains(active.note.comment))
+        XCTAssertFalse(text.string.contains(other.note.comment))
+        try await captureExploreWindow(ready, named: "agent-review-ready")
+        try button(workspaceString("Back"), on: ready).performClick(nil)
+        try await waitFor { window.attachedSheet == nil }
+        XCTAssertTrue(flow.isWaiting)
+        let reopened = try await preview()
+        try button(workspaceString("Return Feedback"), on: reopened).performClick(nil)
+        try await waitFor { !flow.isWaiting && window.attachedSheet == nil }
+        guard !flow.isWaiting else { return }
+        XCTAssertEqual(try initial.receive(), ReviewDraft.markdown([active], root: folder))
+        let store = ReviewCheckpointStore(root: folder)
+        for saved in try store.history() { try store.delete(saved) }
+
+        let interrupted = try ReviewChannel(documentURL: active.url)
+        flow.receive(try XCTUnwrap(ReviewBridge.open(interrupted.url)))
+        _ = try await preview()
+        flow.navigate(root: folder, document: other.url)
+        try await waitFor { window.attachedSheet == nil }
+        XCTAssertThrowsError(try interrupted.receive())
+
+        // A private note never becomes feedback, even if another file has an open request.
+        try ReviewStore(document: active.url).update { $0[0].intent = .note }
+        flow.navigate(root: folder, document: active.url)
+        let empty = try ReviewChannel(documentURL: active.url)
+        flow.receive(try XCTUnwrap(ReviewBridge.open(empty.url)))
+        let confirmation = try await preview()
+        try await captureExploreWindow(confirmation, named: "agent-review-empty")
+        let cancel = try button(reviewString("Cancel"), on: confirmation)
+        XCTAssertEqual(cancel.keyEquivalent, "\u{1b}")
+        cancel.performClick(nil)
+        try await waitFor { window.attachedSheet == nil }
+        XCTAssertTrue(flow.isWaiting)
+        let finish = try await preview()
+        try button(sidebarString("Finish Review"), on: finish).performClick(nil)
+        try await waitFor { !flow.isWaiting }
+        if !flow.isWaiting { XCTAssertEqual(try empty.receive(), "Review complete. No requests were submitted.") }
     }
 
     func testSwitchingPreviewsRevealsTheRequestNotAnEarlierRelatedID() throws {
@@ -210,6 +335,9 @@ final class ReviewWorkspaceTests: XCTestCase {
             try XCTUnwrap(descendants(NSButton.self, in: view).first { $0.title == workspaceString(key) })
         }
         let send = try button("Return Feedback")
+        XCTAssertTrue(mode.isHiddenOrHasHiddenAncestor)
+        XCTAssertFalse(try button("Back").isHiddenOrHasHiddenAncestor)
+        XCTAssertEqual(try button("Back").keyEquivalent, "\u{1b}")
         try press(button("Deselect All"))
         XCTAssertFalse(send.isEnabled)
         try press(button("Select All"))
