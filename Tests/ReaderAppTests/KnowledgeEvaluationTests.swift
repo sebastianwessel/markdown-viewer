@@ -76,7 +76,7 @@ final class KnowledgeEvaluationTests: XCTestCase {
         }
     }
 
-    private func evaluate(_ batch: [Case], in folder: URL, total: inout Results) throws {
+    private func evaluate(_ batch: [Case], in folder: URL, useLanguageModels: Bool, total: inout Results) throws {
         let fileManager = FileManager.default
         let root = fileManager.temporaryDirectory.resolvingSymlinksInPath()
             .appendingPathComponent(UUID().uuidString, isDirectory: true)
@@ -125,18 +125,21 @@ final class KnowledgeEvaluationTests: XCTestCase {
             XCTAssertTrue(task.hasPrefix("- [ ] "))
             let focus = String(task.dropFirst(6))
             let range = NSRange(try XCTUnwrap(source.range(of: focus)), in: source)
+            let context = AssistantRelatedContext(document: document, source: source, root: root, included: [document])
+            func search(previous: PassageLibrary? = nil) throws -> RelatedPassageIndex {
+                try RelatedPassageIndex.scan(
+                    context, focus: focus, focusRange: range, previous: previous, forAssistant: false,
+                    includeAdditional: true, includeOrigin: true, useLanguageModels: useLanguageModels)
+            }
             let start = ProcessInfo.processInfo.systemUptime
-            let index = try RelatedPassageIndex.scan(
-                root: root, document: document, source: source, focus: focus,
-                focusRange: range, includeAdditional: true, includeOrigin: true)
+            let index = try search()
+            if !useLanguageModels { XCTAssertFalse(index.semantic) }
             let pin = index.selection(in: document, range: range, text: focus, bytes: bytes)
             let rows = [pin] + index.matches
             let selected = RelatedPassageIndex.suggestedRows(in: rows)
             let elapsed = (ProcessInfo.processInfo.systemUptime - start) * 1_000
             let warmStart = ProcessInfo.processInfo.systemUptime
-            let repeatIndex = try RelatedPassageIndex.scan(
-                root: root, document: document, source: source, focus: focus,
-                focusRange: range, previous: index.library, includeAdditional: true, includeOrigin: true)
+            let repeatIndex = try search(previous: index.library)
             let repeated = [pin] + repeatIndex.matches
             let repeatedChoices = RelatedPassageIndex.suggestedRows(in: repeated)
             total.warm.append((ProcessInfo.processInfo.systemUptime - warmStart) * 1_000)
@@ -168,6 +171,14 @@ final class KnowledgeEvaluationTests: XCTestCase {
     }
 
     func testFreshLibraries() throws {
+        try evaluateLibraries(useLanguageModels: true)
+    }
+
+    func testFreshLibrariesWithoutLanguageModels() throws {
+        try evaluateLibraries(useLanguageModels: false)
+    }
+
+    private func evaluateLibraries(useLanguageModels: Bool) throws {
         let directory = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("KnowledgeEvaluation", isDirectory: true)
         let labels = try String(contentsOf: directory.appendingPathComponent("labels.tsv"), encoding: .utf8)
@@ -178,9 +189,11 @@ final class KnowledgeEvaluationTests: XCTestCase {
         XCTAssertEqual(libraries.count, 6)
         var total = Results()
         for key in libraries.keys.sorted() {
-            try evaluate(try XCTUnwrap(libraries[key]), in: directory.appendingPathComponent(key), total: &total)
+            try evaluate(
+                try XCTUnwrap(libraries[key]), in: directory.appendingPathComponent(key),
+                useLanguageModels: useLanguageModels, total: &total)
         }
-        total.report("TOTAL")
+        total.report(useLanguageModels ? "TOTAL" : "LEXICAL")
         XCTAssertEqual(total.answerable, 48)
         XCTAssertEqual(total.required, 66)
         XCTAssertEqual(total.negatives, 12)

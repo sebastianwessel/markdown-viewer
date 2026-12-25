@@ -49,6 +49,61 @@ final class PassageTopicTests: XCTestCase {
         XCTAssertEqual(result.suggested, [answer])
     }
 
+    private func passage(_ file: String, _ text: String, reason: RelatedPassage.Reason = .possible) -> RelatedPassage {
+        RelatedPassage(
+            url: URL(fileURLWithPath: file), bytes: Data(text.utf8),
+            range: NSRange(location: 0, length: text.utf16.count), quote: text, heading: nil,
+            metadata: "", reason: reason, score: 10)
+    }
+
+    func testLexicalRankingKeepsSeparateAnswersAndSkipsRedundantCrossMatches() throws {
+        let pin = passage(
+            "query.md", "Where should visitors collect badges and when does overnight parking close?",
+            reason: .selection)
+        var matches = [
+            passage("entry.md", "Visitors should collect badges at reception."),
+            passage("travel.md", "Overnight parking will close at midnight."),
+            passage("poster.md", "The poster shows visitors with parking passes."),
+        ]
+        let topic = PassageTopic(text: pin.quote, heading: "")
+        try topic.rerank(&matches, task: false, useLanguageModels: false)
+        let rows = [pin] + matches
+        let suggested = RelatedPassageIndex.suggestedRows(in: rows).map { rows[$0].url.lastPathComponent }
+        XCTAssertEqual(Set(suggested), ["entry.md", "travel.md"])
+
+        let separate = passage("time.md", "The gates close when the last train departs.")
+        var independent = [matches[0], separate]
+        try topic.rerank(&independent, task: false, useLanguageModels: false)
+        XCTAssertEqual(RelatedPassageIndex.suggestedRows(in: [pin] + independent), [1, 2])
+    }
+
+    func testLexicalRankingHandlesInflectionsInEitherDirection() throws {
+        for (selected, related) in [("invoice", "invoices"), ("invoices", "invoice")] {
+            let pin = passage("source.md", "Check overdue \(selected) before payment.", reason: .selection)
+            let topic = PassageTopic(text: pin.quote, heading: "")
+            var matches = [
+                passage("billing.md", "Check overdue payment status."),
+                passage("schedule.md", "Check overdue \(related) daily."),
+                passage("labels.md", "Check the labels invoice and invoices."),
+            ]
+            try topic.rerank(&matches, task: false, useLanguageModels: false)
+            let rows = [pin] + matches
+            let suggested = RelatedPassageIndex.suggestedRows(in: rows).map { rows[$0].url.lastPathComponent }
+            XCTAssertEqual(Set(suggested), ["billing.md", "schedule.md"], pin.quote)
+        }
+    }
+
+    func testOverlappingCharacterPairsDoNotMakeADifferentActivityAnExtraAnswer() throws {
+        let pin = passage("query.md", "美術館で団体見学の予約を変更できますか。", reason: .selection)
+        let topic = PassageTopic(text: pin.quote, heading: "美術館の団体見学")
+        var matches = [
+            passage("visit.md", "美術館の団体見学は前日まで日程を変えられます。"),
+            passage("cleanup.md", "公園の清掃活動では予約を変更できます。"),
+        ]
+        try topic.rerank(&matches, task: false, useLanguageModels: false)
+        XCTAssertEqual(RelatedPassageIndex.suggestedRows(in: [pin] + matches), [1])
+    }
+
     func testIdeographicCompoundsCanOverlapWithoutWhitespaceOrLanguageModels() throws {
         let answer = "防災用品の点検は毎年行います。"
         let result = try scan(

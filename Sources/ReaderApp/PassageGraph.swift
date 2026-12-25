@@ -22,9 +22,9 @@ struct PassageGraph {
     private let names: [String]
     private var links = [URL: [Int: [String]]]()
 
-    init(subject: String, context: String, section: String) {
+    init(subject: String, context: String, section: String, useLanguageModels: Bool = true) {
         let scope = String(context.prefix(4096))
-        names = Self.entities(scope)
+        names = Self.entities(scope, useLanguageModels: useLanguageModels)
         for literal in PassageFacts.extract(String(section.prefix(6144))) {
             nodes[literal] = Node(focused: false, name: false)
         }
@@ -38,10 +38,10 @@ struct PassageGraph {
 
     /// Keep a bounded set of names only when the original text supplies a
     /// multiword anchor. A lone capitalized command is too often a false positive.
-    private static func entities(_ text: String) -> [String] {
+    private static func entities(_ text: String, useLanguageModels: Bool) -> [String] {
         guard !text.isEmpty, !Task.isCancelled else { return [] }
         var found = [String]()
-        if let language = NLLanguageRecognizer.dominantLanguage(for: text),
+        if useLanguageModels, let language = NLLanguageRecognizer.dominantLanguage(for: text),
             NLTagger.availableTagSchemes(for: .word, language: language).contains(.nameType)
         {
             let tagger = NLTagger(tagSchemes: [.nameType])

@@ -38,10 +38,13 @@ struct PassageTopic {
             self.pairs = pairs
             // Permit short inflectional changes without treating every word
             // starting with the same few letters as the same concept.
-            roots = Set(
-                words.flatMap { word in
-                    (0...min(2, word.count - 4)).map { String(word.dropLast($0)) }
-                })
+            roots = Set(words.flatMap(Self.shortForms))
+        }
+
+        fileprivate static func shortForms(_ word: String) -> [String] {
+            let length = word.count
+            guard length >= 4 else { return [] }
+            return (0...min(2, length - 4)).map { String(word.dropLast($0)) }
         }
 
         private static func han(_ scalar: Unicode.Scalar) -> Bool {
@@ -93,20 +96,22 @@ struct PassageTopic {
     // A close lexical match can be about a different object. For competing
     // documents, look for subject evidence beyond a repeated action. Apply
     // this only to a bounded shortlist and leave weaker matches accessible.
-    func rerank(_ matches: inout [RelatedPassage], task: Bool = false) throws {
+    func rerank(_ matches: inout [RelatedPassage], task: Bool, useLanguageModels: Bool) throws {
         guard focus.terms.count >= 4 || focus.pairs.count >= 2 else { return }
         let choices = matches.indices.filter {
             let item = matches[$0]
             return item.score >= 8 && item.reason != .ambiguous && item.isBodyEvidence
         }.sorted { matches[$0].score > matches[$1].score }.prefix(24)
-        guard Set(choices.map { matches[$0].url }).count > 1,
-            let language = NLLanguageRecognizer.dominantLanguage(for: selection)
-        else { return }
-        let tagger = NLTagger(tagSchemes: [.lexicalClass, .lemma])
-        let available = NLTagger.availableTagSchemes(for: .word, language: language)
-        func subjects(_ text: String) -> [String] {
-            guard !text.isEmpty else { return [] }
-            guard available.contains(.lexicalClass) else { return Field(text).pairs.sorted() }
+        guard Set(choices.map { matches[$0].url }).count > 1 else { return }
+        let language = useLanguageModels ? NLLanguageRecognizer.dominantLanguage(for: selection) : nil
+        let tagger = language.flatMap { language -> NLTagger? in
+            guard NLTagger.availableTagSchemes(for: .word, language: language).contains(.lexicalClass) else {
+                return nil
+            }
+            return NLTagger(tagSchemes: [.lexicalClass, .lemma])
+        }
+        func taggedSubjects(_ text: String) -> [String] {
+            guard !text.isEmpty, let tagger, let language else { return [] }
             tagger.string = text
             let range = text.startIndex..<text.endIndex
             tagger.setLanguage(language, range: range)
@@ -122,26 +127,51 @@ struct PassageTopic {
             }
             return found
         }
-        let words = subjects(selection)
-        let pin = Set(words)
-        let context = Set(subjects(heading))
+        // A machine without the language assets can still compare literal
+        // words and character pairs. Use the same evidence for all fields,
+        // without assigning grammatical importance to an arbitrary token.
+        let words = taggedSubjects(selection)
+        func subjects(_ text: String, _ field: Field) -> Set<String> {
+            words.isEmpty ? field.terms.union(field.pairs) : Set(taggedSubjects(text))
+        }
+        let pin = words.isEmpty ? focus.terms.union(focus.pairs) : Set(words)
+        let literalForms = words.isEmpty ? focus.terms.map { (word: $0, forms: Field.shortForms($0)) } : []
+        let context = subjects(heading, title)
         let keys = PassageFacts.extract(selection).filter { $0.first?.isLetter == true }
         var support = [Int: Int]()
+        var literalEvidence = [Int: Set<String>]()
         var headingSupport = false
         for index in choices {
             try Task.checkCancellation()
             let item = matches[index]
-            let text = Set(subjects(item.quote))
-            let section = Set(subjects(String((item.heading ?? "").prefix(240))))
-            let fromPin = pin.intersection(text)
+            let bodyField = Field(item.quote)
+            let heading = String((item.heading ?? "").prefix(240))
+            let headingField = Field(heading)
+            let text = subjects(item.quote, bodyField)
+            let section = subjects(heading, headingField)
+            // Count each query term once. A short inflection in either
+            // direction must match a whole word on the other side.
+            let fromPin: Int
+            if words.isEmpty {
+                let matched = literalForms.filter { term in
+                    bodyField.roots.contains(term.word) || term.forms.contains(where: bodyField.terms.contains)
+                }
+                // Adjacent character pairs help rank unsegmented text.
+                // Overlapping pairs aren't independent words and cannot
+                // establish that another passage answers a second question.
+                literalEvidence[index] = Set(matched.map(\.word))
+                fromPin = matched.count + focus.pairs.intersection(bodyField.pairs).count
+            } else {
+                fromPin = pin.intersection(text).count
+            }
             let fromTitle = context.subtracting(pin).intersection(text)
             let inSection = section.intersection(pin.union(context))
             let technical = keys.contains { item.quote.contains($0) }
-            let primary = available.contains(.lexicalClass) && words.first.map(text.contains) == true
+            let primary = words.first.map(text.contains) == true
             // A title that independently identifies a subject is stronger
             // than a string of incidental nouns in a longer paragraph.
-            let body = min(4, fromPin.count) + (primary ? 1 : 0)
-            let compound = title.compoundBridge(to: Field(item.quote), focus: focus, page: Field(item.heading ?? ""))
+            let body = min(4, fromPin) + (primary ? 1 : 0)
+            let compound = title.compoundBridge(to: bodyField, focus: focus, page: headingField)
             let titles = min(2, fromTitle.count + inSection.count + (compound ? 1 : 0))
             headingSupport = headingSupport || titles > 0
             support[index] = body + 4 * titles + (technical ? 6 : 0)
@@ -150,7 +180,7 @@ struct PassageTopic {
         // on two independent heading words using installed language assets.
         // This only breaks ties between already supported results.
         if !headingSupport, title.beginnings.count >= 2, support.values.filter({ $0 >= 2 }).count >= 2,
-            let model = NLEmbedding.wordEmbedding(for: language)
+            let language, let model = NLEmbedding.wordEmbedding(for: language)
         {
             let topic = title.terms.filter { $0.count >= 5 && model.contains($0) }.sorted().prefix(6)
             for index in choices.prefix(8) where (support[index] ?? 0) >= 2 && topic.count >= 2 {
@@ -176,6 +206,15 @@ struct PassageTopic {
         guard let best = support.values.max(), best >= 2 else { return }
         for (index, count) in support {
             if count * 3 <= best * 2, matches[index].reason == .possible || matches[index].reason == .semantic {
+                // Without grammatical tags, preserve a second part of the
+                // question only if stronger passages leave a term uncovered.
+                // Recombining two already covered subjects adds no evidence.
+                if var uncovered = literalEvidence[index], uncovered.count >= 2 {
+                    for (other, terms) in literalEvidence where (support[other] ?? 0) > count {
+                        uncovered.subtract(terms)
+                    }
+                    if !uncovered.isEmpty { continue }
+                }
                 // A multi-part question can name separate actions. Matching
                 // several words directly in the body can outweigh a title.
                 if task, matches[index].reason == .possible {

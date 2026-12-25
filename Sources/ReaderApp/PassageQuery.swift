@@ -73,7 +73,7 @@ struct PassageQuery {
 
     init(
         source: String, subject: String?, range: NSRange?, outline: ReaderDraftOutline, evidence: [String],
-        isolateTask: Bool = false
+        isolateTask: Bool = false, useLanguageModels: Bool = true
     ) {
         let selection = subject ?? source
         partial = subject != nil && selection.utf8.count > 8192
@@ -143,7 +143,8 @@ struct PassageQuery {
             termPair = nil
         }
         line = subject == nil ? words : Words(context)
-        graph = PassageGraph(subject: phrase, context: title + "\n" + context, section: nearby)
+        graph = PassageGraph(
+            subject: phrase, context: title + "\n" + context, section: nearby, useLanguageModels: useLanguageModels)
         section = Words(nearby)
         numeric = subject != nil && phrase.contains(where: \.isNumber)
         identifiersOnly = !words.terms.isEmpty && words.terms.allSatisfy { $0.contains("_") }
@@ -152,7 +153,7 @@ struct PassageQuery {
             ? PassageTopic(text: phrase, heading: title) : nil
         let query = String((quotes.isEmpty ? title + " " + context : quotes.joined(separator: "\n")).prefix(600))
         embeddings =
-            !identifiersOnly && !words.terms.isEmpty && query.filter(\.isLetter).count >= 16
+            useLanguageModels && !identifiersOnly && !words.terms.isEmpty && query.filter(\.isLetter).count >= 16
             ? PassageEmbeddings(query: query) : nil
     }
 

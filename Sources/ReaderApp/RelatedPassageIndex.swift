@@ -106,7 +106,7 @@ struct RelatedPassageIndex: Sendable {
     static func scan(
         _ context: AssistantRelatedContext, focus: String?, focusRange: NSRange? = nil, previous: PassageLibrary? = nil,
         limit: Int = 512, forAssistant: Bool, evidence: [String] = [], includeAdditional: Bool = false,
-        impact: Bool = false, includeOrigin: Bool = false
+        impact: Bool = false, includeOrigin: Bool = false, useLanguageModels: Bool = true
     ) throws -> Self {
         let (root, document, source) = (context.root, context.document, context.source)
         guard AssistantProjectSearch.canSuggest(in: root), source.utf8.count <= 512 * 1024 else {
@@ -157,7 +157,7 @@ struct RelatedPassageIndex: Sendable {
         }
         var query = PassageQuery(
             source: source, subject: focus, range: focusRange, outline: origin.outline, evidence: evidence,
-            isolateTask: task != nil)
+            isolateTask: task != nil, useLanguageModels: useLanguageModels)
         var ranked = [Candidate]()
         var reserve = [RelatedPassage]()
         func retain(_ line: PassageLibrary.Line, in page: PassageLibrary.Page, semantic: Bool) {
@@ -304,7 +304,7 @@ struct RelatedPassageIndex: Sendable {
             let extra = ranked.flatMap { $0.additionalMatches(graph: query.graph) }
             let original = matches.count
             matches += extra
-            try query.topic?.rerank(&matches, task: task != nil)
+            try query.topic?.rerank(&matches, task: task != nil, useLanguageModels: useLanguageModels)
             matches =
                 matches.prefix(original).sorted {
                     $0.score == $1.score ? $0.url.path < $1.url.path : $0.score > $1.score
