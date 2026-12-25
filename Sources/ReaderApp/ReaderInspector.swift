@@ -64,7 +64,12 @@ final class ReaderInspector {
         case .notes: sidebar.showNotes()
         default: sidebar.showOutline()
         }
+        // A previous chat may have been wider than the space now
+        // available for Outline. Let the constraints shrink it on return.
+        let previous = item.collapseBehavior
+        item.collapseBehavior = .useConstraints
         item.isCollapsed = state.collapsed
+        item.collapseBehavior = previous
     }
 
     func canDock(in window: NSWindow?, comparing: Bool) -> Bool {

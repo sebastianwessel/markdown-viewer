@@ -164,6 +164,7 @@
 "model.use" = "使用模型";
 "model.cost" = "访问权限和费用取决于你的账号。";
 "model.reset" = "恢复提供商默认设置";
+"model.invalidFormat" = "请检查模型 ID，例如 %@。";
 "model.invalid" = "选择模型";
 "model.rejected" = "请选择其他模型或推理级别，或恢复提供商默认设置。";
 "effort.name" = "推理";

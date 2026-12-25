@@ -29,7 +29,8 @@
 "Mermaid Source" = "Mermaid 源码";
 "Diagram Preview" = "图表预览";
 "Tab for next cell · ⌘↩ to finish" = "按 Tab 移至下一格 · 按 ⌘↩ 完成";
-"Hidden cells with text will be removed." = "含有文本的隐藏单元格将被删除。";
+"Remove Cells" = "删除单元格";
+"Expand the table to keep hidden text." = "扩大表格以保留隐藏的文本。";
 "Enter Mermaid source without code fences." = "请输入 Mermaid 源码，无需添加代码围栏。";
 "Rendering…" = "正在渲染…";
 "Press ⌘↩ to finish." = "按 ⌘↩ 完成。";

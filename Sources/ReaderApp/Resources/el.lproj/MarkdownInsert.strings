@@ -29,7 +29,8 @@
 "Mermaid Source" = "Πηγαίος κώδικας Mermaid";
 "Diagram Preview" = "Προεπισκόπηση διαγράμματος";
 "Tab for next cell · ⌘↩ to finish" = "Tab για επόμενο κελί · ⌘↩ για ολοκλήρωση";
-"Hidden cells with text will be removed." = "Τα κρυφά κελιά με κείμενο θα διαγραφούν.";
+"Remove Cells" = "Διαγραφή κελιών";
+"Expand the table to keep hidden text." = "Μεγάλωσε τον πίνακα για να διατηρήσεις το κρυφό κείμενο.";
 "Enter Mermaid source without code fences." = "Εισαγάγετε κώδικα Mermaid χωρίς οριοθέτες μπλοκ κώδικα.";
 "Rendering…" = "Απόδοση…";
 "Press ⌘↩ to finish." = "Πατήστε ⌘↩ για ολοκλήρωση.";

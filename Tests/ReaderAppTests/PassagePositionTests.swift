@@ -196,14 +196,43 @@ final class PassagePositionTests: XCTestCase {
                     && group.subviews.contains { $0 is NSTextField }
                     && group.subviews.allSatisfy(\.isHidden)
             }
+            let glass = try XCTUnwrap(
+                descendants(root).compactMap { $0 as? NSGlassEffectContainerView }.first { container in
+                    loadingGroups.allSatisfy { $0.isDescendant(of: container) }
+                })
+            XCTAssertEqual(glass.spacing, 0)
             XCTAssertEqual(loadingGroups.count, 2)
             XCTAssertTrue(loadingGroups.allSatisfy(\.isHiddenOrHasHiddenAncestor))
             try await settle { compare.isReady }
             for width in [1280, 780, 1120] {
                 compare.setDisplayMode(.inline)
+                root.layoutSubtreeIfNeeded()
+                XCTAssertFalse(split.splitViewItems[0].isCollapsed)
                 window.setContentSize(NSSize(width: width, height: 660))
+                root.layoutSubtreeIfNeeded()
+                let inlineWidth = compare.view.bounds.width
+                let originalFrame = window.frame
                 compare.setDisplayMode(.sideBySide)
                 root.layoutSubtreeIfNeeded()
+                XCTAssertTrue(compare.fitsSplit)
+                if width == 780 {
+                    XCTAssertTrue(split.splitViewItems[2].isCollapsed)
+                    XCTAssertGreaterThan(compare.view.bounds.width, inlineWidth)
+                    try await captureExploreWindow(window, named: "compare-requested-narrow")
+                    XCTAssertLessThanOrEqual(window.frame.width, originalFrame.width)
+                    owner.toggleChanges(nil)
+                    root.layoutSubtreeIfNeeded()
+                    XCTAssertLessThanOrEqual(window.frame.width, originalFrame.width)
+                    owner.toggleChanges(nil)
+                    try await settle { compare.isReady }
+                    root.layoutSubtreeIfNeeded()
+                    XCTAssertLessThanOrEqual(window.frame.width, originalFrame.width)
+                    XCTAssertTrue(compare.requestsSplit)
+                    XCTAssertTrue(compare.fitsSplit)
+                    XCTAssertFalse(split.splitViewItems[0].isCollapsed)
+                    XCTAssertTrue(split.splitViewItems[2].isCollapsed)
+                }
+                try await captureExploreWindow(window, named: "compare-\(width)")
                 let mounted = descendants(root).filter { !$0.isHiddenOrHasHiddenAncestor }
                 for key in ["changes.before", "changes.current"] {
                     let name = localized(key) + " · " + reviewControlsString("reviewControls.rendering")

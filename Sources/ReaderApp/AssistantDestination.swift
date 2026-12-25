@@ -45,13 +45,12 @@ final class AssistantDestination {
         }
     #endif
 
-    func render(busy: Bool, showingFiles: Bool, defaults: UserDefaults) {
+    func render(busy: Bool, defaults: UserDefaults) {
         panel.sharing.isHidden = provider?.externalProvider == nil
         #if !APP_STORE
-            let missingExternal = provider == nil && preferredModel != AssistantModel.onDevice.preference
+            let missingExternal = preferredModel != AssistantModel.onDevice.preference
             panel.setup.isHidden =
-                busy || discovery != nil || showingFiles && provider != nil
-                || !(missingExternal || installations.isEmpty)
+                busy || discovery != nil || provider != nil || !(missingExternal || installations.isEmpty)
             panel.modelPicker.isHidden = provider?.externalProvider == nil
             panel.modelPicker.isEnabled = !busy && discovery == nil
             if !busy, let external = provider?.externalProvider {

@@ -164,6 +164,7 @@
 "model.use" = "モデルを使用";
 "model.cost" = "アクセス権と料金はアカウントによって異なります。";
 "model.reset" = "プロバイダのデフォルトに戻す";
+"model.invalidFormat" = "モデル ID を確認してください（例：%@）。";
 "model.invalid" = "モデルを選択";
 "model.rejected" = "別のモデルや推論レベルを選ぶか、プロバイダのデフォルトに戻してください。";
 "effort.name" = "推論";

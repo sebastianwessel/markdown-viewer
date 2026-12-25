@@ -14,6 +14,10 @@ File → New Tab (⌘T) requires a root and opens it without selecting a documen
 
 ## First steps and optional tools
 
+Validate custom model IDs in place. Keep the provider, reasoning setting and sharing permission independent. Preserve the previous choice on cancellation and ignore a response for a provider that is no longer selected.
+
+In Settings, explain the scope and cost of sharing before the provider controls. Distinguish an installed tool from a successful readiness or account check by symbol and text. Take a reader with a missing tool or sign-in directly from the Pull Requests list to Tools. Keep offline retry separate.
+
 Follow macOS app language preferences for Arabic, English, French, German, Greek, Italian, Japanese, Simplified Chinese and Spanish. Preserve names, commands, formatting arguments, citations and structured Assistant fields. Keep source text in its original language. Check the welcome and setup flows in both layout directions and keep instructions accessible at narrow widths.
 
 Let readers open a file, folder or draft immediately. On an empty launch introduce reading, editing, notes and the edition’s available review and Assistant features in a short, skippable welcome. Revisit it from Help without replacing a document or draft. Keep explicit opens and restored projects ahead of tips. Keep the Atlas project in the source repository. Neither package may bundle it or create sample files on a reader’s Mac.
@@ -110,7 +114,7 @@ CommentWorkspace displays local records from CommentCollection for the granted f
 
 Show who wrote each new local comment. Attribute an unchanged Assistant suggestion to Assistant and a human rewrite to the current user. Preserve unknown origin on older entries and flag explicit imports independently of any author supplied by a companion file. Keep original Markdown unchanged. Notes in the inspector remains the current document’s view of the same records.
 
-Ask Assistant on a single open comment or on an explicit selection. CommentReviewBatch binds only the selected comments and their saved documents. Present sensitive sharing through the existing provider controls. Recheck the comments and exact source revisions. For a reviewer or a historical selection, discuss saved quotations and messages without substituting a checkout. An explicit request made during provider discovery can run once when ready. Cancel it if the reader hides the chat, changes scope or edits the question. Reject changed or unavailable context without using the rest of the folder as a fallback. Offer reviewable draft changes when editing local work and wording for a response when reviewing someone else's work. Keep extraction, approval, saving, publication and resolution independent.
+Distinguish Ask Assistant on a single open comment from Ask about topic on a group. The latter uses only visible open comments in that topic. Retain the option to select comments across groups. CommentReviewBatch binds only the selected comments and their saved documents. Present sensitive sharing through the existing provider controls. Recheck the comments and exact source revisions. For a reviewer or a historical selection, discuss saved quotations and messages without substituting a checkout. An explicit request made during provider discovery can run once when ready. Cancel it if the reader hides the chat, changes scope or edits the question. Reject changed or unavailable context without using the rest of the folder as a fallback. Offer reviewable draft changes when editing local work and wording for a response when reviewing someone else's work. Keep extraction, approval, saving, publication and resolution independent.
 
 For an eligible GitHub project, Prepare PR comment makes an editable outgoing copy of each selected comment. Keep private copies blank until the user writes a new message or chooses Use comment text. Check the named request, sender, saved files, exact messages and line destinations before sending. Allow explicit inclusion of unmatched messages in the summary. Distinguish a local draft, a pending GitHub review and a submitted review. Neither pending nor submitted feedback resolves the local original. Closing the preparation sheet discards unsent copies.
 
@@ -168,7 +172,7 @@ Commit marked input even when composition ends by unmarking alone. Preserve undo
 
 In Live and Source, use Format or ⌘Return on a parsed task line to change only the checkbox character. Allow one focused task at a time, including nested tasks. Keep selection, undo, redo and normal explicit saving. Disable this command during input composition, outside parsed tasks, across lines and in plain-text fallback.
 
-Keep the workspace destinations centered when space permits. Keep file viewing controls beside the filename as the author enters Edit. Keep the saved path, Back and Forward in place. Show Edited beside the filename and use the native unsaved indicator. Clear both when the draft matches the saved text. Before following history with unsaved edits, offer Save, Cancel and Don’t Save. Cancel keeps the draft, current tab and history position.
+Keep the workspace destinations centered when space permits. At minimum width, show the current destination as a symbol with its localized name available to assistive technology. Preserve direct access to the file mode, Live, Source and Save. Keep file viewing controls beside the filename as the author enters Edit. Keep the saved path, Back and Forward in place. Show Edited beside the filename and use the native unsaved indicator. Clear both when the draft matches the saved text. Before following history with unsaved edits, offer Save, Cancel and Don’t Save. Cancel keeps the draft, current tab and history position.
 
 Offer Undo (⌘Z) and Redo (⇧⌘Z) at the top of Edit and in the writing toolbar. Target the active draft from the sidebar. A focused search, note or question field keeps its own history. Update command availability after edits, saves, undo and tab changes.
 
@@ -201,6 +205,8 @@ Keep feedback in the same workspace across reading and comparison. Preserve a vi
 Offer a contextual comment button on a matching connection and a Review menu command (⌥⇧⌘M). Anchor a replacement or addition on Current and a deletion on Previous. Require a continuous source range. Inline selections must map entirely to Current, or entirely to Previous for a deleted file. Preserve exact selections through layout and rendering switches and protect unsaved comments when changing revisions. Keep comments disabled for read-only handoff comparisons. Revalidate feedback privacy at final delivery and discard unsent snapshots on cancellation.
 
 Keep the reading view separate from comparison. Offer independent **Rendering** (rendered Markdown or raw Markdown) and **Comparison layout** (inline or side by side) choices using compact labeled icon controls and corresponding View menu choices. Start with rendered Markdown and side-by-side comparison.
+
+When a reader explicitly requests two columns in a narrow window, temporarily hide an empty Assistant, Outline or the file list to make space. Account for the connector gutter and enlarged text when checking the available width. Honor a subsequent manual toggle. Returning to reading must preserve the window width and restore the earlier inspector when it fits. Keep the existing conversation and draft available.
 
 Raw Markdown preserves every source character, line ending and selectable offset. Apply visual emphasis, strike, underline, link color and code shading from the parsed document without making links active or interpreting markup in code.
 
@@ -354,6 +360,14 @@ Use native macOS text, graphics and windowing. Render Mermaid only when a diagra
 
 ## Interaction continuity
 
+Expand Explore only in a docked inspector that can fit both columns. Reevaluate that space as Files opens or closes. Retain the checked passages and conversation in a single column when the space is needed elsewhere. Never expand a detached or suspended popover.
+
+Keep a proposed change and its decision synchronized between chat and the open canvas. Declining hides the proposal and its action on both surfaces. Restoring it should keep the selected passages in place.
+
+When a local commit already exists, closing the sheet cannot cancel the change. Label that action Done. Distinguish a confirmed publication from an unconfirmed outcome with a status symbol and plain text.
+
+Keep the subject, its source and available actions on distinct lines in Comments. A source location in a GitHub discussion may be meaningful even for files that cannot be opened in the reader. Preserve the current or original location independently of the available actions.
+
 In the table editor, keep each alignment control over its column and leave room below the final row. Warn before applying a smaller table that would drop populated cells. Restore those cells if the user expands it again. Show a link destination once unless the resolved address differs. Rejecting a file choice must clear an earlier preview and disable the action until the user supplies a valid destination. Identify a file’s containing folder when renaming it. Make upgrade commands and diagnostic identifiers easy to select and copy separately from surrounding explanations.
 
 The [native interaction contract](design.md#state-consistency) defines the coordinated reading, editing and review states. Use the same command path from toolbar, menus and keyboard. Keep reading and review intent distinct from file filtering, baseline choice and comparison presentation. Choosing an item in Changed files opens a comparison. The other file lists respect an explicit choice to read a local file and return to reading for clean files. History retains the destination and relevant presentation context. Loading, error, absent and clean comparison states must stay visibly distinct. No obsolete async result may replace the active file, comparison, or tree. Keep all displayed context attached to the active destination and preserve an independent sidebar's visibility unless a command explicitly asks to reveal it.
@@ -391,6 +405,8 @@ The application owns document windows, the outline and editor selection. The reu
 Changes to user-visible behavior update the corresponding acceptance scenario and guide in the same change. A successful build establishes compatibility with the SDK used for that build. Interactive behavior and performance claims require separate observations.
 
 ## Updates and support
+
+Show manual update activity in Settings and disable a second check while it runs. Offer one-click copying of the displayed upgrade command or fallback help address. Copy only on request, on this Mac, with feedback. Keep report details out of the fallback address.
 
 Offer Settings (⌘,) in both packages. Group appearance and text size with a live sample under Reading. Group assistant preferences under Assistant. Only offer Updates when the build supports checking for releases. Keep Settings navigation independent of the reading window. Synchronize those choices with View. In the direct package, include Default Assistant, per-provider sharing choices, setup guides, a rescan of signed tools, manual checks and automatic updates. Distinguish tool verification from account authentication. Sign-in stays with the external tool. Keep Check for Updates in the application menu as well. Check the official public GitHub repository at most once a day automatically. Only offer stable releases newer than the installed numeric version. A check must not upload reading history, document details or file paths. Keep unavailable or failing background checks quiet and explain manual results. A compatible user-requested download must match the expected release, name, architecture, size and digest. Preserve quarantine. Keep manual ZIP installation a deliberate Finder action. For Homebrew users, offer the selectable upgrade command for `sebastianwessel/tap/markdown-viewer` alongside a verified download. Leave execution to the user.
 

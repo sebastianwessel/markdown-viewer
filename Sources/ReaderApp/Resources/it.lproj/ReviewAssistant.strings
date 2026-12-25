@@ -164,6 +164,7 @@
 "model.use" = "Usa modello";
 "model.cost" = "Accesso e costi dipendono dal tuo account.";
 "model.reset" = "Ripristina impostazioni del fornitore";
+"model.invalidFormat" = "Verifica l’ID del modello, ad esempio %@.";
 "model.invalid" = "Scegli modello";
 "model.rejected" = "Scegli un altro modello o livello di ragionamento, oppure ripristina le impostazioni del fornitore.";
 "effort.name" = "Ragionamento";

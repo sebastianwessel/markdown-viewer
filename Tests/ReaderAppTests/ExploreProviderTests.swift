@@ -1,5 +1,6 @@
 #if !APP_STORE
     import AppKit
+    import ReaderRendering
     import XCTest
 
     @testable import ReaderApp
@@ -110,7 +111,11 @@
             let primary = try XCTUnwrap(panel.suggestions.arrangedSubviews.first as? NSButton)
             let view = chat.view
             view.layoutSubtreeIfNeeded()
-            let controls = [primary, panel.providers, panel.modelPicker, panel.submit] as [NSView]
+            XCTAssertTrue(panel.source.isHidden, "Explore already has a Sources disclosure")
+            let controls =
+                [
+                    primary, panel.providers, panel.modelPicker, panel.sharing, panel.suggestEdits, panel.submit,
+                ] as [NSView]
             var frames = [NSRect]()
             for control in controls {
                 let frame = view.convert(control.alignmentRect(forFrame: control.bounds), from: control)
@@ -120,6 +125,11 @@
                 XCTAssertFalse(frames.contains(where: { $0.intersects(frame) }), "\(frame) overlaps \(frames)")
                 frames.append(frame)
             }
+            XCTAssertGreaterThanOrEqual(panel.suggestEdits.bounds.width, ReaderChrome.actionSize)
+            XCTAssertGreaterThanOrEqual(panel.suggestEdits.bounds.height, ReaderChrome.actionSize)
+            let pencil = view.convert(panel.suggestEdits.bounds, from: panel.suggestEdits)
+            let send = view.convert(panel.submit.bounds, from: panel.submit)
+            XCTAssertFalse(pencil.intersects(send), "Propose and Send must have separate pointer targets")
             if let directory = ProcessInfo.processInfo.environment["MD_EXPLORE_CAPTURE"] {
                 view.displayIfNeeded()
                 let image = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
@@ -497,10 +507,20 @@
             let (chat, _) = try await mount()
             let panel = chat.assistant.panel
             chat.assistant.services.confirm = { _, _ in .alertFirstButtonReturn }
-            for citation in ["", " [[cite:\(pin)]]", " [[cite:Unchecked notes]]"] {
-                chat.assistant.services.answer = { _, _ in "Unsupported conclusion.\(citation)" }
-                try explain(chat)
+            let citations = ["", " [[cite:\(pin)]]", " [[cite:Unchecked notes]]"]
+            var requests = 0
+            for (index, citation) in citations.enumerated() {
+                chat.assistant.services.answer = { _, _ in
+                    requests += 1
+                    return "Unsupported conclusion.\(citation)"
+                }
+                if index == 0 { try explain(chat) } else { try press(panel.recovery) }
                 try await wait { panel.ready }
+                XCTAssertEqual(requests, index + 1)
+                XCTAssertTrue(panel.suggestions.isHidden, "A failed explanation offers one retry action")
+                XCTAssertFalse(panel.recovery.isHiddenOrHasHiddenAncestor)
+                XCTAssertEqual(panel.recovery.title, pullRequestString("retry"))
+                XCTAssertEqual(panel.status.stringValue, passageString("unverifiedExplanation"))
                 XCTAssertFalse(panel.transcript.textView.string.contains("Unsupported conclusion"))
                 XCTAssertFalse(chat.hasConversation)
             }

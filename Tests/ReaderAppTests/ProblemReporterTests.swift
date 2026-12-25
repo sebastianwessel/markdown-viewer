@@ -118,7 +118,21 @@ final class ProblemReporterTests: XCTestCase {
         }
     }
 
-    func testBrowserFailureProvidesFallbackWithoutDiagnostics() throws {
+    func testCopyUsesOnlyTheDisplayedValueAndRequiresAnExplicitClick() throws {
+        _ = NSApplication.shared
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        let value = "https://example.org/help"
+        let accessory = CopyableAlertValue(value, pasteboard: board)
+        XCTAssertNil(board.string(forType: .string))
+        XCTAssertEqual(accessory.button.accessibilityLabel(), localized("Copy"))
+        XCTAssertFalse(accessory.button.frame.intersects(accessory.field.frame))
+        accessory.button.performClick(nil)
+        XCTAssertEqual(board.string(forType: .string), value)
+        XCTAssertEqual(accessory.button.toolTip, assistantString("Copied to the clipboard."))
+    }
+
+    func testBrowserFailureProvidesFallbackWithoutDiagnostics() async throws {
         _ = NSApplication.shared
         var dialogs: [NSAlert] = []
         let reporter = ProblemReporter(
@@ -130,6 +144,11 @@ final class ProblemReporterTests: XCTestCase {
         reporter.addItems(to: menu)
         menu.performActionForItem(at: menu.numberOfItems - 1)
         XCTAssertEqual(dialogs.count, 2)
-        XCTAssertEqual(dialogs.last?.informativeText, "https://github.com/sebastianwessel/markdown-viewer/issues")
+        let fallback = try XCTUnwrap(dialogs.last?.accessoryView as? CopyableAlertValue)
+        XCTAssertEqual(fallback.field.stringValue, "https://github.com/sebastianwessel/markdown-viewer/issues")
+        XCTAssertTrue(fallback.field.isSelectable)
+        XCTAssertFalse(fallback.field.isEditable)
+        try await captureAlert(XCTUnwrap(dialogs.first), named: "problem-preview")
+        try await captureAlert(XCTUnwrap(dialogs.last), named: "browser-unavailable")
     }
 }

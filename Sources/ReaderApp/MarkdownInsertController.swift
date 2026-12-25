@@ -34,6 +34,8 @@ final class InsertSheet: NSObject, NSTextFieldDelegate, NSTextViewDelegate {
     let form = NSStackView()
     let confirm = NSButton()
     let hint = NSTextField(wrappingLabelWithString: "")
+    let warningIcon = NSImageView()
+    private var submitTitle = ""
     private let progress = NSProgressIndicator.smallSpinner()
     let address = NSTextField()
     let label = NSTextField()
@@ -101,7 +103,8 @@ final class InsertSheet: NSObject, NSTextFieldDelegate, NSTextViewDelegate {
 
         let cancel = NSButton(title: insertString("Cancel"), target: self, action: #selector(dismiss))
         cancel.keyEquivalent = "\u{1b}"
-        confirm.title = insertString(editing ? "Apply" : "Insert")
+        submitTitle = insertString(editing ? "Apply" : "Insert")
+        confirm.title = submitTitle
         confirm.bezelStyle = .push
         confirm.target = self
         confirm.action = #selector(submit)
@@ -111,7 +114,11 @@ final class InsertSheet: NSObject, NSTextFieldDelegate, NSTextViewDelegate {
             confirm.toolTip = confirm.title + " (⌘↩)"
         }
         // Reserve room on the row, so one-line messages stay centered beside the buttons.
-        let footer = ReviewSheetLayout.footer(leading: [progress, hint], cancel: cancel, primary: confirm)
+        warningIcon.image = NSImage(systemSymbolName: "exclamationmark.triangle.fill", accessibilityDescription: nil)
+        warningIcon.contentTintColor = .systemOrange
+        warningIcon.setAccessibilityElement(false)
+        warningIcon.isHidden = true
+        let footer = ReviewSheetLayout.footer(leading: [progress, warningIcon, hint], cancel: cancel, primary: confirm)
         let lineHeight = NSLayoutManager().defaultLineHeight(for: hintFont)
         footer.heightAnchor.constraint(greaterThanOrEqualToConstant: lineHeight * CGFloat(hint.maximumNumberOfLines))
             .isActive = true
@@ -164,7 +171,7 @@ final class InsertSheet: NSObject, NSTextFieldDelegate, NSTextViewDelegate {
         fields.column(at: 1).xPlacement = .fill
         fields.yPlacement = .center
         add(fields)
-        if image {
+        if image, document != nil {
             preview.imageScaling = .scaleProportionallyDown
             preview.heightAnchor.constraint(equalToConstant: height).isActive = true
             preview.setAccessibilityLabel(insertString("Image Preview"))
@@ -260,6 +267,7 @@ final class InsertSheet: NSObject, NSTextFieldDelegate, NSTextViewDelegate {
     func textDidChange(_ notification: Notification) { update() }
 
     private func showHint(_ message: String, warning: Bool = false) {
+        warningIcon.isHidden = !warning
         hint.stringValue = message
         hint.toolTip = message.isEmpty ? nil : message
         hint.textColor = warning ? .labelColor : .secondaryLabelColor
@@ -267,11 +275,21 @@ final class InsertSheet: NSObject, NSTextFieldDelegate, NSTextViewDelegate {
 
     private func updateTableHint() {
         let removesContent = grid?.removesContent == true
-        confirm.hasDestructiveAction = removesContent
+        if confirm.hasDestructiveAction != removesContent {
+            confirm.hasDestructiveAction = removesContent
+            if removesContent {
+                confirm.attributedTitle = NSAttributedString(
+                    string: insertString("Remove Cells"), attributes: [.foregroundColor: NSColor.systemRed])
+            } else {
+                confirm.title = submitTitle
+            }
+        }
+        confirm.toolTip = confirm.title + " (⌘↩)"
         showHint(
             insertString(
-                removesContent ? "Hidden cells with text will be removed." : "Tab for next cell · ⌘↩ to finish"),
+                removesContent ? "Expand the table to keep hidden text." : "Tab for next cell · ⌘↩ to finish"),
             warning: removesContent)
+        confirm.setAccessibilityHelp(removesContent ? hint.stringValue : nil)
     }
 
     private func update() {

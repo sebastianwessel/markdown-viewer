@@ -27,6 +27,7 @@ final class ReaderSettings: NSObject, NSWindowDelegate, NSMenuItemValidation {
         private var providers = [SettingsView.Provider]()
         private var automatic: NSButton?
         private var manual: NSButton?
+        private let updateProgress = NSProgressIndicator.smallSpinner()
     #endif
 
     init(preferences: ReadingPreferences? = nil) {
@@ -86,6 +87,8 @@ final class ReaderSettings: NSObject, NSWindowDelegate, NSMenuItemValidation {
         rescan.target = self
         rescan.action = #selector(scanAssistants)
         rescan.bezelStyle = .push
+        rescan.image = NSImage(systemSymbolName: "arrow.clockwise", accessibilityDescription: nil)
+        rescan.imagePosition = .imageLeading
         localStatus.stringValue = assistantString("Looking for assistants…")
         localStatus.setAccessibilityLabel(AssistantModel.onDevice.title)
         localStatus.font = .preferredFont(forTextStyle: .callout)
@@ -131,6 +134,7 @@ final class ReaderSettings: NSObject, NSWindowDelegate, NSMenuItemValidation {
                 let check = NSButton(
                     title: updates.checkTitle, target: updates, action: #selector(UpdateController.checkNow))
                 root.manual = check
+                root.updateProgress = updateProgress
                 manual = check
                 center.addObserver(self, selector: #selector(refresh), name: UpdateController.changed, object: updates)
             }
@@ -255,6 +259,7 @@ final class ReaderSettings: NSObject, NSWindowDelegate, NSMenuItemValidation {
                 automatic?.state = updates.automatic ? .on : .off
                 manual?.title = updates.checkTitle
                 manual?.isEnabled = updates.canCheck
+                updateProgress.indicate(updates.checking ? updates.checkTitle : nil)
             }
         #endif
     }
@@ -425,6 +430,7 @@ private struct SettingsView: View {
         var providers: [Provider] = []
         var automatic: NSButton?
         var manual: NSButton?
+        var updateProgress: NSProgressIndicator?
     #endif
 
     private var panes: [SettingsNavigation.Pane] {
@@ -462,7 +468,10 @@ private struct SettingsView: View {
                         if let automatic, let manual {
                             Section {
                                 SettingControl(automatic)
-                                SettingControl(manual).fixedSize()
+                                HStack {
+                                    SettingControl(manual).fixedSize()
+                                    if let updateProgress { SettingControl(updateProgress).fixedSize() }
+                                }
                             } footer: {
                                 Text(updateString("schedule"))
                             }
@@ -557,14 +566,16 @@ private struct SettingsView: View {
                     }
                 }
             } header: {
-                SettingsSectionHeader(title: assistantString("Sharing")) {
-                    Button(localized("checkTools", table: "Settings"), systemImage: "wrench.and.screwdriver") {
-                        navigation.visit(.setup)
+                VStack(alignment: .leading, spacing: ReaderChrome.gap) {
+                    SettingsSectionHeader(title: assistantString("Sharing")) {
+                        Button(localized("checkTools", table: "Settings"), systemImage: "wrench.and.screwdriver") {
+                            navigation.visit(.setup)
+                        }
                     }
+                    Text(localized("sharingHelp", table: "Settings"))
+                        .font(.callout).fontWeight(.regular).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-            } footer: {
-                Text(localized("sharingHelp", table: "Settings"))
-                    .fixedSize(horizontal: false, vertical: true)
             }
         #endif
     }

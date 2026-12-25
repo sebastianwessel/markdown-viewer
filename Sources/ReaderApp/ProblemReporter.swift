@@ -190,7 +190,7 @@ final class ProblemReporter: NSObject {
         guard !open(url) else { return }
         let failure = NSAlert()
         failure.messageText = reportString("browserError")
-        failure.informativeText = fallback.absoluteString
+        failure.accessoryView = CopyableAlertValue(fallback.absoluteString)
         _ = run(failure)
     }
 }

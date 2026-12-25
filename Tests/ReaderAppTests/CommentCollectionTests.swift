@@ -270,6 +270,66 @@ final class CommentCollectionTests: XCTestCase {
     }
 
     @MainActor
+    func testStatusChoiceAndSelectionFollowCompletedComments() async throws {
+        let root = try folder()
+        let url = root.appendingPathComponent("Refunds.md")
+        let subject = ReviewSource(digest: "one", range: nil, heading: "Refunds for delayed deliveries")
+        let question = ReviewNote(
+            anchor: .document, comment: "Can I claim a refund after a delivery delay?", source: subject)
+        let policy = ReviewNote(
+            anchor: .document, comment: "Does the same rule apply to weekend deliveries?", source: subject)
+        try save([question, policy], to: url)
+        let state = CommentWorkspaceState()
+        state.reload(root: root, document: url, grant: ProjectFolderIdentity(root))
+        for await loading in state.$loading.values where !loading { break }
+        XCTAssertFalse(state.hasCompletedItems)
+        let open = try XCTUnwrap(state.visible.first)
+        state.checked = [open.id]
+        state.toggle(open)
+        for await loading in state.$loading.values where !loading { break }
+        XCTAssertTrue(state.hasCompletedItems)
+        XCTAssertTrue(state.checked.isEmpty)
+        XCTAssertFalse(state.containsVisible([open]))
+        state.done = true
+        XCTAssertEqual(state.visible.map(\.id), [open.id])
+        guard ProcessInfo.processInfo.environment["MD_EXPLORE_CAPTURE"] != nil else { return }
+        _ = NSApplication.shared
+        let workspace = CommentWorkspace(frame: .zero)
+        workspace.onShow = { _ in }
+        workspace.onAssistant = { _ in }
+        workspace.onExplore = { _ in }
+        workspace.actions = .init(openPull: {}, share: { _ in })
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 720, height: 390),
+            styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.contentView = workspace
+        window.appearance = NSAppearance(named: .aqua)
+        workspace.reload(root: root, document: url, grant: ProjectFolderIdentity(root))
+        try await captureExploreWindow(window, named: "comments-status")
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.setContentSize(NSSize(width: 350, height: 410))
+        try await captureExploreWindow(window, named: "comments-status-narrow")
+
+        // A named topic with a saved proposal can show both review and
+        // assistant commands. Neither should obscure the subject.
+        var grouped = [question, policy]
+        for index in grouped.indices { grouped[index].topic = subject.heading }
+        grouped[0].acceptedSuggestion = AcceptedSuggestion(
+            before: "a week", after: "seven business days", adjusted: true,
+            digest: subject.digest, range: NSRange(0..<6))
+        try save(grouped, to: url)
+        workspace.actions = .init(
+            openPull: {}, share: { _ in }, create: { _, _ in }, update: { _, _ in }, draftURL: url)
+        workspace.reload(root: root, document: url, grant: ProjectFolderIdentity(root))
+        try await captureExploreWindow(window, named: "comments-topic-narrow")
+        window.setContentSize(NSSize(width: 720, height: 480))
+        try await captureExploreWindow(window, named: "comments-topic")
+        XCTAssertEqual(workspace.items.count, grouped.count)
+    }
+
+    @MainActor
     func testFilteringAndChangingScopeNeverIncludesHiddenSelections() async throws {
         let root = try folder()
         let file = root.appendingPathComponent("guide.md")

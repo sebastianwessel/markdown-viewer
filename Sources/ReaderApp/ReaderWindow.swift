@@ -46,6 +46,8 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
     private(set) var writer: WritingWindow?
     private var compareInspector: ReaderInspector.State?
     private var followComparison = false
+    private var inRequestedSplit = false
+    private var hiddenForSplit: NSSplitViewItem?
     private var readingInspector: ReaderInspector.State?
     private var readingChat: ReaderAssistantSession.ReadingScope?
     var writingChanged: (() -> Void)?
@@ -133,7 +135,9 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
     var onOpenEmptyTab: (() -> ReaderWindow?)?
     var onOpenReviewTab: ((URL) -> ReaderWindow?)?
     var onOpenDocument: (() -> Void)?
-    var onSetup: (() -> Void)?
+    var onSetup: (() -> Void)? {
+        didSet { reviewSidebar.repositoryNavigation.onSetup = onSetup }
+    }
     var onOpenFile: ((URL, ReaderOpenDestination) -> Void)? {
         didSet { reviewSidebar.onOpenSeparately = onOpenFile }
     }
@@ -244,6 +248,9 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
         contents.maximumThickness = 360
         contents.preferredThicknessFraction = 0.22
         contents.canCollapse = true
+        // When Explore fills the remaining width, let its column contract
+        // as Files returns instead of adding a sidebar to the window frame.
+        contents.collapseBehavior = .useConstraints
         contents.canCollapseFromWindowResize = true
         contents.holdingPriority = .init(260)
         reader.showsInlineDocumentProperties = false
@@ -429,7 +436,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
             self, selector: #selector(readSelectionChanged),
             name: NSTextView.didChangeSelectionNotification, object: reader.textView)
         NotificationCenter.default.addObserver(
-            toolbarController, selector: #selector(ReaderToolbar.updateNavigationLayout),
+            self, selector: #selector(panesDidResize),
             name: NSSplitView.didResizeSubviewsNotification, object: split.splitView)
         NotificationCenter.default.addObserver(
             self, selector: #selector(localReviewChanged), name: LocalDocumentReview.changed, object: nil)
@@ -586,8 +593,8 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
         host.translatesAutoresizingMaskIntoConstraints = false
         comparison.view.addSubview(host)
         NSLayoutConstraint.activate([
-            host.leadingAnchor.constraint(equalTo: reader.leadingAnchor),
-            host.trailingAnchor.constraint(equalTo: reader.trailingAnchor),
+            host.leadingAnchor.constraint(equalTo: comparison.view.safeAreaLayoutGuide.leadingAnchor),
+            host.trailingAnchor.constraint(equalTo: comparison.view.safeAreaLayoutGuide.trailingAnchor),
             host.topAnchor.constraint(equalTo: comparison.view.safeAreaLayoutGuide.topAnchor),
             host.bottomAnchor.constraint(equalTo: comparison.view.safeAreaLayoutGuide.bottomAnchor),
         ])
@@ -2212,7 +2219,39 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
         inspector.canDock(in: window, comparing: comparison.isActive)
     }
 
+    /// On entry, let Assistant dock first so we measure the actual page width.
+    private func makeRoomForSplit() {
+        guard comparison.requestsSplit, !inRequestedSplit else { return }
+        inRequestedSplit = true
+        split.view.layoutSubtreeIfNeeded()
+        guard !comparison.fitsSplit else { return }
+        // A restored Outline can take more space than Files, even if a
+        // wider Assistant no longer fits. Keep Notes and active chats visible.
+        let widerInspector = contents.isCollapsed || sidebar.view.frame.width >= reviewSidebar.view.frame.width
+        if followComparison, widerInspector, !outline.isCollapsed,
+            !sidebar.showsDiscovery, !sidebar.showsNotes, activeAssistant?.hasExplorationConversation != true
+        {
+            hiddenForSplit = outline
+        } else if !contents.isCollapsed {
+            hiddenForSplit = contents
+        }
+        hiddenForSplit?.isCollapsed = true
+    }
+
     private func syncCompareInspector() {
+        // Keep the requested layout through a refresh, including loading.
+        if !comparison.isActive || comparison.displayMode == .inline {
+            inRequestedSplit = false
+            // Leaving Compare restores its own inspector below. Opening the
+            // wider chat first can grow a compact window by the whole pane.
+            if hiddenForSplit === contents {
+                contents.isCollapsed = false
+            } else if hiddenForSplit === outline, comparison.isActive, !sidebar.showsChat || canDockAssistant {
+                inspector.restore(.init(collapsed: false, tab: inspector.state.tab))
+            }
+            hiddenForSplit = nil
+        }
+        defer { makeRoomForSplit() }
         if exploreActive {
             if !comparison.isActive {
                 compareInspector = nil
@@ -2296,10 +2335,14 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
         assistantSession.forget(url)
     }
 
-    func windowDidResize(_ notification: Notification) {
+    @objc private func panesDidResize() {
         toolbarController.updateNavigationLayout()
-        relatedPassages.windowResized()
+        relatedPassages.panesDidResize()
+    }
+
+    func windowDidResize(_ notification: Notification) {
         inspector.windowDidResize()
+        panesDidResize()
     }
 
     /// A citation is a visit, not a document change. Keep the live chat and
@@ -2981,11 +3024,13 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
 
     @objc func toggleSidebar(_ sender: Any?) {
         guard window?.attachedSheet == nil else { return }
+        if hiddenForSplit === contents { hiddenForSplit = nil }
         split.toggleSidebar(sender)
         repositoryStatus.clearReview()
         window?.toolbar?.validateVisibleItems()
     }
     @objc func toggleOutline(_ sender: Any?) {
+        if hiddenForSplit === outline { hiddenForSplit = nil }
         workspaceCollapsedInspector = false
         split.toggleInspector(sender)
     }

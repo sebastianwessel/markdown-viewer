@@ -1,4 +1,5 @@
 import AppKit
+import Observation
 import ReaderRendering
 import SwiftUI
 
@@ -32,14 +33,17 @@ extension PassageChange {
 /// One local decision for the pinned instruction, linked definition and
 /// destination. Nothing here enters the conversation or a provider prompt.
 @MainActor
-final class SuggestionDecision: ObservableObject {
+@Observable
+final class SuggestionDecision {
     let fix: KnowledgeFix
     let destination: ReviewDestination
-    private weak var owner: ReaderWindow?
-    private var current: () -> Bool
+    @ObservationIgnored private weak var owner: ReaderWindow?
+    @ObservationIgnored private var current: () -> Bool
     private(set) var declined = false
-    var onDispositionChange: (() -> Void)?
-    @Published private(set) var savedTopic: String?
+    private(set) var savedTopic: String?
+    // Both SwiftUI surfaces observe the same decision. Only the TextKit
+    // transcript needs an explicit callback to reflow its embedded card.
+    @ObservationIgnored var onDispositionChange: (() -> Void)?
     var topic: String { savedTopic ?? fix.change.suggestedTopic }
 
     init(_ fix: KnowledgeFix, destination: ReviewDestination, owner: ReaderWindow, current: @escaping () -> Bool) {

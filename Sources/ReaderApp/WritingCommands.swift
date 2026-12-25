@@ -108,9 +108,17 @@ extension WritingWindow: NSMenuItemValidation, NSToolbarItemValidation {
         visibleText.performTextFinderAction(sender)
     }
 
-    func updateWritingStylePicker(compact: Bool) {
-        let item = host?.toolbar?.items.first { $0.itemIdentifier == Tool.modes } as? NSToolbarItemGroup
+    func updateWritingToolbarLayout(compact: Bool) {
+        guard let items = host?.toolbar?.items else { return }
+        let item = items.first { $0.itemIdentifier == Tool.modes } as? NSToolbarItemGroup
         item?.useCompactSymbols(["textformat", "chevron.left.forwardslash.chevron.right"], when: compact)
+        // The split arrow alone can push Save into overflow. Preserve the
+        // primary action, and keep secondary commands in the File menu.
+        if let save = items.first(where: { $0.itemIdentifier == Tool.save }) as? NSMenuToolbarItem,
+            save.showsIndicator == compact
+        {
+            save.showsIndicator = !compact
+        }
     }
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
@@ -138,7 +146,7 @@ extension WritingWindow: NSMenuItemValidation, NSToolbarItemValidation {
             #endif
             item.selectedIndex = live ? 0 : 1
             item.controlRepresentation = .expanded
-            item.visibilityPriority = .init(rawValue: 1800)
+            item.visibilityPriority = .init(rawValue: 1900)
             for (i, button) in item.subitems.enumerated() {
                 button.toolTip = writingString(i == 0 ? "liveHelp" : "sourceHelp") + " (⇧⌘R)"
             }
@@ -168,7 +176,6 @@ extension WritingWindow: NSMenuItemValidation, NSToolbarItemValidation {
             item = menu
         case Tool.save:
             let save = NSMenuToolbarItem(itemIdentifier: id)
-            save.visibilityPriority = .init(rawValue: 1750)
             save.target = self
             configureSave(save)
             return save
@@ -213,6 +220,8 @@ extension WritingWindow: NSMenuItemValidation, NSToolbarItemValidation {
         item.paletteLabel = title
         item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: title)
         item.style = hasChanges ? .prominent : .plain
+        // On narrow windows, keep Save ahead of Explore while edits are pending.
+        item.visibilityPriority = .init(rawValue: hasChanges ? 1850 : 1750)
         item.action = primary ? #selector(saveMarkdown(_:)) : nil
         item.toolTip = title + (primary ? " (⌘S)" : " (⇧⌘S)")
         item.menu = saveMenu()

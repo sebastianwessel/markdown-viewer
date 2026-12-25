@@ -2,6 +2,7 @@
 "Open a document in Files to start commenting." = "「ファイル」で書類を開くとコメントできます。";
 "Select text and choose Comment or press ⇧⌘M." = "テキストを選択し、「コメント」を選ぶか⇧⌘Mを押します。";
 "Select the replacement text, then click the link button." = "置き換えるテキストを選択してからリンクボタンをクリックします。";
+"Check passage" = "該当箇所を確認";
 "Remove Highlight…" = "ハイライトを削除…";
 "Delete Comment…" = "コメントを削除…";
 "Show in Document" = "書類内に表示";

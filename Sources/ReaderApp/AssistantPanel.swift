@@ -43,6 +43,9 @@ final class AssistantPanel: NSPanel {
     let reset = NSMenuItem(title: assistantString("New Chat"), action: nil, keyEquivalent: "")
     let recovery = NSButton()
     private let notice = NSStackView()
+    private let composerRows = NSStackView()
+    private let welcomeIcon = NSImageView()
+    private var noticeWidth: NSLayoutConstraint!
     private(set) var ready = false
 
     func setReady(_ value: Bool) { ready = value }
@@ -123,15 +126,14 @@ final class AssistantPanel: NSPanel {
         welcome.orientation = .vertical
         welcome.alignment = .centerX
         welcome.spacing = ReaderChrome.gap
-        let icon = NSImageView()
-        icon.image = NSImage(systemSymbolName: "sparkles", accessibilityDescription: nil)
-        icon.symbolConfiguration = .init(pointSize: 30, weight: .regular)
-        icon.contentTintColor = .controlAccentColor
+        welcomeIcon.image = NSImage(systemSymbolName: "sparkles", accessibilityDescription: nil)
+        welcomeIcon.symbolConfiguration = .init(pointSize: 30, weight: .regular)
+        welcomeIcon.contentTintColor = .controlAccentColor
         heading.font = .preferredFont(forTextStyle: .headline)
         detail.alignment = .center
         detail.textColor = .secondaryLabelColor
         detail.preferredMaxLayoutWidth = 308
-        for view in [icon, heading, detail] { welcome.addArrangedSubview(view) }
+        for view in [welcomeIcon, heading, detail] { welcome.addArrangedSubview(view) }
         #if !APP_STORE
             setup.bezelStyle = .rounded
             setup.isHidden = true
@@ -157,6 +159,7 @@ final class AssistantPanel: NSPanel {
         recovery.isHidden = true
         notice.alignment = .centerY
         notice.spacing = ReaderChrome.gap
+        notice.addArrangedSubview(progress)
         notice.addArrangedSubview(status)
         notice.addArrangedSubview(recovery)
         notice.isHidden = true
@@ -191,7 +194,7 @@ final class AssistantPanel: NSPanel {
         more.menu?.autoenablesItems = false
         reset.image = NSImage(systemSymbolName: "square.and.pencil", accessibilityDescription: nil)
         more.menu?.addItem(reset)
-        providers.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        providers.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
         providers.widthAnchor.constraint(greaterThanOrEqualToConstant: 55).isActive = true
         source.widthAnchor.constraint(greaterThanOrEqualToConstant: 55).isActive = true
     }
@@ -253,34 +256,39 @@ final class AssistantPanel: NSPanel {
         suggestEdits.bezelStyle = .accessoryBarAction
         suggestEdits.showsBorderOnlyWhileMouseInside = true
         suggestEdits.heightAnchor.constraint(equalToConstant: ReaderChrome.actionSize).isActive = true
+        suggestEdits.widthAnchor.constraint(greaterThanOrEqualToConstant: ReaderChrome.actionSize).isActive = true
         let actions = NSStackView(views: [
-            scopeMenu, providers, sharing, NSView(), source, suggestEdits, more, progress, submit,
+            scopeMenu, providers, sharing, NSView(), source, suggestEdits, more, submit,
         ])
         #if !APP_STORE
             modelPicker.isHidden = true
             modelPicker.isBordered = false
+            modelPicker.compactsInComposer = true
             modelPicker.heightAnchor.constraint(equalToConstant: ReaderChrome.actionSize).isActive = true
-            let minimum = modelPicker.widthAnchor.constraint(greaterThanOrEqualToConstant: 80)
-            minimum.priority = .defaultHigh
-            minimum.isActive = true
+            modelPicker.widthAnchor.constraint(greaterThanOrEqualToConstant: ReaderChrome.actionSize).isActive = true
             actions.insertArrangedSubview(modelPicker, at: 2)
         #endif
         actions.alignment = .centerY
         actions.spacing = 4
         let input = NSStackView(views: [editor, suggestions])
-        input.alignment = .centerY
+        // The text view is two lines high. Keep the action on the first
+        // line alongside the placeholder rather than between both lines.
+        input.alignment = .top
         input.spacing = 4
         editor.widthAnchor.constraint(greaterThanOrEqualToConstant: 92).isActive = true
         suggestions.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        let contents = NSStackView(views: [notice, replyBanner, related, input, actions])
-        contents.orientation = .vertical
-        contents.spacing = 4
-        contents.alignment = .leading
-        for row in contents.arrangedSubviews {
-            row.widthAnchor.constraint(equalTo: contents.widthAnchor).isActive = true
+        composerRows.orientation = .vertical
+        composerRows.spacing = 4
+        composerRows.alignment = .leading
+        composerRows.addArrangedSubview(notice)
+        noticeWidth = notice.widthAnchor.constraint(equalTo: composerRows.widthAnchor)
+        noticeWidth.isActive = true
+        for row in [replyBanner, related, input, actions] {
+            composerRows.addArrangedSubview(row)
+            row.widthAnchor.constraint(equalTo: composerRows.widthAnchor).isActive = true
         }
         let host = NSView()
-        pin(contents, in: host, inset: ReaderChrome.gap)
+        pin(composerRows, in: host, inset: ReaderChrome.gap)
         let glass = ReaderChrome.glass(around: host)
         return glass
     }
@@ -305,13 +313,56 @@ final class AssistantPanel: NSPanel {
         progress.indicate(activity)
     }
 
-    func updateComposer() {
+    enum Issue: String {
+        case blocked = "lock.slash"
+        case stale = "arrow.triangle.2.circlepath"
+        case failed = "exclamationmark.triangle"
+    }
+
+    private var centeredIssue: Issue?
+
+    /// An empty conversation has room for the reason and its recovery action
+    /// instead of an invitation to ask a question that cannot be sent.
+    private func presentIssue(_ issue: Issue?) {
+        guard issue != centeredIssue else { return }
+        let wasCentered = centeredIssue != nil
+        centeredIssue = issue
+        let centered = issue != nil
+        welcomeIcon.image = NSImage(systemSymbolName: issue?.rawValue ?? "sparkles", accessibilityDescription: nil)
+        welcomeIcon.contentTintColor = centered ? .secondaryLabelColor : .controlAccentColor
+        heading.isHidden = centered
+        detail.isHidden = centered
+        guard wasCentered != centered else { return }
+        noticeWidth.isActive = false
+        (wasCentered ? welcome : composerRows).removeArrangedSubview(notice)
+        notice.removeFromSuperview()
+        notice.orientation = centered ? .vertical : .horizontal
+        notice.alignment = centered ? .centerX : .centerY
+        status.alignment = centered ? .center : .natural
+        status.preferredMaxLayoutWidth = centered ? detail.preferredMaxLayoutWidth : 0
+        status.font = .preferredFont(forTextStyle: centered ? .body : .callout)
+        status.textColor = centered ? .labelColor : .secondaryLabelColor
+        if centered {
+            welcome.addArrangedSubview(notice)
+        } else {
+            composerRows.insertArrangedSubview(notice, at: 0)
+            noticeWidth.isActive = true
+        }
+    }
+
+    func updateComposer(exploring: Bool = false, issue: Issue? = nil) {
         let fixedScope = source.numberOfItems <= 1
-        source.isHidden =
-            fixedScope && (!suggestEdits.isHidden || source.titleOfSelectedItem == assistantString("Document"))
+        source.isHidden = fixedScope && (exploring || source.titleOfSelectedItem == assistantString("Document"))
         (source.cell as? NSPopUpButtonCell)?.arrowPosition = fixedScope ? .noArrow : .arrowAtCenter
         status.isHidden = status.stringValue.isEmpty
-        notice.isHidden = status.isHidden && recovery.isHidden
+        notice.isHidden = status.isHidden && recovery.isHidden && progress.isHidden
+        // A reply to a finding can precede the first transcript message.
+        // Reuse the empty area for recovery and leave the question, files
+        // and editable answer together. Never cover history or a review.
+        if !replyBanner.isHidden, !transcript.isHidden, transcript.textView.textStorage?.length == 0 {
+            welcome.isHidden = issue == nil
+        }
+        presentIssue(welcome.isHidden ? nil : issue)
         if status.toolTip != status.stringValue { status.toolTip = status.stringValue }
         guard submit.toolTip != submit.title else { return }
         let icon: String

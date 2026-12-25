@@ -8,7 +8,7 @@ func timelineString(_ key: String) -> String {
 
 @MainActor
 final class TimelineBar: NSView {
-    struct Item {
+    struct Item: Equatable {
         let date: Date
         let title: String
         let author: String
@@ -171,13 +171,13 @@ final class TimelineBar: NSView {
         ruler.slim = slim
         position.font = .monospacedDigitSystemFont(
             ofSize: slim ? NSFont.smallSystemFontSize : NSFont.systemFontSize, weight: .medium)
-        date.isHidden = false
+        // Expanded metadata already includes the full revision timestamp.
+        date.isHidden = expanded && !partial
         date.stringValue = partial ? timelineString("partialLabel") : ruler.dateLabel(selected)
         if slim {
             layoutRead(width)
             return
         }
-        position.stringValue = "\(selected + 1) / \(ruler.items.count)"
         let narrow = width < 350
         let size: CGFloat = narrow ? ReaderChrome.actionSize : 32
         let edge: CGFloat = narrow ? 4 : 8
@@ -243,6 +243,10 @@ final class TimelineBar: NSView {
     // sidebars. The slider still needs a distinct stop for all 49 revisions.
     private func layoutPosition(endingAt edge: CGFloat, center: CGFloat, width: CGFloat) {
         let x = edge - width
+        if date.isHidden {
+            position.frame = NSRect(x: x, y: center - 9, width: width, height: 18)
+            return
+        }
         let separation: CGFloat = slim ? 0 : 1
         position.frame = NSRect(x: x, y: center + separation, width: width, height: slim ? 16 : 18)
         date.frame = NSRect(x: x, y: center - 16 - separation, width: width, height: 16)
@@ -300,6 +304,16 @@ final class TimelineBar: NSView {
 private final class TimelineRuler: NSSlider {
     var items: [TimelineBar.Item] = [] {
         didSet {
+            guard oldValue != items else { return }
+            let sameDay =
+                items.count > 1 && Calendar.current.isDate(items[0].date, inSameDayAs: items[items.count - 1].date)
+            dateLabels = items.map { item in
+                guard item.commit != nil else { return timelineString("now") }
+                return sameDay
+                    ? item.date.formatted(date: .omitted, time: .shortened)
+                    : item.date.formatted(.dateTime.month(.abbreviated).day())
+            }
+            hasDistinctDates = dateLabels.contains { $0 != dateLabels.first }
             hovered = nil
             window?.invalidateCursorRects(for: self)
             toolTip = items.count > 1 ? timelineString("scrub") : nil
@@ -315,17 +329,10 @@ private final class TimelineRuler: NSSlider {
         didSet { needsDisplay = true }
     }
 
-    func dateLabel(_ index: Int) -> String {
-        guard items.indices.contains(index) else { return "" }
-        let item = items[index]
-        guard item.commit != nil else { return timelineString("now") }
-        if items.count > 1, let first = items.first, let last = items.last,
-            Calendar.current.isDate(first.date, inSameDayAs: last.date)
-        {
-            return item.date.formatted(date: .omitted, time: .shortened)
-        }
-        return item.date.formatted(.dateTime.month(.abbreviated).day())
-    }
+    private var dateLabels: [String] = []
+    private var hasDistinctDates = false
+
+    func dateLabel(_ index: Int) -> String { dateLabels.indices.contains(index) ? dateLabels[index] : "" }
 
     private var endInset: CGFloat { bounds.width < 120 ? 7 : 12 }
     private var length: CGFloat { max(1, bounds.width - 2 * endInset) }
@@ -342,7 +349,8 @@ private final class TimelineRuler: NSSlider {
 
     override func resetCursorRects() {
         super.resetCursorRects()
-        if isEnabled && items.count > 1 { addCursorRect(visibleRect, cursor: .openHand) }
+        let hitArea = bounds.intersection(visibleRect)
+        if isEnabled && items.count > 1 && !hitArea.isEmpty { addCursorRect(hitArea, cursor: .openHand) }
     }
 
     private func stop(at event: NSEvent) -> Int {
@@ -382,7 +390,8 @@ private final class TimelineRuler: NSSlider {
         let steps = max(1, items.count - 1)
         let majors = min(steps, max(1, Int(length / 10)))
         let subdivisions = max(1, min(8, Int(length / CGFloat(majors) / 5)))
-        let center = bounds.midY - (slim ? 0 : 7)
+        let showsDates = !slim && length > 80 && hasDistinctDates
+        let center = bounds.midY - (showsDates ? 7 : 0)
         func tick(_ fraction: CGFloat, width: CGFloat, height: CGFloat, color: NSColor) {
             let x = endInset + length * fraction
             let rect = NSRect(x: x - width / 2, y: center - height / 2, width: width, height: height)
@@ -420,20 +429,19 @@ private final class TimelineRuler: NSSlider {
             current, width: halo, height: slim ? 24 : 32,
             color: .controlAccentColor.withAlphaComponent(engaged ? 0.3 : 0.15))
         tick(current, width: slim ? 3 : 4, height: slim ? 18 : 26, color: .controlAccentColor)
-        guard !slim else { return }
+        guard showsDates else { return }
         let attributes: [NSAttributedString.Key: Any] = [
             .font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize),
             .foregroundColor: NSColor.secondaryLabelColor,
         ]
-        guard length > 80 else { return }
         let spans = min(items.count - 1, max(1, Int(length / 85)))
         var right: CGFloat = 0
         var previous = ""
         for i in 0...spans {
-            let index = spans > 0 ? Int((CGFloat(steps * i) / CGFloat(spans)).rounded()) : 0
+            let index = Int((CGFloat(steps * i) / CGFloat(spans)).rounded())
             let label = dateLabel(index)
             let width = label.size(withAttributes: attributes).width
-            let x = items.count == 1 ? bounds.midX : endInset + length * CGFloat(index) / CGFloat(steps)
+            let x = endInset + length * CGFloat(index) / CGFloat(steps)
             let start = min(max(0, x - width / 2), bounds.width - width)
             guard start >= right, label != previous else { continue }
             label.draw(at: NSPoint(x: start, y: bounds.maxY - 15), withAttributes: attributes)

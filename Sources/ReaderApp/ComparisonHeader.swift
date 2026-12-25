@@ -7,6 +7,7 @@ import ReaderRendering
 final class ComparisonHeader: NSView {
     private let path: NSView?
     private let controls: NSView
+    private let glassGroup = NSView()
     private enum Layout: Equatable {
         case reading
         case shared(CGFloat)
@@ -32,6 +33,18 @@ final class ComparisonHeader: NSView {
         self.path = path
         controls = ReaderChrome.glass(around: content, radius: 16)
         super.init(frame: .zero)
+        // Give revision and navigation controls a single glass sampling pass.
+        // Leave the default spacing at zero so neighboring actions never fuse.
+        let container = NSGlassEffectContainerView()
+        container.contentView = glassGroup
+        container.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(container)
+        NSLayoutConstraint.activate([
+            container.leadingAnchor.constraint(equalTo: leadingAnchor),
+            container.trailingAnchor.constraint(equalTo: trailingAnchor),
+            container.topAnchor.constraint(equalTo: topAnchor),
+            container.bottomAnchor.constraint(equalTo: bottomAnchor),
+        ])
         controls.translatesAutoresizingMaskIntoConstraints = false
         if let path {
             path.translatesAutoresizingMaskIntoConstraints = false
@@ -89,7 +102,7 @@ final class ComparisonHeader: NSView {
             let surface = ReaderChrome.glass(around: group, radius: 16)
             surface.translatesAutoresizingMaskIntoConstraints = false
             surface.isHidden = true
-            addSubview(surface)
+            glassGroup.addSubview(surface)
             // AppKit can measure the segmented control as zero while the
             // accessory is hidden. Reserve both hit targets before showing it.
             let preferredWidth = surface.widthAnchor.constraint(equalToConstant: width)
@@ -129,7 +142,7 @@ final class ComparisonHeader: NSView {
         // Unmount the glass and its content together. Inactive controls
         // must never draw, accept keys or reserve a row in Read or Edit.
         if show && controls.superview == nil {
-            addSubview(controls)
+            glassGroup.addSubview(controls)
             if path != nil { controls.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8).isActive = true }
         } else if !show {
             controls.removeFromSuperview()

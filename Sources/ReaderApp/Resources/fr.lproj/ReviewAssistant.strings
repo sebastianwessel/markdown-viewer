@@ -164,6 +164,7 @@
 "model.use" = "Utiliser le modèle";
 "model.cost" = "L’accès et les frais dépendent de votre compte.";
 "model.reset" = "Rétablir les réglages par défaut du fournisseur";
+"model.invalidFormat" = "Vérifiez l’identifiant du modèle, par exemple %@.";
 "model.invalid" = "Choisir un modèle";
 "model.rejected" = "Choisissez un autre modèle ou niveau de raisonnement, ou rétablissez les réglages par défaut du fournisseur.";
 "effort.name" = "Raisonnement";

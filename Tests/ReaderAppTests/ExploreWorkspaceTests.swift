@@ -46,8 +46,9 @@ final class ExploreWorkspaceTests: XCTestCase {
         owner.localReview.ready = { false }
         let window = try XCTUnwrap(owner.window)
         window.setFrameAutosaveName("")
-        window.setContentSize(NSSize(width: 1490, height: 820))
+        // AppKit can constrain this frame to the screen on first presentation.
         owner.showWindow(nil)
+        window.setContentSize(NSSize(width: 1490, height: 820))
         window.contentView?.layoutSubtreeIfNeeded()
         return owner
     }
@@ -122,6 +123,41 @@ final class ExploreWorkspaceTests: XCTestCase {
         view.cacheDisplay(in: view.bounds, to: image)
         let png = try XCTUnwrap(image.representation(using: .png, properties: [:]))
         try png.write(to: folder.appendingPathComponent(name + ".png"), options: .atomic)
+    }
+
+    func testExpandFollowsAvailableSpaceWhenFilesAreHiddenAndShown() async throws {
+        let owner = try reader()
+        defer { owner.close() }
+        let window = try XCTUnwrap(owner.window)
+        let split = try XCTUnwrap(window.contentViewController as? NSSplitViewController)
+        let files = try XCTUnwrap(split.splitViewItems.first)
+        window.setContentSize(NSSize(width: 1024, height: 700))
+        files.isCollapsed = false
+        split.view.layoutSubtreeIfNeeded()
+        let list = try await explore(owner)
+        let original = list.bookmark()
+        let compactWidth = window.frame.width
+        XCTAssertFalse(owner.canExpandExplore)
+        XCTAssertFalse(list.allowsExpansion)
+        _ = try sources(in: list)
+        try await captureExploreWindow(window, named: "explore-compact-files")
+
+        files.isCollapsed = true
+        split.view.layoutSubtreeIfNeeded()
+        XCTAssertTrue(owner.canExpandExplore)
+        try click("expand", in: list)
+        split.view.layoutSubtreeIfNeeded()
+        XCTAssertTrue(list.expanded)
+        try await captureExploreWindow(window, named: "explore-expanded-without-files")
+
+        files.isCollapsed = false
+        split.view.layoutSubtreeIfNeeded()
+        XCTAssertLessThanOrEqual(window.frame.width, compactWidth)
+        XCTAssertFalse(list.expanded)
+        XCTAssertFalse(list.allowsExpansion)
+        XCTAssertTrue(owner.relatedPassages.list === list)
+        XCTAssertEqual(list.bookmark().rows, original.rows)
+        _ = try sources(in: list)
     }
 
     func testEscapeCollapsesThenHidesAndResumeKeepsOriginalSelection() async throws {

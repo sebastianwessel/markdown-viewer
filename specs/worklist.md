@@ -6,6 +6,8 @@ Capture new feedback here while work is in progress. Use [GitHub Issues](https:/
 
 ## Team knowledge maintenance
 
+- [x] [Review compact controls and recovery paths](native-review.md#compact-controls-and-recovery). Check disclosure targets, comments, comparison, Assistant, Settings, GitHub setup and update alerts. See [local checks and open desktop evidence](verification.md#compact-controls-and-recovery).
+
 - [x] [Separate findings from actions](design.md#distinguish-reading-from-taking-action). Check compact layouts, translated controls, review status, warning cues and destructive commands. [Verification and remaining manual checks](verification.md#review-continuity-and-recovery).
 
 - [x] [Keep results current while working](verification.md#review-continuity-and-recovery). Check repeated rules, scope, background refresh, cancellation, topic titles and publication recovery against [folder review](reader.md#folder-review) and [state consistency](design.md#state-consistency).

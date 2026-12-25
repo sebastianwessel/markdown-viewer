@@ -209,14 +209,18 @@ final class RelatedPassageController: NSObject, NSPopoverDelegate {
         present(request(for: workspace.anchor), restoring: workspace.bookmark, resuming: true)
     }
 
-    func windowResized() {
-        guard isPinned, let owner, popover == nil else { return }
-        if !owner.canExpandExplore && workspace?.expanded == true { toggleExpansion() }
-        list?.allowsExpansion = owner.canExpandExplore
+    func panesDidResize() {
+        guard isPinned, let owner, let list, popoverRequest == nil else { return }
+        let available = owner.canExpandExplore
+        guard list.allowsExpansion != available else { return }
+        list.allowsExpansion = available
+        if !available && list.expanded { toggleExpansion() }
     }
 
     private func toggleExpansion() {
-        guard let owner, let workspace, isPinned else { return }
+        guard let owner, let workspace, isPinned, popoverRequest == nil,
+            workspace.expanded || owner.canExpandExplore
+        else { return }
         workspace.expanded.toggle()
         if workspace.expanded { owner.expandExplore(true) }
         list?.expanded = workspace.expanded

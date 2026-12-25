@@ -52,6 +52,13 @@
             try XCTUnwrap(visible(NSButton.self, in: panel).first { $0.title == title })
         }
 
+        private func outcomeSymbol(in panel: NSWindow) throws -> Data {
+            let symbol = try XCTUnwrap(
+                visible(NSImageView.self, in: panel).first { $0.identifier?.rawValue == "PullPublicationOutcome" })
+            XCTAssertFalse(symbol.visibleRect.isEmpty)
+            return try XCTUnwrap(symbol.image?.tiffRepresentation)
+        }
+
         private func checkSidebarResize(_ sidebar: NSView, in panel: NSWindow) {
             func resize(_ size: NSSize) {
                 panel.setContentSize(size)
@@ -353,14 +360,19 @@
             XCTAssertEqual(attempts, [nil])
             XCTAssertNil(completion)
             XCTAssertTrue(fields.contains { $0.stringValue.contains(sha.prefix(12)) })
+            XCTAssertEqual(cancel.title, gitHubReviewString("Done"))
+            XCTAssertTrue(cancel.isEnabled)
+            let warning = try outcomeSymbol(in: panel)
+            try await captureExploreWindow(panel, named: "update-committed")
             let commandReturn = try XCTUnwrap(
                 NSEvent.keyEvent(
                     with: .keyDown, location: .zero, modifierFlags: [.command],
                     timestamp: 0, windowNumber: panel.windowNumber, context: nil, characters: "\r",
                     charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36))
             XCTAssertTrue(panel.performKeyEquivalent(with: commandReturn))
-            try await wait { cancel.title == gitHubReviewString("Done") }
-            XCTAssertTrue(push.isHidden)
+            try await wait { push.isHidden }
+            XCTAssertEqual(cancel.title, gitHubReviewString("Done"))
+            XCTAssertNotEqual(try outcomeSymbol(in: panel), warning)
             XCTAssertEqual(attempts, [nil, sha])
             cancel.performClick(nil)
             try await wait { completion == .pushed(self.sha) }
@@ -427,6 +439,8 @@
             let fields = try visible(NSTextField.self, in: panel)
             XCTAssertTrue(fields.contains { !$0.isEditable && $0.stringValue == draft.message })
             let titles = try visible(NSButton.self, in: panel).map(\.title)
+            XCTAssertTrue(titles.contains(gitHubReviewString("Done")))
+            XCTAssertFalse(titles.contains(reviewString("Cancel")))
             XCTAssertFalse(titles.contains(pullUpdateString("all")))
             XCTAssertFalse(titles.contains(pullUpdateString("none")))
             for file in draft.files {
@@ -784,6 +798,7 @@
             XCTAssertTrue(panes.last?.textView.string.contains("Check the queue") == true)
             let check = try XCTUnwrap(
                 visible(NSButton.self, in: panel).first { $0.accessibilityLabel() == draft.files[1].path })
+            try await captureExploreWindow(panel, named: "publish-new-file")
             check.performClick(nil)
             let summary = try XCTUnwrap(fields.first { $0.accessibilityLabel() == pullUpdateString("summary") })
             edit(summary, "Document deployment")
@@ -822,6 +837,7 @@
             mode.selectedSegment = 1
             XCTAssertTrue(mode.sendAction(mode.action, to: mode.target))
             XCTAssertTrue(try visible(NSTextView.self, in: panel).contains { $0.string.contains("Check the queue") })
+            try await captureExploreWindow(panel, named: "publish-preview")
             try button(pullUpdateString("back"), in: panel).performClick(nil)
             XCTAssertEqual(table.numberOfRows, 3)
             XCTAssertEqual(table.selectedRow, 1)
@@ -845,11 +861,15 @@
             XCTAssertNil(completion)
             next.performClick(nil)
             try await wait { next.title == pullUpdateString("retryCreation") }
+            let unconfirmed = try outcomeSymbol(in: panel)
+            try await captureExploreWindow(panel, named: "publish-branch-pushed")
             XCTAssertTrue(
                 form.contains { $0.stringValue.contains(details.branch) && $0.stringValue.contains(sha.prefix(12)) })
             next.performClick(nil)
             try await wait { next.isHidden }
             XCTAssertEqual(attempts, [nil, sha, sha])
+            XCTAssertNotEqual(try outcomeSymbol(in: panel), unconfirmed)
+            try await captureExploreWindow(panel, named: "publish-created")
             XCTAssertEqual(try button(pullUpdateString("openGitHub"), in: panel).toolTip, url.absoluteString)
             try button(gitHubReviewString("Done"), in: panel).performClick(nil)
             try await wait { completion == .created(self.sha, url) }

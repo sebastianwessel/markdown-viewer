@@ -29,7 +29,8 @@
 "Mermaid Source" = "Código Mermaid";
 "Diagram Preview" = "Vista previa del diagrama";
 "Tab for next cell · ⌘↩ to finish" = "Tab para la celda siguiente · ⌘↩ para terminar";
-"Hidden cells with text will be removed." = "Se eliminarán las celdas ocultas con texto.";
+"Remove Cells" = "Eliminar celdas";
+"Expand the table to keep hidden text." = "Amplía la tabla para conservar el texto oculto.";
 "Enter Mermaid source without code fences." = "Escribe el código Mermaid sin los delimitadores de bloque.";
 "Rendering…" = "Generando vista previa…";
 "Press ⌘↩ to finish." = "Pulsa ⌘↩ para terminar.";

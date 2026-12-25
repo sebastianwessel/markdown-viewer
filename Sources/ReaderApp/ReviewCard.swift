@@ -130,27 +130,36 @@ struct ReviewEntryControls<Actions: View>: View {
 /// the source label is short. Leave the expanded quote selectable.
 struct ReviewDisclosure<Content: View>: View {
     let title: String
+    var isExpanded: Binding<Bool>? = nil
+    var detail: String? = nil
     @ViewBuilder let content: () -> Content
-    @State private var expanded = false
+    @State private var localExpansion = false
 
     var body: some View {
+        let expanded = isExpanded ?? $localExpansion
         Button {
-            expanded.toggle()
+            expanded.wrappedValue.toggle()
         } label: {
-            HStack(spacing: ReaderChrome.gap) {
-                Image(systemName: expanded ? "chevron.down" : "chevron.forward")
+            HStack(alignment: .firstTextBaseline, spacing: ReaderChrome.gap) {
+                Image(systemName: expanded.wrappedValue ? "chevron.down" : "chevron.forward")
                     .font(.caption.weight(.semibold))
                     .frame(width: 14)
                     .accessibilityHidden(true)
-                Text(verbatim: title).font(.system(size: 14, weight: .medium))
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(verbatim: title).font(.system(size: 14, weight: .medium))
+                    if let detail {
+                        Text(verbatim: detail).font(.callout).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }.multilineTextAlignment(.leading)
             }
             .padding(.horizontal, 6)
             .frame(maxWidth: .infinity, minHeight: ReaderChrome.actionSize, alignment: .leading)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain).reviewHover()
-        .accessibilityValue(knowledgeString(expanded ? "expanded" : "collapsed"))
-        if expanded { content() }
+        .accessibilityValue(knowledgeString(expanded.wrappedValue ? "expanded" : "collapsed"))
+        if expanded.wrappedValue { content() }
     }
 }
 

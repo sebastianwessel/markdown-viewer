@@ -58,7 +58,8 @@
         }
 
         var automatic: Bool { defaults.object(forKey: Self.enabledKey) as? Bool ?? true }
-        var checkTitle: String { updateString(check == nil ? "check" : "checking") }
+        var checking: Bool { check != nil }
+        var checkTitle: String { updateString(checking ? "checking" : "check") }
         var canCheck: Bool { check == nil && canPresent() }
 
         func addItem(to menu: NSMenu) {
@@ -154,12 +155,8 @@
                 alert.informativeText = String(
                     format: updateString(download == nil ? "unverified" : "offer"), installed)
                 if download != nil {
-                    let command = NSTextField(
-                        labelWithString: "brew upgrade --cask sebastianwessel/tap/markdown-viewer")
-                    command.font = .monospacedSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
-                    command.isSelectable = true
-                    command.sizeToFit()
-                    alert.accessoryView = command
+                    alert.accessoryView = CopyableAlertValue(
+                        "brew upgrade --cask sebastianwessel/tap/markdown-viewer", command: true)
                     alert.addButton(withTitle: updateString("download"))
                 }
                 alert.addButton(withTitle: updateString("notes"))

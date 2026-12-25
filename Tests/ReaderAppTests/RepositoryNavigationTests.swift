@@ -218,15 +218,17 @@ final class RepositoryNavigationTests: XCTestCase {
         defer { withExtendedLifetime(files) {} }
         let navigation = files.repositoryNavigation
         var attempts = 0
+        var setupRequests = 0
+        navigation.onSetup = { setupRequests += 1 }
         let fixture = pull
         navigation.readPulls = { _, _ in
             attempts += 1
             if attempts == 1 { throw GitHubReviewError.signIn }
             return Array(repeating: fixture, count: 30)
         }
-        let section = try XCTUnwrap(outline.item(atRow: 1))
+        let section = try XCTUnwrap(outline.item(atRow: 1) as? RepositoryNavigation.Item)
         outline.expandItem(section)
-        for _ in 0..<100 where attempts == 0 { try await Task.sleep(for: .milliseconds(5)) }
+        await section.task?.value
         for width: CGFloat in [205, 400, 205] {
             files.view.frame.size.width = width
             files.view.layoutSubtreeIfNeeded()
@@ -239,11 +241,23 @@ final class RepositoryNavigationTests: XCTestCase {
                 "\(reason.frame) at \(width)")
             XCTAssertLessThanOrEqual(outline.rect(ofRow: 3).maxY, outline.rect(ofRow: 4).minY)
         }
-        let retry = try button(4, in: outline)
+        let setup = try button(4, in: outline)
+        let retry = try button(5, in: outline)
+        let window = NSWindow(contentViewController: files)
+        defer { window.close() }
+        window.setContentSize(NSSize(width: 205, height: 360))
+        try await captureExploreWindow(window, named: "files-sign-in-required")
         XCTAssertEqual(retry.toolTip, GitHubReviewError.signIn.message)
+        XCTAssertEqual(setup.accessibilityLabel(), assistantString("setup.open"))
+        XCTAssertEqual(setupRequests, 0)
+        setup.performClick(nil)
+        XCTAssertEqual(setupRequests, 1)
         XCTAssertEqual(attempts, 1)
         retry.performClick(nil)
-        try await waitForRows(35, in: outline)
+        await section.task?.value
+        XCTAssertEqual(outline.numberOfRows, 35)
+        setup.performClick(nil)
+        XCTAssertEqual(setupRequests, 1, "Expired setup actions must not affect the current list.")
         retry.performClick(nil)
         await Task.yield()
         XCTAssertEqual(attempts, 2)
@@ -251,8 +265,26 @@ final class RepositoryNavigationTests: XCTestCase {
         outline.collapseItem(section)
         XCTAssertEqual(outline.numberOfRows, 4)
         outline.expandItem(section)
-        try await waitForRows(35, in: outline)
+        await section.task?.value
+        XCTAssertEqual(outline.numberOfRows, 35)
         XCTAssertEqual(attempts, 3)
+    }
+
+    @MainActor
+    func testOfflinePullRequestsOfferRetryWithoutSendingUsersToSetup() async throws {
+        let (files, outline) = try mount()
+        let navigation = files.repositoryNavigation
+        navigation.onSetup = { XCTFail("An outage does not require credentials.") }
+        navigation.readPulls = { _, _ in throw GitHubReviewError.offline }
+        let section = try XCTUnwrap(outline.item(atRow: 1) as? RepositoryNavigation.Item)
+        outline.expandItem(section)
+        await section.task?.value
+        let actions = section.children.compactMap { item -> NSButton? in
+            let row = outline.row(forItem: item)
+            return outline.view(atColumn: 0, row: row, makeIfNecessary: true) as? NSButton
+        }
+        XCTAssertFalse(actions.contains { $0.title == assistantString("setup.open") })
+        XCTAssertTrue(actions.contains { $0.toolTip == GitHubReviewError.offline.message })
     }
 
     @MainActor

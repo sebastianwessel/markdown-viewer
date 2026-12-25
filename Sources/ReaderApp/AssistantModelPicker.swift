@@ -11,10 +11,31 @@
         var onChange: (() -> Void)?
         private static let changed = Notification.Name("AssistantModelPicker.changed")
         private weak var customSheet: NSAlert?
+        private weak var formatHint: NSTextField?
+        var compactsInComposer = false
+        private var captionWidth: CGFloat?
 
         override var intrinsicContentSize: NSSize {
             let size = super.intrinsicContentSize
-            return NSSize(width: min(185, size.width), height: size.height)
+            return NSSize(width: min(185, captionWidth ?? size.width), height: size.height)
+        }
+
+        // A recipient and the exact source matter more than a truncated
+        // "Provider Default". Measure the uncompressed title once per choice
+        // so resizing cannot alternate between the two representations.
+        override func setFrameSize(_ newSize: NSSize) {
+            super.setFrameSize(newSize)
+            updateCaption()
+        }
+
+        private func updateCaption() {
+            guard compactsInComposer, let captionWidth, let first = item(at: 0) else { return }
+            let compact = bounds.width < min(185, captionWidth)
+            guard compact != (imagePosition == .imageOnly) else { return }
+            first.image =
+                compact ? NSImage(systemSymbolName: "slider.horizontal.3", accessibilityDescription: nil) : nil
+            imagePosition = compact ? .imageOnly : .noImage
+            (cell as? NSPopUpButtonCell)?.arrowPosition = compact ? .noArrow : .arrowAtCenter
         }
 
         func configure(provider: AssistantProvider, defaults: UserDefaults) {
@@ -22,12 +43,16 @@
                 pullsDown = true
                 usesItemFromMenu = true
                 cell?.lineBreakMode = .byTruncatingTail
-                setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+                setContentCompressionResistancePriority(compactsInComposer ? .init(240) : .defaultLow, for: .horizontal)
                 NotificationCenter.default.addObserver(
                     self, selector: #selector(refresh(_:)), name: Self.changed, object: nil)
             }
             let options = AssistantModelOptions.load(for: provider, defaults: defaults)
             guard self.provider != provider || self.defaults !== defaults || self.options != options else { return }
+            // A second picker can change these preferences while this sheet is open.
+            if let sheet = customSheet?.window {
+                sheet.sheetParent?.endSheet(sheet, returnCode: .alertSecondButtonReturn)
+            }
             self.provider = provider
             self.defaults = defaults
             self.options = options
@@ -112,6 +137,12 @@
             menu.addItem(.sectionHeader(title: assistantString("model.cost")))
             self.menu = menu
             selectItem(at: 0)
+            if compactsInComposer {
+                imagePosition = .noImage
+                (cell as? NSPopUpButtonCell)?.arrowPosition = .arrowAtCenter
+                captionWidth = super.intrinsicContentSize.width
+                updateCaption()
+            }
             invalidateIntrinsicContentSize()
         }
 
@@ -130,23 +161,44 @@
         @objc private func resetOptions() { save(AssistantModelOptions()) }
 
         @objc private func custom() {
-            guard let window, window.attachedSheet == nil, let provider else { return }
+            guard isEnabled, let window, window.attachedSheet == nil, let provider, let defaults else { return }
             let alert = NSAlert()
             alert.messageText = provider.title + " · " + assistantString("model.id")
             alert.informativeText = assistantString("model.customHelp")
             alert.addButton(withTitle: assistantString("model.use"))
-            alert.addButton(withTitle: assistantString("Cancel"))
-            let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 280, height: 24))
+            alert.addButton(withTitle: assistantString("Cancel")).keyEquivalent = "\u{1b}"
+            let example = AssistantModelOptions.suggestedModels(for: provider).first ?? provider.title
+            let field = NSTextField()
+            field.usesSingleLineMode = true
+            field.baseWritingDirection = .leftToRight
             field.setAccessibilityLabel(assistantString("model.id"))
-            field.placeholderString = AssistantModelOptions.suggestedModels(for: provider).first
+            field.placeholderString = example
             field.stringValue = options.model ?? ""
             field.delegate = self
-            alert.accessoryView = field
+            // Reserve the hint's height so the buttons don't move as the user types.
+            let hint = NSTextField(
+                wrappingLabelWithString: String(format: assistantString("model.invalidFormat"), example))
+            hint.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+            hint.textColor = .systemRed
+            hint.preferredMaxLayoutWidth = 280
+            let accessory = NSStackView(views: [field, hint])
+            accessory.orientation = .vertical
+            accessory.spacing = 4
+            accessory.detachesHiddenViews = false
+            field.widthAnchor.constraint(equalToConstant: hint.preferredMaxLayoutWidth).isActive = true
+            hint.widthAnchor.constraint(equalTo: field.widthAnchor).isActive = true
+            accessory.setFrameSize(accessory.fittingSize)
+            alert.accessoryView = accessory
             alert.window.initialFirstResponder = field
             customSheet = alert
+            formatHint = hint
             validate(field)
             alert.beginSheetModal(for: window) { [weak self, alert] response in
-                guard let self, self.customSheet === alert, self.provider == provider,
+                guard let self, self.customSheet === alert else { return }
+                self.customSheet = nil
+                self.formatHint = nil
+                guard self.provider == provider, self.defaults === defaults,
+                    self.options == AssistantModelOptions.load(for: provider, defaults: defaults),
                     response == .alertFirstButtonReturn
                 else { return }
                 self.save(self.choice(field))
@@ -161,7 +213,11 @@
 
         private func validate(_ field: NSTextField) {
             guard let provider, let alert = customSheet else { return }
-            alert.buttons.first?.isEnabled = choice(field).isValid(for: provider)
+            let valid = choice(field).isValid(for: provider)
+            let invalid = !valid && !field.stringValue.isEmpty
+            alert.buttons.first?.isEnabled = valid
+            formatHint?.isHidden = !invalid
+            field.setAccessibilityHelp(invalid ? formatHint?.stringValue : nil)
         }
 
         func controlTextDidChange(_ notification: Notification) {

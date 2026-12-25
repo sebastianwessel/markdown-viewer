@@ -21,9 +21,10 @@ private struct ReportDiscussions {
             status = pullRequestString(failed ? "commentsUnavailable" : "loadingComments")
             return
         }
+        let count = list.items.count + (list.conversation?.messages.count ?? 0)
         status =
-            list.openCount.map { String(format: pullRequestString("threadCount"), list.items.count, $0) }
-            ?? String(format: pullRequestString("commentCount"), list.items.count)
+            list.openCount.map { String(format: pullRequestString("threadCount"), count, $0) }
+            ?? String(format: pullRequestString("commentCount"), count)
         let groups = Dictionary(grouping: list.items) { $0.inReplyTo ?? $0.id }
         var seen = Set<Int>()
         for item in list.items {
@@ -114,12 +115,10 @@ final class PullReviewReport: ObservableObject {
     }
 
     func matching(_ roots: [PullRequestComment], search: String) -> [PullRequestComment] {
-        guard !search.isEmpty else { return roots }
+        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return roots }
         return roots.filter { root in
-            ([root] + replies(to: root)).contains {
-                $0.body.localizedCaseInsensitiveContains(search) || $0.path.localizedCaseInsensitiveContains(search)
-                    || $0.user?.login.localizedCaseInsensitiveContains(search) == true
-            }
+            root.matches(query) || replies(to: root).contains { $0.matches(query) }
         }
     }
 
@@ -295,21 +294,17 @@ struct PullReviewReportView: InspectorAppearance {
                         Text(String(format: discussionString("resolved"), closed.count)).font(.headline)
                         ForEach(closed) { discussion($0) }
                     } else if !closed.isEmpty {
-                        DisclosureGroup(isExpanded: $report.browsing.resolved) {
+                        let offersReview =
+                            reviewDecision != nil && report.canProposeEdits
+                            && closed.contains { !report.replies(to: $0).isEmpty }
+                        ReviewDisclosure(
+                            title: String(format: discussionString("resolved"), closed.count),
+                            isExpanded: $report.browsing.resolved,
+                            detail: offersReview ? discussionString("resolvedHelp") : nil
+                        ) {
                             LazyVStack(alignment: .leading, spacing: ReaderChrome.inset) {
                                 ForEach(closed) { discussion($0) }
                             }.padding(.top, ReaderChrome.gap)
-                        } label: {
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(String(format: discussionString("resolved"), closed.count))
-                                    .font(.headline)
-                                if reviewDecision != nil, report.canProposeEdits,
-                                    report.resolved.contains(where: { !report.replies(to: $0).isEmpty })
-                                {
-                                    Text(discussionString("resolvedHelp")).font(.callout).foregroundStyle(.secondary)
-                                        .fixedSize(horizontal: false, vertical: true)
-                                }
-                            }
                         }
                     }
                     if !commentsOnly { fileReview }
@@ -366,8 +361,8 @@ struct PullReviewReportView: InspectorAppearance {
                 if list.items.isEmpty || !search.isEmpty {
                     view
                 } else {
-                    DisclosureGroup(
-                        gitHubReviewString("conversation") + " (\(messages.count))",
+                    ReviewDisclosure(
+                        title: gitHubReviewString("conversation") + " (\(messages.count))",
                         isExpanded: $report.browsing.conversation
                     ) { view }
                 }
@@ -423,36 +418,36 @@ struct PullReviewReportView: InspectorAppearance {
     private func discussion(_ root: PullRequestComment) -> some View {
         let answers = report.replies(to: root)
         return VStack(alignment: .leading, spacing: ReaderChrome.gap) {
-            HStack(spacing: ReaderChrome.gap) {
-                if root.location(on: report.pull) != nil {
-                    Button {
-                        inspect(root)
-                    } label: {
-                        Label(root.path, systemImage: "doc.text")
-                            .lineLimit(1).truncationMode(.middle)
-                            .frame(minHeight: ReaderChrome.actionSize).contentShape(Rectangle())
-                    }
-                    .buttonStyle(.link)
-                    .help(pullRequestString("reveal") + " · " + root.path)
-                    .accessibilityLabel(pullRequestString("reveal") + " · " + root.path)
-                } else {
+            if let anchor = root.location(on: report.pull) {
+                let reveal = [pullRequestString("reveal"), root.path, anchor.caption].joined(separator: " · ")
+                Button {
+                    inspect(root)
+                } label: {
+                    HStack(spacing: ReaderChrome.gap) {
+                        Label(root.path, systemImage: "doc.text").lineLimit(1).truncationMode(.middle)
+                        Spacer(minLength: 0)
+                        Text(verbatim: anchor.caption).fixedSize()
+                    }.font(.callout).foregroundStyle(.tint)
+                        .frame(minHeight: ReaderChrome.actionSize).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).reviewHover().help(reveal).accessibilityLabel(reveal)
+            } else {
+                HStack(spacing: ReaderChrome.gap) {
                     Text(verbatim: root.path).lineLimit(1).truncationMode(.middle).help(root.path)
-                }
-                Spacer(minLength: ReaderChrome.gap)
-                if let feedback = report.feedback, root.inReplyTo == nil {
-                    PullThreadActions(
-                        item: root, comments: feedback, canReply: !report.busy,
-                        open: { _ = NSWorkspace.shared.open($0) }, changeResolution: changeResolution)
-                }
-            }.font(.callout).foregroundStyle(.secondary)
+                    if let caption = root.caption(on: report.pull) {
+                        Spacer(minLength: 0)
+                        Text(verbatim: caption).fixedSize()
+                    }
+                }.font(.callout).foregroundStyle(.secondary)
+            }
             message(root)
             if answers.count > 1, !search.isEmpty {
                 ForEach(answers.dropLast()) { answer in
                     response(answer, root: root, latest: false)
                 }
             } else if answers.count > 1 {
-                DisclosureGroup(
-                    String(format: discussionString("earlier"), answers.count - 1),
+                ReviewDisclosure(
+                    title: String(format: discussionString("earlier"), answers.count - 1),
                     isExpanded: Binding(
                         get: { report.browsing.expanded.contains(root.id) },
                         set: {
@@ -470,26 +465,29 @@ struct PullReviewReportView: InspectorAppearance {
                 }.font(.callout).padding(.leading, ReaderChrome.gap)
             }
             if let latest = answers.last { response(latest, root: root, latest: true) }
-            HStack(spacing: ReaderChrome.gap) {
-                ReviewCardActions {
-                    if let editComment, report.canEdit(root) {
-                        Button(pullRequestString("editLocal"), systemImage: "pencil") {
-                            report.edit(root, open: editComment)
-                        }
-                    }
-                    if let askAssistant, report.feedback?.thread(for: root)?.isResolved != true {
-                        Button(gitHubReviewString("askThread"), systemImage: "sparkles") {
-                            askAssistant([root] + answers)
-                        }
+            ReviewCardFooter {
+                if let editComment, report.canEdit(root) {
+                    Button(pullRequestString("editLocal"), systemImage: "pencil") {
+                        report.edit(root, open: editComment)
                     }
                 }
+                if let askAssistant, report.feedback?.thread(for: root)?.isResolved != true {
+                    Button(gitHubReviewString("askThread"), systemImage: "sparkles") {
+                        askAssistant([root] + answers)
+                    }
+                }
+            } status: {
                 if let reply, let login = report.feedback?.login, root.inReplyTo == nil, report.acceptsChanges {
-                    Spacer(minLength: 0)
                     ReplyButton(
                         comment: root, login: login, enabled: !report.busy,
                         drafts: report.drafts, send: reply
                     ).id(ObjectIdentifier(report.drafts))
                         .accessibilityHint(pullRequestString("replyPrompt") + " · " + root.path)
+                }
+                if let feedback = report.feedback, root.inReplyTo == nil {
+                    PullThreadActions(
+                        item: root, comments: feedback, canReply: report.acceptsChanges,
+                        open: { _ = NSWorkspace.shared.open($0) }, changeResolution: changeResolution)
                 }
             }.buttonStyle(.bordered).disabled(report.busy)
         }.reviewCard(selected: false)
@@ -555,9 +553,17 @@ private struct PullFileRow: View {
             open(file.url)
         } label: {
             HStack(alignment: .firstTextBaseline) {
-                Image(systemName: file.url == snapshot.change.url ? "doc.text.fill" : "doc.text")
+                if let marker = FileMarker(file.status, folder: false) {
+                    Image(systemName: marker.symbol)
+                        .foregroundStyle(Color(nsColor: marker.color))
+                        .frame(width: 16).help(marker.description)
+                        .accessibilityLabel(marker.description)
+                } else {
+                    Image(systemName: "doc.text").frame(width: 16).accessibilityHidden(true)
+                }
                 VStack(alignment: .leading, spacing: 5) {
                     Text(verbatim: file.url.lastPathComponent).fontWeight(.medium)
+                        .foregroundStyle(file.url == snapshot.change.url ? Color.accentColor : Color.primary)
                         .lineLimit(2).truncationMode(.middle).help(file.path)
                     if file.path.contains("/") {
                         Text(verbatim: (file.path as NSString).deletingLastPathComponent)
@@ -573,8 +579,11 @@ private struct PullFileRow: View {
                     Label(String(count), systemImage: "bubble.left").foregroundStyle(.secondary)
                 }
                 Image(systemName: "chevron.forward").foregroundStyle(.tertiary)
-            }.contentShape(Rectangle()).multilineTextAlignment(.leading)
+            }
+            .frame(minHeight: ReaderChrome.actionSize)
+            .contentShape(Rectangle()).multilineTextAlignment(.leading)
         }.buttonStyle(.plain).reviewHover()
+            .accessibilityAddTraits(file.url == snapshot.change.url ? .isSelected : [])
             .task {
                 guard file.url != snapshot.change.url, file.status == .modified || file.status == .renamed,
                     let base = snapshot.baseCommit, let head = snapshot.currentCommit

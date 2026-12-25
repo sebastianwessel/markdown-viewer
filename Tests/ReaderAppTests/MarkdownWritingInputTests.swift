@@ -117,7 +117,7 @@ final class MarkdownWritingInputTests: XCTestCase {
         XCTAssertTrue(MarkdownWritingChooser.commands(matching: "mermaid", allowInsert: false).isEmpty)
     }
 
-    func testNativeChooserFiltersDismissesAndAcceptsWithoutStealingFocus() throws {
+    func testNativeChooserFiltersDismissesAndAcceptsWithoutStealingFocus() async throws {
         let view = view("")
         let window = NSWindow(contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)
         window.contentView = view
@@ -134,7 +134,7 @@ final class MarkdownWritingInputTests: XCTestCase {
                     isARepeat: false, keyCode: code))
             view.keyDown(with: event)
         }
-        type("/bold")
+        type("/")
         XCTAssertTrue(window.firstResponder === view)
         XCTAssertEqual(window.childWindows?.count, 1)
         let panel = try XCTUnwrap(window.childWindows?.first?.contentView)
@@ -142,6 +142,16 @@ final class MarkdownWritingInputTests: XCTestCase {
         if #available(macOS 26, *) { XCTAssertTrue(panel is NSGlassEffectView) }
         func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
         let list = try XCTUnwrap(descendants(panel).compactMap { $0 as? NSTableView }.first)
+        XCTAssertGreaterThan(list.numberOfRows, 1)
+        try key(126)
+        XCTAssertEqual(list.selectedRow, list.numberOfRows - 1)
+        try key(125)
+        XCTAssertEqual(list.selectedRow, 0)
+        try await captureExploreWindow(XCTUnwrap(panel.window), named: "writing-slash-commands")
+        type("bold")
+        XCTAssertEqual(list.numberOfRows, 1)
+        XCTAssertEqual(list.selectedRow, 0)
+        XCTAssertTrue(window.firstResponder === view)
         XCTAssertEqual(list.rowHeight, ReaderChrome.actionSize)
         XCTAssertTrue(list.visibleRect.intersects(list.rect(ofRow: 0)))
         let row = try XCTUnwrap(list.view(atColumn: 0, row: 0, makeIfNecessary: true))

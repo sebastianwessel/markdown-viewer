@@ -4,6 +4,7 @@
 "find" = "Find a topic, comment or file";
 "select" = "Select topic";
 "deselect" = "Deselect topic";
+"ask" = "Ask about topic";
 "actions" = "Topic actions";
 "assign" = "Set Topic…";
 "rename" = "Rename Topic…";

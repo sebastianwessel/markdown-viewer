@@ -94,7 +94,7 @@ final class GitHubReviewSheet: NSObject, NSWindowDelegate, NSMenuItemValidation,
         picker.isEnabled = false
         picker.autoenablesItems = false
         summary.target = self
-        summary.action = #selector(showPayload)
+        summary.action = #selector(changeSummary)
         summary.isEnabled = false
         pending.state = .off
         pending.target = self
@@ -128,7 +128,7 @@ final class GitHubReviewSheet: NSObject, NSWindowDelegate, NSMenuItemValidation,
 
         let buttons = ReviewSheetLayout.footer(
             leading: [open], progress: progress, cancel: cancel, primary: action)
-        let stack = NSStackView(views: [account, picker, pullTitle, branch, status, spacer])
+        let stack = NSStackView(views: [account, picker, pullTitle, branch, status, summary, spacer])
         ReviewSheetLayout.install(stack, in: panel)
         text.isEditable = false
         text.isSelectable = true
@@ -156,7 +156,6 @@ final class GitHubReviewSheet: NSObject, NSWindowDelegate, NSMenuItemValidation,
             self.editor = editor
         }
         stack.addArrangedSubview(scroll)
-        stack.addArrangedSubview(summary)
         scroll.setContentHuggingPriority(.defaultLow, for: .vertical)
         scroll.heightAnchor.constraint(greaterThanOrEqualToConstant: 120).isActive = true
         stack.addArrangedSubview(pending)
@@ -178,18 +177,20 @@ final class GitHubReviewSheet: NSObject, NSWindowDelegate, NSMenuItemValidation,
         pullTitle.toolTip = pullTitle.stringValue
         pullTitle.isHidden = picker.isEnabled || selected == nil
         branch.isHidden = selected == nil
-        introduction.isHidden = !editing
-        pending.isHidden = !editing
+        let needsSummary = editing && preview?.comments.isEmpty == true && summary.state != .on
+        introduction.isHidden = !editing || needsSummary
+        pending.isHidden = !editing || needsSummary
         summary.isHidden = !editing || (preview?.unmatched.isEmpty ?? true)
-        previewTools.isHidden = !editing
+        previewTools.isHidden = !editing || (needsSummary && revise.isHidden && suggest.isHidden)
         action.isHidden = !editing && !composing
-        scroll.isHidden = preview == nil
+        scroll.isHidden = preview == nil || needsSummary
         spacer.isHidden = !scroll.isHidden || composing
         let compact = scroll.isHidden && !composing
-        panel.contentMinSize = NSSize(width: 540, height: compact ? 210 : 510)
+        let compactHeight = max(210, compact ? panel.contentView?.fittingSize.height ?? 0 : 0)
+        panel.contentMinSize = NSSize(width: 540, height: compact ? compactHeight : 510)
         let size = panel.contentLayoutRect.size
         if compact || size.height < 540 {
-            panel.setContentSize(NSSize(width: size.width, height: compact ? 210 : 540))
+            panel.setContentSize(NSSize(width: size.width, height: compact ? compactHeight : 540))
         }
     }
 
@@ -331,8 +332,7 @@ final class GitHubReviewSheet: NSObject, NSWindowDelegate, NSMenuItemValidation,
                 suggest.isEnabled = true
                 revise.isEnabled = true
                 updateSuggestions()
-                updatePresentation(editing: true)
-                showPayload()
+                changeSummary()
             } catch { failure(error) }
         }
     }
@@ -373,12 +373,22 @@ final class GitHubReviewSheet: NSObject, NSWindowDelegate, NSMenuItemValidation,
             introduction: introduction.stringValue)
     }
 
+    @objc private func changeSummary() {
+        showPayload()
+        updatePresentation(editing: true)
+        panel.contentView?.layoutSubtreeIfNeeded()
+    }
+
     @objc private func showPayload() {
         guard let preview, pending.isEnabled else { return }
         let payload = outgoing
         let submit = pending.state == .off
         action.title = gitHubReviewString(submit ? "submit" : "Create Pending Review")
-        status.stringValue = gitHubReviewString(submit ? "submitHelp" : "previewHelp")
+        status.stringValue = gitHubReviewString(
+            payload == nil
+                ? (preview.unmatched.isEmpty ? "noFeedback" : "noLines")
+                : (submit ? "submitHelp" : "previewHelp"))
+        format.isHidden = payload == nil
         if let payload, format.selectedSegment == 0 {
             let result = NSMutableAttributedString()
             func append(_ location: String, _ body: String) {
@@ -396,7 +406,7 @@ final class GitHubReviewSheet: NSObject, NSWindowDelegate, NSMenuItemValidation,
             for item in payload.comments { append(item.location, item.body) }
             text.textStorage?.setAttributedString(result)
         } else {
-            text.string = payload?.text ?? gitHubReviewString(preview.unmatched.isEmpty ? "noFeedback" : "noLines")
+            text.string = payload?.text ?? ""
             text.font = .monospacedSystemFont(ofSize: 13, weight: .regular)
             text.textColor = .textColor
         }

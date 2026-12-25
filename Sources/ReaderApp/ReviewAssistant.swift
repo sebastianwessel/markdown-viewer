@@ -1477,7 +1477,7 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         composer.showReply(
             replying, files: scope == .project ? project?.files ?? [] : [], names: selectedFileNames,
             canIncludeReplyFiles: canIncludeReplyFiles, pending: pending != nil, busy: busy, stale: stale)
-        destination.render(busy: busy, showingFiles: showingFiles, defaults: services.defaults)
+        destination.render(busy: busy, defaults: services.defaults)
         #if !APP_STORE
             updateSharingControl()
         #endif
@@ -1530,7 +1530,6 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
 
     private func updateControls() {
         defer {
-            panel.updateComposer()
             updateBriefStatus()
             updateExplorationReadiness()
         }
@@ -1561,7 +1560,7 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
                 : recheck
                     ? assistantDecisionString("recheckQuestion")
                     : assistantString(offer ? "focused.limit" : actionTitle),
-            offer: (!hasQuestion || offer) && canSuggest && !(exploring && history),
+            offer: (!hasQuestion || offer) && canSuggest && !(exploring && history) && composer.recovery == nil,
             canSuggestEdits: edits && !panel.transcript.offersPreparation,
             canReset: !busy && provider != nil && (approved || history || hasQuestion || analysis.isAnalysis),
             canChangeProvider: canChangeProvider)
@@ -1574,7 +1573,7 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         let activity = afterDiscovery.isPending ? discovery : request?.activity
         panel.showProgress(request?.awaitingPermission == true ? nil : discovery ?? activity)
         composer.showSubmission(
-            activity: activity, blocked: blocked, stale: staleSource,
+            activity: activity, blocked: blocked, stale: staleSource, exploring: exploring,
             hasRecentContext: conversation.hasRecentContext(scope: scope, provider: provider))
     }
 
@@ -1752,9 +1751,12 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
     }
 
     func textView(_ textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
-        guard commandSelector == #selector(NSResponder.insertNewline(_:)), !textView.hasMarkedText() else {
-            return false
+        guard textView === panel.question, !editingDraft else { return false }
+        if commandSelector == #selector(NSResponder.cancelOperation(_:)), request != nil || afterDiscovery.isPending {
+            sendOrStop()
+            return true
         }
+        guard commandSelector == #selector(NSResponder.insertNewline(_:)) else { return false }
         if copyOnly || NSApp.currentEvent?.modifierFlags.contains(.shift) == true {
             textView.insertNewlineIgnoringFieldEditor(nil)
         } else if request == nil && panel.submit.isEnabled {
@@ -1983,7 +1985,7 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
             composer.setDraft(restore.text, selection: restore.selection)
         }
         composer.notice = failure?.message ?? key.map(assistantString)
-        composer.recovery = failure?.recovery
+        composer.failure = failure
         render()
         if isShowingChat, !isDocked || panel.question.window?.firstResponder === panel.question {
             panel.question.window?.makeFirstResponder(panel.question)

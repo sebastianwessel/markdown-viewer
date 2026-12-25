@@ -164,6 +164,7 @@
 "model.use" = "Modell verwenden";
 "model.cost" = "Zugang und Kosten hängen vom Konto ab.";
 "model.reset" = "Anbieterstandard wiederherstellen";
+"model.invalidFormat" = "Prüfe die Modell-ID, zum Beispiel %@.";
 "model.invalid" = "Modell wählen";
 "model.rejected" = "Wähle ein anderes Modell oder einen anderen Denkaufwand oder stelle den Anbieterstandard wieder her.";
 "effort.name" = "Denkaufwand";

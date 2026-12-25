@@ -146,6 +146,8 @@ final class ToolSetupTests: XCTestCase {
                 XCTAssertEqual(discoveries, previous + [state])
             }
             try await captureExploreWindow(window, named: "settings-assistant")
+            settings.navigation.visit(.reading)
+            try await captureExploreWindow(window, named: "settings-reading")
             XCTAssertTrue(defaults.persistentDomain(forName: suite)?.isEmpty ?? true)
         }
 

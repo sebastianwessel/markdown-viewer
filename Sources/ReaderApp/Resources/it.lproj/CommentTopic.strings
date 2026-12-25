@@ -4,6 +4,7 @@
 "find" = "Cerca un argomento, un commento o un file";
 "select" = "Seleziona argomento";
 "deselect" = "Deseleziona argomento";
+"ask" = "Chiedi del tema";
 "actions" = "Azioni per argomento";
 "assign" = "Assegna argomento…";
 "rename" = "Rinomina argomento…";

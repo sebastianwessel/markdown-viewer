@@ -64,10 +64,11 @@ struct PullConversation: Equatable, Sendable {
     }
 
     func matching(_ search: String) -> [Message] {
-        guard !search.isEmpty else { return messages }
+        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return messages }
         return messages.filter {
-            $0.body.localizedCaseInsensitiveContains(search)
-                || $0.login?.localizedCaseInsensitiveContains(search) == true
+            $0.body.localizedStandardContains(query)
+                || $0.login.map { ("@" + $0).localizedStandardContains(query) } == true
         }
     }
     init(comments: [Entry]?, reviews: [Entry]?) {
@@ -144,8 +145,13 @@ struct PullConversationMessage: View {
                 if message.kind == .review { Text(gitHubReviewString("Review summary")) }
                 Spacer()
                 if let url = message.destination(in: target) {
-                    Link(destination: url) { Image(systemName: "arrow.up.right.square") }
+                    Link(destination: url) {
+                        Image(systemName: "arrow.up.right.square")
+                            .frame(width: ReaderChrome.actionSize, height: ReaderChrome.actionSize)
+                            .contentShape(Rectangle())
+                    }.buttonStyle(.plain).reviewHover()
                         .accessibilityLabel(gitHubReviewString("Open on GitHub"))
+                        .help(gitHubReviewString("Open on GitHub"))
                 }
             }.font(.callout).foregroundStyle(.secondary)
             Text(verbatim: message.body).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)

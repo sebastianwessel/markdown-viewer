@@ -18,6 +18,17 @@ func captureExploreWindow(_ window: NSWindow, named name: String) async throws {
         func capture(_ view: NSView, suffix: String) throws {
             let bitmap = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
             view.cacheDisplay(in: view.bounds, to: bitmap)
+            // Detached system materials cache with an empty backdrop. Use the
+            // actual window color behind transparent pixels so labels stay legible.
+            if let context = NSGraphicsContext(bitmapImageRep: bitmap) {
+                NSGraphicsContext.saveGraphicsState()
+                NSGraphicsContext.current = context
+                view.effectiveAppearance.performAsCurrentDrawingAppearance {
+                    NSColor.windowBackgroundColor.setFill()
+                    NSRect(origin: .zero, size: bitmap.size).fill(using: .destinationOver)
+                }
+                NSGraphicsContext.restoreGraphicsState()
+            }
             let png = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
             try png.write(to: folder.appendingPathComponent(name + suffix + ".png"))
         }
@@ -35,6 +46,14 @@ func captureExploreWindow(_ window: NSWindow, named name: String) async throws {
     try shot.run()
     shot.waitUntilExit()
     XCTAssertEqual(shot.terminationStatus, 0)
+}
+
+@MainActor
+func captureAlert(_ alert: NSAlert, named name: String) async throws {
+    guard ProcessInfo.processInfo.environment["MD_EXPLORE_CAPTURE"]?.isEmpty == false else { return }
+    alert.layout()
+    defer { alert.window.orderOut(nil) }
+    try await captureExploreWindow(alert.window, named: name)
 }
 
 @MainActor

@@ -413,6 +413,7 @@ final class AssistantTranscript: NSScrollView, NSTextViewDelegate, NSMenuItemVal
         guard rect.intersects(textView.visibleRect) else { return false }
         citationPreview?.close()
         let popover = NSPopover()
+        popover.animates = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         popover.behavior = .transient
         let view = CitationPreview(file: file, quote: item.quote) { [weak self, weak popover] in
             guard let self, let popover, self.citationPreview === popover, popover.isShown else { return }

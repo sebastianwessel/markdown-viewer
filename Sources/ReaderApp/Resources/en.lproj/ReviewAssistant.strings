@@ -164,6 +164,7 @@
 "model.use" = "Use Model";
 "model.cost" = "Access and costs depend on your account.";
 "model.reset" = "Restore Provider Defaults";
+"model.invalidFormat" = "Check the model ID. For example, %@";
 "model.invalid" = "Choose Model";
 "model.rejected" = "Choose another model or reasoning level, or restore the provider defaults.";
 "effort.name" = "Reasoning";

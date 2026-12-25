@@ -85,7 +85,11 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
     private let details = NSView()
     private let detailScroll = NSScrollView()
     private lazy var collapsedDetail = detailScroll.heightAnchor.constraint(equalToConstant: 0)
-    private lazy var expandedDetail = details.heightAnchor.constraint(equalTo: notesView.heightAnchor, multiplier: 0.30)
+    private lazy var expandedDetail = details.heightAnchor.constraint(
+        greaterThanOrEqualTo: notesView.heightAnchor, multiplier: 0.30)
+    private lazy var preferredDetail = details.heightAnchor.constraint(
+        equalTo: notesView.heightAnchor, multiplier: 0.30)
+    private lazy var fitMissingNoteList = scroll.heightAnchor.constraint(equalToConstant: 0)
     private let detailText = NSTextView()
     private let editButton = NSButton()
     private let resolveButton = NSButton()
@@ -320,6 +324,8 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
             child.translatesAutoresizingMaskIntoConstraints = false
             notesView.addSubview(child)
         }
+        preferredDetail.priority = .fittingSizeCompression
+        fitMissingNoteList.priority = .defaultHigh
         NSLayoutConstraint.activate([
             addInHeader.trailingAnchor.constraint(equalTo: notesView.trailingAnchor, constant: -ReaderChrome.inset),
             addInHeader.topAnchor.constraint(equalTo: notesView.topAnchor, constant: 4),
@@ -340,6 +346,7 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
             details.leadingAnchor.constraint(equalTo: notesView.leadingAnchor),
             details.trailingAnchor.constraint(equalTo: notesView.trailingAnchor),
             expandedDetail,
+            preferredDetail,
             details.bottomAnchor.constraint(equalTo: actions.topAnchor),
             actions.leadingAnchor.constraint(equalTo: notesView.leadingAnchor),
             actions.trailingAnchor.constraint(equalTo: notesView.trailingAnchor),
@@ -944,6 +951,7 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
         }
         guard compact != collapsedDetail.isActive else { return }
         detailScroll.isHidden = compact
+        preferredDetail.isActive = !compact
         (compact ? expandedDetail : collapsedDetail).isActive = false
         (compact ? collapsedDetail : expandedDetail).isActive = true
     }
@@ -957,6 +965,12 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
         let missing = note.map { !$0.isDocument && !$0.resolved && !canReveal($0) } ?? false
         let hideAttach = !missing || attachSelected == nil
         fitSelectedNote()
+        // A short list can yield its unused space to the missing passage,
+        // the complete comment and recovery instructions. Long lists scroll.
+        if !hideAttach {
+            fitMissingNoteList.constant = table.rect(ofRow: notes.count - 1).maxY + table.rect(ofRow: 0).minY
+        }
+        fitMissingNoteList.isActive = !hideAttach
         guard note != displayedNote || hideAttach != attachButton.isHidden else { return }
         attachButton.isHidden = hideAttach
         displayedNote = note
@@ -973,6 +987,14 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
             systemSymbolName: note.resolved ? "arrow.uturn.backward" : "checkmark.circle",
             accessibilityDescription: resolveTitle)
         let text = NSMutableAttributedString()
+        if !hideAttach {
+            text.append(
+                NSAttributedString(
+                    string: notesUIString("Select the replacement text, then click the link button.") + "\n\n",
+                    attributes: [
+                        .font: NSFont.systemFont(ofSize: 12, weight: .medium), .foregroundColor: NSColor.labelColor,
+                    ]))
+        }
         if !note.comment.isEmpty {
             text.append(
                 NSAttributedString(
@@ -983,10 +1005,9 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
         }
         let passage = note.isDocument ? reviewString("Whole document") : note.anchor.quote
         let context = [revision(of: note), passage].compactMap { $0 }.joined(separator: " · ")
-        let hint = !hideAttach ? "\n" + notesUIString("Select the replacement text, then click the link button.") : ""
         text.append(
             NSAttributedString(
-                string: context + hint,
+                string: context,
                 attributes: [
                     .font: NSFont.systemFont(ofSize: 12), .foregroundColor: NSColor.secondaryLabelColor,
                 ]))
@@ -1124,7 +1145,8 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
         }
         cell.configure(
             title: title, detail: detail, symbol: symbol,
-            help: [revision, note.comment, quote].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n"))
+            help: [revision, note.comment, quote].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n"),
+            warning: !available && !note.resolved ? notesUIString("Check passage") : nil)
         let button = cell.deleteButton
         button.target = self
         button.action = #selector(deleteRow(_:))

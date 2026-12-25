@@ -12,6 +12,12 @@ Fit a short review form to its content. A decision can expand the sheet to revea
 
 Give one clear next step prominence in a detail view. Use ordinary buttons for alternatives. Destructive controls carry the system destructive role and name the consequence. Give warnings a symbol and an explanation. Neither state nor urgency depends on color alone. Keep the primary action and Cancel reachable during resizing, and keep the status of an operation near the action that started it.
 
+In comparisons, group the revision and navigation surfaces in one AppKit glass container. Keep their shapes separate. When the reader asks for two columns in a narrow pane, give the document space before sacrificing legibility. Temporarily hide Outline, an empty automatic Assistant or Files and respect a manual sidebar toggle. Retain the earlier chat, selection and file on return.
+
+Keep a question separate from the source that opens a file. Place a group checkbox beside the question and related actions together below it. In a dialog, separate removing a suggestion from canceling or updating it. Use a warning symbol and name the loss if reducing a table would remove text.
+
+When a chat cannot start, replace the invitation to ask with the reason and one useful recovery action. During a conversation keep the response visible. Place Stop near the composer and keep it available from the keyboard.
+
 ## Show consequences where the work started
 
 After saving, keep the insertion point and the active tab. Reuse the sidebar review action for progress and a short count. Offer the action near the document when the sidebar is collapsed. Show only concerns that need attention. State incomplete coverage even if some findings are available.

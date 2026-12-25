@@ -26,6 +26,83 @@ final class WorkspaceFileTests: XCTestCase {
         return (folder, url)
     }
 
+    func testRenameAndTrashSheetsKeepFolderAndCancelSafely() async throws {
+        try XCTSkipUnless(CGSessionCopyCurrentDictionary() != nil, "Requires an AppKit desktop")
+        let (temporary, _) = try fixture()
+        let root = temporary.appendingPathComponent("Guides", isDirectory: true)
+        let folder = root.appendingPathComponent("Library", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let file = folder.appendingPathComponent("Hours.md")
+        let index = root.appendingPathComponent("Welcome.md")
+        try bytes.write(to: file)
+        try Data("[Opening hours](Library/Hours.md)".utf8).write(to: index)
+        let reader = try ReaderWindow(root: root, document: index)
+        let window = try XCTUnwrap(reader.window)
+        window.setFrameAutosaveName("")
+        reader.showWindow(nil)
+        defer {
+            if let sheet = window.attachedSheet { window.endSheet(sheet, returnCode: .cancel) }
+            reader.close()
+        }
+        let actions = WorkspaceFileActions(writing: WritingSessions()) { [reader] }
+        func wait(_ ready: () -> Bool) async throws {
+            for _ in 0..<400 {
+                if ready() { return }
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            XCTFail("The file action sheet did not finish its transition")
+        }
+        func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+        func inspect(_ sheet: NSWindow, named name: String) async throws -> [NSView] {
+            try await captureExploreWindow(sheet, named: name)
+            let controls = descendants(try XCTUnwrap(sheet.contentView))
+            let detail = controls.compactMap { ($0 as? NSTextField)?.stringValue }.joined(separator: "\n")
+            XCTAssertTrue(detail.contains("Guides/Library"))
+            XCTAssertTrue(detail.contains("Welcome.md"))
+            return controls
+        }
+        func escape(_ sheet: NSWindow) async throws {
+            let event = try XCTUnwrap(
+                NSEvent.keyEvent(
+                    with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                    windowNumber: sheet.windowNumber, context: nil, characters: "\u{1b}",
+                    charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53))
+            XCTAssertTrue(sheet.performKeyEquivalent(with: event))
+            try await wait { window.attachedSheet == nil }
+            XCTAssertEqual(try Data(contentsOf: file), bytes)
+            XCTAssertEqual(reader.documentURL, index)
+        }
+
+        actions.request(.rename, url: file, from: reader)
+        try await wait { window.attachedSheet?.firstResponder is NSTextView }
+        let rename = try XCTUnwrap(window.attachedSheet)
+        let controls = try await inspect(rename, named: "workspace-rename")
+        let editor = try XCTUnwrap(rename.firstResponder as? NSTextView)
+        let stem = (editor.string as NSString).range(of: "Hours")
+        try await wait { editor.selectedRange() == stem }
+        editor.insertText("Hours:Closed", replacementRange: stem)
+        let button = try XCTUnwrap(
+            controls.compactMap { $0 as? NSButton }.first { $0.title == localized("rename", table: "FileActions") })
+        button.performClick(nil)
+        try await wait { window.attachedSheet != nil && window.attachedSheet !== rename }
+        let retry = try XCTUnwrap(window.attachedSheet)
+        let fields = try await inspect(retry, named: "workspace-rename-invalid").compactMap { $0 as? NSTextField }
+        let warning = WorkspaceFile.Failure.invalidName.localizedDescription
+        XCTAssertTrue(fields.contains { $0.stringValue.contains(warning) })
+        XCTAssertTrue(fields.contains { $0.isEditable && $0.stringValue == "Hours:Closed.md" })
+        try await escape(retry)
+
+        actions.request(.trash, url: file, from: reader)
+        try await wait { window.attachedSheet != nil }
+        let trash = try XCTUnwrap(window.attachedSheet)
+        let buttons = try await inspect(trash, named: "workspace-trash").compactMap { $0 as? NSButton }
+        let remove = try XCTUnwrap(buttons.first { $0.title == localized("trash", table: "Files") })
+        XCTAssertTrue(remove.hasDestructiveAction)
+        XCTAssertTrue(remove.keyEquivalent.isEmpty)
+        XCTAssertFalse(trash.defaultButtonCell === remove.cell)
+        try await escape(trash)
+    }
+
     func testRenameRefreshesEveryReaderSelectionAndHistory() async throws {
         let (root, url) = try fixture()
         let sibling = root.appendingPathComponent("Other.md")

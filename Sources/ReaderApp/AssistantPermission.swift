@@ -59,7 +59,7 @@
                     of: "%@", with: destination)
             let size = ByteCountFormatter.string(fromByteCount: Int64(content.utf8.count), countStyle: .file)
             alert.informativeText = [
-                provider.title + " · " + context + " · " + size,
+                provider.title + " · " + size + " · " + context,
                 assistantString(
                     "Your question, selected content and recent messages can include personal data. Your organization may route or log requests."
                 ),
@@ -104,6 +104,7 @@
             let controller = NSViewController()
             controller.view = stack
             let popover = NSPopover()
+            popover.animates = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
             popover.behavior = .transient
             popover.contentViewController = controller
             popover.contentSize = stack.fittingSize

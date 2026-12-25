@@ -515,8 +515,9 @@ final class GitInspectionTests: XCTestCase {
         XCTAssertFalse(pathFrame.intersects(modeFrame))
         let header = try XCTUnwrap(
             ([accessory] + descendants(of: accessory)).compactMap { $0 as? ComparisonHeader }.first)
-        let group = try XCTUnwrap(header.subviews.first { modeControl.isDescendant(of: $0) })
-        XCTAssertEqual(group.frame.midX, header.bounds.midX, accuracy: 1)
+        let group = try XCTUnwrap(
+            descendants(of: header).first { $0 is NSGlassEffectView && modeControl.isDescendant(of: $0) })
+        XCTAssertEqual(group.convert(group.bounds, to: header).midX, header.bounds.midX, accuracy: 1)
 
         func selectSegment(_ key: String, _ index: Int, revision: String? = nil) throws {
             let label = (revision.map { localized($0) + " · " } ?? "") + reviewControlsString(key)

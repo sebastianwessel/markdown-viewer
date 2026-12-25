@@ -69,7 +69,7 @@ struct TranscriptEvidenceView: View {
 }
 
 private struct DecisionControls: View {
-    @ObservedObject var decision: SuggestionDecision
+    let decision: SuggestionDecision
     let action: EvidenceAction
     @Environment(\.colorScheme) private var appearance
     private var detail: Color { (appearance == .dark ? Color.white : Color.black).opacity(0.8) }

@@ -45,7 +45,7 @@
 "replyUncertain" = "GitHub potrebbe aver ricevuto la risposta. Controlla la discussione prima di inviarla di nuovo.";
 "replyRejected" = "GitHub ha rifiutato la risposta. Verifica l’accesso e riprova.";
 "commentsUnavailable" = "Commenti non disponibili";
-"commentCount" = "%ld commenti PR";
+"commentCount" = "Commenti PR (%ld)";
 "applySuggestion" = "Applica suggerimento";
 "suggestionApplied" = "Suggerimento applicato";
 "suggestionStale" = "La bozza o il file sono cambiati. Riapri il feedback.";
@@ -62,7 +62,7 @@
 "resolved" = "Risolta";
 "resolve" = "Risolvi su GitHub";
 "reopen" = "Riapri su GitHub";
-"threadCount" = "%ld commenti · %ld discussioni aperte";
+"threadCount" = "Commenti (%ld) · Discussioni aperte (%ld)";
 "changingThread" = "Aggiornamento della discussione su GitHub…";
 "threadResolved" = "Discussione risolta su GitHub.";
 "threadReopened" = "Discussione riaperta su GitHub.";

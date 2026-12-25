@@ -487,6 +487,7 @@ final class PullRequestWorkspaceTests: XCTestCase {
         let message = GitHubReviewError.stale.message(for: 42)
         XCTAssertTrue(descendants(content).compactMap { $0 as? NSTextField }.contains { $0.stringValue == message })
         XCTAssertEqual(host.rootView?.canRespond, false)
+        try await captureExploreWindow(panel, named: "pr-comments-stale")
         let staleRequests = checkout.requests
         let item = try XCTUnwrap(rows.comments.items.first)
         edit(item)
@@ -825,9 +826,38 @@ final class PullRequestWorkspaceTests: XCTestCase {
         XCTAssertEqual(current.path, "docs/Guide.md")
         XCTAssertEqual(current.line, 7)
         XCTAssertFalse(current.previous)
+        XCTAssertEqual(current.caption, gitHubReviewString("Current") + " · 7")
+        var range = current
+        range.startLine = 3
+        XCTAssertEqual(range.caption, gitHubReviewString("Current") + " · 3–7")
         let previous = try XCTUnwrap(comments.items.last?.anchor(in: comments))
         XCTAssertTrue(previous.previous)
         XCTAssertEqual(previous.line, 8)
+        XCTAssertEqual(previous.caption, gitHubReviewString("Previous") + " · 8")
+    }
+
+    func testBrowserOnlyCommentsShowTheCurrentDiffPositionUntilOutdated() async throws {
+        let checkout = Checkout()
+        let current = comment.merging(["path": "config.yml", "line": 28, "original_line": 20]) { _, value in value }
+        checkout.comments = [
+            current,
+            current.merging(["id": 20, "side": "LEFT", "start_side": "LEFT", "start_line": 25]) { _, value in value },
+            current.merging(["id": 21, "commit_id": otherID]) { _, value in value },
+        ]
+        let comments = try await checkout.client().inlineComments(target())
+        XCTAssertTrue(comments.canCompare)
+        XCTAssertEqual(
+            comments.items.compactMap { $0.caption(on: comments.pull) },
+            [
+                gitHubReviewString("Current") + " · 28",
+                gitHubReviewString("Previous") + " · 25–28",
+                pullRequestString("original") + " · 20",
+            ])
+        for item in comments.items {
+            XCTAssertNil(item.anchor(in: comments))
+            XCTAssertFalse(comments.hasEditablePassage(item))
+            XCTAssertNotNil(item.destination(for: comments.target))
+        }
     }
 
     func testAmbiguousAndUnsafeReferencesAreBrowserOnly() async throws {

@@ -303,11 +303,14 @@ final class ReaderToolbar: NSObject, NSToolbarDelegate {
             let representation: NSToolbarItemGroup.ControlRepresentation =
                 available - reserved < labelWidth ? .collapsed : .expanded
             if item.controlRepresentation != representation { item.controlRepresentation = representation }
+            // In the smallest title bar even a collapsed, translated Work
+            // label can push Save into overflow. Keep the menu labels.
+            item.useCompactSymbols(destinations.map(\.symbol), when: hasFileToolbar && available < 520)
         }
         guard let group = changesItem, !group.isHidden else { return }
         let representation: NSToolbarItemGroup.ControlRepresentation = available >= 660 ? .expanded : .collapsed
         if group.controlRepresentation != representation { group.controlRepresentation = representation }
-        writer?.updateWritingStylePicker(compact: available < 610)
+        writer?.updateWritingToolbarLayout(compact: available < 610)
         // Move the entire history group to overflow before sacrificing
         // document controls. Keep the path and its edited indicator visible.
         let history = window.toolbar?.items.first { $0.itemIdentifier == Self.historyID }

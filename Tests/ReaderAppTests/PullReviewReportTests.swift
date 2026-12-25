@@ -92,6 +92,62 @@ final class PullReviewReportTests: XCTestCase {
         return list
     }
 
+    func testConversationCountsAndSearchKeepTheQuestionAndLaterCorrectionTogether() async throws {
+        let report = report()
+        let root = message(1, "shop", "Which entrance should the courier use on Friday?")
+        let earlier = message(2, "buyer", "Please use the café entrance.", parent: 1)
+        let latest = message(3, "dispatch", "Correction for Friday. Use the loading dock after 10 am.", parent: 1)
+        let resolved = message(4, "shop", "Should the desk request a signature?")
+        let general = PullConversation(
+            comments: [
+                .init(
+                    id: 5, user: .init(login: "planning"), state: nil, body: "Please confirm by Thursday.",
+                    createdAt: nil, submittedAt: nil)
+            ], reviews: [])
+        var list = try comments(report, [])
+        list.conversation = general
+        report.update(list, failed: false)
+        XCTAssertEqual(list.help(canEdit: false), gitHubReviewString("conversation"))
+        XCTAssertEqual(report.status, String(format: pullRequestString("commentCount"), 1))
+        XCTAssertEqual(general.matching(" @PLANNING ").map(\.number), [5])
+        list = try comments(report, [root, earlier, latest, resolved], resolved: [1: false, 4: true])
+        list.conversation = general
+        report.update(list, failed: false)
+        XCTAssertEqual(report.status, String(format: pullRequestString("threadCount"), 5, 1))
+        XCTAssertTrue(list.hasEditablePassage(root))
+        XCTAssertFalse(list.hasEditablePassage(resolved))
+        XCTAssertEqual(
+            try comments(report, [resolved], resolved: [4: true]).help(canEdit: true), pullRequestString("replyHelp"))
+        for search in [" @buyer ", "CAFE"] {
+            XCTAssertEqual(list.matching(search).map(\.id), [1, 2, 3])
+            XCTAssertEqual(report.matching(report.conversations, search: search).map(\.id), [1])
+        }
+        XCTAssertTrue(list.matching("signature", openOnly: true).isEmpty)
+        XCTAssertEqual(list.matching(" @shop ", openOnly: true).map(\.id), [1, 2, 3])
+
+        guard ProcessInfo.processInfo.environment["MD_EXPLORE_CAPTURE"] != nil else { return }
+        _ = NSApplication.shared
+        let host = InspectorHost(
+            rootView: PullReviewReportView(
+                report: report, summary: ReviewSummaryModel(), openFile: { _ in }, comments: {}, inspect: { _ in },
+                analyze: nil, reply: { _, _ in }, reviewDecision: { _ in }, refresh: {}, changeResolution: { _ in },
+                close: {}, commentsOnly: true, askAssistant: { _ in }, editComment: { _ in }, askConversation: { _ in })
+        )
+        host.sizingOptions = []
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 820, height: 750),
+            styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.appearance = NSAppearance(named: .aqua)
+        window.contentView = host
+        try await captureExploreWindow(window, named: "pull-comments-thread")
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.setContentSize(NSSize(width: 350, height: 720))
+        report.browsing.filter = "@buyer"
+        try await captureExploreWindow(window, named: "pull-comments-filter-narrow")
+    }
+
     func testLocalEditingRequiresAnOpenThreadOnTheVerifiedAuthorsCheckout() throws {
         let head = String(repeating: "a", count: 40)
         let pull = GitHubReviewClient.Pull(

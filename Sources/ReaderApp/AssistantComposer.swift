@@ -13,8 +13,9 @@ final class AssistantComposer {
     private let destination: AssistantDestination
     private var provider: AssistantModel? { destination.provider }
     private var copyOnly: Bool { destination.copyOnly }
-    var recovery: AssistantFailure.Recovery?
-    var notice: String? { didSet { recovery = nil } }
+    var failure: AssistantFailure?
+    var recovery: AssistantFailure.Recovery? { failure?.recovery }
+    var notice: String? { didSet { failure = nil } }
 
     init(panel: AssistantPanel, destination: AssistantDestination) {
         self.panel = panel
@@ -151,7 +152,8 @@ final class AssistantComposer {
     }
 
     func showSubmission(
-        activity: String?, blocked: Bool, stale: StaleSource?, hasRecentContext: @autoclosure () -> Bool
+        activity: String?, blocked: Bool, stale: StaleSource?, exploring: Bool,
+        hasRecentContext: @autoclosure () -> Bool
     ) {
         let busy = activity != nil
         let title = submitTitle(busy: busy)
@@ -159,8 +161,23 @@ final class AssistantComposer {
         let canSend = stale == nil && !blocked && !destination.scanning && (provider != nil || copyOnly)
         panel.submit.isEnabled = busy || (canSend && !oversized && !draft.isEmpty)
         let state = status(activity: activity, blocked: blocked, stale: stale, hasRecentContext: hasRecentContext)
-        if panel.status.stringValue != state.message { panel.status.stringValue = state.message }
+        let changed = panel.status.stringValue != state.message
+        if changed { panel.status.stringValue = state.message }
         if let action = state.action, panel.recovery.title != action { panel.recovery.title = action }
         panel.recovery.isHidden = state.action == nil
+        let issue: AssistantPanel.Issue?
+        if stale != nil {
+            issue = .stale
+        } else if busy || provider == nil {
+            issue = nil
+        } else if blocked {
+            issue = .blocked
+        } else {
+            issue = failure != nil ? .failed : nil
+        }
+        panel.updateComposer(exploring: exploring, issue: issue)
+        if changed && issue != nil {
+            NSAccessibility.post(element: panel.status, notification: .valueChanged)
+        }
     }
 }

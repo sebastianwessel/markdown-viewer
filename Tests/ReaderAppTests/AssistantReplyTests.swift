@@ -182,6 +182,7 @@ final class AssistantReplyTests: XCTestCase {
         XCTAssertTrue(panel.question.string.isEmpty)
         XCTAssertTrue(panel.recovery.isHidden)
         XCTAssertNil(chat.proposalReview)
+        try await captureExploreWindow(panel, named: "assistant-clarification")
         panel.question.string = "Use the full form in both editions."
         chat.textDidChange(Notification(name: NSText.didChangeNotification, object: panel.question))
         try send(panel.submit)
@@ -216,12 +217,17 @@ final class AssistantReplyTests: XCTestCase {
         XCTAssertEqual(panel.question.string, answer)
         XCTAssertEqual(panel.status.stringValue, replyString("unverified"))
         XCTAssertFalse(panel.recovery.isHidden)
+        XCTAssertFalse(panel.recovery.isHiddenOrHasHiddenAncestor)
+        XCTAssertTrue(panel.recovery.isDescendant(of: panel.welcome))
+        XCTAssertFalse(panel.replyTitle.isHiddenOrHasHiddenAncestor)
+        try await captureExploreWindow(panel, named: "assistant-unverified-edit")
         XCTAssertEqual(calls, 1)
         XCTAssertNil(chat.proposalReview)
         try send(panel.recovery)
         try await wait { panel.ready }
         XCTAssertEqual(calls, 2)
         XCTAssertTrue(panel.recovery.isHidden)
+        XCTAssertTrue(panel.welcome.isHidden)
         XCTAssertEqual(chat.analysis.findings.items.filter(\.isProposal).count, 1)
         XCTAssertEqual(try Data(contentsOf: urls.first), Data(line.utf8))
     }

@@ -107,7 +107,7 @@
         var symbol: String {
             switch self {
             case .ready, .signedIn: return "checkmark.circle.fill"
-            case .installed: return "checkmark.circle"
+            case .installed: return "shippingbox"
             case .missing: return "arrow.down.circle"
             case .signedOut: return "person.crop.circle.badge.questionmark"
             case .unavailable: return "questionmark.circle"

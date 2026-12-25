@@ -1208,6 +1208,7 @@ final class NavigationStateCoherenceTests: XCTestCase {
             XCTAssertEqual(session.timeline.bar.intrinsicContentSize.height, 32)
             XCTAssertNotNil(session.timeline.bar.superview)
             XCTAssertEqual(session.timeline.count, 2)
+            try await captureExploreWindow(window, named: "history-passage-slim")
             controller.showParagraphHistory()
             try await waitUntil { session.timeline.focused && session.timeline.bar.intrinsicContentSize.height > 32 }
             session.timeline.bar.onSelect?(0)
@@ -1215,6 +1216,7 @@ final class NavigationStateCoherenceTests: XCTestCase {
             XCTAssertFalse(session.isActive)
             XCTAssertTrue(session.focusedReader.textView.string.contains("20 seconds"))
             XCTAssertTrue(text.string.contains("30 seconds"))
+            try await captureExploreWindow(window, named: "history-passage-expanded")
             XCTAssertTrue(window.title.contains(timelineString("earlier")))
             XCTAssertNil(window.representedURL)
             XCTAssertNil(controller.availableOriginalURL)

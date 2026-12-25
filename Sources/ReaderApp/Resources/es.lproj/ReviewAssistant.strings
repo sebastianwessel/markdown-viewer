@@ -164,6 +164,7 @@
 "model.use" = "Usar modelo";
 "model.cost" = "El acceso y los costes dependen de tu cuenta.";
 "model.reset" = "Restaurar ajustes por omisión del proveedor";
+"model.invalidFormat" = "Revisa el ID del modelo, por ejemplo, %@.";
 "model.invalid" = "Elegir modelo";
 "model.rejected" = "Elige otro modelo o nivel de razonamiento o restaura los ajustes por omisión del proveedor.";
 "effort.name" = "Razonamiento";

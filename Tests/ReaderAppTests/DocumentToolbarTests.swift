@@ -168,6 +168,9 @@ final class DocumentToolbarTests: XCTestCase {
                 try await Task.sleep(for: .milliseconds(10))
             }
             let size = view.bounds.size
+            if let panel = view.window {
+                try await captureExploreWindow(panel, named: expectCompact ? "properties-brief" : "properties-scrolled")
+            }
             properties.update(nil)
             return size
         }

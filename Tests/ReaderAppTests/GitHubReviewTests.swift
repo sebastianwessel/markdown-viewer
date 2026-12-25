@@ -602,6 +602,7 @@ extension GitHubReviewTests {
         let editor = try XCTUnwrap(controls.compactMap { $0 as? NSHostingView<GitHubOutgoingComments> }.first)
         XCTAssertFalse(editor.isHiddenOrHasHiddenAncestor)
         XCTAssertTrue(editor.rootView.composer.messages.isEmpty)
+        try await captureExploreWindow(panel, named: "github-review-private-copy")
         XCTAssertTrue(fixture.posts.isEmpty)
     }
 
@@ -635,6 +636,7 @@ extension GitHubReviewTests {
         XCTAssertEqual(picker.numberOfItems, 3)
         XCTAssertEqual(picker.titleOfSelectedItem, gitHubReviewString("choosePull"))
         XCTAssertEqual(picker.itemArray.dropFirst().map(\.tag), [42, 51])
+        try await captureExploreWindow(panel, named: "github-review-choose-pull")
         let visible = descendants(content).filter { !$0.isHiddenOrHasHiddenAncestor }
         XCTAssertFalse(visible.contains { ($0 as? NSButton)?.title == gitHubReviewString("submit") })
         XCTAssertFalse(visible.contains { $0 is NSSegmentedControl })
@@ -691,11 +693,21 @@ extension GitHubReviewTests {
         let remove = try XCTUnwrap(buttons.first { $0.title == gitHubReviewString("removeSuggestion") })
         let input = try XCTUnwrap(views.compactMap { $0 as? ReviewDraftTextView }.first)
         XCTAssertTrue(remove.hasDestructiveAction)
+        let cancel = try XCTUnwrap(buttons.first { $0.title == reviewString("Cancel") })
+        sheet.contentView?.layoutSubtreeIfNeeded()
+        let footer = [remove, cancel, update].map { $0.convert($0.bounds, to: sheet.contentView) }
+        XCTAssertTrue(footer.allSatisfy { $0.minY <= footer[0].midY && $0.maxY >= footer[0].midY })
+        XCTAssertFalse(footer[0].intersects(footer[1]))
+        XCTAssertFalse(footer[1].intersects(footer[2]))
+        XCTAssertTrue(remove.keyEquivalent.isEmpty)
+        XCTAssertEqual(cancel.keyEquivalent, "\u{1b}")
+        XCTAssertEqual(input.accessibilityPlaceholderValue(), pullRequestString("deleteLines"))
         XCTAssertEqual(update.keyEquivalentModifierMask, [.command])
         XCTAssertFalse(update.isEnabled)
         input.string = "New replacement"
         input.didChangeText()
         XCTAssertTrue(update.isEnabled)
+        try await captureExploreWindow(sheet, named: "github-review-suggestion")
         input.string = "A replacement"
         input.didChangeText()
         XCTAssertFalse(update.isEnabled)
@@ -729,6 +741,7 @@ extension GitHubReviewTests {
         XCTAssertEqual(Set(titles), [gitHubReviewString("Open on GitHub"), gitHubReviewString("Done")])
         XCTAssertFalse(visible.contains { $0 is NSSegmentedControl || $0 is NSTextView })
         XCTAssertLessThan(sheet.panel.contentLayoutRect.height, 300)
+        try await captureExploreWindow(sheet.panel, named: "github-review-pending")
         XCTAssertTrue(fixture.posts.isEmpty)
     }
 
@@ -753,22 +766,39 @@ extension GitHubReviewTests {
         func descendants(_ view: NSView) -> [NSView] {
             [view] + view.subviews.flatMap(descendants)
         }
+        let includeTitle = String(format: gitHubReviewString("includeSummary"), 1)
         for _ in 0..<150 {
-            if descendants(content).contains(where: { ($0 as? NSButton)?.title.contains("(1)") == true }) { break }
+            if descendants(content).contains(where: { ($0 as? NSButton)?.title == includeTitle }) { break }
             try await Task.sleep(nanoseconds: 20_000_000)
         }
         let controls = descendants(content).compactMap { $0 as? NSButton }
         let submit = try XCTUnwrap(controls.first { $0.title == gitHubReviewString("submit") })
         XCTAssertFalse(submit.isEnabled)
         XCTAssertEqual(submit.keyEquivalentModifierMask, [.command])
-        let include = try XCTUnwrap(controls.first { $0.title.contains("(1)") })
+        let include = try XCTUnwrap(controls.first { $0.title == includeTitle })
         XCTAssertEqual(include.state, .off)
+        let pending = try XCTUnwrap(controls.first { $0.title == gitHubReviewString("pendingOption") })
+        XCTAssertTrue(pending.isHiddenOrHasHiddenAncestor)
+        XCTAssertTrue(
+            descendants(content).contains {
+                ($0 as? NSTextField)?.stringValue == gitHubReviewString("noLines") && !$0.isHiddenOrHasHiddenAncestor
+            })
+        let format = try XCTUnwrap(descendants(content).compactMap { $0 as? NSSegmentedControl }.first)
+        XCTAssertTrue(format.isHiddenOrHasHiddenAncestor)
+        try await captureExploreWindow(panel, named: "github-review-unmatched")
         include.performClick(nil)
         XCTAssertTrue(submit.isEnabled)
+        XCTAssertFalse(pending.isHiddenOrHasHiddenAncestor)
+        XCTAssertFalse(format.isHiddenOrHasHiddenAncestor)
         let text = try XCTUnwrap(descendants(content).compactMap { $0 as? NSTextView }.first)
         XCTAssertTrue(text.string.contains("Unmatched request"))
         XCTAssertGreaterThan(text.visibleRect.height, 0)
         XCTAssertTrue(text.usesFindBar)
+        try await captureExploreWindow(panel, named: "github-review-summary")
+        include.performClick(nil)
+        XCTAssertFalse(submit.isEnabled)
+        XCTAssertTrue(text.isHiddenOrHasHiddenAncestor)
+        XCTAssertTrue(text.string.isEmpty)
         let cancel = try XCTUnwrap(controls.first { $0.title == reviewString("Cancel") })
         XCTAssertEqual(cancel.keyEquivalent, "\u{1b}")
         cancel.performClick(nil)

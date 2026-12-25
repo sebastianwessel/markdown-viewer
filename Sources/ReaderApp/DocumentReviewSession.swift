@@ -200,6 +200,13 @@ final class DocumentReviewSession: NSViewController {
     }
     private(set) var displayMode: DocumentChangesView.DisplayMode = .sideBySide
     private var automaticLayout = true
+    var fitsSplit: Bool {
+        // The connector gutter isn't reading space. Keep the existing
+        // two-column measure for the pages, scaling up for larger type.
+        let scale = CGFloat(reader.textSize.rawValue) / CGFloat(ReaderTextSize.standard.rawValue)
+        return view.bounds.width - ComparisonGutter.width >= 500 * max(1, scale)
+    }
+    var requestsSplit: Bool { isReady && !automaticLayout && displayMode == .sideBySide }
     private var layoutRequest: Task<Void, Never>?
 
     private(set) var isActive = false
@@ -731,7 +738,7 @@ final class DocumentReviewSession: NSViewController {
     override func viewDidLayout() {
         super.viewDidLayout()
         guard footer != nil, automaticLayout, isReady else { return }
-        let next: DocumentChangesView.DisplayMode = view.bounds.width < 500 ? .inline : .sideBySide
+        let next: DocumentChangesView.DisplayMode = fitsSplit ? .sideBySide : .inline
         guard next != displayMode else {
             cancelLayoutRequest()
             return

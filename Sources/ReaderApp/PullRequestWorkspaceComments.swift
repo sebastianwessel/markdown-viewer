@@ -26,6 +26,11 @@ struct PullRequestComment: Decodable, Identifiable {
     let kind: String?
     let inReplyTo: Int?
 
+    func matches(_ search: String) -> Bool {
+        path.localizedStandardContains(search) || body.localizedStandardContains(search)
+            || user.map { ("@" + $0.login).localizedStandardContains(search) } == true
+    }
+
     func destination(for target: PullRequestTarget) -> URL? {
         guard id > 0, let url = target.conversation else { return nil }
         return URL(string: url.absoluteString + "#discussion_r\(id)")
@@ -36,6 +41,27 @@ struct PullRequestComment: Decodable, Identifiable {
         let line: Int
         let previous: Bool
         var startLine: Int? = nil
+
+        var caption: String {
+            let lines = startLine.map { $0 < line ? "\($0)–\(line)" : "\(line)" } ?? "\(line)"
+            return gitHubReviewString(previous ? "Previous" : "Current") + " · " + lines
+        }
+    }
+
+    func caption(on pull: GitHubReviewClient.Pull) -> String? {
+        if let position = diffPosition(on: pull) { return position.caption }
+        guard let number = originalLine ?? line, number > 0 else { return nil }
+        return pullRequestString("original") + " · \(number)"
+    }
+
+    // GitHub tracks positions for all file types. A current position alone
+    // doesn't authorize navigating to the corresponding file.
+    private func diffPosition(on pull: GitHubReviewClient.Pull) -> Anchor? {
+        guard commit == pull.head.sha, let line, line > 0,
+            side == "LEFT" || side == "RIGHT", kind == nil || kind == "line"
+        else { return nil }
+        if let startLine, startLine <= 0 || startLine > line || startSide != side { return nil }
+        return Anchor(path: path, line: line, previous: side == "LEFT", startLine: startLine)
     }
 
     func anchor(in list: PullRequestComments) -> Anchor? {
@@ -45,15 +71,13 @@ struct PullRequestComment: Decodable, Identifiable {
 
     /// Before fetching, the location can offer checkout but never open the editor.
     func location(on pull: GitHubReviewClient.Pull) -> Anchor? {
-        guard commit == pull.head.sha,
-            let line, line > 0, startLine == nil || (startLine! > 0 && startLine! <= line && startSide == side),
-            side == "LEFT" || side == "RIGHT", kind == nil || kind == "line",
+        guard let position = diffPosition(on: pull),
             !path.contains("\\"), path.rangeOfCharacter(from: .controlCharacters) == nil,
             path.split(separator: "/", omittingEmptySubsequences: false).allSatisfy({
                 !$0.isEmpty && $0 != "." && $0 != ".." && $0.lowercased() != ".git"
             }), ReaderView.markdownExtensions.contains((path as NSString).pathExtension.lowercased())
         else { return nil }
-        return Anchor(path: path, line: line, previous: side == "LEFT", startLine: startLine)
+        return position
     }
 }
 
@@ -98,24 +122,30 @@ struct PullRequestComments {
 
     var hasMessages: Bool { !items.isEmpty || conversation?.messages.isEmpty == false }
 
+    func hasEditablePassage(_ item: PullRequestComment) -> Bool {
+        thread(for: item)?.isResolved != true && item.location(on: pull)?.previous == false
+    }
+
     func help(canEdit: Bool) -> String {
         if conversation?.partial == true { return gitHubReviewString("incomplete") }
-        guard !items.isEmpty else { return hasMessages ? discussionString("conversation") : pullRequestString("empty") }
-        if login == nil && pull.state == "open" { return discussionString("account") }
-        guard canCompare else { return pullRequestString(canEdit && canCheckOut ? "checkoutHelp" : "browserOnly") }
-        guard canEdit, items.contains(where: { $0.anchor(in: self)?.previous == false }) else {
-            return pullRequestString("replyHelp")
+        guard !items.isEmpty else {
+            return hasMessages ? gitHubReviewString("conversation") : pullRequestString("empty")
         }
+        if login == nil && pull.state == "open" { return discussionString("account") }
+        let editable = canEdit && items.contains(where: hasEditablePassage)
+        guard canCompare else { return pullRequestString(editable && canCheckOut ? "checkoutHelp" : "browserOnly") }
+        guard editable else { return pullRequestString("replyHelp") }
         return pullRequestString(isCheckedOut ? "editHelp" : canCheckOut ? "checkoutHelp" : "replyHelp")
     }
 
     func matching(_ filter: String, openOnly: Bool = false) -> [PullRequestComment] {
         let items = openOnly ? self.items.filter { thread(for: $0)?.isResolved != true } : self.items
-        guard !filter.isEmpty else { return items }
-        return items.filter {
-            $0.path.localizedCaseInsensitiveContains(filter) || $0.body.localizedCaseInsensitiveContains(filter)
-                || ($0.user?.login.localizedCaseInsensitiveContains(filter) ?? false)
-        }
+        let query = filter.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return items }
+        // A hit on a reply needs its question and later corrections, just as
+        // it does in the full PR report. Keep GitHub's original thread order.
+        let matchingThreads = Set(items.lazy.filter { $0.matches(query) }.map { $0.inReplyTo ?? $0.id })
+        return items.filter { matchingThreads.contains($0.inReplyTo ?? $0.id) }
     }
 }
 
@@ -428,9 +458,11 @@ struct PullRequestCommentList: View {
     var body: some View {
         VStack(spacing: ReaderChrome.gap) {
             if let count = comments.openCount {
-                Toggle(String(format: pullRequestString("openOnly"), count), isOn: $openOnly)
-                    .toggleStyle(.checkbox).frame(maxWidth: .infinity, alignment: .leading)
-            } else if comments.login != nil && comments.pull.state == "open" && !comments.items.isEmpty {
+                if count > 0 || openOnly {
+                    Toggle(String(format: pullRequestString("openOnly"), count), isOn: $openOnly)
+                        .toggleStyle(.checkbox).frame(maxWidth: .infinity, alignment: .leading)
+                }
+            } else if canRespond && comments.login != nil && comments.pull.state == "open" && !comments.items.isEmpty {
                 Text(pullRequestString("unknownThreads"))
                     .font(.callout).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -454,7 +486,7 @@ struct PullRequestCommentList: View {
                         .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
                     }
                     if !messages.isEmpty {
-                        Section(discussionString("conversation")) {
+                        Section(gitHubReviewString("conversation")) {
                             ForEach(messages) { message in
                                 PullConversationMessage(message: message, target: comments.target)
                                     .padding(.vertical, ReaderChrome.gap)
@@ -474,12 +506,8 @@ struct PullRequestCommentList: View {
             }
             Text("@" + (item.user?.login ?? "GitHub")).fontWeight(.semibold).foregroundStyle(.primary)
             Text(item.path).truncationMode(.middle).help(item.path)
-            if let line = item.line, item.commit == comments.pull.head.sha, item.side == "LEFT" || item.side == "RIGHT"
-            {
-                let display = item.startLine.map { $0 < line ? "\($0)–\(line)" : "\(line)" } ?? "\(line)"
-                Text("\(gitHubReviewString(item.side == "LEFT" ? "Previous" : "Current")) · \(display)").fixedSize()
-            } else if let line = item.originalLine ?? item.line {
-                Text("\(pullRequestString("original")) · \(line)").fixedSize()
+            if let caption = item.caption(on: comments.pull) {
+                Text(verbatim: caption).fixedSize()
             }
             Spacer(minLength: 0)
             if comments.thread(for: item)?.isResolved == true, item.inReplyTo == nil {
@@ -495,29 +523,24 @@ struct PullRequestCommentList: View {
     }
 
     private func actions(_ item: PullRequestComment) -> some View {
-        HStack(spacing: ReaderChrome.inset) {
-            ReviewCardActions {
-                if canReveal, let anchor = item.anchor(in: comments) {
-                    Button(pullRequestString("reveal")) { reveal(anchor) }
-                }
-                if canReveal, let edit, item.location(on: comments.pull)?.previous == false {
-                    if comments.isCheckedOut {
-                        Button(pullRequestString("editLocal")) { edit(item) }.disabled(!canRespond)
-                    } else if canCheckOut && comments.canCheckOut {
-                        Button(pullRequestString("switchAndEdit")) { edit(item) }.disabled(!canRespond)
-                    }
+        ReviewCardFooter {
+            if canReveal, let anchor = item.anchor(in: comments) {
+                Button(pullRequestString("reveal")) { reveal(anchor) }
+            }
+            if canRespond, canReveal, let edit, comments.hasEditablePassage(item) {
+                if comments.isCheckedOut {
+                    Button(pullRequestString("editLocal")) { edit(item) }
+                } else if canCheckOut && comments.canCheckOut {
+                    Button(pullRequestString("switchAndEdit")) { edit(item) }
                 }
             }
-            Spacer(minLength: 0)
-            if comments.pull.state == "open" {
-                if let login = comments.login {
-                    ReplyButton(comment: item, login: login, enabled: canRespond, drafts: drafts, send: reply)
-                        .disabled(!canRespond).fixedSize()
-                }
+        } status: {
+            if canRespond, comments.pull.state == "open", let login = comments.login {
+                ReplyButton(comment: item, login: login, enabled: canRespond, drafts: drafts, send: reply)
             }
             PullThreadActions(
                 item: item, comments: comments, canReply: canRespond, open: open, changeResolution: changeResolution)
-        }.buttonStyle(.bordered).lineLimit(1)
+        }.buttonStyle(.bordered)
     }
 }
 
@@ -530,7 +553,7 @@ struct PullThreadActions: View {
 
     var body: some View {
         let url = item.destination(for: comments.target)
-        if comments.pull.state == "open", comments.login != nil, let changeResolution, item.inReplyTo == nil,
+        if canReply, comments.pull.state == "open", comments.login != nil, let changeResolution, item.inReplyTo == nil,
             let thread = comments.thread(for: item), thread.canChange
         {
             Menu {
@@ -541,12 +564,13 @@ struct PullThreadActions: View {
                 Button(
                     pullRequestString(thread.isResolved ? "reopen" : "resolve"),
                     systemImage: thread.isResolved ? "arrow.uturn.backward" : "checkmark.circle"
-                ) { changeResolution(item) }.disabled(!canReply)
+                ) { changeResolution(item) }
             } label: {
                 Image(systemName: "ellipsis").font(.body.weight(.medium))
                     .frame(width: ReaderChrome.actionSize, height: ReaderChrome.actionSize)
                     .contentShape(Rectangle())
             }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                .reviewHover()
                 .accessibilityLabel(overviewString("actions") + " · " + item.path)
                 .help(overviewString("actions"))
         } else if let url {

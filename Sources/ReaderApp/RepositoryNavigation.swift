@@ -12,7 +12,7 @@ private func navigationString(_ key: String) -> String {
 final class RepositoryNavigation: NSObject {
     final class Item: NSObject {
         enum Kind {
-            case branches, pulls, files, group, manual, retry, failure, status, filter
+            case branches, pulls, files, group, manual, setup, retry, failure, status, filter
             case branch(GitComparisonBranch)
             case pull(GitHubReviewClient.Pull)
         }
@@ -40,6 +40,7 @@ final class RepositoryNavigation: NSObject {
     }
 
     var onOpenPull: ((GitHubReviewClient.Pull?) -> Void)?
+    var onSetup: (() -> Void)?
     var onCompare: ((GitComparisonBranch) -> Void)?
     private let onRootChange: () -> Void
 
@@ -269,12 +270,17 @@ final class RepositoryNavigation: NSObject {
                     children = [hint]
                 }
             } catch {
-                let message =
-                    showPulls
-                    ? (error as? GitHubReviewError ?? .cannotRead).message : navigationString("branchFailure")
+                let failure = error as? GitHubReviewError ?? .cannotRead
+                let message = showPulls ? failure.message : navigationString("branchFailure")
+                children = [Item(.failure, message)]
+                #if !APP_STORE
+                    if showPulls, self?.onSetup != nil, PullRequestGuide.Issue(failure)?.tools == true {
+                        children.append(Item(.setup, assistantString("setup.open")))
+                    }
+                #endif
                 let retry = Item(.retry, navigationString("retry"))
                 retry.help = message
-                children = [Item(.failure, message), retry]
+                children.append(retry)
             }
             guard !Task.isCancelled, let self, let section, self.root == root, outline.isItemExpanded(section) else {
                 return
@@ -314,6 +320,7 @@ final class RepositoryNavigation: NSObject {
         case .branch(let branch): onCompare?(branch)
         case .pull(let pull): onOpenPull?(pull)
         case .manual: onOpenPull?(nil)
+        case .setup: onSetup?()
         case .retry:
             guard let section = outline.parent(forItem: item) as? Item else { return }
             reset(section)
@@ -359,12 +366,15 @@ final class RepositoryNavigation: NSObject {
             return field
         }
         let entry: NSButton
-        if case .branch = item.kind {
+        switch item.kind {
+        case .branch:
             let button = BranchButton(title: item.title, target: self, action: #selector(press(_:)))
             button.navigation = self
             button.focusRingType = .exterior
             entry = button
-        } else {
+        case .setup, .manual, .retry:
+            entry = ReaderActionButton(title: item.title, target: self, action: #selector(press(_:)))
+        default:
             entry = NSButton(title: item.title, target: self, action: #selector(press(_:)))
         }
         entry.isBordered = false
@@ -383,6 +393,9 @@ final class RepositoryNavigation: NSObject {
         case .branch(let branch):
             entry.image = NSImage(systemSymbolName: "arrow.triangle.branch", accessibilityDescription: nil)
             entry.toolTip = String(format: localized("branchPicker.compareWith"), branch.name)
+        case .setup:
+            entry.image = NSImage(systemSymbolName: "gearshape", accessibilityDescription: nil)
+            entry.contentTintColor = .controlAccentColor
         case .retry:
             entry.image = NSImage(systemSymbolName: "arrow.clockwise", accessibilityDescription: nil)
             entry.contentTintColor = .controlAccentColor

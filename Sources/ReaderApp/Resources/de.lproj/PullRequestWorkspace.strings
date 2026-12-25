@@ -45,7 +45,7 @@
 "replyUncertain" = "GitHub hat deine Antwort möglicherweise erhalten. Prüfe die Diskussion vor einem erneuten Senden.";
 "replyRejected" = "GitHub hat die Antwort abgelehnt. Prüfe deinen Zugriff und versuche es erneut.";
 "commentsUnavailable" = "Kommentare nicht verfügbar";
-"commentCount" = "%ld PR-Kommentare";
+"commentCount" = "PR-Kommentare (%ld)";
 "applySuggestion" = "Vorschlag übernehmen";
 "suggestionApplied" = "Vorschlag übernommen";
 "suggestionStale" = "Der Entwurf oder die Datei wurde geändert. Öffne das Feedback erneut.";
@@ -62,7 +62,7 @@
 "resolved" = "Erledigt";
 "resolve" = "Auf GitHub erledigen";
 "reopen" = "Auf GitHub erneut öffnen";
-"threadCount" = "%ld Kommentare · %ld offene Diskussionen";
+"threadCount" = "Kommentare (%ld) · Offene Diskussionen (%ld)";
 "changingThread" = "Diskussion auf GitHub wird aktualisiert …";
 "threadResolved" = "Diskussion auf GitHub erledigt.";
 "threadReopened" = "Diskussion auf GitHub erneut geöffnet.";

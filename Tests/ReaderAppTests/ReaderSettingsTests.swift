@@ -341,7 +341,9 @@ final class ReaderSettingsTests: XCTestCase {
                 try select(.never, in: picker)
                 XCTAssertEqual(grant.mode, .never)
             }
+            defer { settings.window.close() }
             let updateButtons = try controls(settings, .updates)
+            try await captureExploreWindow(settings.window, named: "settings-updates")
             let toggle = try XCTUnwrap(updateButtons.first { $0.title == updateString("automatic") })
             XCTAssertEqual(toggle.state, .on)
             toggle.performClick(nil)
@@ -350,11 +352,18 @@ final class ReaderSettingsTests: XCTestCase {
             updates.toggleAutomatic()
             XCTAssertEqual(toggle.state, .on)
             let manual = try XCTUnwrap(updateButtons.first { $0.title == updateString("check") })
+            let indicator = try XCTUnwrap(
+                descendants(try XCTUnwrap(settings.window.contentView)).compactMap { $0 as? NSProgressIndicator }
+                    .first { $0.style == .spinning })
+            XCTAssertTrue(indicator.isHidden)
             manual.performClick(nil)
+            XCTAssertFalse(indicator.isHidden)
+            XCTAssertEqual(indicator.accessibilityLabel(), updateString("checking"))
             XCTAssertFalse(manual.isEnabled)
             XCTAssertEqual(manual.title, menu.items.first?.title)
             for _ in 0..<100 where !manual.isEnabled { await Task.yield() }
             XCTAssertTrue(manual.isEnabled)
+            XCTAssertTrue(indicator.isHidden)
         }
     #endif
 }

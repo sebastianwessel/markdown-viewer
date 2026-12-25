@@ -2,6 +2,7 @@
 "Open a document in Files to start commenting." = "在“文件”中打开文稿即可添加评论。";
 "Select text and choose Comment or press ⇧⌘M." = "选择文字，然后选择“评论”或按 ⇧⌘M。";
 "Select the replacement text, then click the link button." = "选择替换文字，然后点按链接按钮。";
+"Check passage" = "检查段落";
 "Remove Highlight…" = "移除高亮…";
 "Delete Comment…" = "删除评论…";
 "Show in Document" = "在文稿中显示";

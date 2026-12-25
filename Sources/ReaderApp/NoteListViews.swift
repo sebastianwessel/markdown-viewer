@@ -52,21 +52,24 @@ final class SidebarSummaryCell: NSTableCellView {
         let icon = NSImageView()
         icon.contentTintColor = .secondaryLabelColor
         icon.setAccessibilityElement(false)
-        icon.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(icon)
+        icon.symbolConfiguration = .init(textStyle: .caption1, scale: .small)
         imageView = icon
         title.font = .systemFont(ofSize: NSFont.systemFontSize, weight: .medium)
         title.lineBreakMode = .byTruncatingTail
         detail.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
         detail.lineBreakMode = .byTruncatingTail
         detail.textColor = .secondaryLabelColor
-        let labels = NSStackView(views: [title, detail])
+        // Put the status icon with the status. The comment gets the full
+        // width up to its trash button, even at the narrowest inspector size.
+        let status = NSStackView(views: [icon, detail])
+        status.spacing = 4
+        status.alignment = .centerY
+        let labels = NSStackView(views: [title, status])
         labels.orientation = .vertical
         labels.alignment = .leading
         labels.spacing = 2
         for label in [title, detail] {
             label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-            label.widthAnchor.constraint(lessThanOrEqualTo: labels.widthAnchor).isActive = true
             label.postsFrameChangedNotifications = true
             NotificationCenter.default.addObserver(
                 self, selector: #selector(labelResized),
@@ -85,11 +88,11 @@ final class SidebarSummaryCell: NSTableCellView {
         deleteButton.translatesAutoresizingMaskIntoConstraints = false
         addSubview(deleteButton)
         NSLayoutConstraint.activate([
-            icon.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 4),
-            icon.centerYAnchor.constraint(equalTo: centerYAnchor),
-            icon.widthAnchor.constraint(equalToConstant: 16),
-            icon.heightAnchor.constraint(equalToConstant: 16),
-            labels.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 8),
+            icon.widthAnchor.constraint(equalToConstant: 12),
+            icon.heightAnchor.constraint(equalToConstant: 12),
+            title.widthAnchor.constraint(lessThanOrEqualTo: labels.widthAnchor),
+            status.widthAnchor.constraint(lessThanOrEqualTo: labels.widthAnchor),
+            labels.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 4),
             labels.trailingAnchor.constraint(equalTo: deleteButton.leadingAnchor, constant: -4),
             labels.centerYAnchor.constraint(equalTo: centerYAnchor),
             deleteButton.centerYAnchor.constraint(equalTo: centerYAnchor),
@@ -108,10 +111,11 @@ final class SidebarSummaryCell: NSTableCellView {
             && [title, detail].allSatisfy { $0.intrinsicContentSize.width <= $0.bounds.width }
     }
 
-    func configure(title: String, detail: String, symbol: String, help: String) {
+    func configure(title: String, detail: String, symbol: String, help: String, warning: String?) {
         imageView?.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+        imageView?.contentTintColor = warning == nil ? .secondaryLabelColor : .systemOrange
         self.title.stringValue = title
-        self.detail.stringValue = detail
+        self.detail.stringValue = warning ?? detail
         toolTip = help
         setAccessibilityLabel(title + ", " + detail)
         setAccessibilityHelp(help)

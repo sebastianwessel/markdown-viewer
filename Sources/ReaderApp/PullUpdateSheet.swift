@@ -31,6 +31,7 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
     private let stack = NSStackView()
     private let title = NSTextField(labelWithString: pullUpdateString("title"))
     private let status = NSTextField(wrappingLabelWithString: "")
+    private let statusIcon = NSImageView()
     private let summary = NSTextField()
     private let path = NSTextField(labelWithString: "")
     private var inspectedPath = ""
@@ -186,6 +187,16 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
         title.isSelectable = true
         status.isSelectable = true
         status.preferredMaxLayoutWidth = 470
+        status.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        status.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        statusIcon.identifier = .init("PullPublicationOutcome")
+        statusIcon.setAccessibilityElement(false)
+        statusIcon.setContentCompressionResistancePriority(.required, for: .horizontal)
+        statusIcon.setContentHuggingPriority(.required, for: .horizontal)
+        statusIcon.isHidden = true
+        let feedback = NSStackView(views: [statusIcon, status])
+        feedback.alignment = .centerY
+        feedback.spacing = ReaderChrome.gap
         summary.placeholderString = pullUpdateString("summary")
         summary.setAccessibilityLabel(pullUpdateString("summary"))
         summary.usesSingleLineMode = true
@@ -202,7 +213,7 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
         ReviewSheetLayout.install(stack, in: panel)
         let buttons = ReviewSheetLayout.footer(
             leading: [back, open, linkedFile], progress: progress, cancel: cancel, primary: primary)
-        for row in [title, status, buttons] as [NSView] {
+        for row in [title, feedback, buttons] as [NSView] {
             addRow(row)
         }
     }
@@ -217,6 +228,7 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
         retryPreparation = nil
         primary.isHidden = true
         primary.title = pullUpdateString(creating ? "continue" : "publish")
+        statusIcon.isHidden = true
         status.stringValue = pullUpdateString(creating ? "checkingBase" : "checking")
         progress.indicate(status.stringValue)
         loading = Task {
@@ -593,6 +605,7 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
         guard !publishing, let preview else { return }
         primary.isEnabled = !preview.selection.isEmpty
         if localCommit == nil {
+            statusIcon.isHidden = true
             let eligibility =
                 preview.unsavedTabs > 0
                 ? String(format: pullUpdateString("unsavedTabs"), preview.unsavedTabs)
@@ -690,6 +703,7 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
         summary.setPullFieldReadOnly(true)
         primary.isEnabled = false
         cancel.isEnabled = false
+        statusIcon.isHidden = true
         status.stringValue = pullUpdateString(
             creating ? (retry == nil ? "creating" : "retrying") : (retry == nil ? "publishing" : "pushing"))
         if preview.topics.count > 1 && retry == nil { status.stringValue = commitTopicString("progress") }
@@ -706,14 +720,15 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
                     createdURL = url
                     open.toolTip = url.absoluteString
                     open.isHidden = false
-                    finish(description("created", sha))
+                    finish(description("created", sha), outcome: .confirmed)
                 case .branchPushed(let sha):
                     offerRetry(sha, key: "branchPushed", retry: "retryCreation")
                 case .pushed(let sha):
                     finish(
                         preview.topics.count > 1
                             ? String(format: commitTopicString("finished"), preview.topics.count)
-                            : description("pushed", sha))
+                            : description("pushed", sha),
+                        outcome: .confirmed)
                 case .indexFailure(let sha):
                     finish(description("indexFailure", sha))
                 case .committed(let sha):
@@ -743,9 +758,8 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
         let refresh =
             !creating && localCommit == nil && preview?.pendingCommit == nil && preview?.selection.contains(row) == true
         localCommit = sha
-        if creating {
-            cancel.title = gitHubReviewString("Done")
-        }
+        // Closing can never undo a commit that already exists on this Mac.
+        cancel.title = gitHubReviewString("Done")
         if refresh { inspect(row) }
         report(key == "pending" && topicSelection != nil ? commitTopicString("retry") : description(key, sha))
         primary.title = pullUpdateString(retry)
@@ -784,21 +798,28 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
         }
     }
 
-    private func report(_ message: String) {
+    private enum Outcome { case attention, confirmed }
+
+    private func report(_ message: String, outcome: Outcome = .attention) {
+        statusIcon.image = NSImage(
+            systemSymbolName: outcome == .confirmed ? "checkmark.circle.fill" : "exclamationmark.triangle.fill",
+            accessibilityDescription: nil)
+        statusIcon.contentTintColor = outcome == .confirmed ? .systemGreen : .systemOrange
+        statusIcon.isHidden = false
         status.stringValue = message
         NSAccessibility.post(
             element: status, notification: .announcementRequested,
             userInfo: [.announcement: message, .priority: NSAccessibilityPriorityLevel.medium.rawValue])
     }
 
-    private func finish(_ message: String) {
+    private func finish(_ message: String, outcome: Outcome = .attention) {
         integrityBar?.stop()
         freezeSelection()
         fileList?.isEnabled = false
         preview = nil
         cancel.title = gitHubReviewString("Done")
         cancel.isEnabled = true
-        report(message)
+        report(message, outcome: outcome)
         primary.isHidden = true
         panel.makeFirstResponder(cancel)
     }

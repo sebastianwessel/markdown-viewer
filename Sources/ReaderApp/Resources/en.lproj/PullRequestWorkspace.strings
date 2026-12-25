@@ -45,7 +45,7 @@
 "replyUncertain" = "GitHub may have received your reply. Check the thread before sending again.";
 "replyRejected" = "GitHub rejected the reply. Check your access and try again.";
 "commentsUnavailable" = "Comments unavailable";
-"commentCount" = "%ld PR comments";
+"commentCount" = "PR comments (%ld)";
 "applySuggestion" = "Apply Suggestion";
 "suggestionApplied" = "Suggestion Applied";
 "suggestionStale" = "The draft or file changed. Reopen the feedback.";
@@ -62,7 +62,7 @@
 "resolved" = "Resolved";
 "resolve" = "Resolve on GitHub";
 "reopen" = "Reopen on GitHub";
-"threadCount" = "%ld comments · %ld open threads";
+"threadCount" = "Comments (%ld) · Open threads (%ld)";
 "changingThread" = "Updating discussion on GitHub…";
 "threadResolved" = "Discussion resolved on GitHub.";
 "threadReopened" = "Discussion reopened on GitHub.";

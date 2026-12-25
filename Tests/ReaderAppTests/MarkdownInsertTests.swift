@@ -80,15 +80,22 @@ final class MarkdownInsertTests: XCTestCase {
             stepper.integerValue = value
             XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(stepper.action), to: stepper.target, from: stepper))
             XCTAssertEqual(sheet.confirm.hasDestructiveAction, removesContent)
+            let tint = sheet.confirm.attributedTitle.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor
+            XCTAssertEqual(tint == .systemRed, removesContent)
+            XCTAssertEqual(sheet.warningIcon.isHidden, !removesContent)
+            XCTAssertEqual(sheet.confirm.title, insertString(removesContent ? "Remove Cells" : "Apply"))
             XCTAssertEqual(
                 sheet.hint.stringValue,
                 insertString(
-                    removesContent ? "Hidden cells with text will be removed." : "Tab for next cell · ⌘↩ to finish"))
+                    removesContent ? "Expand the table to keep hidden text." : "Tab for next cell · ⌘↩ to finish"))
         }
         try resize(rows, to: 2, removesContent: false)
         try resize(rows, to: 1, removesContent: false)
         try resize(columns, to: 1, removesContent: true)
         try await captureExploreWindow(sheet.panel, named: "insert-table-shrink")
+        sheet.panel.contentView?.layoutSubtreeIfNeeded()
+        XCTAssertFalse(sheet.warningIcon.visibleRect.isEmpty)
+        XCTAssertGreaterThanOrEqual(sheet.confirm.bounds.width, sheet.confirm.intrinsicContentSize.width)
         try resize(rows, to: 0, removesContent: true)
         try resize(columns, to: 2, removesContent: true)
         try resize(rows, to: 1, removesContent: false)
@@ -172,6 +179,9 @@ final class MarkdownInsertTests: XCTestCase {
         sheet.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: sheet.address))
         await sheet.rendering?.value
         XCTAssertNotNil(sheet.preview.image)
+        XCTAssertNotNil(sheet.preview.superview)
+        defer { sheet.panel.orderOut(nil) }
+        try await captureExploreWindow(sheet.panel, named: "insert-image-preview")
         XCTAssertTrue(sheet.confirm.isEnabled)
         sheet.confirm.performClick(nil)
         XCTAssertEqual(sheet.output, "![Trail](Assets/Trail%20profile.svg)")
@@ -193,11 +203,14 @@ final class MarkdownInsertTests: XCTestCase {
         XCTAssertEqual(editor.height, preview.height, accuracy: 1)
     }
 
-    func testNarrowEditorKeepsInsertionControlsAndConfirmationVisible() throws {
+    func testNarrowEditorKeepsInsertionControlsAndConfirmationVisible() async throws {
         _ = NSApplication.shared
         let available = NSSize(width: 520, height: 340)
         for kind in [MarkdownInsertController.Kind.link, .image, .table, .mermaid] {
             let sheet = InsertSheet(kind, url: nil, selection: "", available: available)
+            defer { sheet.panel.orderOut(nil) }
+            await sheet.rendering?.value
+            try await captureExploreWindow(sheet.panel, named: "insert-\(kind)-compact")
             let root = try XCTUnwrap(sheet.panel.contentView)
             root.layoutSubtreeIfNeeded()
             XCTAssertLessThanOrEqual(root.bounds.width, available.width)
@@ -206,6 +219,7 @@ final class MarkdownInsertTests: XCTestCase {
             XCTAssertGreaterThanOrEqual(sheet.confirm.bounds.width, sheet.confirm.intrinsicContentSize.width)
             switch kind {
             case .link, .image:
+                XCTAssertNil(sheet.preview.superview, "An unsaved document cannot preview local images.")
                 let end = sheet.address.convert(sheet.address.bounds, to: root)
                 XCTAssertTrue(root.bounds.contains(end))
                 let row = try XCTUnwrap(sheet.address.superview as? NSStackView)

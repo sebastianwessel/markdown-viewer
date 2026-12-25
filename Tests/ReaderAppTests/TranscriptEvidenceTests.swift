@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import XCTest
 
 @testable import ReaderApp
@@ -6,6 +7,8 @@ import XCTest
 @MainActor
 final class TranscriptEvidenceTests: XCTestCase {
     private typealias Turn = AssistantConversation.Turn
+    private func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+
     private func cited(_ question: String, _ prefix: String = "") -> Turn {
         let reply = prefix + "Check the timeout [1]."
         let evidence = AssistantEvidence(
@@ -131,7 +134,6 @@ final class TranscriptEvidenceTests: XCTestCase {
         let turn = cited("Missing unit?", String(repeating: "Context.\n", count: 60))
         view.show([turn], provider: "Test", pending: nil)
         let text = view.textView
-        func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
         let card = try XCTUnwrap(descendants(text).first { $0.identifier?.rawValue == "ExploreEvidenceWidget" })
         for width in [310.0, 480.0] {
             window.setContentSize(NSSize(width: width, height: 360))
@@ -169,7 +171,7 @@ final class TranscriptEvidenceTests: XCTestCase {
         XCTAssertNil(card.superview)
     }
 
-    func testDecliningCollapsesOnlyTheLocalSuggestionAndDoesNotAuthorizeAnEdit() throws {
+    func testDecliningCollapsesOnlyTheLocalSuggestionAndDoesNotAuthorizeAnEdit() async throws {
         try XCTSkipUnless(CGSessionCopyCurrentDictionary() != nil, "Requires a window session.")
         _ = NSApplication.shared
         let root = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
@@ -184,15 +186,41 @@ final class TranscriptEvidenceTests: XCTestCase {
         let fix = try XCTUnwrap(card.fix)
         let decision = SuggestionDecision(fix, destination: .local, owner: reader, current: { true })
         card.fixAction = decision.bind(current: { true })
-        let view = AssistantTranscript(frame: CGRect(x: 0, y: 0, width: 310, height: 440))
+        let panel = NSPanel(
+            contentRect: CGRect(x: 0, y: 0, width: 1080, height: 560),
+            styleMask: [.titled], backing: .buffered, defer: false)
+        panel.isReleasedWhenClosed = false
+        defer { panel.close() }
+        let canvas = NSHostingView(rootView: card.canvas(close: { XCTFail("Canvas closed") }, open: { _ in }))
+        canvas.sizingOptions = []
+        canvas.frame = CGRect(x: 0, y: 0, width: 720, height: 560)
+        let view = AssistantTranscript(frame: CGRect(x: 720, y: 0, width: 360, height: 560))
+        panel.contentView?.addSubview(canvas)
+        panel.contentView?.addSubview(view)
+        panel.orderBack(nil)
+        func expectCanvasAction(_ visible: Bool, line: UInt = #line) async throws {
+            for _ in 0..<100 {
+                canvas.layoutSubtreeIfNeeded()
+                let available = descendants(canvas).contains {
+                    $0.identifier?.rawValue == "EvidenceReviewFix" && !$0.isHiddenOrHasHiddenAncestor
+                }
+                if available == visible { return }
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            XCTFail("Canvas action should be visible: \(visible)", line: line)
+        }
         view.setEvidence(card)
         view.show([cited("Which unit?")], provider: "Test", pending: nil)
         XCTAssertTrue(view.textView.string.contains(fix.replacement))
+        try await expectCanvasAction(true)
         decision.toggleDeclined()
+        try await expectCanvasAction(false)
+        try await captureExploreWindow(panel, named: "canvas-declined")
         XCTAssertFalse(view.textView.string.contains(fix.replacement))
         XCTAssertTrue(view.textView.string.contains("Check the timeout"))
         XCTAssertTrue(view.textView.string.contains(assistantString("View sources")))
         decision.toggleDeclined()
+        try await expectCanvasAction(true)
         XCTAssertTrue(view.textView.string.contains(fix.replacement))
         view.setEvidence(nil)
         decision.toggleDeclined()

@@ -4,6 +4,22 @@ December 21, 2026 · Direct build and offline App Store rehearsal
 
 This review compares the app’s main journeys with the [design guide](design.md) and [acceptance scenarios](acceptance.yaml). [Verification](verification.md) records completed checks.
 
+## Compact controls and recovery
+
+25 December 2026 · Direct build · [Checks and limits](verification.md#compact-controls-and-recovery)
+
+| What made the choice difficult | Interaction to check |
+| --- | --- |
+| A question looked like a button next to another action. | The checkbox belongs to the question. Use the separate location to visit the text and the row below to act on it. Keep replies together when filtering. |
+| Topic commands hid the subject and repeated Select All. | Keep one topic checkbox. Compare the scope of Ask about topic with Ask Assistant on a single question. Check that both lines of the group remain visible after resizing. |
+| A sidebar or a saved width could squeeze a comparison into fragments. | Switch from one column to two, return to reading and reopen the same comparison. Preserve the window and make room for the text. |
+| In German the collapsed Work title displaced Save. | Open a long filename at minimum width. Check the visible buttons and their labels after resizing, including the unsaved state. |
+| A wide Explore layout could survive after Files returned. | Reflow in place and preserve the selected passages. Show expansion only when it fits. |
+| The text being removed from a table was easy to miss. | Show a warning, name the consequence on the button and restore the cells when the reader reverses the resize. |
+| Setup and waiting looked like invitations to send another request. | Distinguish an installed provider from a checked account. Show progress or the reason for the interruption with a usable next action. |
+| A review could publish a fallback summary in the wrong place. | Show its destination and preview only after the reviewer opts in. Keep deletion separate from updating a suggestion. |
+| A failed browser launch left a long address to retype. | Let the reader copy just the help address. Use the same interaction for a Homebrew command. |
+
 ## Findings addressed in this pass
 
 | User friction | Change | Evidence |

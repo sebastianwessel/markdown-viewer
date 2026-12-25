@@ -76,7 +76,8 @@ final class NotesInteractionTests: XCTestCase {
     func testInlineDeleteConfirmsOnlyTheClickedRowWithoutMovingReadingContext() throws {
         let (sidebar, window) = start()
         defer { window.close() }
-        window.setContentSize(NSSize(width: 205, height: 610))
+        window.setContentSize(NSSize(width: 205, height: 420))
+        window.center()
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".md")
         let store = ReviewStore(document: url)
         let comment = try note("Use the approved retention policy and document the exception.")
@@ -113,6 +114,11 @@ final class NotesInteractionTests: XCTestCase {
             // Check the target during both phases even when tests run in isolation.
             for target in [button, label] as [NSView] {
                 let targetCenter = NSPoint(x: target.bounds.midX, y: target.bounds.midY)
+                // Posting sets AppKit's event phase. Hit-test the view's actual position
+                // without converting a queued event back through screen coordinates.
+                let clip = try XCTUnwrap(table.superview)
+                let point = target.convert(targetCenter, to: clip)
+                XCTAssertTrue(clip.bounds.contains(point), "row \(row), point \(point), clip \(clip.bounds)")
                 for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
                     let event = try XCTUnwrap(
                         NSEvent.mouseEvent(
@@ -125,8 +131,10 @@ final class NotesInteractionTests: XCTestCase {
                             matching: type == .leftMouseDown ? .leftMouseDown : .leftMouseUp, until: .distantPast,
                             inMode: .eventTracking, dequeue: true))
                     XCTAssertEqual(current.windowNumber, window.windowNumber)
-                    let point = try XCTUnwrap(table.superview).convert(current.locationInWindow, from: nil)
-                    let hit = try XCTUnwrap(table.hitTest(point))
+                    XCTAssertEqual(current.type, type)
+                    let hit = try XCTUnwrap(
+                        table.hitTest(point),
+                        "row \(row), \(type), point \(point), table \(table.frame), clip \(clip.bounds)")
                     XCTAssertEqual(
                         hit === button, target === button,
                         "row \(row), \(type), point \(point), label \(label.frame), button \(button.frame), hit \(hit)")
@@ -289,7 +297,7 @@ final class NotesInteractionTests: XCTestCase {
         XCTAssertTrue(detail.string.contains(multiline.comment))
     }
 
-    func testHighlightAndMissingPassageControlsFitAtMinimumWidth() throws {
+    func testHighlightAndMissingPassageControlsFitAtMinimumWidth() async throws {
         let (sidebar, window) = start()
         defer { window.close() }
         let highlight = try note("")
@@ -307,7 +315,7 @@ final class NotesInteractionTests: XCTestCase {
         let details = try XCTUnwrap(
             controls(NSTextView.self, sidebar.notesView).first { !$0.isHiddenOrHasHiddenAncestor })
         let help = notesUIString("Select the replacement text, then click the link button.")
-        XCTAssertTrue(details.string.contains(help))
+        XCTAssertTrue(details.string.hasPrefix(help), "Reattachment guidance must precede long comments and quotes.")
         sidebar.enableAttaching(true)
         try press(attach)
         XCTAssertEqual(attached, 1)
@@ -331,6 +339,22 @@ final class NotesInteractionTests: XCTestCase {
             XCTAssertEqual(trash.first?.identifier?.rawValue, request.id.uuidString)
             XCTAssertGreaterThanOrEqual(table.visibleRect.height, table.rowHeight)
             XCTAssertLessThanOrEqual(frames[0].maxX, frames[1].minX)
+            if width == 180 {
+                try await captureExploreWindow(window, named: "notes-lost-passage")
+                let status = try XCTUnwrap(
+                    controls(NSTextField.self, table).first {
+                        $0.stringValue == notesUIString("Check passage")
+                    })
+                XCTAssertGreaterThanOrEqual(status.bounds.width, status.intrinsicContentSize.width)
+                let comment = (details.string as NSString).range(of: request.comment)
+                XCTAssertNotEqual(comment.location, NSNotFound)
+                let layout = try XCTUnwrap(details.layoutManager)
+                let container = try XCTUnwrap(details.textContainer)
+                layout.ensureLayout(for: container)
+                let glyphs = layout.glyphRange(forCharacterRange: comment, actualCharacterRange: nil)
+                let text = layout.boundingRect(forGlyphRange: glyphs, in: container)
+                XCTAssertLessThanOrEqual(text.maxY + details.textContainerOrigin.y, details.visibleRect.maxY)
+            }
         }
         let highlightMenu = try menu(1, table)
         XCTAssertNil(highlightMenu.item(withTitle: reviewString("Resolve")))

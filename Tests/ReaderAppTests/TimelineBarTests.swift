@@ -92,6 +92,10 @@ final class TimelineBarTests: XCTestCase {
             XCTAssertFalse(picker.isHidden)
             XCTAssertEqual(picker.label(forSegment: 1), "Absatz")
             let visible = controls(bar).filter { !$0.isHiddenOrHasHiddenAncestor }
+            XCTAssertTrue(
+                visible.compactMap { $0 as? NSTextField }.contains {
+                    $0.stringValue == timelineString("partialLabel")
+                })
             for (index, control) in visible.enumerated() {
                 let frame = control.convert(control.bounds, to: bar)
                 XCTAssertTrue(bar.bounds.contains(frame))
@@ -192,6 +196,9 @@ final class TimelineBarTests: XCTestCase {
         ruler.mouseEntered(with: event)
         XCTAssertTrue(ruler.toolTip?.contains(items[4].title) == true)
         XCTAssertNotEqual(try render(), resting)
+        bar.update(items: items, selected: 8, scope: nil, focused: false, partial: true)
+        XCTAssertTrue(
+            ruler.toolTip?.contains(items[4].title) == true, "Refreshing the same history must keep the preview.")
         ruler.mouseExited(with: event)
         XCTAssertEqual(ruler.toolTip, timelineString("scrub"))
         XCTAssertEqual(try render(), resting)
@@ -261,11 +268,14 @@ final class TimelineBarTests: XCTestCase {
 
     func testEmptyAndSingleRevisionNeverSendInvalidSelections() throws {
         _ = NSApplication.shared
-        let bar = TimelineBar()
+        let bar = TimelineBar(frame: NSRect(x: 0, y: 0, width: 400, height: 48))
         let slider = try XCTUnwrap(controls(bar).compactMap { $0 as? NSSlider }.first)
         bar.onSelect = { _ in XCTFail("No other changes") }
         for revisions in [[], [items[0]]] {
             bar.update(items: revisions, selected: 8, scope: nil, focused: false, partial: false)
+            bar.layoutSubtreeIfNeeded()
+            let labels = controls(bar).compactMap { $0 as? NSTextField }.filter { !$0.isHiddenOrHasHiddenAncestor }
+            XCTAssertTrue(labels.contains { $0.stringValue == "\(revisions.count) / \(revisions.count)" })
             XCTAssertFalse(slider.isEnabled)
             XCTAssertFalse(slider.accessibilityPerformIncrement())
             for key in ["older", "newer", "last"] {
