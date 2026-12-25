@@ -35,7 +35,7 @@
 "gitUnavailable" = "Git konnte auf diesem Mac nicht geprüft werden. Prüfe Apples Command Line Tools und suche erneut.";
 "newChat" = "Neuer Chat";
 "noAssistants" = "Kein Assistent verfügbar. Einrichtung unter „Tools“ prüfen.";
-"noDestination" = "Nicht verfügbar. Anderen Assistenten wählen.";
+"noDestination" = "„%@“ ist nicht verfügbar. Anderen Assistenten wählen.";
 "newChatDestination" = "Neue Chats starten mit „%@“.";
 "blockedDestination" = "Freigabe für „%@“ ist aus.";
 "model" = "Modell und Denkaufwand";

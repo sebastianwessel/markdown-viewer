@@ -59,6 +59,18 @@ final class EvidenceCanvasTests: XCTestCase {
         try sendEvidenceClick(at: view.convert(point, to: nil), in: XCTUnwrap(view.window), dragBy: offset)
     }
 
+    private func key(
+        _ value: String, _ code: UInt16, in window: NSWindow, flags: NSEvent.ModifierFlags = []
+    ) throws {
+        window.sendEvent(
+            try XCTUnwrap(
+                NSEvent.keyEvent(
+                    with: .keyDown, location: .zero, modifierFlags: flags,
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                    context: nil, characters: value, charactersIgnoringModifiers: value, isARepeat: false,
+                    keyCode: code)))
+    }
+
     func testClickReleasesAnAppKitTrackingLoopBeforeMouseDownReturns() throws {
         try XCTSkipUnless(CGSessionCopyCurrentDictionary() != nil, "Requires a window session.")
         final class TrackingView: NSView {
@@ -248,10 +260,20 @@ final class EvidenceCanvasTests: XCTestCase {
                 let appearance = dark ? "dark" : "light"
                 try await captureExploreWindow(sheet, named: "atlas-canvas-\(appearance)")
                 let fit = canvas.magnification
+                let board = try XCTUnwrap(canvas.documentView)
+                let edge = NSPoint(x: 8, y: canvas.bounds.midY)
+                XCTAssertFalse(board.bounds.contains(board.convert(edge, from: canvas)))
+                let center = canvas.contentView.bounds.midX
+                try click(edge, in: canvas, dragBy: CGSize(width: 40, height: 0))
+                XCTAssertEqual((center - canvas.contentView.bounds.midX) * fit, 40, accuracy: 2)
+                XCTAssertTrue(
+                    sheet.firstResponder === canvas,
+                    "Desk drag left focus on \(String(describing: sheet.firstResponder))")
+                try self.key("0", 29, in: sheet)
+                XCTAssertEqual(canvas.contentView.bounds.midX, center, accuracy: 2)
                 canvas.zoom(by: 2)
                 XCTAssertGreaterThan(canvas.magnification, fit)
                 let start = canvas.documentVisibleRect
-                let board = try XCTUnwrap(canvas.documentView)
                 try click(NSPoint(x: start.midX, y: start.midY), in: board, dragBy: CGSize(width: 80, height: -40))
                 let moved = canvas.documentVisibleRect
                 XCTAssertEqual((start.minX - moved.minX) * canvas.magnification, 80, accuracy: 2)
@@ -303,8 +325,12 @@ final class EvidenceCanvasTests: XCTestCase {
         }
         let canvas = try XCTUnwrap(viewport(in: host))
         let read = try XCTUnwrap(canvas.readFrames[0])
+        let target = canvas.target(read, on: 0)
+        XCTAssertTrue(try XCTUnwrap(canvas.pageFrames[0]).contains(target))
+        XCTAssertGreaterThan(target.height, read.height)
+        XCTAssertFalse(target.intersects(try XCTUnwrap(canvas.linkFrames[0])))
         try await captureExploreWindow(panel, named: "atlas-narrow-group")
-        try click(NSPoint(x: read.minX + 8, y: read.midY), in: XCTUnwrap(canvas.documentView))
+        try click(NSPoint(x: read.minX + 8, y: target.minY + 2), in: XCTUnwrap(canvas.documentView))
         for _ in 0..<100 where document(host) == nil { try await Task.sleep(for: .milliseconds(10)) }
         let text = try XCTUnwrap(document(host))
         XCTAssertEqual(text.selectedRange().location, first.range.location)
@@ -314,20 +340,62 @@ final class EvidenceCanvasTests: XCTestCase {
         try await captureExploreWindow(panel, named: "atlas-narrow-read")
     }
 
+    func testBoardKeyboardAndAccessibilityReachBothPassagesWithoutOpeningFiles() async throws {
+        let source = try passage("product/clarity.md", containing: "Set the request timeout to 30.")
+        let definition = try passage("product/settings.md", containing: "The request timeout is measured in seconds.")
+        try await mounted(source: source, related: [definition], definition: true, dark: false) { sheet, canvas in
+            let content = try XCTUnwrap(sheet.contentView)
+            XCTAssertTrue(sheet.makeFirstResponder(canvas))
+            XCTAssertTrue(
+                sheet.firstResponder === canvas, "Desk focus moved to \(String(describing: sheet.firstResponder))")
+            XCTAssertEqual(canvas.accessibilityHelp(), evidenceString("controls"))
+            XCTAssertEqual(canvas.activeID, 0)
+            let actions = try XCTUnwrap(canvas.accessibilityCustomActions())
+            XCTAssertEqual(actions.map(\.name), [evidenceString("next"), evidenceString("read")])
+            XCTAssertTrue(actions[0].handler?() == true)
+            for _ in 0..<100 where canvas.activeID != 1 { try await Task.sleep(for: .milliseconds(10)) }
+            XCTAssertEqual(canvas.activeID, 1)
+            XCTAssertTrue((canvas.accessibilityValue() as? String)?.contains(definition.quote) == true)
+            XCTAssertTrue(canvas.contentView.bounds.contains(try XCTUnwrap(canvas.markFrames[1])))
+            try await captureExploreWindow(sheet, named: "atlas-canvas-focused")
+            try self.key("\u{f700}", 126, in: sheet, flags: [.command, .option, .function, .numericPad])
+            for _ in 0..<100 where canvas.activeID != 0 { try await Task.sleep(for: .milliseconds(10)) }
+            XCTAssertEqual(canvas.activeID, 0)
+            XCTAssertTrue(canvas.contentView.bounds.contains(try XCTUnwrap(canvas.markFrames[0])))
+            XCTAssertTrue(
+                sheet.firstResponder === canvas, "Navigation moved focus to \(String(describing: sheet.firstResponder))"
+            )
+            let start = canvas.magnification
+            try self.key("+", 24, in: sheet)
+            XCTAssertGreaterThan(canvas.magnification, start)
+            let before = canvas.contentView.bounds
+            try self.key("\u{f703}", 124, in: sheet, flags: [.function, .numericPad])
+            try self.key("\u{f701}", 125, in: sheet, flags: [.function, .numericPad])
+            let after = canvas.contentView.bounds
+            let zoom = canvas.magnification
+            XCTAssertEqual((after.midX - before.midX) * zoom, 32, accuracy: 2)
+            XCTAssertEqual((after.midY - before.midY) * zoom, 32, accuracy: 2)
+            try self.key("\r", 36, in: sheet)
+            for _ in 0..<100 where self.document(content) == nil { try await Task.sleep(for: .milliseconds(10)) }
+            let text = try XCTUnwrap(self.document(content))
+            XCTAssertEqual(text.selectedRange().location, source.range.location)
+            XCTAssertFalse(canvas.canBecomeKeyView)
+            XCTAssertFalse(actions[0].handler?() ?? true)
+            try self.key("\u{1b}", 53, in: sheet)
+            for _ in 0..<100 where self.document(content) != nil { try await Task.sleep(for: .milliseconds(10)) }
+            XCTAssertNil(self.document(content))
+            XCTAssertTrue(sheet.firstResponder === canvas)
+            XCTAssertEqual(canvas.contentView.bounds.midX, after.midX, accuracy: 2)
+            XCTAssertEqual(canvas.contentView.bounds.midY, after.midY, accuracy: 2)
+            XCTAssertEqual(canvas.magnification, zoom, accuracy: 0.01)
+        }
+    }
+
     func testReadAtlasAtSecondMarkAndReturnToSameCanvas() async throws {
         let source = try passage("product/clarity.md", containing: "Set the request timeout to 30.")
         let next = try passage("product/clarity.md", containing: "Set the export timeout to 10 seconds.")
         try await mounted(source: source, related: [next], definition: false, dark: false) { sheet, canvas in
             let content = try XCTUnwrap(sheet.contentView)
-            @MainActor func key(_ value: String, _ code: UInt16, _ flags: NSEvent.ModifierFlags = []) throws {
-                sheet.sendEvent(
-                    try XCTUnwrap(
-                        NSEvent.keyEvent(
-                            with: .keyDown, location: .zero, modifierFlags: flags,
-                            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: sheet.windowNumber,
-                            context: nil, characters: value, charactersIgnoringModifiers: value, isARepeat: false,
-                            keyCode: code)))
-            }
             canvas.focus(1)
             let zoom = canvas.magnification
             let button = try XCTUnwrap(canvas.readFrames[1])
@@ -335,7 +403,7 @@ final class EvidenceCanvasTests: XCTestCase {
             for _ in 0..<100 where self.document(content) == nil { try await Task.sleep(for: .milliseconds(10)) }
             let view = try XCTUnwrap(self.document(content))
             XCTAssertTrue(try XCTUnwrap(canvas.documentView).isHiddenOrHasHiddenAncestor)
-            try key("0", 29, [.command])
+            try self.key("0", 29, in: sheet, flags: [.command])
             XCTAssertEqual(view.string, String(decoding: next.bytes, as: UTF8.self))
             let storage = try XCTUnwrap(view.textStorage)
             let font = try XCTUnwrap(storage.attribute(.font, at: next.range.location, effectiveRange: nil) as? NSFont)
@@ -357,13 +425,13 @@ final class EvidenceCanvasTests: XCTestCase {
                         effectiveRange: nil))
             }
             try await captureExploreWindow(sheet, named: "atlas-read-marks")
-            try key("\u{f700}", 126, [.command, .option, .function, .numericPad])
+            try self.key("\u{f700}", 126, in: sheet, flags: [.command, .option, .function, .numericPad])
             for _ in 0..<100 where view.selectedRange().location != source.range.location {
                 try await Task.sleep(for: .milliseconds(10))
             }
             XCTAssertEqual(view.selectedRange().location, source.range.location)
             checkPosition(1)
-            try key("\u{1b}", 53)
+            try self.key("\u{1b}", 53, in: sheet)
             for _ in 0..<100 where self.document(content) != nil { try await Task.sleep(for: .milliseconds(10)) }
             XCTAssertNil(self.document(content))
             XCTAssertFalse(try XCTUnwrap(canvas.documentView).isHiddenOrHasHiddenAncestor)

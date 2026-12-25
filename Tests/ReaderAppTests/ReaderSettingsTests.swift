@@ -165,19 +165,38 @@ final class ReaderSettingsTests: XCTestCase {
             let fields = descendants(try XCTUnwrap(settings.window.contentView)).compactMap { $0 as? NSTextField }
             let status = try XCTUnwrap(
                 fields.first { $0.accessibilityLabel() == localized("newChat", table: "Settings") })
-            XCTAssertEqual(status.stringValue, localized("noDestination", table: "Settings"))
+            XCTAssertEqual(
+                status.stringValue,
+                String(format: localized("noDestination", table: "Settings"), AssistantProvider.claude.title))
             let picker = try XCTUnwrap(
                 buttons.compactMap { $0 as? NSPopUpButton }.first {
                     $0.accessibilityLabel() == localized("defaultAssistant", table: "Settings")
                 })
+            let codex = AssistantProvider.codex.title
+            let last = try XCTUnwrap(picker.item(at: 0))
+            let unavailable = try XCTUnwrap(picker.item(withTitle: AssistantProvider.claude.title))
+            let installed = try XCTUnwrap(picker.item(withTitle: codex))
+            XCTAssertEqual(last.subtitle, codex)
+            XCTAssertEqual(unavailable.subtitle, localized("notFound", table: "Settings"))
+            XCTAssertEqual(installed.subtitle, AssistantPermission.Mode.ask.title)
             picker.selectItem(at: 0)
             XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(picker.action), to: picker.target, from: picker))
-            let codex = AssistantProvider.codex.title
             XCTAssertEqual(
                 status.stringValue, String(format: localized("newChatDestination", table: "Settings"), codex))
             AssistantPermission(provider: .codex, defaults: defaults).mode = .never
             XCTAssertEqual(
                 status.stringValue, String(format: localized("blockedDestination", table: "Settings"), codex))
+            XCTAssertEqual(installed.subtitle, AssistantPermission.Mode.never.title)
+            XCTAssertNil(defaults.string(forKey: AssistantModel.defaultKey))
+            try await captureExploreWindow(settings.window, named: "settings-blocked")
+            settings.scan = { (.available, []) }
+            rescan.performClick(nil)
+            await (try XCTUnwrap(settings.discovery)).value
+            XCTAssertEqual(last.subtitle, codex)
+            XCTAssertEqual(installed.subtitle, localized("notFound", table: "Settings"))
+            XCTAssertEqual(status.stringValue, String(format: localized("noDestination", table: "Settings"), codex))
+            XCTAssertEqual(defaults.string(forKey: AssistantModel.lastUsedKey), AssistantProvider.codex.rawValue)
+            try await captureExploreWindow(settings.window, named: "settings-last-missing")
         }
     #endif
 

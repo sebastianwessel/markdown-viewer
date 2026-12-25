@@ -35,7 +35,7 @@
 "gitUnavailable" = "Couldn’t check Git on this Mac. Check Apple’s Command Line Tools, then rescan.";
 "newChat" = "New chat";
 "noAssistants" = "No assistants available. Open Tools to check setup.";
-"noDestination" = "Unavailable. Choose another assistant.";
+"noDestination" = "%@ is unavailable. Choose another assistant.";
 "newChatDestination" = "New chats start with %@.";
 "blockedDestination" = "Sharing with %@ is off.";
 "model" = "Model and reasoning";

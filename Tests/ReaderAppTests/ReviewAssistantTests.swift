@@ -830,6 +830,46 @@ final class ReviewAssistantTests: XCTestCase {
         private let claude = AssistantInstallation(provider: .claude, executable: URL(fileURLWithPath: "/stub/claude"))
         private let codex = AssistantInstallation(provider: .codex, executable: URL(fileURLWithPath: "/stub/codex"))
 
+        func testExpandingAnExcerptDraftRequiresApprovalEvenWithAConnectedProvider() async throws {
+            let source = String(repeating: "Public instruction.\n", count: 500) + "Additional details."
+            let chat = try await localChat(markdown: source)
+            defer { chat.close() }
+            let panel = chat.panel
+            AssistantPermission(provider: .codex, defaults: chat.services.defaults).mode = .connected
+            panel.providers.selectItem(withTitle: codex.provider.title)
+            try press(panel.providers)
+            panel.source.selectItem(withTitle: assistantString("Document excerpt"))
+            try press(panel.source)
+            type("What should I do?", in: chat)
+            XCTAssertFalse(chat.sharedContent.contains("Additional details."))
+            panel.source.selectItem(withTitle: assistantString("Document"))
+            try press(panel.source)
+            XCTAssertEqual(panel.sharing.accessibilityValue() as? String, passageString("askEveryTime"))
+            var confirmations = 0
+            chat.services.confirm = { alert, _ in
+                confirmations += 1
+                XCTAssertEqual(alert.buttons.first?.title, assistantString("Send Once"))
+                return .cancel
+            }
+            try press(panel.submit)
+            try await wait { panel.ready }
+            XCTAssertEqual(confirmations, 1)
+            XCTAssertEqual(panel.question.string, "What should I do?")
+            XCTAssertTrue(chat.sharedContent.contains("Additional details."))
+
+            type("", in: chat)
+            type("A new question about the whole document", in: chat)
+            XCTAssertEqual(panel.sharing.accessibilityValue() as? String, AssistantPermission.Mode.connected.title)
+            chat.services.answer = { request, _ in
+                XCTAssertTrue(request.contains("Additional details."))
+                return "Checked the full text."
+            }
+            try press(panel.submit)
+            try await wait { panel.ready }
+            XCTAssertEqual(confirmations, 1)
+            XCTAssertTrue(panel.transcript.textView.string.contains("Checked the full text."))
+        }
+
         func testDefaultOnlyAffectsNewChatsAndNeverFallsBackForAnUnavailableAssistant() async throws {
             let suite = UUID().uuidString
             let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -921,6 +961,52 @@ final class ReviewAssistantTests: XCTestCase {
             try press(XCTUnwrap(picker.menu?.item(withTitle: assistantString("model.reset"))))
             XCTAssertEqual(AssistantModelOptions.load(for: .codex, defaults: defaults), AssistantModelOptions())
             XCTAssertEqual(sharing.mode, .ask)
+        }
+
+        func testInvalidStoredModelRequiresAChoiceBeforeApprovalAndRecoversAcrossPickers() async throws {
+            let suite = UUID().uuidString
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+            defer { defaults.removePersistentDomain(forName: suite) }
+            defaults.set(["model": "--invalid"], forKey: "AssistantModelOptions.codex")
+            let chat = try await makeChat([codex], defaults: defaults)
+            let panel = chat.panel
+            chat.services.confirm = { _, _ in
+                XCTFail("An unusable destination should never request sharing")
+                return .cancel
+            }
+            type("Which section?", in: chat)
+            XCTAssertFalse(panel.submit.isEnabled)
+            XCTAssertFalse(panel.modelPicker.isHiddenOrHasHiddenAncestor)
+            XCTAssertEqual(panel.status.stringValue, assistantString("model.rejected"))
+            XCTAssertFalse(panel.status.isHiddenOrHasHiddenAncestor)
+            XCTAssertTrue(panel.suggestions.isHidden)
+            try await captureExploreWindow(panel, named: "assistant-model-choice-required")
+            panel.question.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+            XCTAssertTrue(panel.ready)
+            let other = AssistantModelPicker()
+            other.configure(provider: .codex, defaults: defaults)
+            try press(XCTUnwrap(other.menu?.item(withTitle: assistantString("model.reset"))))
+            XCTAssertTrue(panel.submit.isEnabled)
+            XCTAssertTrue(panel.status.isHidden)
+            XCTAssertEqual(panel.question.string, "Which section?")
+            XCTAssertEqual(panel.question.accessibilityHelp(), assistantString("↩ Send · ⇧↩ New line"))
+            XCTAssertEqual(AssistantPermission(provider: .codex, defaults: defaults).mode, .ask)
+        }
+
+        func testLongModelIDKeepsItsWholeNameInTheMenuAndAccessibilityValue() async throws {
+            let suite = UUID().uuidString
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+            defer { defaults.removePersistentDomain(forName: suite) }
+            let name = "gpt-6-extended-document-review-custom-model"
+            XCTAssertTrue(AssistantModelOptions(model: name).save(for: .codex, defaults: defaults))
+            let chat = try await makeChat([codex], defaults: defaults)
+            let panel = chat.panel
+            let picker = panel.modelPicker
+            XCTAssertLessThan(picker.bounds.width, picker.intrinsicContentSize.width)
+            XCTAssertEqual(picker.imagePosition, .imageOnly)
+            XCTAssertTrue(try XCTUnwrap(picker.accessibilityValue() as? String).contains(name))
+            XCTAssertTrue(try XCTUnwrap(picker.toolTip).contains(name))
+            XCTAssertEqual(picker.menu?.items.first { $0.representedObject as? String == name }?.state, .on)
         }
 
         func testPermissionDisplaysTheRequestedModelAndFreezesItUntilCompletion() async throws {
@@ -1314,15 +1400,41 @@ final class ReviewAssistantTests: XCTestCase {
                 XCTAssertTrue(sidebar.view.bounds.contains(button.convert(button.bounds, to: sidebar.view)))
                 XCTAssertFalse(try XCTUnwrap(button.accessibilityLabel()).isEmpty)
             }
-            XCTAssertEqual(panel.modelPicker.imagePosition, .imageOnly)
-            XCTAssertNotNil(panel.modelPicker.item(at: 0)?.image)
+            let picker = panel.modelPicker
+            if picker.bounds.width < picker.intrinsicContentSize.width {
+                XCTAssertEqual(picker.imagePosition, .imageOnly)
+                XCTAssertNotNil(picker.item(at: 0)?.image)
+            } else {
+                XCTAssertEqual(picker.imagePosition, .noImage)
+            }
+            XCTAssertGreaterThanOrEqual(panel.source.bounds.width, panel.source.intrinsicContentSize.width)
             XCTAssertGreaterThanOrEqual(panel.providers.bounds.width, panel.providers.intrinsicContentSize.width)
             host.setContentSize(NSSize(width: 600, height: 480))
             sidebar.view.layoutSubtreeIfNeeded()
-            XCTAssertEqual(panel.modelPicker.imagePosition, .noImage)
+            let wideProvider = panel.providers.convert(panel.providers.bounds, to: sidebar.view)
+            let wideScope = panel.source.convert(panel.source.bounds, to: sidebar.view)
+            XCTAssertTrue(wideProvider.minY...wideProvider.maxY ~= wideScope.midY)
             XCTAssertEqual(panel.modelPicker.title, assistantString("model.default"))
             XCTAssertEqual(panel.question.string, "What changed?")
+            let tabs = try XCTUnwrap(sidebar.view.subviews.compactMap { $0 as? NSSegmentedControl }.first)
+            let selected = tabs.selectedSegment
+            XCTAssertEqual(selected, tabs.segmentCount - 1)
+            guard selected >= 0 else { return XCTFail("Assistant lost focus while resizing") }
+            XCTAssertEqual(tabs.label(forSegment: selected), assistantString("Assistant"))
+            let segments = try XCTUnwrap(tabs.cell?.accessibilityChildren() as? [NSAccessibilityProtocol])
+            XCTAssertEqual(segments.last?.accessibilityLabel(), assistantString("Assistant"))
             try await captureExploreWindow(host, named: "assistant-context-wide")
+            // A long translation (e.g. French) can still exceed the room left
+            // for the model. Widen by the exact shortfall, then require text.
+            let missing = picker.intrinsicContentSize.width - picker.bounds.width
+            if missing > 0 {
+                XCTAssertEqual(picker.imagePosition, .imageOnly)
+                host.setContentSize(NSSize(width: sidebar.view.bounds.width + ceil(missing), height: 480))
+                sidebar.view.layoutSubtreeIfNeeded()
+                try await captureExploreWindow(host, named: "assistant-context-expanded")
+            }
+            XCTAssertGreaterThanOrEqual(picker.bounds.width, picker.intrinsicContentSize.width)
+            XCTAssertEqual(picker.imagePosition, .noImage)
         }
 
         func testStarterQuestionsSelectionContentAndExplicitComparisonSides() async throws {

@@ -8,3 +8,4 @@
 "position" = "Pasaje %1$ld de %2$ld";
 "definition" = "Definición";
 "read" = "Leer documento";
+"controls" = "Arrastra o usa las flechas para desplazarte. Pulsa + o − para cambiar el zoom, 0 para ver todo y Retorno para leer el pasaje seleccionado.";

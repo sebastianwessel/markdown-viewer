@@ -239,6 +239,30 @@ final class AssistantChangeSummaryTests: XCTestCase {
         XCTAssertTrue(panel.recovery.isHidden)
     }
 
+    func testEscapeDuringDiscoveryStopsTheQueuedReviewWithoutEditorFocus() async throws {
+        let chat = try showChat()
+        defer { chat.close() }
+        let panel = chat.panel
+        chat.services.localAnswer = { _ in
+            XCTFail("Escape cancelled the prepared review")
+            return ""
+        }
+        XCTAssertTrue(chat.prepareChangeSummary())
+        XCTAssertEqual(panel.submit.accessibilityHelp(), assistantString("Looking for assistants…"))
+        XCTAssertTrue(panel.makeFirstResponder(nil))
+        let escape = try XCTUnwrap(
+            NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                windowNumber: panel.windowNumber, context: nil, characters: "\u{1b}",
+                charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53))
+        XCTAssertTrue(panel.performKeyEquivalent(with: escape))
+        try await settle(chat)
+        XCTAssertEqual(panel.status.stringValue, assistantString("Stopped."))
+        XCTAssertEqual(panel.question.string, AssistantConversation.Scope.diff.summaryQuestion)
+        XCTAssertTrue(panel.submit.keyEquivalent.isEmpty)
+        XCTAssertTrue(panel.submit.isEnabled)
+    }
+
     #if !APP_STORE
         func testSharingChangeDuringDiscoveryRequiresANewSend() async throws {
             let chat = try showChat(lastUsed: .external(.codex))

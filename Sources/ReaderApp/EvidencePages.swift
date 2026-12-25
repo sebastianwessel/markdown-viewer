@@ -117,6 +117,7 @@ struct EvidencePages: View {
     private var workspace: some View {
         let papers = lens.papers(source: source, related: related, focus: focus, revision: revision)
         let reading = inspection?.board == papers.id ? inspection?.id : nil
+        let current = min(lens.activeID, papers.items.count - 1)
         return VStack(spacing: 0) {
             HStack(spacing: 10) {
                 if let reading, let page = papers.pages.first(where: { $0.contains(reading) }) {
@@ -132,7 +133,9 @@ struct EvidencePages: View {
                     Text(verbatim: title).font(.headline).accessibilityAddTraits(.isHeader)
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
-                    navigation
+                    if papers.items.count > 1 {
+                        movement(current, count: papers.items.count, move: focusPage)
+                    }
                     Button(sidebarString("Done")) {
                         if let closeCanvas { closeCanvas() } else { expanded = false }
                     }
@@ -142,29 +145,40 @@ struct EvidencePages: View {
                 .background(.bar)
             Divider()
             ZStack {
-                EvidenceCanvas(
-                    lens: lens, reading: reading != nil, select: focusPage, open: openPage,
-                    read: { inspection = (papers.id, $0) }
-                ) {
-                    graph(papers).environment(\.colorScheme, appearance)
-                }
-                .id(papers.id)
-                .id(appearance)
-                .overlay(alignment: .bottom) {
-                    // Keep the board's pan and zoom, but unregister its keyboard
-                    // shortcuts while the document has the user's attention.
-                    if reading == nil { zoomControls.padding(.bottom, 14) }
+                VStack(spacing: 0) {
+                    EvidenceCanvas(
+                        lens: lens, reading: reading != nil, activeID: current,
+                        count: papers.items.count, value: description(papers, id: current),
+                        valid: papers.excerpts[current] != nil, select: focusPage, open: openPage,
+                        read: { id in
+                            guard papers.excerpts.indices.contains(id), papers.excerpts[id] != nil else { return }
+                            lens.activeID = id
+                            inspection = (papers.id, id)
+                        }
+                    ) {
+                        graph(papers).environment(\.colorScheme, appearance)
+                    }
+                    .id(papers.id)
+                    .id(appearance)
+                    // The controls have their own unscaled space. Nothing on a
+                    // zoomed or panned page can disappear behind the buttons.
+                    if reading == nil { zoomControls.padding(.bottom, ReaderChrome.inset) }
                 }
                 .disabled(reading != nil)
                 .opacity(reading == nil ? 1 : 0)
                 .allowsHitTesting(reading == nil)
                 .accessibilityHidden(reading != nil)
                 if let reading, let document = papers.document(at: reading) {
-                    EvidenceDocumentView(document: document, size: textSize)
-                        .padding(.horizontal, 8).padding(.top, 22).padding(.bottom, 8)
-                        .background(EvidencePaper(dark: appearance == .dark))
-                        .frame(maxWidth: 880)
-                        .padding(12)
+                    EvidenceDocumentView(document: document, size: textSize, back: { inspection = nil }) { delta in
+                        guard let page = papers.pages.first(where: { $0.contains(reading) }),
+                            let position = page.firstIndex(of: reading), page.indices.contains(position + delta)
+                        else { return }
+                        inspection = (papers.id, page[position + delta])
+                    }
+                    .padding(.horizontal, 8).padding(.top, 22).padding(.bottom, 8)
+                    .background(EvidencePaper(dark: appearance == .dark))
+                    .frame(maxWidth: 880)
+                    .padding(12)
                 }
             }
             .background(EvidenceDesk(dark: appearance == .dark))
@@ -175,8 +189,19 @@ struct EvidencePages: View {
             }
         }
         .environment(\.colorScheme, appearance)
-        .onAppear { if closeCanvas != nil { index = initialIndex } }
-        .onChange(of: index) { _, _ in lens.viewport?.focus(selected + 1) }
+        .onAppear {
+            let start = closeCanvas == nil ? selected : initialIndex
+            if start > 0, related.indices.contains(start) { focusPage(start + 1) }
+        }
+    }
+
+    private func description(_ papers: EvidencePapers, id: Int) -> String {
+        let position = String.localizedStringWithFormat(evidenceString("position"), id + 1, papers.items.count)
+        guard let excerpt = papers.excerpts[id] else { return position + ", " + passageString("changed") }
+        return [
+            position, "⁨" + path(papers.items[id]) + "⁩", proposalReviewString("line", excerpt.line),
+            String(excerpt.marked.characters),
+        ].joined(separator: ", ")
     }
 
     private func documentHeader(_ papers: EvidencePapers, id: Int) -> some View {
@@ -313,26 +338,17 @@ struct EvidencePages: View {
         .frame(height: proposalHeight > 0 ? min(proposalHeight.rounded(.up), 142) : 142)
     }
 
-    private func zoomButton(_ key: String, symbol: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .frame(width: ReaderChrome.actionSize, height: ReaderChrome.actionSize)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain).reviewHover()
-        .help(localized(key)).accessibilityLabel(localized(key))
-    }
-
     private var zoomControls: some View {
         HStack(spacing: 4) {
-            zoomButton("Zoom Out", symbol: "minus") { lens.viewport?.zoom(by: 0.8) }
+            ReviewIconButton(title: localized("Zoom Out"), symbol: "minus") { lens.viewport?.zoom(by: 0.8) }
                 .keyboardShortcut("-")
-            zoomButton("Zoom to Fit", symbol: "arrow.up.left.and.arrow.down.right") {
+            ReviewIconButton(title: localized("Zoom to Fit"), symbol: "arrow.up.left.and.arrow.down.right") {
                 lens.viewport?.fit()
             }.keyboardShortcut("0")
-            zoomButton("Zoom In", symbol: "plus") { lens.viewport?.zoom(by: 1.25) }
+            ReviewIconButton(title: localized("Zoom In"), symbol: "plus") { lens.viewport?.zoom(by: 1.25) }
                 .keyboardShortcut("+")
         }
+        .foregroundStyle(appearance == .dark ? Color.white : Color.black)
         .padding(.horizontal, 10).padding(.vertical, 5)
         .glassEffect(.regular, in: .capsule)
     }
@@ -356,7 +372,7 @@ struct EvidencePages: View {
                 }
             }
         }
-        .padding(38).padding(.bottom, 44)
+        .padding(38)
         .coordinateSpace(name: "paperDesk")
         .overlayPreferenceValue(EvidenceMarks.self) { marks in
             GeometryReader { proxy in
@@ -386,7 +402,8 @@ struct EvidencePages: View {
     }
 
     private func focusPage(_ id: Int) {
-        if id > 0 { index = id - 1 }
+        guard id == 0 || related.indices.contains(id - 1) else { return }
+        lens.activeID = id
         lens.viewport?.focus(id)
     }
 
@@ -415,6 +432,7 @@ struct EvidencePages: View {
                     lens.viewport?.pageFrames[id] = frame
                 }
                 .contentShape(Rectangle())
+                .modifier(EvidenceSelection(lens: lens, id: id))
                 .accessibilityAction(named: Text(verbatim: localized("Zoom In"))) { focusPage(id) }
             }
         }
@@ -466,19 +484,19 @@ struct EvidencePages: View {
 
     private func movement(_ position: Int, count: Int, move: @escaping (Int) -> Void) -> some View {
         HStack(spacing: 4) {
-            Button(evidenceString("previous"), systemImage: "chevron.backward") { move(position - 1) }
-                .disabled(position == 0).help(evidenceString("previous"))
+            ReviewIconButton(title: evidenceString("previous"), symbol: "chevron.backward") { move(position - 1) }
+                .disabled(position == 0)
                 .keyboardShortcut(.upArrow, modifiers: [.command, .option])
                 .accessibilityIdentifier("EvidencePrevious")
             Text(verbatim: String.localizedStringWithFormat(overviewString("position"), position + 1, count))
                 .font(.callout.monospacedDigit()).fixedSize()
                 .accessibilityLabel(
                     String.localizedStringWithFormat(evidenceString("position"), position + 1, count))
-            Button(evidenceString("next"), systemImage: "chevron.forward") { move(position + 1) }
-                .disabled(position + 1 >= count).help(evidenceString("next"))
+            ReviewIconButton(title: evidenceString("next"), symbol: "chevron.forward") { move(position + 1) }
+                .disabled(position + 1 >= count)
                 .keyboardShortcut(.downArrow, modifiers: [.command, .option])
                 .accessibilityIdentifier("EvidenceNextMark")
-        }.labelStyle(.iconOnly).controlSize(.regular)
+        }.fixedSize()
     }
 
     private var compactPages: some View {
@@ -576,6 +594,11 @@ struct EvidencePages: View {
                     .accessibilityElement(children: .contain)
                     .accessibilityLabel(passageString("excerpt"))
                     .frame(maxWidth: grouped || !expanded ? .infinity : nil, alignment: .leading)
+                    .onGeometryChange(for: CGRect.self) {
+                        $0.frame(in: .named("paperDesk"))
+                    } action: { frame in
+                        if expanded { lens.viewport?.markFrames[id] = frame }
+                    }
                     .anchorPreference(key: EvidenceMarks.self, value: .bounds) { [id: $0] }
                     if !excerpt.after.characters.isEmpty {
                         Text(excerpt.after).foregroundStyle(quiet)
@@ -621,6 +644,30 @@ struct EvidencePages: View {
         } else {
             Text(verbatim: passageString("changed")).foregroundStyle(.secondary)
         }
+    }
+}
+
+/// Only this decoration observes selection inside the otherwise static hosting
+/// view. Stepping through passages does not rebuild or recenter the papers.
+private struct EvidenceSelection: ViewModifier {
+    let lens: EvidenceLens
+    let id: Int
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    func body(content: Content) -> some View {
+        let selected = lens.activeID == id
+        content
+            .accessibilityAddTraits(selected ? .isSelected : [])
+            .overlay(alignment: .topLeading) {
+                if selected {
+                    // A marker beside the heading leaves both the fold and
+                    // the connectors at the edges of the excerpt unobstructed.
+                    Capsule().fill(Color.accentColor)
+                        .frame(width: contrast == .increased ? 7 : 5, height: 48)
+                        .padding(.leading, 10).padding(.top, 26)
+                        .allowsHitTesting(false).accessibilityHidden(true)
+                }
+            }
     }
 }
 

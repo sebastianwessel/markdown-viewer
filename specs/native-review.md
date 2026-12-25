@@ -4,6 +4,17 @@ December 21, 2026 · Direct build and offline App Store rehearsal
 
 This review compares the app’s main journeys with the [design guide](design.md) and [acceptance scenarios](acceptance.yaml). [Verification](verification.md) records completed checks.
 
+## Keep the question and its sources in view
+
+A reader following an instruction needs to know which words are under discussion, where their question will go and what will happen next. These checks cover transitions between those steps.
+
+| Task | Earlier obstruction | Revised interaction |
+| --- | --- | --- |
+| Choose an assistant | Last Used could leave an unnamed missing provider. Returning focus could restart a stopped scan. | Identify the provider and sharing choice in the menu. Preserve cancellation and show the last dated check alongside its installation. |
+| Ask about a comparison | Long source names clipped. A stored invalid model could reach permission review. | Give the source a separate row when needed. Keep the draft and require a valid model first. Escape works during preparation. |
+| Inspect the evidence | At fit, page buttons could get very small. A drag on the empty desk did nothing. | Use the count, passage arrows and keyboard to reach every mark. Pan from the margins and return to the same position after reading. |
+| Work on related questions | The topic box looked different from its children. Warnings could follow a changed filter. | Show a mixed checkbox and count. Keep the named actions together. Reset stale state when filtering or leaving the relevant workspace. |
+
 ## Follow an action to its destination
 
 A heading should answer what the reader is looking at. The next control should say what it will do. In the native windows, the most confusing cases depended on what had just happened.

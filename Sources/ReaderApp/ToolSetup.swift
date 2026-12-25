@@ -155,6 +155,26 @@
         }
     }
 
+    /// Use the same status cues for the installation and its dated account
+    /// check in both panes. The adjoining text carries the spoken meaning.
+    struct ToolStatusIcon: View {
+        let status: SetupTool.Status?
+        var checking = false
+
+        var body: some View {
+            Group {
+                if checking {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Image(systemName: status?.symbol ?? "circle.dotted")
+                        .foregroundStyle(status?.tint ?? .secondary)
+                }
+            }
+            .frame(width: 18)
+            .accessibilityHidden(true)
+        }
+    }
+
     struct ToolSetupPane: View {
         @ObservedObject var model: ToolSetup
 
@@ -217,16 +237,7 @@
             let status = checking ? report?.status : (model.lastChecks[tool]?.report.status ?? report?.status)
             let detail = report?.source?.label ?? setupString("purpose." + tool.rawValue)
             return HStack(spacing: 10) {
-                Group {
-                    if checking {
-                        ProgressView().controlSize(.small)
-                    } else {
-                        Image(systemName: status?.symbol ?? "circle.dotted")
-                            .foregroundStyle(status?.tint ?? .secondary)
-                    }
-                }
-                .frame(width: 18)
-                .accessibilityHidden(true)
+                ToolStatusIcon(status: status, checking: checking)
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(alignment: .firstTextBaseline, spacing: 4) {
                         Text(tool.title).fontWeight(.medium)

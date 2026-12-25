@@ -62,6 +62,8 @@ final class AssistantPanelTests: XCTestCase {
                 XCTAssertEqual(panel.submit.imagePosition, .imageOnly)
                 XCTAssertEqual(panel.submit.accessibilityLabel(), panel.submit.title)
                 XCTAssertTrue(panel.status.isHidden)
+                XCTAssertGreaterThanOrEqual(panel.source.bounds.width, panel.source.intrinsicContentSize.width)
+                XCTAssertGreaterThanOrEqual(panel.providers.bounds.width, panel.providers.intrinsicContentSize.width)
                 let items: [NSView] =
                     [
                         panel.providers, panel.source, panel.more, panel.sharing, panel.previousFinding,

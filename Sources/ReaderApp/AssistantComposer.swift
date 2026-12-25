@@ -75,6 +75,7 @@ final class AssistantComposer {
             primary.title = title
             primary.toolTip = hint
             primary.setAccessibilityLabel(title)
+            primary.setAccessibilityHelp(hint == title ? nil : hint)
         }
         panel.suggestions.isHidden = !offer
         for case let button as NSButton in panel.suggestions.arrangedSubviews {
@@ -129,6 +130,9 @@ final class AssistantComposer {
             return Status(notice ?? assistantString(message), action: rescan)
         }
         if blocked { return Status(assistantString("Sending blocked. Use the lock to change sharing.")) }
+        #if !APP_STORE
+            if destination.needsModelChoice { return Status(assistantString("model.rejected")) }
+        #endif
         if let notice {
             let action: String? =
                 switch recovery {
@@ -157,12 +161,27 @@ final class AssistantComposer {
     ) {
         let busy = activity != nil
         let title = submitTitle(busy: busy)
-        if panel.submit.title != title { panel.submit.title = title }
-        let canSend = stale == nil && !blocked && !destination.scanning && (provider != nil || copyOnly)
+        if panel.submit.title != title {
+            panel.submit.title = title
+            // Stop also applies before a question moves to the transcript,
+            // even with focus outside the text view.
+            panel.submit.keyEquivalent = busy ? "\u{1B}" : ""
+        }
+        let canSend =
+            stale == nil && !blocked && !destination.scanning && !destination.needsModelChoice
+            && (provider != nil || copyOnly)
         panel.submit.isEnabled = busy || (canSend && !oversized && !draft.isEmpty)
+        let shortcut = !busy && canSend && !copyOnly && !oversized ? assistantString("↩ Send · ⇧↩ New line") : nil
+        if panel.question.toolTip != shortcut {
+            panel.question.toolTip = shortcut
+            panel.question.setAccessibilityHelp(shortcut)
+        }
         let state = status(activity: activity, blocked: blocked, stale: stale, hasRecentContext: hasRecentContext)
         let changed = panel.status.stringValue != state.message
-        if changed { panel.status.stringValue = state.message }
+        if changed {
+            panel.status.stringValue = state.message
+            panel.submit.setAccessibilityHelp(activity)
+        }
         if let action = state.action, panel.recovery.title != action { panel.recovery.title = action }
         panel.recovery.isHidden = state.action == nil
         let issue: AssistantPanel.Issue?
@@ -173,10 +192,10 @@ final class AssistantComposer {
         } else if blocked {
             issue = .blocked
         } else {
-            issue = failure != nil ? .failed : nil
+            issue = failure != nil || destination.needsModelChoice ? .failed : nil
         }
         panel.updateComposer(exploring: exploring, issue: issue, submitted: submitted)
-        if changed && (issue != nil || busy) {
+        if changed && !state.message.isEmpty {
             NSAccessibility.post(element: panel.status, notification: .valueChanged)
         }
     }

@@ -4,6 +4,12 @@ See [Comments that lead to decisions](workspace-journeys.md) for the native work
 
 The document is the largest and most legible surface. Readers can navigate to a document, read it, edit it and review local edits or branch changes in the same window. The reading position and selection survive entering or leaving comparison.
 
+## Keep choices legible as space changes
+
+Measure the translated choices in the available width. In chat, move the source beside the question or above it. Keep the provider name and a way to inspect the model. In Comments, keep a topic’s menu with its heading when the named actions need a line of their own. Stack the two commands if translated titles need the space. A lone sparkle cannot tell readers whether they are asking about one comment or the whole topic. Use a native mixed checkbox and a selected count.
+
+On the canvas, keep navigation and zoom controls at window scale. Mark the current passage beside its heading. Keep line references, arrows, highlights and page folds clear of the selection indicator. Pair the marker with a position, a spoken description and actions for navigating without a pointer.
+
 ## Keep the next step near its subject
 
 The first action on a document row works on that document. Put creation in its own group with the destination folder underneath. Separate Trash from opening and creating. A selected folder may be the target of an action without becoming the project root.

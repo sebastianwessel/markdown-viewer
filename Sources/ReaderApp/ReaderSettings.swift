@@ -26,6 +26,8 @@ final class ReaderSettings: NSObject, NSWindowDelegate, NSMenuItemValidation {
         var updates: UpdateController?
         private let nextAssistant = NSTextField(wrappingLabelWithString: "")
         private let defaultAssistant = NSPopUpButton()
+        private let destinations: [AssistantModel] =
+            [.onDevice] + AssistantProvider.allCases.map(AssistantModel.external)
         private var providers = [SettingsView.Provider]()
         private var updateControls: SettingsView.UpdateControls?
     #endif
@@ -114,7 +116,7 @@ final class ReaderSettings: NSObject, NSWindowDelegate, NSMenuItemValidation {
 
         #if !APP_STORE
             defaultAssistant.addItem(withTitle: localized("lastUsed", table: "Settings"))
-            for model in [AssistantModel.onDevice] + AssistantProvider.allCases.map(AssistantModel.external) {
+            for model in destinations {
                 defaultAssistant.addItem(withTitle: model.title)
                 defaultAssistant.lastItem?.representedObject = model.preference
             }
@@ -162,7 +164,7 @@ final class ReaderSettings: NSObject, NSWindowDelegate, NSMenuItemValidation {
         panel.setFrameAutosaveName("ReaderSettingsNavigation")
         navigation.onChange = { [weak self, weak panel] pane in
             guard let self, panel?.isVisible == true else { return }
-            if pane != .assistant { stopScan() }
+            if pane != .assistant { leaveAssistant() }
             #if !APP_STORE
                 if pane == .setup { toolSetup.rescan() } else { toolSetup.cancel() }
             #endif
@@ -170,24 +172,13 @@ final class ReaderSettings: NSObject, NSWindowDelegate, NSMenuItemValidation {
         }
         center.addObserver(
             self, selector: #selector(refreshActivePane), name: NSWindow.didBecomeKeyNotification, object: panel)
-        center.addObserver(self, selector: #selector(stopScan), name: NSWindow.willCloseNotification, object: panel)
+        center.addObserver(
+            self, selector: #selector(leaveAssistant), name: NSWindow.willCloseNotification, object: panel)
         #if !APP_STORE
             center.addObserver(
                 self, selector: #selector(stopSetup), name: NSWindow.willCloseNotification, object: panel)
         #endif
         return panel
-    }
-
-    private var chatDestination: AssistantModel? {
-        #if !APP_STORE
-            let defaults = preferences.defaults
-            if let preferred = defaults.string(forKey: AssistantModel.defaultKey)
-                ?? defaults.string(forKey: AssistantModel.lastUsedKey)
-            {
-                return available.first { $0.preference == preferred }
-            }
-        #endif
-        return available.first
     }
 
     @objc private func setPrepareLocal() {
@@ -199,7 +190,7 @@ final class ReaderSettings: NSObject, NSWindowDelegate, NSMenuItemValidation {
     // to discover providers, so a hidden scan cannot race a newer Tools result.
     @objc private func refreshActivePane() {
         refresh()
-        if navigation.selected == .assistant { scanAssistants() }
+        if navigation.selected == .assistant && !scanStopped { scanAssistants() }
     }
 
     private func updateDiscoveryControl() {
@@ -237,6 +228,7 @@ final class ReaderSettings: NSObject, NSWindowDelegate, NSMenuItemValidation {
         #else
             // Announce a single search for all providers. Leave the last
             // snapshot in place so status rows don't jump during a rescan.
+            for item in defaultAssistant.itemArray { item.subtitle = nil }
             nextAssistant.stringValue = activity
             refreshSharing()
         #endif
@@ -258,7 +250,7 @@ final class ReaderSettings: NSObject, NSWindowDelegate, NSMenuItemValidation {
                         SetupTool.Report(.installed, source: source, executable: $0.executable)
                     }
                     toolSetup.reconcile(row.provider, installation: installation)
-                    row.installed = tool != nil
+                    row.installation = tool == nil ? .missing : .installed
                     row.status.stringValue = source?.label ?? localized("notFound", table: "Settings")
                     row.status.toolTip = tool?.executable.path
                 }
@@ -267,7 +259,12 @@ final class ReaderSettings: NSObject, NSWindowDelegate, NSMenuItemValidation {
         updateDiscoveryControl()
     }
 
-    @objc private func stopScan() {
+    @objc private func leaveAssistant() {
+        scanStopped = false
+        stopScan()
+    }
+
+    private func stopScan() {
         discovery?.cancel()
         discovery = nil
         progress.indicate(nil)
@@ -315,18 +312,37 @@ final class ReaderSettings: NSObject, NSWindowDelegate, NSMenuItemValidation {
                 return
             }
             let defaults = preferences.defaults
-            guard let destination = chatDestination else {
-                nextAssistant.stringValue = localized(
-                    available.isEmpty ? "noAssistants" : "noDestination", table: "Settings")
+            let last = defaults.string(forKey: AssistantModel.lastUsedKey)
+            defaultAssistant.itemArray.first?.subtitle = destinations.first { $0.preference == last }?.title
+            for (item, model) in zip(defaultAssistant.itemArray.dropFirst(), destinations) {
+                if !available.contains(model) {
+                    item.subtitle = localized("notFound", table: "Settings")
+                } else if let provider = model.externalProvider {
+                    item.subtitle = AssistantPermission(provider: provider, defaults: defaults).mode.title
+                } else {
+                    item.subtitle = localized("state.ready", table: "Settings")
+                }
+            }
+
+            // A missing preference is still the intended recipient. Never
+            // describe another installed assistant as the user's choice.
+            let preference = AssistantModel.preferred(in: defaults)
+            let intended = preference == nil ? available.first : destinations.first { $0.preference == preference }
+            guard let intended, !available.isEmpty else {
+                nextAssistant.stringValue = localized("noAssistants", table: "Settings")
                 return
             }
-            let blocked =
-                destination.externalProvider.map {
-                    AssistantPermission(provider: $0, defaults: defaults).mode == .never
-                } ?? false
-            nextAssistant.stringValue = String(
-                format: localized(blocked ? "blockedDestination" : "newChatDestination", table: "Settings"),
-                destination.title)
+            let key: String
+            if !available.contains(intended) {
+                key = "noDestination"
+            } else if let provider = intended.externalProvider,
+                AssistantPermission(provider: provider, defaults: defaults).mode == .never
+            {
+                key = "blockedDestination"
+            } else {
+                key = "newChatDestination"
+            }
+            nextAssistant.stringValue = String(format: localized(key, table: "Settings"), intended.title)
         }
 
         private func refreshSharing() {
@@ -434,7 +450,7 @@ private struct SettingsView: View {
         final class Provider {
             let provider: AssistantProvider
             let permission: AssistantPermission
-            var installed = false
+            var installation: SetupTool.Status?
             let status = NSTextField(labelWithString: "")
             let model = AssistantModelPicker()
             // An open AppKit menu must respect revocation immediately. SwiftUI
@@ -636,21 +652,27 @@ private struct SettingsView: View {
         #if !APP_STORE
             Section {
                 ForEach(providers, id: \.provider) { tool in
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack(spacing: 8) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(tool.provider.cliTitle)
-                                SettingControl(tool.status).fixedSize()
+                    let provider = SetupTool(rawValue: tool.provider.rawValue)
+                    let check = provider.flatMap { toolSetup?.lastChecks[$0] }
+                    HStack(alignment: .top, spacing: ReaderChrome.gap) {
+                        ToolStatusIcon(status: check?.report.status ?? tool.installation)
+                            .frame(height: ReaderChrome.actionSize)
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack(spacing: ReaderChrome.gap) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(tool.provider.cliTitle).fontWeight(.medium)
+                                    SettingControl(tool.status).fixedSize()
+                                }
+                                Spacer(minLength: 0)
+                                SettingControl(tool.sharing).fixedSize()
                             }
-                            Spacer(minLength: 0)
-                            SettingControl(tool.sharing).fixedSize()
-                        }
-                        if tool.installed {
-                            LabeledContent(localized("model", table: "Settings")) {
-                                SettingControl(tool.model).fixedSize().disabled(!tool.canChooseModel)
-                            }
-                            if let toolSetup, let provider = SetupTool(rawValue: tool.provider.rawValue) {
-                                LastToolCheck(model: toolSetup, tool: provider)
+                            if tool.installation == .installed {
+                                LabeledContent(localized("model", table: "Settings")) {
+                                    SettingControl(tool.model).fixedSize().disabled(!tool.canChooseModel)
+                                }
+                                if let toolSetup, let provider {
+                                    LastToolCheck(model: toolSetup, tool: provider)
+                                }
                             }
                         }
                     }

@@ -33,12 +33,21 @@ final class AssistantDestination {
     var hasModels: Bool { !models.isEmpty }
     var localHint: String { availability.hint }
 
+    var needsModelChoice: Bool {
+        #if APP_STORE
+            return false
+        #else
+            return provider?.externalProvider != nil && !panel.modelPicker.hasValidChoice
+        #endif
+    }
+
     func restore(_ preference: String?) { preferredModel = preference }
     func cancel() { discovery?.cancel() }
 
     #if !APP_STORE
         var selected: AssistantInstallation? {
-            guard var selected = installations.first(where: { $0.provider == provider?.externalProvider })
+            guard !needsModelChoice,
+                var selected = installations.first(where: { $0.provider == provider?.externalProvider })
             else { return nil }
             selected.options = panel.modelPicker.options
             return selected

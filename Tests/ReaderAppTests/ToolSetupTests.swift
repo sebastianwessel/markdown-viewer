@@ -310,6 +310,8 @@ final class ToolSetupTests: XCTestCase {
             await scan.value
             XCTAssertEqual(settings.toolSetup.lastChecks[.codex]?.at, checked.at)
             XCTAssertFalse(model.isEnabled)
+            NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: window)
+            XCTAssertNil(settings.discovery, "Returning focus must not undo an explicit stop.")
             try await captureExploreWindow(window, named: "settings-assistant-stopped")
             settings.scan = { (.available, []) }
             rescan.performClick(nil)

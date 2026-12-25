@@ -1,5 +1,19 @@
 # Verification
 
+## Keep the question and its sources in view
+
+25 December 2026 · Direct macOS build · [Interaction review](native-review.md#keep-the-question-and-its-sources-in-view)
+
+- **Settings and Assistant (MD-START, MD-REVIEW-ASSISTANT).** Checked Last Used with an unavailable provider, the recipient and sharing explanation, cancellation across refocus, a stale sign-in result, an invalid saved model and recovering a draft. Widening a question about excerpts to the entire document asks once. A new question with the connected provider and the full document already chosen goes directly to that provider. Local fixtures captured the requests.
+- **Comments (MD-REVIEW-COMMENT-MODES).** Selected one of two questions about refunds. The native checkbox displayed a dash and the count reflected one selection. Checked both topic actions at 350 pt, a changed passage, filter changes and late results after changing scope.
+- **Passages (MD-KNOWLEDGE).** Compared a draft with its definition, followed two marks in one file and examined a four-page Atlas canvas. Verified keyboard movement and zoom, accessibility actions, opening the full document at the second mark and returning to the canvas. The controls remain at window scale.
+- **Browser.** Inspected the home page and guide on localhost at desktop and 390 CSS pixel widths. Both light and dark variants of the two revised examples decoded at 1980 × 1280. Checked the enlarged images and both dark variants. Escape returned focus to the button that opened the viewer.
+- **Layout.** The original 600 pt inspector check assumed every translation would fit. French and Spanish exceeded the model picker’s fixed maximum. Removed that maximum in chat, checked the full menu value and widened by the actual width needed for the title. In the 350 pt topic view, French and Greek reduced Ask about topic to an unexplained icon. Both now show named actions on two lines. The other seven languages keep one row.
+- **Regression checks.** An initial full run caught a test that looked up the menu caption instead of the selectable model with the same title. Corrected the lookup and checked the menu state, accessibility value and tooltip. The full rerun passed 1,515 tests with 12 opt-in skips and no failures. First-party Swift line coverage measured 83,916 of 92,887 (90.34%). The final adjustment to stack the two topic commands came after that build. Rebuilt separately, passed all ten comment collection tests and repeated 15 mounted checks in each of the nine languages with the final code. These results overlap the full suite.
+- **Package.** Verified the direct arm64 app and ZIP at a macOS 26 minimum with SDK 27.3. The archive passed integrity checks and its executable matched the executable in the app bundle. Checked the local signature, both installation warnings, seven download tests and opening Field Notes through Launch Services in a separate process.
+- **Evidence.** A new local review chapter includes 181 captures. The combined archive includes 1,390 captures from several rounds of the review, including earlier layouts and isolated controls. Checked the archive contents and internal links.
+- **Limits.** The desktop was locked during the final window checks. Some cached AppKit views omit active colors, material and the selected tab caption. Verified the selected tab title and accessible name through AppKit. Repeat foreground focus, VoiceOver speech, increased contrast, physical keyboard and trackpad gestures on an unlocked desktop. No live provider requests, GitHub review submissions or releases in this pass.
+
 ## Follow an action to its destination
 
 25 December 2026 · Direct macOS build · [Interaction review](native-review.md#follow-an-action-to-its-destination)

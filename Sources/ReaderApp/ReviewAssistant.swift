@@ -518,7 +518,7 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
             return try check.suggestions(answer)
         }
         #if !APP_STORE
-            if permission?.mode == .never { assess = nil }
+            if permission?.mode == .never || destination.needsModelChoice { assess = nil }
         #endif
         let sheet = AssistantProjectSearchSheet(
             context: context, provider: provider, reply: reply != nil,
@@ -811,7 +811,7 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
             let sharing = permission?.mode.rawValue
         #endif
         let current = ExplorationReadiness(
-            provider: provider?.externalProvider, available: explorationAvailable,
+            provider: explorationProvider, available: explorationAvailable,
             ready: !destination.scanning && request == nil && !stale && !closed,
             sharing: sharing, hasConversation: hasExplorationConversation)
         guard current != lastExplorationReadiness else { return }
@@ -1007,7 +1007,7 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
     private var canRunCommand: Bool {
         if validateExploration != nil { return explorationProvider != nil }
         #if !APP_STORE
-            if permission?.mode == .never { return false }
+            if permission?.mode == .never || destination.needsModelChoice { return false }
         #endif
         return !destination.scanning && (provider != nil || copyOnly)
     }
@@ -1074,12 +1074,10 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
             connect(panel.setup, #selector(showToolSetup))
             panel.modelPicker.onChange = { [weak self] in
                 guard let self, self.request == nil, !self.closed else { return }
-                if self.composer.notice == assistantString("model.rejected") {
-                    self.composer.notice = nil
-                    self.updateControls()
-                }
+                self.refreshModelChoice()
                 self.panel.question.window?.makeFirstResponder(self.panel.question)
             }
+            panel.modelPicker.onExternalChange = { [weak self] in self?.refreshModelChoice() }
             NotificationCenter.default.addObserver(
                 self, selector: #selector(sharingChanged(_:)), name: AssistantPermission.changed, object: nil)
         #endif
@@ -1282,7 +1280,9 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         panel.question.resetDraftHistory()
         if next != scope, !draft.isEmpty {
             if let external = provider?.externalProvider { consent.revoke(external, for: next) }
-            if scope == .selection || scope == .diffExcerpts { confirmDraftScope = true }
+            if scope == .selection || scope == .diffExcerpts || (scope == .excerpt && next == .document) {
+                confirmDraftScope = true
+            }
         }
         if scope == .diffExcerpts || next == .diffExcerpts, draft == scope.summaryQuestion {
             composer.setDraft(next.summaryQuestion)
@@ -1426,7 +1426,12 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
     func textDidChange(_ notification: Notification) {
         dismissSharingPreview()
         if request == nil { decisionDraft?.edited = true }
-        if draft.isEmpty && !editingDraft { confirmDraftScope = false }
+        if confirmDraftScope && draft.isEmpty && !editingDraft {
+            confirmDraftScope = false
+            #if !APP_STORE
+                updateSharingControl()
+            #endif
+        }
         preparedReview?.cancel()
         analyzing = false
         afterDiscovery.cancel()
@@ -1630,6 +1635,12 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
     }
 
     #if !APP_STORE
+        private func refreshModelChoice() {
+            guard !closed, request == nil, provider?.externalProvider != nil else { return }
+            if composer.notice == assistantString("model.rejected") { composer.notice = nil }
+            updateControls()
+        }
+
         private var requiresApproval: Bool {
             if requiresExploreSourcePreview { return true }
             let wasFocused =
@@ -1660,7 +1671,8 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
             guard let permission else { return nil }
             return sharing.menu(
                 permission: permission, requiresApproval: requiresApproval,
-                canInspect: !draft.isEmpty && !oversized && !stale && panel.ready, matching: matchingContext != nil)
+                canInspect: !draft.isEmpty && !oversized && !stale && panel.ready && !destination.needsModelChoice,
+                matching: matchingContext != nil)
         }
 
         private(set) weak var sharingPreview: NSPopover?

@@ -35,7 +35,7 @@
 "gitUnavailable" = "Impossible de vérifier Git sur ce Mac. Vérifiez les outils en ligne de commande d’Apple, puis relancez la recherche.";
 "newChat" = "Nouvelle conversation";
 "noAssistants" = "Aucun assistant disponible. Vérifiez la configuration dans Outils.";
-"noDestination" = "Indisponible. Choisissez un autre assistant.";
+"noDestination" = "« %@ » est indisponible. Choisissez un autre assistant.";
 "newChatDestination" = "Les conversations commencent avec %@.";
 "blockedDestination" = "Partage avec %@ désactivé.";
 "model" = "Modèle et raisonnement";

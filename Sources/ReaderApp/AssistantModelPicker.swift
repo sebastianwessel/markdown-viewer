@@ -8,7 +8,9 @@
         private var provider: AssistantProvider?
         private var defaults: UserDefaults?
         private(set) var options = AssistantModelOptions()
+        private(set) var hasValidChoice = true
         var onChange: (() -> Void)?
+        var onExternalChange: (() -> Void)?
         private static let changed = Notification.Name("AssistantModelPicker.changed")
         private weak var customSheet: NSAlert?
         private weak var formatHint: NSTextField?
@@ -17,7 +19,9 @@
 
         override var intrinsicContentSize: NSSize {
             let size = super.intrinsicContentSize
-            return NSSize(width: min(185, captionWidth ?? size.width), height: size.height)
+            // Only Settings uses a fixed column. In the composer, let a long
+            // translation or model ID reappear when the complete title fits.
+            return NSSize(width: captionWidth ?? min(185, size.width), height: size.height)
         }
 
         // A recipient and the exact source matter more than a truncated
@@ -30,7 +34,7 @@
 
         private func updateCaption() {
             guard compactsInComposer, let captionWidth, let first = item(at: 0) else { return }
-            let compact = bounds.width < min(185, captionWidth)
+            let compact = bounds.width < captionWidth
             guard compact != (imagePosition == .imageOnly) else { return }
             first.image =
                 compact ? NSImage(systemSymbolName: "slider.horizontal.3", accessibilityDescription: nil) : nil
@@ -56,6 +60,7 @@
             self.provider = provider
             self.defaults = defaults
             self.options = options
+            hasValidChoice = options.isValid(for: provider)
             rebuild(for: provider)
         }
 
@@ -63,7 +68,9 @@
             guard isEnabled, let provider, let defaults, notification.object as? UserDefaults === defaults,
                 notification.userInfo?["provider"] as? AssistantProvider == provider
             else { return }
+            let prior = options
             configure(provider: provider, defaults: defaults)
+            if prior != options { onExternalChange?() }
         }
 
         private func save(_ choice: AssistantModelOptions) {
@@ -97,6 +104,7 @@
             let detail = Self.description(for: options)
             setAccessibilityValue(detail)
             toolTip = detail + "\n" + assistantString("model.cost")
+            setAccessibilityHelp(assistantString("model.cost"))
             let caption = [Self.modelTitle(options), effort].compactMap { $0 }.joined(separator: " · ")
             menu.addItem(withTitle: caption, action: nil, keyEquivalent: "")
             menu.addItem(.sectionHeader(title: assistantString("model.name")))

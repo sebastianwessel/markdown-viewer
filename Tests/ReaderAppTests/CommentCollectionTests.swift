@@ -270,6 +270,52 @@ final class CommentCollectionTests: XCTestCase {
     }
 
     @MainActor
+    func testTopicSelectionIsAtomicAndRejectsLateActionsAfterChangingFiltersOrScope() async throws {
+        let root = try folder()
+        let url = root.appendingPathComponent("Refunds.md")
+        let first = ReviewNote(anchor: .document, comment: "Which office?", topic: "Returns")
+        let second = ReviewNote(anchor: .document, comment: "Which day?", topic: "Returns")
+        let third = ReviewNote(anchor: .document, comment: "Which address?", topic: "Shipping")
+        let saved = ReviewNote(anchor: .document)
+        try save([first, second, third, saved], to: url)
+        let state = CommentWorkspaceState()
+        state.reload(root: root, document: url, grant: ProjectFolderIdentity(root))
+        for await loading in state.$loading.values where !loading { break }
+        let group = state.visible.filter { $0.topic == "Returns" }
+        let other = try XCTUnwrap(state.visible.first { $0.note == third })
+        let office = try XCTUnwrap(group.first { $0.note == first })
+        XCTAssertFalse(state.setChecked(true, for: state.visible), "A saved passage is not an open comment.")
+        XCTAssertTrue(state.checked.isEmpty)
+        XCTAssertTrue(state.setChecked(true, for: [other, office]))
+        XCTAssertTrue(state.setChecked(true, for: group))
+        XCTAssertEqual(state.checked, Set(group.map(\.id)).union([other.id]))
+        XCTAssertTrue(state.setChecked(false, for: group))
+        XCTAssertEqual(state.checked, [other.id])
+        state.query = "office"
+        XCTAssertFalse(state.setChecked(true, for: group))
+        XCTAssertTrue(state.checked.isEmpty)
+
+        state.query = ""
+
+        let pull = GitHubReviewClient.Pull(
+            number: 73, title: "Returns", state: "open",
+            head: .init(ref: "returns", sha: "new", repo: .init(name: "reader/docs")),
+            base: .init(ref: "main", sha: "old", repo: .init(name: "reader/docs")))
+        state.discussion = .init(pull: pull, view: NSView())
+        XCTAssertTrue(state.showingPull)
+        XCTAssertFalse(state.setChecked(true, for: group))
+        try save([first], to: root.appendingPathComponent("private.md"))
+        state.reload(root: root, document: url, grant: ProjectFolderIdentity(root))
+        XCTAssertTrue(state.showingPull)
+        state.reload(root: nil, document: url, grant: nil)
+        XCTAssertNil(state.discussion)
+        XCTAssertFalse(state.showingPull)
+        for await loading in state.$loading.values where !loading { break }
+        XCTAssertEqual(Set(state.items.map(\.url)), [url])
+        XCTAssertTrue(state.setChecked(true, for: group))
+    }
+
+    @MainActor
     func testStatusChoiceAndSelectionFollowCompletedComments() async throws {
         let root = try folder()
         let url = root.appendingPathComponent("Refunds.md")
@@ -296,11 +342,11 @@ final class CommentCollectionTests: XCTestCase {
         XCTAssertTrue(state.blocked.isEmpty)
         XCTAssertNil(state.message)
         state.checked.removeAll()
-        XCTAssertTrue(state.setChecked(true, for: open))
+        XCTAssertTrue(state.setChecked(true, for: [open]))
         XCTAssertEqual(state.checked, [open.id])
-        XCTAssertTrue(state.setChecked(false, for: open))
+        XCTAssertTrue(state.setChecked(false, for: [open]))
         XCTAssertTrue(state.checked.isEmpty)
-        XCTAssertTrue(state.setChecked(true, for: open))
+        XCTAssertTrue(state.setChecked(true, for: [open]))
         state.toggle(open)
         for await loading in state.$loading.values where !loading { break }
         XCTAssertTrue(state.hasCompletedItems)
@@ -310,7 +356,7 @@ final class CommentCollectionTests: XCTestCase {
         XCTAssertEqual(state.visible.map(\.id), [open.id])
         let completed = try XCTUnwrap(state.visible.first)
         XCTAssertFalse(state.canDiscuss([completed]))
-        XCTAssertFalse(state.setChecked(true, for: completed))
+        XCTAssertFalse(state.setChecked(true, for: [completed]))
         XCTAssertTrue(state.checked.isEmpty)
         guard ProcessInfo.processInfo.environment["MD_EXPLORE_CAPTURE"] != nil else { return }
         _ = NSApplication.shared
@@ -351,6 +397,9 @@ final class CommentCollectionTests: XCTestCase {
         workspace.showException(
             [try XCTUnwrap(workspace.items.first)], in: workspace.items, reason: flowString("stale"))
         try await captureExploreWindow(window, named: "comments-recover-narrow")
+        let first = try XCTUnwrap(workspace.items.first)
+        workspace.showException([first], in: [first], reason: flowString("stale"))
+        try await captureExploreWindow(window, named: "comments-topic-mixed")
     }
 
     @MainActor
@@ -383,12 +432,25 @@ final class CommentCollectionTests: XCTestCase {
         state.checked = Set(state.visible.map(\.id))
         state.query = "zuständig"
         XCTAssertEqual(state.visible.map(\.note), [other])
-        XCTAssertFalse(state.setChecked(true, for: hidden))
+        XCTAssertFalse(state.setChecked(true, for: [hidden]))
         XCTAssertTrue(state.checked.isEmpty)
         state.checked = Set(state.visible.map(\.id))
         state.done = true
         XCTAssertTrue(state.checked.isEmpty)
         XCTAssertTrue(state.visible.isEmpty)
+        state.done = false
+
+        // A failed suggestion can leave a warning with zero checked rows.
+        state.blocked = Set(state.visible.map(\.id))
+        state.message = flowString("stale")
+        state.query = ""
+        XCTAssertNil(state.message)
+        XCTAssertTrue(state.blocked.isEmpty)
+        state.blocked = [hidden.id]
+        state.message = flowString("stale")
+        state.done = true
+        XCTAssertNil(state.message)
+        XCTAssertTrue(state.blocked.isEmpty)
         state.done = false
         state.checked = Set(state.visible.map(\.id))
         state.reload(root: nil, document: file, grant: nil)

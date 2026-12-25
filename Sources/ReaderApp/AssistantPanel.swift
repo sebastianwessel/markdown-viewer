@@ -4,8 +4,16 @@ import ReaderRendering
 /// Let both the TextKit transcript and SwiftUI findings run behind the
 /// composer. Its measured height changes with replies, notices and context.
 private final class AssistantSurface: NSView {
+    weak var panel: AssistantPanel?
     weak var body: NSView?
     weak var composer: NSView?
+
+    override func setFrameSize(_ newSize: NSSize) {
+        let changed = frame.width != newSize.width
+        super.setFrameSize(newSize)
+        // The nested stack still has its previous width during a split resize.
+        if changed { panel?.fitContext(in: newSize.width - 2 * (ReaderChrome.inset + ReaderChrome.gap)) }
+    }
 
     override func layout() {
         super.layout()
@@ -46,6 +54,10 @@ final class AssistantPanel: NSPanel {
     private let composerRows = NSStackView()
     private let input = NSStackView()
     private let actions = NSStackView()
+    private let contextRow = NSStackView(views: [NSView()])
+    private var separatesContext = false
+    private let minimumMenuWidth: CGFloat = 55
+    private let submitSize: CGFloat = 32
     private let activitySpacer = NSView()
     private let welcomeIcon = NSImageView()
     private var noticeWidth: NSLayoutConstraint!
@@ -166,6 +178,7 @@ final class AssistantPanel: NSPanel {
         notice.addArrangedSubview(status)
         notice.addArrangedSubview(recovery)
         notice.isHidden = true
+        root.panel = self
         root.body = body
         root.composer = composer
         for area in [chrome, body, composer] {
@@ -198,8 +211,8 @@ final class AssistantPanel: NSPanel {
         reset.image = NSImage(systemSymbolName: "square.and.pencil", accessibilityDescription: nil)
         more.menu?.addItem(reset)
         providers.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
-        providers.widthAnchor.constraint(greaterThanOrEqualToConstant: 55).isActive = true
-        source.widthAnchor.constraint(greaterThanOrEqualToConstant: 55).isActive = true
+        providers.widthAnchor.constraint(greaterThanOrEqualToConstant: minimumMenuWidth).isActive = true
+        source.widthAnchor.constraint(greaterThanOrEqualToConstant: minimumMenuWidth).isActive = true
     }
 
     private func makeComposer() -> NSView {
@@ -246,8 +259,8 @@ final class AssistantPanel: NSPanel {
         submit.isBordered = false
         submit.symbolConfiguration = .init(pointSize: 24, weight: .medium)
         submit.contentTintColor = .controlAccentColor
-        submit.widthAnchor.constraint(equalToConstant: 32).isActive = true
-        submit.heightAnchor.constraint(equalToConstant: 32).isActive = true
+        submit.widthAnchor.constraint(equalToConstant: submitSize).isActive = true
+        submit.heightAnchor.constraint(equalToConstant: submitSize).isActive = true
         suggestEdits.isHidden = true
         suggestEdits.title = replyString("suggest")
         suggestEdits.image = NSImage(systemSymbolName: "pencil.line", accessibilityDescription: nil)
@@ -273,6 +286,9 @@ final class AssistantPanel: NSPanel {
         #endif
         actions.alignment = .centerY
         actions.spacing = 4
+        contextRow.alignment = .centerY
+        contextRow.spacing = actions.spacing
+        contextRow.isHidden = true
         input.addArrangedSubview(editor)
         input.addArrangedSubview(suggestions)
         // The text view is two lines high. Keep the action on the first
@@ -287,7 +303,7 @@ final class AssistantPanel: NSPanel {
         composerRows.addArrangedSubview(notice)
         noticeWidth = notice.widthAnchor.constraint(equalTo: composerRows.widthAnchor)
         noticeWidth.isActive = true
-        for row in [replyBanner, related, input, actions] {
+        for row in [replyBanner, related, contextRow, input, actions] {
             composerRows.addArrangedSubview(row)
             row.widthAnchor.constraint(equalTo: composerRows.widthAnchor).isActive = true
         }
@@ -295,6 +311,42 @@ final class AssistantPanel: NSPanel {
         pin(composerRows, in: host, inset: ReaderChrome.gap)
         let glass = ReaderChrome.glass(around: host)
         return glass
+    }
+
+    /// Once the model picker is a symbol, a long translated scope can still
+    /// clip. Keep the scope and Add Context together above the question in
+    /// that case. Measure the same one-line layout in both arrangements.
+    fileprivate func fitContext(in width: CGFloat) {
+        guard width > 0 else { return }
+        if actions.isHidden {
+            contextRow.isHidden = true
+            return
+        }
+        var symbols: [NSControl] = [scopeMenu, sharing, more, suggestEdits]
+        #if !APP_STORE
+            symbols.append(modelPicker)
+        #endif
+        let count = CGFloat(symbols.filter { !$0.isHidden }.count)
+        let menus =
+            max(minimumMenuWidth, providers.intrinsicContentSize.width)
+            + max(minimumMenuWidth, source.intrinsicContentSize.width)
+        // Two menus, a flexible gap, the remaining symbols and Send.
+        let required = menus + count * ReaderChrome.actionSize + submitSize + (count + 3) * actions.spacing
+        let separate = !source.isHidden && required > width
+        let focused = source.window?.firstResponder
+        if separate == contextRow.isHidden { contextRow.isHidden = !separate }
+        guard separate != separatesContext else { return }
+        separatesContext = separate
+        let from = separate ? actions : contextRow
+        let to = separate ? contextRow : actions
+        for control in [scopeMenu, source] {
+            from.removeArrangedSubview(control)
+            control.removeFromSuperview()
+        }
+        to.insertArrangedSubview(scopeMenu, at: 0)
+        let index = separate ? 1 : to.arrangedSubviews.firstIndex(of: suggestEdits) ?? to.arrangedSubviews.count
+        to.insertArrangedSubview(source, at: index)
+        if focused === scopeMenu || focused === source { source.window?.makeFirstResponder(focused) }
     }
 
     /// The popup arrow stays in place even when translated titles have very different widths.
@@ -377,7 +429,6 @@ final class AssistantPanel: NSPanel {
         input.isHidden = submitted
         actions.isHidden = submitted
         status.textColor = submitted ? .labelColor : .secondaryLabelColor
-        submit.keyEquivalent = submitted ? "\u{1B}" : ""
     }
 
     func updateComposer(exploring: Bool = false, issue: Issue? = nil, submitted: Bool = false) {
@@ -385,6 +436,7 @@ final class AssistantPanel: NSPanel {
         let fixedScope = source.numberOfItems <= 1
         source.isHidden = fixedScope && (exploring || source.titleOfSelectedItem == assistantString("Document"))
         (source.cell as? NSPopUpButtonCell)?.arrowPosition = fixedScope ? .noArrow : .arrowAtCenter
+        fitContext(in: composerRows.bounds.width)
         status.isHidden = status.stringValue.isEmpty
         notice.isHidden = status.isHidden && recovery.isHidden && progress.isHidden
         // A reply to a finding can precede the first transcript message.

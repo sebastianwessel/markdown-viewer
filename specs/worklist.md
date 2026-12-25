@@ -6,6 +6,8 @@ Capture new feedback here while work is in progress. Use [GitHub Issues](https:/
 
 ## Team knowledge maintenance
 
+- [x] [Keep the question and its sources in view](native-review.md#keep-the-question-and-its-sources-in-view) through changing providers, resizing the inspector, selecting a topic and reading marked passages. Check cancellation, accessibility names and recovery. [Evidence and remaining checks](verification.md#keep-the-question-and-its-sources-in-view).
+
 - [x] [Follow an action to its destination](native-review.md#follow-an-action-to-its-destination) through file and folder menus, selection controls, compact media inspection and checking two changes together. [Results and remaining checks](verification.md#follow-an-action-to-its-destination).
 
 - [x] [Keep comments alongside the draft](native-review.md#keep-comments-alongside-the-draft). Check the original and edited words, unavailable passages, folder controls across resizes, link choices, review history, PR recovery, multilingual tables and download states. [Evidence and remaining checks](verification.md#keep-comments-alongside-the-draft).

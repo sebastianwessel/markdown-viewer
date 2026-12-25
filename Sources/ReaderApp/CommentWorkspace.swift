@@ -72,6 +72,7 @@ final class CommentWorkspace: NSView {
     func detachDiscussion() { state.discussion = nil }
 
     func showException(_ blocked: [CommentItem], in requested: [CommentItem]? = nil, reason: String) {
+        guard state.containsVisible(requested ?? blocked) else { return }
         if let requested { state.checked = Set(requested.map(\.id)) }
         state.blocked = Set(blocked.map(\.id))
         state.message = reason
@@ -143,18 +144,13 @@ final class CommentWorkspaceState: ObservableObject {
     @Published var blocked = Set<CommentItem.ID>()
     @Published var message: String?
     @Published var done = false {
-        didSet { if done != oldValue { checked.removeAll() } }
+        didSet { if done != oldValue { clearSelection() } }
     }
     @Published var query = "" {
-        didSet { if query != oldValue { checked.removeAll() } }
+        didSet { if query != oldValue { clearSelection() } }
     }
     @Published var checked = Set<CommentItem.ID>() {
-        didSet {
-            if oldValue != checked && !blocked.isEmpty {
-                blocked.removeAll()
-                message = nil
-            }
-        }
+        didSet { if oldValue != checked { clearException() } }
     }
     @Published var byTopic = true
     @Published var topicEdit: TopicEdit?
@@ -165,6 +161,18 @@ final class CommentWorkspaceState: ObservableObject {
     deinit {
         task?.cancel()
         questionTask?.cancel()
+    }
+
+    private func clearSelection() {
+        checked.removeAll()
+        // A single deferred suggestion can fail without a checked row.
+        clearException()
+    }
+
+    private func clearException() {
+        guard !blocked.isEmpty else { return }
+        blocked.removeAll()
+        message = nil
     }
 
     func reload(root: URL?, document: URL?, grant: ProjectFolderIdentity?) {
@@ -178,6 +186,7 @@ final class CommentWorkspaceState: ObservableObject {
             checked = []
             byTopic = true
             topicEdit = nil
+            discussion = nil
             preferLocalFor = nil
         }
         scope = next
@@ -209,7 +218,9 @@ final class CommentWorkspaceState: ObservableObject {
         task = next
         Task { [weak self] in
             let result = await next.result
-            guard let self, !next.isCancelled else { return }
+            // The read may have finished before a newer scope took over
+            // while this callback was still waiting for the main actor.
+            guard let self, task == next else { return }
             defer { loading = false }
             task = nil
             switch result {
@@ -248,9 +259,10 @@ final class CommentWorkspaceState: ObservableObject {
     }
 
     @discardableResult
-    func setChecked(_ value: Bool, for item: CommentItem) -> Bool {
-        guard !done, !item.isReference, containsVisible([item]) else { return false }
-        if value { checked.insert(item.id) } else { checked.remove(item.id) }
+    func setChecked(_ value: Bool, for selection: [CommentItem]) -> Bool {
+        guard !done, !selection.contains(where: \.isReference), containsVisible(selection) else { return false }
+        let ids = selection.map(\.id)
+        if value { checked.formUnion(ids) } else { checked.subtract(ids) }
         return true
     }
 
@@ -505,83 +517,98 @@ private struct CommentCollectionView: InspectorAppearance {
 
     private func topicHeader(_ topic: String, items: [CommentItem]) -> some View {
         let comments = items.filter { !$0.isReference && !$0.note.resolved }
-        let ids = Set(comments.map(\.id))
-        let selected = ids.isSubset(of: state.checked)
-        let title = selected ? commentTopicString("deselect") : commentTopicString("select")
+        let selected = comments.filter { state.checked.contains($0.id) }.count
         let actions = commentTopicString("actions") + " · " + topic
-        let offerReview = state.checked.isEmpty && items.contains { $0.note.acceptedSuggestion != nil }
+        let offerReview =
+            state.checked.isEmpty && (state.actions.create != nil || state.actions.update != nil)
+            && items.contains { $0.note.acceptedSuggestion != nil }
+        let ask =
+            state.checked.isEmpty && comments.count > 1 && state.canDiscuss(comments) ? workspace?.onAssistant : nil
         let heading = HStack(spacing: ReaderChrome.gap) {
-            if ids.count > 1 {
-                let mixed = !state.checked.isDisjoint(with: ids) && !selected
-                ReviewIconButton(
-                    title: title, symbol: selected ? "checkmark.square.fill" : (mixed ? "minus.square.fill" : "square")
-                ) {
-                    if selected { state.checked.subtract(ids) } else { state.checked.formUnion(ids) }
+            if comments.count > 1 {
+                let title = commentTopicString(selected == comments.count ? "deselect" : "select") + " · " + topic
+                // One binding per distinct value gives the native checkbox
+                // its mixed state without updating the collection per row.
+                let choices = Set(comments.map { state.checked.contains($0.id) }).map { checked in
+                    Binding(get: { checked }, set: { state.setChecked($0, for: comments) })
                 }
-                .foregroundStyle(selected || mixed ? Color.accentColor : Color.secondary)
-                .accessibilityLabel(title + " · " + topic)
-                .accessibilityValue(String(format: collectionString("selected"), ids.intersection(state.checked).count))
+                Toggle(sources: choices, isOn: \.self) { Text(verbatim: title) }
+                    .toggleStyle(.checkbox).labelsHidden().help(title)
+                    .frame(width: ReaderChrome.actionSize, height: ReaderChrome.actionSize)
             }
             Text(verbatim: topic).font(.headline).help(topic).accessibilityAddTraits(.isHeader)
-            if items.count > 1 {
+            if selected > 0 {
+                Text(verbatim: String(format: localized("changes.position"), selected, comments.count))
+                    .foregroundStyle(.secondary).monospacedDigit().fixedSize()
+                    .accessibilityLabel(String(format: pullUpdateString("selected"), selected, comments.count))
+            } else if items.count > 1 {
                 Text(verbatim: String(items.count)).foregroundStyle(.secondary).monospacedDigit().fixedSize()
             }
         }
-        let commands = HStack(spacing: ReaderChrome.gap) {
-            if offerReview {
-                topicReview(topic, items: items, inline: true)
-                    .controlSize(.small).fixedSize().buttonStyle(.bordered)
-            }
-            if let ask = workspace?.onAssistant, state.checked.isEmpty, comments.count > 1, state.canDiscuss(comments) {
+        let commands = Group {
+            if offerReview { topicReview(topic, items: items, inline: true) }
+            if let ask {
                 let label = commentTopicString("ask")
-                let askButton = Button(label, systemImage: "sparkles") { ask(comments) }
-                ViewThatFits(in: .horizontal) {
-                    askButton.fixedSize()
-                    askButton.labelStyle(.titleOnly).fixedSize()
-                    askButton.labelStyle(.iconOnly).fixedSize()
-                }
-                .buttonStyle(.bordered).controlSize(.small)
-                .layoutPriority(1)
-                .accessibilityLabel(label + " · " + topic)
-                .help(label + " · " + topic)
+                Button(label, systemImage: "sparkles") { ask(comments) }
+                    .accessibilityLabel(label + " · " + topic)
+                    .help(label + " · " + topic)
             }
-            Menu {
-                Button(commentTopicString("rename")) {
-                    state.topicEdit = .init(items: items, rename: true)
-                }
-                if !offerReview { topicReview(topic, items: items, inline: false) }
-            } label: {
-                CommentMenuLabel(title: actions)
-            }.menuIndicator(.hidden).menuStyle(.borderlessButton).fixedSize().reviewHover().help(actions)
-                .frame(maxWidth: .infinity, alignment: .trailing)
-        }
+        }.buttonStyle(.bordered)
+        let commandRow = HStack(spacing: ReaderChrome.gap) { commands }.fixedSize()
+        let more = Menu {
+            Button(commentTopicString("rename")) {
+                state.topicEdit = .init(items: items, rename: true)
+            }
+            if !offerReview { topicReview(topic, items: items, inline: false) }
+        } label: {
+            CommentMenuLabel(title: actions)
+        }.menuIndicator(.hidden).menuStyle(.borderlessButton).fixedSize().reviewHover().help(actions)
+            .accessibilityLabel(actions)
         return ViewThatFits(in: .horizontal) {
             HStack {
                 heading.fixedSize()
                 Spacer(minLength: ReaderChrome.inset)
-                commands.fixedSize()
+                if offerReview || ask != nil { commandRow }
+                more
             }
             VStack(alignment: .leading, spacing: ReaderChrome.gap) {
-                heading.lineLimit(2).fixedSize(horizontal: false, vertical: true)
-                commands.padding(.leading, ids.count > 1 ? ReaderChrome.actionSize + ReaderChrome.gap : 0)
+                HStack {
+                    heading.lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                    more
+                }
+                if offerReview || ask != nil {
+                    // A symbol alone cannot distinguish asking about the whole
+                    // topic from asking about an individual comment below.
+                    ViewThatFits(in: .horizontal) {
+                        commandRow
+                        commandRow.labelStyle(.titleOnly)
+                        VStack(alignment: .leading, spacing: ReaderChrome.gap) { commands }
+                    }
+                }
             }
         }
     }
 
     @ViewBuilder private func topicReview(_ topic: String, items: [CommentItem], inline: Bool) -> some View {
         if state.actions.create != nil || state.actions.update != nil {
-            let saves = items.contains(where: { $0.url == state.actions.draftURL })
-            let title = saves ? pullUpdateString("review") : commitTopicString("review")
-            let label = inline && !saves ? workspaceString("Review") : title
+            let draft = items.first(where: { $0.url == state.actions.draftURL })
+            let title = draft != nil ? pullUpdateString("review") : commitTopicString("review")
+            let label = inline && draft == nil ? workspaceString("Review") : title
+            let hint = draft.map { String(format: workspaceAction("saveFirst"), $0.path) }
             if let create = state.actions.create, let update = state.actions.update {
                 Menu(label) {
-                    Button(localized("new", table: "CommitTopics")) { create(topic, items) }
-                    Button(localized("update", table: "CommitTopics")) { update(topic, items) }
+                    Button(draft == nil ? commitTopicString("new") : workspaceAction("saveCreate")) {
+                        create(topic, items)
+                    }
+                    Button(draft == nil ? commitTopicString("update") : workspaceAction("saveUpdate")) {
+                        update(topic, items)
+                    }
                 }
-                .accessibilityLabel(title + " · " + topic).help(title)
+                .accessibilityLabel(title + " · " + topic).accessibilityHint(hint ?? "").help(hint ?? title)
             } else if let review = state.actions.create ?? state.actions.update {
                 Button(label) { review(topic, items) }
-                    .accessibilityLabel(title + " · " + topic).help(title)
+                    .accessibilityLabel(title + " · " + topic).accessibilityHint(hint ?? "").help(hint ?? title)
             }
         }
     }
@@ -604,7 +631,7 @@ private struct CommentCollectionView: InspectorAppearance {
         return HStack {
             if showAll {
                 Button(allTitle, systemImage: selected.count == items.count ? "square" : "checkmark.square") {
-                    state.checked = selected.count == items.count ? [] : Set(items.map(\.id))
+                    state.setChecked(selected.count != items.count, for: items)
                 }.help(allTitle)
             }
             if !selected.isEmpty {
@@ -635,7 +662,7 @@ private struct CommentCollectionView: InspectorAppearance {
                     title,
                     isOn: Binding(
                         get: { state.checked.contains(item.id) },
-                        set: { state.setChecked($0, for: item) }
+                        set: { state.setChecked($0, for: [item]) }
                     )
                 ).toggleStyle(.checkbox).labelsHidden()
                     .frame(width: ReaderChrome.actionSize, height: ReaderChrome.actionSize)
@@ -684,7 +711,7 @@ private struct CommentCollectionView: InspectorAppearance {
         .focused($focusedRow, equals: item.id)
         .onKeyPress(.space, phases: .down) { key in
             guard focusedRow == item.id, key.modifiers.isEmpty else { return .ignored }
-            return state.setChecked(!state.checked.contains(item.id), for: item) ? .handled : .ignored
+            return state.setChecked(!state.checked.contains(item.id), for: [item]) ? .handled : .ignored
         }
         .onKeyPress(.return, phases: .down) { key in
             guard focusedRow == item.id, key.modifiers.isEmpty, let show = workspace?.onShow else { return .ignored }
@@ -802,7 +829,9 @@ private struct CommentCollectionView: InspectorAppearance {
             CommentMenuLabel(title: collectionString("more"))
         }.menuIndicator(.hidden).menuStyle(.borderlessButton)
             .fixedSize().reviewHover().help(collectionString("more"))
-            .accessibilityLabel(collectionString("more") + " · " + item.path)
+            .accessibilityLabel(
+                collectionString("more") + " · " + item.path + " · "
+                    + (item.isReference ? item.note.anchor.quote : item.note.comment))
     }
 }
 
