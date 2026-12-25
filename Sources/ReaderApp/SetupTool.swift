@@ -52,19 +52,29 @@
         struct Report: Equatable, Sendable {
             let status: Status
             let source: AssistantInstallation.Source?
+            private let executable: URL?
 
-            init(_ status: Status, source: AssistantInstallation.Source? = nil) {
+            init(_ status: Status, source: AssistantInstallation.Source? = nil, executable: URL? = nil) {
                 self.status = status
                 self.source = source
+                self.executable = executable
+            }
+
+            // Two native programs can both be labelled “Installed separately”.
+            // Keep the resolved location in memory to distinguish their checks.
+            var installation: Report {
+                Report(.installed, source: source, executable: executable)
             }
         }
 
         private func report(_ location: ToolLocation, checked: Status? = nil) -> Report {
             let status = checked ?? location.status
-            guard let provider = AssistantProvider(rawValue: rawValue) else { return Report(status) }
             let file: URL?
             if case .installed(let url) = location { file = url } else { file = nil }
-            return Report(status, source: AssistantInstallation.source(of: provider, executable: file))
+            let source = AssistantProvider(rawValue: rawValue).flatMap {
+                AssistantInstallation.source(of: $0, executable: file)
+            }
+            return Report(status, source: source, executable: file)
         }
 
         static func scan() async -> [Self: Report] {

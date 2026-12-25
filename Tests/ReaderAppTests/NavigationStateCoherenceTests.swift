@@ -974,7 +974,7 @@ final class NavigationStateCoherenceTests: XCTestCase {
         // The disk tree can be interactive before the initial asynchronous Git request finishes.
         open(files.edited)
         open(files.clean)
-        try await waitUntil { scope.toolTip == nil && scope.item(at: 1)?.isHidden == false }
+        try await waitUntil { controller.repositoryStatus.phase == .ready && scope.item(at: 1)?.isHidden == false }
         XCTAssertEqual(controller.documentURL, files.clean)
         XCTAssertFalse(session.isActive)
         sidebar.showChangedFiles()
@@ -1045,7 +1045,7 @@ final class NavigationStateCoherenceTests: XCTestCase {
         XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(scope.action), to: scope.target, from: scope))
         sidebar.onOpenFile?(files.clean)
         XCTAssertFalse(session.isActive)
-        try await waitUntil { scope.toolTip == nil }
+        try await waitUntil { controller.repositoryStatus.phase == .ready }
         controller.goBack(nil)
         try await waitUntil { session.isReady && session.showsBefore }
         XCTAssertEqual(controller.documentURL, files.removed)

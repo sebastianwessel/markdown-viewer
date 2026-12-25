@@ -12,6 +12,7 @@ final class AssistantRequest {
         case verifying
     }
 
+    let id = UUID()
     let turn: AssistantTurn
     let input: AssistantComposer.Input
     private var phase: Phase
@@ -52,9 +53,13 @@ final class AssistantRequest {
         case .permission: assistantString("Review Shared Content")
         case .checking, .verifying: decisionString("waiting")
         case .answering:
-            turn.provider == .onDevice
-                ? assistantString("Waiting for a reply…")
-                : relatedString("checking", turn.provider.title)
+            if turn.replying?.canEdit == true {
+                "\u{2068}\(turn.provider.title)\u{2069} · " + assistantString("proposal.progress")
+            } else {
+                turn.provider == .onDevice
+                    ? assistantString("Waiting for a reply…")
+                    : relatedString("checking", turn.provider.title)
+            }
         }
     }
 

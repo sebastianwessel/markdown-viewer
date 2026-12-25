@@ -23,6 +23,9 @@ final class ReaderInspector {
     private var suggestedChatLayout: (window: CGFloat, inspector: CGFloat)?
     private var discoveryOpenedInspector = false
     private var compactExploreWidth: CGFloat?
+    private var filesObservation: NSKeyValueObservation?
+    private var openingFilesWidth: CGFloat = 0
+    var onFilesTransition: (() -> Void)?
     private static let minimumChatWidth: CGFloat = 400
 
     init(split: NSSplitViewController, document: NSSplitViewItem, files: NSSplitViewItem) {
@@ -40,6 +43,22 @@ final class ReaderInspector {
         item.collapseBehavior = .preferResizingSiblingsWithFixedSplitView
         item.canCollapseFromWindowResize = true
         item.holdingPriority = .init(255)
+        // AppKit measures both Explore columns before restoring Files. Reserve
+        // its space synchronously, while Explore can still become one column.
+        // Once settled, use the actual layout to honor the user's preference.
+        filesObservation = files.observe(\.isCollapsed, options: .prior) { [weak self] _, change in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                if change.isPrior {
+                    guard self.files.isCollapsed, self.compactExploreWidth != nil else { return }
+                    self.openingFilesWidth = max(
+                        self.files.minimumThickness, self.files.viewController.view.frame.width)
+                } else {
+                    self.openingFilesWidth = 0
+                }
+                if self.sidebar.showsDiscovery { self.onFilesTransition?() }
+            }
+        }
     }
 
     var state: State {
@@ -144,7 +163,7 @@ final class ReaderInspector {
         let panes = split.splitView
         // AppKit can announce a collapsed Files column before it updates
         // the embedded document’s frame, especially in right-to-left layouts.
-        if files.isCollapsed { return panes.bounds.width - document.minimumThickness }
+        if files.isCollapsed { return panes.bounds.width - openingFilesWidth - document.minimumThickness }
         let page = document.viewController.view
         // Converted rectangles are physical coordinates. The inspector
         // occupies the trailing side, which is on the left in Arabic.
@@ -152,7 +171,7 @@ final class ReaderInspector {
         let remaining =
             panes.userInterfaceLayoutDirection == .rightToLeft
             ? frame.maxX - panes.bounds.minX : panes.bounds.maxX - frame.minX
-        return remaining - document.minimumThickness
+        return min(remaining, panes.bounds.width - files.minimumThickness) - document.minimumThickness
     }
 
     func windowDidResize() {

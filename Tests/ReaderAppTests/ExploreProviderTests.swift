@@ -547,7 +547,7 @@
             try await wait { panel.ready }
             XCTAssertEqual(prompts.count, 1)
             XCTAssertFalse(panel.recovery.isHidden)
-            XCTAssertEqual(panel.status.stringValue, assistantString("Timed out. Try again."))
+            XCTAssertEqual(panel.status.stringValue, assistantString("response.timeout"))
             try press(panel.recovery)
             try await wait { panel.ready }
             XCTAssertEqual(approvals, 2)

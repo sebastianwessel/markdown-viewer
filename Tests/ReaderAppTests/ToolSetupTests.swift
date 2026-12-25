@@ -23,12 +23,18 @@ final class ToolSetupTests: XCTestCase {
     #if !APP_STORE
         func testDatedAccountResultSurvivesOnlyMatchingDiscovery() async throws {
             var available = true
+            var executable = URL(fileURLWithPath: "/first/claude")
             var probes = 0
             let model = ToolSetup(
-                scan: { [.claude: available ? .init(.installed, source: .standalone) : .init(.missing)] },
+                scan: {
+                    [
+                        .claude: available
+                            ? .init(.installed, source: .standalone, executable: executable) : .init(.missing)
+                    ]
+                },
                 probe: { _ in
                     probes += 1
-                    return .init(.signedIn, source: .standalone)
+                    return .init(.signedIn, source: .standalone, executable: executable)
                 })
             model.rescan()
             while model.scanning { await Task.yield() }
@@ -41,11 +47,19 @@ final class ToolSetupTests: XCTestCase {
             while model.scanning { await Task.yield() }
             XCTAssertEqual(model.states[.claude]?.status, .installed)
             XCTAssertEqual(model.lastChecks[.claude]?.at, result.at)
-            available = false
+            executable = URL(fileURLWithPath: "/second/claude")
             model.rescan()
             while model.scanning { await Task.yield() }
             XCTAssertNil(model.lastChecks[.claude])
             XCTAssertEqual(probes, 1)
+            model.check(.claude)
+            while model.checking != nil { await Task.yield() }
+            XCTAssertEqual(model.lastChecks[.claude]?.report.status, .signedIn)
+            available = false
+            model.rescan()
+            while model.scanning { await Task.yield() }
+            XCTAssertNil(model.lastChecks[.claude])
+            XCTAssertEqual(probes, 2)
         }
 
         func testReturnFromSetupKeepsSelectedPassageAndDraftWithoutSending() async throws {
@@ -151,6 +165,111 @@ final class ToolSetupTests: XCTestCase {
             XCTAssertTrue(defaults.persistentDomain(forName: suite)?.isEmpty ?? true)
         }
 
+        func testSetupShowsChecksAndRecoversWithoutChangingOtherTools() async throws {
+            _ = NSApplication.shared
+            let settings = ReaderSettings()
+            var pending: CheckedContinuation<SetupTool.Report, Never>?
+            var probes: [SetupTool] = []
+            let model = ToolSetup(
+                scan: {
+                    [
+                        .git: .init(.missing), .github: .init(.installed),
+                        .codex: .init(.installed, source: .standalone), .claude: .init(.unverified),
+                    ]
+                },
+                probe: { tool in
+                    probes.append(tool)
+                    if tool == .codex { return .init(.signedOut, source: .standalone) }
+                    if probes.count > 2 { return .init(.signedIn) }
+                    return await withCheckedContinuation { pending = $0 }
+                })
+            settings.toolSetup = model
+            settings.showSetup()
+            let window = settings.window
+            defer {
+                window.close()
+                pending?.resume(returning: .init(.unavailable))
+            }
+            while model.scanning { await Task.yield() }
+            model.check(.codex)
+            while model.checking != nil { await Task.yield() }
+            let previous = try XCTUnwrap(model.lastChecks[.codex])
+            model.check(.github)
+            while pending == nil { await Task.yield() }
+            XCTAssertEqual(model.checking, .github)
+            try await captureExploreWindow(window, named: "settings-tools-checking")
+            pending?.resume(returning: .init(.unavailable))
+            pending = nil
+            while model.checking != nil { await Task.yield() }
+            XCTAssertEqual(model.states[.github]?.status, .unavailable)
+            try await captureExploreWindow(window, named: "settings-tools-recovery")
+            model.check(.github)
+            while model.checking != nil { await Task.yield() }
+            XCTAssertEqual(model.states[.github]?.status, .signedIn)
+            XCTAssertEqual(model.lastChecks[.codex]?.at, previous.at)
+            XCTAssertEqual(model.states[.claude]?.status, .unverified)
+            XCTAssertEqual(probes, [.codex, .github, .github])
+        }
+
+        func testAssistantRescanRetiresUnrelatedSignInStatus() async throws {
+            _ = NSApplication.shared
+            let suite = UUID().uuidString
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+            defer { defaults.removePersistentDomain(forName: suite) }
+            let settings = ReaderSettings(preferences: ReadingPreferences(defaults: defaults))
+            let codex = AssistantInstallation(provider: .codex, executable: URL(fileURLWithPath: "/stub/codex"))
+            var checks = 0
+            settings.toolSetup = ToolSetup(
+                scan: { [.codex: .init(.installed, source: .standalone, executable: codex.executable)] },
+                probe: { _ in
+                    checks += 1
+                    return .init(.signedIn, source: .standalone, executable: codex.executable)
+                })
+            settings.scan = { (.available, [codex]) }
+            settings.showSetup()
+            let window = settings.window
+            defer { window.close() }
+            while settings.toolSetup.scanning { await Task.yield() }
+            settings.toolSetup.check(.codex)
+            while settings.toolSetup.checking != nil { await Task.yield() }
+            let checked = try XCTUnwrap(settings.toolSetup.lastChecks[.codex])
+            settings.navigation.visit(.assistant)
+            let initial = try XCTUnwrap(settings.discovery)
+            await initial.value
+            XCTAssertEqual(settings.toolSetup.lastChecks[.codex]?.at, checked.at)
+            let content = try XCTUnwrap(window.contentView)
+            func buttons(_ view: NSView) -> [NSButton] {
+                [view as? NSButton].compactMap { $0 } + view.subviews.flatMap(buttons)
+            }
+            content.layoutSubtreeIfNeeded()
+            try await captureExploreWindow(window, named: "settings-assistant-checked")
+            let model = try XCTUnwrap(buttons(content).compactMap { $0 as? AssistantModelPicker }.first)
+            XCTAssertTrue(model.isEnabled)
+            var pending: CheckedContinuation<Void, Never>?
+            settings.scan = {
+                await withCheckedContinuation { pending = $0 }
+                return (.available, [])
+            }
+            let rescan = try XCTUnwrap(buttons(content).first { $0.title == assistantString("Rescan") })
+            XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(rescan.action), to: rescan.target, from: rescan))
+            let scan = try XCTUnwrap(settings.discovery)
+            while pending == nil { await Task.yield() }
+            defer { pending?.resume() }
+            XCTAssertFalse(rescan.isEnabled)
+            XCTAssertFalse(model.isEnabled)
+            try await captureExploreWindow(window, named: "settings-assistant-waiting")
+            pending?.resume()
+            pending = nil
+            await scan.value
+            content.layoutSubtreeIfNeeded()
+            try await captureExploreWindow(window, named: "settings-assistant-removed")
+            XCTAssertNil(settings.toolSetup.lastChecks[.codex])
+            XCTAssertNil(settings.toolSetup.states[.codex])
+            XCTAssertTrue(rescan.isEnabled)
+            XCTAssertFalse(buttons(content).contains { $0 is AssistantModelPicker })
+            XCTAssertEqual(checks, 1)
+        }
+
         func testDiscoveryAllowsRevocationButNeverConnectsUsingThePreviousScan() async throws {
             _ = NSApplication.shared
             let suite = UUID().uuidString
@@ -173,7 +292,6 @@ final class ToolSetupTests: XCTestCase {
             let rescan = try XCTUnwrap(buttons.first { $0.title == assistantString("Rescan") })
             let picker = try XCTUnwrap(
                 buttons.first { $0.identifier?.rawValue == "sharing." + provider.rawValue } as? NSPopUpButton)
-            let model = try XCTUnwrap(buttons.first { $0.identifier?.rawValue == provider.rawValue })
             let connect = try XCTUnwrap(picker.item(withTitle: AssistantPermission.Mode.connected.title))
             func send(_ button: NSButton) throws {
                 XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(button.action), to: button.target, from: button))
@@ -181,6 +299,8 @@ final class ToolSetupTests: XCTestCase {
             try send(rescan)
             let first = try XCTUnwrap(settings.discovery)
             await first.value
+            content.layoutSubtreeIfNeeded()
+            let model = try XCTUnwrap(controls(content).first { $0.identifier?.rawValue == provider.rawValue })
             XCTAssertTrue(connect.isEnabled)
             XCTAssertTrue(model.isEnabled)
             picker.select(connect)
@@ -203,8 +323,20 @@ final class ToolSetupTests: XCTestCase {
             XCTAssertEqual(permission.mode, .never)
             XCTAssertTrue(picker.selectedItem === deny)
             await second.value
+            content.layoutSubtreeIfNeeded()
             XCTAssertFalse(connect.isEnabled)
-            XCTAssertFalse(model.isEnabled)
+            XCTAssertFalse(controls(content).contains { $0.identifier?.rawValue == provider.rawValue })
+
+            // A reinstalled CLI must not restore the previous sharing grant.
+            settings.scan = { (.unsupported, [codex]) }
+            try send(rescan)
+            let third = try XCTUnwrap(settings.discovery)
+            await third.value
+            content.layoutSubtreeIfNeeded()
+            let restored = try XCTUnwrap(controls(content).first { $0.identifier?.rawValue == provider.rawValue })
+            XCTAssertFalse(restored.isEnabled)
+            XCTAssertTrue(picker.selectedItem === deny)
+            XCTAssertEqual(permission.mode, .never)
         }
 
         func testCancellingRescanKeepsLastSnapshotAndBlocksConcurrentLoginChecks() async throws {
@@ -313,6 +445,16 @@ final class ToolSetupTests: XCTestCase {
             continuation?.resume(returning: .init(.signedIn))
             await Task.yield()
             XCTAssertEqual(model.states[.github]?.status, .signedOut)
+        }
+
+        func testRecoveryGuidanceSeparatesConnectionAndSignInProblems() {
+            for tool in [SetupTool.github, .claude, .codex] {
+                XCTAssertNil(tool.recoveryGuide(for: .unavailable))
+                XCTAssertEqual(tool.recoveryGuide(for: .signedOut)?.url, tool.signInGuide)
+                XCTAssertEqual(tool.recoveryGuide(for: .unverified)?.url, tool.setupGuide)
+                XCTAssertNil(tool.recoveryGuide(for: .signedIn))
+            }
+            XCTAssertEqual(SetupTool.git.recoveryGuide(for: .unavailable)?.url, SetupTool.git.setupGuide)
         }
 
         func testAllSetupStatesHaveLocalizedExplanationsAndSystemSymbols() {

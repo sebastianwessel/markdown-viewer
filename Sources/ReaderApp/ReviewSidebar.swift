@@ -15,6 +15,27 @@ func workspaceNoteString(_ key: String) -> String {
 
 enum ReaderOpenDestination: Int { case tab, window }
 
+/// Measure the translated title once when the command changes. Resizing the
+/// inspector can then update the same native control without moving focus.
+@MainActor
+private final class NoteCommandButton: NSButton {
+    private(set) var iconWidth: CGFloat = 0
+    private(set) var titleExtra: CGFloat = 0
+
+    func configure(_ label: String, symbol: String, help: String? = nil) {
+        guard title != label || image == nil else { return }
+        title = label
+        toolTip = help ?? label
+        setAccessibilityLabel(toolTip)
+        bezelStyle = .rounded
+        image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+        imagePosition = .imageOnly
+        iconWidth = intrinsicContentSize.width
+        imagePosition = .imageLeading
+        titleExtra = intrinsicContentSize.width - iconWidth
+    }
+}
+
 @MainActor
 final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewDelegate {
     private enum FileScope: Int { case all, changed, recent, favorites }
@@ -47,6 +68,11 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
     private let fileScope = NSPopUpButton(frame: .zero, pullsDown: false)
     private let favoriteButton = ReaderActionButton()
     private let newDocumentButton = ReaderActionButton()
+    // Keep Filter and New in place when the optional document action appears.
+    private lazy var folderBeforeFilter = locations.menu.trailingAnchor.constraint(
+        equalTo: fileScope.leadingAnchor, constant: -8)
+    private lazy var folderBeforeFavorite = locations.menu.trailingAnchor.constraint(
+        equalTo: favoriteButton.leadingAnchor, constant: -8)
     private let checkButton = NSButton()
     private var integrityIndicator: IntegrityIndicator?
 
@@ -58,7 +84,9 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
         }
     }
     private let findButton = NSButton()
-    var findFolder: (() -> Void)?
+    var findFolder: (() -> Void)? {
+        didSet { if isViewLoaded { updateContext() } }
+    }
     @objc private func beginFolderFind() { findFolder?() }
     var checkFolder: (() -> Void)? {
         didSet { if isViewLoaded { updateContext() } }
@@ -91,10 +119,11 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
         equalTo: notesView.heightAnchor, multiplier: 0.30)
     private lazy var fitMissingNoteList = scroll.heightAnchor.constraint(equalToConstant: 0)
     private let detailText = NSTextView()
-    private let editButton = NSButton()
-    private let resolveButton = NSButton()
+    private let editButton = NoteCommandButton()
+    private let resolveButton = NoteCommandButton()
     private var canEditNotes = true
-    private let attachButton = NSButton()
+    private let attachButton = NoteCommandButton()
+    private lazy var noteCommands = NSStackView(views: [editButton, NSView(), attachButton, resolveButton])
     var requestDeletion: ((ReviewNote) -> Void)?
     var attachSelected: (() -> Void)? {
         didSet { if isViewLoaded { updateDetail() } }
@@ -196,6 +225,7 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
         for button in [favoriteButton, newDocumentButton] {
             button.target = self
         }
+        favoriteButton.identifier = .init("favoriteDocument")
         favoriteButton.setButtonType(.pushOnPushOff)
         favoriteButton.action = #selector(toggleFavorite(_:))
         let newTitle = writingString("newDocument")
@@ -208,8 +238,8 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
         noteContext.textColor = .secondaryLabelColor
         noteContext.lineBreakMode = .byTruncatingMiddle
         noteContext.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        updateFavorites()
         configureFileLayout(root)
+        updateFavorites()
         configureNotes()
         view = root
         updateFooterVisibility()
@@ -275,29 +305,18 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
         detailText.textContainer?.widthTracksTextView = true
         detailText.setAccessibilityLabel(reviewString("Selected annotation"))
         detailScroll.documentView = detailText
-        editButton.bezelStyle = .rounded
-        editButton.image = NSImage(systemSymbolName: "square.and.pencil", accessibilityDescription: nil)
-        editButton.imagePosition = .imageLeading
-        editButton.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        editButton.cell?.lineBreakMode = .byTruncatingTail
         editButton.target = self
         editButton.action = #selector(edit)
-        attachButton.bezelStyle = .rounded
-        attachButton.image = NSImage(systemSymbolName: "link", accessibilityDescription: nil)
-        attachButton.imagePosition = .imageOnly
+        attachButton.configure(reviewString("Attach to Selection"), symbol: "link")
         attachButton.target = self
         attachButton.action = #selector(attach)
         attachButton.isEnabled = false
-        attachButton.toolTip = reviewString("Attach to Selection")
-        attachButton.setAccessibilityLabel(attachButton.toolTip)
         attachButton.setAccessibilityHelp(notesUIString("Select the replacement text, then click the link button."))
-        resolveButton.bezelStyle = .rounded
-        resolveButton.imagePosition = .imageOnly
         resolveButton.target = self
         resolveButton.action = #selector(resolve)
         // Deletion belongs to the individual row, its menu and the Delete key.
         // Keep the detail pane for reading, editing and resolving the selection.
-        let commands = NSStackView(views: [editButton, NSView(), attachButton, resolveButton])
+        let commands = noteCommands
         commands.spacing = 6
         commands.alignment = .centerY
         let separator = NSBox()
@@ -314,11 +333,9 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
             detailScroll.leadingAnchor.constraint(equalTo: details.leadingAnchor, constant: 8),
             detailScroll.trailingAnchor.constraint(equalTo: details.trailingAnchor, constant: -8),
             commands.topAnchor.constraint(equalTo: detailScroll.bottomAnchor, constant: 6),
-            commands.leadingAnchor.constraint(equalTo: details.leadingAnchor, constant: 12),
-            commands.trailingAnchor.constraint(equalTo: details.trailingAnchor, constant: -12),
+            commands.leadingAnchor.constraint(equalTo: details.leadingAnchor, constant: ReaderChrome.inset),
+            commands.trailingAnchor.constraint(equalTo: details.trailingAnchor, constant: -ReaderChrome.inset),
             commands.bottomAnchor.constraint(equalTo: details.bottomAnchor, constant: -12),
-            resolveButton.widthAnchor.constraint(equalToConstant: 30),
-            attachButton.widthAnchor.constraint(equalToConstant: 30),
         ])
         for child in [noteContext, addInHeader, scroll, empty, details, actions] as [NSView] {
             child.translatesAutoresizingMaskIntoConstraints = false
@@ -361,9 +378,17 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
     }
 
     @objc private func updateNoteButtons() {
-        let showTitle = notesView.bounds.width >= (attachButton.isHidden || resolveButton.isHidden ? 190 : 225)
-        let position: NSControl.ImagePosition = showTitle ? .imageLeading : .imageOnly
-        if editButton.imagePosition != position { editButton.imagePosition = position }
+        let buttons = [editButton, attachButton, resolveButton].filter { !$0.isHidden }
+        // The flexible spacer between groups adds one gap. Reserve room for
+        // every icon first, then show as many complete labels as will fit.
+        let padding = 2 * ReaderChrome.inset + CGFloat(buttons.count) * noteCommands.spacing
+        var space = notesView.bounds.width - padding - buttons.reduce(0) { $0 + $1.iconWidth }
+        for button in buttons {
+            let showTitle = space >= button.titleExtra
+            let position: NSControl.ImagePosition = showTitle ? .imageLeading : .imageOnly
+            if button.imagePosition != position { button.imagePosition = position }
+            if showTitle { space -= button.titleExtra }
+        }
     }
 
     private func configureFileLayout(_ root: NSView) {
@@ -403,15 +428,14 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
             folder.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 12),
             folder.topAnchor.constraint(equalTo: root.safeAreaLayoutGuide.topAnchor, constant: 6),
             folder.heightAnchor.constraint(equalToConstant: ReaderChrome.actionSize),
-            // Pop-up button frames extend beyond their Auto Layout alignment rects.
-            folder.trailingAnchor.constraint(equalTo: fileScope.leadingAnchor, constant: -8),
             fileScope.centerYAnchor.constraint(equalTo: folder.centerYAnchor),
-            fileScope.widthAnchor.constraint(equalToConstant: 40),
-            fileScope.trailingAnchor.constraint(equalTo: favoriteButton.leadingAnchor, constant: -4),
+            // The pop-up cell extends past its alignment rect on both sides.
+            fileScope.widthAnchor.constraint(equalToConstant: 32),
+            fileScope.trailingAnchor.constraint(equalTo: newDocumentButton.leadingAnchor, constant: -8),
             favoriteButton.centerYAnchor.constraint(equalTo: folder.centerYAnchor),
             favoriteButton.widthAnchor.constraint(equalToConstant: ReaderChrome.actionSize),
             favoriteButton.heightAnchor.constraint(equalToConstant: ReaderChrome.actionSize),
-            favoriteButton.trailingAnchor.constraint(equalTo: newDocumentButton.leadingAnchor, constant: -4),
+            favoriteButton.trailingAnchor.constraint(equalTo: fileScope.leadingAnchor, constant: -8),
             newDocumentButton.centerYAnchor.constraint(equalTo: folder.centerYAnchor),
             newDocumentButton.widthAnchor.constraint(equalTo: favoriteButton.widthAnchor),
             newDocumentButton.heightAnchor.constraint(equalTo: favoriteButton.heightAnchor),
@@ -488,8 +512,6 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
             fileScope.selectItem(at: FileScope.changed.rawValue)
             revealedFolder = nil
         }
-        fileScope.toolTip = changeStatus
-        fileScope.setAccessibilityHelp(changeStatus)
         updateContext()
         if !updateFiles(preservingCollapse: !showChanges), showChanges { revealSelection() }
     }
@@ -534,7 +556,6 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
         findButton.isHidden = folder == nil || findFolder == nil
         files.view.isHidden = folder == nil
         fileScope.isHidden = folder == nil
-        favoriteButton.isHidden = folder == nil
         newDocumentButton.isHidden = repositoryRoot == nil
         if let folder { locations.display(folder) }
         let count = changeStatus == nil ? changes?.count : nil
@@ -542,7 +563,9 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
         let detail = count.map { title + " (\($0))" } ?? title
         fileScope.item(at: FileScope.changed.rawValue)?.toolTip = changeStatus ?? detail
         fileScope.contentTintColor = scope == .all ? nil : .controlAccentColor
-        fileScope.setAccessibilityHelp(isShowingChangedFiles ? changeStatus ?? detail : fileScope.selectedItem?.title)
+        let current = isShowingChangedFiles ? changeStatus ?? detail : fileScope.selectedItem?.title
+        fileScope.toolTip = current
+        fileScope.setAccessibilityHelp(current)
     }
 
     private func updateFavorites() {
@@ -550,7 +573,13 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
         files.setFavorites(favorites)
         let marked = favorites.contains { $0.path == activeFile?.path }
         favoriteButton.state = marked ? .on : .off
-        favoriteButton.isEnabled = activeFile.flatMap { workspace?.relativePath(for: $0) } != nil
+        let canFavorite = activeFile.flatMap { workspace?.relativePath(for: $0) } != nil
+        favoriteButton.isEnabled = canFavorite
+        favoriteButton.isHidden = !canFavorite
+        let inactive = canFavorite ? folderBeforeFilter : folderBeforeFavorite
+        let active = canFavorite ? folderBeforeFavorite : folderBeforeFilter
+        inactive.isActive = false
+        active.isActive = true
         let title = sidebarString(marked ? "Remove from Favorites" : "Add to Favorites")
         ReaderChrome.configureAction(favoriteButton, title: title, symbol: marked ? "star.fill" : "star")
         favoriteButton.toolTip = [title, activeFile?.lastPathComponent].compactMap { $0 }.joined(
@@ -978,14 +1007,14 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
             detailText.string = ""
             return
         }
-        let resolveTitle = reviewString(note.resolved ? "Reopen" : "Resolve")
         resolveButton.isHidden = note.comment.isEmpty
+        resolveButton.configure(
+            reviewString(note.resolved ? "Reopen" : "Resolve"),
+            symbol: note.resolved ? "arrow.uturn.backward" : "checkmark.circle")
+        editButton.configure(
+            notesUIString(note.comment.isEmpty ? "Comment…" : "Edit…"), symbol: "square.and.pencil",
+            help: reviewString(note.comment.isEmpty ? "Add Comment…" : "Edit Comment…"))
         updateNoteButtons()
-        resolveButton.toolTip = resolveTitle
-        resolveButton.setAccessibilityLabel(resolveTitle)
-        resolveButton.image = NSImage(
-            systemSymbolName: note.resolved ? "arrow.uturn.backward" : "checkmark.circle",
-            accessibilityDescription: resolveTitle)
         let text = NSMutableAttributedString()
         if !hideAttach {
             text.append(
@@ -1013,9 +1042,6 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
                 ]))
         detailText.textStorage?.setAttributedString(text)
         detailText.scrollToBeginningOfDocument(nil)
-        editButton.title = notesUIString(note.comment.isEmpty ? "Comment…" : "Edit…")
-        editButton.toolTip = reviewString(note.comment.isEmpty ? "Add Comment…" : "Edit Comment…")
-        editButton.setAccessibilityLabel(editButton.toolTip)
     }
 
     @objc private func commentOnDocument() {

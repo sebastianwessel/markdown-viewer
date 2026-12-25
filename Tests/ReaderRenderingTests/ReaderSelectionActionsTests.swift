@@ -74,6 +74,55 @@ final class ReaderSelectionActionsTests: XCTestCase {
         }
     }
 
+    func testFloatingActionsUseOneSnapshotAndReturnKeyboardFocusToTheSamePassage() throws {
+        let (window, view) = try reader()
+        let range = (view.textView.string as NSString).range(of: "the trail 🦊")
+        view.textView.setSelectedRange(range)
+        var discoveries = 0
+        var calls: [String] = []
+        view.selectionRelated = {
+            discoveries += 1
+            return ("Explore", { calls.append("explore") })
+        }
+        view.selectionActions = {
+            ReaderSelectionActions(commentTitle: "Comment", comment: { calls.append("comment") })
+        }
+        view.finishSelection()
+        let bar = try XCTUnwrap(view.selectionToolbar)
+        XCTAssertEqual(discoveries, 1)
+        func key(_ code: UInt16, _ flags: NSEvent.ModifierFlags = [], in target: NSWindow? = nil) throws -> NSEvent {
+            try XCTUnwrap(
+                NSEvent.keyEvent(
+                    with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0,
+                    windowNumber: (target ?? window).windowNumber, context: nil, characters: "",
+                    charactersIgnoringModifiers: "", isARepeat: false, keyCode: code))
+        }
+        let (other, _) = try reader()
+        XCTAssertFalse(try bar.handleKey(key(53, in: other)))
+        XCTAssertFalse(try bar.handleKey(key(48, .control)))
+        XCTAssertTrue(try bar.handleKey(key(48)))
+        XCTAssertTrue(window.firstResponder === bar.buttons.first)
+        XCTAssertTrue(try bar.handleKey(key(48)))
+        XCTAssertTrue(window.firstResponder === bar.buttons.last)
+        XCTAssertTrue(try bar.handleKey(key(48, .shift)))
+        XCTAssertTrue(window.firstResponder === bar.buttons.first)
+        XCTAssertTrue(try bar.handleKey(key(53)))
+        XCTAssertNil(view.selectionToolbar)
+        XCTAssertTrue(window.firstResponder === view.textView)
+        XCTAssertEqual(view.selectedPassageRange, range)
+        XCTAssertTrue(calls.isEmpty)
+
+        view.finishSelection()
+        let second = try XCTUnwrap(view.selectionToolbar)
+        XCTAssertTrue(try second.handleKey(key(48, .shift)))
+        XCTAssertTrue(try second.handleKey(key(36)))
+        XCTAssertEqual(calls, ["comment"])
+        XCTAssertNil(view.selectionToolbar)
+        XCTAssertTrue(window.firstResponder === view.textView)
+        XCTAssertEqual(view.selectedPassageRange, range)
+        XCTAssertFalse(try second.handleKey(key(36)))
+    }
+
     func testActionsPreserveTextSelectionAndDisappearWhenInvalidated() throws {
         let (window, view) = try reader()
         defer { withExtendedLifetime(window) {} }
@@ -175,6 +224,19 @@ final class ReaderSelectionActionsTests: XCTestCase {
         view.selectionActions = { nil }
         view.finishSelection()
         XCTAssertNil(view.selectionToolbar)
+    }
+
+    func testSelectionUsesNearbySpaceWhenAHeadingWouldBeCovered() throws {
+        let (window, view) = try reader(width: 336, text: "# Project planning\n\nRead the schedule.")
+        defer { withExtendedLifetime(window) {} }
+        let text = view.textView.string as NSString
+        let heading = try XCTUnwrap(view.selectionAnchorRect(for: text.range(of: "Project planning")))
+        let selection = text.range(of: "the schedule")
+        view.textView.setSelectedRange(selection)
+        view.finishSelection()
+        let toolbar = try XCTUnwrap(view.selectionToolbar)
+        XCTAssertFalse(toolbar.frame.intersects(heading))
+        XCTAssertFalse(try XCTUnwrap(view.selectionAnchorRect(for: selection)).intersects(toolbar.frame))
     }
 
     func testSmallDocumentAndNarrowColumn() throws {

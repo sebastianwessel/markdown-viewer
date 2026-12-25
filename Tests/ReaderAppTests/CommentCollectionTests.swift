@@ -284,6 +284,18 @@ final class CommentCollectionTests: XCTestCase {
         for await loading in state.$loading.values where !loading { break }
         XCTAssertFalse(state.hasCompletedItems)
         let open = try XCTUnwrap(state.visible.first)
+        let other = try XCTUnwrap(state.visible.last)
+        XCTAssertTrue(state.canDiscuss(state.visible))
+        state.checked = Set(state.visible.map(\.id))
+        state.blocked = [other.id]
+        state.message = flowString("stale")
+        XCTAssertFalse(state.canDiscuss(state.visible))
+        XCTAssertTrue(state.canDiscuss([open]))
+        XCTAssertFalse(state.canDiscuss([]))
+        state.checked = [open.id]
+        XCTAssertTrue(state.blocked.isEmpty)
+        XCTAssertNil(state.message)
+        state.checked.removeAll()
         XCTAssertTrue(state.setChecked(true, for: open))
         XCTAssertEqual(state.checked, [open.id])
         XCTAssertTrue(state.setChecked(false, for: open))
@@ -297,6 +309,7 @@ final class CommentCollectionTests: XCTestCase {
         state.done = true
         XCTAssertEqual(state.visible.map(\.id), [open.id])
         let completed = try XCTUnwrap(state.visible.first)
+        XCTAssertFalse(state.canDiscuss([completed]))
         XCTAssertFalse(state.setChecked(true, for: completed))
         XCTAssertTrue(state.checked.isEmpty)
         guard ProcessInfo.processInfo.environment["MD_EXPLORE_CAPTURE"] != nil else { return }
@@ -334,6 +347,10 @@ final class CommentCollectionTests: XCTestCase {
         window.setContentSize(NSSize(width: 720, height: 480))
         try await captureExploreWindow(window, named: "comments-topic")
         XCTAssertEqual(workspace.items.count, grouped.count)
+        window.setContentSize(NSSize(width: 350, height: 500))
+        workspace.showException(
+            [try XCTUnwrap(workspace.items.first)], in: workspace.items, reason: flowString("stale"))
+        try await captureExploreWindow(window, named: "comments-recover-narrow")
     }
 
     @MainActor

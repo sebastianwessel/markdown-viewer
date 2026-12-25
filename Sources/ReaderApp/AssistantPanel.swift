@@ -44,6 +44,9 @@ final class AssistantPanel: NSPanel {
     let recovery = NSButton()
     private let notice = NSStackView()
     private let composerRows = NSStackView()
+    private let input = NSStackView()
+    private let actions = NSStackView()
+    private let activitySpacer = NSView()
     private let welcomeIcon = NSImageView()
     private var noticeWidth: NSLayoutConstraint!
     private(set) var ready = false
@@ -257,9 +260,9 @@ final class AssistantPanel: NSPanel {
         suggestEdits.showsBorderOnlyWhileMouseInside = true
         suggestEdits.heightAnchor.constraint(equalToConstant: ReaderChrome.actionSize).isActive = true
         suggestEdits.widthAnchor.constraint(greaterThanOrEqualToConstant: ReaderChrome.actionSize).isActive = true
-        let actions = NSStackView(views: [
-            scopeMenu, providers, sharing, NSView(), source, suggestEdits, more, submit,
-        ])
+        for control in [scopeMenu, providers, sharing, NSView(), source, suggestEdits, more, submit] {
+            actions.addArrangedSubview(control)
+        }
         #if !APP_STORE
             modelPicker.isHidden = true
             modelPicker.isBordered = false
@@ -270,7 +273,8 @@ final class AssistantPanel: NSPanel {
         #endif
         actions.alignment = .centerY
         actions.spacing = 4
-        let input = NSStackView(views: [editor, suggestions])
+        input.addArrangedSubview(editor)
+        input.addArrangedSubview(suggestions)
         // The text view is two lines high. Keep the action on the first
         // line alongside the placeholder rather than between both lines.
         input.alignment = .top
@@ -316,7 +320,7 @@ final class AssistantPanel: NSPanel {
     enum Issue: String {
         case blocked = "lock.slash"
         case stale = "arrow.triangle.2.circlepath"
-        case failed = "exclamationmark.triangle"
+        case failed = "exclamationmark.triangle.fill"
     }
 
     private var centeredIssue: Issue?
@@ -329,7 +333,12 @@ final class AssistantPanel: NSPanel {
         centeredIssue = issue
         let centered = issue != nil
         welcomeIcon.image = NSImage(systemSymbolName: issue?.rawValue ?? "sparkles", accessibilityDescription: nil)
-        welcomeIcon.contentTintColor = centered ? .secondaryLabelColor : .controlAccentColor
+        welcomeIcon.contentTintColor =
+            switch issue {
+            case .failed: .systemOrange
+            case .blocked, .stale: .secondaryLabelColor
+            case nil: .controlAccentColor
+            }
         heading.isHidden = centered
         detail.isHidden = centered
         guard wasCentered != centered else { return }
@@ -350,7 +359,29 @@ final class AssistantPanel: NSPanel {
         }
     }
 
-    func updateComposer(exploring: Bool = false, issue: Issue? = nil) {
+    /// Once the question has moved to the transcript, put Stop directly
+    /// beside the activity. Keep drafts visible during preflight and approval.
+    private func showSubmittedQuestion(_ submitted: Bool) {
+        guard submitted != input.isHidden else { return }
+        let previous = submitted ? actions : notice
+        previous.removeArrangedSubview(submit)
+        submit.removeFromSuperview()
+        if submitted {
+            notice.addArrangedSubview(activitySpacer)
+            notice.addArrangedSubview(submit)
+        } else {
+            notice.removeArrangedSubview(activitySpacer)
+            activitySpacer.removeFromSuperview()
+            actions.addArrangedSubview(submit)
+        }
+        input.isHidden = submitted
+        actions.isHidden = submitted
+        status.textColor = submitted ? .labelColor : .secondaryLabelColor
+        submit.keyEquivalent = submitted ? "\u{1B}" : ""
+    }
+
+    func updateComposer(exploring: Bool = false, issue: Issue? = nil, submitted: Bool = false) {
+        showSubmittedQuestion(submitted)
         let fixedScope = source.numberOfItems <= 1
         source.isHidden = fixedScope && (exploring || source.titleOfSelectedItem == assistantString("Document"))
         (source.cell as? NSPopUpButtonCell)?.arrowPosition = fixedScope ? .noArrow : .arrowAtCenter

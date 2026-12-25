@@ -52,7 +52,7 @@ final class AssistantOverview: ObservableObject {
     // When the inspector switches to Outline or Notes, keep the same
     // request reachable from the already-open findings in this window.
     enum BriefStatus: Equatable {
-        case working(String)
+        case working(String, request: UUID)
         case notice(String)
     }
     @Published var briefStatus: BriefStatus?
@@ -507,7 +507,7 @@ struct AssistantOverviewPane: InspectorAppearance {
                 AssistantBriefHeader(context: briefContext, model: model, order: brief.order)
                 if let status = model.briefStatus {
                     switch status {
-                    case .working(let message):
+                    case .working(let message, _):
                         ReviewActivityLine(message) { model.onBriefStatus?(status) }
                             .padding(ReaderChrome.gap)
                     case .notice(let message):

@@ -43,8 +43,9 @@
 "Send to %@" = "Invia a %@";
 "Waiting for a reply…" = "In attesa di una risposta…";
 "↩ Send · ⇧↩ New line" = "↩ Invia · ⇧↩ A capo";
-"Installation changed. Rescan to continue." = "L’installazione è cambiata. Ripeti la ricerca per continuare.";
-"Timed out. Try again." = "Tempo scaduto. Riprova.";
+"setup.changed" = "L’installazione dell’assistente è cambiata.";
+"proposal.progress" = "Preparazione delle modifiche suggerite…";
+"response.timeout" = "L’assistente non ha risposto in tempo.";
 "setup.denied" = "Accesso negato. Verifica le autorizzazioni del tuo account.";
 "setup.signIn" = "Accedi a questo assistente e invia di nuovo la domanda.";
 "Check your connection, then try again." = "Verifica la connessione e riprova.";

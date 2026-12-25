@@ -73,6 +73,7 @@ final class ReviewSidebarTests: XCTestCase {
             try await Task.sleep(for: .milliseconds(10))
         }
         XCTAssertEqual(outline.numberOfRows, 6)
+        try await captureExploreWindow(window, named: "files-status")
         let code = try row(0, in: outline)
         XCTAssertEqual(code.textField?.textColor, .secondaryLabelColor)
         XCTAssertTrue(code.toolTip?.contains(changes) == true)
@@ -112,6 +113,7 @@ final class ReviewSidebarTests: XCTestCase {
         sidebar.setChangedFiles([(notes, .deleted)], root: root, other: [script.path: .modified], showChanges: true)
         XCTAssertEqual(scope.selectedItem?.title, sidebarString("Changed files"))
         XCTAssertEqual(outline.numberOfRows, 3)
+        try await captureExploreWindow(window, named: "files-changes")
         for i in [0, 1] {
             XCTAssertTrue(try row(i, in: outline).toolTip?.contains(changes) == true)
             XCTAssertTrue(try row(i, in: outline).toolTip?.contains(history) == true)
@@ -315,6 +317,51 @@ final class ReviewSidebarTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(row.minY, outline.visibleRect.minY - 1)
     }
 
+    func testFolderTitleReclaimsSpaceWithoutMovingFilterOrNewDocument() async throws {
+        _ = NSApplication.shared
+        let directory = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let root = directory.appendingPathComponent("Gallery", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let document = root.appendingPathComponent("Exhibits.md")
+        try Data().write(to: document)
+        let sidebar = ReviewSidebar()
+        sidebar.onNewDocument = { _ in }
+        sidebar.checkFolder = {}
+        sidebar.findFolder = {}
+        let (filter, _) = try controls(sidebar)
+        let window = NSWindow(contentViewController: sidebar)
+        defer { window.close() }
+        sidebar.setRepositoryRoot(root)
+        sidebar.view.layoutSubtreeIfNeeded()
+        let title = sidebar.locations.menu
+        let favorite = try XCTUnwrap(
+            sidebar.view.subviews.first { $0.identifier?.rawValue == "favoriteDocument" } as? NSButton)
+        let create = try XCTUnwrap(sidebar.view.subviews.first { $0.identifier?.rawValue == "newDocument" })
+        let initialTitle = title.frame
+        let originalFilter = filter.frame
+        let originalCreate = create.frame
+        XCTAssertTrue(favorite.isHidden)
+        XCTAssertGreaterThanOrEqual(title.frame.width, title.intrinsicContentSize.width)
+        try await captureExploreWindow(window, named: "files-folder")
+        sidebar.revealFile(document)
+        sidebar.view.layoutSubtreeIfNeeded()
+        XCTAssertFalse(favorite.isHidden)
+        XCTAssertFalse(title.frame.intersects(favorite.frame))
+        XCTAssertFalse(create.frame.intersects(filter.frame))
+        XCTAssertGreaterThanOrEqual(title.frame.width, title.intrinsicContentSize.width)
+        XCTAssertFalse(filter.frame.intersects(favorite.frame))
+        XCTAssertLessThan(title.frame.width, initialTitle.width)
+        XCTAssertEqual(filter.frame, originalFilter)
+        XCTAssertEqual(create.frame, originalCreate)
+        try await captureExploreWindow(window, named: "files-document")
+        sidebar.fileMoved(from: document, to: nil)
+        sidebar.view.layoutSubtreeIfNeeded()
+        XCTAssertTrue(favorite.isHidden)
+        XCTAssertEqual(title.frame, initialTitle)
+    }
+
     func testFileFilterStaysInPlaceWhenWindowHeightChanges() throws {
         _ = NSApplication.shared
         let sidebar = ReviewSidebar()
@@ -323,6 +370,7 @@ final class ReviewSidebarTests: XCTestCase {
         sidebar.setRepositoryRoot(root)
         sidebar.setChangedFiles([(root.appendingPathComponent("Notes.md"), .modified)], root: root)
         XCTAssertEqual(menu.numberOfItems, 4)
+        XCTAssertEqual(menu.toolTip, sidebarString("All files"))
         menu.selectItem(at: 1)
         try activate(menu)
         for height: CGFloat in [720, 420] {
@@ -331,6 +379,7 @@ final class ReviewSidebarTests: XCTestCase {
             XCTAssertFalse(menu.isHidden)
             XCTAssertTrue(sidebar.isShowingChangedFiles)
             XCTAssertEqual(menu.selectedItem?.toolTip, sidebarString("Changed files") + " (1)")
+            XCTAssertEqual(menu.toolTip, menu.selectedItem?.toolTip)
             XCTAssertEqual(outline.numberOfRows, 1)
             let location = sidebar.locations.menu.frame
             if sidebar.view.userInterfaceLayoutDirection == .rightToLeft {
@@ -339,6 +388,29 @@ final class ReviewSidebarTests: XCTestCase {
                 XCTAssertLessThanOrEqual(location.maxX, menu.frame.minX)
             }
         }
+        sidebar.setChangedFiles(nil, root: root, loading: true)
+        XCTAssertEqual(menu.toolTip, localized("comparison.loading"))
+        menu.selectItem(at: 3)
+        try activate(menu)
+        XCTAssertEqual(menu.toolTip, sidebarString("Favorites"))
+        XCTAssertEqual(menu.accessibilityHelp(), sidebarString("Favorites"))
+    }
+
+    func testFolderSearchTracksItsAvailabilityWhileTheFolderStaysOpen() throws {
+        _ = NSApplication.shared
+        let sidebar = ReviewSidebar()
+        sidebar.setRepositoryRoot(URL(fileURLWithPath: "/sample-docs", isDirectory: true))
+        var requests = 0
+        sidebar.findFolder = { requests += 1 }
+        let find = try XCTUnwrap(
+            sidebar.view.subviews.compactMap { $0 as? NSStackView }
+                .flatMap(\.arrangedSubviews).compactMap { $0 as? NSButton }
+                .first { $0.accessibilityLabel() == flowString("find") })
+        XCTAssertFalse(find.isHidden)
+        try activate(find)
+        XCTAssertEqual(requests, 1)
+        sidebar.findFolder = nil
+        XCTAssertTrue(find.isHidden)
     }
 
     func testAllFilesMergesDiskAndGitAndRespectsScopeAndNotes() async throws {

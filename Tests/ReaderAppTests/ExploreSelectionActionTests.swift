@@ -384,6 +384,8 @@
             let list = try XCTUnwrap(controller.list)
             let sources = list.rows.map(\.quote)
             let selection = list.selected
+            let window = try XCTUnwrap(owner.window)
+            try await captureExploreWindow(window, named: "explore-discovery")
             list.cancelOperation(nil)
             XCTAssertFalse(list.isChecking)
             XCTAssertTrue(list.sourcesReady)
@@ -393,6 +395,7 @@
             XCTAssertFalse(try XCTUnwrap(controller.chat).hasConversation)
             XCTAssertEqual(list.rows.map(\.quote), sources)
             XCTAssertEqual(list.selected, selection)
+            try await captureExploreWindow(window, named: "explore-stopped")
         }
 
         func testHidingBeforeDiscoveryCancelsTheRequestEvenAfterResume() async throws {

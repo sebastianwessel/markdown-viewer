@@ -43,8 +43,9 @@
 "Send to %@" = "%@に送信";
 "Waiting for a reply…" = "回答を待っています…";
 "↩ Send · ⇧↩ New line" = "↩ 送信・⇧↩ 改行";
-"Installation changed. Rescan to continue." = "インストール内容が変わりました。再検索して続けてください。";
-"Timed out. Try again." = "時間切れです。もう一度お試しください。";
+"setup.changed" = "インストール済みのアシスタントが変更されました。";
+"proposal.progress" = "変更案を準備中…";
+"response.timeout" = "制限時間内にアシスタントから応答がありませんでした。";
 "setup.denied" = "アクセスが拒否されました。アカウントの権限を確認してください。";
 "setup.signIn" = "このアシスタントにサインインし、質問を再送信してください。";
 "Check your connection, then try again." = "接続を確認してからやり直してください。";

@@ -1,4 +1,5 @@
 import AppKit
+import Observation
 import ReaderRendering
 import SwiftUI
 
@@ -89,7 +90,6 @@ final class ReaderSettings: NSObject, NSWindowDelegate, NSMenuItemValidation {
         rescan.bezelStyle = .push
         rescan.image = NSImage(systemSymbolName: "arrow.clockwise", accessibilityDescription: nil)
         rescan.imagePosition = .imageLeading
-        localStatus.stringValue = assistantString("Looking for assistants…")
         localStatus.setAccessibilityLabel(AssistantModel.onDevice.title)
         localStatus.font = .preferredFont(forTextStyle: .callout)
         localStatus.textColor = .secondaryLabelColor
@@ -203,17 +203,16 @@ final class ReaderSettings: NSObject, NSWindowDelegate, NSMenuItemValidation {
         guard discovery == nil else { return }
         let activity = assistantString("Looking for assistants…")
         progress.indicate(activity)
-        localStatus.stringValue = activity
         rescan.isEnabled = false
         // A previous installation cannot authorize a new connection during
         // discovery. Keep the current policy visible and revocable.
         available.removeAll()
-        #if !APP_STORE
+        #if APP_STORE
+            localStatus.stringValue = activity
+        #else
+            // Announce a single search for all providers. Leave the last
+            // snapshot in place so status rows don't jump during a rescan.
             nextAssistant.stringValue = activity
-            for row in providers {
-                row.status.stringValue = "—"
-                row.status.toolTip = nil
-            }
             refreshSharing()
         #endif
         discovery = Task { [weak self, scan] in
@@ -229,6 +228,11 @@ final class ReaderSettings: NSObject, NSWindowDelegate, NSMenuItemValidation {
                 for row in providers {
                     let tool = installations.first { $0.provider == row.provider }
                     let source = AssistantInstallation.source(of: row.provider, executable: tool?.executable)
+                    let installation = tool.map {
+                        SetupTool.Report(.installed, source: source, executable: $0.executable)
+                    }
+                    toolSetup.reconcile(row.provider, installation: installation)
+                    row.installed = tool != nil
                     row.status.stringValue = source?.label ?? localized("notFound", table: "Settings")
                     row.status.toolTip = tool?.executable.path
                 }
@@ -308,8 +312,8 @@ final class ReaderSettings: NSObject, NSWindowDelegate, NSMenuItemValidation {
                     item.isEnabled = option == mode || (option != .always && (option != .connected || installed))
                     if mode == option { row.sharing.select(item) }
                 }
-                row.model.isEnabled = installed && mode != .never
-                if row.model.isEnabled {
+                row.canChooseModel = installed && mode != .never
+                if row.canChooseModel {
                     row.model.configure(provider: row.provider, defaults: preferences.defaults)
                 }
             }
@@ -398,11 +402,18 @@ private struct SettingsView: View {
     let progress: NSProgressIndicator
     #if !APP_STORE
         @MainActor
-        struct Provider {
+        @Observable
+        final class Provider {
             let provider: AssistantProvider
             let permission: AssistantPermission
-            let status = NSTextField(labelWithString: "—")
+            var installed = false
+            let status = NSTextField(labelWithString: "")
             let model = AssistantModelPicker()
+            // An open AppKit menu must respect revocation immediately. SwiftUI
+            // also needs this value when it mounts the row after a new scan.
+            var canChooseModel = false {
+                didSet { model.isEnabled = canChooseModel }
+            }
             let sharing = NSPopUpButton()
 
             init(_ provider: AssistantProvider, defaults: UserDefaults) {
@@ -513,17 +524,26 @@ private struct SettingsView: View {
         SettingControl(picker).frame(width: 166)
     }
 
+    @ViewBuilder private var discoveryControls: some View {
+        SettingControl(progress).fixedSize()
+        SettingControl(rescan).fixedSize()
+    }
+
     @ViewBuilder private var assistant: some View {
         #if !APP_STORE
             if let defaultAssistant, let nextAssistant {
                 Section {
-                    HStack {
-                        VStack(alignment: .leading, spacing: 3) {
+                    VStack(alignment: .leading, spacing: 5) {
+                        HStack {
                             Text(localized("defaultAssistant", table: "Settings"))
-                            SettingControl(nextAssistant).fixedSize(horizontal: false, vertical: true)
+                            Spacer()
+                            choice(defaultAssistant)
                         }
-                        Spacer()
-                        choice(defaultAssistant)
+                        HStack {
+                            SettingControl(nextAssistant).fixedSize(horizontal: false, vertical: true)
+                            Spacer()
+                            discoveryControls
+                        }
                     }
                 }
             }
@@ -536,8 +556,9 @@ private struct SettingsView: View {
                         SettingControl(localStatus).fixedSize(horizontal: false, vertical: true)
                     }
                     Spacer()
-                    SettingControl(progress).fixedSize()
-                    SettingControl(rescan).fixedSize()
+                    #if APP_STORE
+                        discoveryControls
+                    #endif
                 }
                 SettingControl(prepareLocal).fixedSize(horizontal: false, vertical: true)
                 Text(localized("prepareLocalHelp", table: "Settings"))
@@ -557,11 +578,13 @@ private struct SettingsView: View {
                             Spacer(minLength: 0)
                             SettingControl(tool.sharing).fixedSize()
                         }
-                        if let toolSetup, let provider = SetupTool(rawValue: tool.provider.rawValue) {
-                            LastToolCheck(model: toolSetup, tool: provider)
-                        }
-                        LabeledContent(localized("model", table: "Settings")) {
-                            SettingControl(tool.model).fixedSize()
+                        if tool.installed {
+                            LabeledContent(localized("model", table: "Settings")) {
+                                SettingControl(tool.model).fixedSize().disabled(!tool.canChooseModel)
+                            }
+                            if let toolSetup, let provider = SetupTool(rawValue: tool.provider.rawValue) {
+                                LastToolCheck(model: toolSetup, tool: provider)
+                            }
                         }
                     }
                 }

@@ -164,6 +164,7 @@ final class ExploreAnchorTests: XCTestCase {
         XCTAssertNotEqual(clean.range, read.range)
         XCTAssertEqual(clean.saved, editor.string)
         editor.showExploreAction()
+        try await captureExploreWindow(window, named: "editor-selection")
         XCTAssertNotNil(editor.exploreAction)
         editor.setSelectedRange(NSRange())
         XCTAssertNil(editor.exploreAction)

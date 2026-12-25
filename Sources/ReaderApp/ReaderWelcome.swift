@@ -61,6 +61,7 @@ struct ReaderWelcome: View {
                 .padding(.bottom, 6)
             action(localized("welcome.open"), "folder", open)
                 .buttonStyle(.borderedProminent)
+                .fontWeight(.semibold)
                 .accessibilityIdentifier("welcomeOpen")
                 .help(localized("welcome.open") + " (⌘O)")
                 .focused($openFocused)
@@ -72,7 +73,7 @@ struct ReaderWelcome: View {
                 .accessibilityIdentifier("welcomeNew")
                 .help(writingString("newDocument") + " (⌘N)")
             #if !APP_STORE
-                action(PullRequestWorkspace.Action.open.title, "arrow.triangle.pull", pullRequest)
+                action(PullRequestWorkspace.Action.open.title, ReaderWorkspaceDestination.reviews.symbol, pullRequest)
                     .accessibilityIdentifier("openPullRequest")
                     .help(PullRequestWorkspace.Action.open.title + " (⇧⌘P)")
             #endif
@@ -113,10 +114,10 @@ struct ReaderWelcome: View {
                 .accessibilityHint(welcomeString("revisit"))
             }
             tip("read", "book")
-            tip("note", "highlighter")
+            tip("note", ReaderWorkspaceDestination.comments.symbol)
             #if !APP_STORE
                 tip("history", "clock.arrow.circlepath")
-                tip("review", "arrow.triangle.pull")
+                tip("review", ReaderWorkspaceDestination.reviews.symbol)
             #endif
             tip("assistant", "sparkles")
             Button(action: setup) {

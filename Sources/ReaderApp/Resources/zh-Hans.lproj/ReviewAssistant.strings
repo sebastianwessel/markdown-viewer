@@ -43,8 +43,9 @@
 "Send to %@" = "发送给%@";
 "Waiting for a reply…" = "正在等待回复…";
 "↩ Send · ⇧↩ New line" = "↩ 发送 · ⇧↩ 换行";
-"Installation changed. Rescan to continue." = "安装内容已改变。请重新扫描以继续。";
-"Timed out. Try again." = "已超时。请重试。";
+"setup.changed" = "已安装的助手有变动。";
+"proposal.progress" = "正在准备修改建议…";
+"response.timeout" = "助手未能及时响应。";
 "setup.denied" = "访问被拒绝。请检查账号权限。";
 "setup.signIn" = "请登录此助理后重新发送问题。";
 "Check your connection, then try again." = "请检查网络连接后重试。";

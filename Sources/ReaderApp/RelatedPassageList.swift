@@ -423,6 +423,9 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
         introduction.isHidden = true
         ReaderChrome.configureAction(show, title: passageString("open"), symbol: "arrow.up.forward.square")
         for button in [ask, attach] {
+            button.bezelStyle = .push
+            button.bezelColor = .controlAccentColor
+            button.imagePosition = .imageLeading
             button.lineBreakMode = .byTruncatingTail
             button.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         }
@@ -435,7 +438,7 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
         evidence.sizingOptions = []
         evidence.heightAnchor.constraint(equalToConstant: ReaderChrome.actionSize).isActive = true
         evidence.isHidden = true
-        let actions = NSStackView(views: [attach, ask, NSView(), show])
+        let actions = NSStackView(views: [show, NSView(), attach, ask])
         actionsHeight = actions.heightAnchor.constraint(equalToConstant: 30)
         // AppKit detaches hidden arranged views on its next layout pass.
         // Collapsing this row cannot require a 28-point button to be zero high.
@@ -885,6 +888,14 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
         let attachTitle = passageString(pinned ? "discussPassages" : "attach")
         attach.title = !attach.isHidden ? title ?? attachTitle : attachTitle
         attach.isEnabled = ready
+        for button in [ask, attach] where !button.isHidden && button.toolTip != button.title {
+            let symbol =
+                if title != nil { "sparkles" } else if offerSetup && !canDiscuss { "gearshape" } else {
+                    pinned ? "bubble.left" : "paperclip"
+                }
+            button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+            button.toolTip = button.title
+        }
 
         updateEvidence(row)
         actionsHeight?.constant = attach.isHidden && ask.isHidden && show.isHidden ? 0 : 30

@@ -38,7 +38,7 @@
                 // A local discovery is never an account check. Keep a dated
                 // result only while the matching installation is still present.
                 self.lastChecks = self.lastChecks.filter { tool, check in
-                    result[tool]?.status == .installed && result[tool]?.source == check.report.source
+                    result[tool] == check.report.installation
                 }
                 self.states = result
                 self.scanning = false
@@ -46,9 +46,19 @@
             }
         }
 
+        /// Assistant discovers installations without probing accounts. A dated
+        /// login for a removed or replaced CLI must disappear in both panes.
+        func reconcile(_ provider: AssistantProvider, installation: SetupTool.Report?) {
+            guard let tool = SetupTool(rawValue: provider.rawValue), let previous = states[tool],
+                previous.status.allowsCheck, previous.installation != installation
+            else { return }
+            lastChecks[tool] = nil
+            states[tool] = installation
+        }
+
         func check(_ tool: SetupTool) {
-            guard work == nil, states[tool]?.status.allowsCheck == true else { return }
-            states[tool] = SetupTool.Report(.installed, source: states[tool]?.source)
+            guard work == nil, let current = states[tool], current.status.allowsCheck else { return }
+            states[tool] = current.installation
             checking = tool
             work = Task { [weak self, probe] in
                 guard !Task.isCancelled else { return }
@@ -78,13 +88,17 @@
 
         var body: some View {
             if let check = model.lastChecks[tool] {
-                let date = check.at.formatted(date: .abbreviated, time: .shortened)
-                let text =
-                    assistantDecisionString("checkedAt", date) + " · " + tool.explanation(for: check.report.status)
-                Text(verbatim: text)
-                    .font(.callout).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityLabel(tool.title + " · " + text)
+                let result = tool.explanation(for: check.report.status)
+                let date = assistantDecisionString(
+                    "checkedAt", check.at.formatted(date: .abbreviated, time: .shortened))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(verbatim: result).font(.callout)
+                    Text(verbatim: date).font(.caption)
+                }
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel(tool.title + " · " + result + " · " + date)
             }
         }
     }
@@ -93,6 +107,19 @@
         func explanation(for status: Status) -> String {
             if self == .git, status == .unavailable { return setupString("gitUnavailable") }
             return setupString("state." + status.rawValue)
+        }
+
+        func recoveryGuide(for status: Status) -> (title: String, url: URL)? {
+            switch status {
+            case .ready, .signedIn, .installed: return nil
+            case .missing, .unsupported, .unverified:
+                return (setupString("installHelp"), setupGuide)
+            case .unavailable:
+                // A failed network check does not imply the user needs to sign in.
+                return self == .git ? (setupString("installHelp"), setupGuide) : nil
+            case .signedOut, .insufficientAccess:
+                return signInGuide.map { (setupString("loginHelp"), $0) }
+            }
         }
     }
 
@@ -175,19 +202,28 @@
             let report = model.states[tool]
             let status = checking ? report?.status : (model.lastChecks[tool]?.report.status ?? report?.status)
             let detail = report?.source?.label ?? setupString("purpose." + tool.rawValue)
-            return HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Image(systemName: status?.symbol ?? "circle.dotted")
-                    .foregroundStyle(status?.tint ?? .secondary)
-                    .frame(width: 18)
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(alignment: .firstTextBaseline, spacing: 5) {
-                        Text(tool.title).fontWeight(.medium)
-                        Text("· " + detail).foregroundStyle(.secondary)
+            return HStack(spacing: 10) {
+                Group {
+                    if checking {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Image(systemName: status?.symbol ?? "circle.dotted")
+                            .foregroundStyle(status?.tint ?? .secondary)
                     }
+                }
+                .frame(width: 18)
+                .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(alignment: .firstTextBaseline, spacing: 4) {
+                        Text(tool.title).fontWeight(.medium)
+                        Text(verbatim: "·").foregroundStyle(.secondary).accessibilityHidden(true)
+                        Text(detail).foregroundStyle(.secondary)
+                    }
+                    .accessibilityElement(children: .combine)
                     if let status {
                         if checking {
-                            ProgressView(setupString("checking")).controlSize(.small).progressViewStyle(.circular)
+                            Text(setupString("checking")).font(.callout).foregroundStyle(.secondary)
+                                .accessibilityLabel(tool.title + " · " + setupString("checking"))
                         } else if model.lastChecks[tool] != nil {
                             LastToolCheck(model: model, tool: tool)
                         } else {
@@ -196,9 +232,8 @@
                                 .font(.callout).foregroundStyle(.secondary)
                                 .accessibilityLabel(tool.title + " · " + explanation)
                         }
-                        if let link = guide(tool, status: status), !checking {
-                            Link(link.0, destination: link.1)
-                                .accessibilityLabel(tool.title + " · " + link.0)
+                        if status.allowsCheck, !checking, let link = tool.recoveryGuide(for: status) {
+                            helpLink(link, for: tool)
                         }
                     }
                 }
@@ -214,19 +249,19 @@
                     .help(checking || tool == .git ? title : setupString("accountHelp"))
                     .disabled(model.scanning || (model.checking != nil && !checking))
                     .fixedSize()
+                } else if let status, let link = tool.recoveryGuide(for: status) {
+                    helpLink(link, for: tool)
+                        .buttonStyle(.bordered)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
         }
 
-        private func guide(_ tool: SetupTool, status: SetupTool.Status) -> (String, URL)? {
-            switch status {
-            case .ready, .signedIn, .installed: return nil
-            case .missing, .unsupported, .unverified:
-                return (setupString("installHelp"), tool.setupGuide)
-            default:
-                if tool == .git { return (setupString("installHelp"), tool.setupGuide) }
-                return tool.signInGuide.map { (setupString("loginHelp"), $0) }
+        private func helpLink(_ link: (title: String, url: URL), for tool: SetupTool) -> some View {
+            Link(destination: link.url) {
+                Label(link.title, systemImage: "arrow.up.forward")
             }
+            .accessibilityLabel(tool.title + " · " + link.title)
         }
     }
 #endif

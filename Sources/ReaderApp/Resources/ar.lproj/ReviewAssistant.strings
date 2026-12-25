@@ -43,8 +43,9 @@
 "Send to %@" = "إرسال إلى %@";
 "Waiting for a reply…" = "بانتظار الرد…";
 "↩ Send · ⇧↩ New line" = "↩ إرسال · ⇧↩ سطر جديد";
-"Installation changed. Rescan to continue." = "تغيّر التثبيت. أعد الفحص للمتابعة.";
-"Timed out. Try again." = "انتهت المهلة. حاول مجددًا.";
+"setup.changed" = "تغيّر تثبيت المساعد.";
+"proposal.progress" = "جارٍ إعداد التغييرات المقترحة…";
+"response.timeout" = "لم يردّ المساعد في الوقت المحدد.";
 "setup.denied" = "رُفض الوصول. تحقّق من أذونات حسابك.";
 "setup.signIn" = "سجّل الدخول إلى هذا المساعد ثم أرسل سؤالك مجددًا.";
 "Check your connection, then try again." = "تحقّق من اتصالك ثم حاول مجددًا.";

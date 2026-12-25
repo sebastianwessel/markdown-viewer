@@ -147,11 +147,12 @@ struct AssistantBriefHeader: View {
     }
 
     private func step(_ position: Int, title: String, symbol: String) -> some View {
-        Button(title, systemImage: symbol) {
-            guard order.indices.contains(position), !model.stale else { return }
+        var available: Bool { order.indices.contains(position) && !model.stale && !model.briefBusy }
+        return Button(title, systemImage: symbol) {
+            guard available else { return }
             model.go(to: order[position])
         }
         .labelStyle(.iconOnly).help(title)
-        .disabled(!order.indices.contains(position) || model.stale)
+        .disabled(!available)
     }
 }

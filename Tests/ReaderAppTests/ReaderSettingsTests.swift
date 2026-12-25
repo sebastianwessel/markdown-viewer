@@ -78,7 +78,8 @@ final class ReaderSettingsTests: XCTestCase {
             state = availability
             XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(rescan.action), to: rescan.target, from: rescan))
             XCTAssertFalse(rescan.isEnabled)
-            for _ in 0..<100 where !rescan.isEnabled { await Task.yield() }
+            let discovery = try XCTUnwrap(settings.discovery)
+            await discovery.value
             XCTAssertTrue(rescan.isEnabled)
             XCTAssertEqual(local.stringValue, availability.hint)
             let prepare = try XCTUnwrap(buttons.first { $0.title == localized("prepareLocal", table: "Settings") })
@@ -143,7 +144,8 @@ final class ReaderSettingsTests: XCTestCase {
             let buttons = try controls(settings, .assistant)
             let rescan = try XCTUnwrap(buttons.first { $0.title == assistantString("Rescan") })
             XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(rescan.action), to: rescan.target, from: rescan))
-            for _ in 0..<100 where !rescan.isEnabled { await Task.yield() }
+            let discovery = try XCTUnwrap(settings.discovery)
+            await discovery.value
             XCTAssertTrue(rescan.isEnabled)
             let fields = descendants(try XCTUnwrap(settings.window.contentView)).compactMap { $0 as? NSTextField }
             let status = try XCTUnwrap(
@@ -231,9 +233,8 @@ final class ReaderSettingsTests: XCTestCase {
                 picker.selectItem(withTitle: provider.title)
                 XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(picker.action), to: picker.target, from: picker))
                 XCTAssertEqual(defaults.string(forKey: AssistantModel.defaultKey), provider.rawValue)
-                let model = try XCTUnwrap(
-                    buttons.first { $0.identifier?.rawValue == provider.rawValue } as? AssistantModelPicker)
-                XCTAssertEqual(model.options, .init())
+                XCTAssertFalse(buttons.contains { $0.identifier?.rawValue == provider.rawValue })
+                XCTAssertEqual(AssistantModelOptions.load(for: provider, defaults: defaults), .init())
                 XCTAssertEqual(AssistantPermission(provider: provider, defaults: defaults).mode, .ask)
             }
             picker.selectItem(at: 0)
@@ -275,12 +276,16 @@ final class ReaderSettingsTests: XCTestCase {
                 XCTAssertEqual(button.titleOfSelectedItem, AssistantPermission.Mode.ask.title)
             }
             XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(rescan.action), to: rescan.target, from: rescan))
-            for _ in 0..<100 where !rescan.isEnabled { await Task.yield() }
+            let scan = try XCTUnwrap(settings.discovery)
+            await scan.value
+            content.layoutSubtreeIfNeeded()
+            let modelButtons = descendants(content).compactMap { $0 as? AssistantModelPicker }
             for provider in AssistantProvider.allCases {
                 let button = try XCTUnwrap(buttons.first { $0.identifier?.rawValue == "sharing." + provider.rawValue })
-                let model = try XCTUnwrap(buttons.first { $0.identifier?.rawValue == provider.rawValue })
+                let model = try XCTUnwrap(modelButtons.first { $0.identifier?.rawValue == provider.rawValue })
                 let permission = AssistantPermission(provider: provider, defaults: defaults)
                 XCTAssertTrue(model.isEnabled)
+                XCTAssertEqual(model.options, .init())
                 XCTAssertEqual(permission.mode, .ask)
                 XCTAssertEqual(button.titleOfSelectedItem, permission.mode.title)
                 XCTAssertEqual(button.accessibilityLabel(), permission.menuTitle)
@@ -361,7 +366,7 @@ final class ReaderSettingsTests: XCTestCase {
             XCTAssertEqual(indicator.accessibilityLabel(), updateString("checking"))
             XCTAssertFalse(manual.isEnabled)
             XCTAssertEqual(manual.title, menu.items.first?.title)
-            for _ in 0..<100 where !manual.isEnabled { await Task.yield() }
+            while updates.checking { await Task.yield() }
             XCTAssertTrue(manual.isEnabled)
             XCTAssertTrue(indicator.isHidden)
         }

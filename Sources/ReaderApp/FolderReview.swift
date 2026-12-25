@@ -70,6 +70,12 @@ final class FolderReview: ObservableObject {
     private var visitTask: Task<Void, Never>?
     @Published private var feedback: Feedback?
     var notice: String? { feedback?.message }
+    var needsAttention: Bool {
+        switch feedback {
+        case .unavailable, .changed, .failed: true
+        case .stopped, .rechecked, .verified, .privateSaved, nil: false
+        }
+    }
 
     private enum Feedback: Equatable {
         case unavailable, privateSaved, stopped, rechecked, failed, changed
@@ -178,6 +184,34 @@ final class FolderReview: ObservableObject {
     private var cachedResults: Results?
     var issues: [KnowledgeIndex.Issue] { results.ordered }
     var questions: [TeamQuestion] { results.questions }
+
+    /// Resolve against the live order. A background refresh can reorder or
+    /// remove a result between drawing the controls and activating them.
+    func advance(from item: KnowledgeIndex.Issue, forward: Bool) {
+        let current = issues
+        guard selection == item.id, let index = current.firstIndex(where: { $0.id == item.id }) else { return }
+        let next = forward ? index + 1 : index - 1
+        guard current.indices.contains(next) else { return }
+        selection = current[next].id
+    }
+
+    func returnToResults() {
+        guard let item = issues.first(where: { $0.id == selection }) else {
+            selection = nil
+            return
+        }
+        if !expandedGroups.contains(item.group) { expandedGroups.insert(item.group) }
+        position = item.id
+        selection = nil
+    }
+
+    func showAllResults() {
+        query = ""
+        filter = .all
+        selection = nil
+        position = nil
+    }
+
     var results: Results {
         if let cachedResults { return cachedResults }
         let search = query.trimmingCharacters(in: .whitespacesAndNewlines)

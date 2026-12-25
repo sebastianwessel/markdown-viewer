@@ -34,6 +34,10 @@ final class LinkRepairTests: XCTestCase {
         let inventory = try RelatedPassageInventory.scan(root: root)
         let result = try XCTUnwrap(FolderMatch.find("ReCePTion", in: inventory, root: root).first)
         XCTAssertEqual(result.passage.quote, "réception")
+        let line = result.highlightedLine
+        XCTAssertEqual(String(line.characters), result.context)
+        let emphasis = try XCTUnwrap(line.runs.first { $0.inlinePresentationIntent == .stronglyEmphasized })
+        XCTAssertEqual(String(line[emphasis.range].characters), result.passage.quote)
         XCTAssertEqual(result.passage.heading, "Accueil")
         XCTAssertEqual(result.passage.sourceLine, 3)
         XCTAssertEqual(result.passage.range, (source as NSString).range(of: "réception"))

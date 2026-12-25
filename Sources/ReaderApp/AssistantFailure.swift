@@ -36,10 +36,10 @@ struct AssistantFailure {
             }
         #if !APP_STORE
             case AssistantRunner.Failure.installation:
-                message = assistantString("Installation changed. Rescan to continue.")
+                message = assistantString("setup.changed")
                 recovery = .rescan
             case AssistantRunner.Failure.timeout:
-                message = assistantString("Timed out. Try again.")
+                message = assistantString("response.timeout")
                 recovery = retry
             case AssistantRunner.Failure.permissionDenied:
                 message = assistantString("setup.denied")

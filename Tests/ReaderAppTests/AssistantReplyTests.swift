@@ -579,7 +579,14 @@ final class AssistantReplyTests: XCTestCase {
             var requests = [String]()
             reader.services.answer = { prompt, _ in
                 requests.append(prompt)
-                return requests.count == 1 ? "A duration needs a unit. [[cite:\(self.line)]]" : result
+                if requests.count == 1 { return "A duration needs a unit. [[cite:\(self.line)]]" }
+                XCTAssertFalse(panel.transcript.offersPreparation)
+                XCTAssertTrue(panel.suggestEdits.isHiddenOrHasHiddenAncestor)
+                XCTAssertFalse(panel.progress.isHiddenOrHasHiddenAncestor)
+                XCTAssertTrue(panel.status.stringValue.contains(assistantString("proposal.progress")))
+                XCTAssertEqual(panel.submit.title, assistantString("Stop"))
+                try await captureExploreWindow(host, named: "explore-preparing-edits")
+                return result
             }
             XCTAssertTrue(reader.prepareDraft("We use seconds. Why might this instruction confuse the cashier?"))
             try send(panel.submit)

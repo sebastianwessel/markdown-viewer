@@ -240,6 +240,13 @@ final class CommentWorkspaceState: ObservableObject {
         return selection.allSatisfy { current[$0.id] == $0 }
     }
 
+    func canDiscuss(_ selection: [CommentItem]) -> Bool {
+        !selection.isEmpty
+            && selection.allSatisfy {
+                !$0.isReference && !$0.note.resolved && $0.note.source != nil && !blocked.contains($0.id)
+            }
+    }
+
     @discardableResult
     func setChecked(_ value: Bool, for item: CommentItem) -> Bool {
         guard !done, !item.isReference, containsVisible([item]) else { return false }
@@ -363,9 +370,12 @@ private struct CommentCollectionView: InspectorAppearance {
                 }
                 if state.loading || state.checkingFolder {
                     ProgressView().controlSize(.small)
+                        .frame(width: ReaderChrome.actionSize, height: ReaderChrome.actionSize)
+                        .accessibilityLabel(collectionString("comments"))
                 } else {
-                    Button(pullRequestString("refresh"), systemImage: "arrow.clockwise") { state.refresh() }
-                        .labelStyle(.iconOnly).buttonStyle(.borderless).help(pullRequestString("refresh"))
+                    ReviewIconButton(title: pullRequestString("refresh"), symbol: "arrow.clockwise") {
+                        state.refresh()
+                    }.foregroundStyle(.secondary)
                 }
             }
         }
@@ -378,29 +388,30 @@ private struct CommentCollectionView: InspectorAppearance {
         let visible = sections.flatMap(\.items)
         let active = activeRow.flatMap { id in visible.contains { $0.id == id } ? id : nil } ?? visible.first?.id
         if let message = state.message {
-            Text(verbatim: message).foregroundStyle(.secondary).padding(.horizontal)
             let available = visible.filter { state.checked.contains($0.id) && !state.blocked.contains($0.id) }
-            if !available.isEmpty, !state.blocked.isDisjoint(with: state.checked), let ask = workspace?.onAssistant {
-                Button(flowString("remaining", available.count)) {
-                    state.checked = Set(available.map(\.id))
-                    state.blocked = []
-                    state.message = nil
-                    ask(available)
+            VStack(alignment: .leading, spacing: ReaderChrome.gap) {
+                ReviewWarning(message: message)
+                if state.canDiscuss(available), !state.blocked.isDisjoint(with: state.checked),
+                    let ask = workspace?.onAssistant
+                {
+                    Button(flowString("remaining", available.count), systemImage: "sparkles") {
+                        state.checked = Set(available.map(\.id))
+                        ask(available)
+                    }
                 }
-            }
+            }.padding(.horizontal, ReaderChrome.inset).padding(.bottom, ReaderChrome.gap)
         }
         if state.hasItems {
             // A single topic already has a checkbox that selects every comment.
             let hasTopicSelector = sections.count == 1 && sections.first?.topic != nil
-            let showSelection = !hasTopicSelector || !state.checked.isEmpty
             ViewThatFits(in: .horizontal) {
                 HStack {
                     search
-                    if showSelection { selection(visible) }
+                    selection(visible, offerSelectAll: !hasTopicSelector)
                 }
                 VStack(alignment: .leading) {
                     search
-                    if showSelection { selection(visible) }
+                    selection(visible, offerSelectAll: !hasTopicSelector)
                 }
             }
             .padding(.horizontal, ReaderChrome.inset).padding(.bottom, ReaderChrome.gap)
@@ -498,17 +509,18 @@ private struct CommentCollectionView: InspectorAppearance {
         let selected = ids.isSubset(of: state.checked)
         let title = selected ? commentTopicString("deselect") : commentTopicString("select")
         let actions = commentTopicString("actions") + " · " + topic
-        let accepted = items.contains { $0.note.acceptedSuggestion != nil }
+        let offerReview = state.checked.isEmpty && items.contains { $0.note.acceptedSuggestion != nil }
         let heading = HStack(spacing: ReaderChrome.gap) {
             if ids.count > 1 {
                 let mixed = !state.checked.isDisjoint(with: ids) && !selected
-                Button(
-                    title, systemImage: selected ? "checkmark.square.fill" : (mixed ? "minus.square.fill" : "square")
+                ReviewIconButton(
+                    title: title, symbol: selected ? "checkmark.square.fill" : (mixed ? "minus.square.fill" : "square")
                 ) {
                     if selected { state.checked.subtract(ids) } else { state.checked.formUnion(ids) }
-                }.labelStyle(.iconOnly).buttonStyle(.borderless)
-                    .frame(minHeight: ReaderChrome.actionSize)
-                    .accessibilityLabel(title + " · " + topic).help(title)
+                }
+                .foregroundStyle(selected || mixed ? Color.accentColor : Color.secondary)
+                .accessibilityLabel(title + " · " + topic)
+                .accessibilityValue(String(format: collectionString("selected"), ids.intersection(state.checked).count))
             }
             Text(verbatim: topic).font(.headline).help(topic).accessibilityAddTraits(.isHeader)
             if items.count > 1 {
@@ -516,17 +528,16 @@ private struct CommentCollectionView: InspectorAppearance {
             }
         }
         let commands = HStack(spacing: ReaderChrome.gap) {
-            if accepted {
+            if offerReview {
                 topicReview(topic, items: items, inline: true)
                     .controlSize(.small).fixedSize().buttonStyle(.bordered)
             }
-            if let ask = workspace?.onAssistant, state.checked.isEmpty, comments.count > 1,
-                comments.allSatisfy({ $0.note.source != nil })
-            {
+            if let ask = workspace?.onAssistant, state.checked.isEmpty, comments.count > 1, state.canDiscuss(comments) {
                 let label = commentTopicString("ask")
                 let askButton = Button(label, systemImage: "sparkles") { ask(comments) }
                 ViewThatFits(in: .horizontal) {
                     askButton.fixedSize()
+                    askButton.labelStyle(.titleOnly).fixedSize()
                     askButton.labelStyle(.iconOnly).fixedSize()
                 }
                 .buttonStyle(.bordered).controlSize(.small)
@@ -538,7 +549,7 @@ private struct CommentCollectionView: InspectorAppearance {
                 Button(commentTopicString("rename")) {
                     state.topicEdit = .init(items: items, rename: true)
                 }
-                if !accepted { topicReview(topic, items: items, inline: false) }
+                if !offerReview { topicReview(topic, items: items, inline: false) }
             } label: {
                 CommentMenuLabel(title: actions)
             }.menuIndicator(.hidden).menuStyle(.borderlessButton).fixedSize().reviewHover().help(actions)
@@ -552,7 +563,7 @@ private struct CommentCollectionView: InspectorAppearance {
             }
             VStack(alignment: .leading, spacing: ReaderChrome.gap) {
                 heading.lineLimit(2).fixedSize(horizontal: false, vertical: true)
-                commands
+                commands.padding(.leading, ids.count > 1 ? ReaderChrome.actionSize + ReaderChrome.gap : 0)
             }
         }
     }
@@ -575,21 +586,23 @@ private struct CommentCollectionView: InspectorAppearance {
         }
     }
 
-    @ViewBuilder private func selection(_ items: [CommentItem]) -> some View {
+    @ViewBuilder private func selection(_ items: [CommentItem], offerSelectAll: Bool) -> some View {
         let selectable = items.filter { !$0.isReference }
         let selected = selectable.filter { state.checked.contains($0.id) }
-        if (selectable.count > 1 || !selected.isEmpty) && !state.done {
+        let showAll = offerSelectAll && selectable.count > 1
+        if (showAll || !selected.isEmpty) && !state.done {
+            let controls = groupActions(items: selectable, selected: selected, showAll: showAll)
             ViewThatFits(in: .horizontal) {
-                groupActions(items: selectable, selected: selected).labelStyle(.titleOnly).fixedSize()
-                groupActions(items: selectable, selected: selected).labelStyle(.iconOnly).fixedSize()
+                controls.labelStyle(.titleOnly).fixedSize()
+                controls.labelStyle(.iconOnly).fixedSize()
             }
         }
     }
 
-    private func groupActions(items: [CommentItem], selected: [CommentItem]) -> some View {
+    private func groupActions(items: [CommentItem], selected: [CommentItem], showAll: Bool) -> some View {
         let allTitle = selected.count == items.count ? workspaceString("Deselect All") : workspaceString("Select All")
         return HStack {
-            if items.count > 1 {
+            if showAll {
                 Button(allTitle, systemImage: selected.count == items.count ? "square" : "checkmark.square") {
                     state.checked = selected.count == items.count ? [] : Set(items.map(\.id))
                 }.help(allTitle)
@@ -600,7 +613,7 @@ private struct CommentCollectionView: InspectorAppearance {
                 Button(commentTopicString("assign"), systemImage: "tag") {
                     state.topicEdit = .init(items: selected)
                 }.help(commentTopicString("assign"))
-                if let ask = workspace?.onAssistant, selected.allSatisfy({ $0.note.source != nil }) {
+                if let ask = workspace?.onAssistant, state.canDiscuss(selected) {
                     Button(assistantString("Ask Assistant"), systemImage: "sparkles") {
                         ask(selected)
                     }.help(assistantString("Ask Assistant"))
@@ -624,13 +637,14 @@ private struct CommentCollectionView: InspectorAppearance {
                         get: { state.checked.contains(item.id) },
                         set: { state.setChecked($0, for: item) }
                     )
-                ).toggleStyle(.checkbox).labelsHidden().frame(minHeight: ReaderChrome.actionSize)
+                ).toggleStyle(.checkbox).labelsHidden()
+                    .frame(width: ReaderChrome.actionSize, height: ReaderChrome.actionSize)
             }
             VStack(alignment: .leading, spacing: ReaderChrome.gap) {
                 Text(verbatim: title).font(.body.weight(.medium)).textSelection(.enabled)
                     .frame(minHeight: ReaderChrome.actionSize, alignment: .leading)
                 if state.blocked.contains(item.id) {
-                    Label(flowString("check"), systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+                    ReviewWarning(message: flowString("check"))
                 }
                 source(item, linked: linked)
                 if !note.anchor.quote.isEmpty {
@@ -755,9 +769,8 @@ private struct CommentCollectionView: InspectorAppearance {
         if item.isReference, let edit = workspace?.onEditComment {
             Button(reviewString("Add Comment"), systemImage: "bubble.left") { edit(item) }
                 .help(reviewString("Add Comment"))
-        } else if let ask = workspace?.onAssistant, state.checked.isEmpty, !item.note.resolved,
-            item.note.evidenceID == nil,
-            item.note.source != nil
+        } else if let ask = workspace?.onAssistant, state.checked.isEmpty, item.note.evidenceID == nil,
+            state.canDiscuss([item])
         {
             Button(assistantString("Ask Assistant"), systemImage: "sparkles") {
                 ask([item])
@@ -776,7 +789,7 @@ private struct CommentCollectionView: InspectorAppearance {
             if let edit = state.actions.edit, item.note.source?.side != "previous" {
                 Button(collectionString("edit")) { edit(item) }
             }
-            if let edit = workspace?.onEditComment {
+            if !item.isReference, let edit = workspace?.onEditComment {
                 Button(reviewString("Edit Comment…")) {
                     edit(item)
                 }

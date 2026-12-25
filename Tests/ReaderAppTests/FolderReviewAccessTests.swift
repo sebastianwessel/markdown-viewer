@@ -19,7 +19,14 @@ final class FolderReviewAccessTests: XCTestCase {
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
         defer { try? FileManager.default.removeItem(at: root) }
         let file = root.appendingPathComponent("Schichtplan.md")
-        let tasks = "# Schichtplan\n\n- [ ] Abrechnung prüfen\n- [ ] Prüfe die Änderung der Öffnungszeiten"
+        let tasks = """
+            # Schichtplan
+
+            Prüfe vor Schichtbeginn die [Besetzung](Dienstliste.md).
+
+            - [ ] Abrechnung prüfen
+            - [ ] Prüfe die Änderung der Öffnungszeiten
+            """
         try Data(tasks.utf8).write(to: file)
         for width in [520, 960, 1360] {
             let owner = try ReaderWindow(root: root, document: nil)
@@ -43,11 +50,13 @@ final class FolderReviewAccessTests: XCTestCase {
             let editor = try XCTUnwrap(panelWindow.firstResponder as? NSTextView)
             XCTAssertTrue(editor.isFieldEditor)
             XCTAssertTrue(editor.isDescendant(of: host))
+            try await captureExploreWindow(panelWindow, named: "folder-overview-\(width)")
             editor.insertText("Öffnungs", replacementRange: NSRange(location: NSNotFound, length: 0))
             editor.doCommand(by: #selector(NSResponder.insertNewline(_:)))
             for _ in 0..<100 where model.selection == nil { try await Task.sleep(for: .milliseconds(20)) }
             XCTAssertEqual(model.query, "Öffnungs")
             XCTAssertEqual(model.selection, issue.id)
+            try await captureExploreWindow(panelWindow, named: "folder-detail-\(width)")
             editor.doCommand(by: #selector(NSResponder.cancelOperation(_:)))
             for _ in 0..<100 where !model.query.isEmpty { try await Task.sleep(for: .milliseconds(20)) }
             XCTAssertEqual(model.query, "")
@@ -62,6 +71,32 @@ final class FolderReviewAccessTests: XCTestCase {
                 XCTAssertEqual(model.selection, issue.id)
                 XCTAssertFalse(host.visibleRect.isEmpty)
             }
+            let first = try XCTUnwrap(model.issues.first)
+            let last = try XCTUnwrap(model.issues.last)
+            let previous = try XCTUnwrap(model.issues.dropLast().last)
+            XCTAssertNotEqual(first.id, previous.id)
+            model.selection = last.id
+            model.advance(from: last, forward: true)
+            XCTAssertEqual(model.selection, last.id, "The end of the list must not wrap or index past its end")
+            model.advance(from: first, forward: true)
+            XCTAssertEqual(model.selection, last.id, "A button belonging to an earlier selection is stale")
+            model.advance(from: last, forward: false)
+            XCTAssertEqual(model.selection, previous.id)
+            try await captureExploreWindow(panelWindow, named: "folder-navigation-\(width)")
+            model.expandedGroups.remove(previous.group)
+            model.returnToResults()
+            XCTAssertNil(model.selection)
+            XCTAssertEqual(model.position, previous.id)
+            XCTAssertTrue(model.expandedGroups.contains(previous.group))
+            let allIDs = model.issues.map(\.id)
+            model.filter = .task
+            model.query = "No matching task"
+            XCTAssertTrue(model.issues.isEmpty)
+            if width == 520 { try await captureExploreWindow(panelWindow, named: "folder-no-match") }
+            model.showAllResults()
+            XCTAssertEqual(model.filter, .all)
+            XCTAssertEqual(model.query, "")
+            XCTAssertEqual(model.issues.map(\.id), allIDs)
         }
     }
 }

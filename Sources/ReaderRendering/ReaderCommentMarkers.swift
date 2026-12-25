@@ -14,7 +14,7 @@ public struct ReaderCommentMarker: Equatable {
 }
 
 @MainActor
-final class CommentMarkerButton: NSButton {
+final class CommentMarkerButton: ReaderActionButton {
     static let size = CGSize(width: 26, height: 22)
     private(set) var markers: [ReaderCommentMarker] = []
     private weak var reader: ReaderView?

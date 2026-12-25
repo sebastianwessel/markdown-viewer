@@ -250,7 +250,7 @@ public final class MediaViewport: NSView {
 }
 
 @MainActor
-private final class MediaButton: NSButton {
+private final class MediaButton: ReaderActionButton {
     weak var viewport: MediaViewport?
 
     override func becomeFirstResponder() -> Bool {

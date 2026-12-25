@@ -1,3 +1,4 @@
+import ReaderRendering
 import SwiftUI
 
 @MainActor
@@ -12,10 +13,20 @@ final class AssistantProjectSearchSheet: ObservableObject {
     let context: AssistantRelatedContext
     let reply: Bool
     @Published private(set) var search: Search?
-    @Published private(set) var checking = false
-    @Published private(set) var adding = false
+    private enum Operation { case checking, adding, refreshing }
+    @Published private var operation: Operation?
+    var checking: Bool { operation == .checking }
+    var adding: Bool { operation == .adding }
+    var refreshing: Bool { operation == .refreshing }
     @Published private(set) var reasons: [URL: String]?
-    @Published private(set) var error: String?
+    private enum Problem: String, Error {
+        case failed, assessmentFailed, changed, filesChanged, sourceChanged
+    }
+    @Published private var problem: Problem?
+    var error: String? { problem.map { relatedString($0.rawValue) } }
+    var needsRefresh: Bool { problem == .filesChanged || problem == .failed }
+    private var usable: Bool { operation == nil && !needsRefresh && problem != .sourceChanged }
+    @Published private var droppedSelection = false
     @Published var selection = Set<URL>()
     @Published var filter = ""
     private var focus: String?
@@ -46,66 +57,147 @@ final class AssistantProjectSearchSheet: ObservableObject {
         scanFolder()
     }
 
+    func refresh() {
+        guard needsRefresh, operation == nil, window.sheetParent != nil else { return }
+        scanFolder()
+    }
+
     private func scanFolder() {
-        error = nil
+        let previous = search
+        let choices = selected
+        if previous != nil { operation = .refreshing } else { problem = nil }
         let context = context
         let focus = focus
-        let scan = Task.detached(priority: .userInitiated) { try Search.scan(context, focus: focus) }
-        work = Task {
+        work = Task(priority: .userInitiated) {
+            defer { if !Task.isCancelled { operation = nil } }
             do {
-                let result = try await withTaskCancellationHandler {
-                    try await scan.value
-                } onCancel: {
-                    scan.cancel()
-                }
+                let (result, retained) = try await Self.scan(
+                    context, focus: focus, previous: previous, choices: choices)
                 try Task.checkCancellation()
+                if previous != nil {
+                    selection = retained
+                    droppedSelection = selection.count < choices.count
+                }
+                problem = nil
                 search = result
             } catch is CancellationError {} catch {
                 guard !Task.isCancelled else { return }
-                self.error = relatedString("failed")
+                problem = error as? Problem ?? .failed
             }
         }
     }
 
-    func close() {
+    @concurrent
+    private static func scan(
+        _ context: AssistantRelatedContext, focus: String?, previous: Search?, choices: [Search.Match]
+    ) async throws -> (Search, Set<URL>) {
+        try await validateSource(context)
+        let result = try Search.scan(context, focus: focus)
+        if let previous, result.checkout != previous.checkout { throw Problem.sourceChanged }
+        // A matching path alone cannot carry permission to use changed text.
+        let retained = result.matches.filter { match in
+            choices.contains { $0.id == match.id && $0.bytes == match.bytes }
+        }
+        if !retained.isEmpty {
+            try await Search.validate(retained, checkout: result.checkout, in: context)
+        }
+        try await validateSource(context)
+        return (result, Set(retained.map(\.id)))
+    }
+
+    @concurrent
+    private static func validateSource(_ context: AssistantRelatedContext, including files: [Search.Match] = [])
+        async throws
+    {
+        try Task.checkCancellation()
+        if !files.isEmpty, !context.accepts(files.map(\.id)) { throw Problem.changed }
+        guard ReaderFileData.matchesSingleLink(context.document, bytes: Data(context.source.utf8)) else {
+            throw Problem.sourceChanged
+        }
+        try Task.checkCancellation()
+    }
+
+    /// Validate the saved passage as well as the chosen files. Discard any
+    /// advice tied to the previous snapshot, even after a successful check.
+    private func validate(_ files: [Search.Match], in search: Search) async throws {
+        do {
+            try await Search.validate(files, checkout: search.checkout, in: context)
+            try await Self.validateSource(context, including: adding ? files : [])
+            try Task.checkCancellation()
+        } catch {
+            try Task.checkCancellation()
+            checkedCount = nil
+            reasons = nil
+            throw error as? Problem ?? Problem.filesChanged
+        }
+    }
+
+    /// Escape during verification keeps the file choices and the filter.
+    /// Retire the task before allowing a second check of the same selection.
+    func stop() {
         work?.cancel()
+        work = nil
+        operation = nil
         if let alert = window.attachedSheet { window.endSheet(alert, returnCode: .cancel) }
+    }
+
+    func close() {
+        stop()
         window.sheetParent?.endSheet(window)
     }
 
     var selected: [Search.Match] { search?.matches.filter { selection.contains($0.id) } ?? [] }
     var canCheck: Bool {
-        assess != nil && reasons == nil && (filter.isEmpty || !selection.isEmpty) && count > 0
+        usable && assess != nil && reasons == nil
+            && (!selection.isEmpty || (filter.isEmpty && !droppedSelection)) && count > 0
     }
     private var checkedCount: Int?
     var count: Int { checkedCount ?? search?.candidates(local: provider == .onDevice, selection: selection).count ?? 0 }
 
     func check() {
-        guard let search, let assess, canCheck, !checking, !adding else { return }
-        error = nil
-        checking = true
+        guard let search, let assess, canCheck else { return }
+        problem = nil
+        operation = .checking
         let requested = selection
         work = Task {
-            defer { checking = false }
+            defer { if !Task.isCancelled { operation = nil } }
+            let files = search.candidates(local: provider == .onDevice, selection: requested)
             do {
+                try Task.checkCancellation()
                 let checks = try search.checks(local: provider == .onDevice, selection: requested)
-                let files = checks.flatMap(\.candidates)
                 guard requested.isEmpty || Set(files.map(\.id)) == requested else { throw CocoaError(.fileReadUnknown) }
                 var results = [URL: String]()
                 for check in checks {
+                    try await Self.validateSource(context)
                     try Task.checkCancellation()
                     guard let suggestions = try await assess(check, window) else { return }
+                    try Task.checkCancellation()
                     results.merge(suggestions) { first, _ in first }
                 }
                 // Earlier files can change while the final batch is running.
-                if checks.count > 1 { try await Search.validate(files, checkout: search.checkout, in: context) }
+                if checks.count > 1 {
+                    try await validate(files, in: search)
+                } else {
+                    try await Self.validateSource(context)
+                }
                 try Task.checkCancellation()
                 guard requested == selection else { return }
                 checkedCount = files.count
                 reasons = results
             } catch is CancellationError {} catch {
                 guard !Task.isCancelled else { return }
-                self.error = relatedString("assessmentFailed")
+                if let issue = error as? Problem {
+                    problem = issue
+                } else {
+                    // A failed assessment is retryable only against current files.
+                    do {
+                        try await validate(files, in: search)
+                        problem = .assessmentFailed
+                    } catch {
+                        guard !Task.isCancelled else { return }
+                        problem = error as? Problem ?? .filesChanged
+                    }
+                }
             }
         }
     }
@@ -113,32 +205,35 @@ final class AssistantProjectSearchSheet: ObservableObject {
     var includedCount: Int { selection.count + context.included.count }
 
     func canToggle(_ id: URL) -> Bool {
-        !checking && !adding && (selection.contains(id) || includedCount < AssistantProject.maxItems)
+        usable && (selection.contains(id) || includedCount < AssistantProject.maxItems)
     }
 
     func add() {
-        guard !checking, !adding, let search else { return }
+        guard usable, let search else { return }
         let files = selected
         let paths = selection
-        guard !files.isEmpty, files.count == paths.count, context.accepts(files.map(\.id)) else {
-            error = relatedString("changed")
+        guard !files.isEmpty, files.count == paths.count else {
+            problem = .changed
             return
         }
-        adding = true
-        error = nil
+        operation = .adding
+        problem = nil
         work = Task {
-            defer { adding = false }
+            defer { if !Task.isCancelled { operation = nil } }
             do {
-                // A new ignore rule or nested checkout can remove access without changing file bytes.
-                try await Search.validate(files, checkout: search.checkout, in: context)
                 try Task.checkCancellation()
-                guard window.sheetParent != nil, selection == paths, include(files) else {
-                    self.error = relatedString("changed")
+                // A new ignore rule or nested checkout can remove access without changing file bytes.
+                try await validate(files, in: search)
+                try Task.checkCancellation()
+                guard window.sheetParent != nil, selection == paths, include(files)
+                else {
+                    problem = .changed
                     return
                 }
                 close()
             } catch is CancellationError {} catch {
-                self.error = passageString("unavailable")
+                guard !Task.isCancelled else { return }
+                problem = error as? Problem ?? .filesChanged
             }
         }
     }
@@ -179,7 +274,7 @@ final class AssistantProjectSearchSheet: ObservableObject {
                         Text(search.matches.count.formatted()).foregroundStyle(.secondary)
                             .monospacedDigit().fixedSize().accessibilityHidden(true)
                         Spacer()
-                        if search.matches.count > 1 {
+                        if search.matches.count > 1 || !model.filter.isEmpty {
                             TextField(relatedString("filter"), text: $model.filter)
                                 .textFieldStyle(.roundedBorder).frame(width: 145)
                         }
@@ -222,45 +317,54 @@ final class AssistantProjectSearchSheet: ObservableObject {
                 } else {
                     Spacer()
                 }
-                if let error = model.error { ReviewWarning(message: error).font(.callout) }
-                if model.adding {
-                    ReviewActivityLine(relatedString("localProgress"))
-                } else if model.canCheck || model.checking {
+                if let error = model.error, !model.refreshing {
+                    ReviewWarning(message: error).font(.callout)
+                } else if model.droppedSelection, model.operation == nil, model.reasons == nil {
+                    Text(relatedString("selectionUpdated")).font(.callout).foregroundStyle(.secondary)
+                }
+                if let operation = model.operation {
                     HStack {
-                        if model.checking {
-                            ReviewActivityLine(
-                                model.provider == .onDevice
-                                    ? relatedString("localProgress") : relatedString("checking", model.provider.title))
+                        if operation == .refreshing {
+                            ReviewActivityLine(relatedString("searching"))
                         } else {
+                            let local = operation == .adding || model.provider == .onDevice
+                            ReviewActivityLine(
+                                local ? relatedString("localProgress") : relatedString("checking", model.provider.title)
+                            )
+                        }
+                        Spacer()
+                        Button(assistantString("Stop")) { model.stop() }.keyboardShortcut(.cancelAction)
+                    }
+                } else {
+                    if model.canCheck {
+                        HStack {
                             Button(
                                 model.provider == .onDevice
                                     ? relatedString("localCheck") : relatedString("check", model.provider.title)
                             ) { model.check() }
-                            Text(relatedString(model.selection.isEmpty ? "scope" : "chosenScope", model.count)).font(
-                                .callout
-                            ).foregroundStyle(.secondary)
+                            Text(relatedString(model.selection.isEmpty ? "scope" : "chosenScope", model.count))
+                                .font(.callout).foregroundStyle(.secondary)
                         }
                     }
-                }
-                HStack {
-                    if !model.selection.isEmpty || model.includedCount >= AssistantProject.maxItems {
-                        Text(relatedString("limit", model.includedCount)).font(.callout).foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Button(assistantString("Cancel")) { model.close() }.keyboardShortcut(.cancelAction)
-                    if model.search == nil {
-                        if model.error != nil {
-                            Button(pullRequestString("retry")) { model.scanFolder() }
+                    HStack {
+                        if model.usable
+                            && (!model.selection.isEmpty || model.includedCount >= AssistantProject.maxItems)
+                        {
+                            Text(relatedString("limit", model.includedCount)).font(.callout).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Button(assistantString("Cancel")) { model.close() }.keyboardShortcut(.cancelAction)
+                        if model.needsRefresh {
+                            Button(
+                                pullRequestString(model.search == nil ? "retry" : "refresh"),
+                                systemImage: "arrow.clockwise"
+                            ) { model.refresh() }.keyboardShortcut(.defaultAction)
+                        } else if model.usable, let search = model.search, !search.matches.isEmpty {
+                            Button(relatedString(model.reply ? "reply" : "add")) { model.add() }
+                                .buttonStyle(.borderedProminent)
+                                .disabled(model.selection.isEmpty || model.includedCount > AssistantProject.maxItems)
                                 .keyboardShortcut(.defaultAction)
                         }
-                    } else {
-                        Button(relatedString(model.reply ? "reply" : "add")) { model.add() }
-                            .buttonStyle(.borderedProminent)
-                            .disabled(
-                                model.checking || model.adding || model.selection.isEmpty
-                                    || model.includedCount > AssistantProject.maxItems
-                            )
-                            .keyboardShortcut(.defaultAction)
                     }
                 }
             }.padding(20).frame(minWidth: 410, minHeight: 340)

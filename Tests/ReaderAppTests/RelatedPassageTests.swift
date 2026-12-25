@@ -197,6 +197,7 @@ final class RelatedPassageTests: XCTestCase {
             XCTAssertTrue(owner.window?.makeFirstResponder(view) == true)
             owner.reader.finishSelection()
             let bar = try XCTUnwrap(owner.reader.selectionToolbar)
+            try await captureExploreWindow(XCTUnwrap(owner.window), named: "selection-actions")
             try XCTUnwrap(bar.buttons.first { $0.title == passageString("related") }).performClick(nil)
             let list = try XCTUnwrap(owner.relatedPassages.list)
             for _ in 0..<200 where list.rows.isEmpty { try await Task.sleep(for: .milliseconds(10)) }

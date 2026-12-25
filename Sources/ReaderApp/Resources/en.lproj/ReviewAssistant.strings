@@ -43,8 +43,9 @@
 "Send to %@" = "Send to %@";
 "Waiting for a reply…" = "Waiting for a reply…";
 "↩ Send · ⇧↩ New line" = "↩ Send · ⇧↩ New line";
-"Installation changed. Rescan to continue." = "Installation changed. Rescan to continue.";
-"Timed out. Try again." = "Timed out. Try again.";
+"setup.changed" = "The installed assistant has changed.";
+"proposal.progress" = "Preparing suggested changes…";
+"response.timeout" = "The assistant didn’t respond in time.";
 "setup.denied" = "Access denied. Check your account permissions.";
 "setup.signIn" = "Sign in to this assistant, then send your question again.";
 "Check your connection, then try again." = "Check your connection, then try again.";

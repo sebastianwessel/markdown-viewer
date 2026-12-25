@@ -1567,8 +1567,30 @@ final class ReviewAssistantTests: XCTestCase {
             try await wait { attempts == 1 }
             XCTAssertFalse(panel.providers.isEnabled)
             XCTAssertFalse(panel.source.isEnabled)
+            let host = try XCTUnwrap(panel.submit.window)
+            let root = try XCTUnwrap(host.contentView)
+            root.layoutSubtreeIfNeeded()
+            XCTAssertTrue(panel.question.isHiddenOrHasHiddenAncestor)
+            XCTAssertTrue(panel.providers.isHiddenOrHasHiddenAncestor)
+            XCTAssertFalse(panel.progress.isHiddenOrHasHiddenAncestor)
+            XCTAssertFalse(panel.status.isHiddenOrHasHiddenAncestor)
+            XCTAssertFalse(panel.submit.isHiddenOrHasHiddenAncestor)
+            XCTAssertEqual(panel.submit.accessibilityLabel(), assistantString("Stop"))
+            XCTAssertEqual(panel.submit.keyEquivalent, "\u{1B}")
+            let stop = panel.submit.convert(panel.submit.bounds, to: root)
+            let message = panel.status.convert(panel.status.bounds, to: root)
+            XCTAssertTrue(stop.minY...stop.maxY ~= message.midY)
+            XCTAssertFalse(stop.intersects(message))
             try await captureExploreWindow(panel, named: "assistant-waiting")
             try press(panel.submit)
+            root.layoutSubtreeIfNeeded()
+            XCTAssertFalse(panel.question.isHiddenOrHasHiddenAncestor)
+            XCTAssertTrue(panel.question.isEditable)
+            XCTAssertEqual(panel.question.string, "Question")
+            XCTAssertTrue(panel.progress.isHidden)
+            XCTAssertTrue(panel.submit.keyEquivalent.isEmpty)
+            let send = panel.submit.convert(panel.submit.bounds, to: root)
+            XCTAssertTrue(send.contains(NSPoint(x: stop.midX, y: stop.midY)))
             try await captureExploreWindow(panel, named: "assistant-stopped")
             for _ in 0..<3 {
                 try press(panel.submit)
@@ -1576,6 +1598,7 @@ final class ReviewAssistantTests: XCTestCase {
                 XCTAssertEqual(panel.question.string, "Question")
                 XCTAssertFalse(panel.transcript.textView.string.contains("Late"))
                 if attempts == 2 { try await captureExploreWindow(panel, named: "assistant-timeout") }
+                if attempts == 3 { try await captureExploreWindow(panel, named: "assistant-rescan") }
             }
             XCTAssertEqual(attempts, 4)
             try press(panel.reset)
@@ -1630,7 +1653,7 @@ final class ReviewAssistantTests: XCTestCase {
                 (.signIn, "setup.signIn"),
                 (.network, "Check your connection, then try again."),
                 (.usageLimit, "Usage limit reached. Try later or choose another assistant."),
-                (.installation, "Installation changed. Rescan to continue."),
+                (.installation, "setup.changed"),
                 (.unsupportedCLI, "setup.update"),
                 (.unsupportedModel, "model.rejected"),
                 (.process, "No answer received. Try again or choose another assistant."),

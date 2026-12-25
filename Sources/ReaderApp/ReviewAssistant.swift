@@ -1573,15 +1573,15 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         let activity = afterDiscovery.isPending ? discovery : request?.activity
         panel.showProgress(request?.awaitingPermission == true ? nil : discovery ?? activity)
         composer.showSubmission(
-            activity: activity, blocked: blocked, stale: staleSource, exploring: exploring,
+            activity: activity, submitted: pending != nil, blocked: blocked, stale: staleSource, exploring: exploring,
             hasRecentContext: conversation.hasRecentContext(scope: scope, provider: provider))
     }
 
     private func updateBriefStatus() {
         var status: AssistantOverview.BriefStatus?
         if !isShowingChat, navigation.hasBrief, !stale {
-            if request != nil {
-                status = .working(panel.status.stringValue)
+            if let request {
+                status = .working(panel.status.stringValue, request: request.id)
             } else if let notice = composer.notice {
                 status = .notice(notice)
             }

@@ -1,5 +1,22 @@
 # Verification
 
+## Actions and recovery
+
+25 December 2026 · Direct build on macOS 27.2.1, Apple silicon · MD-WINDOW-DESIGN · MD-WRITE · MD-REVIEW-DIFF · MD-CONNECTED-REVIEW
+
+[Interaction review](native-review.md#actions-and-recovery). Reviewed native windows with fictional documents and controlled provider states. The visual pass covered the following transitions.
+
+- **Start and connect.** Compared Open, New and the pull request entry at welcome. Checked the welcome page, Assistant and Tools before, during and after a scan. Replaced an installation with one that had the same display label and a different executable. The previous sign-in status cleared. Cancellation preserved it. Missing tools retained the way to withdraw access.
+- **Select and ask.** A first capture showed the floating bar covering the previous heading. Rechecked the visible line bounds in both text engines. The actions left the selected words and the short heading clear. Tested Tab and Shift-Tab, activation, dismissal, scope changes and another window. Exercised Stop during discovery, validation and a reply, timeout, retry and late completions. A second request with the same caption retained its own Stop action.
+- **Choose evidence.** Compared the filtered selection, the checking state and a changed file during review. Refresh kept the filter and the unchanged selection. The changed file required a fresh selection. Adding sources to a reply preserved the unsent draft.
+- **Review a folder.** In an isolated copy of the app, opened a temporary gallery with two documents, a missing link and two unfinished tasks. Checked the result counts, opened the link finding, stepped into a collapsed task group, returned to the original group and refreshed. The glass actions were visible in live light and dark windows. Closing the review returned to the folder. Cancelled the repository chooser for a local folder and opened a document. The control to compare unavailable history stayed disabled. Separately checked narrow and wide folder results, no matches, comment recovery and Notes in mounted windows.
+- **Reopen Files.** [The macOS 26 verification job](https://github.com/sebastianwessel/markdown-viewer/actions/runs/51715378916/job/159869061449) exposed a window growing from 1,024 to 1,211 points when restoring Files beside an expanded Explore pane. Rechecked the original frame assertion locally after changing when space is reserved. The compact window kept its dimensions and selection in English, German and right-to-left Arabic. The sidebar test also found overlapping hit areas between the filter pop-up and the favorite button. Checked the frames, location title and filter position with and without a document.
+
+
+**Local checks.** The full coverage run passed 1,459 tests with 12 opt-in tests skipped and no failures. After the last sidebar adjustment, 89 affected tests passed. Reran 25 mounted interaction tests in each of English (light), German (dark) and Arabic (right to left, light). All passed. The final three runs captured 168 content images. The separate visual review includes 71 selected earlier and revised captures from this pass. The workflow check validated 49 acceptance scenarios structurally, the website links and localization keys across nine languages. Built the direct app and ZIP, ran release preparation locally, verified the local signature and unsigned installation warnings, and passed all five download checks. The executable recorded a macOS 26 minimum and SDK 27.3. Launch Services opened Field Notes in the packaged app.
+
+**Limits.** The mounted captures omit some composited effects and selected labels. Checked the folder controls in live windows before the final sidebar spacing adjustment. An AppKit Address Book helper logged connection warnings in the test host. The test target also emitted a linker warning about an ignored entry point. No failing assertion accompanied either warning. Verify actual sharing targets, motion, spoken focus with VoiceOver, hardware input methods and the hosted macOS 26 run separately. Account, model and remote collaboration checks used local fixtures. No live model call, publication or Store installation was part of this pass.
+
 ## Reviewing a change in context
 
 25 December 2026 · Direct build on macOS 27.2.1, Apple silicon · MD-WINDOW-DESIGN · MD-WRITE · MD-REVIEW-DIFF · MD-REVIEW-PULL · MD-CONNECTED-REVIEW

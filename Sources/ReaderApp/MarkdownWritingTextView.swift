@@ -31,7 +31,7 @@ final class MarkdownWritingTextView: NSTextView {
             let span = Range(selectedRange(), in: string), string[span].contains(where: { !$0.isWhitespace })
         else { return }
         let label = passageString("related")
-        let button = NSButton(title: label, target: self, action: #selector(exploreSelection))
+        let button = ReaderActionButton(title: label, target: self, action: #selector(exploreSelection))
         ReaderChrome.configureAction(button, title: label, symbol: "safari")
         if let help = owner.relatedPassages.selectionHelp {
             button.toolTip = help
@@ -45,15 +45,11 @@ final class MarkdownWritingTextView: NSTextView {
         let first = convert(
             window.convertFromScreen(firstRect(forCharacterRange: selectedRange(), actualRange: nil)), from: nil)
         guard width <= visible.width, visible.intersects(first) else { return }
-        let x = min(max(first.midX - width / 2, visible.minX), visible.maxX - width)
-        var y = first.minY - height - 6
-        if y < visible.minY {
-            let end = (string as NSString).rangeOfComposedCharacterSequence(at: NSMaxRange(selectedRange()) - 1)
-            let last = convert(window.convertFromScreen(firstRect(forCharacterRange: end, actualRange: nil)), from: nil)
-            y = last.maxY + 6
-        }
-        let frame = NSRect(x: x, y: y, width: width, height: height)
-        guard visible.contains(frame) else { return }
+        let end = (string as NSString).rangeOfComposedCharacterSequence(at: NSMaxRange(selectedRange()) - 1)
+        let last = convert(window.convertFromScreen(firstRect(forCharacterRange: end, actualRange: nil)), from: nil)
+        let band = NSRect(x: visible.minX, y: first.minY, width: visible.width, height: last.maxY - first.minY)
+        let placement = SelectionPlacement(text: self, area: visible, anchor: first, selection: [band])
+        guard let frame = placement.frame(for: NSSize(width: width, height: height))?.frame else { return }
         let action = ReaderChrome.glass(around: button, radius: height / 2)
         action.frame = frame
         addSubview(action)

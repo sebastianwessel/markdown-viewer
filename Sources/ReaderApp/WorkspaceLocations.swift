@@ -102,7 +102,6 @@ final class WorkspaceLocations: NSObject {
         menu.isHidden = false
         menu.removeAllItems()
         menu.addItem(withTitle: folder.lastPathComponent)
-        menu.item(at: 0)?.image = NSImage(systemSymbolName: "folder", accessibilityDescription: nil)
         menu.toolTip = folder.path
         menu.setAccessibilityLabel(sidebarString("Browse folders"))
         menu.setAccessibilityValue(folder.path)

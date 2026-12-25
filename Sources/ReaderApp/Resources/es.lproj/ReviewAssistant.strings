@@ -43,8 +43,9 @@
 "Send to %@" = "Enviar a %@";
 "Waiting for a reply…" = "Esperando respuesta…";
 "↩ Send · ⇧↩ New line" = "↩ Enviar · ⇧↩ Nueva línea";
-"Installation changed. Rescan to continue." = "La instalación ha cambiado. Vuelve a buscar los asistentes para continuar.";
-"Timed out. Try again." = "Se ha agotado el tiempo de espera. Vuelve a intentarlo.";
+"setup.changed" = "La instalación del asistente ha cambiado.";
+"proposal.progress" = "Preparando los cambios sugeridos…";
+"response.timeout" = "El asistente no respondió a tiempo.";
 "setup.denied" = "Acceso denegado. Comprueba los permisos de tu cuenta.";
 "setup.signIn" = "Inicia sesión en este asistente y vuelve a enviar la pregunta.";
 "Check your connection, then try again." = "Comprueba la conexión y vuelve a intentarlo.";

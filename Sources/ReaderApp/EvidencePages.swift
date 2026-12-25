@@ -438,18 +438,25 @@ struct EvidencePages: View {
     }
 
     private var expandButton: some View {
-        Button {
+        let showsPage = !launcherOnly && related.isEmpty
+        let label = showsPage ? evidenceString("expand") : title
+        let symbol =
+            showsPage
+            ? "arrow.up.left.and.arrow.down.right"
+            : related.isEmpty ? "doc.text.magnifyingglass" : "rectangle.split.2x1"
+        return Button {
             if launcherOnly { index = initialIndex }
             expand()
         } label: {
-            Label(title, systemImage: related.isEmpty ? "doc.text.magnifyingglass" : "rectangle.split.2x1")
-                .lineLimit(1)
-                .frame(maxWidth: launcherOnly ? .infinity : nil, minHeight: 26)
+            Label(label, systemImage: symbol)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: launcherOnly ? .infinity : nil, minHeight: ReaderChrome.actionSize)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.borderless)
         .foregroundStyle(appearance == .dark ? Color(red: 0.42, green: 0.74, blue: 1) : Color(nsColor: .linkColor))
-        .help(title)
+        .help(label)
         .accessibilityIdentifier("EvidenceExpand")
     }
 

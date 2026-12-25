@@ -27,19 +27,23 @@ struct FolderReviewPane: InspectorAppearance {
                 Spacer(minLength: 0)
                 HStack(spacing: 0) {
                     if !model.checking && !model.checkingPassage && model.authorized && model.snapshot != nil {
-                        headerAction(passageString("refresh"), symbol: "arrow.clockwise") { model.refresh() }
+                        ReviewIconButton(title: passageString("refresh"), symbol: "arrow.clockwise") { model.refresh() }
                     }
                     let hide = String(format: localized("Hide %@"), sidebarString("Folder review"))
-                    headerAction(hide, symbol: "xmark") { model.onClose?() }
+                    ReviewIconButton(title: hide, symbol: "xmark") { model.onClose?() }
                 }
-                .background { Capsule().fill(.clear).glassEffect() }
+                .glassEffect(.regular, in: .capsule)
             }
             .accessibilityElement(children: .contain)
             if model.checking || model.checkingPassage {
                 let count = model.checked > 0 && model.checking ? " · " + knowledgeString("checked", model.checked) : ""
                 ReviewActivityLine(relatedString("localProgress") + count, cancel: model.stop)
             } else if let notice = model.notice {
-                Text(verbatim: notice).foregroundStyle(detail)
+                if model.needsAttention {
+                    ReviewWarning(message: notice)
+                } else {
+                    Text(verbatim: notice).foregroundStyle(detail)
+                }
             }
             if let snapshot = model.snapshot {
                 controls
@@ -52,10 +56,6 @@ struct FolderReviewPane: InspectorAppearance {
                             Button(maintenanceString("restart")) { model.refresh(action: .restart) }
                         }
                     }.disabled(model.checking || model.checkingPassage)
-                }
-                if model.filter == .team {
-                    Button(knowledgeString("all"), systemImage: "chevron.backward") { model.filter = .all }
-                        .buttonStyle(.borderless).foregroundStyle(linkColor)
                 }
                 results(snapshot)
             } else {
@@ -79,27 +79,14 @@ struct FolderReviewPane: InspectorAppearance {
                 model.stop()
             } else if !model.query.isEmpty {
                 model.query = ""
-            } else if let id = model.selection {
-                model.position = id
-                model.selection = nil
+            } else if model.selection != nil {
+                model.returnToResults()
             } else if model.filter != .all {
                 model.filter = .all
             } else {
                 model.onClose?()
             }
         }
-    }
-
-    private func headerAction(_ title: String, symbol: String, perform: @escaping () -> Void) -> some View {
-        Button(action: perform) {
-            Image(systemName: symbol)
-                .foregroundStyle(.primary)
-                .frame(width: ReaderChrome.actionSize, height: ReaderChrome.actionSize)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .reviewHover(radius: ReaderChrome.actionSize / 2)
-        .help(title).accessibilityLabel(title)
     }
 
     @ViewBuilder private func coverage(_ snapshot: KnowledgeIndex) -> some View {
@@ -136,23 +123,25 @@ struct FolderReviewPane: InspectorAppearance {
         let visible = model.issues
         if let index = visible.firstIndex(where: { $0.id == model.selection }) {
             let item = visible[index]
-            HStack {
-                Button(model.filterTitle, systemImage: "chevron.backward") {
-                    model.position = item.id
-                    model.selection = nil
-                }
-                .lineLimit(1)
+            HStack(spacing: ReaderChrome.gap) {
+                Button(action: model.returnToResults) {
+                    Label(localized("Back"), systemImage: "chevron.backward")
+                        .lineLimit(1).frame(minHeight: ReaderChrome.actionSize)
+                        .contentShape(Rectangle())
+                }.buttonStyle(.plain).foregroundStyle(linkColor).reviewHover().help(model.filterTitle)
                 Spacer(minLength: 4)
-                Text(verbatim: "\(index + 1) / \(visible.count)").monospacedDigit().foregroundStyle(detail)
-                Button(knowledgeString("previous"), systemImage: "chevron.up") {
-                    model.selection = visible[index - 1].id
+                if visible.count > 1 {
+                    Text(verbatim: "\(index + 1) / \(visible.count)").monospacedDigit().foregroundStyle(detail)
+                    HStack(spacing: 0) {
+                        ReviewIconButton(title: knowledgeString("previous"), symbol: "chevron.up") {
+                            model.advance(from: item, forward: false)
+                        }.disabled(index == 0)
+                        ReviewIconButton(title: knowledgeString("next"), symbol: "chevron.down") {
+                            model.advance(from: item, forward: true)
+                        }.disabled(index + 1 == visible.count)
+                    }
                 }
-                .disabled(index == 0).labelStyle(.iconOnly).help(knowledgeString("previous"))
-                Button(knowledgeString("next"), systemImage: "chevron.down") {
-                    model.selection = visible[index + 1].id
-                }
-                .disabled(index + 1 == visible.count).labelStyle(.iconOnly).help(knowledgeString("next"))
-            }.buttonStyle(.borderless).foregroundStyle(linkColor)
+            }
             ScrollView {
                 question(item, snapshot: snapshot)
             }.id(item.id)
@@ -206,7 +195,9 @@ struct FolderReviewPane: InspectorAppearance {
                             verbatim: knowledgeString(model.query.isEmpty && model.filter == .all ? "empty" : "noMatch")
                         )
                         .foregroundStyle(detail).frame(maxWidth: .infinity).multilineTextAlignment(.center).padding()
-                        if model.canReset && model.filter != .team && model.filter != .integrity {
+                        if !model.query.isEmpty || model.filter != .all {
+                            Button(knowledgeString("all"), action: model.showAllResults).frame(maxWidth: .infinity)
+                        } else if model.canReset {
                             Button(knowledgeString("reset")) { model.reset() }.frame(maxWidth: .infinity)
                         }
                     }
@@ -297,27 +288,22 @@ struct FolderReviewPane: InspectorAppearance {
 
     private var controls: some View {
         HStack {
-            if model.filter == .integrity, model.selection == nil {
-                Button(knowledgeString("all"), systemImage: "chevron.backward") { model.filter = .all }
-                    .buttonStyle(.borderless).foregroundStyle(linkColor)
-            }
-            TextField(
-                model.filter == .all || model.filter == .integrity ? knowledgeString("filter") : model.filterTitle,
-                text: $model.query
-            )
-            .textFieldStyle(.roundedBorder)
-            .accessibilityLabel(knowledgeString("filter"))
-            .focused($filtering)
-            .onAppear { filtering = true }
-            .onSubmit {
-                if let first = model.issues.first {
-                    model.selection = first.id
-                    scrollID = first.id
-                } else if let first = model.questions.first {
-                    model.openQuestion(first)
+            TextField(knowledgeString("filter"), text: $model.query, prompt: Text(localized("Find…")))
+                .textFieldStyle(.roundedBorder)
+                .frame(minWidth: 140)
+                .help(knowledgeString("filter"))
+                .accessibilityLabel(knowledgeString("filter"))
+                .focused($filtering)
+                .onAppear { filtering = true }
+                .onSubmit {
+                    if let first = model.issues.first {
+                        model.selection = first.id
+                        scrollID = first.id
+                    } else if let first = model.questions.first {
+                        model.openQuestion(first)
+                    }
                 }
-            }
-            Menu {
+            let filters = Menu {
                 Picker(knowledgeString("filter"), selection: $model.filter) {
                     ForEach(FolderReview.Filter.allCases, id: \.self) { filter in
                         if model.filter == filter
@@ -339,19 +325,25 @@ struct FolderReviewPane: InspectorAppearance {
                 }
             } label: {
                 Label(
-                    knowledgeString("filter"),
+                    model.filterTitle,
                     systemImage: model.filter == .all
-                        ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
+                        ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill"
+                )
+                .lineLimit(1)
             }
-            .menuStyle(.borderlessButton).labelStyle(.iconOnly).fixedSize()
             .help(model.filterTitle)
             .accessibilityLabel(knowledgeString("filter"))
             .accessibilityValue(model.filterTitle)
+            ViewThatFits(in: .horizontal) {
+                filters.fixedSize()
+                filters.labelStyle(.titleOnly).fixedSize()
+                filters.labelStyle(.iconOnly).fixedSize()
+            }
         }
     }
 
     private func row(_ issue: KnowledgeIndex.Issue, status: String?) -> some View {
-        ReviewResultRow {
+        ReviewResultRow(actionInset: ReaderChrome.actionSize) {
             statement(issue, status: status)
         } actions: {
             rowActions(issue, status: status)
@@ -362,7 +354,7 @@ struct FolderReviewPane: InspectorAppearance {
     private func statement(_ issue: KnowledgeIndex.Issue, status: String?) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
             Image(systemName: issue.kind.symbol)
-                .foregroundStyle(issue.kind.tint).frame(width: 17)
+                .foregroundStyle(issue.kind.tint).frame(width: 18)
             VStack(alignment: .leading, spacing: 4) {
                 if let fix = model.correction(for: issue) {
                     Text(verbatim: fix.replacement).fontWeight(.medium).lineLimit(3)
@@ -389,23 +381,17 @@ struct FolderReviewPane: InspectorAppearance {
                     ProgressView().controlSize(.small).accessibilityLabel(integrityAction("checking"))
                 } else {
                     let action = nextAction(issue, status: status)
-                    Button(action.title) {
+                    Button(action.title, systemImage: action.symbol) {
                         model.selection = issue.id
                         action.perform()
                     }
                     .accessibilityLabel(action.title + " · " + issue.title)
                 }
             }
-            Button {
+            ReviewIconButton(title: localized("Details"), symbol: "info.circle") {
                 model.selection = issue.id
-            } label: {
-                Image(systemName: "info.circle").font(.title3)
-                    .padding(5).contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
-            .foregroundStyle(detail)
-            .reviewHover()
-            .help(localized("Details"))
+            .font(.title3).foregroundStyle(detail)
             .accessibilityLabel(localized("Details") + " · " + issue.title)
             .accessibilityIdentifier("ReviewResult." + issue.kind.rawValue)
         }
@@ -434,17 +420,24 @@ struct FolderReviewPane: InspectorAppearance {
                 title: knowledgeString(status == nil ? "ask" : "discussion"), symbol: "bubble.left.and.bubble.right"
             ) { model.act(on: item, ask: true) }
         }
+        let symbol =
+            status != nil || item.primaryAction == "ask"
+            ? "bubble.left.and.bubble.right"
+            : item.kind == .clarification ? "pencil.line" : "arrow.up.forward"
         return EvidenceAction(
             title: knowledgeString(status == nil ? item.primaryAction : "discussion"),
-            symbol: status != nil || item.primaryAction == "ask" ? "bubble.left.and.bubble.right" : item.kind.symbol
+            symbol: symbol
         ) { model.act(on: item) }
     }
 
     private func question(_ item: KnowledgeIndex.Issue, snapshot: KnowledgeIndex) -> some View {
         let status = snapshot.team.status(for: item)
         return VStack(alignment: .leading, spacing: 12) {
-            Label(status ?? knowledgeString(item.kind.rawValue), systemImage: item.kind.symbol)
-                .foregroundStyle(ink).fontWeight(.medium)
+            Label {
+                Text(verbatim: status ?? knowledgeString(item.kind.rawValue)).foregroundStyle(ink)
+            } icon: {
+                Image(systemName: item.kind.symbol).foregroundStyle(item.kind.tint)
+            }.fontWeight(.medium)
             Text(verbatim: item.reviewTitle).font(.title3.bold()).foregroundStyle(ink)
                 .fixedSize(horizontal: false, vertical: true)
             if item.kind == .changedCopy || item.kind == .clarification {
@@ -469,8 +462,12 @@ struct FolderReviewPane: InspectorAppearance {
                 model.visit(item, passage: passage, explore: false)
             }
             if model.filter != .integrity {
-                Button(knowledgeString("hide")) { model.hide(item) }.buttonStyle(.borderless)
-                    .foregroundStyle(detail)
+                Button {
+                    model.hide(item)
+                } label: {
+                    Label(knowledgeString("hide"), systemImage: "eye.slash")
+                        .frame(minHeight: ReaderChrome.actionSize).contentShape(Rectangle())
+                }.buttonStyle(.plain).foregroundStyle(detail).reviewHover()
             }
         }.frame(maxWidth: .infinity, alignment: .leading).padding(.bottom, 10)
             .task(id: model.repairID(for: item)) {
@@ -506,6 +503,7 @@ struct FolderReviewPane: InspectorAppearance {
 /// column of text, move the controls underneath the passage.
 struct ReviewResultRow<Statement: View, Actions: View>: View {
     @ScaledMetric(relativeTo: .body) private var statementWidth: CGFloat = 260
+    var actionInset: CGFloat = 0
     @ViewBuilder let statement: () -> Statement
     @ViewBuilder let actions: () -> Actions
 
@@ -517,9 +515,9 @@ struct ReviewResultRow<Statement: View, Actions: View>: View {
                 content
                 controls.fixedSize()
             }
-            VStack(alignment: .trailing, spacing: 6) {
+            VStack(alignment: .leading, spacing: 6) {
                 content
-                controls
+                controls.padding(.leading, actionInset)
             }
         }
         .padding(.vertical, 7)

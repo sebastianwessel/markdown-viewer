@@ -15,6 +15,15 @@ struct FolderMatch: Sendable, Identifiable {
     let context: String
     var id: String { path + "#" + String(passage.range.location) }
 
+    /// Highlight the actual match, preserving accents and case in the saved document.
+    var highlightedLine: AttributedString {
+        var line = AttributedString(context)
+        if !passage.quote.isEmpty, let match = line.range(of: passage.quote) {
+            line[match].inlinePresentationIntent = .stronglyEmphasized
+        }
+        return line
+    }
+
     static func find(_ query: String, in inventory: RelatedPassageInventory, root: URL) throws -> [Self] {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !term.isEmpty else { return [] }
@@ -94,6 +103,7 @@ final class FolderFind: ObservableObject {
     }
 
     var current: Bool { owner?.knowledgeScope == scope }
+    var query: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     private func invalidate() {
         firstBatch.removeAll()
@@ -118,7 +128,7 @@ final class FolderFind: ObservableObject {
             more = false
         }
         notice = nil
-        let query = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let query = self.query
         guard current else { return invalidate() }
         guard !query.isEmpty else { return }
         loading = true
@@ -187,40 +197,48 @@ private struct FolderResults: View {
             HStack {
                 TextField(flowString("saved", model.root.lastPathComponent), text: $model.text)
                     .focused($focused)
-                    .onSubmit { model.search() }
+                    .onSubmit { if !model.loading { model.search() } }
                     .onChange(of: model.text) { model.search() }
                     .onChange(of: model.focus, initial: true) { focused = true }
                 if model.loading {
-                    ProgressView().controlSize(.small)
+                    ProgressView().controlSize(.small).accessibilityLabel(flowString("find"))
                     Button(writingString("cancel")) { model.cancel() }
                 } else {
-                    Button(action: { model.search() }) {
-                        Label(pullRequestString("refresh"), systemImage: "arrow.clockwise")
+                    ReviewIconButton(title: passageString("refresh"), symbol: "arrow.clockwise") {
+                        model.search()
                     }
-                    .labelStyle(.iconOnly).disabled(model.text.isEmpty)
+                    .disabled(model.query.isEmpty)
                 }
             }
             if let message = model.notice { Text(message).foregroundStyle(.secondary) }
             if model.more && !model.loading { Button(flowString("more")) { model.search(next: true) } }
             if model.results.isEmpty && !model.loading && model.notice == nil {
                 ContentUnavailableView(
-                    model.text.isEmpty ? flowString("find") : flowString("noResults"),
+                    model.query.isEmpty ? flowString("find") : flowString("noResults"),
                     systemImage: "magnifyingglass", description: Text(flowString("saved", model.root.lastPathComponent))
                 )
             } else {
                 List(model.results) { item in
+                    let source = [item.path, item.passage.heading].compactMap { $0 }.joined(separator: "  ·  ")
                     Button {
                         model.visit(item)
                     } label: {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text([item.path, item.passage.heading].compactMap { $0 }.joined(separator: "  ·  "))
-                                .font(.headline).foregroundStyle(.tint)
-                            if !item.context.isEmpty {
-                                Text(item.context).textSelection(.disabled)
+                        HStack(alignment: .firstTextBaseline, spacing: ReaderChrome.gap) {
+                            Image(systemName: "doc.text").foregroundStyle(.tint).accessibilityHidden(true)
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(verbatim: source).font(.headline)
+                                if !item.context.isEmpty {
+                                    Text(item.highlightedLine).textSelection(.disabled)
+                                }
                             }
-                        }.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 4).contentShape(
-                            Rectangle())
-                    }.buttonStyle(.plain)
+                            .frame(maxWidth: .infinity, alignment: .leading).multilineTextAlignment(.leading)
+                            Image(systemName: "arrow.up.forward").foregroundStyle(.secondary).accessibilityHidden(true)
+                        }
+                        .padding(ReaderChrome.gap).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain).reviewHover().disabled(model.loading)
+                    .help(knowledgeString("openSource") + " · " + source)
+                    .accessibilityHint(knowledgeString("openSource"))
                 }.listStyle(.plain)
             }
         }.padding().onAppear { if model.results.isEmpty && !model.loading && model.notice == nil { model.search() } }

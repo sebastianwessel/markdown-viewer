@@ -400,7 +400,9 @@ final class AssistantBriefTests: XCTestCase {
         inspector.showOutline()
         try await wait { model.briefStatus != nil }
         let status = try XCTUnwrap(model.briefStatus)
-        XCTAssertEqual(status, .working(panel.status.stringValue))
+        guard case .working(let message, _) = status else { return XCTFail("Missing progress in the overview") }
+        XCTAssertEqual(message, panel.status.stringValue)
+        try await captureExploreWindow(window, named: "brief-waiting")
         model.onBriefStatus?(status)
         try await wait { panel.ready }
         XCTAssertEqual(model.briefStatus, .notice(assistantString("Stopped.")))
@@ -411,5 +413,19 @@ final class AssistantBriefTests: XCTestCase {
         XCTAssertNil(model.briefStatus)
         XCTAssertEqual(panel.question.string, answer)
         XCTAssertTrue(reader.reviewContent === mounted)
+
+        started = false
+        XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(panel.submit.action), to: panel.submit.target, from: panel.submit))
+        try await wait { started }
+        inspector.showOutline()
+        try await wait { model.briefStatus != nil }
+        let retry = try XCTUnwrap(model.briefStatus)
+        XCTAssertEqual(panel.status.stringValue, message)
+        XCTAssertNotEqual(retry, status)
+        model.onBriefStatus?(status)
+        XCTAssertEqual(model.briefStatus, retry, "An old Stop action must not cancel an identical retry.")
+        model.onBriefStatus?(retry)
+        try await wait { panel.ready }
+        XCTAssertEqual(panel.question.string, answer)
     }
 }

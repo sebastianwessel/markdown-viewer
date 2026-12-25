@@ -4,6 +4,21 @@ December 21, 2026 · Direct build and offline App Store rehearsal
 
 This review compares the app’s main journeys with the [design guide](design.md) and [acceptance scenarios](acceptance.yaml). [Verification](verification.md) records completed checks.
 
+## Actions and recovery
+
+25 December 2026 · Direct build · [Verification](verification.md#actions-and-recovery)
+
+| Intent | Friction observed | Revised interaction |
+| --- | --- | --- |
+| Start work | All welcome buttons read as equally important. | Emphasize Open File or Folder. Align the symbols for starting a document or reviewing a request beneath it. |
+| Know which assistant will answer | A successful account check could belong to an installation that disappeared. | Keep status with the checked tool and show the model above secondary details. Offer sign-in help only for an account issue. |
+| Stop waiting | The editor appeared empty during a request. Stop moved away from Send. | Collapse the composer to the live operation and Stop. Keep the question and the scrollable answer above it. |
+| Choose sources | A button sounded like it would send a reply. Stopping a check could dismiss the choices. | Say Add to Reply. Preserve the search and selection when the reader stops the check. |
+| Return to a result | The filter doubled as a back button. A collapsed group could hide the previous row. | Keep filtering beside search. Back reopens the group at the same item. Give the preview its own expand action. |
+| Review changed comments | An unavailable passage could lead to two competing actions. | Describe the issue and offer work on the remaining current passages. Align the next action with its subject. |
+| Find a file | A disabled star squeezed even a short folder name. | Show the star when the open file can be added to Favorites. Keep the filter and New Document stationary. |
+| Move between Files and Explore | Expanding the sidebar could grow the window or leave an unusable expand control. | Account for the incoming sidebar before AppKit sizes the window. Keep the preferred layout when space returns. |
+
 ## Reviewing a change in context
 
 25 December 2026 · Direct build · [Verification](verification.md#reviewing-a-change-in-context)

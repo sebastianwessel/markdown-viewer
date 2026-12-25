@@ -3196,6 +3196,7 @@ extension ReaderWindow {
         }
         sidebar.onNavigationChange = { [weak self] in self?.inspectorChanged() }
         sidebar.attachNotes(reviewSidebar.notesView)
+        inspector.onFilesTransition = { [weak self] in self?.relatedPassages.panesDidResize() }
         // AppKit can deliver this from a nested layout or sheet callback.
         // Read the settled state after the current transition finishes.
         inspectorObservation = outline.observe(\.isCollapsed) { [weak self] _, _ in

@@ -152,7 +152,7 @@ final class AssistantComposer {
     }
 
     func showSubmission(
-        activity: String?, blocked: Bool, stale: StaleSource?, exploring: Bool,
+        activity: String?, submitted: Bool, blocked: Bool, stale: StaleSource?, exploring: Bool,
         hasRecentContext: @autoclosure () -> Bool
     ) {
         let busy = activity != nil
@@ -175,8 +175,8 @@ final class AssistantComposer {
         } else {
             issue = failure != nil ? .failed : nil
         }
-        panel.updateComposer(exploring: exploring, issue: issue)
-        if changed && issue != nil {
+        panel.updateComposer(exploring: exploring, issue: issue, submitted: submitted)
+        if changed && (issue != nil || busy) {
             NSAccessibility.post(element: panel.status, notification: .valueChanged)
         }
     }

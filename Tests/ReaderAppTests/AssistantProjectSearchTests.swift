@@ -92,8 +92,13 @@ final class AssistantProjectSearchTests: XCTestCase {
             XCTAssertTrue(match.current)
             sheet.add()
             for _ in 0..<300 where sheet.adding { try await Task.sleep(for: .milliseconds(10)) }
-            XCTAssertEqual(sheet.error, passageString("unavailable"))
+            XCTAssertEqual(sheet.error, relatedString("filesChanged"))
             XCTAssertTrue(sheet.window.sheetParent === host)
+            sheet.refresh()
+            while sheet.refreshing { await Task.yield() }
+            XCTAssertNil(sheet.error)
+            XCTAssertTrue(sheet.selection.isEmpty)
+            XCTAssertEqual(sheet.rows.matches.map { $0.id.lastPathComponent }, ["weather.md"])
         }
 
         func testGitInventoryRechecksIgnoredFilesBeforeSharing() async throws {
@@ -165,7 +170,7 @@ final class AssistantProjectSearchTests: XCTestCase {
             XCTAssertNotNil(sheet.error)
             sheet.add()
             for _ in 0..<300 where sheet.adding { try await Task.sleep(for: .milliseconds(10)) }
-            XCTAssertEqual(sheet.error, passageString("unavailable"))
+            XCTAssertEqual(sheet.error, relatedString("filesChanged"))
             XCTAssertNil(chat.project)
             permission.mode = .never
             XCTAssertFalse(sheet.window.isVisible && sheet.window.sheetParent != nil)
@@ -218,18 +223,133 @@ final class AssistantProjectSearchTests: XCTestCase {
         for _ in 0..<300 where sheet.checking { try await Task.sleep(for: .milliseconds(10)) }
         XCTAssertEqual(checked, chosen.map(\.id))
         XCTAssertNil(sheet.reasons, "An earlier file changed before the final batch returned.")
-        XCTAssertEqual(sheet.error, relatedString("assessmentFailed"))
-        XCTAssertTrue(sheet.canCheck)
+        XCTAssertEqual(sheet.error, relatedString("filesChanged"))
+        XCTAssertFalse(sheet.canCheck)
         let first = try XCTUnwrap(chosen.first)
-        try first.bytes.write(to: first.id)
         changeFirst = false
         checked.removeAll()
+        sheet.refresh()
+        while sheet.refreshing { await Task.yield() }
+        XCTAssertEqual(sheet.selection, Set(chosen.map(\.id)).subtracting([first.id]))
+        sheet.selection.insert(first.id)
+        let current = sheet.selected.map(\.id)
         sheet.check()
         for _ in 0..<300 where sheet.checking { try await Task.sleep(for: .milliseconds(10)) }
-        XCTAssertEqual(checked, chosen.map(\.id))
+        XCTAssertEqual(checked, current)
         XCTAssertNil(sheet.error)
         XCTAssertEqual(sheet.count, chosen.count)
-        XCTAssertEqual(Set(try XCTUnwrap(sheet.reasons).keys), [first.id, try XCTUnwrap(chosen.last).id])
+        XCTAssertEqual(
+            Set(try XCTUnwrap(sheet.reasons).keys), [try XCTUnwrap(current.first), try XCTUnwrap(current.last)])
+    }
+
+    func testRefreshChangedCandidatesRetainsFilterAndUnchangedSelections() async throws {
+        _ = NSApplication.shared
+        let context = try sample()
+        let chat = try XCTUnwrap(
+            ReviewAssistant(document: context.document, markdown: context.source, diff: nil, selection: nil))
+        let host = NSWindow(
+            contentRect: .init(x: 0, y: 0, width: 720, height: 600), styleMask: [.titled], backing: .buffered,
+            defer: false)
+        host.isReleasedWhenClosed = false
+        defer {
+            chat.close()
+            host.close()
+        }
+        chat.relatedRoot = { context.root }
+        chat.services.defaults = try XCTUnwrap(UserDefaults(suiteName: UUID().uuidString))
+        chat.services.availability = { .available }
+        #if !APP_STORE
+            chat.services.discover = { [] }
+        #endif
+        var calls = 0
+        chat.services.localAnswer = { _ in
+            calls += 1
+            return #"[{"id":1,"reason":"Matching setting"}]"#
+        }
+        chat.present(in: host)
+        for _ in 0..<300 where !chat.panel.ready { try await Task.sleep(for: .milliseconds(10)) }
+        chat.panel.question.string = "Keep my unsent reply."
+        chat.findRelated()
+        let sheet = try XCTUnwrap(chat.searchSheet)
+        for _ in 0..<300 where sheet.search == nil { try await Task.sleep(for: .milliseconds(10)) }
+        let budget = context.root.appendingPathComponent("ops/budget.md")
+        let weather = context.root.appendingPathComponent("weather.md")
+        sheet.selection = [budget, weather]
+        sheet.filter = "budget"
+        sheet.check()
+        while sheet.checking { await Task.yield() }
+        XCTAssertNotNil(sheet.reasons)
+        let revision = "Restart only after confirming the gateway timeout."
+        try Data(revision.utf8).write(to: budget)
+        sheet.add()
+        while sheet.adding { await Task.yield() }
+        XCTAssertNil(chat.project)
+        XCTAssertNil(sheet.reasons)
+        XCTAssertTrue(sheet.needsRefresh)
+        XCTAssertFalse(sheet.canCheck)
+        XCTAssertFalse(sheet.canToggle(weather))
+        try await captureExploreWindow(sheet.window, named: "related-search-stale")
+        sheet.refresh()
+        while sheet.refreshing { await Task.yield() }
+        XCTAssertNil(sheet.error)
+        XCTAssertEqual(sheet.filter, "budget")
+        XCTAssertEqual(sheet.selection, [weather])
+        XCTAssertEqual(sheet.rows.kept.map(\.id), [weather])
+        XCTAssertEqual(sheet.rows.matches.first?.excerpt, revision)
+        XCTAssertTrue(sheet.canToggle(budget))
+        XCTAssertTrue(sheet.canCheck)
+        XCTAssertEqual(calls, 1)
+        try await captureExploreWindow(sheet.window, named: "related-search-refreshed")
+        sheet.selection.insert(budget)
+        sheet.add()
+        while sheet.adding { await Task.yield() }
+        XCTAssertEqual(Set(try XCTUnwrap(chat.project).files.map(\.url)), [context.document, budget, weather])
+        XCTAssertEqual(chat.panel.question.string, "Keep my unsent reply.")
+        XCTAssertEqual(calls, 1)
+    }
+
+    func testChangedOriginalPreventsCheckingAndAddingAfterRefresh() async throws {
+        _ = NSApplication.shared
+        let context = try sample()
+        let host = NSWindow(
+            contentRect: .init(x: 0, y: 0, width: 560, height: 540), styleMask: [.titled], backing: .buffered,
+            defer: false)
+        host.isReleasedWhenClosed = false
+        let sheet = AssistantProjectSearchSheet(
+            context: context, provider: .onDevice, reply: false,
+            assess: { _, _ in
+                XCTFail("The original passage is stale")
+                return nil
+            },
+            include: { _ in
+                XCTFail("No files may be added to an obsolete conversation")
+                return false
+            })
+        defer {
+            sheet.close()
+            host.close()
+        }
+        sheet.present(on: host, focus: "gateway") {}
+        for _ in 0..<300 where sheet.search == nil { try await Task.sleep(for: .milliseconds(10)) }
+        let file = try XCTUnwrap(sheet.search?.matches.first?.id)
+        sheet.selection = [file]
+        try Data("Use the new gateway.".utf8).write(to: file)
+        sheet.add()
+        while sheet.adding { await Task.yield() }
+        sheet.refresh()
+        while sheet.refreshing { await Task.yield() }
+        XCTAssertTrue(sheet.selection.isEmpty)
+        XCTAssertFalse(sheet.canCheck, "Losing the only choice must never select the top matches automatically")
+        sheet.selection = [file]
+        XCTAssertTrue(sheet.canCheck)
+        try Data("New subject.".utf8).write(to: context.document)
+        sheet.check()
+        while sheet.checking { await Task.yield() }
+        XCTAssertEqual(sheet.error, relatedString("sourceChanged"))
+        XCTAssertFalse(sheet.canCheck)
+        XCTAssertFalse(sheet.needsRefresh)
+        sheet.add()
+        XCTAssertFalse(sheet.adding)
     }
 
     func testFilteredSelectionsStayVisibleAndOnlyTheirExcerptsAreChecked() async throws {
@@ -246,11 +366,14 @@ final class AssistantProjectSearchTests: XCTestCase {
         var requests = 0
         let sheet = AssistantProjectSearchSheet(
             context: context, provider: .onDevice, reply: true,
-            assess: { check, _ in
+            assess: { check, window in
                 requests += 1
                 XCTAssertEqual(check.candidates.map(\.id), [budget])
                 XCTAssertTrue(check.selected)
-                if requests == 1 { throw CocoaError(.fileReadUnknown) }
+                if requests == 1 {
+                    try await captureExploreWindow(window, named: "related-search-checking")
+                    throw CocoaError(.fileReadUnknown)
+                }
                 return [budget: "Check the setting before restarting."]
             },
             include: { files in
@@ -276,6 +399,10 @@ final class AssistantProjectSearchTests: XCTestCase {
         XCTAssertTrue(sheet.canCheck)
         try await captureExploreWindow(sheet.window, named: "related-search-filtered")
         sheet.check()
+        XCTAssertTrue(sheet.checking)
+        XCTAssertFalse(sheet.canToggle(budget))
+        sheet.add()
+        XCTAssertFalse(sheet.adding)
         for _ in 0..<300 where sheet.checking { try await Task.sleep(for: .milliseconds(10)) }
         XCTAssertEqual(sheet.error, relatedString("assessmentFailed"))
         XCTAssertTrue(sheet.canCheck)
@@ -290,6 +417,59 @@ final class AssistantProjectSearchTests: XCTestCase {
         sheet.add()
         await fulfillment(of: [finished], timeout: 5)
         XCTAssertEqual(added, [budget])
+    }
+
+    func testStoppingCheckKeepsChoicesAndLateResultCannotRetireRetry() async throws {
+        _ = NSApplication.shared
+        let context = try sample()
+        let budget = context.root.appendingPathComponent("ops/budget.md")
+        let host = NSWindow(
+            contentRect: .init(x: 0, y: 0, width: 490, height: 500), styleMask: [.titled], backing: .buffered,
+            defer: false)
+        host.isReleasedWhenClosed = false
+        var responses = [CheckedContinuation<Void, Never>]()
+        let firstReturned = expectation(description: "The cancelled check returned")
+        let sheet = AssistantProjectSearchSheet(
+            context: context, provider: .onDevice, reply: false,
+            assess: { _, _ in
+                await withCheckedContinuation { responses.append($0) }
+                if Task.isCancelled {
+                    firstReturned.fulfill()
+                    return [budget: "Outdated advice"]
+                }
+                return [budget: "Current advice"]
+            },
+            include: { _ in
+                XCTFail("Stopping and retrying a check must leave the choice with the reader.")
+                return false
+            })
+        defer {
+            sheet.close()
+            for response in responses { response.resume() }
+            host.close()
+        }
+        sheet.present(on: host, focus: nil) {}
+        for _ in 0..<300 where sheet.search == nil { try await Task.sleep(for: .milliseconds(10)) }
+        sheet.selection = [budget]
+        sheet.filter = "weather"
+        sheet.check()
+        for _ in 0..<300 where responses.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        sheet.stop()
+        XCTAssertTrue(sheet.window.sheetParent === host)
+        XCTAssertEqual(sheet.filter, "weather")
+        XCTAssertEqual(sheet.selection, [budget])
+        XCTAssertTrue(sheet.canCheck)
+        sheet.check()
+        for _ in 0..<300 where responses.count < 2 { try await Task.sleep(for: .milliseconds(10)) }
+        guard responses.count == 2 else { return XCTFail("Both checks must start.") }
+        responses.removeFirst().resume()
+        await fulfillment(of: [firstReturned], timeout: 5)
+        XCTAssertTrue(sheet.checking)
+        XCTAssertNil(sheet.error)
+        XCTAssertNil(sheet.reasons)
+        responses.removeFirst().resume()
+        for _ in 0..<300 where sheet.checking { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(sheet.reasons, [budget: "Current advice"])
     }
 
     func testSearchIsLocalUntilCheckAndInclusionPreservesTheDraft() async throws {

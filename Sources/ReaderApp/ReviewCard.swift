@@ -53,15 +53,37 @@ private struct ReviewHover: ViewModifier {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         let control =
             content
-            .background(shape.fill(Color.accentColor.opacity(active ? 0.1 : 0)))
+            .background {
+                shape.fill(Color.accentColor.opacity(active ? 0.1 : 0))
+                    .animation(reducedMotion ? nil : .easeOut(duration: 0.12), value: active)
+                    .allowsHitTesting(false)
+            }
             .overlay {
                 if active && contrast == .increased {
                     shape.strokeBorder(Color.primary, lineWidth: 2).allowsHitTesting(false)
                 }
             }
-            .animation(reducedMotion ? nil : .easeOut(duration: 0.12), value: active)
             .onHover { hovering = $0 }
         control.pointerStyle(enabled ? .link : nil)
+    }
+}
+
+/// Put the hit area inside the button so its keyboard ring, pointer and
+/// pressed state describe the same target, even for a small chevron.
+struct ReviewIconButton: View {
+    let title: String
+    let symbol: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .frame(width: ReaderChrome.actionSize, height: ReaderChrome.actionSize)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .reviewHover(radius: ReaderChrome.actionSize / 2)
+        .help(title).accessibilityLabel(title)
     }
 }
 

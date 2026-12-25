@@ -333,6 +333,9 @@ final class NotesInteractionTests: XCTestCase {
             for (button, frame) in zip([edit, attach, resolve], frames) {
                 XCTAssertFalse(button.visibleRect.isEmpty)
                 if let icon = button.image { XCTAssertGreaterThanOrEqual(frame.width, icon.size.width) }
+                if button.imagePosition == .imageLeading {
+                    XCTAssertGreaterThanOrEqual(frame.width, button.intrinsicContentSize.width)
+                }
                 XCTAssertGreaterThanOrEqual(frame.minX, 0)
                 XCTAssertLessThanOrEqual(frame.maxX, sidebar.notesView.bounds.width)
                 XCTAssertGreaterThan(frame.minY, sidebar.actions.frame.maxY)
@@ -351,6 +354,10 @@ final class NotesInteractionTests: XCTestCase {
                 XCTAssertLessThanOrEqual(frames[0].maxX, min(frames[1].minX, frames[2].minX))
             }
             XCTAssertFalse(frames[1].intersects(frames[2]))
+            if width == 340 {
+                XCTAssertEqual(edit.imagePosition, .imageLeading)
+                try await captureExploreWindow(window, named: "notes-lost-passage-wide")
+            }
             if width == 180 {
                 try await captureExploreWindow(window, named: "notes-lost-passage")
                 let status = try XCTUnwrap(
