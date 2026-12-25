@@ -143,6 +143,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
     }
     var folderFind: FolderFind?
     var onFolderReviewTab: (() -> ReaderWindow?)?
+    var tabTitles: ReaderTabTitles?
     private var tabVisits = ReaderTabVisits()
     var historyPosition: Int { history.position }
 
@@ -330,6 +331,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
                 feedbackSession.reset()
                 toolbarPullNumber = nil
                 sidebar.summary.pullNumber = nil
+                updateTabTitle()
             }
             if !workspaceReviewsAvailable && workspaceDestination == .reviews { closeReviewBrief() }
             updatePullToolbar()
@@ -404,6 +406,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
                 comparison.isActive ? comparison.baseline : nil,
                 readingViewport: reader.contentView.bounds.origin)
             updateDocumentPresentation()
+            updateTabTitle()
             syncCompareInspector()
             activeAssistant?.refreshHighlights()
             updateReviewActions()
@@ -771,6 +774,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
         assistantSession.retire()
         self.writer = nil
         writer.detach()
+        updateTabTitle()
         sidebar.isEditingDocument = false
         if let readingInspector { inspector.restore(readingInspector) }
         readingInspector = nil
@@ -1055,6 +1059,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
             window?.representedURL = nil
             window?.tab.toolTip = treeRoot?.path
             window?.title = treeRoot?.lastPathComponent ?? localized("Markdown Viewer")
+            refreshTabTitles()
             _ = try? reader.showDocument("", at: source)
             outline.isCollapsed = true
             contents.isCollapsed = false
@@ -1296,6 +1301,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
         if preview || showingEarlierTitle, let url = documentURL {
             let name = FileManager.default.displayName(atPath: url.path)
             window?.title = preview ? name + " — " + timelineString("earlier") : name
+            updateTabTitle()
             toolbarController.setHistoricalTitle(preview ? window?.title : nil)
             window?.representedURL = preview || readingSource == nil ? nil : url
         }
@@ -1795,6 +1801,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
         repositoryStatus.clearDestination()
         history = next
         showDocumentTabs()
+        if changed { refreshTabTitles() }
         updateNavigation()
         if let review = entry.review {
             repositoryStatus.cancel()
@@ -3074,6 +3081,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
             group.selectedWindow = window
         }
         super.showWindow(sender)
+        if tabTitles?.group !== window?.tabGroup { refreshTabTitles() }
         if !hasDocumentTab { outline.isCollapsed = true }
         showDocumentTabs()
     }
@@ -3144,6 +3152,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
     }
 
     func windowDidBecomeKey(_ notification: Notification) {
+        if tabTitles?.group !== window?.tabGroup { refreshTabTitles() }
         showDocumentTabs()
         refreshTabHistory()
         relatedPassages.resumeSourcePopover()

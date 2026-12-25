@@ -260,6 +260,8 @@
                 decision.customize(later: later)
                 let sheet = try XCTUnwrap(window.attachedSheet)
                 try await captureExploreWindow(sheet, named: name + (later ? "-later" : "-adjust"))
+                let editor = try XCTUnwrap(sheet.firstResponder as? NSTextView)
+                XCTAssertEqual(editor.string, later ? decision.topic : decision.fix.replacement)
                 window.endSheet(sheet, returnCode: .cancel)
                 try await waitFor { window.attachedSheet == nil }
             }

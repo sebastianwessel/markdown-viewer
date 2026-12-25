@@ -82,3 +82,81 @@ final class ReaderTabVisits {
         return nil
     }
 }
+
+/// A tab group changes when the user drags a tab, merges windows or closes
+/// a background tab. Observe its membership once and never retain its windows.
+@MainActor
+final class ReaderTabTitles {
+    weak var group: NSWindowTabGroup?
+    private var membership: NSKeyValueObservation?
+    private var locations = [URL: String]()
+    private(set) var repeated = Set<URL>()
+
+    init(_ group: NSWindowTabGroup) {
+        self.group = group
+        membership = group.observe(\.windows, options: [.old]) { [weak self] group, change in
+            MainActor.assumeIsolated {
+                let previous = change.oldValue ?? []
+                // AppKit can still be transferring a tab between groups.
+                Task { @MainActor [weak self, weak group] in
+                    self?.refresh()
+                    for window in previous where window.isVisible && window.tabGroup !== group {
+                        (window.windowController as? ReaderWindow)?.refreshTabTitles()
+                    }
+                }
+            }
+        }
+    }
+
+    func refresh() {
+        guard let group else { return }
+        let readers = group.windows.compactMap { $0.windowController as? ReaderWindow }
+        let files = readers.compactMap(\.documentURL)
+        locations = WorkspaceFiles.distinguishingFolders(files, compact: true)
+        var seen = Set<URL>()
+        repeated = Set(files.filter { !seen.insert($0).inserted })
+        for owner in readers {
+            owner.tabTitles = self
+            owner.updateTabTitle()
+        }
+    }
+
+    func location(for file: URL) -> String? { locations[file] }
+}
+
+extension ReaderWindow {
+    func refreshTabTitles() {
+        guard let window, let group = window.tabGroup else { return }
+        let existing = group.windows.lazy.compactMap { ($0.windowController as? ReaderWindow)?.tabTitles }
+            .first { $0.group === group }
+        (existing ?? ReaderTabTitles(group)).refresh()
+    }
+
+    private var duplicateRevision: String? {
+        guard let documentURL, tabTitles?.repeated.contains(documentURL) == true, comparison.isActive else {
+            return nil
+        }
+        if let number = activePull?.number { return "#\(number)" }
+        return ReaderDocumentMode.compare.title
+    }
+
+    func updateTabTitle() {
+        guard let window else { return }
+        let destination =
+            reviewContentTitle ?? (relatedPassages.isExploring ? passageString("related") : duplicateRevision)
+        let location = documentURL.flatMap { tabTitles?.location(for: $0) }
+        let edited = window.isDocumentEdited
+        let tab = window.tab
+        // Leave standard tabs entirely to AppKit. Never modify the window
+        // title that the system and save, discard and rename dialogs use.
+        guard destination != nil || location != nil || edited else {
+            if tab.attributedTitle != nil { tab.attributedTitle = nil }
+            return
+        }
+        let name = documentURL == nil && writer == nil ? treeRoot?.lastPathComponent ?? window.title : window.title
+        var parts = [destination, location.map { "⁨" + $0 + "⁩" }, "⁨" + name + "⁩"].compactMap { $0 }
+        if edited { parts.append(writingString("edited")) }
+        let title = parts.joined(separator: " · ")
+        if tab.attributedTitle?.string != title { tab.attributedTitle = NSAttributedString(string: title) }
+    }
+}

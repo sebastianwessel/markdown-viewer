@@ -49,7 +49,7 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
     private let topicCount = NSTextField(labelWithString: "")
     private var customMessage = false
     private let cancel = NSButton(title: reviewString("Cancel"), target: nil, action: nil)
-    private let primary = NSButton(title: pullUpdateString("publish"), target: nil, action: nil)
+    private let primary = ReviewSubmissionButton()
     private let session: DocumentReviewSession
     private let review = NSStackView()
     // Prefer the sidebar proportion over intrinsic sizes, but let the panel
@@ -59,6 +59,7 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
     private let back = NSButton(title: pullUpdateString("back"), target: nil, action: nil)
     private let open = NSButton(title: pullUpdateString("openGitHub"), target: nil, action: nil)
     private let branch = NSTextField()
+    private var rejectedBranch: (name: String, reason: String)?
     private var composer: PullRequestComposer?
     private var writing = false
     private var frozenDetails: PullCreationDetails?
@@ -169,7 +170,6 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
         panel.title = creating ? pullRequestString("publishPull") : pullUpdateString("title")
         title.stringValue = panel.title
         if creating {
-            primary.title = pullUpdateString("continue")
             back.target = self
             back.action = #selector(returnToReview)
             open.target = self
@@ -192,6 +192,7 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
         cancel.action = #selector(close)
         cancel.keyEquivalent = "\u{1b}"
         primary.isHidden = true
+        primary.bezelColor = .controlAccentColor
         primary.target = self
         primary.action = #selector(confirm)
         linkedFile.isHidden = true
@@ -211,10 +212,19 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
         row.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
     }
 
+    private func primaryAction(_ label: String, symbol: String) {
+        primary.title = label
+        primary.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+        primary.imagePosition = .imageLeading
+        primary.keyEquivalent = "\r"
+        primary.keyEquivalentModifierMask = [.command]
+    }
+
     private func load(_ prepare: @escaping Prepare) {
         retryPreparation = nil
         primary.isHidden = true
-        primary.title = pullUpdateString(creating ? "continue" : "publish")
+        primaryAction(
+            pullUpdateString(creating ? "continue" : "publish"), symbol: creating ? "arrow.forward" : "arrow.up.circle")
         status.working(pullUpdateString(creating ? "checkingBase" : "checking"))
         loading = Task {
             do {
@@ -234,7 +244,7 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
                 guard !Task.isCancelled, panel.sheetParent != nil else { return }
                 if let message = GitHubReviewError.retryableReadMessage(error) {
                     retryPreparation = prepare
-                    primary.title = pullRequestString("retry")
+                    primaryAction(pullRequestString("retry"), symbol: "arrow.clockwise")
                     primary.isHidden = false
                     panel.makeFirstResponder(primary)
                     status.report(message)
@@ -548,7 +558,7 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
         path.stringValue = pullUpdateString("details")
         path.toolTip = nil
         back.isHidden = false
-        primary.title = pullRequestString("publishPull")
+        primaryAction(pullRequestString("publishPull"), symbol: "arrow.triangle.branch")
         branch.selectText(nil)
         validate()
     }
@@ -570,7 +580,7 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
         for item in titleRow.arrangedSubviews.dropFirst(2) { item.isHidden = false }
         writing = false
         back.isHidden = true
-        primary.title = pullUpdateString("continue")
+        primaryAction(pullUpdateString("continue"), symbol: "arrow.forward")
         // The disabled list cannot change the active diff while composing.
         // Leave the reader’s own scroll position and selection intact.
         showPath(inspectedPath)
@@ -582,6 +592,13 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
         guard writing, let composer else { return nil }
         return frozenDetails
             ?? PullCreationDetails(branch: branch.stringValue, title: composer.title, body: composer.body)
+    }
+
+    private func blockSubmission(_ message: String) {
+        primary.isEnabled = false
+        // A field edit can trigger multiple validation passes. Announce a
+        // changed problem once and keep it visible until the user fixes it.
+        if status.message != message { status.report(message) }
     }
 
     private func validate() {
@@ -600,22 +617,20 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
                 && (preview.topics.isEmpty
                     || preview.topics.contains(where: { !PullUpdatePreview.isValidSummary($0.message) }))
             {
-                primary.isEnabled = false
-                status.message = commitTopicString("invalid")
+                blockSubmission(commitTopicString("invalid"))
             } else if preview.selection.isEmpty {
                 status.message = pullUpdateString("chooseFiles") + " " + eligibility
             } else if !PullUpdatePreview.isValidSummary(message) {
-                primary.isEnabled = false
-                status.message = pullRequestString("invalidSummary")
+                blockSubmission(pullRequestString("invalidSummary"))
             } else if let details {
-                if details.branch.lowercased() == preview.base.ref.lowercased()
+                if let rejectedBranch, details.branch == rejectedBranch.name {
+                    blockSubmission(rejectedBranch.reason)
+                } else if details.branch.lowercased() == preview.base.ref.lowercased()
                     || !PullCreationDetails.validBranch(details.branch)
                 {
-                    primary.isEnabled = false
-                    status.message = pullRequestString("invalidBranch")
+                    blockSubmission(pullRequestString("invalidBranch"))
                 } else if !details.isValid {
-                    primary.isEnabled = false
-                    status.message = pullRequestString("invalidDetails")
+                    blockSubmission(pullRequestString("invalidDetails"))
                 } else {
                     status.message =
                         topicSelection == nil ? pullUpdateString("createHelp") : commitTopicString("create")
@@ -639,7 +654,7 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
             if !integrityBar.permits(preview) { primary.isEnabled = false }
         }
         // AppKit can clear the Return equivalent when the field editor takes focus.
-        if primary.isEnabled {
+        if primary.isEnabled && primary.keyEquivalent.isEmpty {
             primary.keyEquivalent = "\r"
             primary.keyEquivalentModifierMask = [.command]
         }
@@ -741,7 +756,7 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
         cancel.title = gitHubReviewString("Done")
         if refresh { inspect(row) }
         status.report(key == "pending" && topicSelection != nil ? commitTopicString("retry") : description(key, sha))
-        primary.title = pullUpdateString(retry)
+        primaryAction(pullUpdateString(retry), symbol: "arrow.clockwise")
         validate()
     }
 
@@ -764,13 +779,16 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
                 branch.toolTip = nil
                 composer?.freeze(false)
                 back.isHidden = false
-                if editBranch { branch.selectText(nil) }
+                if editBranch {
+                    rejectedBranch = (branch.stringValue, errorMessage)
+                    branch.selectText(nil)
+                }
             }
             freezeSelection(false)
             cancel.isEnabled = true
             integrityBar?.isHidden = false
             validate()
-            status.report(errorMessage)
+            if !editBranch { status.report(errorMessage) }
         } else {
             finish(errorMessage)
         }

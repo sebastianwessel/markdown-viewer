@@ -6,6 +6,10 @@ The document is the largest and most legible surface. Readers can navigate to a 
 
 ## Keep the next step near its subject
 
+Let the label say which copy is open. A native tab normally needs just the filename. Add the nearest useful folder for a collision, the request number for a comparison beside a local copy, and Edited for an unsaved change. Leave paths out of the way until needed.
+
+Keep actions stable under the pointer. The colored band selects a change, and the comment control appears beside the hit. Leave a path to the button across a sloping band. Keep the selected change in sight after a title wraps. Show validation at the affected field and reserve the primary action for the next available step.
+
 Let a short list end where its content ends. In Notes, put Edit and Resolve in one leading group just below that list. When it grows, scroll the list above the group. Leave the separate action for the whole review at the bottom of the inspector. Preserve the inline trash target and use destructive emphasis in the confirmation. A selected row must remain visible after its details appear.
 
 Use the system search field and its clear control. Keep results legible on a solid surface, with a highlighted term, the page name and a quieter location. While a check is in progress, offer cancellation in the same row. If results need refreshing, replace the icon with a named action. Keyboard and pointer users must get the same outcome.

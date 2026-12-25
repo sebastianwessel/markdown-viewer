@@ -804,6 +804,19 @@ final class NavigationStateCoherenceTests: XCTestCase {
             try await captureExploreWindow(host, named: "pull-overview")
             controller.closeReviewBrief()
             XCTAssertNil(controller.reviewContent)
+            if file == nil {
+                let working = try ReaderWindow(url: files.edited)
+                let localWindow = try XCTUnwrap(working.window)
+                host.makeKeyAndOrderFront(nil)
+                host.addTabbedWindow(localWindow, ordered: .above)
+                working.showWindow(nil)
+                XCTAssertTrue(host.tab.attributedTitle?.string.contains("#5") == true)
+                XCTAssertNil(localWindow.tab.attributedTitle)
+                try await captureExploreWindow(localWindow, named: "pull-beside-local")
+                working.close()
+                try await waitUntil { host.tab.attributedTitle == nil }
+                XCTAssertEqual(session.summaryInput?.id, pinned.id)
+            }
             controller.presentPullReport(UUID())
             XCTAssertNil(controller.reviewContent, "A stale report may not cover the active comparison")
             controller.presentPullReport(pinned.id)

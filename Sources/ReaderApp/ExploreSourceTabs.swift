@@ -1,20 +1,6 @@
 import AppKit
 
 extension ReaderWindow {
-    func updateExploreTabAppearance() {
-        guard let tab = window?.tab else { return }
-        // AppKit still owns truncation, selection, hover, drag and close. Clearing
-        // the override restores the live document title, including future renames.
-        let label = reviewContentTitle ?? (relatedPassages.isExploring ? passageString("related") : nil)
-        guard let label else {
-            if tab.attributedTitle != nil { tab.attributedTitle = nil }
-            return
-        }
-        let name = documentURL?.lastPathComponent ?? treeRoot?.lastPathComponent ?? window?.title
-        let title = label + (name.map { " · ⁨" + $0 + "⁩" } ?? "")
-        if tab.attributedTitle?.string != title { tab.attributedTitle = NSAttributedString(string: title) }
-    }
-
     /// Keep a visit inside the originating native tab group. A window in another
     /// group can have an independent grant, review, draft or investigation.
     func exploreSourceTab(for item: RelatedPassage) -> ReaderWindow? {
@@ -47,7 +33,6 @@ extension ReaderWindow {
             return candidate
         }
         guard let sibling = onOpenSourceTab?(url), sibling !== self else { return nil }
-        updateExploreTabAppearance()
         return sibling
     }
 

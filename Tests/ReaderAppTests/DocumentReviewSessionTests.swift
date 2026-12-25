@@ -6,6 +6,49 @@ import XCTest
 
 @MainActor
 final class DocumentReviewSessionTests: XCTestCase {
+    func testSplitNavigationKeepsWrappedContextAndBothEndsInView() async throws {
+        _ = NSApplication.shared
+        let session = DocumentReviewSession(reader: ReaderView())
+        let window = NSWindow(contentViewController: session)
+        defer { window.close() }
+        window.setContentSize(NSSize(width: 720, height: 390))
+        let heading = "When the customer cannot collect the parcel"
+        let middle = (1...14).map { "Inspect the label on box \($0)." }.joined(separator: "\n\n")
+        let before = "Print the label.\n\n\(middle)\n\n## \(heading)\n\nWait.\n\n\(middle)\n\nClose the counter."
+        let first = "Print the label and confirm the address with the sender."
+        let second = "Ask the customer to select a new delivery date."
+        let after = before.replacingOccurrences(of: "Print the label.", with: first)
+            .replacingOccurrences(of: "Wait.", with: second)
+            .replacingOccurrences(of: "Close the counter.", with: "Secure the parcels.")
+        session.showCheckpoint(
+            root: FileManager.default.temporaryDirectory, path: "Service.md", original: before, current: after,
+            excerpt: "", rendering: .rendered, layout: .sideBySide)
+        let buttons = descendants(session.view).compactMap { $0 as? NSButton }
+        let next = try XCTUnwrap(buttons.first { $0.toolTip == localized("changes.next") })
+        let previous = try XCTUnwrap(buttons.first { $0.toolTip == localized("changes.previous") })
+        let panes = session.reviewContexts.map(\.reader)
+        XCTAssertEqual(panes.count, 2)
+        func check(_ quotes: [String]) throws {
+            for (pane, quote) in zip(panes, quotes) {
+                let range = (pane.textView.string as NSString).range(of: quote)
+                let span = try XCTUnwrap(pane.verticalSpans(for: [range])[0])
+                let viewport = pane.contentView.bounds
+                XCTAssertGreaterThanOrEqual(span.lowerBound, viewport.minY + pane.contentInsets.top)
+                XCTAssertLessThanOrEqual(span.upperBound, viewport.maxY - pane.contentInsets.bottom)
+            }
+        }
+        try check(["Print the label.", first])
+        next.performClick(nil)
+        try check([heading, heading])
+        try check(["Wait.", second])
+        try await captureExploreWindow(window, named: "compare-wrapped-context")
+        next.performClick(nil)
+        try check(["Close the counter.", "Secure the parcels."])
+        XCTAssertFalse(next.isEnabled)
+        previous.performClick(nil)
+        try check([heading, heading])
+    }
+
     func testAssistantHighlightsFollowEachDiffSideAndRejectReplacedSnapshots() async throws {
         _ = NSApplication.shared
         let root = try makeRepository()

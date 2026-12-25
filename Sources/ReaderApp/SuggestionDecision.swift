@@ -121,36 +121,62 @@ private struct SuggestionForm: View {
     @State var wording: String
     let finish: ((topic: String, wording: String)?) -> Void
 
+    private func filename(_ url: URL) -> String {
+        let pair = [fix.source.url, fix.evidence.url]
+        guard let folder = WorkspaceFiles.distinguishingFolders(pair, compact: true)[url] else {
+            return url.lastPathComponent
+        }
+        return folder + " / " + url.lastPathComponent
+    }
+
+    private var evidence: some View {
+        VStack(alignment: .leading, spacing: ReaderChrome.gap) {
+            ReviewPassage(text: fix.source.quote, added: false)
+            if later {
+                ReviewPassage(text: fix.replacement, added: true)
+            } else {
+                Label {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(verbatim: filename(fix.evidence.url)).fontWeight(.medium)
+                        Text(verbatim: fix.evidence.quote).textSelection(.enabled)
+                    }
+                } icon: {
+                    Image(systemName: "book").accessibilityHidden(true)
+                }
+                .foregroundStyle(.secondary)
+            }
+        }.frame(maxWidth: .infinity, alignment: .leading)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(verbatim: suggestionString("heading")).font(.headline).accessibilityAddTraits(.isHeader)
+            HStack(alignment: .firstTextBaseline) {
+                Text(verbatim: suggestionString("heading")).font(.headline).accessibilityAddTraits(.isHeader)
+                    .layoutPriority(1)
+                Spacer(minLength: ReaderChrome.gap)
+                Text(verbatim: filename(fix.source.url)).lineLimit(1).truncationMode(.middle)
+                    .foregroundStyle(.secondary).help(filename(fix.source.url))
+            }
             Text(verbatim: suggestionString(later ? "private" : "draft"))
                 .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            // Scroll only the quoted text. Keep the wording field and
+            // confirmation in place even when the evidence fills the sheet.
+            ViewThatFits(in: .vertical) {
+                evidence.fixedSize(horizontal: false, vertical: true)
+                ScrollView { evidence }
+            }.frame(maxHeight: 154)
+            if !later {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(verbatim: suggestionString("after")).fontWeight(.medium)
+                    TextField(suggestionString("after"), text: $wording, axis: .vertical)
+                        .lineLimit(2...5).labelsHidden().autocorrectionDisabled()
+                        .accessibilityIdentifier("SuggestionWording")
+                }
+            }
             LabeledContent(suggestionString("topic")) {
                 TextField(suggestionString("topic"), text: $topic)
                     .labelsHidden().accessibilityIdentifier("SuggestionTopic")
             }
-            ScrollView {
-                VStack(alignment: .leading, spacing: 8) {
-                    ReviewPassage(text: fix.source.quote, added: false)
-                    if later {
-                        ReviewPassage(text: fix.replacement, added: true)
-                    } else {
-                        Label {
-                            Text(verbatim: fix.evidence.quote).textSelection(.enabled)
-                        } icon: {
-                            Image(systemName: "book").accessibilityHidden(true)
-                        }
-                        .foregroundStyle(.secondary).help(fix.evidence.url.lastPathComponent)
-                        Text(verbatim: suggestionString("after")).fontWeight(.medium)
-                        TextField(suggestionString("after"), text: $wording, axis: .vertical)
-                            .lineLimit(2...8).labelsHidden().autocorrectionDisabled()
-                            .accessibilityIdentifier("SuggestionWording")
-                    }
-                }.frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .scrollBounceBehavior(.basedOnSize)
-            .frame(height: later ? 96 : 154)
             HStack(spacing: ReaderChrome.gap) {
                 Spacer()
                 Button(writingString("cancel")) { finish(nil) }

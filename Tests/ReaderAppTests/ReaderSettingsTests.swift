@@ -8,6 +8,17 @@ import XCTest
 final class ReaderSettingsTests: XCTestCase {
     private func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
 
+    private func mountAtMinimumSize(_ window: NSWindow) throws {
+        window.setFrameAutosaveName("")
+        window.orderBack(nil)
+        try XCTUnwrap(window.contentView).layoutSubtreeIfNeeded()
+        let size = window.contentMinSize
+        XCTAssertGreaterThan(size.width, 0)
+        XCTAssertGreaterThan(size.height, 0)
+        window.setContentSize(size)
+        window.center()
+    }
+
     private func controls(_ settings: ReaderSettings, _ pane: SettingsNavigation.Pane = .reading) throws -> [NSButton] {
         let window = settings.window
         settings.navigation.visit(pane)
@@ -170,7 +181,7 @@ final class ReaderSettingsTests: XCTestCase {
         }
     #endif
 
-    func testReadingSettingsUseTheSameActionsAsTheViewMenu() throws {
+    func testReadingSettingsUseTheSameActionsAsTheViewMenu() async throws {
         _ = NSApplication.shared
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -183,6 +194,11 @@ final class ReaderSettingsTests: XCTestCase {
         var sizes: [ReaderTextSize] = []
         preferences.sizeChanged = { sizes.append($0) }
         let settings = ReaderSettings(preferences: preferences)
+        #if !APP_STORE
+            settings.updates = UpdateController(
+                defaults: defaults, installed: "1.0", lookup: { _ in .current },
+                canPresent: { false }, present: { _, _ in })
+        #endif
         let app = NSMenu()
         settings.addItem(to: app)
         let command = try XCTUnwrap(app.items.first)
@@ -190,9 +206,12 @@ final class ReaderSettingsTests: XCTestCase {
         XCTAssertEqual(command.keyEquivalentModifierMask, [.command])
         XCTAssertTrue(command.target === settings)
         XCTAssertEqual(settings.window.tabbingMode, .disallowed)
-        let pickers = try controls(settings).compactMap { $0 as? NSPopUpButton }
+        defer { settings.window.close() }
+        try mountAtMinimumSize(settings.window)
         XCTAssertTrue(settings.window.styleMask.contains([.fullSizeContentView, .resizable]))
         let root = try XCTUnwrap(settings.window.contentView)
+        root.layoutSubtreeIfNeeded()
+        let pickers = descendants(root).compactMap { $0 as? NSSegmentedControl }
         let sample = try XCTUnwrap(
             descendants(root).compactMap { $0 as? NSTextField }.first {
                 $0.accessibilityLabel() == localized("sampleTitle", table: "Settings")
@@ -200,23 +219,44 @@ final class ReaderSettingsTests: XCTestCase {
         XCTAssertEqual(sample.font?.pointSize, CGFloat(ReaderTextSize.standard.rawValue))
         let theme = try XCTUnwrap(pickers.first { $0.accessibilityLabel() == localized("Appearance") })
         let size = try XCTUnwrap(pickers.first { $0.accessibilityLabel() == localized("Text Size") })
-        XCTAssertEqual(theme.titleOfSelectedItem, localized("System"))
-        XCTAssertEqual(size.selectedTag(), ReaderTextSize.standard.rawValue)
-        XCTAssertEqual(size.itemArray.map(\.tag), ReaderTextSize.allCases.map(\.rawValue))
-        theme.menu?.performActionForItem(at: 2)
+        func select(_ index: Int, in control: NSSegmentedControl) {
+            control.selectedSegment = index
+            XCTAssertTrue(control.sendAction(control.action, to: control.target))
+        }
+        XCTAssertEqual(theme.label(forSegment: theme.selectedSegment), localized("System"))
+        XCTAssertEqual(size.selectedSegment, ReaderTextSize.allCases.firstIndex(of: .standard))
+        XCTAssertEqual(
+            (0..<size.segmentCount).map { size.label(forSegment: $0) },
+            preferences.makeSizeMenu().items.map(\.title))
+        for control in [theme, size] {
+            XCTAssertGreaterThanOrEqual(control.frame.width, control.intrinsicContentSize.width)
+            XCTAssertTrue(root.bounds.contains(control.convert(control.bounds, to: root)))
+        }
+        try await captureExploreWindow(settings.window, named: "reading-automatic")
+        select(2, in: theme)
         XCTAssertEqual(NSApp.appearance?.name, .darkAqua)
-        size.menu?.performActionForItem(at: 2)
+        select(2, in: size)
         XCTAssertEqual(sizes, [.large])
+        try await captureExploreWindow(settings.window, named: "reading-dark")
         let view = NSMenu()
         preferences.addItems(to: view)
-        view.items.first?.submenu?.performActionForItem(at: 0)
+        view.items.first?.submenu?.performActionForItem(at: 1)
+        XCTAssertEqual(theme.label(forSegment: theme.selectedSegment), localized("Light"))
         view.items.last?.submenu?.performActionForItem(at: 0)
-        XCTAssertEqual(theme.titleOfSelectedItem, localized("System"))
-        XCTAssertEqual(size.selectedTag(), ReaderTextSize.extraLarge.rawValue)
+        try await captureExploreWindow(settings.window, named: "reading-light-largest")
+        view.items.first?.submenu?.performActionForItem(at: 0)
+        XCTAssertEqual(theme.label(forSegment: theme.selectedSegment), localized("System"))
+        XCTAssertEqual(size.selectedSegment, ReaderTextSize.allCases.firstIndex(of: .extraLarge))
         XCTAssertEqual(sizes, [.large, .extraLarge])
         root.layoutSubtreeIfNeeded()
         XCTAssertEqual(sample.font?.pointSize, CGFloat(ReaderTextSize.extraLarge.rawValue))
         XCTAssertGreaterThanOrEqual(sample.frame.height, sample.intrinsicContentSize.height)
+        select(0, in: size)
+        XCTAssertEqual(preferences.textSize, .compact)
+        try await captureExploreWindow(settings.window, named: "reading-smallest")
+        view.items.last?.submenu?.performActionForItem(at: 2)
+        XCTAssertEqual(size.selectedSegment, ReaderTextSize.allCases.firstIndex(of: .standard))
+        XCTAssertEqual(sample.font?.pointSize, CGFloat(ReaderTextSize.standard.rawValue))
     }
 
     #if !APP_STORE
@@ -321,8 +361,11 @@ final class ReaderSettingsTests: XCTestCase {
             let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
             defer { defaults.removePersistentDomain(forName: suite) }
             let settings = ReaderSettings(preferences: ReadingPreferences(defaults: defaults))
+            var lookup: CheckedContinuation<ReleaseCheck.Result, Never>?
+            defer { lookup?.resume(returning: .current) }
             let updates = UpdateController(
-                defaults: defaults, installed: "1.0", lookup: { _ in .current }, canPresent: { true },
+                defaults: defaults, installed: "1.0",
+                lookup: { _ in await withCheckedContinuation { lookup = $0 } }, canPresent: { true },
                 present: { _, _ in })
             settings.updates = updates
             let menu = NSMenu()
@@ -351,15 +394,21 @@ final class ReaderSettingsTests: XCTestCase {
                 XCTAssertEqual(grant.mode, .never)
             }
             defer { settings.window.close() }
+            settings.navigation.visit(.updates)
+            try mountAtMinimumSize(settings.window)
             let updateButtons = try controls(settings, .updates)
             try await captureExploreWindow(settings.window, named: "settings-updates")
             let toggle = try XCTUnwrap(updateButtons.first { $0.title == updateString("automatic") })
             XCTAssertEqual(toggle.state, .on)
+            XCTAssertEqual(toggle.accessibilityHelp(), updateString("schedule"))
             toggle.performClick(nil)
             XCTAssertFalse(updates.automatic)
+            XCTAssertNil(toggle.accessibilityHelp())
+            try await captureExploreWindow(settings.window, named: "updates-manual")
             XCTAssertEqual(menu.items.count, 1)
             updates.toggleAutomatic()
             XCTAssertEqual(toggle.state, .on)
+            XCTAssertEqual(toggle.accessibilityHelp(), updateString("schedule"))
             let manual = try XCTUnwrap(updateButtons.first { $0.title == updateString("check") })
             let indicator = try XCTUnwrap(
                 descendants(try XCTUnwrap(settings.window.contentView)).compactMap { $0 as? NSProgressIndicator }
@@ -368,11 +417,19 @@ final class ReaderSettingsTests: XCTestCase {
             manual.performClick(nil)
             XCTAssertFalse(indicator.isHidden)
             XCTAssertEqual(indicator.accessibilityLabel(), updateString("checking"))
-            XCTAssertFalse(manual.isEnabled)
+            // While checking, the progress row replaces the button. The menu
+            // command must also block a second request.
+            XCTAssertFalse(updates.validateMenuItem(try XCTUnwrap(menu.items.first)))
             XCTAssertEqual(manual.title, menu.items.first?.title)
+            while lookup == nil { await Task.yield() }
+            try await captureExploreWindow(settings.window, named: "updates-checking")
+            XCTAssertFalse(try controls(settings, .updates).contains(manual))
+            lookup?.resume(returning: .current)
+            lookup = nil
             while updates.checking { await Task.yield() }
             XCTAssertTrue(manual.isEnabled)
             XCTAssertTrue(indicator.isHidden)
+            XCTAssertTrue(try controls(settings, .updates).contains(manual))
         }
     #endif
 }

@@ -4,6 +4,23 @@ December 21, 2026 · Direct build and offline App Store rehearsal
 
 This review compares the app’s main journeys with the [design guide](design.md) and [acceptance scenarios](acceptance.yaml). [Verification](verification.md) records completed checks.
 
+## Keep the right file in view
+
+25 December 2026 · Direct build · [Verification](verification.md#keep-the-right-file-in-view)
+
+| Task | What got in the way | Revised interaction |
+| --- | --- | --- |
+| Pick a file | Two tabs both said Checklist.md, even though they belonged to different teams. | Put North or South before the name. Remove the cue when only one copy remains. Follow [Apple’s tab guidance](https://developer.apple.com/design/human-interface-guidelines/tab-views) and keep ordinary titles short. |
+| Return to a draft | A pull request and the editable file could look alike. | Show the request number on its comparison and Edited on the unsaved tab. Retain the folder cue in Comments. |
+| Select a change | The speech bubble appeared under the pointer. Moving across a sloping band could dismiss it. | Leave the click with the change. Put Comment beside it and keep it reachable across the intervening space. |
+| Move through history | Switching to a paragraph could carry over the previous scroll or drag. | Start with the paragraph’s own position. Clear obsolete pointer feedback when the layout changes. |
+| Check a proposed fix | The comparison controls covered the beginning of a section. | Measure the space above both changes. Include the heading where it fits, even when it wraps. |
+| Adjust a suggestion | The sheet selected the topic first and hid the supporting filename in a tooltip. | Identify the target at the top. Put the supporting filename beside the book. Start in Suggested wording when editing and Topic when adding to Comments. |
+| Choose what to share | Two rows could announce the same file. A public title could run off the edge. | Name the passage for assistive technology, wrap the title and bring the selected change back into view. Flag an invalid title at the field. |
+| Recover from a taken name | Editing the request looked like it had fixed the branch. | Select the conflicting name and retain the warning until the name changes. Keep the approved selection and request text. |
+| Adjust reading | The available sizes were inside a menu. | Show the options beside the setting. Update the preview and View menu together. |
+| Check for updates | The daily schedule remained visible after opting out. | Keep the schedule with the active checkbox. During a manual check, replace Check with progress in the same row. |
+
 ## Review a correction
 
 25 December 2026 · Direct build · [Verification](verification.md#review-a-correction)

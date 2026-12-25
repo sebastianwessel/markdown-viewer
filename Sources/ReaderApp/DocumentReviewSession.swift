@@ -1229,19 +1229,65 @@ final class DocumentReviewSession: NSViewController {
                 comparison.revealRange(navigation.current[index].range)
                 if displayMode == .sideBySide, navigation.earlier.indices.contains(index) {
                     previous.revealRange(navigation.earlier[index].range)
-                    // Align the change boundary in each pane even when its size differs.
-                    for (surface, range) in [
-                        (previous, navigation.earlier[index].range), (comparison, navigation.current[index].range),
-                    ] {
-                        if let y = surface.verticalPosition(for: range) {
-                            surface.restoreScrollPosition(CGPoint(x: 0, y: max(0, y - 16) - surface.contentInsets.top))
-                        }
-                    }
+                    let panes = [
+                        ChangePosition(in: previous, range: navigation.earlier[index].range),
+                        ChangePosition(in: comparison, range: navigation.current[index].range),
+                    ].compactMap { $0 }
+                    // Align both starts. Let the taller change limit the shared
+                    // context, and respect either pane reaching the document end.
+                    let preferred = panes.map(\.context).max() ?? 0
+                    let minimum = panes.map(\.minimum).max() ?? 0
+                    let shared = min(max(preferred, minimum), panes.map(\.maximum).min() ?? 0)
+                    for pane in panes { pane.reveal(context: shared) }
                 }
             }
         } else if showProperties {
             onShowProperties?()
         }
         updateSelectedChange()
+    }
+
+    @MainActor private struct ChangePosition {
+        let surface: ReaderView
+        let top: CGFloat
+        let minimum: CGFloat
+        let maximum: CGFloat
+        let context: CGFloat
+
+        init?(in surface: ReaderView, range: NSRange) {
+            let text = surface.textView.string as NSString
+            guard range.location <= text.length else { return nil }
+            let previous = text.rangeOfCharacter(
+                from: .whitespacesAndNewlines.inverted, options: .backwards,
+                range: NSRange(location: 0, length: range.location))
+            var ranges = [range]
+            if previous.location != NSNotFound {
+                let start = text.paragraphRange(for: previous).location
+                ranges.append(NSRange(location: start, length: previous.upperBound - start))
+                ranges.append(previous)
+            }
+            // Measure the change, wrapped heading or paragraph and nearest
+            // visual line together, after any collapsed content was opened.
+            let spans = surface.verticalSpans(for: ranges)
+            guard let change = spans[0] else { return nil }
+            self.surface = surface
+            top = change.lowerBound
+            let height = surface.contentView.bounds.height - surface.contentInsets.top - surface.contentInsets.bottom
+            minimum = max(0, top - ComparisonScrollLink.maximumOffset(surface))
+            let room = max(0, height - (change.upperBound - change.lowerBound))
+            maximum = min(top, room)
+            let inset = surface.textView.textContainerInset.height
+            let preceding = spans.dropFirst().compactMap { $0 }
+            if let prior = preceding.first(where: { change.lowerBound - $0.lowerBound <= room }) {
+                let gap = max(0, change.lowerBound - prior.upperBound)
+                context = ceil(change.lowerBound - prior.lowerBound + min(inset, gap / 2))
+            } else {
+                context = previous.location == NSNotFound ? inset : 0
+            }
+        }
+
+        func reveal(context: CGFloat) {
+            surface.restoreScrollPosition(CGPoint(x: 0, y: top - context - surface.contentInsets.top))
+        }
     }
 }

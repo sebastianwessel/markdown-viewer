@@ -175,7 +175,7 @@ final class RelatedPassageController: NSObject, NSPopoverDelegate {
         didSet {
             guard isExploring != oldValue else { return }
             owner?.refreshModePicker()
-            owner?.updateExploreTabAppearance()
+            owner?.updateTabTitle()
         }
     }
     private(set) var isPinned = false

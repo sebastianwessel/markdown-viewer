@@ -5,6 +5,46 @@ import ReaderRendering
 /// boundary, even when the checkout containing it is larger.
 @MainActor
 struct WorkspaceFiles {
+    /// Keep a folder label only where two different files would otherwise
+    /// share a name. Never include a common project path or read from disk.
+    nonisolated static func distinguishingFolders(_ files: [URL], compact: Bool = false) -> [URL: String] {
+        var labels = [URL: String]()
+        let groups = Dictionary(grouping: Set(files)) { $0.lastPathComponent }
+        for group in groups.values where group.count > 1 {
+            let folders = group.map { $0.pathComponents.dropFirst().dropLast() }
+            // Keep at least the last folder. Library and Library/Library
+            // would both appear as Library if we stripped the entire prefix.
+            var shared = folders[0].dropLast()
+            for folder in folders.dropFirst() {
+                shared = shared.prefix(zip(shared, folder.dropLast()).prefix(while: ==).count)
+            }
+            let paths = folders.map { $0.dropFirst(shared.count) }
+            let names = compact ? tabLabels(paths) : paths.map { $0.joined(separator: " / ") }
+            for (file, name) in zip(group, names) { labels[file] = name }
+        }
+        return labels
+    }
+
+    /// Only expand labels that still collide. Looking higher in every path
+    /// could reveal an unrelated user's home folder on an already clear tab.
+    private nonisolated static func tabLabels(_ paths: [ArraySlice<String>]) -> [String] {
+        var labels = paths.map { $0.suffix(1) }
+        var unresolved = Array(paths.indices)
+        var depth = 1
+        while unresolved.contains(where: { paths[$0].count > depth }) {
+            let groups = Dictionary(grouping: unresolved) { labels[$0] }
+            unresolved = groups.values.filter { $0.count > 1 }.flatMap { $0 }
+            depth += 1
+            for index in unresolved { labels[index] = paths[index].suffix(depth) }
+        }
+        // Two pairs of folders can share the same distinguishing parent.
+        let counts = Dictionary(grouping: labels, by: \.first)
+        return labels.map { label in
+            if let name = label.first, counts[name]?.count == 1 { return name }
+            return label.joined(separator: " / ")
+        }
+    }
+
     private static func isRecentKey(_ key: String) -> Bool {
         key == TimelineVisits.key || key.hasPrefix(WorkspaceFiles.recentPrefix)
             || key.hasPrefix(RepositoryNavigation.recentPrefix)

@@ -211,6 +211,52 @@ final class TimelineBarTests: XCTestCase {
         XCTAssertFalse(ruler.isEnabled)
     }
 
+    func testScopeChangeRetiresPointerGestureWithoutForgettingTheSelectedStop() async throws {
+        _ = NSApplication.shared
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 424, height: 128),
+            styleMask: .titled, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let host = try XCTUnwrap(window.contentView)
+        let bar = TimelineBar(frame: host.bounds.insetBy(dx: 12, dy: 16))
+        host.addSubview(bar)
+        bar.reading = true
+        bar.setExpanded(true)
+        let scope = timelineString("paragraph")
+        bar.update(items: items, selected: 4, scope: scope, focused: false, partial: false)
+        host.layoutSubtreeIfNeeded()
+        let slider = try XCTUnwrap(controls(bar).compactMap { $0 as? NSSlider }.first)
+        func event(_ type: NSEvent.EventType, at x: CGFloat) throws -> NSEvent {
+            let point = NSPoint(x: x, y: slider.bounds.midY)
+            return try XCTUnwrap(
+                NSEvent.mouseEvent(
+                    with: type, location: slider.convert(point, to: nil), modifierFlags: [],
+                    timestamp: 0, windowNumber: window.windowNumber, context: nil,
+                    eventNumber: 1, clickCount: 1, pressure: 1))
+        }
+        var visits = [Int]()
+        bar.onSelect = { visits.append($0) }
+        slider.mouseMoved(with: try event(.mouseMoved, at: slider.bounds.midX))
+        XCTAssertTrue(slider.toolTip?.contains(items[4].title) == true)
+        bar.setFrameSize(NSSize(width: 350, height: 96))
+        bar.layoutSubtreeIfNeeded()
+        XCTAssertEqual(slider.toolTip, timelineString("scrub"))
+        slider.mouseDown(with: try event(.leftMouseDown, at: 0))
+        XCTAssertEqual(visits, [0])
+        let paragraph = [items[0], items[4], items[8]]
+        bar.update(items: paragraph, selected: 1, scope: scope, focused: true, partial: false)
+        bar.layoutSubtreeIfNeeded()
+        slider.mouseDragged(with: try event(.leftMouseDragged, at: slider.bounds.maxX))
+        slider.mouseUp(with: try event(.leftMouseUp, at: slider.bounds.maxX))
+        try await captureExploreWindow(window, named: "timeline-scope-reset")
+        XCTAssertEqual(visits, [0])
+        XCTAssertEqual(slider.integerValue, 1)
+        XCTAssertTrue(slider.accessibilityValueDescription()?.contains(items[4].title) == true)
+        XCTAssertTrue(slider.accessibilityPerformIncrement())
+        XCTAssertEqual(visits, [0, 2])
+    }
+
     func testFocusedHistoryKeyboardAndAccessibilityKeepTheSelectedRevisionInSync() async throws {
         _ = NSApplication.shared
         let host = NSViewController()
@@ -333,10 +379,11 @@ final class TimelineBarTests: XCTestCase {
             for x in 0...Int(slider.bounds.width) {
                 let event = try XCTUnwrap(
                     NSEvent.mouseEvent(
-                        with: .leftMouseDragged, location: slider.convert(NSPoint(x: x, y: 12), to: nil),
+                        with: x == 0 ? .leftMouseDown : .leftMouseDragged,
+                        location: slider.convert(NSPoint(x: x, y: 12), to: nil),
                         modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil,
                         eventNumber: x, clickCount: 1, pressure: 1))
-                slider.mouseDragged(with: event)
+                if x == 0 { slider.mouseDown(with: event) } else { slider.mouseDragged(with: event) }
             }
             XCTAssertEqual(positions, Array(1...48))
             bar.layoutSubtreeIfNeeded()
@@ -372,6 +419,7 @@ final class TimelineBarTests: XCTestCase {
         let bar = TimelineBar(frame: NSRect(x: 0, y: 0, width: 400, height: 48))
         let slider = try XCTUnwrap(controls(bar).compactMap { $0 as? NSSlider }.first)
         bar.onSelect = { _ in XCTFail("No other changes") }
+        bar.onVisit = { XCTFail("No earlier visit to compare") }
         for revisions in [[], [items[0]]] {
             bar.update(items: revisions, selected: 8, scope: nil, focused: false, partial: false)
             bar.layoutSubtreeIfNeeded()
@@ -380,7 +428,7 @@ final class TimelineBarTests: XCTestCase {
             XCTAssertTrue(labels.contains { $0.stringValue == position })
             XCTAssertFalse(slider.isEnabled)
             XCTAssertFalse(slider.accessibilityPerformIncrement())
-            for key in ["older", "newer", "last"] {
+            for key in ["older", "newer", "last", "expand", "sinceVisit"] {
                 XCTAssertFalse(try button(key, in: bar).isEnabled)
             }
         }

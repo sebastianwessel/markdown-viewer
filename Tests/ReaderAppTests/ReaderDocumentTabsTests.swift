@@ -73,6 +73,120 @@ final class ReaderDocumentTabsTests: XCTestCase {
             NSApp.windows.contains { $0.isVisible && ($0.windowController as? ReaderWindow)?.treeRoot == root })
     }
 
+    func testMatchingFilenamesKeepTheirFolderWhenReturningToADraft() async throws {
+        let root = try project().appendingPathComponent("Guest services", isDirectory: true)
+        let app = Application()
+        defer { withExtendedLifetime(app) {} }
+        let pages = ["North", "South"].map { root.appendingPathComponent("Staff/" + $0 + "/Reception/Checklist.md") }
+        defer {
+            for window in NSApp.windows where (window.windowController as? ReaderWindow)?.treeRoot == root {
+                window.close()
+            }
+        }
+        for page in pages {
+            try FileManager.default.createDirectory(
+                at: page.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data("# Welcome guests\n\nCheck the booking and print a visitor badge.\n".utf8).write(to: page)
+        }
+        app.application(NSApp, open: [root])
+        let first = try visibleTab(in: root)
+        first.openSidebarFile(pages[0])
+        let firstWindow = try XCTUnwrap(first.window)
+        let writing = WritingSessions()
+        let writer = try writing.show(MarkdownDraft(contentsOf: pages[0]), owner: first)
+        let insertion = NSRange(location: writer.editor.string.utf16.count - 1, length: 0)
+        XCTAssertTrue(writer.editor.insertLiteral(" Use the north desk.", replacing: insertion))
+        first.openSidebarFile(pages[1])
+        let second = try visibleTab(in: root)
+        let secondWindow = try XCTUnwrap(second.window)
+        func checkFolders() throws {
+            let north = try XCTUnwrap(firstWindow.tab.attributedTitle?.string)
+            let south = try XCTUnwrap(secondWindow.tab.attributedTitle?.string)
+            XCTAssertTrue(north.contains("North"))
+            XCTAssertTrue(south.contains("South"))
+            XCTAssertFalse(north.contains("Staff"))
+            XCTAssertFalse(north.contains("Reception"))
+            XCTAssertTrue(north.contains(writingString("edited")))
+            XCTAssertFalse(south.contains(writingString("edited")))
+            XCTAssertEqual(firstWindow.title, secondWindow.title)
+            XCTAssertEqual(firstWindow.tab.toolTip, pages[0].path)
+            XCTAssertEqual(secondWindow.tab.toolTip, pages[1].path)
+        }
+        try checkFolders()
+        try await captureExploreWindow(secondWindow, named: "same-filename")
+        second.goBack(nil)
+        XCTAssertTrue(firstWindow.tabGroup?.selectedWindow === firstWindow)
+        try await captureExploreWindow(firstWindow, named: "same-filename-draft")
+        first.showWorkspace(.comments)
+        try checkFolders()
+        XCTAssertTrue(
+            firstWindow.tab.attributedTitle?.string.contains(ReaderWorkspaceDestination.comments.title) == true)
+        firstWindow.setFrame(
+            NSRect(origin: firstWindow.frame.origin, size: NSSize(width: 780, height: 540)), display: true)
+        try await captureExploreWindow(firstWindow, named: "same-filename-comments")
+        first.showWorkspace(.work)
+        XCTAssertTrue(writer.hasChanges)
+        XCTAssertTrue(writer.editor.string.contains("north desk"))
+        try checkFolders()
+        try await captureExploreWindow(firstWindow, named: "same-filename-narrow")
+        secondWindow.close()
+        try await waitForAppKit { firstWindow.tab.attributedTitle?.string.contains("North") == false }
+        try await captureExploreWindow(firstWindow, named: "single-draft")
+        writer.editor.undoManager?.undo()
+        XCTAssertFalse(writer.hasChanges)
+        XCTAssertNil(firstWindow.tab.attributedTitle)
+        XCTAssertEqual(firstWindow.title, "Checklist.md")
+    }
+
+    func testMixedProjectsOmitUnrelatedAncestorsFromTabLabels() {
+        let files = [
+            "/Users/author/Project/North/Docs/Guide.md",
+            "/Users/author/Project/South/Docs/Guide.md",
+            "/Volumes/Backup/Mirror/South/Docs/Guide.md",
+        ].map { URL(fileURLWithPath: $0) }
+        let labels = WorkspaceFiles.distinguishingFolders(files, compact: true)
+        XCTAssertEqual(labels[files[0]], "North")
+        XCTAssertEqual(labels[files[1]], "Project")
+        XCTAssertEqual(labels[files[2]], "Mirror")
+
+        let personal = URL(fileURLWithPath: "/Users/author/Documents/Guide.md")
+        let mixed = WorkspaceFiles.distinguishingFolders(files + [personal], compact: true)
+        XCTAssertEqual(mixed[personal], "Documents")
+        XCTAssertEqual(mixed.filter { $0.key != personal }, labels)
+    }
+
+    func testLabelsFollowTheActualGroupWhenDetachingAndRenaming() async throws {
+        let root = try project()
+        let app = Application()
+        defer { withExtendedLifetime(app) {} }
+        let otherFolder = root.appendingPathComponent("Training")
+        try FileManager.default.createDirectory(at: otherFolder, withIntermediateDirectories: true)
+        let url = root.appendingPathComponent("First.md")
+        let copy = otherFolder.appendingPathComponent("First.md")
+        try FileManager.default.copyItem(at: url, to: copy)
+        let first = try XCTUnwrap(app.open(url))
+        first.openSidebarFile(copy)
+        let other = try visibleTab(in: root)
+        let host = try XCTUnwrap(first.window)
+        let second = try XCTUnwrap(other.window)
+        let group = try XCTUnwrap(host.tabGroup)
+        XCTAssertTrue(second.tab.attributedTitle?.string.contains("Training") == true)
+        group.removeWindow(second)
+        second.makeKeyAndOrderFront(nil)
+        try await waitForAppKit { host.tab.attributedTitle == nil && second.tab.attributedTitle == nil }
+        XCTAssertFalse(host.tabGroup === second.tabGroup)
+        host.addTabbedWindow(second, ordered: .above)
+        try await waitForAppKit { host.tab.attributedTitle != nil && second.tab.attributedTitle != nil }
+        let renamed = otherFolder.appendingPathComponent("Schedule.md")
+        try FileManager.default.moveItem(at: copy, to: renamed)
+        other.fileMoved(from: copy, to: renamed)
+        XCTAssertEqual(second.title, "Schedule.md")
+        XCTAssertEqual(second.tab.toolTip, renamed.path)
+        XCTAssertNil(host.tab.attributedTitle)
+        XCTAssertNil(second.tab.attributedTitle)
+        XCTAssertEqual(first.documentURL, url)
+    }
+
     func testLinksAndEditingStayWithTheirTabs() async throws {
         let root = try project()
         let app = Application()

@@ -82,9 +82,13 @@ struct CommitTopicSidebar: View {
                 }
                 .padding(10)
             }
-            .onAppear { if let id = model.value.focused { reader.scrollTo(id) } }
-            .onChange(of: model.value.groups.map(\.id)) { _, _ in
-                if let id = model.value.focused { reader.scrollTo(id) }
+            // A title can wrap and move its selected change below the fold.
+            // Keep the insertion point in view until title editing ends.
+            .onChange(of: editing == nil ? model.value.groups.map(\.title) : nil, initial: true) { _, titles in
+                if titles != nil, let id = model.value.focused { reader.scrollTo(id) }
+            }
+            .onChange(of: model.value.focused) { _, id in
+                if let id { reader.scrollTo(id) }
             }
         }
         .background(.background, in: RoundedRectangle(cornerRadius: 10))
@@ -109,21 +113,37 @@ struct CommitTopicSidebar: View {
             }
             Spacer(minLength: 0)
             if !model.details && parts.count > 1 {
-                Text("\(checked)/\(parts.count)").font(.caption).monospacedDigit().foregroundStyle(.secondary)
+                Text(verbatim: String(format: localized("changes.position"), checked, parts.count))
+                    .font(.caption).monospacedDigit().foregroundStyle(.secondary).fixedSize()
+                    .accessibilityLabel(String(format: pullUpdateString("selected"), checked, parts.count))
             }
         }
-        .font(.headline).lineLimit(2).help(model.details || model.frozen ? group.title : group.name)
+        .font(.headline).fixedSize(horizontal: false, vertical: true)
+        .help(model.details || model.frozen ? group.title : group.name)
         if !model.details && !model.frozen {
+            let invalid =
+                checked > 0
+                && !PullUpdatePreview.isValidSummary(group.title.trimmingCharacters(in: .whitespacesAndNewlines))
             VStack(alignment: .leading, spacing: 3) {
-                Text(commitTopicString("title")).font(.caption).foregroundStyle(.secondary)
+                HStack(spacing: 4) {
+                    if invalid {
+                        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                            .accessibilityHidden(true)
+                    }
+                    Text(commitTopicString("title")).font(.callout).foregroundStyle(.secondary)
+                }
                 TextField(
                     commitTopicString("title"),
                     text: Binding(
                         get: {
                             model.value.groups.first(where: { $0.id == group.id })?.title ?? ""
-                        }, set: { model.rename(group.id, $0) })
+                        }, set: { model.rename(group.id, $0) }),
+                    axis: .vertical
                 )
+                .onSubmit { editing = nil }
                 .accessibilityLabel(commitTopicString("title") + " · " + group.name)
+                .accessibilityHint(invalid ? pullRequestString("invalidSummary") : "")
+                .help(invalid ? pullRequestString("invalidSummary") : group.title)
                 .focused($editing, equals: group.id)
                 .textFieldStyle(.roundedBorder)
             }
@@ -133,6 +153,7 @@ struct CommitTopicSidebar: View {
     private func change(_ part: CommitTopics.Part) -> some View {
         let label = part.edit.path
         let text = part.caption
+        let description = text.isEmpty ? label : label + " · " + text
         let active = !model.details && model.value.focused == part.id
         let row = VStack(alignment: .leading, spacing: 3) {
             Text(verbatim: label).fontWeight(.medium).lineLimit(1).truncationMode(.middle)
@@ -140,11 +161,11 @@ struct CommitTopicSidebar: View {
         }
         .frame(maxWidth: .infinity, minHeight: ReaderChrome.actionSize, alignment: .leading)
         .contentShape(Rectangle())
-        .help(label)
+        .help(description)
         return HStack(spacing: 6) {
             if !model.details && !model.frozen {
                 Toggle(
-                    String(format: commitTopicString("include"), label + " · " + text),
+                    String(format: commitTopicString("include"), description),
                     isOn: Binding(
                         get: { part.included }, set: { model.include([part.id], $0) }
                     )
@@ -183,7 +204,7 @@ struct CommitTopicSidebar: View {
                         .frame(width: ReaderChrome.actionSize, height: ReaderChrome.actionSize)
                         .contentShape(Rectangle())
                 }.menuStyle(.borderlessButton).menuIndicator(.hidden)
-                    .accessibilityLabel(commitTopicString("move") + " · " + label)
+                    .accessibilityLabel(commitTopicString("move") + " · " + description)
                     .fixedSize().help(commitTopicString("move"))
             }
         }

@@ -7,7 +7,7 @@ import SwiftUI
 final class ReaderSettings: NSObject, NSWindowDelegate, NSMenuItemValidation {
     private let preferences: ReadingPreferences
     private(set) lazy var window = makeWindow()
-    private var readingChoices = [NSPopUpButton]()
+    private var readingChoices: [(menu: NSMenu, picker: NSSegmentedControl)] = []
     var scan: () async -> (AppleAssistant.Availability, [AssistantInstallation]) = {
         await AssistantInstallation.scan()
     }
@@ -27,9 +27,7 @@ final class ReaderSettings: NSObject, NSWindowDelegate, NSMenuItemValidation {
         private let nextAssistant = NSTextField(wrappingLabelWithString: "")
         private let defaultAssistant = NSPopUpButton()
         private var providers = [SettingsView.Provider]()
-        private var automatic: NSButton?
-        private var manual: NSButton?
-        private let updateProgress = NSProgressIndicator.smallSpinner()
+        private var updateControls: SettingsView.UpdateControls?
     #endif
 
     init(preferences: ReadingPreferences? = nil) {
@@ -75,13 +73,25 @@ final class ReaderSettings: NSObject, NSWindowDelegate, NSMenuItemValidation {
         }
     }
 
+    @objc private func chooseReadingOption(_ sender: NSSegmentedControl) {
+        guard let menu = readingChoices.first(where: { $0.picker === sender })?.menu,
+            menu.items.indices.contains(sender.selectedSegment)
+        else { return }
+        menu.performActionForItem(at: sender.selectedSegment)
+    }
+
     private func makeWindow() -> NSWindow {
         let center = NotificationCenter.default
         for menu in [preferences.makeAppearanceMenu(), preferences.makeSizeMenu()] {
-            let picker = NSPopUpButton()
-            picker.menu = menu
+            let picker = NSSegmentedControl(
+                labels: menu.items.map(\.title), trackingMode: .selectOne, target: self,
+                action: #selector(chooseReadingOption(_:)))
+            for (index, item) in menu.items.enumerated() {
+                picker.setImage(item.image, forSegment: index)
+                picker.setToolTip(item.title, forSegment: index)
+            }
             picker.setAccessibilityLabel(menu.title)
-            readingChoices.append(picker)
+            readingChoices.append((menu, picker))
         }
         center.addObserver(self, selector: #selector(refresh), name: ReadingPreferences.changed, object: preferences)
 
@@ -127,16 +137,8 @@ final class ReaderSettings: NSObject, NSWindowDelegate, NSMenuItemValidation {
             center.addObserver(
                 self, selector: #selector(refresh), name: AssistantPermission.changed, object: preferences.defaults)
             if let updates {
-                let toggle = NSButton(
-                    checkboxWithTitle: updateString("automatic"), target: updates,
-                    action: #selector(UpdateController.toggleAutomatic))
-                root.automatic = toggle
-                automatic = toggle
-                let check = NSButton(
-                    title: updates.checkTitle, target: updates, action: #selector(UpdateController.checkNow))
-                root.manual = check
-                root.updateProgress = updateProgress
-                manual = check
+                updateControls = SettingsView.UpdateControls(updates)
+                root.updateControls = updateControls
                 center.addObserver(self, selector: #selector(refresh), name: UpdateController.changed, object: updates)
             }
         #endif
@@ -276,20 +278,17 @@ final class ReaderSettings: NSObject, NSWindowDelegate, NSMenuItemValidation {
         // A reader can turn off preparation before the local model becomes available.
         prepareLocal.state = LocalDocumentReview.preferred(in: preferences.defaults) ? .on : .off
         sample.font = .systemFont(ofSize: CGFloat(preferences.textSize.rawValue))
-        for picker in readingChoices {
-            picker.select(picker.itemArray.first { preferences.validateMenuItem($0) && $0.state == .on })
+        for (menu, picker) in readingChoices {
+            if let selected = menu.items.firstIndex(where: { preferences.validateMenuItem($0) && $0.state == .on }) {
+                picker.selectedSegment = selected
+            }
         }
         #if !APP_STORE
             refreshDestination()
             let pinned = preferences.defaults.string(forKey: AssistantModel.defaultKey)
             defaultAssistant.select(defaultAssistant.itemArray.first { $0.representedObject as? String == pinned })
             refreshSharing()
-            if let updates {
-                automatic?.state = updates.automatic ? .on : .off
-                manual?.title = updates.checkTitle
-                manual?.isEnabled = updates.canCheck
-                updateProgress.indicate(updates.checking ? updates.checkTitle : nil)
-            }
+            if let updates { updateControls?.refresh(updates) }
         #endif
     }
 
@@ -423,7 +422,7 @@ private struct SettingControl: NSViewRepresentable {
 
 private struct SettingsView: View {
     @ObservedObject var navigation: SettingsNavigation
-    let reading: [NSPopUpButton]
+    let reading: [(menu: NSMenu, picker: NSSegmentedControl)]
     let sample: NSTextField
     let localStatus: NSTextField
     let prepareLocal: NSButton
@@ -468,16 +467,42 @@ private struct SettingsView: View {
         var defaultAssistant: NSPopUpButton?
         var nextAssistant: NSTextField?
         var providers: [Provider] = []
-        var automatic: NSButton?
-        var manual: NSButton?
-        var updateProgress: NSProgressIndicator?
+        @MainActor
+        @Observable
+        final class UpdateControls {
+            let automatic: NSButton
+            let manual: NSButton
+            let progress = NSProgressIndicator.smallSpinner()
+            var scheduled = false
+            var checking = false
+
+            init(_ updates: UpdateController) {
+                automatic = NSButton(
+                    checkboxWithTitle: updateString("automatic"), target: updates,
+                    action: #selector(UpdateController.toggleAutomatic))
+                manual = NSButton(
+                    title: updates.checkTitle, target: updates, action: #selector(UpdateController.checkNow))
+            }
+
+            func refresh(_ updates: UpdateController) {
+                scheduled = updates.automatic
+                checking = updates.checking
+                automatic.state = scheduled ? .on : .off
+                automatic.setAccessibilityHelp(scheduled ? updateString("schedule") : nil)
+                manual.title = updates.checkTitle
+                manual.isEnabled = updates.canCheck
+                progress.indicate(checking ? updates.checkTitle : nil)
+            }
+        }
+
+        var updateControls: UpdateControls?
     #endif
 
     private var panes: [SettingsNavigation.Pane] {
         #if APP_STORE
             SettingsNavigation.Pane.allCases
         #else
-            SettingsNavigation.Pane.allCases.filter { $0 != .updates || manual != nil }
+            SettingsNavigation.Pane.allCases.filter { $0 != .updates || updateControls != nil }
         #endif
     }
 
@@ -492,8 +517,11 @@ private struct SettingsView: View {
                 switch navigation.selected {
                 case .reading:
                     Section {
-                        ForEach(reading, id: \.self) { picker in
-                            LabeledContent(picker.menu?.title ?? "") { choice(picker) }
+                        let width = reading.map { $0.picker.intrinsicContentSize.width }.max()
+                        ForEach(reading, id: \.picker) { option in
+                            LabeledContent(option.menu.title) {
+                                SettingControl(option.picker).frame(width: width)
+                            }
                         }
                     }
                     Section(localized("sampleTitle", table: "Settings")) {
@@ -505,15 +533,25 @@ private struct SettingsView: View {
                     case .setup:
                         if let toolSetup { ToolSetupPane(model: toolSetup) }
                     case .updates:
-                        if let automatic, let manual {
+                        if let controls = updateControls {
                             Section {
-                                SettingControl(automatic)
-                                HStack {
-                                    SettingControl(manual).fixedSize()
-                                    if let updateProgress { SettingControl(updateProgress).fixedSize() }
+                                VStack(alignment: .leading, spacing: 4) {
+                                    SettingControl(controls.automatic)
+                                    if controls.scheduled {
+                                        Text(updateString("schedule"))
+                                            .font(.callout).foregroundStyle(.secondary)
+                                            .fixedSize(horizontal: false, vertical: true)
+                                            .accessibilityHidden(true)
+                                    }
                                 }
-                            } footer: {
-                                Text(updateString("schedule"))
+                                HStack {
+                                    if !controls.checking { SettingControl(controls.manual).fixedSize() }
+                                    SettingControl(controls.progress).fixedSize()
+                                    if controls.checking {
+                                        Text(updateString("checking")).accessibilityHidden(true)
+                                    }
+                                }
+                                .frame(minHeight: ReaderChrome.actionSize)
                             }
                         }
                 #endif

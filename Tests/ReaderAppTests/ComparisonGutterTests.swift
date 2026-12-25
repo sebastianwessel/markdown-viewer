@@ -46,6 +46,68 @@ final class ComparisonGutterTests: XCTestCase {
             XCTAssertFalse(insertion.currentAnchor)
         }
         try await captureExploreWindow(window, named: "comparison-mirrored-contrast")
+
+        let change = try XCTUnwrap(gutter.visibleRibbons().first { $0.kind == .modified })
+        let middle = (change.current.lowerBound + change.current.upperBound) / 2
+        let point = NSPoint(x: gutter.bounds.midX, y: middle)
+        func pointer(_ position: NSPoint, type: NSEvent.EventType = .mouseMoved) throws -> NSEvent {
+            try XCTUnwrap(
+                NSEvent.mouseEvent(
+                    with: type, location: gutter.convert(position, to: nil), modifierFlags: [], timestamp: 0,
+                    windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
+        }
+        var selections: [Int] = []
+        var comments: [Int] = []
+        var available = true
+        gutter.onSelect = { selections.append($0) }
+        gutter.onComment = { comments.append($0) }
+        gutter.commentTitle = { _ in available ? reviewControlsString("reviewControls.commentCurrent") : nil }
+        let button = try XCTUnwrap(gutter.subviews.compactMap { $0 as? NSButton }.first)
+        gutter.mouseMoved(with: try pointer(point))
+        try await captureExploreWindow(window, named: "comparison-comment-hover")
+        XCTAssertFalse(button.isHidden)
+        XCTAssertFalse(button.frame.intersects(change.path(width: gutter.bounds.width).bounds))
+        XCTAssertTrue(
+            gutter.hitTest(gutter.convert(point, to: root)) === gutter,
+            "Hovering should not turn a click on the change into a comment.")
+        let buttonPoint = NSPoint(x: button.frame.midX, y: button.frame.midY)
+        XCTAssertTrue(gutter.hitTest(gutter.convert(buttonPoint, to: root)) === button)
+        gutter.mouseDown(with: try pointer(point, type: .leftMouseDown))
+        XCTAssertEqual(selections, [change.index])
+        XCTAssertTrue(comments.isEmpty)
+        gutter.mouseMoved(with: try pointer(point))
+        available = false
+        button.performClick(nil)
+        XCTAssertTrue(comments.isEmpty, "A stale comment action must recheck the revision's availability.")
+        gutter.mouseMoved(with: try pointer(point))
+        XCTAssertTrue(button.isHidden)
+        available = true
+        gutter.mouseMoved(with: try pointer(point))
+        XCTAssertFalse(button.isHidden)
+        button.performClick(nil)
+        XCTAssertEqual(comments, [change.index])
+
+        // Offset the panes to form a sloping ribbon. Move through every point
+        // between its center and the button, including the empty gutter.
+        previous.frame.origin.y -= ReaderChrome.actionSize * 2
+        root.layoutSubtreeIfNeeded()
+        let slope = try XCTUnwrap(gutter.visibleRibbons().first { $0.index == change.index })
+        let start =
+            (slope.earlier.lowerBound + slope.earlier.upperBound
+                + slope.current.lowerBound + slope.current.upperBound) / 4
+        gutter.mouseMoved(with: try pointer(NSPoint(x: gutter.bounds.midX, y: start)))
+        XCTAssertFalse(button.isHidden)
+        var crossedGap = false
+        for y in stride(from: start, through: button.frame.midY, by: 1) {
+            let step = NSPoint(x: gutter.bounds.midX, y: y)
+            if !button.frame.contains(step), gutter.ribbon(at: step) == nil { crossedGap = true }
+            gutter.mouseMoved(with: try pointer(step))
+            XCTAssertFalse(button.isHidden)
+        }
+        XCTAssertTrue(crossedGap)
+        button.performClick(nil)
+        XCTAssertEqual(comments, [change.index, change.index])
+        XCTAssertEqual(selections, [change.index])
     }
 
     @MainActor
@@ -138,7 +200,7 @@ final class ComparisonGutterTests: XCTestCase {
         XCTAssertTrue(button.isHidden)
         gutter.mouseMoved(with: event)
         XCTAssertFalse(button.isHidden)
-        XCTAssertTrue(button.frame.contains(mid))
+        XCTAssertFalse(button.frame.contains(mid))
         button.performClick(nil)
         XCTAssertEqual(commented, modified.index)
         gutter.mouseMoved(with: event)

@@ -63,6 +63,7 @@ final class ComparisonGutter: NSView {
     var commentTitle: ((Int) -> String?)?
     var onComment: ((Int) -> Void)?
     private let comment = ReaderActionButton()
+    private var commentApproach = NSRect.zero
 
     var selectedIndex: Int? { didSet { if oldValue != selectedIndex { needsDisplay = true } } }
 
@@ -299,29 +300,50 @@ final class ComparisonGutter: NSView {
             ?? ribbons.first { !emphasized($0) && $0.path(width: bounds.width).contains(point) }
     }
 
+    override func mouseEntered(with event: NSEvent) { mouseMoved(with: event) }
+
     override func mouseMoved(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
         if !comment.isHidden && comment.frame.contains(point) { return }
         guard let hit = ribbon(at: point) else {
-            clearHover()
             NSCursor.arrow.set()
+            // A sloping ribbon can leave empty space on the way to its button.
+            // Keep it open there, but give another ribbon its own hover and click.
+            if !comment.isHidden && commentApproach.contains(point) { return }
+            clearHover()
             return
         }
         if hit.index != hovered {
             hovered = hit.index
             toolTip = localized(labelKey(hit.kind)) + " · " + hit.title
             comment.isHidden = true
-            if let title = commentTitle?(hit.index), let viewport, viewport.upperBound - viewport.lowerBound >= 28 {
-                // Keep the affordance near the pointer, even for paragraph-sized edits.
-                let y = min(max(point.y - 14, viewport.lowerBound), viewport.upperBound - 28)
-                comment.frame = NSRect(x: bounds.midX - 14, y: y.rounded(), width: 28, height: 28)
-                comment.toolTip = title
-                comment.setAccessibilityLabel(title)
-                comment.isHidden = false
-            }
             needsDisplay = true
         }
-        NSCursor.pointingHand.set()
+        if comment.isHidden, onComment != nil, let title = commentTitle?(hit.index),
+            let frame = commentFrame(for: hit, near: point)
+        {
+            comment.frame = frame
+            commentApproach = frame.union(NSRect(origin: point, size: NSSize(width: 1, height: 1)))
+            comment.toolTip = title
+            comment.setAccessibilityLabel(title)
+            comment.isHidden = false
+        }
+        (onSelect == nil ? NSCursor.arrow : NSCursor.pointingHand).set()
+    }
+
+    // The pointer is over a navigation target. Don't replace it with a different
+    // action between the hover and the click, even at either viewport edge.
+    private func commentFrame(for ribbon: Ribbon, near point: NSPoint) -> NSRect? {
+        guard let viewport else { return nil }
+        let size = ReaderChrome.actionSize
+        // Clear the outline and contrast marks on a short change. For tall
+        // paragraphs, keep the button within reach of the actual hover.
+        let edge = ribbon.path(width: bounds.width).bounds
+        let below = ceil(min(edge.maxY, point.y + size)) + 1
+        let above = floor(max(edge.minY, point.y - size)) - size - 1
+        let y = below + size <= viewport.upperBound ? below : above
+        guard y >= viewport.lowerBound else { return nil }
+        return NSRect(x: bounds.midX - size / 2, y: y, width: size, height: size)
     }
 
     private func clearHover() {
@@ -335,6 +357,7 @@ final class ComparisonGutter: NSView {
     @objc private func commentHere() {
         guard let index = hovered, !comment.isHidden else { return }
         clearHover()
+        guard commentTitle?(index) != nil else { return }
         onComment?(index)
     }
 
@@ -344,7 +367,9 @@ final class ComparisonGutter: NSView {
     }
 
     override func mouseDown(with event: NSEvent) {
-        if let hit = ribbon(at: convert(event.locationInWindow, from: nil)) { onSelect?(hit.index) }
+        guard let hit = ribbon(at: convert(event.locationInWindow, from: nil)) else { return }
+        clearHover()
+        onSelect?(hit.index)
     }
 
     override func scrollWheel(with event: NSEvent) {

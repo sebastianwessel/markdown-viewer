@@ -324,23 +324,11 @@ final class RepoFilesSidebar: NSViewController, NSOutlineViewDataSource, NSOutli
     // Repeated filenames often share a long prefix. Keep the distinguishing
     // folder and the immediate parent visible, even in a narrow sidebar.
     private nonisolated static func shortcutLabels(_ files: [URL], in root: URL) -> [(URL, String)] {
-        // Include the project in the comparison. A file directly in Library
-        // and one in Library/Library would otherwise both say “Library”.
-        let ancestors = root.pathComponents.dropLast().count
-        let folders = files.map { $0.pathComponents.dropFirst(ancestors).dropLast() }
-        let groups = Dictionary(grouping: files.indices) { files[$0].lastPathComponent }
-        var skip = [String: Int]()
-        for (name, indices) in groups where indices.count > 1 {
-            var shared = folders[indices[0]].dropLast()
-            for index in indices.dropFirst() {
-                let pairs = zip(shared, folders[index].dropLast())
-                shared = shared.prefix(pairs.prefix(while: ==).count)
-            }
-            skip[name] = shared.count
-        }
-        return zip(files, folders).map { file, folder in
-            let path = folder.dropFirst(skip[file.lastPathComponent] ?? 1)
-            return (file, path.isEmpty ? root.lastPathComponent : path.joined(separator: " / "))
+        let labels = WorkspaceFiles.distinguishingFolders(files)
+        return files.map { file in
+            if let label = labels[file] { return (file, label) }
+            let folder = file.pathComponents.dropFirst(root.pathComponents.count).dropLast()
+            return (file, folder.isEmpty ? root.lastPathComponent : folder.joined(separator: " / "))
         }
     }
 

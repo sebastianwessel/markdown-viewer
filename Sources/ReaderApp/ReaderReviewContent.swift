@@ -31,7 +31,7 @@ extension ReaderWindow {
         }
         reviewContent = view
         reviewContentTitle = title
-        updateExploreTabAppearance()
+        updateTabTitle()
         if destination == .work { showDocumentTabs() }
         onCloseReviewContent = onClose
         comparison.coverForReview(true)
@@ -66,7 +66,7 @@ extension ReaderWindow {
             refreshWorkspaceToolbar()
         }
         reviewContentTitle = nil
-        updateExploreTabAppearance()
+        updateTabTitle()
         onCloseReviewContent = nil
         view.removeFromSuperview()
         paper?.removeFromSuperview()

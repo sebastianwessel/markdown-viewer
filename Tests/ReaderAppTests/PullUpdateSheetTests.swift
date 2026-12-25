@@ -305,14 +305,30 @@
             XCTAssertFalse(publish.isEnabled)
             XCTAssertFalse(model.frozen)
             model.inspect(entries[1])
+            _ = try outcomeSymbol(in: panel)
+            try await captureExploreWindow(panel, named: "topic-title-invalid")
             model.rename(newTopic, "Clarify who handles a missing report")
             XCTAssertTrue(publish.isEnabled)
+            XCTAssertFalse(
+                try visible(NSImageView.self, in: panel).contains {
+                    $0.identifier?.rawValue == "PullPublicationOutcome"
+                })
             let views = try visible(ReaderView.self, in: panel)
             XCTAssertEqual(views.count, 2)
             XCTAssertTrue(views.allSatisfy { $0.textView.string.contains("20 seconds") })
             XCTAssertTrue(views.allSatisfy { $0.textView.string.contains("once a day") })
             XCTAssertEqual(views.filter { $0.textView.string.contains("shift lead") }.count, 1)
             try await captureExploreWindow(panel, named: "topic-review")
+            for pane in views {
+                let text = pane.textView.string as NSString
+                let instruction = pane.textView.string.contains("shift lead") ? "Contact the shift lead." : "Try again."
+                let bounds = pane.verticalSpans(for: [text.range(of: "Missing reports"), text.range(of: instruction)])
+                let heading = try XCTUnwrap(bounds[0])
+                let change = try XCTUnwrap(bounds[1])
+                let viewport = pane.contentView.bounds
+                XCTAssertGreaterThanOrEqual(heading.lowerBound, viewport.minY + pane.contentInsets.top)
+                XCTAssertLessThanOrEqual(change.upperBound, viewport.maxY - pane.contentInsets.bottom)
+            }
             publish.performClick(nil)
             try await wait { submitted != nil }
             let final = try XCTUnwrap(submitted)
@@ -335,6 +351,13 @@
                 publish: { [sha] snapshot, message, retry in
                     XCTAssertEqual(snapshot.selectedFiles.map(\.path), [draft.files[0].path])
                     XCTAssertEqual(message, "Shorten the wait")
+                    let sheet = try XCTUnwrap(parent.attachedSheet)
+                    let activity = pullUpdateString(retry == nil ? "publishing" : "pushing")
+                    XCTAssertTrue(
+                        try self.visible(NSProgressIndicator.self, in: sheet).contains {
+                            $0.accessibilityLabel() == activity
+                        })
+                    try await captureExploreWindow(sheet, named: retry == nil ? "update-publishing" : "update-pushing")
                     attempts.append(retry)
                     return retry == nil ? .committed(sha) : .pushed(sha)
                 }, completion: { completion = $0 })
@@ -557,6 +580,7 @@
             XCTAssertFalse(push.isEnabled)
             XCTAssertFalse(none.isEnabled)
             XCTAssertEqual(table.selectedRow, 1)
+            try await captureExploreWindow(panel, named: "update-nothing-selected")
             let space = try XCTUnwrap(
                 NSEvent.keyEvent(
                     with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: panel.windowNumber,
@@ -864,6 +888,8 @@
                 edit(branch, name)
                 XCTAssertFalse(next.isEnabled)
             }
+            _ = try outcomeSymbol(in: panel)
+            try await captureExploreWindow(panel, named: "publish-branch-invalid")
             edit(branch, details.branch)
             edit(title, " ")
             XCTAssertFalse(next.isEnabled)
@@ -924,9 +950,11 @@
             defer { parent.close() }
             let draft = creation()
             var completion: PullUpdateResult?
+            var attempts = [String]()
             PullUpdateSheet.presentCreation(
                 on: parent, prepare: { draft },
                 publish: { [sha] _, _, details, retry in
+                    attempts.append(details.branch)
                     XCTAssertNil(retry)
                     if details.branch == draft.branch { throw PullUpdateError.branchExists }
                     XCTAssertEqual(details.branch, "docs/recovery")
@@ -942,15 +970,39 @@
             try await wait { branch.isEditable }
             XCTAssertTrue(branch.isBezeled)
             XCTAssertNil(completion)
+            XCTAssertFalse(next.isEnabled)
+            XCTAssertTrue(panel.firstResponder === branch.currentEditor())
+            try await captureExploreWindow(panel, named: "publish-branch-taken")
+            let body = try XCTUnwrap(visible(ReviewDraftTextView.self, in: panel).first)
+            body.string = "Include the deployment instructions."
+            body.didChangeText()
+            XCTAssertFalse(next.isEnabled)
+            let commandReturn = try XCTUnwrap(
+                NSEvent.keyEvent(
+                    with: .keyDown, location: .zero, modifierFlags: [.command],
+                    timestamp: 0, windowNumber: panel.windowNumber, context: nil, characters: "\r",
+                    charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36))
+            XCTAssertFalse(next.performKeyEquivalent(with: commandReturn))
+            XCTAssertTrue(
+                try visible(NSTextField.self, in: panel).contains {
+                    $0.stringValue == PullUpdateError.branchExists.errorDescription
+                })
             try button(pullUpdateString("back"), in: panel).performClick(nil)
             try button(pullUpdateString("all"), in: panel).performClick(nil)
             next.performClick(nil)
+            XCTAssertFalse(next.isEnabled)
+            XCTAssertEqual(body.string, "Include the deployment instructions.")
             let title = try XCTUnwrap(
                 visible(NSTextField.self, in: panel).first { $0.accessibilityLabel() == pullRequestString("prTitle") })
             XCTAssertEqual(title.stringValue, pullRequestString("newFilesMessage"))
             edit(branch, "docs/recovery")
-            next.performClick(nil)
+            XCTAssertTrue(next.isEnabled)
+            edit(branch, draft.branch)
+            XCTAssertFalse(next.isEnabled)
+            edit(branch, "docs/recovery")
+            XCTAssertTrue(panel.performKeyEquivalent(with: commandReturn))
             try await wait { next.title == pullUpdateString("retry") }
+            XCTAssertEqual(attempts, [draft.branch, "docs/recovery"])
             try button(gitHubReviewString("Done"), in: panel).performClick(nil)
             try await wait { completion == .uncertain(self.sha) }
         }
@@ -977,7 +1029,14 @@
                             $0.stringValue == PullUpdateError.updateChanged.errorDescription
                         }
                     }
+                    _ = try outcomeSymbol(in: panel)
+                } else {
+                    XCTAssertTrue(
+                        try visible(NSProgressIndicator.self, in: panel).contains {
+                            $0.accessibilityLabel() == pullUpdateString("checking")
+                        })
                 }
+                try await captureExploreWindow(panel, named: cancel ? "update-checking" : "update-stale")
                 XCTAssertFalse(
                     try visible(NSButton.self, in: panel).contains { $0.title == pullUpdateString("publish") })
                 try button(cancel ? reviewString("Cancel") : gitHubReviewString("Done"), in: panel).performClick(nil)

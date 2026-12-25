@@ -99,6 +99,8 @@ The center of the toolbar changes what you’re working on. Use the same choices
 
 Choose a document in **Files** to open its tab. Choose another to keep both open. Returning to an open file brings its tab forward, with your reading position or draft where you left it. A link to a heading within the same document stays in the same tab.
 
+If two files have the same name, look for the folder in each tab. **Edited** means you still have unsaved changes. If you open a pull request beside the local copy of the same file, look for the request number on the comparison tab.
+
 - Press **⌘W** to close the selected tab. When you close the last file, the folder stays open. Choose a file to continue, or close the window with the red button. If there are unsaved edits, you can save, discard or cancel.
 - Press **⌘T** to start with an empty tab at the current folder.
 - Press **Control-Tab** or **Control-Shift-Tab** to switch tabs. Drag a tab out to work in a separate window.
@@ -207,7 +209,7 @@ Use UTF-8 Markdown files up to 32 MiB with the extension `.md`, `.markdown`, `.m
 
 ## Reading appearance
 
-Open **Markdown Viewer → Settings…** (⌘,) and select **Reading**. Change **Appearance** or **Text Size** and check the sample below. Changes apply to all windows. Use **⌘[** and **⌘]** to revisit earlier Settings pages. The GitHub build also lets you manage [assistant sharing](#ask-an-assistant) and [update checks](#check-for-updates) without opening a file.
+Open **Markdown Viewer → Settings…** (⌘,) and select **Reading**. Click a light or dark appearance or choose **Auto**. Click a text size to preview it in the paragraph below. Changes apply to all windows. Use **⌘[** and **⌘]** to revisit earlier Settings pages. The GitHub build also lets you manage [assistant sharing](#ask-an-assistant) and [update checks](#check-for-updates) without opening a file.
 
 **Auto** follows your Mac. Choose **Light** or **Dark** under **View → Appearance** or **More → Appearance** to keep one appearance. Use **View → Text Size** to increase (⌘+), decrease (⌘−) or reset (⌘0) the reading size. These choices persist across launches.
 
@@ -332,7 +334,7 @@ The checked count and any gaps appear above the results. Large folders and unava
 
 **Choose what happens next.** You can inspect a source or ask a follow-up without accepting a change.
 
-- **Working on the text?** Under **Suggested improvement**, compare the original wording with the proposed change. Choose **Accept as draft** to try it or **Adjust…** to edit the wording and topic first. The editor selects the change. Undo with ⌘Z or save with ⌘S. Your choice is recorded privately in [Comments](#follow-up-on-one-question-or-several). The record stays there even if you undo. Check the saved wording against the linked definition.
+- **Working on the text?** Under **Suggested improvement**, compare the original wording with the proposed change. Choose **Accept as draft** to try it or **Adjust…** to edit it first. In **Adjust…**, check the filename at the top and the supporting passage beside the book. Edit the proposed wording and, if needed, rename the topic. After you accept, the editor selects the change. Undo with ⌘Z or save with ⌘S. Your choice is recorded privately in [Comments](#follow-up-on-one-question-or-several). The record stays there even if you undo. Check the saved wording against the linked definition.
 - **Deciding later?** Choose **Add to Comments…** and name the topic. This keeps the suggestion on your Mac without editing the document. **Decline** sets the suggestion aside in chat and on the open canvas. Choose **Restore suggestion** in chat to review it again.
 - **Reviewing a proposed change?** Choose **Draft suggestion** to prepare a comment with the replacement. Check the entire line, including any Markdown. Use **Draft a question** if you need clarification. You can revise or cancel in the comment editor. Saving a comment keeps it in your local review until you choose to share it.
 - **Responding to feedback on your pull request?** Open the proposal with your branch checked out. The app checks the author and version before opening a draft. If it cannot confirm the match, stay in review or refresh the pull request. After saving, choose **Review Changes…** to inspect what you want to send. Updating the pull request is a separate choice.
@@ -517,7 +519,7 @@ A local Git checkout works without GitHub. History, changes and local branches b
 For a saved file in a Git project, choose **Compare** in the toolbar or press **⇧⌘D**. If the panes say **Last saved** and **Draft**, you’re [previewing unsaved edits](#write-markdown). Save them first to review Git history. Choose **Read** to return to the document. To start at the first changed file with local highlights visible, choose **Review → Review Changed Files**. Selecting text still lets you copy it or add a comment.
 
 - **Comment on a passage** by selecting text in **Previous** or **Current**. Use **Comment** or ⇧⌘M in either view. In a commenting mode, dragging opens the editor immediately. Choose the type and save with ⌘Return.
-- **Comment on an entire change** by hovering over its colored band and clicking the speech bubble with a plus. With the keyboard, navigate to the change and choose **Review → Comment on Change…** (⌥⇧⌘M). Additions and replacements point to Current. Deletions point to Previous. For feedback about the old wording of a replacement, select it on the left.
+- **Click a colored band** to go to that change. To **comment on the whole change**, move from the band to the speech bubble with a plus beside it. With the keyboard, navigate to the change and choose **Review → Comment on Change…** (⌥⇧⌘M). Additions and replacements point to Current. Deletions point to Previous. For feedback about the old wording of a replacement, select it on the left.
 - **Revisit feedback** from a margin bubble or **Notes**. The revision label tells you which version the comment refers to. Following a note can reveal Previous or switch one pane to raw Markdown to show a link address. If the underlying revision has changed, verify the passage before reattaching it. Choose the next file in **Changed files** on the left.
 
 In a narrow window, choosing **Side by Side** can temporarily hide Outline, the empty Assistant or the file list to make room. Use the sidebar buttons to bring them back, or switch to **Inline** to restore the previous layout.
@@ -674,7 +676,7 @@ Start on the branch that should receive the PR, for example `main`. Its latest c
 
 1. Save the other tabs you want to include with **⌘S**. Choose **Review → Create Pull Request…**. With unsaved changes in this tab, choose **Save & Review for a New Pull Request…**. This saves the entire active file on your Mac before opening the preview. Cancelling the preview leaves that save in place.
 2. Select a path to compare its saved text with the base. New files have an empty previous side. In the file list, check the files to include together in one commit and edit the summary. To separate changes, [review by topic](#review-saved-changes-by-topic).
-3. Choose **Continue**. Check the account and base branch, name the new branch and edit the PR title. Add an optional description and check **Preview**. Choose **Back** to change the selection.
+3. Choose **Continue**. Check the account and base branch, name the new branch and edit the PR title. If the branch name is taken, change it in the same field. Your other choices stay in place. Add an optional description and check **Preview**. Choose **Back** to change the selection.
 4. Choose **Create Pull Request**. The app creates and switches to the new local branch, commits the checked changes, pushes them and opens the PR for review. Choose **Open on GitHub** to see it. Unchecked changes and unrelated staged work stay on your Mac.
 
 When creating or updating a PR, check the count of unsaved tabs. To include those edits, cancel, save them and reopen the review. If the initial check fails, **Try Again** repeats the check. If a check fails before the commit, review the retained choices and confirm again.

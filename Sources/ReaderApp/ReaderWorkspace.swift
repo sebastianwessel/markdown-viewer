@@ -77,6 +77,7 @@ extension ReaderWindow {
     }
 
     func draftStatusChanged() {
+        updateTabTitle()
         refreshModePicker()
         if workspaceDestination == .comments { configureCommentSharing() }
         if let page = reviewContent as? NSHostingView<ReviewStartView> {

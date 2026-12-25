@@ -134,6 +134,7 @@ final class TimelineBar: NSView {
 
     func update(items: [Item], selected: Int, scope: String?, focused: Bool, partial: Bool) {
         self.partial = partial
+        if self.focused != focused { ruler.endInteraction() }
         self.focused = focused
         hasScope = scope != nil
         scopePicker.setLabel(scope ?? "", forSegment: 1)
@@ -151,7 +152,8 @@ final class TimelineBar: NSView {
         older.isEnabled = index > 0
         newer.isEnabled = index + 1 < items.count
         last.isEnabled = newer.isEnabled
-        visit.isEnabled = !newer.isEnabled
+        visit.isEnabled = ruler.isEnabled && !newer.isEnabled
+        details.isEnabled = ruler.isEnabled || hasScope
         let item = items.isEmpty ? nil : items[index]
         let ordinal = items.isEmpty ? 0 : index + 1
         let count = String(format: timelineString("position"), ordinal, items.count)
@@ -347,8 +349,7 @@ private final class TimelineRuler: NSSlider {
                     : item.date.formatted(.dateTime.month(.abbreviated).day())
             }
             hasDistinctDates = dateLabels.contains { $0 != dateLabels.first }
-            hovered = nil
-            window?.invalidateCursorRects(for: self)
+            endInteraction()
             toolTip = items.count > 1 ? timelineString("scrub") : nil
             needsDisplay = true
         }
@@ -394,6 +395,26 @@ private final class TimelineRuler: NSSlider {
         super.resetCursorRects()
         let hitArea = bounds.intersection(visibleRect)
         if isEnabled && items.count > 1 && !hitArea.isEmpty { addCursorRect(hitArea, cursor: .openHand) }
+    }
+
+    // A drag and any unconsumed wheel movement belong to the stops seen
+    // when the gesture began, never to the next document or selection.
+    func endInteraction() {
+        clearHover()
+        travel = 0
+        lastScroll = 0
+        scrubbing = false
+        window?.invalidateCursorRects(for: self)
+    }
+
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        if newWindow == nil { endInteraction() }
+        super.viewWillMove(toWindow: newWindow)
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        if frame.size != newSize { clearHover() }
+        super.setFrameSize(newSize)
     }
 
     private func stop(at event: NSEvent) -> Int {
@@ -509,6 +530,7 @@ private final class TimelineRuler: NSSlider {
     }
 
     override func mouseUp(with event: NSEvent) {
+        guard scrubbing else { return }
         scrubbing = false
         window?.invalidateCursorRects(for: self)
         if isEnabled && visibleRect.contains(convert(event.locationInWindow, from: nil)) {
@@ -519,7 +541,7 @@ private final class TimelineRuler: NSSlider {
     }
 
     override func mouseDragged(with event: NSEvent) {
-        guard isEnabled else { return }
+        guard isEnabled, scrubbing else { return }
         clearHover()
         move(stop(at: event) - integerValue)
     }
