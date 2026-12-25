@@ -20,6 +20,8 @@
 "includeSummary" = "一致する行のないコメントを要約に含める（%ld件）";
 "noFeedback" = "プルリクエストで共有する未解決の依頼を1件以上選んでください。";
 "noLines" = "差分の行に一致するコメントがありません。要約に含めるとここでプレビューできます。";
+"savingDraft" = "レビューの下書きをGitHubに保存しています…";
+"sendingReview" = "レビューをGitHubに送信しています…";
 "created" = "レビューは保留中です。GitHubで確認して提出してください。";
 "missingCLI" = "GitHub CLIが見つからないか、検証できません。「設定」→「ツール」でインストール状況を確認してください。";
 "missingGit" = "Gitを利用できません。「設定」→「ツール」でAppleのCommand Line Toolsを確認してください。";

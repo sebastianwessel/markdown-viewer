@@ -63,7 +63,7 @@ final class InsertTableGrid: NSObject, NSTextFieldDelegate {
             stepper.valueWraps = false
             stepper.setAccessibilityLabel(title)
             stepper.target = self
-            stepper.action = #selector(changeDimensions)
+            stepper.action = #selector(changeDimensions(_:))
             count.alignment = .right
             count.font = .monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .medium)
             count.widthAnchor.constraint(equalToConstant: 20).isActive = true
@@ -119,12 +119,23 @@ final class InsertTableGrid: NSObject, NSTextFieldDelegate {
         return true
     }
 
-    @objc private func changeDimensions() {
+    @objc private func changeDimensions(_ sender: NSStepper) {
         // Commit the active field editor before its cell can disappear.
         if let window = canvas.window, window.firstResponder is NSTextView {
             window.makeFirstResponder(nil)
         }
+        let previous = canvas.bounds.size
         resize()
+        // Keep the user's place on the other axis. In a compact sheet the
+        // new column or row can otherwise be entirely outside the viewport.
+        var viewport = canvas.visibleRect
+        if sender === columns, canvas.bounds.width > previous.width {
+            viewport.origin.x = canvas.bounds.maxX - viewport.width
+            canvas.scrollToVisible(viewport)
+        } else if sender === rows, canvas.bounds.height > previous.height {
+            viewport.origin.y = canvas.bounds.maxY - viewport.height
+            canvas.scrollToVisible(viewport)
+        }
         onDimensionsChanged?()
     }
 
@@ -135,7 +146,15 @@ final class InsertTableGrid: NSObject, NSTextFieldDelegate {
         columnCount.integerValue = width
         rowCount.integerValue = height - 1
         let inset = ReaderChrome.gap
-        let cellWidth = max(136, floor((scroll.contentSize.width - inset) / CGFloat(width)))
+        // Fit complete columns so an edge never starts with just the arrows
+        // from the previous column's alignment menu.
+        let minimumWidth: CGFloat = 136
+        let available = scroll.contentSize.width - inset
+        let capacity = max(1, floor(available / minimumWidth))
+        let cellWidth =
+            CGFloat(width) > capacity
+            ? max(minimumWidth, ceil(available / capacity))
+            : max(minimumWidth, floor(available / CGFloat(width)))
         let size = NSSize(
             width: cellWidth * CGFloat(width) + inset, height: CGFloat(height + 1) * rowHeight + inset)
         if canvas.frame.size != size { canvas.setFrameSize(size) }

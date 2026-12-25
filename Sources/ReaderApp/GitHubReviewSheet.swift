@@ -18,8 +18,7 @@ final class GitHubReviewSheet: NSObject, NSWindowDelegate, NSMenuItemValidation,
     private var copies: GitHubCommentBatch?
     private var editor: NSView?
     private let branch = NSTextField(labelWithString: "")
-    private let progress = NSProgressIndicator.smallSpinner()
-    private let status = NSTextField(wrappingLabelWithString: "")
+    private let status = ReviewStatusLine(width: 530, outcomeIdentifier: "GitHubReviewOutcome")
     private let text = NSTextView()
     private let introduction = NSTextField()
     private let pending = NSButton(checkboxWithTitle: gitHubReviewString("pendingOption"), target: nil, action: nil)
@@ -27,7 +26,7 @@ final class GitHubReviewSheet: NSObject, NSWindowDelegate, NSMenuItemValidation,
         labels: [gitHubReviewString("formatted"), "Markdown"], trackingMode: .selectOne, target: nil, action: nil)
     private let suggest = NSPopUpButton(frame: .zero, pullsDown: true)
     private let summary = NSButton(checkboxWithTitle: "", target: nil, action: nil)
-    private let action = NSButton(title: "", target: nil, action: nil)
+    private let action = ReviewSubmissionButton()
     private let cancel = NSButton(title: reviewString("Cancel"), target: nil, action: nil)
     private let open = NSButton(title: gitHubReviewString("Open on GitHub"), target: nil, action: nil)
 
@@ -80,8 +79,6 @@ final class GitHubReviewSheet: NSObject, NSWindowDelegate, NSMenuItemValidation,
         panel.delegate = self
         panel.title = gitHubReviewString("Prepare GitHub Review")
         pullTitle.lineBreakMode = .byTruncatingTail
-        status.preferredMaxLayoutWidth = 530
-        status.isSelectable = true
         account.lineBreakMode = .byTruncatingMiddle
         branch.lineBreakMode = .byTruncatingMiddle
         account.font = ReviewSheetLayout.headingFont
@@ -114,6 +111,7 @@ final class GitHubReviewSheet: NSObject, NSWindowDelegate, NSMenuItemValidation,
         revise.target = self
         revise.action = #selector(editCopies)
         action.title = gitHubReviewString("submit")
+        action.bezelColor = .controlAccentColor
         action.isEnabled = false
         action.target = self
         action.action = #selector(confirm)
@@ -126,8 +124,7 @@ final class GitHubReviewSheet: NSObject, NSWindowDelegate, NSMenuItemValidation,
         open.action = #selector(openGitHub)
         open.isHidden = true
 
-        let buttons = ReviewSheetLayout.footer(
-            leading: [open], progress: progress, cancel: cancel, primary: action)
+        let buttons = ReviewSheetLayout.footer(leading: [open], cancel: cancel, primary: action)
         let stack = NSStackView(views: [account, picker, pullTitle, branch, status, summary, spacer])
         ReviewSheetLayout.install(stack, in: panel)
         text.isEditable = false
@@ -145,19 +142,22 @@ final class GitHubReviewSheet: NSObject, NSWindowDelegate, NSMenuItemValidation,
         scroll.documentView = text
         stack.addArrangedSubview(introduction)
         stack.addArrangedSubview(previewTools)
+        let messageHeight: CGFloat = 120
         if let items {
             let composer = GitHubCommentComposer(items: items)
             self.composer = composer
+            composer.didEdit = { [weak self] in self?.updatePreviewAvailability() }
             let editor = NSHostingView(rootView: GitHubOutgoingComments(composer: composer))
             editor.sizingOptions = []
             editor.isHidden = true
             editor.setContentHuggingPriority(.defaultLow, for: .vertical)
             stack.addArrangedSubview(editor)
+            editor.heightAnchor.constraint(greaterThanOrEqualToConstant: messageHeight).isActive = true
             self.editor = editor
         }
         stack.addArrangedSubview(scroll)
         scroll.setContentHuggingPriority(.defaultLow, for: .vertical)
-        scroll.heightAnchor.constraint(greaterThanOrEqualToConstant: 120).isActive = true
+        scroll.heightAnchor.constraint(greaterThanOrEqualToConstant: messageHeight).isActive = true
         stack.addArrangedSubview(pending)
         stack.addArrangedSubview(buttons)
         for view in stack.arrangedSubviews {
@@ -182,10 +182,12 @@ final class GitHubReviewSheet: NSObject, NSWindowDelegate, NSMenuItemValidation,
         pending.isHidden = !editing || needsSummary
         summary.isHidden = !editing || (preview?.unmatched.isEmpty ?? true)
         previewTools.isHidden = !editing || (needsSummary && revise.isHidden && suggest.isHidden)
-        action.isHidden = !editing && !composing
+        action.isHidden = !composing && (!editing || !action.isEnabled)
         scroll.isHidden = preview == nil || needsSummary
         spacer.isHidden = !scroll.isHidden || composing
-        let compact = scroll.isHidden && !composing
+        // One reply needs a message field, not a full list of comments.
+        // Size when entering this step, leaving typing and resizing alone.
+        let compact = scroll.isHidden && (!composing || composer?.items.count == 1)
         let compactHeight = max(210, compact ? panel.contentView?.fittingSize.height ?? 0 : 0)
         panel.contentMinSize = NSSize(width: 540, height: compact ? compactHeight : 510)
         let size = panel.contentLayoutRect.size
@@ -205,10 +207,9 @@ final class GitHubReviewSheet: NSObject, NSWindowDelegate, NSMenuItemValidation,
     private func discover() {
         action.isHidden = true
         action.isEnabled = false
-        status.stringValue =
+        status.working(
             composer == nil
-            ? gitHubReviewString("Finding pull requests for this commit…") : pullRequestString("loading")
-        progress.indicate(status.stringValue)
+                ? gitHubReviewString("Finding pull requests for this commit…") : pullRequestString("loading"))
         task = Task {
             do {
                 let session: GitHubReviewClient.Session
@@ -231,9 +232,8 @@ final class GitHubReviewSheet: NSObject, NSWindowDelegate, NSMenuItemValidation,
                     picker.lastItem?.tag = pull.number
                 }
                 if choose {
-                    progress.indicate(nil)
                     picker.isEnabled = true
-                    status.stringValue = gitHubReviewString(composer == nil ? "multiplePulls" : "choosePull")
+                    status.message = gitHubReviewString(composer == nil ? "multiplePulls" : "choosePull")
                     updatePresentation(editing: false)
                     panel.makeFirstResponder(picker)
                     return
@@ -274,7 +274,6 @@ final class GitHubReviewSheet: NSObject, NSWindowDelegate, NSMenuItemValidation,
         action.isEnabled = false
         picker.isEnabled = false
         if let composer {
-            progress.indicate(nil)
             composer.select(pull.number)
             editCopies()
         } else {
@@ -288,38 +287,40 @@ final class GitHubReviewSheet: NSObject, NSWindowDelegate, NSMenuItemValidation,
         copies = nil
         summary.state = .off
         picker.isEnabled = (session?.pulls.count ?? 0) > 1
-        updatePresentation(editing: false, composing: true)
+        status.message = gitHubReviewString("copyHelp")
         action.title = gitHubReviewString("Review preview")
-        action.isEnabled = true
-        status.stringValue = gitHubReviewString("copyHelp")
+        updatePresentation(editing: false, composing: true)
+        updatePreviewAvailability()
+    }
+
+    private func updatePreviewAvailability() {
+        guard let composer, editor?.isHidden == false else { return }
+        action.isEnabled = composer.batch.canPreview
+        action.toolTip = action.isEnabled ? nil : gitHubReviewString("fillCopies")
+    }
+
+    private func beginRevisionCheck(_ activity: String) {
+        picker.isEnabled = false
+        action.isEnabled = false
+        // A browser failure must never replace a delivery status in progress.
+        open.isEnabled = false
+        status.working(activity)
+        updatePresentation(editing: false)
     }
 
     private func loadPreview() {
         guard let pull = selected, let session else { return }
         let batch = composer?.batch
-        if let batch,
-            batch.items.contains(where: {
-                batch.messages[$0.note.id]?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty != false
-            })
-        {
-            status.stringValue = gitHubReviewString("fillCopies")
+        if batch?.canPreview == false {
+            status.report(gitHubReviewString("fillCopies"))
             return
         }
-        picker.isEnabled = false
-        action.isEnabled = false
-        status.stringValue = gitHubReviewString("Checking the pull request diff…")
-        if batch != nil {
-            editor?.isHidden = true
-            spacer.isHidden = false
-        } else {
-            updatePresentation(editing: false)
-        }
-        progress.indicate(status.stringValue)
+        beginRevisionCheck(gitHubReviewString("Checking the pull request diff…"))
         task = Task {
+            defer { open.isEnabled = true }
             do {
                 var result = try await client.preview(drafts, pull: pull, session: session, copies: batch)
                 guard !Task.isCancelled else { return }
-                progress.indicate(nil)
                 result.restore(draftsByPull[pull.number]?.suggestions ?? [])
                 preview = result
                 copies = batch
@@ -384,10 +385,11 @@ final class GitHubReviewSheet: NSObject, NSWindowDelegate, NSMenuItemValidation,
         let payload = outgoing
         let submit = pending.state == .off
         action.title = gitHubReviewString(submit ? "submit" : "Create Pending Review")
-        status.stringValue = gitHubReviewString(
-            payload == nil
-                ? (preview.unmatched.isEmpty ? "noFeedback" : "noLines")
-                : (submit ? "submitHelp" : "previewHelp"))
+        if payload == nil {
+            status.report(gitHubReviewString(preview.unmatched.isEmpty ? "noFeedback" : "noLines"))
+        } else {
+            status.message = gitHubReviewString(submit ? "submitHelp" : "previewHelp")
+        }
         format.isHidden = payload == nil
         if let payload, format.selectedSegment == 0 {
             let result = NSMutableAttributedString()
@@ -443,17 +445,17 @@ final class GitHubReviewSheet: NSObject, NSWindowDelegate, NSMenuItemValidation,
             let payload = outgoing
         else { return }
         let selectedDrafts = preview.selectedDrafts(includeSummary: includeSummary)
-        picker.isEnabled = false
         summary.isEnabled = false
-        action.isEnabled = false
         pending.isEnabled = false
         introduction.isEnabled = false
         format.isEnabled = false
         suggest.isEnabled = false
         revise.isEnabled = false
-        status.stringValue = gitHubReviewString("Checking the current revision…")
-        progress.indicate(status.stringValue)
+        // Keep the approved preview visible as the receipt. The controls that
+        // could change it no longer have a purpose, even on a slow connection.
+        beginRevisionCheck(gitHubReviewString("Checking the current revision…"))
         task = Task {
+            defer { open.isEnabled = true }
             do {
                 let review = try await client.create(
                     payload, pull: pull, session: session, drafts: selectedDrafts, copies: copies
@@ -464,13 +466,15 @@ final class GitHubReviewSheet: NSObject, NSWindowDelegate, NSMenuItemValidation,
                     try Task.checkCancellation()
                     guard panel.sheetParent != nil else { throw CancellationError() }
                     cancel.isEnabled = false
+                    cancel.isHidden = true
+                    status.working(gitHubReviewString(payload.event == nil ? "savingDraft" : "sendingReview"))
                 }
-                progress.indicate(nil)
                 record(payload.event == nil ? .pending : .sent, drafts: selectedDrafts, review: review)
                 created = selectedDrafts
-                status.stringValue = gitHubReviewString(payload.event == nil ? "created" : "submitted")
+                status.report(gitHubReviewString(payload.event == nil ? "created" : "submitted"), outcome: .confirmed)
                 updatePresentation(editing: false)
                 cancel.title = gitHubReviewString("Done")
+                cancel.isHidden = false
                 cancel.isEnabled = true
             } catch {
                 if error as? GitHubReviewError == .uncertain {
@@ -495,7 +499,6 @@ final class GitHubReviewSheet: NSObject, NSWindowDelegate, NSMenuItemValidation,
 
     private func failure(_ error: Error) {
         guard !Task.isCancelled else { return }
-        progress.indicate(nil)
         let reason = error as? GitHubReviewError ?? .cannotRead
         introduction.isEnabled = false
         pending.isEnabled = false
@@ -505,12 +508,20 @@ final class GitHubReviewSheet: NSObject, NSWindowDelegate, NSMenuItemValidation,
             preview = nil
             text.string = ""
         }
-        status.stringValue = reason.message(for: selected?.number ?? preferredPull?.number)
+        let message = reason.message(for: selected?.number ?? preferredPull?.number)
         action.isEnabled = false
+        cancel.isHidden = false
         cancel.isEnabled = true
         picker.isEnabled = (session?.pulls.count ?? 0) > 1 && reason != .uncertain
         summary.isEnabled = false
-        if GitHubReviewError.retryableReadMessage(error) != nil {
+        let retry = GitHubReviewError.retryableReadMessage(error) != nil
+        if !retry, composer != nil, selected != nil, reason != .uncertain, reason != .stale, reason != .pending {
+            editCopies()
+            status.report(message)
+            return
+        }
+        status.report(message)
+        if retry {
             // A retry only reads the PR. Show the checked preview again
             // before a separate confirmation, even after a preflight error.
             retryRead = true
@@ -524,20 +535,15 @@ final class GitHubReviewSheet: NSObject, NSWindowDelegate, NSMenuItemValidation,
             panel.makeFirstResponder(action)
             return
         }
-        if composer != nil, selected != nil, reason != .uncertain, reason != .stale, reason != .pending {
-            editCopies()
-            status.stringValue = reason.message(for: selected?.number)
-            return
-        }
         if !picker.isEnabled { cancel.title = gitHubReviewString("Done") }
         updatePresentation(editing: false)
     }
 
     @objc private func openGitHub() {
-        guard let pull = selected, let session,
+        guard open.isEnabled, let pull = selected, let session,
             let url = URL(string: "https://github.com/\(session.repository)/pull/\(pull.number)/files")
         else { return }
-        if !NSWorkspace.shared.open(url) { status.stringValue = pullRequestString("browser") }
+        if !NSWorkspace.shared.open(url) { status.report(pullRequestString("browser")) }
     }
 
     @objc private func close() {

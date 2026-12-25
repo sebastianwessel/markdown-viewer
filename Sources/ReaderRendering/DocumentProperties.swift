@@ -11,6 +11,9 @@ public struct ReaderDocumentProperties {
         public let kind: Kind
         public let isSequenceElement: Bool
         public let children: [Item]
+        /// UTF-16 span in rawYAML. Preserve exact wording when comparing
+        /// differently typed values such as a number and a quoted identifier.
+        package let sourceRange: NSRange?
     }
 
     /// Structured properties, or nil when the YAML must be shown verbatim.
@@ -27,6 +30,7 @@ public struct ReaderDocumentProperties {
     init(_ properties: DocumentFrontMatter) {
         rawYAML = properties.rawYAML
         sourceLineCount = properties.lines.count + 2
+        let payload = properties.lines.first?.location ?? 0
         items = properties.rows.map { rows in
             var index = 0
             func readItems(depth: Int, inSequence: Bool = false) -> [Item] {
@@ -36,10 +40,14 @@ public struct ReaderDocumentProperties {
                     let row = rows[index]
                     index += 1
                     let children = readItems(depth: depth + 1, inSequence: row.kind == .sequence)
-                    items.append(Item(id: id, key: row.key,
-                                      value: row.value == "" && row.kind == .string ? "\"\"" : row.value,
-                                      kind: row.kind, isSequenceElement: inSequence,
-                                      children: children))
+                    let range = row.valueRange.map {
+                        NSRange(location: $0.location - payload, length: $0.length)
+                    }
+                    items.append(
+                        Item(
+                            id: id, key: row.key,
+                            value: row.value,
+                            kind: row.kind, isSequenceElement: inSequence, children: children, sourceRange: range))
                 }
                 return items
             }

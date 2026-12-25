@@ -6,6 +6,10 @@ The document is the largest and most legible surface. Readers can navigate to a 
 
 ## Distinguish reading from taking action
 
+Keep a heading descriptive. When a comparison names a field, group its earlier and current values directly underneath. Label the versions in words so a change to a number cannot be mistaken for a negative quantity. Align keys and values within each group. Let long text wrap. Put navigation between versions above the scroll area so the control stays in place.
+
+Let a temporary control borrow space from less urgent information. Search can shorten a path while it has focus. A zoom percentage can give way to the controls. Mirror the controls in a right-to-left interface without reversing the content. Use a single status line for checking, sending and the outcome. Keep evidence selectable while a decision is in progress. Hide obsolete actions when the outcome arrives.
+
 Keep an action in the same place as its state changes. When the composer is busy, replace the input with a single progress row, with Stop at the sending edge. Keep the question and its evidence readable above. Name the affected operation for assistive technology. A stopped request has no failure warning. An interrupted connection and missing sign-in need different recovery actions.
 
 Keep a disclosure in the heading only when it opens that group. Put actions for a finding below its subject and beside one another when they fit. In a narrow view keep the same order, shorten the filter to its labeled symbol, and put Back where it leads to the current group. Preserve the active row and the window width when neighboring panes reopen.

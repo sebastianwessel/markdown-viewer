@@ -20,6 +20,8 @@
 "includeSummary" = "Inclure dans le résumé les commentaires sans ligne correspondante (%ld)";
 "noFeedback" = "Sélectionnez au moins une demande ouverte à partager avec cette demande de tirage.";
 "noLines" = "Aucun commentaire ne correspond aux lignes de cette comparaison. Incluez-les dans le résumé pour les prévisualiser ici.";
+"savingDraft" = "Enregistrement du brouillon de la révision sur GitHub…";
+"sendingReview" = "Envoi de la révision à GitHub…";
 "created" = "Votre révision est en attente. Ouvrez GitHub pour la vérifier et la publier.";
 "missingCLI" = "GitHub CLI est absent ou n’a pas pu être vérifié. Ouvrez Réglages → Outils pour vérifier l’installation.";
 "missingGit" = "Git est indisponible. Ouvrez Réglages → Outils pour vérifier les outils de ligne de commande d’Apple.";

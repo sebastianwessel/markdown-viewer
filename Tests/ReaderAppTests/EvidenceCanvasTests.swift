@@ -158,16 +158,36 @@ final class EvidenceCanvasTests: XCTestCase {
         }
         let count = atlas.pathComponents.count
         var visits = [RelatedPassage]()
+        var launches = 0
         let pages = EvidencePages(
             source: source, related: related,
             path: { $0.url.pathComponents.dropFirst(count).joined(separator: "/") },
             launcherOnly: true, suppliesDefinition: definition,
+            presentCanvas: { _ in
+                launches += 1
+                return false  // No workspace tab in this host. Let Explore present its real sheet.
+            },
             onOpen: { [weak panel] passage in
                 XCTAssertNil(panel?.attachedSheet, "The review controller only accepts visits after dismissal.")
                 visits.append(passage)
             })
+        // Laying out the AppKit host does not guarantee that SwiftUI has
+        // installed the launcher's hit target. Measure the button, not its parent.
+        let ready = expectation(description: "Explore laid out its launcher")
+        var launcherFrame: CGRect?
         let host = NSHostingView(
-            rootView: pages.frame(width: 720, height: 520).environment(\.colorScheme, dark ? .dark : .light))
+            rootView:
+                pages
+                .onGeometryChange(for: CGRect.self) {
+                    $0.frame(in: .named("host"))
+                } action: { frame in
+                    guard !frame.isEmpty else { return }
+                    if launcherFrame == nil { ready.fulfill() }
+                    launcherFrame = frame
+                }
+                .frame(width: 720, height: 520)
+                .coordinateSpace(name: "host")
+                .environment(\.colorScheme, dark ? .dark : .light))
         panel.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
         panel.contentView = host
         panel.setContentSize(host.fittingSize)
@@ -175,14 +195,18 @@ final class EvidenceCanvasTests: XCTestCase {
         panel.makeKeyAndOrderFront(nil)
         host.layoutSubtreeIfNeeded()
         panel.displayIfNeeded()
-        // The real Explore launcher is the only control, centered in this test window.
-        try click(NSPoint(x: host.bounds.midX, y: host.bounds.midY), in: host)
+        await fulfillment(of: [ready], timeout: 3)
+        let launcher = try XCTUnwrap(launcherFrame)
+        let point = NSPoint(x: launcher.midX, y: host.isFlipped ? launcher.midY : host.bounds.height - launcher.midY)
+        XCTAssertTrue(host.visibleRect.contains(point))
+        try click(point, in: host)
         for _ in 0..<120 {
             panel.attachedSheet?.contentView?.layoutSubtreeIfNeeded()
             if let sheet = panel.attachedSheet, sheet.isVisible, let canvas = viewport(in: sheet.contentView),
                 canvas.pageFrames.count == related.count + 1, canvas.linkFrames.count == related.count + 1,
                 !canvas.visibleRect.isEmpty
             {
+                XCTAssertEqual(launches, 1, "The click must activate the Explore launcher exactly once.")
                 try await inspect(sheet, canvas)
                 XCTAssertTrue(visits.isEmpty, "Canvas navigation must not open a file.")
                 canvas.fit()
@@ -195,7 +219,9 @@ final class EvidenceCanvasTests: XCTestCase {
             }
             try await Task.sleep(for: .milliseconds(20))
         }
-        let sheet = try XCTUnwrap(panel.attachedSheet, "The Explore launcher did not present a sheet.")
+        let sheet = try XCTUnwrap(
+            panel.attachedSheet,
+            "Expected an Explore sheet after one click. Launches \(launches), button \(launcher), dark \(dark).")
         let canvas = try XCTUnwrap(viewport(in: sheet.contentView), "The sheet did not mount an evidence canvas.")
         XCTFail(
             "Incomplete evidence layout. Sheet visible \(sheet.isVisible), canvas \(canvas.visibleRect), "

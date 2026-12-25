@@ -140,7 +140,7 @@ final class DocumentToolbarTests: XCTestCase {
         let long = try await search("Presentation release management team", matching: true)
         XCTAssertEqual(long, 0)
         let miss = try await search("Missing", matching: false)
-        XCTAssertEqual(miss, 0)
+        XCTAssertGreaterThan(miss, 0)
         XCTAssertEqual(
             text.selectedRange(), (text.string as NSString).range(of: "Presentation release management team"))
     }
@@ -181,6 +181,197 @@ final class DocumentToolbarTests: XCTestCase {
         XCTAssertLessThan(long.height, host.contentLayoutRect.height)
         XCTAssertEqual(brief.width, long.width)
         XCTAssertLessThan(long.width, host.contentLayoutRect.width)
+    }
+
+    func testPropertyChangesMatchNamedFieldsWithinTheirParentAndPreserveWording() throws {
+        func properties(_ text: String) throws -> ReaderDocumentProperties {
+            let markdown = "\u{FEFF}---\n" + text + "\n---\n# Policies"
+            return try XCTUnwrap(
+                ReaderDocumentProperties(markdown: markdown.replacingOccurrences(of: "\n", with: "\r\n")))
+        }
+        let previous = try properties(
+            """
+            title: Expédition 🚛
+            Europe:
+              transit: 1 day
+              code: 123
+            Asia:
+              transit: 3 days
+            order: [red, blue]
+            expired: yes
+            """)
+        let current = try properties(
+            """
+            Asia:
+              transit: 3 days
+            Europe:
+              transit: 2 days
+              code: "123"
+            title: Expédition 🚛
+            order: [blue, red]
+            approved: true
+            """)
+        XCTAssertEqual(
+            DocumentPropertyChange.compare(previous, current),
+            [
+                .init(path: ["Europe", "transit"], previous: "1 day", current: "2 days"),
+                .init(path: ["Europe", "code"], previous: "123", current: #""123""#),
+                .init(path: ["order"], previous: "[red, blue]", current: "[blue, red]"),
+                .init(path: ["approved"], previous: nil, current: "true"),
+                .init(path: ["expired"], previous: "yes", current: nil),
+            ])
+        let originalList = try properties("items:\n  - red\n  - blue\n# x\nteam: finance")
+        let sameList = try properties("items:\n  - red\n  - blue\n# y\nteam: finance")
+        let changedList = try properties("items:\n  - red\n  - green\n# y\nteam: finance")
+        XCTAssertTrue(DocumentPropertyChange.compare(originalList, sameList).isEmpty)
+        XCTAssertEqual(
+            DocumentPropertyChange.compare(originalList, changedList),
+            [.init(path: ["items"], previous: "- red\r\n  - blue", current: "- red\r\n  - green")])
+        let empty = try properties("field: ''")
+        let quotes = try properties(#"field: '""'"#)
+        XCTAssertEqual(
+            DocumentPropertyChange.compare(empty, quotes),
+            [.init(path: ["field"], previous: "''", current: #"'""'"#)])
+        let originalOwner = try properties("owners: [{name: Sam, role: Lead}]")
+        let sameOwner = try properties("owners: [{role: Lead, name: Sam}]")
+        XCTAssertTrue(DocumentPropertyChange.compare(originalOwner, sameOwner).isEmpty)
+        let duplicate = try properties("title: First\ntitle: Second")
+        XCTAssertNil(duplicate.items)
+        XCTAssertTrue(DocumentPropertyChange.compare(duplicate, current).isEmpty)
+        XCTAssertTrue(DocumentPropertyChange.compare(previous, nil).isEmpty)
+        let first = try properties("owner: Léa\nrole: shared")
+        let moved = try properties("role: shared\nowner: Léa")
+        XCTAssertTrue(DocumentPropertyChange.compare(first, moved).isEmpty)
+    }
+
+    func testChangesPopoverKeepsLongLabelsAndNestedValuesInBothRevisions() async throws {
+        _ = NSApplication.shared
+        let host = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 520, height: 480), styleMask: [.titled],
+            backing: .buffered, defer: false)
+        host.isReleasedWhenClosed = false
+        host.makeKeyAndOrderFront(nil)
+        defer { host.close() }
+        let popover = NSPopover()
+        popover.animates = false
+        let properties = DocumentPropertiesToolbar(popover: popover)
+        properties.hostWindow = host
+        let header = """
+            ---
+            title: Travel expenses
+            department: Operations
+            approver: Finance
+            contact_for_questions: Office team
+            international:
+              deadline: 7 days
+              policy: Standard
+            ---
+            # Submit a claim
+            """
+        let current = header.replacingOccurrences(of: "Finance", with: "Travel desk")
+            .replacingOccurrences(of: "7 days", with: "14 days")
+        properties.update(
+            ReaderDocumentProperties(markdown: current), baseline: ReaderDocumentProperties(markdown: header),
+            comparesVersions: true)
+        properties.show()
+        let panel = try XCTUnwrap(popover.contentViewController?.view.window)
+        XCTAssertLessThan(panel.frame.width, host.frame.width)
+        try await captureExploreWindow(panel, named: "properties-compare")
+        func versionControl(in view: NSView) -> NSSegmentedControl? {
+            if let control = view as? NSSegmentedControl { return control }
+            for child in view.subviews {
+                if let control = versionControl(in: child) { return control }
+            }
+            return nil
+        }
+        let root = try XCTUnwrap(panel.contentView)
+        root.layoutSubtreeIfNeeded()
+        let picker = try XCTUnwrap(versionControl(in: root))
+        let size = panel.frame.size
+        XCTAssertEqual(picker.segmentCount, 3)
+        let selected = try XCTUnwrap((0..<picker.segmentCount).first { $0 == picker.selectedSegment })
+        XCTAssertEqual(picker.label(forSegment: selected), localized("changes.inline"))
+        for page in ["before", "current", "inline"] {
+            let segment = try XCTUnwrap(
+                (0..<picker.segmentCount).first { picker.label(forSegment: $0) == localized("changes." + page) })
+            picker.selectedSegment = segment
+            XCTAssertTrue(picker.sendAction(picker.action, to: picker.target))
+            await Task.yield()
+            panel.contentView?.layoutSubtreeIfNeeded()
+            try await captureExploreWindow(panel, named: "properties-" + page)
+            XCTAssertTrue(popover.isShown)
+            XCTAssertEqual(picker.selectedSegment, segment)
+            XCTAssertEqual(panel.frame.size, size)
+        }
+        properties.update(nil)
+        XCTAssertFalse(popover.isShown)
+        XCTAssertFalse(properties.hasProperties)
+    }
+
+    func testFindShowsTheActiveMatchAndReturnsToTheDocument() async throws {
+        _ = NSApplication.shared
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".md")
+        try Data("# Library\n\nCafé\n\nHours\n\nCafe\n\nموعد في المكتبة".utf8).write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let reader = try ReaderWindow(url: url)
+        let window = try XCTUnwrap(reader.window)
+        defer { reader.close() }
+        window.setContentSize(NSSize(width: 1180, height: 540))
+        reader.showWindow(nil)
+        window.contentView?.superview?.layoutSubtreeIfNeeded()
+        let item = try XCTUnwrap(window.toolbar?.items.compactMap { $0 as? NSSearchToolbarItem }.first)
+        let field = item.searchField
+        let command = NSMenuItem()
+        command.tag = NSTextFinder.Action.showFindInterface.rawValue
+        let path = try XCTUnwrap(window.toolbar?.items.first { $0.itemIdentifier.rawValue == "documentPath" }?.view)
+        try await captureExploreWindow(window, named: "find-start")
+        let pathWidth = path.intrinsicContentSize.width
+        reader.findInDocument(command)
+        for _ in 0..<100 where field.currentEditor() == nil { try await Task.sleep(for: .milliseconds(10)) }
+        let editor = try XCTUnwrap(field.currentEditor() as? NSTextView)
+        let coordinator = try XCTUnwrap(field.delegate as? DocumentFindToolbar)
+        func search(_ string: String) async throws {
+            field.stringValue = string
+            coordinator.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: field))
+            XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(field.action), to: field.target, from: field))
+            for _ in 0..<100 where field.toolTip == nil { try await Task.sleep(for: .milliseconds(10)) }
+        }
+        try await search("cafe")
+        XCTAssertEqual(field.accessibilityHelp(), String(format: localized("toolbar.findCount"), 1, 2))
+        try await captureExploreWindow(window, named: "find-match")
+        XCTAssertGreaterThan(coordinator.expansionWidth, 0)
+        let visible = field.convert(field.bounds, to: nil)
+        XCTAssertLessThanOrEqual(visible.maxX, window.frame.width)
+        XCTAssertGreaterThanOrEqual(visible.minX, 0)
+        XCTAssertEqual(window.frame.width, 1180)
+        XCTAssertFalse(field.visibleRect.intersection(field.bounds).isEmpty)
+        try await search("موعد")
+        XCTAssertEqual(field.accessibilityHelp(), String(format: localized("toolbar.findCount"), 1, 1))
+        try await captureExploreWindow(window, named: "find-reversed")
+        try await search("book")
+        XCTAssertEqual(field.accessibilityHelp(), localized("toolbar.noMatch"))
+        try await captureExploreWindow(window, named: "find-miss")
+        XCTAssertTrue(
+            coordinator.control(field, textView: editor, doCommandBy: #selector(NSResponder.cancelOperation(_:))))
+        XCTAssertNil(field.currentEditor())
+        XCTAssertEqual(coordinator.expansionWidth, 0)
+        XCTAssertTrue(field.stringValue.isEmpty)
+        XCTAssertNil(field.accessibilityHelp())
+        XCTAssertTrue((window.firstResponder as? NSTextView)?.enclosingScrollView is ReaderView)
+        try await captureExploreWindow(window, named: "find-dismissed")
+        XCTAssertEqual(coordinator.expansionWidth, 0)
+        XCTAssertEqual(path.intrinsicContentSize.width, pathWidth)
+        XCTAssertNil(field.currentEditor())
+
+        // Exercise the toolbar's own entry point as well as the menu shortcut.
+        item.beginSearchInteraction()
+        for _ in 0..<100 where coordinator.expansionWidth == 0 { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertGreaterThan(coordinator.expansionWidth, 0)
+        try await captureExploreWindow(window, named: "find-native")
+        XCTAssertLessThanOrEqual(field.convert(field.bounds, to: nil).maxX, window.frame.width)
+        item.endSearchInteraction()
+        for _ in 0..<100 where coordinator.expansionWidth != 0 { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(coordinator.expansionWidth, 0)
     }
 
     func testAppearanceMenuTracksAllWindowsAndDefault() throws {

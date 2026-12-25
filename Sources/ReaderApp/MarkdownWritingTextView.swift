@@ -343,7 +343,7 @@ final class MarkdownWritingTextView: NSTextView {
             dismissExplore()
             if event.keyCode == 53 { return }
         }
-        if let chooser, trigger != nil, !hasMarkedText(),
+        if let chooser, chooser.isPresented, trigger != nil, !hasMarkedText(),
             event.modifierFlags.intersection([.shift, .option, .control, .command]).isEmpty
         {
             switch event.keyCode {
@@ -418,15 +418,17 @@ final class MarkdownWritingTextView: NSTextView {
             }
             return true
         }
+        trigger = range
         guard !choices.isEmpty else {
-            dismissChooser()
+            // A typo can be corrected with Backspace. Keep tracking the
+            // typed command, but never let a hidden row consume Return.
+            chooser?.hide()
             return
         }
         let anchor = firstRect(forCharacterRange: selectedRange(), actualRange: nil)
         if chooser == nil {
             chooser = MarkdownWritingChooser { [weak self] command in self?.choose(command) }
         }
-        trigger = range
         chooser?.show(choices, at: anchor, in: window)
     }
 

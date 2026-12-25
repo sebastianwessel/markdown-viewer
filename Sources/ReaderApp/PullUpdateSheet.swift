@@ -30,8 +30,7 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
         styleMask: [.titled, .resizable], backing: .buffered, defer: false)
     private let stack = NSStackView()
     private let title = NSTextField(labelWithString: pullUpdateString("title"))
-    private let status = NSTextField(wrappingLabelWithString: "")
-    private let statusIcon = NSImageView()
+    private let status = ReviewStatusLine(width: 470, outcomeIdentifier: "PullPublicationOutcome")
     private let summary = NSTextField()
     private let path = NSTextField(labelWithString: "")
     private var inspectedPath = ""
@@ -49,7 +48,6 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
     private let titleRow = NSStackView()
     private let topicCount = NSTextField(labelWithString: "")
     private var customMessage = false
-    private let progress = NSProgressIndicator.smallSpinner()
     private let cancel = NSButton(title: reviewString("Cancel"), target: nil, action: nil)
     private let primary = NSButton(title: pullUpdateString("publish"), target: nil, action: nil)
     private let session: DocumentReviewSession
@@ -186,18 +184,6 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
         title.font = ReviewSheetLayout.headingFont
         title.lineBreakMode = .byTruncatingMiddle
         title.isSelectable = true
-        status.isSelectable = true
-        status.preferredMaxLayoutWidth = 470
-        status.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        status.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        statusIcon.identifier = .init("PullPublicationOutcome")
-        statusIcon.setAccessibilityElement(false)
-        statusIcon.setContentCompressionResistancePriority(.required, for: .horizontal)
-        statusIcon.setContentHuggingPriority(.required, for: .horizontal)
-        statusIcon.isHidden = true
-        let feedback = NSStackView(views: [statusIcon, status])
-        feedback.alignment = .centerY
-        feedback.spacing = ReaderChrome.gap
         summary.placeholderString = pullUpdateString("summary")
         summary.setAccessibilityLabel(pullUpdateString("summary"))
         summary.usesSingleLineMode = true
@@ -213,8 +199,8 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
         linkedFile.action = #selector(includeLinked)
         ReviewSheetLayout.install(stack, in: panel)
         let buttons = ReviewSheetLayout.footer(
-            leading: [back, open, linkedFile], progress: progress, cancel: cancel, primary: primary)
-        for row in [title, feedback, buttons] as [NSView] {
+            leading: [back, open, linkedFile], cancel: cancel, primary: primary)
+        for row in [title, status, buttons] as [NSView] {
             addRow(row)
         }
     }
@@ -229,9 +215,7 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
         retryPreparation = nil
         primary.isHidden = true
         primary.title = pullUpdateString(creating ? "continue" : "publish")
-        statusIcon.isHidden = true
-        status.stringValue = pullUpdateString(creating ? "checkingBase" : "checking")
-        progress.indicate(status.stringValue)
+        status.working(pullUpdateString(creating ? "checkingBase" : "checking"))
         loading = Task {
             do {
                 let draft = try await prepare()
@@ -245,17 +229,15 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
                 guard !Task.isCancelled, let parent = panel.sheetParent else { return }
                 self.links = links
                 if !topics.parts.isEmpty { availableTopics = topics }
-                progress.indicate(nil)
                 show(draft, in: parent)
             } catch {
                 guard !Task.isCancelled, panel.sheetParent != nil else { return }
                 if let message = GitHubReviewError.retryableReadMessage(error) {
-                    progress.indicate(nil)
                     retryPreparation = prepare
                     primary.title = pullRequestString("retry")
                     primary.isHidden = false
                     panel.makeFirstResponder(primary)
-                    report(message)
+                    status.report(message)
                 } else {
                     fail(error)
                 }
@@ -606,51 +588,50 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
         guard !publishing, let preview else { return }
         primary.isEnabled = !preview.selection.isEmpty
         if localCommit == nil {
-            statusIcon.isHidden = true
             let eligibility =
                 preview.unsavedTabs > 0
                 ? String(format: pullUpdateString("unsavedTabs"), preview.unsavedTabs)
                 : pullUpdateString("eligible")
             let unsaved = preview.unsavedTabs > 0 ? " " + eligibility : ""
             if let topicSelection, preview.selection.isEmpty {
-                status.stringValue =
+                status.message =
                     commitTopicString(topicSelection.value.initialTopicMissing ? "unmatched" : "empty") + unsaved
             } else if topicSelection != nil
                 && (preview.topics.isEmpty
                     || preview.topics.contains(where: { !PullUpdatePreview.isValidSummary($0.message) }))
             {
                 primary.isEnabled = false
-                status.stringValue = commitTopicString("invalid")
+                status.message = commitTopicString("invalid")
             } else if preview.selection.isEmpty {
-                status.stringValue = pullUpdateString("chooseFiles") + " " + eligibility
+                status.message = pullUpdateString("chooseFiles") + " " + eligibility
             } else if !PullUpdatePreview.isValidSummary(message) {
                 primary.isEnabled = false
-                status.stringValue = pullRequestString("invalidSummary")
+                status.message = pullRequestString("invalidSummary")
             } else if let details {
                 if details.branch.lowercased() == preview.base.ref.lowercased()
                     || !PullCreationDetails.validBranch(details.branch)
                 {
                     primary.isEnabled = false
-                    status.stringValue = pullRequestString("invalidBranch")
+                    status.message = pullRequestString("invalidBranch")
                 } else if !details.isValid {
                     primary.isEnabled = false
-                    status.stringValue = pullRequestString("invalidDetails")
+                    status.message = pullRequestString("invalidDetails")
                 } else {
-                    status.stringValue =
+                    status.message =
                         topicSelection == nil ? pullUpdateString("createHelp") : commitTopicString("create")
                 }
             } else if topicSelection != nil {
-                status.stringValue = commitTopicString("explain") + unsaved
+                status.message = commitTopicString("explain") + unsaved
             } else {
                 let key = creating ? "chooseForBranch" : (preview.files.count == 1 ? "onlyFile" : "checkedFiles")
-                status.stringValue = pullUpdateString(key) + " " + eligibility
+                status.message = pullUpdateString(key) + " " + eligibility
             }
         }
         linkedFile.isHidden = true
         if let index = links?.missing(in: preview), localCommit == nil, primary.isEnabled {
             let path = preview.files[index].path
             let warning = String(format: handoffString("missingLinked"), path)
-            status.stringValue += " " + warning
+            status.message += " " + warning
             linkedFile.setAccessibilityHelp(warning)
             linkedFile.isHidden = writing
         }
@@ -704,17 +685,14 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
         summary.setPullFieldReadOnly(true)
         primary.isEnabled = false
         cancel.isEnabled = false
-        statusIcon.isHidden = true
-        status.stringValue = pullUpdateString(
+        let activity = pullUpdateString(
             creating ? (retry == nil ? "creating" : "retrying") : (retry == nil ? "publishing" : "pushing"))
-        if preview.topics.count > 1 && retry == nil { status.stringValue = commitTopicString("progress") }
-        progress.indicate(status.stringValue)
+        status.working(preview.topics.count > 1 && retry == nil ? commitTopicString("progress") : activity)
         Task {
             do {
                 let result = try await submit()
                 lastResult = result
                 publishing = false
-                progress.indicate(nil)
                 cancel.isEnabled = true
                 switch result {
                 case .created(let sha, let url):
@@ -762,14 +740,13 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
         // Closing can never undo a commit that already exists on this Mac.
         cancel.title = gitHubReviewString("Done")
         if refresh { inspect(row) }
-        report(key == "pending" && topicSelection != nil ? commitTopicString("retry") : description(key, sha))
+        status.report(key == "pending" && topicSelection != nil ? commitTopicString("retry") : description(key, sha))
         primary.title = pullUpdateString(retry)
         validate()
     }
 
     private func fail(_ error: Error) {
         publishing = false
-        progress.indicate(nil)
         let errorMessage =
             (error as? LocalizedError)?.errorDescription
             ?? (error as? GitHubReviewError)?.message ?? pullUpdateString("unavailable")
@@ -793,34 +770,20 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
             cancel.isEnabled = true
             integrityBar?.isHidden = false
             validate()
-            report(errorMessage)
+            status.report(errorMessage)
         } else {
             finish(errorMessage)
         }
     }
 
-    private enum Outcome { case attention, confirmed }
-
-    private func report(_ message: String, outcome: Outcome = .attention) {
-        statusIcon.image = NSImage(
-            systemSymbolName: outcome == .confirmed ? "checkmark.circle.fill" : "exclamationmark.triangle.fill",
-            accessibilityDescription: nil)
-        statusIcon.contentTintColor = outcome == .confirmed ? .systemGreen : .systemOrange
-        statusIcon.isHidden = false
-        status.stringValue = message
-        NSAccessibility.post(
-            element: status, notification: .announcementRequested,
-            userInfo: [.announcement: message, .priority: NSAccessibilityPriorityLevel.medium.rawValue])
-    }
-
-    private func finish(_ message: String, outcome: Outcome = .attention) {
+    private func finish(_ message: String, outcome: ReviewStatusLine.Outcome = .attention) {
         integrityBar?.stop()
         freezeSelection()
         fileList?.isEnabled = false
         preview = nil
         cancel.title = gitHubReviewString("Done")
         cancel.isEnabled = true
-        report(message, outcome: outcome)
+        status.report(message, outcome: outcome)
         primary.isHidden = true
         panel.makeFirstResponder(cancel)
     }

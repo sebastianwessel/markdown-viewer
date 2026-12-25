@@ -7,6 +7,20 @@ struct GitHubCommentBatch: Sendable {
     let items: [CommentItem]
     let messages: [UUID: String]
 
+    static func message(_ text: String?) -> String? {
+        guard let value = text?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty else { return nil }
+        return value
+    }
+
+    var canPreview: Bool {
+        !items.isEmpty && items.allSatisfy { Self.message(messages[$0.note.id]) != nil }
+    }
+
+    func availableCopy(for item: CommentItem) -> String? {
+        guard Self.message(messages[item.note.id]) == nil else { return nil }
+        return Self.message(item.note.comment)
+    }
+
     func prepare(root: URL) throws -> [ReviewDraft] {
         let project = root.standardizedFileURL.resolvingSymlinksInPath()
         guard !items.isEmpty, Set(items.map { $0.note.id }).count == items.count,
@@ -20,8 +34,7 @@ struct GitHubCommentBatch: Sendable {
             guard let path = CheckpointFile.path(of: url, in: project),
                 url.path.utf8.elementsEqual(url.resolvingSymlinksInPath().path.utf8),
                 ReaderView.isMarkdownFile(url), !item.note.resolved,
-                let message = messages[item.note.id]?.trimmingCharacters(in: .whitespacesAndNewlines),
-                !message.isEmpty
+                let message = Self.message(messages[item.note.id])
             else { throw GitHubReviewError.stale }
             var note = item.note
             note.comment = message
@@ -85,7 +98,10 @@ extension GitHubReviewClient {
 @MainActor
 final class GitHubCommentComposer: ObservableObject {
     let items: [CommentItem]
-    @Published var messages: [UUID: String] = [:]
+    @Published var messages: [UUID: String] = [:] {
+        didSet { didEdit?() }
+    }
+    var didEdit: (() -> Void)?
     private var destination: Int?
     private var saved: [Int: [UUID: String]] = [:]
     var batch: GitHubCommentBatch { GitHubCommentBatch(items: items, messages: messages) }
@@ -120,25 +136,31 @@ struct GitHubOutgoingComments: View {
                 ForEach(composer.items, id: \.note.id) { item in
                     let id = item.note.id
                     VStack(alignment: .leading, spacing: ReaderChrome.gap) {
-                        Text(verbatim: item.path).font(.headline).textSelection(.enabled)
-                        if !item.note.comment.isEmpty {
-                            Text(verbatim: item.note.comment).foregroundStyle(.secondary).textSelection(.enabled)
-                            if composer.messages[id, default: ""].isEmpty {
-                                Button(gitHubReviewString("copyText")) { composer.messages[id] = item.note.comment }
-                                    .buttonStyle(.link)
+                        HStack(alignment: .firstTextBaseline) {
+                            Text(verbatim: item.path).font(.headline).textSelection(.enabled)
+                                .lineLimit(1).truncationMode(.middle).help(item.path)
+                            Spacer(minLength: ReaderChrome.gap)
+                            if let copy = composer.batch.availableCopy(for: item) {
+                                Button(gitHubReviewString("copyText")) { composer.messages[id] = copy }
+                                    .buttonStyle(.link).fixedSize()
+                                    .accessibilityHint(item.path)
                             }
-                        } else {
-                            Text(verbatim: item.note.anchor.quote).foregroundStyle(.secondary).textSelection(.enabled)
                         }
+                        Text(verbatim: GitHubCommentBatch.message(item.note.comment) ?? item.note.anchor.quote)
+                            .foregroundStyle(.secondary).textSelection(.enabled)
                         TextField(
                             gitHubReviewString("teamMessage"),
                             text: Binding(get: { composer.messages[id] ?? "" }, set: { composer.messages[id] = $0 }),
                             axis: .vertical
                         )
                         .textFieldStyle(.roundedBorder).lineLimit(2...8)
+                        // The native bezel and keyboard focus ring draw outside
+                        // the text bounds. Keep them inside the scrollable clip.
+                        .padding(.leading, ReaderChrome.gap / 2)
+                        .padding(.bottom, ReaderChrome.gap / 2)
                         .accessibilityLabel(gitHubReviewString("teamMessage") + " · " + item.path)
                     }
-                    Divider()
+                    if id != composer.items.last?.note.id { Divider() }
                 }
             }.padding(.trailing, ReaderChrome.gap)
         }

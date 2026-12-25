@@ -28,6 +28,17 @@ enum MarkdownInsertController {
 
 @MainActor
 final class InsertSheet: NSObject, NSTextFieldDelegate, NSTextViewDelegate {
+    final class Preview: NSImageView {
+        var refreshDiagram: (() -> Void)?
+
+        override func viewDidChangeEffectiveAppearance() {
+            super.viewDidChangeEffectiveAppearance()
+            // Mermaid uses a theme-specific PDF. Local images retain their
+            // original colors, and pending renders use the latest appearance.
+            if image != nil { refreshDiagram?() }
+        }
+    }
+
     let panel = NSPanel(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: false)
     let kind: MarkdownInsertController.Kind
     let document: URL?
@@ -41,7 +52,7 @@ final class InsertSheet: NSObject, NSTextFieldDelegate, NSTextViewDelegate {
     let label = NSTextField()
     let linkTitle = NSTextField()
     private var originalLink: MarkdownInsertLink?
-    let preview = NSImageView()
+    let preview = Preview()
     let code = NSTextView()
     var grid: InsertTableGrid?
     var templates: [String] = []
@@ -228,6 +239,7 @@ final class InsertSheet: NSObject, NSTextFieldDelegate, NSTextViewDelegate {
         code.setAccessibilityLabel(insertString("Mermaid Source"))
         preview.imageScaling = .scaleProportionallyUpOrDown
         preview.setAccessibilityLabel(insertString("Diagram Preview"))
+        preview.refreshDiagram = { [weak self] in self?.update() }
         let split = NSStackView(views: [scroll, preview])
         split.distribution = .fillEqually
         split.spacing = ReaderChrome.inset

@@ -169,6 +169,25 @@ final class MarkdownInsertTests: XCTestCase {
         XCTAssertNil(MarkdownInsertDiagram.markdown("graph TD\n```\nOther block"))
     }
 
+    func testDiagramPreviewFollowsAppearanceWithoutChangingSource() async throws {
+        _ = NSApplication.shared
+        let sheet = InsertSheet(.mermaid, url: nil, selection: "flowchart LR\nA --> B")
+        defer { sheet.panel.orderOut(nil) }
+        let source = sheet.code.string
+        sheet.panel.appearance = NSAppearance(named: .aqua)
+        sheet.panel.orderFront(nil)
+        await sheet.rendering?.value
+        let light = try XCTUnwrap(sheet.preview.image?.tiffRepresentation)
+        sheet.panel.appearance = NSAppearance(named: .darkAqua)
+        sheet.panel.displayIfNeeded()
+        await sheet.rendering?.value
+        let dark = try XCTUnwrap(sheet.preview.image?.tiffRepresentation)
+        XCTAssertNotEqual(light, dark)
+        XCTAssertEqual(sheet.code.string, source)
+        XCTAssertTrue(sheet.warningIcon.isHidden)
+        try await captureExploreWindow(sheet.panel, named: "insert-diagram-appearance")
+    }
+
     func testImageSheetPreviewsLocalAssetAndReturnsMarkdown() async throws {
         _ = NSApplication.shared
         let examples = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
@@ -228,7 +247,14 @@ final class MarkdownInsertTests: XCTestCase {
                 XCTAssertFalse(sheet.address.frame.intersects(browse.frame))
                 XCTAssertGreaterThanOrEqual(browse.bounds.width, browse.intrinsicContentSize.width)
                 XCTAssertGreaterThanOrEqual(end.width, sheet.address.intrinsicContentSize.width)
-                XCTAssertEqual(sheet.label.convert(sheet.label.bounds, to: root).minX, end.minX, accuracy: 1)
+                let label = sheet.label.convert(sheet.label.bounds, to: root)
+                if row.userInterfaceLayoutDirection == .rightToLeft {
+                    XCTAssertEqual(label.maxX, end.maxX, accuracy: 1)
+                    XCTAssertLessThanOrEqual(browse.frame.maxX, sheet.address.frame.minX)
+                } else {
+                    XCTAssertEqual(label.minX, end.minX, accuracy: 1)
+                    XCTAssertLessThanOrEqual(sheet.address.frame.maxX, browse.frame.minX)
+                }
             case .table:
                 let grid = try XCTUnwrap(sheet.grid)
                 let fields = try XCTUnwrap(grid.firstField?.superview).subviews.compactMap { $0 as? NSTextField }
@@ -285,6 +311,49 @@ extension MarkdownInsertTests {
         XCTAssertNil(match("code", kind: .link))
         XCTAssertNil(match("assets", kind: .link))
         XCTAssertEqual(MarkdownWritingChooser.commands(matching: "mer", allowInsert: true).first?.shortcut, "mermaid")
+    }
+
+    func testAddingTableCellsRevealsNewContentWithoutLosingPosition() async throws {
+        _ = NSApplication.shared
+        let sheet = InsertSheet(.table, url: nil, selection: "", available: NSSize(width: 520, height: 340))
+        defer { sheet.panel.orderOut(nil) }
+        sheet.panel.contentView?.layoutSubtreeIfNeeded()
+        let grid = try XCTUnwrap(sheet.grid)
+        let canvas = try XCTUnwrap(grid.firstField?.superview)
+        let steppers = grid.controls.arrangedSubviews.compactMap { $0 as? NSStepper }
+        let columns = try XCTUnwrap(steppers.first)
+        let rows = try XCTUnwrap(steppers.last)
+        func grow(_ stepper: NSStepper, to count: Int) throws {
+            stepper.integerValue = count
+            XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(stepper.action), to: stepper.target, from: stepper))
+            sheet.panel.contentView?.layoutSubtreeIfNeeded()
+        }
+        grid.firstField?.stringValue = "Interval"
+        try grow(columns, to: 5)
+        let lastHeader = try XCTUnwrap(
+            canvas.subviews.compactMap { $0 as? NSTextField }.first {
+                $0.placeholderString == String(format: insertString("Header %ld"), 5)
+            })
+        XCTAssertTrue(canvas.visibleRect.contains(lastHeader.frame))
+        for menu in canvas.subviews.compactMap({ $0 as? NSPopUpButton }) where menu.frame.intersects(canvas.visibleRect)
+        {
+            XCTAssertTrue(canvas.visibleRect.contains(menu.frame))
+        }
+        lastHeader.stringValue = "Notes"
+        try await captureExploreWindow(sheet.panel, named: "insert-table-column")
+        let x = canvas.visibleRect.minX
+        try grow(rows, to: 8)
+        let lastCell = try XCTUnwrap(canvas.subviews.compactMap { $0 as? NSTextField }.last)
+        XCTAssertTrue(canvas.visibleRect.contains(lastCell.frame))
+        XCTAssertEqual(canvas.visibleRect.minX, x)
+        lastCell.stringValue = "Check access"
+        let y = canvas.visibleRect.minY
+        try grow(columns, to: 6)
+        XCTAssertEqual(canvas.visibleRect.minY, y)
+        XCTAssertTrue(canvas.visibleRect.contains(lastCell.frame))
+        XCTAssertEqual(grid.source.cells[0][0], "Interval")
+        XCTAssertEqual(grid.source.cells[0][4], "Notes")
+        XCTAssertEqual(grid.source.cells[8][4], "Check access")
     }
 
     func testGridTabOrderInBothDirections() throws {

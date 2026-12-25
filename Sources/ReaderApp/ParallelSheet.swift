@@ -58,7 +58,9 @@
         private(set) var task: Task<Void, Never>?
         private(set) var problem: String?
         private(set) var stale = false
-        private(set) var question: String?
+        private(set) var drafting: ParallelFinding.ID?
+        private var wording = [ParallelFinding.ID: String]()
+        var question: String? { drafting.flatMap { wording[$0] } }
         private(set) var copied = false
         var open: String?
         var confirmed = Set<String>()
@@ -67,7 +69,8 @@
 
         private func clearReport() {
             source = nil
-            question = nil
+            drafting = nil
+            wording.removeAll()
             copied = false
             result = nil
             evidence = nil
@@ -123,8 +126,8 @@
                 source = nil
                 return
             }
-            if question != nil {
-                question = nil
+            if drafting != nil {
+                drafting = nil
                 copied = false
                 return
             }
@@ -162,8 +165,12 @@
             }
         }
 
+        var canCopy: Bool {
+            !stale && task == nil && source == nil && !copied && question?.contains { !$0.isWhitespace } == true
+        }
+
         func copy(_ text: String) {
-            guard let result, let selected, text == question, !stale else { return }
+            guard canCopy, let result, let selected, text == question else { return }
             start { [self] in
                 _ = try await context.verify(selected, expected: result.b, login: login, client: client)
                 try Task.checkCancellation()
@@ -179,10 +186,21 @@
             guard task == nil, !stale, let finding = evidence?.findings.first(where: { $0.id == id })
             else { return }
             copied = false
-            question = parallelString(finding.topic + "Question")
+            open = id
+            drafting = id
+            guard wording[id] == nil else { return }
             if finding.topic == "training", let expected = finding.observations.last?.expected {
-                question = String(format: parallelString("exerciseQuestion"), isolated(expected))
+                wording[id] = String(format: parallelString("exerciseQuestion"), isolated(expected))
+            } else {
+                wording[id] = parallelString(finding.topic + "Question")
             }
+        }
+
+        func revise(_ text: String, for id: ParallelFinding.ID) {
+            guard drafting == id, task == nil, !stale, source == nil, wording[id] != text else { return }
+            wording[id] = text
+            problem = nil
+            copied = false
         }
     }
 
@@ -229,15 +247,10 @@
                     ParallelSource(
                         view: result.views[source.index], label: result.viewStages[source.index].title,
                         path: source.path, line: source.line)
-                } else if let question = inspection.question {
-                    ScrollView {
-                        Text(verbatim: question).textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    if inspection.copied {
-                        Label(assistantString("Copied to the clipboard."), systemImage: "checkmark.circle")
-                            .foregroundStyle(.secondary)
-                    }
+                } else if let topic = inspection.drafting, let result = inspection.result,
+                    let finding = inspection.evidence?.findings.first(where: { $0.id == topic })
+                {
+                    questionEditor(for: finding, in: result)
                 } else if let result = inspection.result, let evidence = inspection.evidence {
                     report(result, evidence)
                 } else if inspection.task != nil {
@@ -267,10 +280,10 @@
                             back.fixedSize()
                             back.labelStyle(.iconOnly).help(localized("Back", table: "ReviewWorkspace"))
                         }
-                        if let question = inspection.question {
+                        if let question = inspection.question, inspection.source == nil {
                             Button(assistantString("Copy Question"), systemImage: "doc.on.doc") {
                                 inspection.copy(question)
-                            }.disabled(inspection.copied)
+                            }.buttonStyle(.borderedProminent).disabled(!inspection.canCopy)
                         } else if inspection.source == nil, let selected = inspection.selected {
                             Button(pullRequestString("refresh"), systemImage: "arrow.clockwise") {
                                 inspection.compare(selected)
@@ -288,6 +301,35 @@
             .padding(18)
             .frame(minWidth: ParallelSheet.minimum.width, minHeight: ParallelSheet.minimum.height)
             .onDisappear { inspection.stop() }
+        }
+
+        @ViewBuilder private func questionEditor(for finding: ParallelFinding, in comparison: ParallelComparison)
+            -> some View
+        {
+            if let index = finding.observations.lastIndex(where: { !$0.sources.isEmpty }) {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 4) {
+                        citations(finding.observations[index], comparison, index)
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                .disabled(inspection.task != nil)
+            }
+            let question = Binding(
+                get: { inspection.question ?? "" },
+                set: { inspection.revise($0, for: finding.id) })
+            TextEditor(text: question)
+                .scrollContentBackground(.hidden).padding(8)
+                .frame(minHeight: 72)
+                .background(.background, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(.separator))
+                .accessibilityLabel(assistantString("Question"))
+                .disabled(inspection.task != nil)
+                .id(finding.id)
+            if inspection.copied {
+                Label(assistantString("Copied to the clipboard."), systemImage: "checkmark.circle")
+                    .foregroundStyle(.secondary)
+            }
         }
 
         private func revision(_ stage: ParallelComparison.Stage, _ name: String) -> some View {
@@ -513,8 +555,14 @@
 
         var body: some View {
             VStack(alignment: .leading) {
-                Text(verbatim: isolated(label) + " · " + isolated(view.blobs[path] ?? ""))
-                    .font(.caption.monospaced()).textSelection(.enabled)
+                HStack(spacing: 6) {
+                    Text(verbatim: label).font(.callout.weight(.medium))
+                    if let oid = view.blobs[path] {
+                        Text(verbatim: String(oid.prefix(12)))
+                            .font(.caption.monospaced()).foregroundStyle(.secondary)
+                            .textSelection(.enabled).help(oid).accessibilityLabel(Text(verbatim: oid))
+                    }
+                }
                 ScrollViewReader { proxy in
                     let lines = (view.texts[path] ?? "").components(separatedBy: "\n")
                     ScrollView {

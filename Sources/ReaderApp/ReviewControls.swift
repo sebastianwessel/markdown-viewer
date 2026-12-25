@@ -18,6 +18,65 @@ extension NSProgressIndicator {
     }
 }
 
+/// Keep the operation, progress and outcome together without shifting the
+/// buttons when a check starts. The text also conveys the result without color.
+@MainActor
+final class ReviewStatusLine: NSStackView {
+    enum Outcome { case attention, confirmed }
+
+    private let icon = NSImageView()
+    private let progress = NSProgressIndicator.smallSpinner()
+    private let label = NSTextField(wrappingLabelWithString: "")
+
+    init(width: CGFloat, outcomeIdentifier: String) {
+        super.init(frame: .zero)
+        alignment = .centerY
+        spacing = ReaderChrome.gap
+        icon.identifier = .init(outcomeIdentifier)
+        icon.setAccessibilityElement(false)
+        icon.isHidden = true
+        for accessory in [icon, progress] as [NSView] {
+            accessory.setContentCompressionResistancePriority(.required, for: .horizontal)
+            accessory.setContentHuggingPriority(.required, for: .horizontal)
+            addArrangedSubview(accessory)
+        }
+        label.isSelectable = true
+        label.preferredMaxLayoutWidth = width
+        label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        label.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        addArrangedSubview(label)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    var message: String {
+        get { label.stringValue }
+        set {
+            icon.isHidden = true
+            if !progress.isHidden { progress.indicate(nil) }
+            if label.stringValue != newValue { label.stringValue = newValue }
+        }
+    }
+
+    func working(_ activity: String) {
+        icon.isHidden = true
+        label.stringValue = activity
+        progress.indicate(activity)
+    }
+
+    func report(_ message: String, outcome: Outcome = .attention) {
+        self.message = message
+        icon.image = NSImage(
+            systemSymbolName: outcome == .confirmed ? "checkmark.circle.fill" : "exclamationmark.triangle.fill",
+            accessibilityDescription: nil)
+        icon.contentTintColor = outcome == .confirmed ? .systemGreen : .systemOrange
+        icon.isHidden = false
+        NSAccessibility.post(
+            element: label, notification: .announcementRequested,
+            userInfo: [.announcement: message, .priority: NSAccessibilityPriorityLevel.medium.rawValue])
+    }
+}
+
 extension NSAlert {
     /// Keep Escape available and never let Return discard a draft or delete a review.
     static func reviewConfirmation(

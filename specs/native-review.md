@@ -4,6 +4,19 @@ December 21, 2026 · Direct build and offline App Store rehearsal
 
 This review compares the app’s main journeys with the [design guide](design.md) and [acceptance scenarios](acceptance.yaml). [Verification](verification.md) records completed checks.
 
+## Inspect and act
+
+25 December 2026 · Direct build · [Verification](verification.md#inspect-and-act)
+
+| Task | Where people could get stuck | Revised interaction |
+| --- | --- | --- |
+| Find a phrase | A translated search field crowded its neighbor. A late focus change could reclaim the keyboard. | Shorten the path while searching. Show the count beside the query. Escape restores the page and its path. |
+| Check a deadline | The reader had to switch versions and remember the previous value. A minus sign looked like a negative number. | Pair named versions under the same field. Keep the full headers available. |
+| Add to a table | New cells could land just beyond the visible edge. | Reveal the new cells, preserve alignment and warn before dropping text. |
+| Inspect a small figure | The displayed percentage could clip. The pan cursor could outlive the need for it. | Give actions priority. Refresh zoom and cursor availability on resize and appearance changes. |
+| Ask about a conflict | The source visit displaced the question. | Show the cited line above the editable question. Back restores the wording. Copy only when current. |
+| Share a comment | An empty draft looked ready for preview. A pending review could appear to offer submission. | Offer the comment wording beside its source. Require a message for each item. Keep checking, sending and delivery outcomes distinct. |
+
 ## Actions and recovery
 
 25 December 2026 · Direct build · [Verification](verification.md#actions-and-recovery)

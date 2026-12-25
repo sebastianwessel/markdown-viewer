@@ -407,6 +407,7 @@ final class NavigationStateCoherenceTests: XCTestCase {
         window.contentView?.layoutSubtreeIfNeeded()
         command.tag = NSTextFinder.Action.showFindInterface.rawValue
         controller.findInDocument(command)
+        try await waitUntil { field.currentEditor() != nil }
         XCTAssertTrue(try XCTUnwrap(field.currentEditor()) === window.firstResponder)
         command.tag = NSTextFinder.Action.nextMatch.rawValue
         find("After", in: controller.reader)

@@ -174,7 +174,7 @@ Both views complete `**`, `__`, `~~`, backticks, brackets, parentheses and brace
 
 Select text and press **⌘B** for bold or **⌘I** for italic. Extra spaces around the selection stay outside the marks. Choose **Format → Heading** or press **⌥⌘1** through **⌥⌘6** to set a heading level. **Format** also offers lists, quotes and code blocks.
 
-Type `/` at the start of a line or after a space to browse commands. Type a few letters to filter, use the arrow keys to choose, then press **Return** or **Tab**. **Escape** closes the list and keeps what you typed.
+Type `/` at the start of a line or after a space to browse commands. If a typo hides the menu, delete the extra letters to see matches again. Type a few letters to filter, use the arrow keys to choose, then press **Return** or **Tab**. **Escape** closes the list and keeps what you typed.
 
 Use **Format** to underline text, set superscripts or subscripts and label a keyboard key. Select the same text and choose the command again to remove the formatting.
 
@@ -185,7 +185,7 @@ Use the **Insert** button (+) for these additions. You can also find them in **F
 - **Divider** (`/divider`) separates sections with a horizontal line. **Inline Math** (`/formula`) wraps a TeX expression in dollar signs. The expression stays selectable as TeX.
 
 - **Link** (⌘K) adds a destination to selected words. Try a web address, `#heading` or `guide.md`. Hover over a link to check its destination. Select part of its label and press **⌘K** to edit the text, address or optional title. You can also edit an image title with **Image**.
-- **Table** lets you fill in headers and cells and align each column. Reducing the rows or columns hides cells until you apply the change. If a hidden cell contains text, a warning appears. Restore the previous size before applying to bring the text back. A blank table opens in its first header in **Live**. Use **Tab** and **Shift-Tab** to select the next or previous cell. Type to replace its contents. **Source** shows the pipes and column alignment markers. You can also start by selecting tab-separated text.
+- **Table** lets you fill in headers and cells and align each column. Adding a row or column brings the new cells into view. Reducing the rows or columns hides cells until you apply the change. If a hidden cell contains text, a warning appears. Restore the previous size before applying to bring the text back. A blank table opens in its first header in **Live**. Use **Tab** and **Shift-Tab** to select the next or previous cell. Type to replace its contents. **Source** shows the pipes and column alignment markers. You can also start by selecting tab-separated text.
 - **Image** adds a reference and alternative text. Save the document first to choose a local image in the same folder or a subfolder.
 - **Mermaid Diagram** offers flowchart, sequence and state templates. Enter the diagram code without backticks and check the preview. You can still insert the source if the diagram can’t render.
 
@@ -384,7 +384,7 @@ Results use saved pages on this Mac. Search for discussions separately in **Comm
 
 Press **⌘F** and type a phrase, or select text and press **⌘E** to use it for Find. In a split comparison, click the version to search first. Find defaults to **Current**, or **Previous** for a removed file. Switching files clears the query. Returning from Edit to the same file keeps it.
 
-Find ignores case and accents, so `cafe` also finds `Café`. Press **Return** or **⌘G** for the next match and **Shift-Return** or **⇧⌘G** for the previous one. Search wraps. If a long search leaves no room for the count, pause over the search field to see it. A count of **999+** means you can keep searching or narrow the query. Press **Escape** to clear the search and return to the text.
+Find ignores case and accents, so `cafe` also finds `Café`. Press **Return** or **⌘G** for the next match and **Shift-Return** or **⇧⌘G** for the previous one. Search wraps. A **0** means there’s no match. The document keeps your previous selection. If a long search leaves no room for the count, pause over the search field to see it. A count of **999+** means you can keep searching or narrow the query. Press **Escape** to clear the search and return to the text.
 
 Click the draft, an Assistant reply, a review preview or a GitHub review before pressing **⌘F** to search just that view. In the draft, use **Edit → Find and Replace…** (⌥⌘F) to change matches.
 
@@ -394,7 +394,7 @@ Move the pointer over an unlinked image or Mermaid diagram to reveal its control
 
 To copy an image or diagram, Control-click it and choose **Copy**, or focus it and press **⌘C**. To copy the Mermaid source instead, switch to **Source** in Edit.
 
-Choose **Open in Separate Window** to inspect the item alongside the document. The inspector centers the whole item and fits it to the available space as you resize the window. After zooming manually, use **Zoom to Fit** to resume automatic fitting.
+Choose **Open in Separate Window** to inspect the item alongside the document. The inspector centers the whole item and fits it to the available space as you resize the window. After zooming manually, the percentage shows the scale when there’s room. Resizing keeps that scale. Use **Zoom to Fit** or press **0** to resume automatic fitting.
 
 Use the item's **Toggle Full Screen** control to fill the screen. If you enter from the page, leaving full screen takes you back to the page. If you enter from a separate inspector, leaving full screen takes you back to that inspector.
 
@@ -442,7 +442,7 @@ For example, check a question in the setup guide and another in the runbook. Cho
 
 ### Send a question without changing the document
 
-In a connected GitHub project, select comments and choose **Prepare PR comment…**. For one comment, point to the row or focus it with the keyboard. The same actions are in its **…** menu. Check the destination. A private note starts with an empty message to the team. Write a new question or choose **Use comment text**. Review requests start with a copy you can edit. Closing the sheet discards unsent copies.
+In a connected GitHub project, select comments and choose **Prepare PR comment…**. For one comment, point to the row or focus it with the keyboard. The same actions are in its **…** menu. Check the destination. A private note starts with an empty message to the team. Write a new question or choose **Use comment text**. Review requests start with a copy you can edit. Give each selected comment a message to enable **Review preview**. Closing the sheet discards unsent copies.
 
 Inspect the messages and matching lines in the preview. Include any unmatched messages in the summary only if you want to share them. **Submit Review** publishes the review. **Create Pending Review** sends it to GitHub for you to finish there. Both leave the original local comments open on this Mac.
 
@@ -566,7 +566,9 @@ Green bands widen toward additions. Red bands narrow where text was removed. Blu
 
 The pages scroll together. Long edits and different line wrapping can put corresponding lines at different heights. Rendered pages load relative images from your working copy. Back and Forward remember the comparison and reading position.
 
-In a rendered comparison, select **Document properties changed** in the change list to inspect both versions of the YAML front matter. When one page shows raw Markdown, look for YAML changes in the source. The **Changed files** list includes added, changed, renamed and deleted Markdown documents for this comparison. Selecting a file opens its comparison and keeps both selected branches. Use **View → Refresh Changes** after saving local edits, committing, or fetching an updated target branch. While loading, the comparison reports progress instead of showing the preceding file’s revisions, and the tree updates to the selected target. Click **Read** or press **⇧⌘D** again to return to reading. The original reading position is restored. Files unavailable in the working copy can still be reviewed using Git, but Open in Editor and Share are unavailable for them.
+In a rendered comparison, select **Document properties changed** in the change list. When the reader can match fields, **Changes** shows the earlier and current values together. Look for the full field name, such as **international › deadline**. Choose **Previous** or **Current** to inspect the full list and expand nested groups. For differences in comments, spacing or headers the reader can’t match, compare the Markdown source.
+
+When one page shows raw Markdown, look for YAML changes in the source. The **Changed files** list includes added, changed, renamed and deleted Markdown documents for this comparison. Selecting a file opens its comparison and keeps both selected branches. Use **View → Refresh Changes** after saving local edits, committing, or fetching an updated target branch. While loading, the comparison reports progress instead of showing the preceding file’s revisions, and the tree updates to the selected target. Click **Read** or press **⇧⌘D** again to return to reading. The original reading position is restored. Files unavailable in the working copy can still be reviewed using Git, but Open in Editor and Share are unavailable for them.
 
 ### Submit a GitHub review
 
@@ -578,7 +580,7 @@ For a GitHub.com project with an SSH or HTTPS `origin`, install [GitHub CLI](htt
 4. To offer a replacement, choose **Suggest Changes…** and a matching **Current** comment. Edit the complete lines, keeping the surrounding text you want to preserve. Choose **Add Suggestion** to attach the change. Clearing the replacement changes the action to **Suggest Deletion**. This asks the author to remove those lines. To withdraw it before sending, choose **Remove Suggestion**. Closing the sheet discards unsent replacements.
 5. Choose **Submit Review** to publish the comments together. This leaves approval and change requests to you. To finish later on GitHub, select **Save as a pending review instead** and choose **Create Pending Review**.
 
-If the comparison changed, reopen the PR and check the new version. If GitHub didn’t confirm delivery, check **Open on GitHub** before trying again. Delivered requests are unchecked. Your local notes stay open. Without a signed-in GitHub CLI, use **Copy Markdown** in Prepare Review to share selected feedback manually.
+If the comparison changed, reopen the PR and check the new version. If GitHub already has a pending review, choose **Open on GitHub** to finish it. If GitHub didn’t confirm delivery, check the pull request there before trying again. Delivered requests are unchecked. Your local notes stay open. Without a signed-in GitHub CLI, use **Copy Markdown** in Prepare Review to share selected feedback manually.
 
 ### Review the important changes first
 
@@ -626,7 +628,7 @@ For a branch with multiple changed Markdown files, open **Review → Show Change
 
 In a branch comparison, choose **Review → Check Together…** and select a second branch. For a pull request, load the open requests from GitHub and pick another targeting the same revision. Both heads must already be available locally.
 
-The **Target** is the version that would receive both changes. **Change 1** is the one you opened. **Change 2** is the one you selected. Compare either change with **Together** and open a source to read the cited lines. **Only together** identifies a problem that first appears when both changes land. For example, one author could remove a page while another adds a link to it. Inspect the sources before copying a question. Copying leaves the question on your clipboard for you to share. Starting another check clears the previous result. If the pull request has changed, reopen it before continuing. A possible relationship between two exercises still needs your judgment.
+The **Target** is the version that would receive both changes. **Change 1** is the one you opened. **Change 2** is the one you selected. Compare either change with **Together** and open a source to read the cited lines. **Only together** identifies a problem that first appears when both changes land. For example, one author could remove a page while another adds a link to it. Choose **Draft a question** to edit the suggested wording beside the relevant passage. Open the source and use **Back** to return to your draft. **Copy Question** puts the wording on your clipboard for you to share. Starting another check clears the previous result. If the pull request has changed, reopen it before continuing. A possible relationship between two exercises still needs your judgment.
 
 A Git conflict, dependent branches, missing history or a partial check can limit the result. Return to Compare for the whole change. The preview leaves your branch, working files, index and GitHub reviews alone.
 

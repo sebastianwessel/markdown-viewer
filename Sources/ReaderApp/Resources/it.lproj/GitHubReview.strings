@@ -20,6 +20,8 @@
 "includeSummary" = "Includi nel riepilogo i commenti senza riga corrispondente (%ld)";
 "noFeedback" = "Seleziona almeno una richiesta aperta da condividere con questa pull request.";
 "noLines" = "Nessun commento corrisponde alle righe del confronto. Includili nel riepilogo per vederli qui.";
+"savingDraft" = "Salvataggio della bozza di revisione su GitHub…";
+"sendingReview" = "Invio della revisione a GitHub…";
 "created" = "Revisione in sospeso. Apri GitHub per controllarla e inviarla.";
 "missingCLI" = "GitHub CLI è assente o non verificabile. Apri Impostazioni → Strumenti per controllare l’installazione.";
 "missingGit" = "Git non disponibile. Apri Impostazioni → Strumenti per verificare i Command Line Tools di Apple.";

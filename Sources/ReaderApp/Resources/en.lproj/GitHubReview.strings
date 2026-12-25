@@ -20,6 +20,8 @@
 "includeSummary" = "Include comments without a matching line in the summary (%ld)";
 "noFeedback" = "Select at least one open request to share with this pull request.";
 "noLines" = "No comments match lines in this diff. Include them in the summary to preview them here.";
+"savingDraft" = "Saving the pending review on GitHub…";
+"sendingReview" = "Sending the review to GitHub…";
 "created" = "Your review is pending. Open GitHub to check and submit it.";
 "missingCLI" = "GitHub CLI is missing or couldn’t be verified. Open Settings → Tools to check the installation.";
 "missingGit" = "Git is unavailable. Open Settings → Tools to check Apple’s Command Line Tools.";

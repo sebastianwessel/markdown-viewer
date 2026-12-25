@@ -20,6 +20,8 @@
 "includeSummary" = "在摘要中包含没有匹配行的评论（%ld 条）";
 "noFeedback" = "请至少选择一项未解决的请求，与此拉取请求一起共享。";
 "noLines" = "没有与差异行匹配的评论。将其纳入摘要即可在此预览。";
+"savingDraft" = "正在将待提交的审查保存到 GitHub…";
+"sendingReview" = "正在向 GitHub 发送审查…";
 "created" = "审查待提交。请打开 GitHub 检查并提交。";
 "missingCLI" = "找不到 GitHub CLI 或无法验证。请打开“设置”→“工具”检查安装情况。";
 "missingGit" = "Git 不可用。请打开“设置”→“工具”检查 Apple 命令行工具。";

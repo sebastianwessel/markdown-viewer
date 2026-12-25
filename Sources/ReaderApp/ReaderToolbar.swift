@@ -39,6 +39,8 @@ final class ReaderToolbar: NSObject, NSToolbarDelegate {
         self.comment = comment
         documentActions = DocumentActionToolbar(reader: reader)
         super.init()
+        (window as? ReaderHostWindow)?.documentFind = find
+        find.onFocusChange = { [weak self] in self?.updateNavigationLayout() }
         // When Files reopens, AppKit can assign its final width after the
         // split resize notification. Observe the actual column as well.
         let sidebar = files.viewController.view
@@ -293,7 +295,9 @@ final class ReaderToolbar: NSObject, NSToolbarDelegate {
         let fullHeight = window.frame.width - sidebar >= 650
         if contents.allowsFullHeightLayout != fullHeight { contents.allowsFullHeightLayout = fullHeight }
         let windowButtons: CGFloat = 84
-        let available = window.frame.width - max(windowButtons, fullHeight ? sidebar : 0)
+        // The native search item expands even when a translated toolbar is
+        // already full. Give it space before its clear button reaches overflow.
+        let available = window.frame.width - max(windowButtons, fullHeight ? sidebar : 0) - find.expansionWidth
         // Keep the destination labels when they fit. In narrow windows
         // collapse the secondary file picker before the main navigation.
         let hasFileToolbar = changesItem != nil

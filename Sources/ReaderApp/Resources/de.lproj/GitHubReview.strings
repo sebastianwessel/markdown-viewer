@@ -20,6 +20,8 @@
 "includeSummary" = "Kommentare ohne passende Zeile zusammenfassen (%ld)";
 "noFeedback" = "Wähle mindestens eine offene Anfrage für diesen Pull Request aus.";
 "noLines" = "Kein Kommentar passt zu einer Zeile im Vergleich. Wähle die Zusammenfassung aus, um die Kommentare hier zu prüfen.";
+"savingDraft" = "Review-Entwurf wird auf GitHub gespeichert …";
+"sendingReview" = "Review wird an GitHub gesendet …";
 "created" = "Dein Entwurf ist auf GitHub gespeichert. Öffne GitHub, um ihn zu prüfen und abzuschicken.";
 "missingCLI" = "GitHub CLI fehlt oder konnte nicht verifiziert werden. Prüfe die Installation unter Einstellungen → Tools.";
 "missingGit" = "Git ist nicht verfügbar. Prüfe die Command Line Tools von Apple unter Einstellungen → Tools.";
