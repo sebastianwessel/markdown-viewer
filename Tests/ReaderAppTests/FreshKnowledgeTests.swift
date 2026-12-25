@@ -90,6 +90,10 @@ final class FreshKnowledgeTests: XCTestCase {
         try await evaluate("transfer", expected: 9)
     }
 
+    func testTransferRetrievalWithoutLanguageModels() async throws {
+        try await evaluate("transfer", expected: 9, useLanguageModels: false)
+    }
+
     func testFreshRetrieval() async throws {
         try await evaluate("fresh", expected: 25)
     }
@@ -98,7 +102,7 @@ final class FreshKnowledgeTests: XCTestCase {
         try await evaluate("blind", expected: 12)
     }
 
-    private func evaluate(_ library: String, expected: Int) async throws {
+    private func evaluate(_ library: String, expected: Int, useLanguageModels: Bool = true) async throws {
         var count = 0
         var needed = 0
         var hits = 0
@@ -112,9 +116,13 @@ final class FreshKnowledgeTests: XCTestCase {
             let text = String(decoding: bytes, as: UTF8.self)
             let span = NSRange(try XCTUnwrap(text.range(of: sample.question)), in: text)
             let start = ProcessInfo.processInfo.systemUptime
+            let context = AssistantRelatedContext(
+                document: sample.file, source: text, root: sample.root, included: [sample.file])
             let index = try RelatedPassageIndex.scan(
-                root: sample.root, document: sample.file, source: text,
-                focus: sample.question, focusRange: span, includeAdditional: true, includeOrigin: true)
+                context, focus: sample.question, focusRange: span, forAssistant: false,
+                includeAdditional: true, includeOrigin: true,
+                useLanguageModels: useLanguageModels)
+            if !useLanguageModels { XCTAssertFalse(index.semantic) }
             let rows =
                 [index.selection(in: sample.file, range: span, text: sample.question, bytes: bytes)] + index.matches
             let selected = RelatedPassageIndex.suggestedRows(in: rows)

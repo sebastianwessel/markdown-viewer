@@ -93,6 +93,36 @@ final class PassageTopicTests: XCTestCase {
         }
     }
 
+    func testLiteralPhraseAndInflectedActionSurviveStrongerAnswersWithoutLanguageModels() throws {
+        let questions = [
+            (
+                "Wo erhalte ich gedruckte Fahrpläne und welchen Ausweis muss ich zeigen?",
+                "Gedruckte Fahrpläne liegen am Kiosk.",
+                "Bei gedruckten Fahrplänen muss jede Person einen Ausweis zeigen.",
+                "Unsere Fahrpläne ersetzen gedruckte Broschüren."
+            ),
+            (
+                "¿Dónde entrego los informes de becas y quién los aprueba?",
+                "Entrega los informes de becas en recepción.",
+                "El director aprueba los informes de becas.",
+                "Los informes de becas tienen cuatro páginas."
+            ),
+        ]
+        for (question, place, requirement, incidental) in questions {
+            let pin = passage("source.md", question, reason: .selection)
+            let topic = PassageTopic(text: question, heading: "")
+            let candidates = [
+                passage("place.md", place), passage("rules.md", requirement), passage("other.md", incidental),
+            ]
+            for var matches in [candidates, Array(candidates.reversed())] {
+                try topic.rerank(&matches, task: false, useLanguageModels: false)
+                let rows = [pin] + matches
+                let selected = RelatedPassageIndex.suggestedRows(in: rows).map { rows[$0].quote }
+                XCTAssertEqual(Set(selected), [place, requirement], question)
+            }
+        }
+    }
+
     func testOverlappingCharacterPairsDoNotMakeADifferentActivityAnExtraAnswer() throws {
         let pin = passage("query.md", "美術館で団体見学の予約を変更できますか。", reason: .selection)
         let topic = PassageTopic(text: pin.quote, heading: "美術館の団体見学")

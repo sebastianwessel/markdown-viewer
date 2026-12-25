@@ -47,6 +47,14 @@ struct PassageTopic {
             return (0...min(2, length - 4)).map { String(word.dropLast($0)) }
         }
 
+        /// Preserve word order only for shortlisted passages. A bag of
+        /// inflected terms can hide an exact phrase from the original question.
+        fileprivate static func phrases(_ text: String) -> Set<String> {
+            let words = text.prefix(1024).lowercased().split { !$0.isLetter }
+                .filter { $0.count >= 4 && $0.count <= 90 }
+            return Set(zip(words, words.dropFirst()).map { String($0) + " " + String($1) })
+        }
+
         private static func han(_ scalar: Unicode.Scalar) -> Bool {
             (0x3400...0x9FFF).contains(scalar.value)
         }
@@ -136,6 +144,7 @@ struct PassageTopic {
         }
         let pin = words.isEmpty ? focus.terms.union(focus.pairs) : Set(words)
         let literalForms = words.isEmpty ? focus.terms.map { (word: $0, forms: Field.shortForms($0)) } : []
+        let literalPhrases = words.isEmpty ? Field.phrases(selection) : []
         let context = subjects(heading, title)
         let keys = PassageFacts.extract(selection).filter { $0.first?.isLetter == true }
         var support = [Int: Int]()
@@ -159,7 +168,21 @@ struct PassageTopic {
                 // Adjacent character pairs help rank unsegmented text.
                 // Overlapping pairs aren't independent words and cannot
                 // establish that another passage answers a second question.
-                literalEvidence[index] = Set(matched.map(\.word))
+                var coverage = Set(matched.map(\.word))
+                if matched.count >= 2, !literalPhrases.isEmpty {
+                    let phrases = literalPhrases.intersection(Field.phrases(item.quote))
+                    if !phrases.isEmpty {
+                        // The same subject can take different actions. Treat
+                        // alternate endings as evidence only beside a shared
+                        // phrase, never as independent ranking points.
+                        coverage.formUnion(phrases)
+                        coverage.formUnion(
+                            focus.terms.filter {
+                                $0.count >= 6 && bodyField.stems.contains(String($0.dropLast()))
+                            })
+                    }
+                }
+                literalEvidence[index] = coverage
                 fromPin = matched.count + focus.pairs.intersection(bodyField.pairs).count
             } else {
                 fromPin = pin.intersection(text).count
@@ -207,8 +230,7 @@ struct PassageTopic {
         for (index, count) in support {
             if count * 3 <= best * 2, matches[index].reason == .possible || matches[index].reason == .semantic {
                 // Without grammatical tags, preserve a second part of the
-                // question only if stronger passages leave a term uncovered.
-                // Recombining two already covered subjects adds no evidence.
+                // question when a stronger passage leaves a term or phrase uncovered.
                 if var uncovered = literalEvidence[index], uncovered.count >= 2 {
                     for (other, terms) in literalEvidence where (support[other] ?? 0) > count {
                         uncovered.subtract(terms)
