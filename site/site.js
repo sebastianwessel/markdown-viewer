@@ -145,6 +145,12 @@ function setupScreenshots() {
     pointers.clear();
     window.removeEventListener('resize', render);
     trigger.focus({preventScroll: true});
+    // A window resize can move the original figure several sections away.
+    const rect = trigger.getBoundingClientRect();
+    const top = select('header')?.getBoundingClientRect().bottom ?? 0;
+    if (rect.bottom <= top || rect.top >= innerHeight) {
+      trigger.scrollIntoView({block: 'center', behavior: 'instant'});
+    }
   };
   function enable(button, source) {
     button.disabled = false;

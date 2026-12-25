@@ -4,6 +4,10 @@
     func parallelString(_ key: String) -> String { localized(key, table: "Parallel") }
 
     struct ParallelContext: Sendable {
+        struct MissingRevisions: Error {
+            let number: Int
+        }
+
         typealias Pull = GitHubReviewClient.Pull
         typealias Failure = ParallelComparison.Failure
 
@@ -12,6 +16,15 @@
             var pull: Pull?
             var id: String { branch.ref }
             var label: String { pull.map { "#\($0.number)  \($0.title)" } ?? branch.name }
+
+            var detail: String? {
+                guard let pull else { return nil }
+                return [pull.user.map { "@" + $0.login }, branch.name].compactMap { $0 }.joined(separator: " · ")
+            }
+
+            func matches(_ text: String) -> Bool {
+                label.localizedStandardContains(text) || detail?.localizedStandardContains(text) == true
+            }
         }
 
         let root: URL
@@ -65,7 +78,8 @@
             guard let pull else { throw Failure.stale }
             let session = try await client.discover(preferred: pull)
             let list = try await client.openPulls(in: session.repository)
-            let peers = list.filter { $0.number != pull.number }.map {
+            guard list.contains(where: { $0.matches(pull) }) else { throw Failure.stale }
+            let peers = list.filter { incompatibility($0, with: pull) == nil }.map {
                 Peer(
                     branch: .init(
                         ref: "refs/pull/\($0.number)/head", name: $0.head.ref, isRemote: true,
@@ -74,18 +88,31 @@
             return (peers, session.login)
         }
 
+        // Use the same rule for the picker and a later check. The list supplies
+        // revision identities, not proof that both commits are still available.
+        private func incompatibility(_ other: Pull, with pull: Pull) -> Failure? {
+            guard other.number != pull.number, other.state == "open",
+                let repository = pull.base.repo?.name, other.belongs(to: repository)
+            else { return .stale }
+            if other.base.matches(pull.head) || pull.base.matches(other.head) { return .stacked }
+            guard pull.base.matches(other.base) else { return .target }
+            guard other.head.sha != head, other.head.sha != tip else { return .duplicate }
+            return nil
+        }
+
         func verify(_ peer: Peer, expected: String? = nil, login: String?, client: GitHubReviewClient) async throws
             -> String
         {
             let b: String
             if let pull {
-                guard let other = peer.pull, pull.number != other.number, let login,
-                    let repository = pull.base.repo?.name, other.belongs(to: repository)
-                else { throw Failure.stale }
-                if other.base.matches(pull.head) || pull.base.matches(other.head) { throw Failure.stacked }
-                guard pull.base.matches(other.base) else { throw Failure.target }
+                guard let other = peer.pull, let login else { throw Failure.stale }
+                if let failure = incompatibility(other, with: pull) { throw failure }
                 for item in [pull, other] {
-                    guard try await client.discover(preferred: item).login == login else { throw Failure.stale }
+                    do {
+                        guard try await client.discover(preferred: item).login == login else { throw Failure.stale }
+                    } catch GitHubReviewError.missingRevisions {
+                        throw MissingRevisions(number: item.number)
+                    }
                 }
                 b = other.head.sha
             } else {

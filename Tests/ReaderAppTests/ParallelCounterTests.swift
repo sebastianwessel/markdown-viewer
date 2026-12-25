@@ -173,6 +173,25 @@
             XCTAssertEqual(hit.observations[2].sources.first?.text, note)
         }
 
+        func testRemovedPassageIsStillShownAlongsideANewInstructionAtItsOwnRevision() throws {
+            let removed = "Rangers should check the trail register before sunrise."
+            let instruction = "Rangers should check the trail register after sunset."
+            let views = (0..<4).map { i in
+                var texts = [String: String]()
+                if i.isMultiple(of: 2) { texts["register.md"] = removed }
+                if i > 1 { texts["arrival.md"] = instruction }
+                return ParallelView(tree: String(i), blobs: texts, texts: texts)
+            }
+            var partial = false
+            let related = try ParallelTopics.candidates(
+                views, changed: ["register.md", "arrival.md"], excluding: [], partial: &partial)
+            let hit = try XCTUnwrap(related.first)
+            XCTAssertEqual(hit.evidenceIndices, [0, 2])
+            XCTAssertEqual(
+                hit.evidenceIndices.flatMap { hit.observations[$0].sources.map(\.text) }, [removed, instruction])
+            XCTAssertEqual(hit.status(), .clarify)
+        }
+
         func testUnsupportedExercisesCanStillSurfaceAsRelatedWording() throws {
             let phrase = "West warehouse routing exercise starting at "
             let views = (0..<4).map { i in

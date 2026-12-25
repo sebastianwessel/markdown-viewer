@@ -69,7 +69,7 @@ final class RepoFilesSidebar: NSViewController, NSOutlineViewDataSource, NSOutli
     var onOpenFile: ((URL) -> Void)?
     var onPreviewDiagram: ((URL) -> Void)?
     var onFilesExpanded: (() -> Void)?
-    var onSelectFolder: ((URL) -> Void)?
+    var onSelectFolder: ((URL?) -> Void)?
     var fileMenu: ((URL, Bool) -> NSMenu?)?
     var fileCommand: ((SidebarFileCommand, URL) -> Bool)?
     var selectedFolder: URL? {
@@ -106,7 +106,8 @@ final class RepoFilesSidebar: NSViewController, NSOutlineViewDataSource, NSOutli
         outline.confirmSelection = { [weak self] in self?.confirmSelection() }
         outline.fileCommand = { [weak self] command in
             guard let self, self.outline.selectedRow >= 0,
-                let item = self.outline.item(atRow: self.outline.selectedRow) as? Item, !item.isDirectory
+                let item = self.outline.item(atRow: self.outline.selectedRow) as? Item,
+                !item.isDirectory || command == .copyPath
             else { return false }
             return self.fileCommand?(command, item.url.standardizedFileURL) == true
         }
@@ -416,7 +417,9 @@ final class RepoFilesSidebar: NSViewController, NSOutlineViewDataSource, NSOutli
         return lhs.url.lastPathComponent.localizedStandardCompare(rhs.url.lastPathComponent) == .orderedAscending
     }
 
-    func reveal(_ url: URL, expandFolder: Bool = false, preservingCollapse: Bool = false) {
+    enum RevealTarget { case file, folder, expandFolder }
+
+    func reveal(_ url: URL, target: RevealTarget = .file, preservingCollapse: Bool = false) {
         revealTask?.cancel()
         if !preservingCollapse { scrollToPendingFile = true }
         guard let root else { return }
@@ -449,12 +452,12 @@ final class RepoFilesSidebar: NSViewController, NSOutlineViewDataSource, NSOutli
             outline.deselectAll(nil)
             return
         }
-        reveal(components.dropFirst(rootComponents.count), in: root, expandFolder: expandFolder)
+        reveal(components.dropFirst(rootComponents.count), in: root, target: target)
     }
 
-    private func reveal(_ path: ArraySlice<String>, in item: Item, expandFolder: Bool) {
+    private func reveal(_ path: ArraySlice<String>, in item: Item, target: RevealTarget) {
         guard let component = path.first else {
-            if expandFolder, item.isDirectory, item !== root { outline.expandItem(item) }
+            if target == .expandFolder, item.isDirectory, item !== root { outline.expandItem(item) }
             select(item)
             return
         }
@@ -463,11 +466,11 @@ final class RepoFilesSidebar: NSViewController, NSOutlineViewDataSource, NSOutli
                 guard let self, !Task.isCancelled else { return }
                 await loadChildren(of: item)
                 guard !Task.isCancelled else { return }
-                reveal(path, in: item, expandFolder: expandFolder)
+                reveal(path, in: item, target: target)
             }
             return
         }
-        let directory = path.count > 1 || expandFolder
+        let directory = path.count > 1 || target != .file
         guard
             let next = item.children.first(where: {
                 $0.isDirectory == directory && $0.url.lastPathComponent == component
@@ -477,7 +480,7 @@ final class RepoFilesSidebar: NSViewController, NSOutlineViewDataSource, NSOutli
             return
         }
         if item !== root { outline.expandItem(item) }
-        reveal(path.dropFirst(), in: next, expandFolder: expandFolder)
+        reveal(path.dropFirst(), in: next, target: target)
     }
 
     func revealSelectedRow() {
@@ -750,9 +753,9 @@ final class RepoFilesSidebar: NSViewController, NSOutlineViewDataSource, NSOutli
         let row = outline.selectedRow
         guard row >= 0, let item = outline.item(atRow: row) as? Item else { return }
         revealTask?.cancel()
-        if item.isDirectory {
-            onSelectFolder?(item.url)
-        } else if ReaderView.isMarkdownFile(item.url) {
+        onSelectFolder?(item.isDirectory ? item.url.standardizedFileURL : nil)
+        guard !item.isDirectory else { return }
+        if ReaderView.isMarkdownFile(item.url) {
             onOpenFile?(item.url)
         } else if explicit, item.listedOnDisk, ReaderMedia.isMermaidFile(item.url) {
             onPreviewDiagram?(item.url.standardizedFileURL)

@@ -178,6 +178,8 @@ final class MediaViewportTests: XCTestCase {
         let examples = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Examples")
         let view = ReaderView()
+        view.onMedia = { _ in }
+        view.onFullScreenMedia = { _ in }
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 800, height: 1400),
                               styleMask: [.borderless], backing: .buffered, defer: false)
         window.contentView = view

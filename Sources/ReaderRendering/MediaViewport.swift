@@ -84,17 +84,19 @@ public final class MediaViewport: NSView {
     private var controls: [MediaButton] = []
     private let more = MediaButton()
     private let actions = NSMenu()
-    private let openWindow: (() -> Void)?
-    private let toggleFullScreen: () -> Void
     private var pointerArea: NSTrackingArea?
     private var pointerInside = false
     private var keyboardFocus = false
     private var accessibilityFocus = Set<ObjectIdentifier>()
 
-    public init(media: ReaderMedia, openWindow: (() -> Void)? = nil, toggleFullScreen: @escaping () -> Void) {
-        canvas = MediaCanvas(media: media, inline: openWindow != nil)
-        self.openWindow = openWindow
-        self.toggleFullScreen = toggleFullScreen
+    public convenience init(media: ReaderMedia, openWindow: (() -> Void)? = nil, toggleFullScreen: @escaping () -> Void)
+    {
+        self.init(media: media, inline: openWindow != nil, openWindow: openWindow, toggleFullScreen: toggleFullScreen)
+    }
+
+    // An embedded preview can allow zoom and pan without owning inspector windows.
+    init(media: ReaderMedia, inline: Bool, openWindow: (() -> Void)?, toggleFullScreen: (() -> Void)?) {
+        canvas = MediaCanvas(media: media, inline: inline)
         super.init(frame: .zero)
         clipsToBounds = true
         addSubview(canvas)
@@ -120,8 +122,11 @@ public final class MediaViewport: NSView {
         if openWindow != nil {
             addControl("Open in Separate Window", symbol: "macwindow.on.rectangle", key: "O", action: #selector(detach))
         }
-        addControl(
-            "Toggle Full Screen", symbol: "arrow.up.left.and.arrow.down.right", key: "F", action: #selector(fullScreen))
+        if toggleFullScreen != nil {
+            addControl(
+                "Toggle Full Screen", symbol: "arrow.up.left.and.arrow.down.right", key: "F",
+                action: #selector(fullScreen))
+        }
         configure(more, title: NSLocalizedString("Media Controls", comment: "Compact media menu"),
                   symbol: "ellipsis", action: #selector(showMenu))
         canvas.menu = actions
@@ -256,23 +261,38 @@ public final class MediaViewport: NSView {
         bounds.intersection(dirtyRect).fill()
     }
 
+    // Inline media must stay anchored to its text attachment while scrolling.
+    private var viewingArea: NSRect {
+        canvas.inline || window == nil ? bounds : safeAreaRect
+    }
+
     public override func layout() {
         super.layout()
-        // Keep the edge of detached artwork clear of the rounded window corners.
-        let margin = openWindow == nil ? min(ReaderChrome.inset, min(bounds.width, bounds.height) / 12) : 0
-        canvas.frame = bounds.insetBy(dx: margin, dy: margin)
         layoutControls()
     }
 
     fileprivate func layoutControls() {
-        updateZoomControls()
+        let area = viewingArea
         let target = ReaderChrome.actionSize
         let padding: CGFloat = 4
         let diameter = target + 2 * padding
-        let inset = min(ReaderChrome.gap, max(0, (min(bounds.width, bounds.height) - diameter) / 2))
-        let usableWidth = max(0, bounds.width - 2 * inset)
+        let inset = min(ReaderChrome.gap, max(0, (min(area.width, area.height) - diameter) / 2))
+        let usableWidth = max(0, area.width - 2 * inset)
         let fullWidth = CGFloat(controls.count) * target + 2 * padding
-        let compact = usableWidth < fullWidth || bounds.height < target
+        let compact = usableWidth < fullWidth || area.height < target
+        let height = min(diameter, max(0, area.height - 2 * inset))
+        let margin = canvas.inline ? 0 : min(ReaderChrome.inset, min(area.width, area.height) / 12)
+        var artwork = area.insetBy(dx: margin, dy: margin)
+        // The small menu can cover an entire label. Keep a stable space for it
+        // in a narrow inspector, even while the pointer is outside the window.
+        if !canvas.inline && compact {
+            let bottom = area.minY + inset + height + ReaderChrome.gap
+            if artwork.maxY - bottom >= height {
+                artwork = NSRect(x: artwork.minX, y: bottom, width: artwork.width, height: artwork.maxY - bottom)
+            }
+        }
+        if canvas.frame != artwork { canvas.frame = artwork }
+        updateZoomControls()
         let labelSize = zoomLabel.intrinsicContentSize
         // The percent sign can extend past a text field's alignment rect.
         let labelWidth = ceil(labelSize.width) + padding
@@ -280,10 +300,9 @@ public final class MediaViewport: NSView {
         zoomLabel.isHidden = compact || zoomLabel.stringValue.isEmpty || usableWidth < fullWidth + labelSpace
         let extra: CGFloat = zoomLabel.isHidden ? 0 : labelSpace
         let width = min(usableWidth, compact ? diameter : fullWidth + extra)
-        let height = min(diameter, max(0, bounds.height - 2 * inset))
         let rtl = userInterfaceLayoutDirection == .rightToLeft
-        let x = rtl ? bounds.minX + inset : bounds.maxX - inset - width
-        tray.frame = NSRect(x: x, y: inset, width: width, height: height)
+        let x = rtl ? area.minX + inset : area.maxX - inset - width
+        tray.frame = NSRect(x: x, y: area.minY + inset, width: width, height: height)
         // Add scale feedback on the leading side so controls never move under the pointer.
         if !zoomLabel.isHidden {
             let labelX = rtl ? width - labelWidth - ReaderChrome.gap : ReaderChrome.gap
@@ -332,8 +351,8 @@ public final class MediaViewport: NSView {
         focusCanvasIfNeeded()
         canvas.fit()
     }
-    @objc private func detach() { openWindow?() }
-    @objc private func fullScreen() { toggleFullScreen() }
+    @objc private func detach() { canvas.onOpenWindow?() }
+    @objc private func fullScreen() { canvas.onFullScreen?() }
 }
 
 @MainActor
@@ -362,7 +381,7 @@ private final class MediaButton: ReaderActionButton {
 @MainActor
 final class MediaCanvas: NSView {
     private let media: ReaderMedia
-    private let inline: Bool
+    fileprivate let inline: Bool
     var onFullScreen: (() -> Void)?
     var onOpenWindow: (() -> Void)?
     var framingToRestore: MediaFraming?
@@ -531,8 +550,10 @@ final class MediaCanvas: NSView {
             case "+", "=": zoom(by: 1.25)
             case "-": zoom(by: 1 / 1.25)
             case "0": fit()
-            case "f": onFullScreen?()
-            case "o" where inline: onOpenWindow?()
+            case "f" where onFullScreen != nil:
+                if !event.isARepeat { onFullScreen?() }
+            case "o" where onOpenWindow != nil:
+                if !event.isARepeat { onOpenWindow?() }
             default: super.keyDown(with: event)
             }
         }

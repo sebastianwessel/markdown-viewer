@@ -217,8 +217,9 @@ brew upgrade --cask sebastianwessel/tap/markdown-viewer</code></pre>
       <p>Open a folder and the reader looks for a README or index at the top level. If there isn’t one, choose a document in <strong>Files</strong>. Opening a single file inside a Git repository starts the tree at the repository root.</p>
       <figure>
         <button type="button" data-zoom disabled><img src="./assets/reader.webp" width="2340" height="1510" alt="The Atlas project with an orange dot beside the collapsed operations folder" loading="lazy" decoding="async"></button>
-        <figcaption>The orange dot on the closed operations folder marks changes inside.</figcaption>
-        <details class="variant"><summary>Dark appearance</summary><img src="./assets/reader-dark.webp" width="2340" height="1510" loading="lazy" decoding="async" alt="The Atlas project and its folder change indicator in dark appearance"></details>
+        <figcaption>The orange dot on the closed operations folder marks changes inside.
+          <details class="variant"><summary>Dark appearance</summary><img src="./assets/reader-dark.webp" width="2340" height="1510" loading="lazy" decoding="async" alt="The Atlas project and its folder change indicator in dark appearance"></details>
+        </figcaption>
       </figure>
       <p>Filled folders lead to Markdown pages and Mermaid diagrams. Other files use quieter icons. Click a local <code>.mmd</code> or <code>.mermaid</code> file or select it and press <kbd>Return</kbd> to preview the diagram without leaving your draft.</p>
       <p>In Git projects, follow the orange dots through folders. An orange pencil marks a modified file. A green plus means added, an outlined plus means untracked, a red minus means deleted and a purple arrow means renamed. Hover over a row for the full path and status. Choose <strong>Changed files</strong> to focus on Markdown.</p>
@@ -238,7 +239,7 @@ brew upgrade --cask sebastianwessel/tap/markdown-viewer</code></pre>
       <p>Select a phrase and press <kbd>⌘E</kbd>, then <kbd>⌘G</kbd> to step through matches. The search field shows your position when there’s room. A zero means no match. Press <kbd>Escape</kbd> to return to the text. To search just a draft, Assistant reply, review preview or GitHub review, click inside it and press <kbd>⌘F</kbd>. In a draft, use <kbd>⌥⌘F</kbd> to replace text.</p>
       <h3 id="files">Manage local files</h3>
       <p>Drag a local file from <strong>Files</strong> to Finder to copy it. To open another document beside your work, drop one Markdown file on the page in <strong>Read</strong> or <strong>Compare</strong>. Release it when <strong>Open in New Tab</strong> appears.</p>
-      <p>Control-click a local file in <strong>Files</strong>. Choose <strong>Show in Finder</strong> to reveal it or <strong>Copy Pathname</strong> (<kbd>⌥⌘C</kbd>) to copy its full path. The row menu acts on the file you click. The <strong>File</strong> menu acts on the open document. For local Markdown files you can also rename the file or move it to the Trash.</p>
+      <p>Control-click a local file or folder in <strong>Files</strong>. Choose <strong>Show in Finder</strong> to reveal it or <strong>Copy Pathname</strong> (<kbd>⌥⌘C</kbd>) to copy its full path. Choose <strong>New Document</strong> to start a draft in that folder. On a file, the folder appears below the command. The <strong>File</strong> menu acts on the open document. For local Markdown files you can also rename the file or move it to the Trash.</p>
       <ul>
         <li><strong>Rename…</strong> (<kbd>Return</kbd> in Files) selects the name before the extension. Enter a new name and press Return. Omit the extension to keep it. If the name is invalid, correct it in the same window. Avoid names already used by another file or saved notes. Working-copy notes and entries in Favorites and Recents follow the rename. Git revision notes and saved reviews keep their original paths.</li>
         <li><strong>Move to Trash</strong> (<kbd>⌘Delete</kbd> in Files) asks for confirmation. To restore the file, open Trash in Finder and choose <strong>Put Back</strong>. Notes stay on this Mac at the original path. They can reappear if a different file uses that path.</li>
@@ -457,8 +458,9 @@ ATLAS_DEBUG=true
       <details><summary>Which languages get syntax colors?</summary><p>Swift, JavaScript and JSX, TypeScript and TSX, Python, Bash and other shells, PowerShell, dotenv, JSON and JSONL, JSON5 and JSONC, YAML, SQL, C, C++, C#, Objective-C, Kotlin, Scala, Dart, PHP, Ruby, Lua and Luau, R, GraphQL, Terraform and HCL, Java, Rust, Go, HTML, XML, SVG, unified diffs, CSS, SCSS, TOML, INI and Dockerfiles.</p></details>
       <figure>
         <button type="button" data-zoom disabled><img src="./assets/live-table.webp" width="2800" height="1760" loading="lazy" decoding="async" alt="Live editor with aligned rollback rules, a link and a highlighted TSX example"></button>
-        <figcaption>Press <kbd>Tab</kbd> or <kbd>⇧Tab</kbd> to move between cells. Switch to Source to see every delimiter.</figcaption>
-        <details class="variant"><summary>Dark appearance</summary><img src="./assets/live-table-dark.webp" width="2800" height="1760" loading="lazy" decoding="async" alt="Live editor with aligned rollback rules, a link and a highlighted TSX example in dark appearance"></details>
+        <figcaption>Press <kbd>Tab</kbd> or <kbd>⇧Tab</kbd> to move between cells. Switch to Source to see every delimiter.
+          <details class="variant"><summary>Dark appearance</summary><img src="./assets/live-table-dark.webp" width="2800" height="1760" loading="lazy" decoding="async" alt="Live editor with aligned rollback rules, a link and a highlighted TSX example in dark appearance"></details>
+        </figcaption>
       </figure>
       <h3>Save your work</h3>
       <p><strong>Edited</strong> beside the filename marks unsaved changes. In narrow windows look for a colored dot beside the name. Use the toolbar arrows or <strong>Edit → Undo</strong> (<kbd>⌘Z</kbd>) and <strong>Redo</strong> (<kbd>⇧⌘Z</kbd>). The folder path stays available when you switch modes.</p>
@@ -519,14 +521,15 @@ ATLAS_DEBUG=true
     <section id="together">
       <h2>Check two changes together</h2>
       <p>One branch removes an old page. Another adds a link to it. Each change works on its own. Together they break the link.</p>
-      <p>In a branch comparison choose <strong>Review → Check Together…</strong>. Pick the second branch. For pull requests, load the list from GitHub and choose one with the same target revision. Both heads must be available on this Mac.</p>
+      <p>In a branch comparison, choose <strong>Check Together…</strong> from <strong>Review</strong> or the <strong>Change list</strong>. Choose a second branch. For a pull request, choose <strong>Load Pull Requests</strong> to see other changes for the same target revision.</p>
+      <p>When several requests match, filter by number, title, author or branch. Press Return for a single match. <strong>Stop</strong> cancels a check. <strong>Back</strong> returns to your filtered list. If a revision is missing, fetch the indicated request and its target branch, then choose <strong>Try Again</strong>.</p>
       <p>The <strong>Target</strong> would receive both changes. Compare <strong>Change 1</strong> and <strong>Change 2</strong> with <strong>Together</strong>. For an issue marked <strong>Only together</strong>, choose <strong>Draft a question</strong>. Edit the question beside the passage. When you visit the source, <strong>Back</strong> returns to your wording. <strong>Copy Question</strong> copies it to your clipboard. Nothing is posted. Starting another check clears the previous result. Reopen a changed pull request before continuing. A conflict or incomplete history may prevent the check. The preview leaves your checkout and GitHub reviews unchanged.</p>
       <details>
         <summary>See the Atlas training example</summary>
         <p>Imagine a second branch adds a training page that still says 09:07. Check that the training and rollback instructions refer to the same counters. If they do, ask the author to teach 09:05 and link to the current drill.</p>
         <figure class="composer">
-          <button type="button" data-zoom disabled><img src="./assets/together.webp" width="760" height="1280" loading="lazy" decoding="async" alt="Check Together shows a calculated action at 09:05 and a training instruction at 09:07 with links to both sources"></button>
-          <figcaption>Verify that both exercises use the same counters before treating the difference as a conflict.</figcaption>
+          <button type="button" data-zoom disabled><img src="./assets/together.webp" width="992" height="1360" loading="lazy" decoding="async" alt="Check Together shows a calculated action at 09:05 and a training instruction at 09:07 with links to both sources"></button>
+          <figcaption>Confirm the exercises use the same counters to draft a specific correction. The app preserves any wording you’ve edited.</figcaption>
         </figure>
       </details>
     </section>
@@ -539,10 +542,10 @@ ATLAS_DEBUG=true
       <ul>
         <li><strong>Copy an image or diagram.</strong> Control-click it and choose <strong>Copy</strong>, or focus it and press <kbd>⌘C</kbd>. To copy the Mermaid source, switch to <strong>Source</strong> in Edit.</li>
         <li><strong>Zoom and pan.</strong> Pinch or hold Command while scrolling, then drag to move around. Double-click to fit the whole item again.</li>
-        <li><strong>Keep a diagram beside the text.</strong> Choose <strong>Open in Separate Window</strong>. The diagram fits the window as you resize it. Manual zoom keeps its scale as you resize. Look for the percentage beside the controls when there’s room. Choose <strong>Zoom to Fit</strong> or press <kbd>0</kbd> to resume automatic fitting.</li>
+        <li><strong>Keep a diagram beside the text.</strong> Choose <strong>Open in Separate Window</strong>. The diagram fits the window as you resize it. In narrow windows, open the ellipsis menu below the diagram. Manual zoom keeps its scale as you resize. Look for the percentage beside the controls when there’s room. Choose <strong>Zoom to Fit</strong> or press <kbd>0</kbd> to resume automatic fitting.</li>
         <li><strong>Go full screen.</strong> Choose <strong>Toggle Full Screen</strong>. Leaving full screen returns you to the page or separate window you started from.</li>
       </ul>
-      <p>With the image or diagram focused, use <kbd>+</kbd> and <kbd>−</kbd> to zoom, the arrow keys to pan and <kbd>0</kbd> to fit. Press <kbd>O</kbd> to open an inline item separately or <kbd>F</kbd> to toggle full screen.</p>
+      <p>With the image or diagram focused, use <kbd>+</kbd> and <kbd>−</kbd> to zoom, the arrow keys to pan and <kbd>0</kbd> to fit. Press <kbd>O</kbd> to open an inline item separately or <kbd>F</kbd> to toggle full screen. Some embedded previews only support zooming, panning and copying.</p>
     </section>
 
     <section id="notes">

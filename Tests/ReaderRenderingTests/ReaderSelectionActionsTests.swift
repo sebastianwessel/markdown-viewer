@@ -235,8 +235,36 @@ final class ReaderSelectionActionsTests: XCTestCase {
         view.textView.setSelectedRange(selection)
         view.finishSelection()
         let toolbar = try XCTUnwrap(view.selectionToolbar)
-        XCTAssertFalse(toolbar.frame.intersects(heading))
+        XCTAssertGreaterThanOrEqual(toolbar.frame.minY, heading.maxY, "A heading must not look actionable")
         XCTAssertFalse(try XCTUnwrap(view.selectionAnchorRect(for: selection)).intersects(toolbar.frame))
+    }
+
+    func testFloatingBarStaysClearOfComparisonHeaderAndTimelineWhenScrolled() throws {
+        let (window, view) = try reader(width: 320)
+        defer { withExtendedLifetime(window) {} }
+        view.automaticallyAdjustsContentInsets = false
+        view.contentInsets = NSEdgeInsets(top: 72, left: 0, bottom: 56, right: 0)
+        let text = view.textView
+        let range = (text.string as NSString).range(of: "Section 8 starts here.")
+        text.setSelectedRange(range)
+        view.revealRange(range)
+        view.layoutSubtreeIfNeeded()
+        text.textLayoutManager?.textViewportLayoutController.layoutViewport()
+        let anchor = try XCTUnwrap(view.selectionAnchorRect(for: range))
+        let clip = view.contentView
+        let top = view.contentInsets.top
+        let bottom = view.contentInsets.bottom
+        for y in [anchor.minY - top - 8, anchor.maxY + bottom + 8 - clip.bounds.height] {
+            clip.scroll(to: NSPoint(x: clip.bounds.minX, y: y))
+            view.reflectScrolledClipView(clip)
+            text.textLayoutManager?.textViewportLayoutController.layoutViewport()
+            view.finishSelection()
+            let bar = try XCTUnwrap(view.selectionToolbar)
+            let frame = text.convert(bar.frame, to: clip)
+            XCTAssertGreaterThanOrEqual(frame.minY, clip.bounds.minY + top)
+            XCTAssertLessThanOrEqual(frame.maxY, clip.bounds.maxY - bottom)
+            XCTAssertFalse(bar.frame.intersects(try XCTUnwrap(view.selectionAnchorRect(for: range))))
+        }
     }
 
     func testSmallDocumentAndNarrowColumn() throws {

@@ -9,8 +9,11 @@
 "firstBase" = "更改 1 的起点";
 "secondBase" = "更改 2 的起点";
 "chooseBranch" = "选择另一个分支，一起检查两项更改。";
-"choosePR" = "从 GitHub 加载打开的拉取请求，再选择一个。两个版本都必须在这台 Mac 上。";
-"noPeers" = "没有其他打开的拉取请求。";
+"choosePR" = "从 GitHub 载入打开的拉取请求以比较更改。两个版本都必须在这台 Mac 上。";
+"load" = "载入拉取请求";
+"sameTarget" = "请选择另一个目标版本相同的开放拉取请求。";
+"filter" = "按编号、标题、作者或分支筛选";
+"noPeers" = "没有其他针对该目标版本且包含不同更改的开放拉取请求。";
 "stale" = "版本或访问权限已更改。请重新打开比较。";
 "unsupported" = "此仓库使用了无法安全模拟的路径、属性或 Git 功能。";
 "history" = "请检查两份历史记录是否完整，以及 Git 是否支持 merge-tree --write-tree。";
@@ -42,6 +45,7 @@
 "formulaQuestion" = "恰好等于阈值时是否计入警报？";
 "timingQuestion" = "能否根据计数器核对连续次数和首次操作时间？";
 "trainingQuestion" = "此培训是否使用相同的演练和计数器？";
+"confirmedQuestion" = "可以将培训材料中的时间更新为 %@ 并添加演练链接吗？";
 "exerciseQuestion" = "是同一项演练吗？如果是，能否说明时间为 %@ 并链接到该演练？";
 "related" = "相似措辞";
 "relatedQuestion" = "这些段落是否描述相同的要求？如果是，是否应该统一？";

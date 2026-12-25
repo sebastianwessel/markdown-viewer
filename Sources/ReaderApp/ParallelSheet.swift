@@ -1,5 +1,6 @@
 #if !APP_STORE
     import Observation
+    import ReaderRendering
     import SwiftUI
 
     @MainActor
@@ -7,10 +8,13 @@
         static let minimum = NSSize(width: 350, height: 310)
 
         @discardableResult
-        static func present(on window: NSWindow, context: ParallelContext, valid: @escaping () -> Bool)
+        static func present(
+            on window: NSWindow, context: ParallelContext,
+            client: GitHubReviewClient? = nil, valid: @escaping () -> Bool
+        )
             -> ParallelInspection
         {
-            let inspection = ParallelInspection(context: context, valid: valid)
+            let inspection = ParallelInspection(context: context, client: client, valid: valid)
             let sheet = NSPanel(contentRect: .zero, styleMask: [.titled, .resizable], backing: .buffered, defer: true)
             sheet.title = parallelString("together")
             let host = NSHostingController(
@@ -51,16 +55,60 @@
         }
 
         private(set) var choices: [ParallelContext.Peer]?
+        var filter = ""
+        var peers: [ParallelContext.Peer] { choices ?? context.branches }
+        var matches: [ParallelContext.Peer] {
+            let query = filter.trimmingCharacters(in: .whitespacesAndNewlines)
+            return query.isEmpty ? peers : peers.filter { $0.matches(query) }
+        }
+
         private(set) var login: String?
         private(set) var selected: ParallelContext.Peer?
         private(set) var result: ParallelComparison?
         private(set) var evidence: ParallelEvidence?
         private(set) var task: Task<Void, Never>?
-        private(set) var problem: String?
-        private(set) var stale = false
+        private enum Issue {
+            case stale
+            case retryable(String)
+            case unavailable(String)
+        }
+
+        private var issue: Issue?
+        var problem: String? {
+            switch issue {
+            case .stale: parallelString("stale")
+            case .retryable(let message), .unavailable(let message): message
+            case nil: nil
+            }
+        }
+        var stale: Bool {
+            if case .stale = issue { return true }
+            return false
+        }
+        var canRetry: Bool {
+            if case .retryable = issue { return true }
+            return false
+        }
         private(set) var drafting: ParallelFinding.ID?
-        private var wording = [ParallelFinding.ID: String]()
-        var question: String? { drafting.flatMap { wording[$0] } }
+        private var revisedQuestions = [ParallelFinding.ID: String]()
+        var question: String? {
+            guard let drafting, let finding = evidence?.findings.first(where: { $0.id == drafting }) else { return nil }
+            if let edited = revisedQuestions[drafting] { return edited }
+            let subject = finding.subject
+            if finding.confirmation, let expected = finding.observations.last?.expected {
+                let key =
+                    finding.status(confirmed: confirmed.contains(drafting)) == .combined
+                    ? "confirmedQuestion" : "exerciseQuestion"
+                return subject + "\n" + String(format: parallelString(key), isolated(expected))
+            }
+            let prompt = parallelString(finding.topic + "Question")
+            if finding.topic == "link",
+                let reference = finding.observations.last(where: { !$0.sources.isEmpty })?.sources.first
+            {
+                return "\(reference.path):\(reference.line) → \(subject)\n\(prompt)"
+            }
+            return subject + "\n" + prompt
+        }
         private(set) var copied = false
         var open: String?
         var confirmed = Set<String>()
@@ -70,7 +118,7 @@
         private func clearReport() {
             source = nil
             drafting = nil
-            wording.removeAll()
+            revisedQuestions.removeAll()
             copied = false
             result = nil
             evidence = nil
@@ -80,8 +128,7 @@
 
         private func invalidate() {
             clearReport()
-            stale = true
-            problem = parallelString("stale")
+            issue = .stale
         }
 
         private func start(_ operation: @escaping @MainActor () async throws -> Void) {
@@ -89,7 +136,7 @@
             guard valid() else { return invalidate() }
             let token = UUID()
             generation = token
-            problem = nil
+            issue = nil
             copied = false
             task = Task { [self] in
                 defer { if token == generation { task = nil } }
@@ -101,11 +148,18 @@
                     if error as? ParallelComparison.Failure == .stale || error as? GitHubReviewError == .stale {
                         invalidate()
                     } else if let failure = error as? ParallelComparison.Failure {
-                        problem = parallelString(failure.rawValue)
+                        let message = parallelString(failure.rawValue)
+                        issue = failure == .history ? .retryable(message) : .unavailable(message)
+                    } else if let missing = error as? ParallelContext.MissingRevisions {
+                        issue = .retryable("#\(missing.number) · " + GitHubReviewError.missingRevisions.message)
                     } else if let failure = error as? GitHubReviewError {
-                        problem = failure.message(for: selected?.pull?.number)
+                        if let message = GitHubReviewError.retryableReadMessage(error) {
+                            issue = .retryable(message)
+                        } else {
+                            issue = .unavailable(failure.message)
+                        }
                     } else {
-                        problem = parallelString("history")
+                        issue = .retryable(parallelString("history"))
                     }
                 }
             }
@@ -121,7 +175,7 @@
         func back() {
             guard !stale else { return }
             stop()
-            problem = nil
+            issue = nil
             if source != nil {
                 source = nil
                 return
@@ -142,10 +196,12 @@
             choices = nil
             login = nil
             start { [self] in
-                let peers = try await context.peers(using: client)
+                let (available, account) = try await context.peers(using: client)
                 try Task.checkCancellation()
                 guard valid() else { throw ParallelComparison.Failure.stale }
-                (choices, login) = peers
+                choices = available
+                login = account
+                if available.count < 2 { filter = "" }
             }
         }
 
@@ -178,28 +234,22 @@
                 let board = NSPasteboard.general
                 board.clearContents()
                 copied = board.setString(text, forType: .string)
-                if !copied { problem = assistantString("Could not copy the text.") }
+                if !copied { issue = .retryable(assistantString("Could not copy the text.")) }
             }
         }
 
         func draft(_ id: ParallelFinding.ID) {
-            guard task == nil, !stale, let finding = evidence?.findings.first(where: { $0.id == id })
+            guard task == nil, !stale, evidence?.findings.contains(where: { $0.id == id }) == true
             else { return }
             copied = false
             open = id
             drafting = id
-            guard wording[id] == nil else { return }
-            if finding.topic == "training", let expected = finding.observations.last?.expected {
-                wording[id] = String(format: parallelString("exerciseQuestion"), isolated(expected))
-            } else {
-                wording[id] = parallelString(finding.topic + "Question")
-            }
         }
 
         func revise(_ text: String, for id: ParallelFinding.ID) {
-            guard drafting == id, task == nil, !stale, source == nil, wording[id] != text else { return }
-            wording[id] = text
-            problem = nil
+            guard drafting == id, task == nil, !stale, source == nil, question != text else { return }
+            revisedQuestions[id] = text
+            issue = nil
             copied = false
         }
     }
@@ -216,7 +266,7 @@
         private var action: String? {
             if inspection.stale { return nil }
             if let source = inspection.source { return source.path }
-            if inspection.question != nil { return assistantString("Ask author") }
+            if inspection.question != nil { return knowledgeFixString("ask") }
             return nil
         }
 
@@ -225,8 +275,16 @@
                 if let action {
                     Text(verbatim: action).font(.headline).lineLimit(2).truncationMode(.middle).help(action)
                 } else {
-                    Label(parallelString("preview"), systemImage: "lock")
-                        .font(.headline).accessibilityAddTraits(.isHeader)
+                    HStack {
+                        Label(parallelString("preview"), systemImage: "lock")
+                            .font(.headline).accessibilityAddTraits(.isHeader)
+                        Spacer(minLength: 0)
+                        if let result = inspection.result {
+                            Text(result.date, style: .time)
+                                .font(.callout).foregroundStyle(.secondary)
+                                .help(result.date.formatted())
+                        }
+                    }
                     let change = context.pull.map { "#\($0.number)" } ?? context.source.name
                     ViewThatFits(in: .horizontal) {
                         HStack(spacing: 16) {
@@ -241,7 +299,14 @@
                         }
                     }
                 }
-                if inspection.stale {
+                if let problem = inspection.problem {
+                    Label {
+                        Text(verbatim: problem).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                    } icon: {
+                        Image(systemName: "exclamationmark.triangle").foregroundStyle(.orange)
+                    }
+                }
+                if inspection.stale || (inspection.result == nil && inspection.selected != nil) {
                     Spacer()
                 } else if let source = inspection.source, let result = inspection.result {
                     ParallelSource(
@@ -258,21 +323,12 @@
                 } else {
                     picker
                 }
-                if let problem = inspection.problem {
-                    Label {
-                        Text(verbatim: problem).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
-                    } icon: {
-                        Image(systemName: "exclamationmark.triangle").foregroundStyle(.orange)
-                    }
-                }
                 Divider()
                 HStack {
                     if inspection.task != nil {
                         let loading = inspection.selected == nil && context.pull != nil
-                        ReviewActivityLine(
-                            loading ? pullRequestString("finding") : summaryString("preparing"),
-                            cancel: inspection.stop)
-                    } else if !inspection.stale, inspection.result != nil {
+                        ReviewActivityLine(loading ? pullRequestString("finding") : summaryString("preparing"))
+                    } else if !inspection.stale, let selected = inspection.selected {
                         let back = Button(
                             localized("Back", table: "ReviewWorkspace"), systemImage: "chevron.backward",
                             action: inspection.back)
@@ -284,18 +340,23 @@
                             Button(assistantString("Copy Question"), systemImage: "doc.on.doc") {
                                 inspection.copy(question)
                             }.buttonStyle(.borderedProminent).disabled(!inspection.canCopy)
-                        } else if inspection.source == nil, let selected = inspection.selected {
-                            Button(pullRequestString("refresh"), systemImage: "arrow.clockwise") {
+                        } else if inspection.source == nil, inspection.result != nil || inspection.canRetry {
+                            let title = pullRequestString(inspection.canRetry ? "retry" : "refresh")
+                            Button(title, systemImage: "arrow.clockwise") {
                                 inspection.compare(selected)
                             }
                         }
+                    } else if !inspection.stale, inspection.choices != nil {
+                        Button(pullRequestString("refresh"), systemImage: "arrow.clockwise", action: inspection.load)
                     }
                     Spacer(minLength: 0)
-                    Button(gitHubReviewString("Done")) {
-                        inspection.stop()
-                        close()
+                    if inspection.task != nil {
+                        Button(assistantString("Stop"), action: inspection.stop)
+                            .keyboardShortcut(.cancelAction)
+                    } else {
+                        Button(gitHubReviewString("Done"), action: close)
+                            .keyboardShortcut(.cancelAction)
                     }
-                    .keyboardShortcut(.cancelAction)
                 }
             }
             .padding(18)
@@ -306,10 +367,10 @@
         @ViewBuilder private func questionEditor(for finding: ParallelFinding, in comparison: ParallelComparison)
             -> some View
         {
-            if let index = finding.observations.lastIndex(where: { !$0.sources.isEmpty }) {
+            if !finding.evidenceIndices.isEmpty {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 4) {
-                        citations(finding.observations[index], comparison, index)
+                        passages(finding, comparison)
                     }.frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .scrollBounceBehavior(.basedOnSize)
@@ -319,6 +380,7 @@
                 get: { inspection.question ?? "" },
                 set: { inspection.revise($0, for: finding.id) })
             TextEditor(text: question)
+                .font(.body)
                 .scrollContentBackground(.hidden).padding(8)
                 .frame(minHeight: 72)
                 .background(.background, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
@@ -341,27 +403,62 @@
         }
 
         @ViewBuilder private var picker: some View {
-            Text(parallelString(context.pull == nil ? "chooseBranch" : "choosePR"))
-                .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            if context.pull != nil {
-                Button(pullRequestString("matches"), action: inspection.load).buttonStyle(.borderedProminent)
-            }
-            let items = inspection.choices ?? context.branches
-            if items.isEmpty {
-                if inspection.choices != nil { Text(parallelString("noPeers")) }
-                Spacer()
+            if context.pull != nil && inspection.choices == nil {
+                Text(parallelString("choosePR")).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button(parallelString("load"), systemImage: "arrow.down.circle", action: inspection.load)
+                    .buttonStyle(.borderedProminent)
+                Spacer(minLength: 0)
+            } else if inspection.peers.isEmpty {
+                Text(parallelString("noPeers")).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
             } else {
-                List(items) { peer in
-                    Button {
-                        inspection.compare(peer)
-                    } label: {
-                        HStack {
-                            Image(systemName: "arrow.triangle.branch")
-                            Text(verbatim: peer.label).lineLimit(2).truncationMode(.middle)
-                            Spacer(minLength: 4)
-                            Image(systemName: "chevron.forward").foregroundStyle(.secondary)
-                        }.frame(minHeight: 28).contentShape(Rectangle())
-                    }.buttonStyle(.plain).reviewHover().help(peer.label)
+                Text(parallelString(context.pull == nil ? "chooseBranch" : "sameTarget"))
+                    .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                let items = inspection.matches
+                if inspection.peers.count > 1 {
+                    @Bindable var model = inspection
+                    let label =
+                        context.pull == nil
+                        ? localized("filter", table: "RepositoryNavigation") : parallelString("filter")
+                    TextField(label, text: $model.filter)
+                        .textFieldStyle(.roundedBorder)
+                        .accessibilityLabel(label)
+                        .onSubmit {
+                            if items.count == 1, let peer = items.first { inspection.compare(peer) }
+                        }
+                }
+                if items.isEmpty {
+                    Text(knowledgeString("noMatch")).foregroundStyle(.secondary)
+                    Button(knowledgeString("all")) { inspection.filter = "" }
+                    Spacer(minLength: 0)
+                } else {
+                    List(items) { peer in
+                        Button {
+                            inspection.compare(peer)
+                        } label: {
+                            HStack(spacing: ReaderChrome.gap) {
+                                Image(systemName: peer.pull == nil ? "arrow.triangle.branch" : "arrow.triangle.pull")
+                                    .foregroundStyle(.secondary).accessibilityHidden(true)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(verbatim: peer.label).fontWeight(.medium)
+                                        .lineLimit(2).truncationMode(.middle)
+                                    if let detail = peer.detail {
+                                        Text(verbatim: detail).font(.callout).foregroundStyle(.secondary)
+                                            .lineLimit(1).truncationMode(.middle)
+                                    }
+                                }
+                                Spacer(minLength: 0)
+                                Image(systemName: "chevron.forward").foregroundStyle(.secondary)
+                                    .accessibilityHidden(true)
+                            }
+                            .frame(minHeight: ReaderChrome.actionSize)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain).reviewHover()
+                        .help([peer.label, peer.detail].compactMap { $0 }.joined(separator: "\n"))
+                    }
                 }
             }
         }
@@ -369,8 +466,6 @@
         private func report(_ comparison: ParallelComparison, _ evidence: ParallelEvidence) -> some View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 12) {
-                    Text(verbatim: comparison.date.formatted(date: .abbreviated, time: .shortened)).font(.callout)
-                        .foregroundStyle(.secondary)
                     if comparison.orderDependent {
                         Label(parallelString("order"), systemImage: "arrow.triangle.swap")
                     }
@@ -407,6 +502,8 @@
                         }
                     }
                     DisclosureGroup(assistantString("Context")) {
+                        Text(verbatim: comparison.date.formatted(date: .abbreviated, time: .shortened))
+                            .font(.callout).foregroundStyle(.secondary)
                         Text(
                             verbatim: [
                                 ("baseVersion", comparison.target), ("firstChange", comparison.a),
@@ -446,7 +543,7 @@
                         )
                         .fontWeight(.medium).fixedSize(horizontal: false, vertical: true)
                     }
-                    citations(observation, comparison, primary)
+                    passages(finding, comparison)
                     if finding.confirmation && status != .unknown {
                         Toggle(parallelString("confirm"), isOn: checked).toggleStyle(.checkbox)
                             .fixedSize(horizontal: false, vertical: true)
@@ -458,12 +555,12 @@
                                 Text(verbatim: isolated(comparison.viewStages[index].title)).fontWeight(.semibold)
                                 Text(parallelString(testName(state.test))).foregroundStyle(.secondary)
                             }
-                            if index != primary { citations(state, comparison, index) }
+                            if !finding.evidenceIndices.contains(index) { citations(state, comparison, index) }
                         }
                     }
-                    Button(knowledgeFixString("ask"), systemImage: "bubble.left") {
+                    Button(knowledgeFixString("ask"), systemImage: "square.and.pencil") {
                         inspection.draft(finding.id)
-                    }
+                    }.buttonStyle(.borderedProminent)
                 }.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 8)
             } label: {
                 VStack(alignment: .leading, spacing: 3) {
@@ -482,8 +579,16 @@
                             Image(systemName: "exclamationmark.triangle").foregroundStyle(.orange)
                         }
                     }.font(.headline)
-                    Text(verbatim: finding.subject).foregroundStyle(.secondary)
+                    if !expanded.wrappedValue || finding.topic == "link" {
+                        Text(verbatim: finding.subject).foregroundStyle(.secondary)
+                    }
                 }
+            }
+        }
+
+        @ViewBuilder private func passages(_ finding: ParallelFinding, _ comparison: ParallelComparison) -> some View {
+            ForEach(finding.evidenceIndices, id: \.self) { index in
+                citations(finding.observations[index], comparison, index)
             }
         }
 
@@ -507,8 +612,13 @@
         @ViewBuilder private func citation(
             _ quote: ParallelFinding.Quote, _ comparison: ParallelComparison, _ index: Int
         ) -> some View {
-            sourceButton(comparison, index: index, path: quote.path, line: quote.line)
-            Text(verbatim: quote.text).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 4) {
+                sourceButton(comparison, index: index, path: quote.path, line: quote.line)
+                    .font(.callout.weight(.medium))
+                Text(EvidenceExcerpt.render(quote.text, literal: false))
+                    .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.vertical, 4)
         }
 
         private func testName(_ test: ParallelFinding.Test) -> String {
@@ -529,13 +639,11 @@
             let state = comparison.views[index]
             let label = isolated(comparison.viewStages[index].title)
             if let oid = state.blobs[path], state.texts[path] != nil {
-                let origin = comparison.views.indices.first(where: { comparison.views[$0].blobs[path] == oid }) ?? index
-                let region = isolated(comparison.viewStages[origin].title)
                 Button {
-                    inspection.source = (line == nil ? index : origin, path, line ?? 1)
+                    inspection.source = (index, path, line ?? 1)
                 } label: {
                     Text(
-                        verbatim: line.map { region + " · " + isolated(path + ":\($0)") }
+                        verbatim: line.map { label + " · " + isolated(path + ":\($0)") }
                             ?? label
                     )
                     .multilineTextAlignment(.leading)

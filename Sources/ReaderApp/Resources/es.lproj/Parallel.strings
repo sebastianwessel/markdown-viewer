@@ -9,8 +9,11 @@
 "firstBase" = "Punto de partida del cambio 1";
 "secondBase" = "Punto de partida del cambio 2";
 "chooseBranch" = "Elige otra rama para revisar los dos cambios en conjunto.";
-"choosePR" = "Carga las solicitudes de cambios abiertas de GitHub y elige otra. Ambas versiones deben estar en este Mac.";
-"noPeers" = "No hay otras pull requests abiertas.";
+"choosePR" = "Carga las solicitudes de cambio abiertas en GitHub para compararlas. Ambas versiones deben estar en este Mac.";
+"load" = "Cargar solicitudes";
+"sameTarget" = "Elige otra solicitud abierta con la misma revisión de destino.";
+"filter" = "Filtrar por número, título, autor o rama";
+"noPeers" = "No hay otra solicitud abierta con cambios diferentes para esta revisión de destino.";
 "stale" = "Las versiones o el acceso han cambiado. Vuelve a abrir la comparación.";
 "unsupported" = "Este repositorio usa rutas, atributos o funciones de Git que impiden una simulación segura.";
 "history" = "Comprueba que ambos historiales estén completos y Git admita merge-tree --write-tree.";
@@ -42,6 +45,7 @@
 "formulaQuestion" = "¿Debe contar la igualdad para activar la alarma?";
 "timingQuestion" = "¿Podemos comprobar la racha y la hora de la primera acción con los contadores?";
 "trainingQuestion" = "¿Usa esta formación el mismo ejercicio y los mismos contadores?";
+"confirmedQuestion" = "¿Podrías indicar las %@ en el material de formación y enlazar el simulacro?";
 "exerciseQuestion" = "¿Es el mismo ejercicio? Si lo es, ¿podrías indicar las %@ y enlazar el simulacro?";
 "related" = "Redacción similar";
 "relatedQuestion" = "¿Describen estos pasajes el mismo requisito? Si es así, ¿deberíamos unificarlos?";

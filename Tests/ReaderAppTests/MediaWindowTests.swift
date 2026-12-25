@@ -6,6 +6,125 @@ import XCTest
 
 @MainActor
 final class MediaWindowTests: XCTestCase {
+    private func mountDiagram(in reader: ReaderView) throws -> (NSWindow, MediaViewport, MediaCanvas) {
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 580, height: 320), styleMask: [.titled],
+            backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = reader
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("Workflow.md")
+        try reader.showDocument(
+            """
+            # Order review
+
+            ```mermaid
+            flowchart LR
+            Draft --> Review --> Approval
+            ```
+            """, at: url)
+        reader.layoutSubtreeIfNeeded()
+        let layout = try XCTUnwrap(reader.textView.textLayoutManager)
+        layout.ensureLayout(for: layout.documentRange)
+        layout.textViewportLayoutController.layoutViewport()
+        let bitmap = try XCTUnwrap(reader.bitmapImageRepForCachingDisplay(in: reader.bounds))
+        reader.cacheDisplay(in: reader.bounds, to: bitmap)
+        let inline = try XCTUnwrap(reader.textView.subviews.compactMap { $0 as? MediaViewport }.first)
+        inline.layoutSubtreeIfNeeded()
+        let canvas = try XCTUnwrap(inline.subviews.first as? MediaCanvas)
+        return (window, inline, canvas)
+    }
+
+    func testEmbeddedPreviewOffersOnlyAvailableMediaActions() async throws {
+        _ = NSApplication.shared
+        let (window, viewport, canvas) = try mountDiagram(in: ReaderView())
+        defer { window.close() }
+        viewport.setAccessibilityFocused(true)
+        let buttons = try XCTUnwrap(viewport.accessibilityChildren()).compactMap { $0 as? NSButton }
+        let unavailable = [NSSelectorFromString("detach"), NSSelectorFromString("fullScreen")]
+        XCTAssertFalse(buttons.compactMap(\.action).contains(where: unavailable.contains))
+        let menu = try XCTUnwrap(canvas.menu)
+        XCTAssertFalse(menu.items.compactMap(\.action).contains(where: unavailable.contains))
+        XCTAssertEqual(canvas.frame, viewport.bounds)
+        let zoom = try XCTUnwrap(buttons.first { $0.action == NSSelectorFromString("zoomIn") })
+        zoom.performClick(nil)
+        XCTAssertGreaterThan(viewport.framing.scale, viewport.framing.fitScale)
+        XCTAssertTrue(window.firstResponder === canvas)
+        try await captureExploreWindow(window, named: "media-preview-controls")
+    }
+
+    func testInlineKeyboardInspectionIgnoresRepeatedWindowCommands() async throws {
+        _ = NSApplication.shared
+        let reader = ReaderView()
+        var commands = [String]()
+        reader.onMedia = { _ in commands.append("open") }
+        reader.onFullScreenMedia = { _ in commands.append("fullScreen") }
+        let (window, viewport, canvas) = try mountDiagram(in: reader)
+        defer { window.close() }
+        XCTAssertTrue(window.makeFirstResponder(canvas))
+        for key in ["o", "f", "+"] {
+            for repeating in [false, true] {
+                let event = try XCTUnwrap(
+                    NSEvent.keyEvent(
+                        with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                        windowNumber: window.windowNumber, context: nil, characters: key,
+                        charactersIgnoringModifiers: key, isARepeat: repeating, keyCode: 0))
+                let previous = viewport.framing.scale
+                canvas.keyDown(with: event)
+                if key == "+" { XCTAssertGreaterThan(viewport.framing.scale, previous) }
+            }
+        }
+        XCTAssertEqual(commands, ["open", "fullScreen"])
+        try await captureExploreWindow(window, named: "media-inline-inspection")
+    }
+
+    func testDetachedControlsStayInsideTheSafeAreaAndCompactMenuTracksZoom() async throws {
+        _ = NSApplication.shared
+        let diagram = try ReaderMedia.mermaid(
+            "flowchart TD\nDraft --> Review", filename: "Order.mmd", appearance: NSApp.effectiveAppearance)
+        let controller = MediaWindow(diagram)
+        defer { controller.close() }
+        let window = try XCTUnwrap(controller.window)
+        let viewport = try XCTUnwrap(window.contentView as? MediaViewport)
+        viewport.additionalSafeAreaInsets = NSEdgeInsets(top: 18, left: 60, bottom: 32, right: 60)
+        controller.showWindow(nil)
+        window.setContentSize(NSSize(width: 220, height: 260))
+        window.contentView?.superview?.layoutSubtreeIfNeeded()
+        viewport.setAccessibilityFocused(true)
+        let canvas = try XCTUnwrap(viewport.subviews.first as? MediaCanvas)
+        let tray = try XCTUnwrap(viewport.subviews.first { $0.identifier?.rawValue == "MediaControls" })
+        XCTAssertTrue(viewport.safeAreaRect.contains(canvas.frame))
+        XCTAssertTrue(viewport.safeAreaRect.contains(tray.frame))
+        let buttons = try XCTUnwrap(viewport.accessibilityChildren()).compactMap { $0 as? NSButton }
+        XCTAssertEqual(buttons.compactMap(\.action), [NSSelectorFromString("showMenu")])
+        let menu = try XCTUnwrap(canvas.menu)
+        let fit = try XCTUnwrap(menu.items.first { $0.action == NSSelectorFromString("fit") })
+        XCTAssertFalse(fit.isEnabled)
+        canvas.zoom(by: 2)
+        XCTAssertTrue(fit.isEnabled)
+        XCTAssertFalse(canvas.frame.intersects(tray.frame))
+        let zoomedFrame = canvas.frame
+        viewport.setAccessibilityFocused(false)
+        viewport.layoutSubtreeIfNeeded()
+        XCTAssertEqual(canvas.frame, zoomedFrame)
+        viewport.setAccessibilityFocused(true)
+        try await captureExploreWindow(window, named: "media-preview-compact")
+        menu.performActionForItem(at: menu.index(of: fit))
+        XCTAssertNil(viewport.framing.manualScale)
+        XCTAssertFalse(fit.isEnabled)
+        try await captureExploreWindow(window, named: "media-preview-fit")
+
+        window.setContentSize(NSSize(width: 620, height: 440))
+        window.contentView?.superview?.layoutSubtreeIfNeeded()
+        XCTAssertTrue(viewport.safeAreaRect.contains(canvas.frame))
+        XCTAssertTrue(viewport.safeAreaRect.contains(tray.frame))
+        XCTAssertGreaterThan(canvas.frame.width, 220)
+        XCTAssertTrue(
+            viewport.accessibilityChildren()?.contains {
+                ($0 as? NSButton)?.action == NSSelectorFromString("zoomIn")
+            } == true)
+        try await captureExploreWindow(window, named: "media-preview-expanded")
+    }
+
     func testImageControlsFollowResizeAndKeyboardFocus() async throws {
         _ = NSApplication.shared
         let examples = URL(fileURLWithPath: #filePath).deletingLastPathComponent()

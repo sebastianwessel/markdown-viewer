@@ -45,6 +45,22 @@
             return bytes
         }
 
+        private func localComparison(
+            path: String, target: String, head: String, first: String, second: String
+        ) throws -> ParallelContext {
+            let item = GitChange(root: root, path: path, oldPath: nil, status: .modified)
+            let branches = ["main", first, second].map {
+                GitComparisonBranch(ref: "refs/heads/" + $0, name: $0, isRemote: false)
+            }
+            return try XCTUnwrap(
+                ParallelContext(
+                    options: .init(root: root, source: nil, branches: branches),
+                    baseline: .pair(source: branches[1], target: branches[0]),
+                    snapshot: .init(
+                        change: item, changes: [item], baseCommit: target, currentCommit: head,
+                        old: nil, new: nil, diff: "", targetCommit: target), pull: nil))
+        }
+
         @MainActor
         func testReviewTwoBranchesAndInvalidateEarlierFindingsOnRefresh() async throws {
             try XCTSkipUnless(CGSessionCopyCurrentDictionary() != nil, "Requires a window session.")
@@ -59,17 +75,8 @@
             try command("checkout", "-qb", "staff-orientation", target)
             try write("Welcome.md", "Read the [phone list](Contact.md).")
             _ = try commit("Link to the phone list")
-            let item = GitChange(root: root, path: path, oldPath: nil, status: .modified)
-            let branches = ["main", "move-contact-details", "staff-orientation"].map {
-                GitComparisonBranch(ref: "refs/heads/" + $0, name: $0, isRemote: false)
-            }
-            let context = try XCTUnwrap(
-                ParallelContext(
-                    options: .init(root: root, source: nil, branches: branches),
-                    baseline: .pair(source: branches[1], target: branches[0]),
-                    snapshot: .init(
-                        change: item, changes: [item], baseCommit: target, currentCommit: head,
-                        old: nil, new: nil, diff: "", targetCommit: target), pull: nil))
+            let context = try localComparison(
+                path: path, target: target, head: head, first: "move-contact-details", second: "staff-orientation")
             let before = try checkoutBytes()
             let host = NSWindow(
                 contentRect: NSRect(x: 0, y: 0, width: 660, height: 565),
@@ -98,7 +105,7 @@
             XCTAssertEqual(finding.status(), .combined)
             try await captureExploreWindow(sheet, named: "parallel-result")
             session.draft(finding.id)
-            XCTAssertEqual(session.question, parallelString("linkQuestion"))
+            XCTAssertEqual(session.question, "Welcome.md:1 → Contact.md\n" + parallelString("linkQuestion"))
             sheet.setContentSize(ParallelSheet.minimum)
             sheet.contentView?.layoutSubtreeIfNeeded()
             XCTAssertEqual(sheet.contentView?.bounds.size, ParallelSheet.minimum)
@@ -141,6 +148,22 @@
             XCTAssertEqual(session.problem, parallelString("stale"))
             try await captureExploreWindow(sheet, named: "parallel-stale")
             XCTAssertEqual(try checkoutBytes(), before)
+
+            // The peer disappears while a question is open. Never copy the old draft.
+            let removed = ParallelInspection(context: context) { true }
+            removed.compare(peer)
+            await removed.task?.value
+            removed.draft(finding.id)
+            let draft = try XCTUnwrap(removed.question)
+            try command("checkout", "-q", "main")
+            try command("branch", "-D", "staff-orientation")
+            removed.copy(draft)
+            await removed.task?.value
+            XCTAssertTrue(removed.stale)
+            XCTAssertFalse(removed.canRetry)
+            XCTAssertFalse(removed.copied)
+            XCTAssertNil(removed.question)
+            XCTAssertEqual(removed.problem, parallelString("stale"))
         }
 
         func testIndependentChangesAndTargetDriftLeaveEveryFileUnchanged() throws {
@@ -215,7 +238,49 @@
             XCTAssertEqual(try checkoutBytes(), before)
         }
 
-        func testAtlasRecomputesCountersAndRequiresExerciseConfirmation() throws {
+        @MainActor
+        private func inspectExercise(_ context: ParallelContext, _ timing: ParallelFinding) async throws {
+            _ = NSApplication.shared
+            let host = NSWindow(
+                contentRect: NSRect(x: 0, y: 0, width: 820, height: 800),
+                styleMask: [.titled], backing: .buffered, defer: false)
+            host.isReleasedWhenClosed = false
+            host.center()
+            host.makeKeyAndOrderFront(nil)
+            defer { host.close() }
+            let session = ParallelSheet.present(on: host, context: context) { true }
+            let sheet = try XCTUnwrap(host.attachedSheet)
+            defer { if sheet.sheetParent === host { host.endSheet(sheet) } }
+            sheet.setContentSize(NSSize(width: 496, height: 680))
+            session.compare(try XCTUnwrap(context.branches.first))
+            await session.task?.value
+            let finding = try XCTUnwrap(session.evidence?.findings.first { $0.id == timing.id })
+            session.open = finding.id
+            XCTAssertTrue(session.confirmed.isEmpty)
+            XCTAssertEqual(finding.status(), .clarify)
+            try await captureExploreWindow(sheet, named: "parallel-exercise")
+            session.draft(finding.id)
+            let unconfirmed = try XCTUnwrap(session.question)
+            session.back()
+            session.confirmed.insert(finding.id)
+            XCTAssertEqual(finding.status(confirmed: session.confirmed.contains(finding.id)), .combined)
+            try await captureExploreWindow(sheet, named: "parallel-confirmed")
+            session.draft(finding.id)
+            let question = try XCTUnwrap(session.question)
+            XCTAssertNotEqual(unconfirmed, question)
+            XCTAssertTrue(question.contains(finding.subject))
+            XCTAssertTrue(question.contains("09:05 UTC"))
+            try await captureExploreWindow(sheet, named: "parallel-exercise-question")
+            let edited = question + " Which section should we link?"
+            session.revise(edited, for: finding.id)
+            session.back()
+            session.confirmed.remove(finding.id)
+            session.draft(finding.id)
+            XCTAssertEqual(session.question, edited)
+        }
+
+        @MainActor
+        func testAtlasRecomputesCountersAndRequiresExerciseConfirmation() async throws {
             let path = "operations/rollback.md"
             let peer = "training/shift-drill.md"
             let fixture = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
@@ -262,6 +327,11 @@
             XCTAssertEqual(timing.observations[3].expected, "09:05 UTC")
             XCTAssertEqual(timing.observations[3].given, "09:07 UTC")
             XCTAssertEqual(timing.observations[3].sources.dropFirst().first?.text, exercise)
+            if CGSessionCopyCurrentDictionary() != nil {
+                let context = try localComparison(
+                    path: path, target: target, head: a, first: "policy", second: "training")
+                try await inspectExercise(context, timing)
+            }
             var second = comparison.views
             for index in second.indices {
                 let rewrite: (String) -> String = {
@@ -364,7 +434,14 @@
                 """
             }
             let first = response(1, a)
-            let second = response(2, b)
+            let second = response(2, b).replacingOccurrences(
+                of: #""title":"Test""#, with: #""title":"Training at the ticket office","user":{"login":"riley"}"#)
+            let duplicate = response(3, a)
+            let otherTarget = response(4, b, base: "maintenance")
+            let unmodified = response(5, target)
+            let alternative = response(6, String(repeating: "f", count: 40))
+                .replacingOccurrences(of: #""title":"Test""#, with: #""title":"Café opening hours""#)
+            var offered = [first, duplicate, otherTarget, unmodified]
             let pull = try JSONDecoder().decode(GitHubReviewClient.Pull.self, from: Data(first.utf8))
             let item = GitChange(root: root, path: path, oldPath: nil, status: .modified)
             let context = try XCTUnwrap(
@@ -377,19 +454,23 @@
                     snapshot: .init(
                         change: item, changes: [item], baseCommit: target, currentCommit: a,
                         old: nil, new: nil, diff: "", targetCommit: target), pull: pull))
+            var missingCommit: String?
             func fixture(_ current: @autoclosure @escaping () -> String) -> GitHubReviewClient {
                 GitHubReviewClient(root: root) { command in
                     switch command {
                     case .git(let args) where args.first == "config":
                         return Data("git@github.com:editor/docs.git\n".utf8)
                     case .git(let args):
+                        if let missingCommit, args.last == missingCommit + "^{commit}" {
+                            throw GitInspectionError.failed
+                        }
                         return try self.git.run(args, in: self.root)
                     case .api(let path, nil):
                         if path == "user" { return Data(#"{"login":"reviewer"}"#.utf8) }
                         if path == "repos/\(origin)/pulls/1" { return Data(first.utf8) }
                         if path == "repos/\(origin)/pulls/2" { return Data(current().utf8) }
                         guard path.hasPrefix("repos/\(origin)/pulls?state=open") else { throw GitHubReviewError.stale }
-                        return Data("[\(first),\(second)]".utf8)
+                        return Data("[\(offered.joined(separator: ","))]".utf8)
                     default:
                         XCTFail("No network writes")
                         throw GitHubReviewError.rejected
@@ -397,20 +478,72 @@
                 }
             }
             var currentPeer = second
-            let session = ParallelInspection(context: context, client: fixture(currentPeer)) { true }
+            let host = NSWindow(
+                contentRect: NSRect(x: 0, y: 0, width: 590, height: 565),
+                styleMask: [.titled], backing: .buffered, defer: false)
+            host.isReleasedWhenClosed = false
+            host.center()
+            host.makeKeyAndOrderFront(nil)
+            defer { host.close() }
+            let session = ParallelSheet.present(on: host, context: context, client: fixture(currentPeer)) { true }
+            let sheet = try XCTUnwrap(host.attachedSheet)
+            defer { if sheet.sheetParent === host { host.endSheet(sheet) } }
+            XCTAssertNil(session.choices)
+            try await captureExploreWindow(sheet, named: "parallel-before-load")
+            session.load()
+            await session.task?.value
+            XCTAssertTrue(try XCTUnwrap(session.choices).isEmpty)
+            try await captureExploreWindow(sheet, named: "parallel-no-peers")
+            offered.append(contentsOf: [second, alternative])
             session.load()
             await session.task?.value
             let login = try XCTUnwrap(session.login)
             let choices = try XCTUnwrap(session.choices)
-            XCTAssertEqual(choices.count, 1)
-            let peer = try XCTUnwrap(choices.first)
+            XCTAssertEqual(choices.compactMap { $0.pull?.number }, [2, 6])
+            try await captureExploreWindow(sheet, named: "parallel-pulls")
+            for query in [" @Riley ", "ticket", "#2", "topic-2"] {
+                session.filter = query
+                XCTAssertEqual(session.matches.compactMap { $0.pull?.number }, [2])
+            }
+            session.filter = "cafe"
+            XCTAssertEqual(session.matches.compactMap { $0.pull?.number }, [6])
+            sheet.setContentSize(ParallelSheet.minimum)
+            try await captureExploreWindow(sheet, named: "parallel-filter")
+            session.filter = "No matching branch"
+            XCTAssertTrue(session.matches.isEmpty)
+            try await captureExploreWindow(sheet, named: "parallel-no-match")
+            session.filter = "@riley"
+            let peer = try XCTUnwrap(session.matches.first)
+            for (id, number) in [(a, 1), (b, 2)] {
+                missingCommit = id
+                session.compare(peer)
+                await session.task?.value
+                XCTAssertNil(session.result)
+                XCTAssertTrue(session.canRetry)
+                XCTAssertEqual(session.problem, "#\(number) · " + GitHubReviewError.missingRevisions.message)
+            }
+            try await captureExploreWindow(sheet, named: "parallel-missing")
+            missingCommit = nil
             session.compare(peer)
             await session.task?.value
             let result = try XCTUnwrap(session.result)
             XCTAssertEqual(result.viewStages, [.baseVersion, .firstChange, .secondChange, .bothChanges])
             let topic = try XCTUnwrap(session.evidence?.findings.first)
             XCTAssertEqual(topic.topic, "related")
+            XCTAssertEqual(topic.evidenceIndices, [1, 2])
+            let quotes = topic.evidenceIndices.flatMap { topic.observations[$0].sources }
+            XCTAssertEqual(quotes.map(\.path), ["guide.md", "training.md"])
+            XCTAssertTrue(try XCTUnwrap(quotes.first).text.contains("30 seconds"))
             XCTAssertEqual(topic.status(), .clarify)
+            session.draft(topic.id)
+            session.back()
+            session.back()
+            XCTAssertNil(session.result)
+            XCTAssertEqual(session.filter, "@riley")
+            XCTAssertEqual(session.matches.compactMap { $0.pull?.number }, [2])
+            try await captureExploreWindow(sheet, named: "parallel-back")
+            session.compare(peer)
+            await session.task?.value
             for replacement in [response(2, a), response(2, b, base: "other")] {
                 do {
                     _ = try await context.verify(peer, expected: b, login: login, client: fixture(replacement))
@@ -426,15 +559,29 @@
             refreshed.compare(.init(branch: peer.branch, pull: otherBase))
             await refreshed.task?.value
             XCTAssertEqual(refreshed.problem, parallelString("target"))
+            XCTAssertFalse(refreshed.canRetry)
             XCTAssertNotNil(refreshed.selected)
             refreshed.load()
             XCTAssertNil(refreshed.selected)
             XCTAssertNil(refreshed.result)
             await refreshed.task?.value
-            XCTAssertEqual(refreshed.choices?.count, 1)
+            XCTAssertEqual(refreshed.choices?.count, 2)
+            offered = [first, duplicate, otherTarget, unmodified]
+            refreshed.load()
+            await refreshed.task?.value
+            XCTAssertTrue(try XCTUnwrap(refreshed.choices).isEmpty)
+            offered = [second]
+            refreshed.load()
+            await refreshed.task?.value
+            XCTAssertTrue(refreshed.stale)
+            XCTAssertNil(refreshed.choices)
 
             // The PR closes between drafting and copying. Back must never restore the old report.
+            try await captureExploreWindow(sheet, named: "parallel-pull-result")
+            sheet.setContentSize(NSSize(width: 520, height: 480))
+            try await captureExploreWindow(sheet, named: "parallel-pull-wide")
             session.draft(topic.id)
+            XCTAssertTrue(try XCTUnwrap(session.question).contains(topic.subject))
             session.revise("Could we use one definition?", for: topic.id)
             let question = try XCTUnwrap(session.question)
             currentPeer = second.replacingOccurrences(of: #""state":"open""#, with: #""state":"closed""#)

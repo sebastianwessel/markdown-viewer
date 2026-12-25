@@ -39,7 +39,7 @@ extension ReaderView {
         return textView.convert(window.mouseLocationOutsideOfEventStream, from: nil)
     }
 
-    func selectionRects(for range: NSRange) -> [NSRect] {
+    func selectionRects(for range: NSRange, clippedTo visibleArea: NSRect? = nil) -> [NSRect] {
         guard let layout = textView.textLayoutManager, let content = layout.textContentManager,
             let length = textView.textStorage?.length,
             range.location >= 0, range.location < length, range.length > 0, range.length <= length - range.location,
@@ -52,7 +52,7 @@ extension ReaderView {
             guard let clipped = span.intersection(viewport) else { return [] }
             span = clipped
         }
-        let visible = textView.visibleRect
+        let visible = visibleArea ?? textView.visibleRect
         let origin = textView.textContainerOrigin
         var rects: [NSRect] = []
         layout.enumerateTextSegments(in: span, type: .standard, options: [.rangeNotRequired]) { _, frame, _, _ in
@@ -86,7 +86,8 @@ extension ReaderView {
             !textView.isHiddenOrHasHiddenAncestor,
             let window, window.attachedSheet == nil, window.firstResponder === textView
         else { return }
-        let rects = selectionRects(for: range)
+        let visible = SelectionPlacement.visibleArea(in: textView)
+        let rects = selectionRects(for: range, clippedTo: visible)
         guard let anchor = rects.nearest(to: pointer) else { return }
         if actions.autoCompose, let comment = actions.comment {
             comment()
@@ -95,7 +96,7 @@ extension ReaderView {
         let available = commands(actions)
         guard !available.isEmpty else { return }
         let toolbar = SelectionToolbar(commands: available, reader: self)
-        guard toolbar.position(near: anchor, pointer: pointer, selection: rects, in: textView.visibleRect) else {
+        guard toolbar.position(near: anchor, pointer: pointer, selection: rects, in: visible) else {
             return
         }
         selectionToolbar = toolbar
@@ -271,13 +272,15 @@ final class SelectionToolbar: NSView {
         let placement = SelectionPlacement(
             text: text, area: area, anchor: anchor, selection: selection, pointer: pointer)
         let priority = commands.indices.sorted { commands[$0].kind.rawValue < commands[$1].kind.rawValue }
-        var fallback: (frame: NSRect, widths: [CGFloat])?
+        var fallback: (frame: NSRect, widths: [CGFloat], fit: SelectionPlacement.Fit)?
         for step in 0...buttons.count {
             if step > 0 { widths[priority[step - 1]] = compact }
             let size = NSSize(width: widths.reduce(padding, +), height: ReaderChrome.actionSize + 8)
             guard let result = placement.frame(for: size) else { continue }
-            if fallback == nil || result.clear { fallback = (result.frame, widths) }
-            if result.clear { break }
+            if fallback.map({ result.fit.rawValue > $0.fit.rawValue }) ?? true {
+                fallback = (result.frame, widths, result.fit)
+            }
+            if result.fit == .anchored { break }
         }
         guard let layout = fallback else { return false }
         frame = layout.frame

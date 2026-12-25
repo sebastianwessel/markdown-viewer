@@ -112,7 +112,9 @@ When you return to a reading tab, the app checks for external file changes. An a
 
 Opening a file deep in a folder keeps the project tree in place. If you follow a link to another project, **Back** and **Forward** restore each project’s folder. A nested Git checkout uses its own history and remotes.
 
-Control-click a local file in **Files**. Choose **Show in Finder** to reveal it or **Copy Pathname** (⌥⌘C) to copy its full path. The menu acts on the file you click. The **File** menu acts on the open document. For local Markdown files you can also rename the file or move it to the Trash.
+Control-click a local file or folder in **Files**. Choose **Show in Finder** to reveal it or **Copy Pathname** (⌥⌘C) to copy its full path. **New Document** starts a draft in that folder. On a file, look below **New Document** for the folder where the draft will go.
+
+To open another copy of a document, choose **Open in New Tab** or **Open in New Window** where available. Use the row menu to rename or trash the clicked Markdown file. The **File** menu acts on the open document.
 
 - **Rename…** (Return in Files) selects the name before the extension. Type a new name and press Return. If you omit the extension, the app keeps it. Check the folder shown above the name. If the name is invalid, correct it in place or press Escape. Avoid names already used by another file or saved notes. Working-copy notes and entries in Favorites and Recents follow the rename. Git revision notes and saved reviews keep their original paths.
   If Markdown files in the open folder link to the old name, check the proposed destinations by file and line. Leave any edits you don’t want unchecked. Opening drafts lets you undo a change or save each file. Cancelling leaves the renamed file in place. If a link changes during review, check the refreshed list before opening drafts. If no updates remain, choose **Done**. Check ambiguous links, images and moves made in Finder yourself.
@@ -404,7 +406,7 @@ Choose **Open in Separate Window** to inspect the item alongside the document. T
 
 Use the item's **Toggle Full Screen** control to fill the screen. If you enter from the page, leaving full screen takes you back to the page. If you enter from a separate inspector, leaving full screen takes you back to that inspector.
 
-With the media canvas focused, use the arrow keys to pan, **+** or **−** to zoom, **0** to fit, and **F** for full screen. **O** opens inline media in a separate window. Images wrapped in a Markdown link open their link.
+With the media canvas focused, use the arrow keys to pan, **+** or **−** to zoom, **0** to fit, and **F** for full screen. **O** opens inline media in a separate window. Some embedded previews only support zooming, panning and copying. In a narrow window, look for the ellipsis button below the diagram. Images wrapped in a Markdown link open their link.
 
 Keep relative image files alongside the Markdown file or in one of its subfolders. For example, `![Trail profile](Assets/Trail%20profile.svg)` refers to an image inside an adjacent Assets folder. For SVGs, use static, self-contained files. The reader keeps the original colors. Supply a light and dark version in a `<picture>` if the artwork blends into the page. SVGs that reference other files, scripts or web resources are blocked. Give them useful alternative text.
 
@@ -632,9 +634,11 @@ For a branch with multiple changed Markdown files, open **Review → Show Change
 
 ### Check two changes together
 
-In a branch comparison, choose **Review → Check Together…** and select a second branch. For a pull request, load the open requests from GitHub and pick another targeting the same revision. Both heads must already be available locally.
+Open a branch comparison. Choose **Check Together…** from the **Review** menu or below the **Change list** in the comparison. Pick the other branch. For a pull request, choose **Load Pull Requests**. The list shows other open requests with a different change for the same target revision.
 
-The **Target** is the version that would receive both changes. **Change 1** is the one you opened. **Change 2** is the one you selected. Compare either change with **Together** and open a source to read the cited lines. **Only together** identifies a problem that first appears when both changes land. For example, one author could remove a page while another adds a link to it. Choose **Draft a question** to edit the suggested wording beside the relevant passage. Open the source and use **Back** to return to your draft. **Copy Question** puts the wording on your clipboard for you to share. Starting another check clears the previous result. If the pull request has changed, reopen it before continuing. A possible relationship between two exercises still needs your judgment.
+If there are several matches, type a request number, title, author or branch. Press Return for a single match. **Stop** cancels the check and **Back** returns to the filtered list. If a revision is missing, fetch the indicated request and its target branch, then choose **Try Again**. If the branch or request changed, reopen the comparison.
+
+The **Target** is the version that would receive both changes. **Change 1** is the one you opened. **Change 2** is the one you selected. Compare either change with **Together** and open a source to read the cited lines. **Only together** identifies a problem that first appears when both changes land. For example, one author could remove a page while another adds a link to it. Choose **Draft a question** to edit the suggested wording beside the relevant passage. Open the source and use **Back** to return to your draft. **Copy Question** puts the wording on your clipboard for you to share. Starting another check clears the previous result. If the pull request has changed, reopen it before continuing. When a check compares two exercises, verify they use the same counters. Confirming that changes the suggested question to a specific correction. Any words you’ve already edited stay yours.
 
 A Git conflict, dependent branches, missing history or a partial check can limit the result. Return to Compare for the whole change. The preview leaves your branch, working files, index and GitHub reviews alone.
 

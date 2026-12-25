@@ -1,8 +1,8 @@
 import AppKit
-import ReaderRendering
 import XCTest
 
 @testable import ReaderApp
+@testable import ReaderRendering
 
 @MainActor
 final class ExploreAnchorTests: XCTestCase {
@@ -126,6 +126,68 @@ final class ExploreAnchorTests: XCTestCase {
         XCTAssertNil(window.attachedSheet)
     }
 
+    func testExploreBarAndEditorMenuUseOnlyTheSelectedPassage() async throws {
+        try XCTSkipIf(CGSessionCopyCurrentDictionary() == nil, "AppKit requires a desktop session.")
+        _ = NSApplication.shared
+        let phrase = "entrée des artistes"
+        let source = "# Répétition\n\nRetrouvez le groupe à l’\(phrase).\n\nLe studio ouvre à 10 h."
+        let root = try project(["Accueil.md": source])
+        let url = root.appendingPathComponent("Accueil.md")
+        let owner = try ReaderWindow(root: root, document: url)
+        defer { owner.close() }
+        let window = try XCTUnwrap(owner.window)
+        window.setFrameAutosaveName("")
+        window.setContentSize(NSSize(width: 780, height: 520))
+        owner.showWindow(nil)
+        window.contentView?.layoutSubtreeIfNeeded()
+        let reader = owner.reader
+        XCTAssertTrue(window.makeFirstResponder(reader.textView))
+        let range = (reader.textView.string as NSString).range(of: phrase)
+        reader.textView.setSelectedRange(range)
+        reader.revealRange(range)
+        reader.finishSelection()
+        let bar = try XCTUnwrap(reader.selectionToolbar)
+        XCTAssertEqual(bar.buttons.first?.accessibilityLabel(), passageString("related"))
+        for button in bar.buttons {
+            XCTAssertNotNil(button.image)
+            XCTAssertEqual(button.accessibilityLabel(), button.title)
+        }
+        if let first = bar.buttons.first, let last = bar.buttons.last, first !== last {
+            let rtl = reader.textView.userInterfaceLayoutDirection == .rightToLeft
+            XCTAssertEqual(first.frame.midX > last.frame.midX, rtl)
+        }
+        let line = try XCTUnwrap(reader.selectionRects(for: range).last)
+        XCTAssertGreaterThanOrEqual(bar.frame.minY, line.minY, "Keep the actions off the unrelated heading")
+        try await captureExploreWindow(window, named: "reader-selection-narrow")
+        reader.dismissSelectionActions()
+
+        let sessions = WritingSessions()
+        defer { withExtendedLifetime(sessions) {} }
+        let writer = try sessions.show(MarkdownDraft(contentsOf: url), owner: owner)
+        let editor = writer.editor
+        XCTAssertTrue(window.makeFirstResponder(editor))
+        window.contentView?.layoutSubtreeIfNeeded()
+        func exploreItem(for range: NSRange) throws -> NSMenuItem? {
+            editor.setSelectedRange(range)
+            let rect = window.convertFromScreen(editor.firstRect(forCharacterRange: range, actualRange: nil))
+            let event = try XCTUnwrap(
+                NSEvent.mouseEvent(
+                    with: .rightMouseDown, location: NSPoint(x: rect.midX, y: rect.midY),
+                    modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
+                    context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+            return editor.menu(for: event)?.item(withTitle: passageString("related"))
+        }
+        let sourceText = editor.string as NSString
+        let item = try XCTUnwrap(exploreItem(for: sourceText.range(of: phrase)))
+        XCTAssertEqual(item.toolTip, owner.relatedPassages.selectionHelp)
+        XCTAssertNotNil(item.image)
+        XCTAssertNil(try exploreItem(for: sourceText.range(of: " ", options: .backwards)))
+        editor.setSelectedRange(NSRange())
+        XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(item.action), to: item.target, from: item))
+        XCTAssertFalse(owner.relatedPassages.hasWorkspace)
+        XCTAssertNil(window.attachedSheet)
+    }
+
     func testReadAndEditorPinExactOccurrenceAcrossFocusModeAndRevisionChanges() async throws {
         try XCTSkipIf(CGSessionCopyCurrentDictionary() == nil, "AppKit requires a desktop session.")
         _ = NSApplication.shared
@@ -164,8 +226,11 @@ final class ExploreAnchorTests: XCTestCase {
         XCTAssertNotEqual(clean.range, read.range)
         XCTAssertEqual(clean.saved, editor.string)
         editor.showExploreAction()
+        let action = try XCTUnwrap(editor.exploreAction)
+        let selected = editor.convert(
+            window.convertFromScreen(editor.firstRect(forCharacterRange: draftRange, actualRange: nil)), from: nil)
+        XCTAssertGreaterThanOrEqual(action.frame.minY, selected.maxY, "Keep Explore with the second occurrence")
         try await captureExploreWindow(window, named: "editor-selection")
-        XCTAssertNotNil(editor.exploreAction)
         editor.setSelectedRange(NSRange())
         XCTAssertNil(editor.exploreAction)
         editor.insertText("!", replacementRange: NSRange())

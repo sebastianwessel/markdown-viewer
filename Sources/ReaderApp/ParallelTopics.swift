@@ -44,7 +44,9 @@
                     // example makes it a new instruction even if the text is unchanged.
                     let before = try prose(0, path: path)
                     let after = try prose(side, path: path)
-                    for (index, lines, other) in [(0, before, after), (side, after, before)] {
+                    // On equal evidence prefer the wording a reader will actually see.
+                    // Keep deleted wording for relationships lost by a change.
+                    for (index, lines, other) in [(side, after, before), (0, before, after)] {
                         let unchanged = Set(other.map(\.text))
                         let excluded = covered[index]?[path] ?? []
                         for quote in lines {

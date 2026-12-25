@@ -61,6 +61,14 @@
         var confirmation = false
         var incomplete = false
 
+        /// Similar passages can move or disappear when changes are combined.
+        /// Show both original passages, each at the revision where we found it.
+        var evidenceIndices: [Int] {
+            let available = observations.indices.filter { !observations[$0].sources.isEmpty }
+            if topic == "related" { return available.filter { $0 != 3 } }
+            return Array(available.suffix(1))
+        }
+
         func status(confirmed: Bool = false) -> Status {
             guard observations.count == 4, !incomplete else { return .unknown }
             let tests = observations.map(\.test)

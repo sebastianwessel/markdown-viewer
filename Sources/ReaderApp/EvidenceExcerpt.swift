@@ -77,7 +77,7 @@ struct EvidenceExcerpt {
 
     /// Reuse the text-only renderer. Copy only its font traits and strike-through.
     /// A single Markdown list item parsed in isolation otherwise starts again at 1.
-    private static func render(_ raw: String, literal: Bool) -> AttributedString {
+    static func render(_ raw: String, literal: Bool) -> AttributedString {
         if literal {
             var code = AttributedString(raw)
             code.inlinePresentationIntent = .code

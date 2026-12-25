@@ -193,13 +193,12 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
         let root = NSView()
         addChild(files)
         addChild(comparisonFooter)
-        files.onOpenFile = { [weak self] url in
-            self?.revealedFolder = nil
-            self?.onOpenFile?(url)
-        }
+        files.onOpenFile = { [weak self] url in self?.onOpenFile?(url) }
         files.onPreviewDiagram = { [weak self] url in self?.onPreviewDiagram?(url) }
         files.onSelectFolder = { [weak self] url in
-            if self?.revealedFolder != url { self?.revealedFolder = nil }
+            // A background status update must not redirect New Document to
+            // the open file's parent while a different folder is selected.
+            self?.revealedFolder = self?.scope == .all ? url : nil
         }
         files.onFilesExpanded = { [weak self] in self?.revealSelection(preservingCollapse: true) }
         files.fileMenu = { [weak self] url, isFolder in self?.fileMenu(for: url, isFolder: isFolder) }
@@ -594,16 +593,19 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
 
     var draftDirectory: URL? {
         guard let root = repositoryRoot else { return nil }
-        if let folder = revealedFolder ?? files.selectedFolder, isDraftFolder(folder) { return folder }
+        if let folder = files.selectedFolder ?? revealedFolder, isProjectFolder(folder) { return folder }
         if let file = activeFile, workspace?.relativePath(for: file) != nil, ReaderWindow.isReadableOriginal(file) {
             let folder = file.deletingLastPathComponent()
-            if isDraftFolder(folder) { return folder }
+            if isProjectFolder(folder) { return folder }
         }
-        return isDraftFolder(root) ? root : nil
+        return isProjectFolder(root) ? root : nil
     }
 
     // Changed files can contain virtual folders, or paths outside a nested workspace.
-    private func isDraftFolder(_ url: URL) -> Bool {
+    private func isProjectFolder(_ url: URL) -> Bool {
+        // A directory listing can retain resource values past a move.
+        var url = url
+        url.removeAllCachedResourceValues()
         guard let root = repositoryRoot, url.isFileURL, url.pathComponents.starts(with: root.pathComponents),
             url.resolvingSymlinksInPath().path == url.path,
             let values = try? url.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey])
@@ -613,7 +615,7 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
 
     @objc private func createDocument(_ sender: Any) {
         if let item = sender as? NSMenuItem {
-            guard let folder = item.representedObject as? URL, isDraftFolder(folder) else { return }
+            guard let folder = item.representedObject as? URL, isProjectFolder(folder) else { return }
             onNewDocument?(folder)
         } else if let folder = draftDirectory {
             onNewDocument?(folder)
@@ -658,13 +660,30 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
             item.keyEquivalent = key
             item.keyEquivalentModifierMask = modifiers
         }
-        let local = !isFolder && hasLocalFile(url)
-        let folder = isFolder ? url : url.deletingLastPathComponent()
-        if onNewDocument != nil, isFolder || local, isDraftFolder(folder) {
-            add(writingString("newDocument"), Self.newDocumentSymbol, #selector(createDocument(_:)))
-                .representedObject = folder
+        func addLocationCommands() {
+            if menu.numberOfItems > 0 { menu.addItem(.separator()) }
+            command(.reveal, localized("Show in Finder"), "folder")
+            command(
+                .copyPath, localized("copyPath", table: "Files"), "doc.on.doc", key: "c",
+                modifiers: [.option, .command])
         }
-        if isFolder { return menu.numberOfItems == 0 ? nil : menu }
+        func addNewDocument(in folder: URL) {
+            guard onNewDocument != nil else { return }
+            if menu.numberOfItems > 0 { menu.addItem(.separator()) }
+            let item = add(writingString("newDocument"), Self.newDocumentSymbol, #selector(createDocument(_:)))
+            item.representedObject = folder
+            // On a file, New creates a sibling even when a different
+            // folder is selected. Name that destination at the action.
+            if !isFolder { item.subtitle = folder.lastPathComponent }
+            item.toolTip = folder.path
+        }
+        if isFolder {
+            guard isProjectFolder(url) else { return nil }
+            addNewDocument(in: url)
+            addLocationCommands()
+            return menu
+        }
+        let local = hasLocalFile(url)
         if ReaderMedia.isMermaidFile(url), hasProjectFile(url), onPreviewDiagram != nil {
             add(sidebarString("previewDiagram"), "eye", #selector(previewDiagram(_:)))
         }
@@ -676,23 +695,18 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
                 sidebarString("Open in New Window"), "macwindow", #selector(openSeparately(_:)),
                 tag: ReaderOpenDestination.window.rawValue)
         }
-        let movable = local && canMoveFile(url)
-        if local || (!ReaderView.isMarkdownFile(url) && hasProjectFile(url)) {
-            if menu.numberOfItems > 0 { menu.addItem(.separator()) }
-            command(.reveal, localized("Show in Finder"), "folder")
-            command(
-                .copyPath, localized("copyPath", table: "Files"), "doc.on.doc", key: "c",
-                modifiers: [.option, .command])
-            if movable, onRenameFile != nil {
-                command(.rename, localized("rename", table: "Files"), "pencil", key: "\r")
-            }
-        }
         if let workspace, workspace.relativePath(for: url) != nil {
-            if menu.numberOfItems > 0 { menu.addItem(.separator()) }
             let marked = workspace.favorites.contains { $0.path == url.path }
             add(
                 sidebarString(marked ? "Remove from Favorites" : "Add to Favorites"),
                 marked ? "star.slash" : "star", #selector(toggleFavorite(_:)))
+        }
+        let movable = local && canMoveFile(url)
+        if local || (!ReaderView.isMarkdownFile(url) && hasProjectFile(url)) {
+            addLocationCommands()
+            if movable, onRenameFile != nil {
+                command(.rename, localized("rename", table: "Files"), "pencil", key: "\r")
+            }
         }
         if local, workspace?.relativePath(for: url) != nil, ReaderDistribution.current.supportsExternalTools,
             repositoryNavigation.canPropose(url), onProposeFile != nil
@@ -700,6 +714,8 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
             menu.addItem(.separator())
             add(FileProposal.title, "arrow.triangle.pull", #selector(proposeFile(_:)))
         }
+        let folder = url.deletingLastPathComponent()
+        if local, onNewDocument != nil, isProjectFolder(folder) { addNewDocument(in: folder) }
         if movable, onTrashFile != nil {
             menu.addItem(.separator())
             command(.trash, localized("trash", table: "Files"), "trash", key: "\u{8}", modifiers: .command)
@@ -730,20 +746,25 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
 
     @discardableResult
     private func perform(_ command: SidebarFileCommand, on url: URL) -> Bool {
-        guard view.window?.attachedSheet == nil,
-            hasLocalFile(url)
-                || ((command == .copyPath || command == .reveal) && !ReaderView.isMarkdownFile(url)
-                    && hasProjectFile(url))
-        else { return false }
+        guard view.window?.attachedSheet == nil else { return false }
         switch command {
         case .rename, .trash:
-            guard let callback = command == .rename ? onRenameFile : onTrashFile, canMoveFile(url) else { return false }
+            guard let callback = command == .rename ? onRenameFile : onTrashFile,
+                hasLocalFile(url), canMoveFile(url)
+            else { return false }
             callback(url)
-        case .reveal:
-            NSWorkspace.shared.activateFileViewerSelecting([url])
-        case .copyPath:
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(url.path, forType: .string)
+        case .copyPath, .reveal:
+            if url.hasDirectoryPath {
+                guard isProjectFolder(url) else { return false }
+            } else {
+                guard ReaderView.isMarkdownFile(url) ? hasLocalFile(url) : hasProjectFile(url) else { return false }
+            }
+            if command == .reveal {
+                NSWorkspace.shared.activateFileViewerSelecting([url])
+            } else {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(url.path, forType: .string)
+            }
         }
         return true
     }
@@ -761,7 +782,7 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
     }
 
     func refreshFiles() {
-        updateFiles(forceReload: true)
+        updateFiles(forceReload: true, preservingCollapse: true)
     }
 
     func fileMoved(from source: URL, to destination: URL?) {
@@ -807,7 +828,9 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
 
     private func revealSelection(preservingCollapse: Bool = false) {
         if let revealedFolder {
-            files.reveal(revealedFolder, expandFolder: true, preservingCollapse: preservingCollapse)
+            files.reveal(
+                revealedFolder, target: preservingCollapse ? .folder : .expandFolder,
+                preservingCollapse: preservingCollapse)
         } else if let activeFile {
             files.reveal(activeFile, preservingCollapse: preservingCollapse)
         }

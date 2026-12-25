@@ -4,6 +4,20 @@ December 21, 2026 · Direct build and offline App Store rehearsal
 
 This review compares the app’s main journeys with the [design guide](design.md) and [acceptance scenarios](acceptance.yaml). [Verification](verification.md) records completed checks.
 
+## Follow an action to its destination
+
+A heading should answer what the reader is looking at. The next control should say what it will do. In the native windows, the most confusing cases depended on what had just happened.
+
+| Situation | What got in the way | Revised interaction |
+| --- | --- | --- |
+| Open a file while a folder is selected | The first menu item created a different document. | Start with opening the clicked file. Show the folder under New Document and separate Trash. |
+| Explore selected text | The toolbar could land under an overlay. A delayed action could act on a different occurrence. | Fit the bar in the unobstructed area and bind both entry points to the exact selection. |
+| Inspect a small diagram | A focused ellipsis covered the last label. Some previews offered window actions they could never perform. | Fit the detached canvas above the compact menu. Keep the same supported actions in the view, menu and keyboard path. |
+| Find another review | Requests for different targets appeared together. A failed comparison crowded the list. | Load explicitly, filter to compatible targets, retain search on return and show the failed request with recovery in place. |
+| Check a discrepancy | One excerpt could hide the other. The draft repeated a decision the reviewer had made. | Show the wording and source on each side. Let the reviewer confirm shared evidence. Propose the correction in the draft and preserve manual edits. |
+
+See [verification](verification.md#follow-an-action-to-its-destination).
+
 ## Keep comments alongside the draft
 
 25 December 2026 · Direct build · [Verification](verification.md#keep-comments-alongside-the-draft)

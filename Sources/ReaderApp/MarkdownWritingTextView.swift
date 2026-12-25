@@ -14,6 +14,7 @@ final class MarkdownWritingTextView: NSTextView {
 
     var onInsert: ((MarkdownInsertController.Kind, NSRange) -> Void)?
     private(set) var exploreAction: NSView?
+    private var exploreCommand: (() -> Void)?
 
     override func mouseDown(with event: NSEvent) {
         dismissExplore()
@@ -27,12 +28,10 @@ final class MarkdownWritingTextView: NSTextView {
         dismissExplore()
         guard let window, window.firstResponder === self, trigger == nil,
             let owner = window.windowController as? ReaderWindow, owner.writer?.editor === self,
-            selectedRanges.count == 1, selectedRange().length > 0, owner.canExploreSelection,
-            let span = Range(selectedRange(), in: string), string[span].contains(where: { !$0.isWhitespace })
+            selectedRange().length > 0, let command = owner.relatedPassages.selectionAction()
         else { return }
-        let label = passageString("related")
-        let button = ReaderActionButton(title: label, target: self, action: #selector(exploreSelection))
-        ReaderChrome.configureAction(button, title: label, symbol: "safari")
+        let button = ReaderActionButton(title: command.title, target: self, action: #selector(exploreSelection(_:)))
+        ReaderChrome.configureAction(button, title: command.title, symbol: "safari")
         if let help = owner.relatedPassages.selectionHelp {
             button.toolTip = help
             button.setAccessibilityHelp(help)
@@ -41,7 +40,7 @@ final class MarkdownWritingTextView: NSTextView {
         button.contentTintColor = .controlAccentColor
         let height = ReaderChrome.actionSize + 6
         let width = button.fittingSize.width + 16
-        let visible = visibleRect.insetBy(dx: 6, dy: 6)
+        let visible = SelectionPlacement.visibleArea(in: self).insetBy(dx: 6, dy: 6)
         let first = convert(
             window.convertFromScreen(firstRect(forCharacterRange: selectedRange(), actualRange: nil)), from: nil)
         guard width <= visible.width, visible.intersects(first) else { return }
@@ -54,27 +53,35 @@ final class MarkdownWritingTextView: NSTextView {
         action.frame = frame
         addSubview(action)
         exploreAction = action
+        exploreCommand = command.perform
         NSAccessibility.post(element: self, notification: .layoutChanged)
     }
 
-    @objc private func exploreSelection() {
+    @objc private func exploreSelection(_ sender: NSButton) {
+        guard let exploreAction, sender.isDescendant(of: exploreAction), let exploreCommand else { return }
         dismissExplore()
-        guard let owner = window?.windowController as? ReaderWindow, owner.writer?.editor === self,
-            selectedRange().length > 0
-        else { return }
-        owner.relatedPassages.show(explainSelection: true)
+        exploreCommand()
     }
 
     private func dismissExplore() {
         exploreAction?.removeFromSuperview()
         exploreAction = nil
+        exploreCommand = nil
+    }
+
+    @objc private func exploreFromMenu(_ sender: NSMenuItem) {
+        guard let command = sender.representedObject as? () -> Void else { return }
+        command()
     }
 
     override func menu(for event: NSEvent) -> NSMenu? {
+        dismissExplore()
         let standard = super.menu(for: event)
         guard let owner = window?.windowController as? ReaderWindow, owner.writer?.editor === self,
-            owner.canShowRelatedPassages && (selectedRange().length > 0 || owner.canReviewImpact)
+            owner.writer?.mode == .edit, owner.writer?.canPerformCommands == true
         else { return standard }
+        let command = selectedRange().length > 0 ? owner.relatedPassages.selectionAction() : nil
+        guard command != nil || owner.canReviewImpact else { return standard }
         let result = (standard?.copy() as? NSMenu) ?? NSMenu()
         if result.numberOfItems > 0 { result.insertItem(.separator(), at: 0) }
         if owner.canReviewImpact {
@@ -83,11 +90,13 @@ final class MarkdownWritingTextView: NSTextView {
                 keyEquivalent: "", at: 0
             ).target = owner
         }
-        if selectedRange().length > 0 {
+        if let command {
             let item = result.insertItem(
-                withTitle: passageString("related"), action: #selector(ReaderWindow.showRelatedPassages(_:)),
+                withTitle: command.title, action: #selector(exploreFromMenu(_:)),
                 keyEquivalent: "", at: 0)
-            item.target = owner
+            item.target = self
+            item.image = NSImage(systemSymbolName: "safari", accessibilityDescription: nil)
+            item.representedObject = command.perform
             item.toolTip = owner.relatedPassages.selectionHelp
         }
         return result

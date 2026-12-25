@@ -75,7 +75,13 @@
             guard ref.hasPrefix("refs/heads/") || ref.hasPrefix("refs/remotes/"), !ref.contains("\0") else {
                 throw Failure.stale
             }
-            let value = try repository(["show-ref", "--hash", "--verify", "--", ref])
+            let value: String
+            do {
+                value = try repository(["show-ref", "--hash", "--verify", "--", ref])
+            } catch GitInspectionError.failed {
+                // A reference listed when the sheet opened is no longer verifiable.
+                throw Failure.stale
+            }
             guard GitInspection.isCommitID(value) else { throw Failure.stale }
             return value
         }

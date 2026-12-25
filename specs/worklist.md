@@ -6,6 +6,8 @@ Capture new feedback here while work is in progress. Use [GitHub Issues](https:/
 
 ## Team knowledge maintenance
 
+- [x] [Follow an action to its destination](native-review.md#follow-an-action-to-its-destination) through file and folder menus, selection controls, compact media inspection and checking two changes together. [Results and remaining checks](verification.md#follow-an-action-to-its-destination).
+
 - [x] [Keep comments alongside the draft](native-review.md#keep-comments-alongside-the-draft). Check the original and edited words, unavailable passages, folder controls across resizes, link choices, review history, PR recovery, multilingual tables and download states. [Evidence and remaining checks](verification.md#keep-comments-alongside-the-draft).
 
 - [x] [Keep the right file in view](native-review.md#keep-the-right-file-in-view) when switching between a draft, a comparison and a team review. Check the comment target, topic selection, branch corrections, Reading and update status. [Evidence and remaining checks](verification.md#keep-the-right-file-in-view).

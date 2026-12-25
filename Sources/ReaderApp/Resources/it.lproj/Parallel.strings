@@ -9,8 +9,11 @@
 "firstBase" = "Punto di partenza della modifica 1";
 "secondBase" = "Punto di partenza della modifica 2";
 "chooseBranch" = "Scegli un secondo ramo per verificare insieme le due modifiche.";
-"choosePR" = "Carica le pull request aperte su GitHub e scegline un’altra. Entrambe le versioni devono essere su questo Mac.";
-"noPeers" = "Nessun’altra pull request aperta.";
+"choosePR" = "Carica le pull request aperte su GitHub per confrontare le modifiche. Entrambe le versioni devono essere su questo Mac.";
+"load" = "Carica pull request";
+"sameTarget" = "Scegli un’altra pull request aperta con la stessa revisione di destinazione.";
+"filter" = "Filtra per numero, titolo, autore o ramo";
+"noPeers" = "Nessun’altra pull request aperta propone modifiche diverse per questa revisione di destinazione.";
 "stale" = "Versioni o accesso modificati. Riapri il confronto.";
 "unsupported" = "Il repository usa percorsi, attributi o funzioni Git che impediscono una simulazione sicura.";
 "history" = "Controlla che le cronologie siano complete e che Git supporti merge-tree --write-tree.";
@@ -42,6 +45,7 @@
 "formulaQuestion" = "Va inclusa anche la soglia per far scattare l’allarme?";
 "timingQuestion" = "Possiamo verificare la sequenza e l’orario della prima azione con i contatori?";
 "trainingQuestion" = "La formazione usa la stessa esercitazione e gli stessi contatori?";
+"confirmedQuestion" = "Puoi aggiornare il materiale didattico indicando %@ e aggiungere un link all’esercitazione?";
 "exerciseQuestion" = "È la stessa esercitazione? In tal caso, puoi indicare %@ e collegare l’esercitazione?";
 "related" = "Testo simile";
 "relatedQuestion" = "Questi passaggi descrivono lo stesso requisito? In tal caso, vanno uniformati?";
