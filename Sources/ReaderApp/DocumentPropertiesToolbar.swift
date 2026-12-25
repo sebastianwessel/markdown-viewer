@@ -62,7 +62,6 @@ private struct DocumentPropertiesPopover: View {
     let comparesVersions: Bool
     let width: CGFloat
     @State private var showsBefore: Bool
-    @State private var measuredHeight: CGFloat?
 
     init(properties: ReaderDocumentProperties?, baseline: ReaderDocumentProperties?, comparesVersions: Bool,
          width: CGFloat, showsBefore: Bool) {
@@ -93,7 +92,7 @@ private struct DocumentPropertiesPopover: View {
                 .labelsHidden()
             }
             Divider()
-            ScrollView {
+            ReaderPopoverScroll(limit: 240, reserveHeight: comparesVersions) {
                 VStack(alignment: .leading, spacing: ReaderChrome.gap) {
                     if let shown = showsBefore ? baseline : properties {
                         if let items = shown.items {
@@ -112,16 +111,8 @@ private struct DocumentPropertiesPopover: View {
                     }
                 }
                 .textSelection(.enabled)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .onGeometryChange(for: CGFloat.self) {
-                    ceil($0.size.height)
-                } action: {
-                    measuredHeight = $0
-                }
             }
             .id(showsBefore)
-            .frame(height: comparesVersions ? 240 : min(240, measuredHeight ?? 240))
-            .scrollBounceBehavior(.basedOnSize)
         }
         .padding(ReaderChrome.inset)
         .frame(width: width)

@@ -53,6 +53,7 @@
 "suggestHelp" = "Modifiez les lignes entières ci-dessous. L’auteur pourra appliquer votre texte de remplacement sur GitHub. Fermer cette révision supprime les suggestions non envoyées.";
 "replacement" = "Markdown de remplacement";
 "addSuggestion" = "Ajouter la suggestion";
+"suggestDeletion" = "Proposer la suppression";
 "updateSuggestion" = "Mettre à jour la suggestion";
 "removeSuggestion" = "Supprimer la suggestion";
 "uncertain" = "GitHub n’a pas confirmé la révision. Vérifiez la demande de tirage avant de réessayer. L’instantané local a été conservé.";

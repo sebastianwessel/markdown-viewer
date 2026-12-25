@@ -2177,7 +2177,8 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
                     let (url, _) = project.resolve(item)
                 else { return }
                 if draftProjectQuestion(item, body: body, project: project, from: assistant) { return }
-                return ReaderPassageSheet.copyQuestion(body, about: item, file: url, in: window)
+                return ReaderPassageSheet.copyQuestion(
+                    body, about: item, name: project.displayName(for: url), in: window)
             }
             guard let surface = assistantSession.citations?.selectComment(item, scope: scope) else { return }
             review?.draftComment(in: surface, body: body)
@@ -2335,8 +2336,8 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
     }
 
     @objc private func panesDidResize() {
-        toolbarController.updateNavigationLayout()
         relatedPassages.panesDidResize()
+        toolbarController.updateNavigationLayout()
     }
 
     func windowDidResize(_ notification: Notification) {

@@ -43,7 +43,7 @@ struct PullRequestComment: Decodable, Identifiable {
         var startLine: Int? = nil
 
         var caption: String {
-            let lines = startLine.map { $0 < line ? "\($0)–\(line)" : "\(line)" } ?? "\(line)"
+            let lines = reviewLineNumbers(from: startLine, to: line)
             return gitHubReviewString(previous ? "Previous" : "Current") + " · " + lines
         }
     }

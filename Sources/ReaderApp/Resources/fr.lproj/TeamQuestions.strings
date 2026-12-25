@@ -1,4 +1,6 @@
 "question" = "Question";
+"invalidText" = "Retapez le texte pour supprimer les caractères invisibles.";
+"invalidName" = "Saisissez les noms sans caractères invisibles ni séparateur « · ».";
 "owner" = "Qui peut répondre ?";
 "author" = "Votre nom";
 "action" = "Action";

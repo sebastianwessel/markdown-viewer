@@ -17,7 +17,6 @@
 "edited" = "Bearbeitet";
 "revertToSaved" = "Gesicherte Version wiederherstellen …";
 "discardChanges" = "Änderungen verwerfen …";
-"revertAction" = "Wiederherstellen";
 "discardAction" = "Änderungen verwerfen";
 "discardQuestion" = "Änderungen an „%@“ verwerfen?";
 "revertDetail" = "Der aktuelle Inhalt der Datei ersetzt diesen Entwurf. Du kannst das rückgängig machen.";

@@ -1,5 +1,20 @@
 # Verification
 
+## Reviewing a change in context
+
+25 December 2026 · Direct build on macOS 27.2.1, Apple silicon · MD-WINDOW-DESIGN · MD-WRITE · MD-REVIEW-DIFF · MD-REVIEW-PULL · MD-CONNECTED-REVIEW
+
+[Interaction review](native-review.md#reviewing-a-change-in-context). Mounted the AppKit and SwiftUI surfaces in temporary projects. Used synthetic content, local Git histories and controlled collaborators and providers. The review fixtures exercised approval without posting suggestions or publishing a release.
+
+- **Read before applying.** The short checklist sheet clipped its last line. Sized the sheet after measuring its labels, footer and Undo hint. Reviewed exact paired wording and distinct names for files with the same name. Cancel left the draft untouched. Applying changed only the chosen passage and Undo restored it. Tested separate editable questions, empty questions, plain Return, deliberate copy and recovery after a failed copy.
+- **See what will be included.** Checked files stayed visible after filtering. Exercised a selection larger than a single local batch, including a change to an earlier file while checking a later one. Compared the permission, model correction, decision, team discussion and document choice sheets at compact sizes. Tested returning to a draft after closing, reverting and external replacement.
+- **Review and recovery.** Exercised local rename, checking incoming links, reviewing wording, Undo, Save and recheck. Verified that cancelling a second comparison and a closed pull request retire earlier evidence. Rechecked a publication selection after including the matching change and confirmed that old inspection controls disappear.
+- **Popovers.** The original change list exposed only Check Together. Inspected the visible rows, keyboard selection, navigation with Return and invalidation on refresh. Checked short and scrollable properties and source previews. A detached popover stayed visible after the publication selection changed. Closing it before removing its anchor fixed that case.
+- **Repeated layout checks.** A right-to-left window mismeasured the trailing inspector. A German window restored Files at a temporary width and pushed the inspector control into overflow. Reproduced both with the same window and validated restoring the original toolbar, available controls, passage list and preferred expansion. Fixed a separate reversed line range in Arabic. Verified a changed source leaves the Apply sheet open with a warning and both documents untouched. Checked pasted table rows in private and shared questions.
+- **Tests.** The full coverage run passed 1,447 tests with 12 opt-in skips. After the subsequent fixes, 288 focused tests passed. Another 88 passed after updating the revision labels and line numbers. Ran 33 mounted checks each in English, German and Arabic, then repeated three affected checks per language. Collected 68 selected captures of the change list, permissions, source lists, decisions and recovery controls. Kept the local gallery separate from the product and repository.
+- **Package.** Verified 49 scenarios, 1,869 entries in nine languages, guide links, the Atlas checks and the Homebrew cask. Built the direct app with SDK 27.3 for macOS 26 and later. The local signature, ZIP, checksum, release warning and five download tests passed. Launch Services opened Field Notes in a separate instance and presented a window. The package is locally signed without Developer ID or notarization.
+- **Limitations.** The bitmap captures show mounted views. Window capture by ID failed on this desktop. Native translucency, key-window tint, focus rings, animated transitions, pointer motion, screen reader speech and input methods still need live inspection in these sheets. Actual two-account access, remote delivery, Store behavior and tests with first-time readers remain open. The preceding hosted direct job on `5cf8da9` reported `abandoned` before yielding test results.
+
 ## Menus, previews and keyboard access
 
 25 December 2026 · Direct build on macOS 27.2.1, Apple silicon · MD-WINDOW-DESIGN · MD-REVIEW-PULL · MD-REVIEW-DIFF

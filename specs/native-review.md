@@ -4,6 +4,22 @@ December 21, 2026 · Direct build and offline App Store rehearsal
 
 This review compares the app’s main journeys with the [design guide](design.md) and [acceptance scenarios](acceptance.yaml). [Verification](verification.md) records completed checks.
 
+## Reviewing a change in context
+
+25 December 2026 · Direct build · [Verification](verification.md#reviewing-a-change-in-context)
+
+| What the reader needs | What got in the way | Interaction |
+| --- | --- | --- |
+| Read an edit before deciding | A checklist looked like several minus signs. A short sheet cut off the final replacement. | Show the document, then each original and suggested wording together. Size the sheet for the controls as well as the text. Leave changes unsaved until the reader saves. |
+| Ask the author | Long quoted text competed with the question and could obscure actions. | Keep the exact quote read-only and the question editable. Return adds a line. Copy is explicit and a failed copy preserves the question. |
+| Choose which excerpts to check | A filter could hide checked files, while a result count could omit part of a longer selection. | Show checked files above other matches. Show the scope with the check action. Keep excerpt checking separate from including the chosen files. |
+| Read and discuss a decision | A long conversation pushed the current exchange out of view. A required page looked disabled. | Keep the latest message with the question and group earlier messages. Show a fixed tick on the page under discussion and checkboxes for the rest. |
+| Change or withdraw a GitHub suggestion | An empty replacement could look like removal of the suggestion. | Call it Suggest Deletion and leave Remove Suggestion separate. Keep Cancel still as the primary title changes. |
+| Identify a revision | A source such as T + B required remembering the letter assigned to each branch. Mixed Arabic and Latin labels reversed some line ranges. | Carry the same change numbers from the branch names to the evidence. Keep line numbers in document order. |
+| Check two branches | A previous result could outlast a cancelled refresh or a closed request. | Clear obsolete questions, decisions and sources together. Ask to reopen the comparison when the revisions change. |
+| Jump to a change | The popover could show only Check Together. Its list was outside the visible area. | Fit the popover to its rows, scroll longer lists and let Return follow the selection. Dismiss old evidence when its source changes. |
+| Return to Files | Immediate reopening during an expanded exploration could enlarge the whole window. | Measure from the document’s leading edge in either writing direction. Contract Explore within the available space and remember the reader’s choice for when there is room again. |
+
 ## Menus, previews and keyboard access
 
 25 December 2026 · Direct build · [Evidence and remaining checks](verification.md#menus-previews-and-keyboard-access)

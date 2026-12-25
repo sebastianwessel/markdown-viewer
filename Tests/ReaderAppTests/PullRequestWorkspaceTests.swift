@@ -839,7 +839,7 @@ final class PullRequestWorkspaceTests: XCTestCase {
         XCTAssertEqual(current.caption, gitHubReviewString("Current") + " · 7")
         var range = current
         range.startLine = 3
-        XCTAssertEqual(range.caption, gitHubReviewString("Current") + " · 3–7")
+        XCTAssertEqual(range.caption, gitHubReviewString("Current") + " · \u{2066}3–7\u{2069}")
         let previous = try XCTUnwrap(comments.items.last?.anchor(in: comments))
         XCTAssertTrue(previous.previous)
         XCTAssertEqual(previous.line, 8)
@@ -860,7 +860,7 @@ final class PullRequestWorkspaceTests: XCTestCase {
             comments.items.compactMap { $0.caption(on: comments.pull) },
             [
                 gitHubReviewString("Current") + " · 28",
-                gitHubReviewString("Previous") + " · 25–28",
+                gitHubReviewString("Previous") + " · \u{2066}25–28\u{2069}",
                 pullRequestString("original") + " · 20",
             ])
         for item in comments.items {

@@ -204,6 +204,29 @@ struct ReviewCardFooter<Actions: View, Status: View>: View {
     }
 }
 
+/// Fit short excerpts without pushing actions out of reach for long ones.
+/// A revision picker can reserve the viewport to hold its position.
+struct ReaderPopoverScroll<Content: View>: View {
+    let limit: CGFloat
+    var reserveHeight = false
+    @ViewBuilder var content: () -> Content
+    @State private var measuredHeight: CGFloat?
+
+    var body: some View {
+        ScrollView {
+            content()
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .onGeometryChange(for: CGFloat.self) {
+                    ceil($0.size.height)
+                } action: {
+                    measuredHeight = $0
+                }
+        }
+        .frame(height: reserveHeight ? limit : min(limit, measuredHeight ?? limit))
+        .scrollBounceBehavior(.basedOnSize)
+    }
+}
+
 /// Scope and validation warnings need a visible symbol even without color.
 struct ReviewWarning: View {
     let message: String

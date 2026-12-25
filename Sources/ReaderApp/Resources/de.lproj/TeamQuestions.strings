@@ -1,4 +1,6 @@
 "question" = "Frage";
+"invalidText" = "Gib den Text neu ein, um unsichtbare Zeichen zu entfernen.";
+"invalidName" = "Gib Namen ohne unsichtbare Zeichen oder das Trennzeichen „ · “ ein.";
 "owner" = "Wer kann antworten?";
 "author" = "Dein Name";
 "action" = "Aktion";

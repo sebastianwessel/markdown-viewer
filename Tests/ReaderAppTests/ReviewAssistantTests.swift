@@ -437,7 +437,11 @@ final class ReviewAssistantTests: XCTestCase {
         let edit = try XCTUnwrap(
             AssistantFileEdit(passage: anchor, replacement: "30 s", proposals: [two, one], source: text))
         XCTAssertEqual(edit.replacement, "30 s\r\n\r\nSecond line\r\nAnd again 10 ms")
-        XCTAssertEqual(edit.review, "− 30\n\n+ 30 s\n\n− 10\n\n+ 10 ms")
+        let before = "−  " + suggestionString("before")
+        let after = "+  " + suggestionString("after")
+        XCTAssertEqual(
+            ReaderPassageSheet.wording(for: edit).string,
+            "\(before)\n30\n\n\(after)\n30 s\n\n\(before)\n10\n\n\(after)\n10 ms")
         for invalid in [[one, one], [one, change("Café 30", "no")], [two]] {
             XCTAssertNil(AssistantFileEdit(passage: anchor, replacement: "30 s", proposals: invalid, source: text))
         }

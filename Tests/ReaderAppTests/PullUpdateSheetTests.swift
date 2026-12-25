@@ -84,12 +84,14 @@
             XCTAssertEqual(sidebar.bounds.width, compactWidth, accuracy: 1)
         }
 
-        private func wait(for condition: () throws -> Bool) async throws {
+        private func wait(
+            file: StaticString = #filePath, line: UInt = #line, for condition: () throws -> Bool
+        ) async throws {
             for _ in 0..<150 {
                 if try condition() { return }
                 try await Task.sleep(for: .milliseconds(20))
             }
-            XCTAssertTrue(try condition())
+            XCTAssertTrue(try condition(), file: file, line: line)
         }
 
         func testIntegrityWarningRequiresReviewAndClearsAfterIncludingBothPages() async throws {
@@ -107,7 +109,7 @@
                 }, completion: { _ in })
             let panel = try XCTUnwrap(parent.attachedSheet)
             try await wait {
-                try self.visible(NSButton.self, in: panel).contains { $0.title == pullIntegrityString("keep") }
+                try self.visible(NSButton.self, in: panel).contains { $0.title == pullIntegrityString("continue") }
             }
             panel.setContentSize(panel.contentMinSize)
             let publish = try button(pullUpdateString("publish"), in: panel)
@@ -115,7 +117,7 @@
             _ = publish.sendAction(publish.action, to: publish.target)
             XCTAssertTrue(sent.isEmpty)
             let warning = try button(knowledgeString("reviewOptions"), in: panel)
-            let keep = try button(pullIntegrityString("keep"), in: panel)
+            let keep = try button(pullIntegrityString("continue"), in: panel)
             XCTAssertFalse(warning.visibleRect.isEmpty)
             XCTAssertFalse(keep.visibleRect.isEmpty)
             XCTAssertEqual(keep.state, .off)
@@ -123,6 +125,13 @@
             XCTAssertEqual(warning.accessibilityHelp(), explanation)
             XCTAssertTrue(explanation.contains(maintenanceString("worthChecking")))
             try await captureExploreWindow(panel, named: "update-integrity-warning")
+            let bar = try XCTUnwrap(warning.target as? PullIntegrityBar)
+            warning.performClick(nil)
+            let options = try XCTUnwrap(bar.popover)
+            if let window = options.contentViewController?.view.window {
+                try await captureExploreWindow(window, named: "update-integrity-options")
+            }
+            XCTAssertFalse(publish.isEnabled, "Inspecting the evidence does not accept a conflict.")
             keep.performClick(nil)
             XCTAssertTrue(publish.isEnabled)
             try button(pullUpdateString("all"), in: panel).performClick(nil)
@@ -135,6 +144,8 @@
             XCTAssertTrue(keep.isHidden)
             XCTAssertNil(keep.accessibilityHelp())
             XCTAssertNil(warning.accessibilityHelp())
+            XCTAssertNil(bar.popover, "The old evidence must be retired on selection change.")
+            try await wait { !options.isShown }
             XCTAssertTrue(publish.isEnabled)
             XCTAssertTrue(sent.isEmpty)
             try await captureExploreWindow(panel, named: "update-integrity-rechecked")
@@ -171,7 +182,7 @@
                 }, completion: { _ in XCTFail("Nothing should be sent") })
             let panel = try XCTUnwrap(parent.attachedSheet)
             try await wait {
-                try self.visible(NSButton.self, in: panel).contains { $0.title == pullIntegrityString("keep") }
+                try self.visible(NSButton.self, in: panel).contains { $0.title == pullIntegrityString("continue") }
             }
             let bar = try XCTUnwrap(visible(PullIntegrityBar.self, in: panel).first)
             func field(_ label: String) throws -> NSTextField {
@@ -188,7 +199,7 @@
                 XCTAssertTrue(parent.attachedSheet === panel)
                 XCTAssertEqual(reviews, 0)
             }
-            try button(pullIntegrityString("keep"), in: panel).performClick(nil)
+            try button(pullIntegrityString("continue"), in: panel).performClick(nil)
             let next = try button(pullUpdateString("continue"), in: panel)
             next.performClick(nil)
             let body = try XCTUnwrap(visible(ReviewDraftTextView.self, in: panel).first)

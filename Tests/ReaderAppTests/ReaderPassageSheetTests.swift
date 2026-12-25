@@ -5,7 +5,95 @@ import XCTest
 
 @MainActor
 final class ReaderPassageSheetTests: XCTestCase {
-    func testEveryExcerptUsesItsOriginalLineAndShortestDistinctName() throws {
+    private func host() -> NSWindow {
+        _ = NSApplication.shared
+        let host = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 580, height: 540), styleMask: [.titled],
+            backing: .buffered, defer: false)
+        host.isReleasedWhenClosed = false
+        host.makeKeyAndOrderFront(nil)
+        return host
+    }
+
+    private func views(in view: NSView) -> [NSView] {
+        [view] + view.subviews.flatMap { views(in: $0) }
+    }
+
+    private func key(_ key: String, in panel: NSWindow, command: Bool = false) throws -> Bool {
+        let event = try XCTUnwrap(
+            NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: command ? [.command] : [], timestamp: 0,
+                windowNumber: panel.windowNumber, context: nil, characters: key,
+                charactersIgnoringModifiers: key, isARepeat: false, keyCode: key == "\r" ? 36 : 53))
+        return panel.performKeyEquivalent(with: event)
+    }
+
+    func testQuestionIsEditableButOnlyExplicitCopyCanUseTheClipboard() async throws {
+        let host = host()
+        defer { host.close() }
+        let source = String(repeating: "Leave route 7 before the final pickup.\n", count: 30)
+        let item = AssistantEvidence(
+            number: 1, quote: source, sourceRange: NSRange(0..<source.utf16.count), markerRange: NSRange())
+        var requests: [String] = []
+        ReaderPassageSheet.copyQuestion("When is the last pickup?", about: item, name: "Night shift.md", in: host) {
+            requests.append($0)
+            return requests.count > 1
+        }
+        let panel = try XCTUnwrap(host.attachedSheet)
+        let root = try XCTUnwrap(panel.contentView)
+        panel.setContentSize(panel.contentMinSize)
+        root.layoutSubtreeIfNeeded()
+        let controls = views(in: root)
+        let input = try XCTUnwrap(controls.compactMap { $0 as? ReviewDraftTextView }.first)
+        let button = try XCTUnwrap(
+            controls.compactMap { $0 as? NSButton }.first { $0.title == assistantString("Copy Question") })
+        let original = try XCTUnwrap(controls.compactMap { $0 as? NSTextView }.first { !$0.isEditable })
+        XCTAssertEqual(original.string, source)
+        XCTAssertEqual(input.string, "When is the last pickup?")
+        XCTAssertTrue(input.isEditable)
+        XCTAssertTrue(root.bounds.contains(button.convert(button.bounds, to: root)))
+        XCTAssertGreaterThan(original.frame.height, try XCTUnwrap(original.enclosingScrollView).contentSize.height)
+        XCTAssertFalse(try key("\r", in: panel))
+        input.string = " \n"
+        input.didChangeText()
+        XCTAssertFalse(button.isEnabled)
+        XCTAssertFalse(try key("\r", in: panel, command: true))
+        XCTAssertTrue(requests.isEmpty)
+        let question = "Which time zone applies?\nPlease confirm."
+        input.string = question
+        input.didChangeText()
+        XCTAssertTrue(button.isEnabled)
+        button.performClick(nil)
+        XCTAssertTrue(host.attachedSheet === panel)
+        XCTAssertEqual(input.string, question)
+        XCTAssertEqual(requests, [question])
+        XCTAssertTrue(
+            controls.compactMap { $0 as? NSTextField }.contains {
+                !$0.isHiddenOrHasHiddenAncestor && $0.stringValue == assistantString("Could not copy the text.")
+            })
+        try await captureExploreWindow(panel, named: "question-copy-retry")
+        XCTAssertTrue(try key("\r", in: panel, command: true))
+        XCTAssertEqual(requests, [question, question])
+        XCTAssertFalse(requests.joined().contains("route 7"))
+    }
+
+    func testQuoteUsesAReadOnlySheetThatEscapeDismisses() async throws {
+        let host = host()
+        defer { host.close() }
+        let source = "Only the regional coordinator can approve the change."
+        XCTAssertTrue(ReaderPassageSheet.showQuote(source, title: "Changes.md", in: host))
+        XCTAssertFalse(ReaderPassageSheet.showQuote("Other", title: "Other", in: host))
+        let panel = try XCTUnwrap(host.attachedSheet)
+        let content = views(in: try XCTUnwrap(panel.contentView))
+        let field = try XCTUnwrap(content.compactMap { $0 as? NSTextView }.first)
+        XCTAssertTrue(field.isSelectable)
+        XCTAssertFalse(field.isEditable)
+        XCTAssertEqual(field.string, source)
+        try await captureExploreWindow(panel, named: "quoted-passage")
+        XCTAssertTrue(try key("\u{1b}", in: panel))
+    }
+
+    func testEveryExcerptUsesItsOriginalLineAndShortestDistinctName() async throws {
         _ = NSApplication.shared
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -42,6 +130,12 @@ final class ReaderPassageSheetTests: XCTestCase {
             XCTAssertTrue(text.string.contains(file + " · " + proposalReviewString("line", line)))
             XCTAssertTrue(text.string.contains(try XCTUnwrap(items.dropFirst(index).first).quote))
         }
+        let host = host()
+        defer { host.close() }
+        ReaderPassageSheet.compare(items, in: project.source, scope: .project, project: project, window: host)
+        let panel = try XCTUnwrap(host.attachedSheet)
+        try await captureExploreWindow(panel, named: "compare-quoted-passages")
+        XCTAssertTrue(try key("\u{1b}", in: panel))
         try Data("Revised".utf8).write(to: excerpts[1].url)
         XCTAssertNil(view())
     }

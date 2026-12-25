@@ -248,6 +248,10 @@ Offer Propose File on GitHub for a saved new Markdown file in the project. Use t
 
 ### Optional assistant
 
+For Related Files, retain checked files above other matches while filtering. A filtered search requires a selection before an excerpt check. With no filter and no selection, identify the automatic scope as top matches. Cover the entire manual selection, splitting on-device checks into batches if needed. Revalidate the chosen files together before presenting a combined result. Keep the choice separate from including files in a conversation. A long sharing list must leave the provider, preview, data use and cancellation accessible.
+
+For a proposed edit, show the shortest distinct file name and every verified pair of passages in order. Never present unmodified gaps as part of the edit. Open an unsaved, undoable draft only on explicit approval. When a question cannot be anchored, show the original read-only excerpt and the editable question. Copy only the question, preserve it if copying fails and never send it from that sheet.
+
 Use the resolved app interface language by default for Explore and all Assistant prose, including local preparation, chat, follow-ups, explanations, suggestions and reviews. Keep original evidence, names, code, numbers, machine keys and each edit’s source language intact. An explicit reply language request can persist in the approved recent chat history for that provider and scope. No automatic external fallback. A quotation can have a localized pair of outer quotation marks only when the inner text resolves exactly and uniquely. Resolve a heading label only for an exact Markdown heading immediately followed by the unique original line. Check the complete range against the allowed scope.
 
 Back (⌘[) after following a citation or Show must return to the originating Assistant and its review position, preserving draft text. For an approved project citation use an exact current source and a separate tab if needed. Do not copy the chat into the target. If navigation or context changes invalidate the return, leave ordinary history usable.
@@ -301,6 +305,10 @@ Keep the local welcome focused on Apple Intelligence even if an external provide
 For external providers verify the chosen executable again before each request. Request isolated, temporary sessions with restricted tools, bound reply size and wait time, and allow cancellation. Keep a stopped or failed question available to retry. Distinguish permission, authentication, connection, usage limit and unsupported tool failures without exposing provider diagnostics. Style headings and bullets in replies while preserving literal code. Never auto-apply an answer or load remote content from an answer. Keep Copy Question and Context available in the sandbox if the on-device model is unavailable.
 
 ### Connected review
+
+Name the target, first change, second change and combined result consistently from the branch chooser to the cited lines. Separate the two orders when the results differ. Keep ranges in document order in right-to-left labels. When a file changes during approval, show why the suggestion is no longer available and leave Cancel active. Keep checked documents together on first presentation and avoid reordering the list as a reader toggles the choices.
+
+Keep the latest team reply in view with the original question and make earlier messages available on demand. A changed discussion or passage invalidates the prior verification. Identify the request and its file before recording a decision. A retryable access failure keeps the choice of documents. A changed pull request requires reopening. In Check Together, changing the comparison or discovering a stale revision invalidates the previous evidence, decisions and question together.
 
 After visiting evidence, Back restores the originating draft, selected row and uniquely matching checked passages in docked and narrow layouts. Validate the document, scope and grant before restoring. Reuse an eligible, unchanged source tab without replacing another draft or conversation.
 
@@ -429,6 +437,8 @@ Both editions provide Help → Privacy Policy and the same local Markdown reader
 The App Store rehearsal described in `docs/app-store.md` uses a separate identity and a sandboxed app and extension. Limit file access to user-selected files and folders, explain how to open a folder for related files and keep review data local. Omit the CLI, alternative updater, Git actions and external provider invocation. Keep local chat and copying the question and context available. Never fetch remote images in either sandbox rehearsal target.
 
 ## Folder review
+
+After a rename, keep the rename if link review is cancelled. Refresh changed link targets before accepting a proposal. If a successful refresh yields no proposal, end with a dismissible status. Offer another scan only for a scan failure. Leave every approved edit in an undoable draft.
 
 Keep the finding text static when separate controls are available. Show the next action and an accessible Details button. Details opens the evidence without starting a correction. The group disclosure expands or collapses the section. In compact widths keep each action with its own finding and allow the label to wrap.
 

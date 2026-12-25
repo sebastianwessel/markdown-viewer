@@ -58,6 +58,47 @@ final class WritingContinuityTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: url), Data("# 🐈 Café\r\n\r\n**東京**".utf8))
     }
 
+    func testClosingOrRevertingDraftCanBeCancelledAndRevertCanBeUndone() async throws {
+        let url = try fixture("# Staff guide\n")
+        let owner = try ReaderWindow(url: url)
+        defer { owner.close() }
+        let window = try XCTUnwrap(owner.window)
+        let sessions = WritingSessions()
+        let writer = sessions.show(try MarkdownDraft(contentsOf: url), owner: owner)
+        writer.editor.insertText("Edited ", replacementRange: NSRange(location: 2, length: 0))
+        let local = writer.editor.string
+        let saved = try Data(contentsOf: url)
+        func press(_ label: String, on sheet: NSWindow, destructive: Bool) throws {
+            func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+            let buttons = descendants(try XCTUnwrap(sheet.contentView)).compactMap { $0 as? NSButton }
+            let button = try XCTUnwrap(buttons.first { $0.title == writingString(label) })
+            XCTAssertEqual(button.hasDestructiveAction, destructive)
+            if destructive { XCTAssertTrue(button.keyEquivalent.isEmpty) }
+            button.performClick(nil)
+        }
+        var close: Bool?
+        writer.confirmClose { close = $0 }
+        let closing = try XCTUnwrap(window.attachedSheet)
+        try await captureExploreWindow(closing, named: "close-unsaved")
+        try press("cancel", on: closing, destructive: false)
+        try await waitUntil { window.attachedSheet == nil && close == false }
+        XCTAssertEqual(writer.editor.string, local)
+        writer.revertToSaved(nil)
+        let reverting = try XCTUnwrap(window.attachedSheet)
+        try await captureExploreWindow(reverting, named: "revert-unsaved")
+        try press("cancel", on: reverting, destructive: false)
+        try await waitUntil { window.attachedSheet == nil }
+        XCTAssertEqual(writer.editor.string, local)
+        writer.revertToSaved(nil)
+        try press("discardAction", on: XCTUnwrap(window.attachedSheet), destructive: true)
+        try await waitUntil { !writer.hasChanges && window.attachedSheet == nil }
+        XCTAssertEqual(writer.editor.string, "# Staff guide\n")
+        writer.editor.undoManager?.undo()
+        XCTAssertEqual(writer.editor.string, local)
+        XCTAssertTrue(writer.hasChanges)
+        XCTAssertEqual(try Data(contentsOf: url), saved)
+    }
+
     func testExternalReplacementPreservesEditAndBackReturnsToChangedOriginal() async throws {
         let url = try fixture("# First\r\n")
         let copy = url.deletingLastPathComponent().appendingPathComponent("Copy.md")
@@ -73,6 +114,7 @@ final class WritingContinuityTests: XCTestCase {
         writer.save(asCopy: false) { response = $0 }
         try await waitUntil { window.attachedSheet != nil }
         let alert = try XCTUnwrap(window.attachedSheet)
+        try await captureExploreWindow(alert, named: "save-conflict")
         XCTAssertFalse(writer.isSaving)
         XCTAssertTrue(writer.hasChanges)
         XCTAssertTrue(writer.editor.window === window)

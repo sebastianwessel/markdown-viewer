@@ -53,6 +53,7 @@
 "suggestHelp" = "Bearbeite die vollständigen Zeilen. Der Vorschlag lässt sich auf GitHub übernehmen. Beim Schließen des Reviews gehen ungesendete Vorschläge verloren.";
 "replacement" = "Markdown-Ersatztext";
 "addSuggestion" = "Vorschlag hinzufügen";
+"suggestDeletion" = "Löschung vorschlagen";
 "updateSuggestion" = "Vorschlag aktualisieren";
 "removeSuggestion" = "Vorschlag entfernen";
 "uncertain" = "GitHub hat das Review nicht bestätigt. Prüfe den Pull Request vor einem neuen Versuch. Der lokale Stand bleibt gesichert.";

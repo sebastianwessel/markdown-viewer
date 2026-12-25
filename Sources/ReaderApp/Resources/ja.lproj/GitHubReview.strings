@@ -53,6 +53,7 @@
 "suggestHelp" = "以下の行全体を編集してください。作成者はGitHubで置換を適用できます。レビューを閉じると未送信の提案は破棄されます。";
 "replacement" = "置換後のMarkdown";
 "addSuggestion" = "提案を追加";
+"suggestDeletion" = "削除を提案";
 "updateSuggestion" = "提案を更新";
 "removeSuggestion" = "提案を削除";
 "uncertain" = "GitHubでレビューを確認できませんでした。再試行前にプルリクエストを確認してください。ローカルスナップショットは保持されています。";

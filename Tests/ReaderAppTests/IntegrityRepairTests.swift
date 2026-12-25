@@ -150,10 +150,12 @@ final class IntegrityRepairTests: XCTestCase {
             }
             let initial = view.bounds.size
             XCTAssertGreaterThan(initial.width, sheet.contentMinSize.width)
+            try await captureExploreWindow(sheet, named: "repair-options")
             preview.choose(index)
             try await settle { view.bounds.height > initial.height }
             XCTAssertEqual(view.bounds.width, initial.width)
             XCTAssertTrue(preview.canApply)
+            try await captureExploreWindow(sheet, named: "repair-wording")
             if let directory = ProcessInfo.processInfo.environment["KNOWLEDGE_CAPTURES"] {
                 view.layoutSubtreeIfNeeded()
                 let image = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))

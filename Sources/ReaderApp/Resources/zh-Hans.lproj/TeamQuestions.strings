@@ -1,4 +1,6 @@
 "question" = "问题";
+"invalidText" = "请重新输入文本，以移除隐藏字符。";
+"invalidName" = "姓名不能包含隐藏字符或分隔符“ · ”。";
 "owner" = "谁能回答？";
 "author" = "你的姓名";
 "action" = "操作";

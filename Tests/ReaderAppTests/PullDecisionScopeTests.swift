@@ -71,8 +71,7 @@
         func testOutdatedThreadUsesCurrentFilesAndExplicitApprovalForExtraPages() async throws {
             let changed = try await scope()
             XCTAssertTrue(changed.outdated)
-            XCTAssertEqual(changed.files.first, page)
-            XCTAssertEqual(Set(changed.files), [page, companion, unrelated])
+            XCTAssertEqual(changed.files, [page, companion, unrelated])
             XCTAssertEqual(changed.suggested, [page, companion])
             XCTAssertEqual(changed.sizes[companion], notice.utf8.count)
             XCTAssertFalse(changed.canSelect([page, rules]))
@@ -113,6 +112,21 @@
         }
 
         @MainActor
+        func testBranchRecoveryDistinguishesOpenEditorsFromAnOutdatedReview() {
+            let editor = PullDecisionReview.recovery(for: PullRequestWorkspaceError.checkoutWriter, canCheckout: true)
+            XCTAssertEqual(editor.message, pullRequestString("checkoutWriter"))
+            XCTAssertEqual(editor.action, .retry)
+
+            let changed = PullDecisionReview.recovery(for: PullCheckoutError.checkoutChanged, canCheckout: true)
+            XCTAssertEqual(changed.message, pullRequestString("checkoutChanged"))
+            XCTAssertNil(changed.action)
+
+            let interrupted = PullDecisionReview.recovery(for: PullCheckoutError.checkoutFetchFailed, canCheckout: true)
+            XCTAssertEqual(interrupted.message, pullRequestString("checkoutFetchFailed"))
+            XCTAssertEqual(interrupted.action, .retry)
+        }
+
+        @MainActor
         func testRetryAfterCheckoutMismatchIsReadOnlyAndKeepsOnlyPreviouslyChosenFiles() async throws {
             _ = NSApplication.shared
             let snapshot = try await GitInspection().snapshot(for: page, baseline: .branch("refs/heads/main"))
@@ -130,9 +144,10 @@
                         items: [entry(9, "When do we confirm?"), answer], login: "editor"),
                     root: 9))
             let writers = WritingSessions()
+            var current = true
             let model = PullDecisionReview(
                 discussion: discussion, reply: answer, root: root, relatedRoot: root, snapshot: snapshot,
-                destination: "Local", writers: writers, current: { true })
+                destination: "Local", writers: writers, current: { current })
             func waitForCompletion() async throws {
                 for _ in 0..<600 where model.loading { try await Task.sleep(for: .milliseconds(10)) }
                 XCTAssertFalse(model.loading)
@@ -144,25 +159,57 @@
             try await waitForCompletion()
             XCTAssertNil(model.scope)
             XCTAssertNil(model.message)
-            model.load()
+            let host = NSWindow(
+                contentRect: NSRect(x: 0, y: 0, width: 720, height: 680),
+                styleMask: [.titled], backing: .buffered, defer: false)
+            host.isReleasedWhenClosed = false
+            host.makeKeyAndOrderFront(nil)
+            defer {
+                model.close()
+                host.close()
+            }
+            model.present(on: host) { result in XCTAssertNil(result) }
+            let panel = try XCTUnwrap(host.attachedSheet)
             try await waitForCompletion()
             XCTAssertNotNil(model.scope)
+            try await captureExploreWindow(panel, named: "pull-decision-documents")
+            XCTAssertGreaterThanOrEqual(panel.contentLayoutRect.height, panel.contentMinSize.height)
+            panel.setContentSize(NSSize(width: 380, height: 340))
+            try await captureExploreWindow(panel, named: "pull-decision-compact")
+            XCTAssertLessThanOrEqual(panel.frame.width, host.frame.width)
+            let key = try XCTUnwrap(
+                NSEvent.keyEvent(
+                    with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                    windowNumber: panel.windowNumber, context: nil, characters: "\r",
+                    charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36))
+            _ = panel.performKeyEquivalent(with: key)
+            XCTAssertFalse(model.loading)
+            XCTAssertTrue(host.attachedSheet === panel)
             model.selected = [page]
             try git("checkout", "-qb", "another")
             model.suggest()
             try await waitForCompletion()
-            XCTAssertTrue(model.checkout)
+            XCTAssertEqual(model.recovery, .checkout)
             XCTAssertNil(model.scope)
+            try await captureExploreWindow(panel, named: "pull-decision-checkout")
             model.load()
             try await waitForCompletion()
             XCTAssertEqual(try git("branch", "--show-current"), "another")
-            XCTAssertTrue(model.checkout)
+            XCTAssertEqual(model.recovery, .checkout)
             try git("checkout", "-q", "invitations")
             model.load()
             try await waitForCompletion()
-            XCTAssertFalse(model.checkout)
+            XCTAssertNil(model.recovery)
             XCTAssertNotNil(model.scope)
             XCTAssertEqual(model.selected, [page])
+
+            current = false
+            model.suggest()
+            XCTAssertFalse(model.loading)
+            XCTAssertNil(model.scope)
+            XCTAssertNil(model.recovery)
+            XCTAssertEqual(model.message, decisionString("stale"))
+            try await captureExploreWindow(panel, named: "pull-decision-stale")
         }
 
         @MainActor

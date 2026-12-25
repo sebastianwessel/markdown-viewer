@@ -17,7 +17,6 @@
 "edited" = "Edited";
 "revertToSaved" = "Revert to Saved…";
 "discardChanges" = "Discard Changes…";
-"revertAction" = "Revert";
 "discardAction" = "Discard Changes";
 "discardQuestion" = "Discard changes to “%@”?";
 "revertDetail" = "Replace this draft with the current file on disk. You can undo this change.";

@@ -30,15 +30,24 @@
         let partial: Bool
         let date = Date()
 
-        /// Indices for the views retained above. A failed side is never rendered as
-        /// an empty or successful view. Identical combined trees share one reading.
-        var viewLabels: [String] {
-            var labels = ["T"]
-            for (index, result) in results.enumerated() where !result.conflict {
-                if index == 3 && !orderDependent { continue }
-                labels.append(["T + A", "T + B", "T + A + B", "T + B + A"][index])
+        enum Stage: String {
+            case baseVersion, firstChange, secondChange, bothChanges, firstThenSecond, secondThenFirst
+        }
+
+        // Match the order of the simulated merges. Identical outcomes in
+        // either order need a single explanation, including a shared conflict.
+        var stages: [Stage] {
+            var steps: [Stage] = [.firstChange, .secondChange]
+            if results.count == 4 {
+                let differentConflicts = results[2].conflict && results[2].paths != results[3].paths
+                steps += orderDependent || differentConflicts ? [.firstThenSecond, .secondThenFirst] : [.bothChanges]
             }
-            return labels
+            return steps
+        }
+
+        /// A failed side has no browsable version.
+        var viewStages: [Stage] {
+            [.baseVersion] + zip(stages, results).compactMap { $1.conflict ? nil : $0 }
         }
 
         var independentConflict: Bool { results.prefix(2).contains(where: \.conflict) }

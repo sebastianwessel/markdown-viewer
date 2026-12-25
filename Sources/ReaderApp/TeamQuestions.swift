@@ -196,7 +196,7 @@ struct TeamQuestion: Identifiable, Sendable {
                 let fields = ReaderDocumentProperties(markdown: body)?.items
             else { continue }
             for field in fields where field.key?.lowercased() == "owner" {
-                guard field.kind == .string, let name = field.value, validText(name), !name.contains(" · ") else {
+                guard field.kind == .string, let name = field.value, Self.validName(name) else {
                     return nil
                 }
                 owners.insert(name)
@@ -337,10 +337,24 @@ struct TeamQuestion: Identifiable, Sendable {
             .joined(separator: "\n") + "\n"
     }
 
+    /// The folder format stores each message on one line. Show the user the
+    /// same wording in the composer, including content pasted from a table.
+    static func inputLine(_ text: String) -> String {
+        guard text.contains(where: { $0 == "\t" || $0.isNewline }) else { return text }
+        return text.split(whereSeparator: { $0 == "\t" || $0.isNewline }).joined(separator: " ")
+    }
+
+    static func validText(_ value: String) -> Bool {
+        !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && value.rangeOfCharacter(from: .controlCharacters.union(.newlines)) == nil
+    }
+
+    static func validName(_ value: String) -> Bool { validText(value) && !value.contains(" · ") }
+
     private var valid: Bool {
-        func name(_ value: String) -> Bool { validText(value) && !value.contains(" · ") }
-        return validText(question) && name(owner) && name(askedBy) && !sources.isEmpty
-            && messages.allSatisfy { name($0.author) && validText($0.text) } && markdown.utf8.count <= 64 * 1024
+        Self.validText(question) && Self.validName(owner) && Self.validName(askedBy) && !sources.isEmpty
+            && messages.allSatisfy { Self.validName($0.author) && Self.validText($0.text) }
+            && markdown.utf8.count <= 64 * 1024
     }
 
     func proposal(author: String, text: String, action: Action, checked: Bool) -> Self? {
@@ -400,7 +414,7 @@ struct TeamQuestion: Identifiable, Sendable {
     /// An unassigned question uses the regular private comment store. It belongs
     /// to the first passage and never creates a Markdown file in the project.
     func savePrivate(_ text: String, grant: ProjectFolderIdentity, checkout: URL?) throws {
-        guard bytes == nil, validText(text), let source = sources.first?.passage,
+        guard bytes == nil, Self.validText(text), let source = sources.first?.passage,
             let original = String(data: source.bytes, encoding: .utf8),
             let range = Range(source.range, in: original), original[range].utf8.elementsEqual(source.quote.utf8)
         else { throw MarkdownDraft.Failure.conflict }
@@ -440,13 +454,8 @@ private func digest(_ data: Data) -> String {
     SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
 }
 
-private func validText(_ value: String) -> Bool {
-    !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        && value.rangeOfCharacter(from: .controlCharacters.union(.newlines)) == nil
-}
-
 private func safePath(_ path: String) -> Bool {
-    validText(path) && !path.contains(":") && !path.contains("\\")
+    TeamQuestion.validText(path) && !path.contains(":") && !path.contains("\\")
         && path.components(separatedBy: "/").allSatisfy { !$0.isEmpty && !$0.hasPrefix(".") }
 }
 

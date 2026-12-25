@@ -3,7 +3,6 @@
 "clear" = "No se encontraron problemas nuevos · Archivos revisados: %ld";
 "partial" = "Revisión parcial · Archivos revisados: %ld";
 "failed" = "No se pudieron comprobar los cambios. Revisa el acceso a la carpeta.";
-"keep" = "Conservar cambios";
 "continue" = "Continuar de todos modos";
 "selection" = "Contenido que se publicaría";
 "inspect" = "Ver cambio";

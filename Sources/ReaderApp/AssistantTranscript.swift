@@ -420,7 +420,9 @@ final class AssistantTranscript: NSScrollView, NSTextViewDelegate, NSMenuItemVal
             popover.close()
             self.onCitation?(citation.turn, citation.number)
         }
-        popover.contentViewController = NSHostingController(rootView: view)
+        let controller = NSHostingController(rootView: view)
+        controller.sizingOptions = [.preferredContentSize]
+        popover.contentViewController = controller
         citationPreview = popover
         popover.show(relativeTo: rect, of: textView, preferredEdge: .maxY)
         return true
@@ -718,13 +720,13 @@ private struct CitationPreview: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Label(file, systemImage: "doc.text").font(.headline).lineLimit(2).truncationMode(.middle)
-            ViewThatFits(in: .vertical) {
-                Text(verbatim: quote).fixedSize(horizontal: false, vertical: true)
-                ScrollView { Text(verbatim: quote).frame(maxWidth: .infinity, alignment: .leading) }
+            ReaderPopoverScroll(limit: 220) {
+                Text(verbatim: quote).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
             }
-            .textSelection(.enabled)
-            .frame(maxHeight: 220)
-            Button(assistantString("Show source"), action: open).keyboardShortcut(.defaultAction)
+            HStack {
+                Spacer()
+                Button(assistantString("Show source"), action: open).keyboardShortcut(.defaultAction)
+            }
         }
         .padding()
         .frame(width: 320)

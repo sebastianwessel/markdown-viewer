@@ -681,11 +681,17 @@ extension GitHubReviewTests {
             contentRect: NSRect(x: 0, y: 0, width: 720, height: 640),
             styleMask: [.titled], backing: .buffered, defer: false)
         parent.isReleasedWhenClosed = false
+        parent.makeKeyAndOrderFront(nil)
         defer { parent.close() }
         let editor = GitHubSuggestionEditor(preview: preview, index: 0)
-        editor.present(on: parent) { _ in XCTFail("Editing must not apply a suggestion") }
+        let updated = expectation(description: "Draft updated after explicit command")
+        var changes: [String] = []
+        editor.present(on: parent) { proposal in
+            if let text = proposal.replacements[0] { changes.append(text) }
+            updated.fulfill()
+        }
         let sheet = try XCTUnwrap(parent.attachedSheet)
-        defer { parent.endSheet(sheet, returnCode: .alertSecondButtonReturn) }
+        defer { if parent.attachedSheet === sheet { parent.endSheet(sheet, returnCode: .cancel) } }
         func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
         let views = descendants(try XCTUnwrap(sheet.contentView))
         let buttons = views.compactMap { $0 as? NSButton }
@@ -702,15 +708,38 @@ extension GitHubReviewTests {
         XCTAssertTrue(remove.keyEquivalent.isEmpty)
         XCTAssertEqual(cancel.keyEquivalent, "\u{1b}")
         XCTAssertEqual(input.accessibilityPlaceholderValue(), pullRequestString("deleteLines"))
-        XCTAssertEqual(update.keyEquivalentModifierMask, [.command])
         XCTAssertFalse(update.isEnabled)
+        input.string = ""
+        input.didChangeText()
+        XCTAssertTrue(update.hasDestructiveAction)
+        XCTAssertEqual(update.title, gitHubReviewString("suggestDeletion"))
+        sheet.contentView?.layoutSubtreeIfNeeded()
+        XCTAssertEqual(cancel.convert(cancel.bounds, to: sheet.contentView), footer[1])
+        try await captureExploreWindow(sheet, named: "github-review-delete-lines")
         input.string = "New replacement"
         input.didChangeText()
         XCTAssertTrue(update.isEnabled)
+        XCTAssertFalse(update.hasDestructiveAction)
+        XCTAssertEqual(update.title, gitHubReviewString("updateSuggestion"))
         try await captureExploreWindow(sheet, named: "github-review-suggestion")
         input.string = "A replacement"
         input.didChangeText()
         XCTAssertFalse(update.isEnabled)
+        input.string = "Final wording"
+        input.didChangeText()
+        func sendReturn(_ modifiers: NSEvent.ModifierFlags) throws -> Bool {
+            let event = try XCTUnwrap(
+                NSEvent.keyEvent(
+                    with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: 0,
+                    windowNumber: sheet.windowNumber, context: nil, characters: "\r",
+                    charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36))
+            return sheet.performKeyEquivalent(with: event)
+        }
+        XCTAssertFalse(try sendReturn([]))
+        XCTAssertTrue(changes.isEmpty)
+        XCTAssertTrue(try sendReturn(.command))
+        await fulfillment(of: [updated], timeout: 5)
+        XCTAssertEqual(changes, ["Final wording"])
         XCTAssertTrue(fixture.posts.isEmpty)
     }
 

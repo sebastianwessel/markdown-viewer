@@ -207,8 +207,7 @@ private struct TeamQuestionSheet: View {
                         evidence
                     }
                     if item.needsCheck {
-                        Label(teamString("changed"), systemImage: "exclamationmark.triangle")
-                            .fixedSize(horizontal: false, vertical: true)
+                        ReviewWarning(message: teamString("changed"))
                     }
                     if item.available {
                         Divider()
@@ -255,11 +254,10 @@ private struct TeamQuestionSheet: View {
                     }
                     .disabled(
                         busy || folder.checking || !update.isCurrent
-                            || (privateNote
-                                ? text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty : proposal == nil)
+                            || (privateNote ? !TeamQuestion.validText(text) : proposal == nil)
                     )
                     .buttonStyle(.borderedProminent)
-                    .keyboardShortcut(.defaultAction)
+                    .keyboardShortcut(.return, modifiers: .command)
                 }
             }
         }.padding(18)
@@ -269,7 +267,7 @@ private struct TeamQuestionSheet: View {
                     remember = true
                 }
                 if fresh {
-                    if let suggestion, text.isEmpty { text = suggestion }
+                    if let suggestion, text.isEmpty { text = TeamQuestion.inputLine(suggestion) }
                     if item.owner.isEmpty { item.owner = item.suggestedOwner ?? "" }
                     composing = true
                 }
@@ -313,19 +311,18 @@ private struct TeamQuestionSheet: View {
     @ViewBuilder private func status(_ update: TeamQuestions.Update) -> some View {
         switch update {
         case .reload(let latest):
-            Text(teamString("updated")).fixedSize(horizontal: false, vertical: true)
+            ReviewWarning(message: teamString("updated"))
             Button(teamString("reload"), systemImage: "arrow.clockwise") {
                 item = latest
                 checked = false
                 failed = false
             }
         case .conflict:
-            Label(teamString("conflict"), systemImage: "exclamationmark.triangle")
-                .fixedSize(horizontal: false, vertical: true)
+            ReviewWarning(message: teamString("conflict"))
         case .current:
-            if failed { Text(teamString("failed")).fixedSize(horizontal: false, vertical: true) }
+            if failed { ReviewWarning(message: teamString("failed")) }
         }
-        if folder.authorized && (failed || folder.snapshot == nil) {
+        if folder.authorized && (failed && update.isCurrent || folder.snapshot == nil) {
             Button(passageString("refresh"), systemImage: "arrow.clockwise") {
                 failed = false
                 folder.refresh()
@@ -337,45 +334,68 @@ private struct TeamQuestionSheet: View {
         VStack(alignment: .leading, spacing: 7) {
             Text(verbatim: item.question).font(.headline)
             Text(verbatim: item.askedBy + " · " + item.status).foregroundStyle(.secondary)
-            ForEach(item.messages.indices, id: \.self) { i in
-                let message = item.messages[i]
-                Text(verbatim: teamString(message.action.rawValue) + " · " + message.author).fontWeight(.medium)
-                Text(verbatim: message.text).fixedSize(horizontal: false, vertical: true)
+            if let latest = item.messages.last {
+                if item.messages.count > 1 {
+                    DisclosureGroup(assistantString("Earlier messages")) {
+                        ForEach(item.messages.indices.dropLast(), id: \.self) { i in
+                            message(item.messages[i])
+                        }
+                    }
+                }
+                message(latest)
             }
             Divider()
         }.textSelection(.enabled)
+    }
+
+    private func message(_ message: TeamQuestion.Message) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(verbatim: teamString(message.action.rawValue) + " · " + message.author)
+                .font(.callout.weight(.medium)).foregroundStyle(.secondary)
+            Text(verbatim: message.text).fixedSize(horizontal: false, vertical: true)
+        }.frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func lineInput(_ value: Binding<String>) -> Binding<String> {
+        Binding(get: { value.wrappedValue }, set: { value.wrappedValue = TeamQuestion.inputLine($0) })
     }
 
     private func participant(_ key: String, value: Binding<String>) -> some View {
         let label = teamString(key)
         return VStack(alignment: .leading, spacing: 4) {
             Text(label).font(.callout.weight(.medium)).accessibilityHidden(true)
-            TextField("", text: value).accessibilityLabel(label)
+            TextField("", text: lineInput(value)).accessibilityLabel(label)
         }
     }
 
     private func composer(current: Bool) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            if !fresh {
+            if !fresh && item.actions.count > 1 {
                 Picker(teamString("action"), selection: $action) {
                     ForEach(item.actions, id: \.self) { choice in
                         Text(teamString(choice.rawValue)).tag(choice)
                     }
                 }.pickerStyle(.segmented).labelsHidden().disabled(!current)
+                    .onChange(of: action) { _, _ in checked = false }
+            } else if !fresh {
+                Text(teamString(action.rawValue)).font(.headline).accessibilityAddTraits(.isHeader)
             }
             let label = teamString(fresh ? "question" : action == .resolve ? "reason" : "message")
-            if fresh { Text(label).font(.callout.weight(.medium)).accessibilityHidden(true) }
-            TextField(label, text: $text, axis: .vertical)
+            if fresh || action == .resolve { Text(label).font(.callout.weight(.medium)).accessibilityHidden(true) }
+            TextField(label, text: lineInput($text), axis: .vertical)
                 .lineLimit(2...5).accessibilityLabel(label).focused($composing)
-                .onChange(of: text) { _, value in
-                    if value.contains(where: \.isNewline) {
-                        text = value.split(whereSeparator: \.isNewline).joined(separator: " ")
-                    }
-                }
+            if !TeamQuestion.validText(text) && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                ReviewWarning(message: teamString("invalidText"))
+            }
             if !privateNote {
                 HStack(alignment: .bottom) {
                     participant("author", value: $author)
                     if fresh { participant("owner", value: $item.owner) }
+                }
+                if [author, item.owner].contains(where: {
+                    !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !TeamQuestion.validName($0)
+                }) {
+                    ReviewWarning(message: teamString("invalidName"))
                 }
                 Toggle(maintenanceString("remember"), isOn: $remember).font(.callout)
             }

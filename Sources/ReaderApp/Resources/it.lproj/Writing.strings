@@ -17,7 +17,6 @@
 "edited" = "Modificato";
 "revertToSaved" = "Ripristina versione salvata…";
 "discardChanges" = "Scarta modifiche…";
-"revertAction" = "Ripristina";
 "discardAction" = "Scarta modifiche";
 "discardQuestion" = "Scartare le modifiche a “%@”?";
 "revertDetail" = "Sostituisci la bozza con il file attuale sul disco. Puoi annullare l’operazione.";

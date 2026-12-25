@@ -57,7 +57,7 @@ final class ExploreChatTests: XCTestCase {
                 passage: evidence, replacement: "17 h 45", proposals: group,
                 source: project.source, project: project))
         XCTAssertEqual(edit.replacement, "18 h 00.\n\nPrivate detail\n\nLa dernière entrée a lieu à 17 h 45")
-        XCTAssertFalse(edit.review.contains("Private detail"))
+        XCTAssertFalse(ReaderPassageSheet.wording(for: edit).string.contains("Private detail"))
         XCTAssertNil(
             AssistantFileEdit(
                 passage: evidence, replacement: "17 h 45", proposals: model.findings.items,

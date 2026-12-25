@@ -3,3 +3,4 @@
 "busy" = "Finish editing these files or leave them unchecked — %@";
 "stale" = "The sources changed. Review the refreshed links before opening drafts.";
 "unavailable" = "Some links could not be updated. Check the files in their folder.";
+"noPreview" = "The files changed. There are no link updates to review now.";

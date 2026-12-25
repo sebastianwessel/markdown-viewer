@@ -3,7 +3,6 @@
 "clear" = "Keine neuen Probleme gefunden · %ld Dateien geprüft";
 "partial" = "Prüfung unvollständig · %ld Dateien geprüft";
 "failed" = "Prüfung fehlgeschlagen. Prüfe den Ordnerzugriff.";
-"keep" = "So belassen";
 "continue" = "Trotzdem fortfahren";
 "selection" = "So würden die Seiten veröffentlicht";
 "inspect" = "Änderung zeigen";

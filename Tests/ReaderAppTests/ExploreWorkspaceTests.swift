@@ -140,6 +140,9 @@ final class ExploreWorkspaceTests: XCTestCase {
         XCTAssertFalse(owner.canExpandExplore)
         XCTAssertFalse(list.allowsExpansion)
         _ = try sources(in: list)
+        let workspace = try XCTUnwrap(
+            window.toolbar?.items.first { $0.itemIdentifier == ReaderToolbar.workspaceID } as? NSToolbarItemGroup)
+        let initialPresentation = workspace.controlRepresentation
         try await captureExploreWindow(window, named: "explore-compact-files")
 
         files.isCollapsed = true
@@ -158,6 +161,8 @@ final class ExploreWorkspaceTests: XCTestCase {
         XCTAssertTrue(owner.relatedPassages.list === list)
         XCTAssertEqual(list.bookmark().rows, original.rows)
         _ = try sources(in: list)
+        try await captureExploreWindow(window, named: "explore-files-restored")
+        XCTAssertEqual(workspace.controlRepresentation, initialPresentation)
 
         files.isCollapsed = true
         split.view.layoutSubtreeIfNeeded()

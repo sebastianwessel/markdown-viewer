@@ -41,6 +41,8 @@ struct PullDiscussion {
 
 @MainActor
 final class PullDecisionReview: ObservableObject {
+    enum Recovery { case retry, checkout }
+
     enum Activity {
         case files, checkingBranch, switchingBranch
 
@@ -72,7 +74,7 @@ final class PullDecisionReview: ObservableObject {
     @Published private(set) var activity: Activity?
     var loading: Bool { activity != nil }
     var canCancel: Bool { activity != .switchingBranch && panel.attachedSheet == nil }
-    @Published private(set) var checkout = false
+    @Published private(set) var recovery: Recovery?
     @Published private(set) var message: String?
 
     init(
@@ -93,8 +95,14 @@ final class PullDecisionReview: ObservableObject {
 
     func present(on host: NSWindow, completed: @escaping ((String, AssistantProject, Check)?) -> Void) {
         panel.title = decisionString("title")
+        // The first render shows a progress line. Measuring it as the final
+        // form can clip the buttons when the document list arrives.
         panel.contentView = NSHostingView(rootView: DecisionSheet(model: self))
-        panel.setContentSize(NSSize(width: min(610, host.frame.width - 30), height: min(590, host.frame.height - 70)))
+        panel.contentMinSize = NSSize(width: 380, height: 340)
+        panel.setContentSize(
+            NSSize(
+                width: min(610, max(panel.contentMinSize.width, host.frame.width - 30)),
+                height: min(525, max(panel.contentMinSize.height, host.frame.height - 70))))
         host.beginSheet(panel) { [weak self] response in
             guard let self else { return }
             work?.cancel()
@@ -118,7 +126,7 @@ final class PullDecisionReview: ObservableObject {
     /// Retry always starts with a read-only check. Only this explicitly
     /// named action may present the branch confirmation.
     func openReviewedVersion() {
-        guard checkout, let writers else { return }
+        guard recovery == .checkout, let writers else { return }
         perform(.checkingBranch) {
             let result = try await PullBranchAction(client: self.client, writers: writers).run(
                 target: self.discussion.list.target, expected: self.discussion.list.pull, panel: self.panel,
@@ -141,15 +149,35 @@ final class PullDecisionReview: ObservableObject {
         selected = selected.isEmpty ? next.suggested : selected.intersection(next.files)
         if let primary = next.files.first { selected.insert(primary) }
         scope = next
-        checkout = false
+        recovery = nil
+    }
+
+    /// Retry rereads the same pinned revision. If GitHub has moved on, only
+    /// reopening the review can provide a fresh revision.
+    static func recovery(for error: Error, canCheckout: Bool) -> (action: Recovery?, message: String) {
+        switch error {
+        case PullUpdateError.checkoutRequired:
+            (canCheckout ? .checkout : .retry, decisionString("checkoutInfo"))
+        case PullRequestWorkspaceError.checkoutWriter:
+            (.retry, pullRequestString("checkoutWriter"))
+        case let error as PullCheckoutError:
+            (error == .checkoutChanged ? nil : .retry, error.localizedDescription)
+        case let error as GitHubReviewError where error != .stale:
+            (.retry, error.message)
+        default:
+            (nil, decisionString("stale"))
+        }
+    }
+
+    private func invalidateReview() {
+        scope = nil
+        recovery = nil
+        message = decisionString("stale")
     }
 
     private func perform(_ phase: Activity, _ action: @escaping () async throws -> Void) {
         guard !loading else { return }
-        guard current() else {
-            message = decisionString("stale")
-            return
-        }
+        guard current() else { return invalidateReview() }
         activity = phase
         message = nil
         work = Task {
@@ -163,16 +191,12 @@ final class PullDecisionReview: ObservableObject {
             } catch {
                 guard !Task.isCancelled else { return }
                 scope = nil
-                checkout = false
-                switch error {
-                case PullUpdateError.checkoutRequired:
-                    checkout =
-                        writers != nil && discussion.list.pull.supportsCheckout(in: discussion.list.target.repository)
-                    message = decisionString("checkoutInfo")
-                case let error as PullCheckoutError: message = error.errorDescription
-                case let error as GitHubReviewError where error != .stale: message = error.message
-                default: message = decisionString("stale")
-                }
+                guard current() else { return invalidateReview() }
+                let canCheckout =
+                    writers != nil && discussion.list.pull.supportsCheckout(in: discussion.list.target.repository)
+                let guidance = Self.recovery(for: error, canCheckout: canCheckout)
+                recovery = guidance.action
+                message = guidance.message
             }
         }
     }
@@ -215,10 +239,8 @@ private struct DecisionSheet: View {
         VStack(alignment: .leading, spacing: 14) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
-                    heading("question", model.discussion.question)
-                    Text(verbatim: model.discussion.question.body).foregroundStyle(.secondary)
-                    heading("decision", model.reply)
-                    Text(verbatim: model.reply.body)
+                    passage("question", model.discussion.question)
+                    passage("decision", model.reply)
                     let others = model.discussion.replies.filter { $0.id != model.reply.id }
                     if !others.isEmpty {
                         DisclosureGroup(section("additional", included: model.answers.count - 1, total: others.count)) {
@@ -237,7 +259,13 @@ private struct DecisionSheet: View {
                     }
                     if let scope = model.scope {
                         Divider()
-                        Text(decisionString("documents")).font(.headline)
+                        HStack(alignment: .firstTextBaseline) {
+                            Text(decisionString("documents")).font(.headline)
+                                .accessibilityAddTraits(.isHeader)
+                            Spacer()
+                            Text(verbatim: proposalReviewString("selected", model.selected.count))
+                                .font(.callout.monospacedDigit()).foregroundStyle(.secondary)
+                        }
                         rows(
                             scope.files.filter { !scope.related.contains($0) || model.selected.contains($0) }, in: scope
                         )
@@ -261,32 +289,38 @@ private struct DecisionSheet: View {
                                         total: scope.related.count))
                             }
                         }
-                        if scope.outdated { Text(decisionString("outdated")) }
-                        if scope.partial { Text(decisionString("partial")) }
-                        if !scope.canSelect(model.selected) { Text(decisionString("limit")) }
+                        if scope.outdated { ReviewWarning(message: decisionString("outdated")) }
+                        if scope.partial { ReviewWarning(message: decisionString("partial")) }
+                        if !scope.canSelect(model.selected) { ReviewWarning(message: decisionString("limit")) }
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading).padding(3).disabled(model.loading)
             }
             if let message = model.message {
-                Text(verbatim: message).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                ReviewWarning(message: message)
             }
             if model.scope != nil {
-                Text(String(format: decisionString("consent"), model.destination)).foregroundStyle(.secondary)
+                Text(String(format: decisionString("consent"), model.destination))
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             if let activity = model.activity { ReviewActivityLine(activity.title) }
             HStack {
                 Spacer()
-                Button(decisionString("cancel")) { model.close() }.keyboardShortcut(.cancelAction)
+                let finished = !model.loading && model.scope == nil && model.recovery == nil && model.message != nil
+                Button(finished ? sidebarString("Done") : decisionString("cancel")) { model.close() }
+                    .keyboardShortcut(.cancelAction)
                     .disabled(!model.canCancel)
                 if let scope = model.scope {
                     Button(decisionString("suggest")) { model.suggest() }
+                        .buttonStyle(.borderedProminent)
                         .keyboardShortcut(.return, modifiers: .command).disabled(
                             model.loading || !scope.canSelect(model.selected))
-                } else if !model.loading {
-                    if model.checkout {
+                } else if !model.loading, let recovery = model.recovery {
+                    if recovery == .checkout {
                         Button(decisionString("checkout")) { model.openReviewedVersion() }
+                            .buttonStyle(.borderedProminent)
                     } else {
                         Button(decisionString("retry")) { model.load() }
+                            .buttonStyle(.borderedProminent)
                     }
                 }
             }
@@ -298,11 +332,14 @@ private struct DecisionSheet: View {
         return decisionString(key) + " · " + detail
     }
 
-    private func heading(_ key: String, _ comment: PullRequestComment) -> some View {
-        HStack(alignment: .firstTextBaseline) {
-            Text(decisionString(key)).font(.headline)
-            if let login = comment.user?.login { Text(verbatim: "@" + login).foregroundStyle(.secondary) }
-        }.accessibilityElement(children: .combine)
+    private func passage(_ key: String, _ comment: PullRequestComment) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(decisionString(key)).font(.headline)
+                if let login = comment.user?.login { Text(verbatim: "@" + login).foregroundStyle(.secondary) }
+            }.accessibilityElement(children: .combine)
+            Text(verbatim: comment.body).textSelection(.enabled)
+        }
     }
 
     private func rows(_ urls: [URL], in scope: PullDecisionScope) -> some View {
@@ -311,14 +348,19 @@ private struct DecisionSheet: View {
             let folder = url.deletingLastPathComponent().pathComponents.dropFirst(model.root.pathComponents.count)
                 .joined(separator: "/")
             let kind = primary ? "discussed" : scope.related.contains(url) ? "related" : "changed"
+            let label = VStack(alignment: .leading, spacing: 2) {
+                Text(verbatim: url.lastPathComponent).fontWeight(.medium)
+                Text(verbatim: decisionString(kind) + (folder.isEmpty ? "" : " · " + folder))
+                    .font(.callout).foregroundStyle(.secondary)
+            }
             HStack {
-                Toggle(isOn: membership(url, in: $model.selected)) {
-                    VStack(alignment: .leading) {
-                        Text(verbatim: url.lastPathComponent).fontWeight(.medium)
-                        Text(verbatim: decisionString(kind) + (folder.isEmpty ? "" : " · " + folder))
-                            .font(.callout).foregroundStyle(.secondary)
-                    }
-                }.disabled(primary)
+                if primary {
+                    Image(systemName: "checkmark.circle.fill").foregroundStyle(.tint)
+                        .accessibilityLabel(proposalReviewString("selected", 1))
+                    label
+                } else {
+                    Toggle(isOn: membership(url, in: $model.selected)) { label }
+                }
             }.frame(maxWidth: .infinity, alignment: .leading)
         }
     }

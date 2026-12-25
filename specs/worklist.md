@@ -6,6 +6,8 @@ Capture new feedback here while work is in progress. Use [GitHub Issues](https:/
 
 ## Team knowledge maintenance
 
+- [x] [Keep review actions beside their evidence](native-review.md#reviewing-a-change-in-context). Check filtered sources, short edit previews, team replies, decision records, renamed links, stale GitHub comparisons and recovery without losing drafts.
+
 - [x] [Clarify menu groups and keyboard actions](native-review.md#menus-previews-and-keyboard-access). Check cancellation, passage identity, mirrored comparison, comment selection and the one-file proposal. [Test evidence and manual follow-up](verification.md#menus-previews-and-keyboard-access).
 
 - [x] [Review compact controls and recovery paths](native-review.md#compact-controls-and-recovery). Check disclosure targets, comments, comparison, Assistant, Settings, GitHub setup and update alerts. See [local checks and open desktop evidence](verification.md#compact-controls-and-recovery).

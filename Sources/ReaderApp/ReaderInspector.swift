@@ -118,6 +118,10 @@ final class ReaderInspector {
         let panes = split.splitView
         let width = expanded ? min(820, availableInspectorWidth) : compactExploreWidth ?? Self.minimumChatWidth
         compactExploreWidth = expanded ? sidebar.view.frame.width : nil
+        // Expanded Explore can leave the document at its minimum width.
+        // On the next sidebar toggle, allow the trailing column to shrink
+        // via its lower holding priority before AppKit grows the window.
+        files.collapseBehavior = expanded ? .useConstraints : .preferResizingSiblingsWithFixedSplitView
         item.maximumThickness = expanded ? 880 : 600
         item.automaticMaximumThickness = expanded ? 820 : 580
         split.view.layoutSubtreeIfNeeded()
@@ -138,9 +142,17 @@ final class ReaderInspector {
         // The sidebar content can be inset from its split item. Measure from
         // the document's actual leading edge, including any system spacing.
         let panes = split.splitView
+        // AppKit can announce a collapsed Files column before it updates
+        // the embedded document’s frame, especially in right-to-left layouts.
+        if files.isCollapsed { return panes.bounds.width - document.minimumThickness }
         let page = document.viewController.view
-        let leadingEdge = panes.convert(page.bounds, from: page).minX
-        return panes.bounds.maxX - leadingEdge - document.minimumThickness
+        // Converted rectangles are physical coordinates. The inspector
+        // occupies the trailing side, which is on the left in Arabic.
+        let frame = panes.convert(page.bounds, from: page)
+        let remaining =
+            panes.userInterfaceLayoutDirection == .rightToLeft
+            ? frame.maxX - panes.bounds.minX : panes.bounds.maxX - frame.minX
+        return remaining - document.minimumThickness
     }
 
     func windowDidResize() {

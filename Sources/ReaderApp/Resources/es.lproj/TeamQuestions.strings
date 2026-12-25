@@ -1,4 +1,6 @@
 "question" = "Pregunta";
+"invalidText" = "Vuelve a escribir el texto para eliminar los caracteres ocultos.";
+"invalidName" = "Escribe los nombres sin caracteres ocultos ni el separador « · ».";
 "owner" = "¿Quién puede responder?";
 "author" = "Tu nombre";
 "action" = "Acción";

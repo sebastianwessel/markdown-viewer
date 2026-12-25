@@ -17,7 +17,6 @@
 "edited" = "編集済み";
 "revertToSaved" = "保存時の状態に戻す…";
 "discardChanges" = "変更を破棄…";
-"revertAction" = "元に戻す";
 "discardAction" = "変更を破棄";
 "discardQuestion" = "「%@」の変更を破棄しますか？";
 "revertDetail" = "この下書きをディスク上の現在のファイルで置き換えます。この操作は取り消せます。";

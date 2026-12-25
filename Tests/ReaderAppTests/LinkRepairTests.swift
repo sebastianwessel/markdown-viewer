@@ -234,6 +234,52 @@ final class LinkRepairTests: XCTestCase {
         editor.editor.undoManager?.undo()
     }
 
+    func testLinksFixedElsewhereWhileReviewingDoNotOfferADeadEndRetry() async throws {
+        try XCTSkipIf(CGSessionCopyCurrentDictionary() == nil, "Requires an AppKit desktop.")
+        let root = try folder()
+        let old = root.appendingPathComponent("Ancien.md")
+        let reference = root.appendingPathComponent("入口.md")
+        try Data("# Accueil".utf8).write(to: old)
+        try Data("[Accueil](Ancien.md)".utf8).write(to: reference)
+        let file = try WorkspaceFile(old, in: root)
+        let moved = try XCTUnwrap(file.perform(renameTo: "Accueil.md"))
+        let reader = try ReaderWindow(root: root, document: moved)
+        defer { reader.close() }
+        reader.showWindow(nil)
+        reader.onOpenSourceTab = { _ in
+            XCTFail("No edit should be offered after the link has been repaired.")
+            return nil
+        }
+        let host = try XCTUnwrap(reader.window)
+        let writing = WritingSessions()
+        let actions = WorkspaceFileActions(writing: writing) { [reader] }
+        let scan = Task {
+            await actions.reviewIncomingLinks(from: file, to: moved, in: root, reader: reader, writing: writing)
+        }
+        defer { scan.cancel() }
+        for _ in 0..<200 where host.attachedSheet == nil { try await Task.sleep(for: .milliseconds(10)) }
+        let preview = try XCTUnwrap(host.attachedSheet)
+        let corrected = Data("[Accueil](Accueil.md)".utf8)
+        try corrected.write(to: reference)
+        host.endSheet(preview, returnCode: .OK)
+        for _ in 0..<200 where host.attachedSheet == nil || host.attachedSheet === preview {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let notice = try XCTUnwrap(host.attachedSheet)
+        func buttonTitles(_ view: NSView) -> [String] {
+            if let button = view as? NSButton { return [button.title] }
+            return view.subviews.flatMap { buttonTitles($0) }
+        }
+        let buttons = buttonTitles(try XCTUnwrap(notice.contentView))
+        XCTAssertTrue(buttons.contains(sidebarString("Done")))
+        XCTAssertFalse(buttons.contains(pullRequestString("retry")))
+        try await captureExploreWindow(notice, named: "repair-already-updated")
+        host.endSheet(notice, returnCode: .cancel)
+        await scan.value
+        XCTAssertFalse(reader.activity.running)
+        XCTAssertEqual(try Data(contentsOf: reference), corrected)
+    }
+
     func testRenamingThenReviewingDraftingUndoingSavingAndCheckingAgain() async throws {
         try XCTSkipIf(CGSessionCopyCurrentDictionary() == nil, "Requires an AppKit desktop.")
         let root = try folder()
@@ -273,7 +319,7 @@ final class LinkRepairTests: XCTestCase {
         let host = try XCTUnwrap(reader.window)
         var cancelled = false
         sheet.present(on: host) { cancelled = !$0 }
-        XCTAssertNotNil(host.attachedSheet)
+        try await captureExploreWindow(XCTUnwrap(host.attachedSheet), named: "repair-incoming-links")
         sheet.close()
         for _ in 0..<100 where !cancelled || host.attachedSheet != nil { try await Task.sleep(for: .milliseconds(10)) }
         XCTAssertTrue(cancelled)
@@ -282,7 +328,17 @@ final class LinkRepairTests: XCTestCase {
         XCTAssertEqual(plan.openDrafts(edits, from: reader, writing: writing).remaining.count, 2)
         XCTAssertTrue(tabs.isEmpty)
         reader.openedProjectRoot = root
-        XCTAssertTrue(plan.openDrafts(edits, from: reader, writing: writing).remaining.isEmpty)
+        let scan = Task {
+            await actions.reviewIncomingLinks(from: file, to: moved, in: root, reader: reader, writing: writing)
+        }
+        defer { scan.cancel() }
+        for _ in 0..<200 where host.attachedSheet == nil { try await Task.sleep(for: .milliseconds(10)) }
+        let preview = try XCTUnwrap(host.attachedSheet)
+        XCTAssertFalse(reader.activity.running)
+        XCTAssertTrue(tabs.isEmpty)
+        host.endSheet(preview, returnCode: .OK)
+        await scan.value
+        XCTAssertFalse(reader.activity.running)
         XCTAssertEqual(tabs.count, 2)
         for tab in tabs {
             let writer = try XCTUnwrap(tab.writer)

@@ -9,6 +9,9 @@ func captureExploreWindow(_ window: NSWindow, named name: String) async throws {
     guard let path = ProcessInfo.processInfo.environment["MD_EXPLORE_CAPTURE"], !path.isEmpty else { return }
     let folder = URL(fileURLWithPath: path, isDirectory: true)
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    if let appearance = ProcessInfo.processInfo.environment["MD_EXPLORE_APPEARANCE"] {
+        window.appearance = NSAppearance(named: appearance == "light" ? .aqua : .darkAqua)
+    }
     window.makeKeyAndOrderFront(nil)
     window.contentView?.layoutSubtreeIfNeeded()
     try await Task.sleep(for: .milliseconds(500))

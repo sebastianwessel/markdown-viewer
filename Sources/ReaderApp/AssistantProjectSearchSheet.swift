@@ -17,6 +17,8 @@ final class AssistantProjectSearchSheet: ObservableObject {
     @Published private(set) var reasons: [URL: String]?
     @Published private(set) var error: String?
     @Published var selection = Set<URL>()
+    @Published var filter = ""
+    private var focus: String?
 
     init(
         context: AssistantRelatedContext, provider: AssistantModel, reply: Bool,
@@ -40,7 +42,14 @@ final class AssistantProjectSearchSheet: ObservableObject {
             self?.window.contentViewController = nil
             done()
         }
+        self.focus = focus
+        scanFolder()
+    }
+
+    private func scanFolder() {
+        error = nil
         let context = context
+        let focus = focus
         let scan = Task.detached(priority: .userInitiated) { try Search.scan(context, focus: focus) }
         work = Task {
             do {
@@ -52,6 +61,7 @@ final class AssistantProjectSearchSheet: ObservableObject {
                 try Task.checkCancellation()
                 search = result
             } catch is CancellationError {} catch {
+                guard !Task.isCancelled else { return }
                 self.error = relatedString("failed")
             }
         }
@@ -64,7 +74,9 @@ final class AssistantProjectSearchSheet: ObservableObject {
     }
 
     var selected: [Search.Match] { search?.matches.filter { selection.contains($0.id) } ?? [] }
-    var canCheck: Bool { assess != nil && count > 0 && reasons == nil }
+    var canCheck: Bool {
+        assess != nil && reasons == nil && (filter.isEmpty || !selection.isEmpty) && count > 0
+    }
     private var checkedCount: Int?
     var count: Int { checkedCount ?? search?.candidates(local: provider == .onDevice, selection: selection).count ?? 0 }
 
@@ -72,15 +84,27 @@ final class AssistantProjectSearchSheet: ObservableObject {
         guard let search, let assess, canCheck, !checking, !adding else { return }
         error = nil
         checking = true
+        let requested = selection
         work = Task {
             defer { checking = false }
             do {
-                let request = try Search.Check(search, local: provider == .onDevice, selection: selection)
-                if let results = try await assess(request, window) {
-                    checkedCount = request.candidates.count
-                    reasons = results
+                let checks = try search.checks(local: provider == .onDevice, selection: requested)
+                let files = checks.flatMap(\.candidates)
+                guard requested.isEmpty || Set(files.map(\.id)) == requested else { throw CocoaError(.fileReadUnknown) }
+                var results = [URL: String]()
+                for check in checks {
+                    try Task.checkCancellation()
+                    guard let suggestions = try await assess(check, window) else { return }
+                    results.merge(suggestions) { first, _ in first }
                 }
+                // Earlier files can change while the final batch is running.
+                if checks.count > 1 { try await Search.validate(files, checkout: search.checkout, in: context) }
+                try Task.checkCancellation()
+                guard requested == selection else { return }
+                checkedCount = files.count
+                reasons = results
             } catch is CancellationError {} catch {
+                guard !Task.isCancelled else { return }
                 self.error = relatedString("assessmentFailed")
             }
         }
@@ -119,33 +143,45 @@ final class AssistantProjectSearchSheet: ObservableObject {
         }
     }
 
+    /// Filtering narrows the rows being browsed, never the explicit set of files.
+    /// Keep a visible, removable row for every selection outside the filter.
+    var rows: (matches: [Search.Match], kept: [Search.Match]) {
+        var matches = [Search.Match]()
+        var suggested = [Search.Match]()
+        var kept = [Search.Match]()
+        for match in search?.matches ?? [] {
+            if filter.isEmpty || context.label(match.id).localizedCaseInsensitiveContains(filter)
+                || match.excerpt.localizedCaseInsensitiveContains(filter)
+            {
+                if reasons?[match.id] == nil { matches.append(match) } else { suggested.append(match) }
+            } else if selection.contains(match.id) {
+                kept.append(match)
+            }
+        }
+        return (suggested + matches, kept)
+    }
+
     private struct Results: View {
         @ObservedObject var model: AssistantProjectSearchSheet
-        @State private var filter = ""
-        private var results: [Search.Match] {
-            let list =
-                model.search?.matches.filter {
-                    filter.isEmpty || model.context.label($0.id).localizedCaseInsensitiveContains(filter)
-                        || $0.excerpt.localizedCaseInsensitiveContains(filter)
-                } ?? []
-            guard let reasons = model.reasons else { return list }
-            return list.filter { reasons[$0.id] != nil } + list.filter { reasons[$0.id] == nil }
-        }
 
         var body: some View {
             VStack(alignment: .leading, spacing: 12) {
                 if let search = model.search {
                     HStack {
-                        Text(
-                            relatedString(
-                                search.semantic ? "semantic" : "words", search.matches.count,
-                                model.context.root.lastPathComponent)
-                        )
-                        .foregroundStyle(.secondary).lineLimit(2).truncationMode(.middle)
+                        let folder = model.context.root.lastPathComponent
+                        let detail = relatedString(search.semantic ? "semantic" : "words", search.matches.count, folder)
+                        Label {
+                            Text(verbatim: folder).lineLimit(1).truncationMode(.middle)
+                        } icon: {
+                            Image(systemName: "folder").foregroundStyle(.secondary)
+                        }
+                        .help(detail).accessibilityLabel(detail)
+                        Text(search.matches.count.formatted()).foregroundStyle(.secondary)
+                            .monospacedDigit().fixedSize().accessibilityHidden(true)
                         Spacer()
-                        if search.matches.count > 6 {
-                            TextField(relatedString("filter"), text: $filter).textFieldStyle(.roundedBorder).frame(
-                                width: 145)
+                        if search.matches.count > 1 {
+                            TextField(relatedString("filter"), text: $model.filter)
+                                .textFieldStyle(.roundedBorder).frame(width: 145)
                         }
                     }
                     if search.partial {
@@ -161,37 +197,25 @@ final class AssistantProjectSearchSheet: ObservableObject {
                     if search.matches.isEmpty {
                         Text(relatedString("empty")).frame(maxWidth: .infinity, maxHeight: .infinity)
                     } else {
-                        let matches = results
-                        List(matches) { match in
-                            Toggle(
-                                isOn: Binding(
-                                    get: { model.selection.contains(match.id) },
-                                    set: {
-                                        if $0 {
-                                            model.selection.insert(match.id)
-                                        } else {
-                                            model.selection.remove(match.id)
-                                        }
-                                    })
-                            ) {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(verbatim: model.context.label(match.id)).font(.headline).lineLimit(1)
-                                        .truncationMode(.middle)
-                                    if let reason = model.reasons?[match.id] {
-                                        Label(reason, systemImage: "sparkles").foregroundStyle(Color.accentColor)
-                                    }
-                                    Text(verbatim: match.excerpt).foregroundStyle(.secondary).lineLimit(2).help(
-                                        match.excerpt)
+                        let rows = model.rows
+                        List {
+                            if !rows.kept.isEmpty {
+                                Section(assistantString("Selected files")) {
+                                    ForEach(rows.kept) { row($0) }
                                 }
-                                .padding(.vertical, 5)
-                                .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
-                            }.toggleStyle(.checkbox).reviewHover().disabled(!model.canToggle(match.id))
+                            }
+                            if rows.matches.isEmpty {
+                                Text(knowledgeString("noMatch")).foregroundStyle(.secondary)
+                            } else if rows.kept.isEmpty {
+                                ForEach(rows.matches) { row($0) }
+                            } else {
+                                Section(passageString("otherMatches")) {
+                                    ForEach(rows.matches) { row($0) }
+                                }
+                            }
                         }
                         .listStyle(.inset)
                         .clipShape(RoundedRectangle(cornerRadius: 10))
-                        .overlay {
-                            if matches.isEmpty { Text(knowledgeString("noMatch")).foregroundStyle(.secondary) }
-                        }
                     }
                 } else if model.error == nil {
                     ProgressView(relatedString("searching")).frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -201,7 +225,7 @@ final class AssistantProjectSearchSheet: ObservableObject {
                 if let error = model.error { ReviewWarning(message: error).font(.callout) }
                 if model.adding {
                     ReviewActivityLine(relatedString("localProgress"))
-                } else if model.canCheck && (filter.isEmpty || model.checking) {
+                } else if model.canCheck || model.checking {
                     HStack {
                         if model.checking {
                             ReviewActivityLine(
@@ -224,15 +248,48 @@ final class AssistantProjectSearchSheet: ObservableObject {
                     }
                     Spacer()
                     Button(assistantString("Cancel")) { model.close() }.keyboardShortcut(.cancelAction)
-                    Button(relatedString(model.reply ? "reply" : "add")) { model.add() }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(
-                            model.checking || model.adding || model.selection.isEmpty
-                                || model.includedCount > AssistantProject.maxItems
-                        )
-                        .keyboardShortcut(.defaultAction)
+                    if model.search == nil {
+                        if model.error != nil {
+                            Button(pullRequestString("retry")) { model.scanFolder() }
+                                .keyboardShortcut(.defaultAction)
+                        }
+                    } else {
+                        Button(relatedString(model.reply ? "reply" : "add")) { model.add() }
+                            .buttonStyle(.borderedProminent)
+                            .disabled(
+                                model.checking || model.adding || model.selection.isEmpty
+                                    || model.includedCount > AssistantProject.maxItems
+                            )
+                            .keyboardShortcut(.defaultAction)
+                    }
                 }
             }.padding(20).frame(minWidth: 410, minHeight: 340)
+        }
+
+        private func row(_ match: Search.Match) -> some View {
+            Toggle(
+                isOn: Binding(
+                    get: { model.selection.contains(match.id) },
+                    set: {
+                        if $0 {
+                            model.selection.insert(match.id)
+                        } else {
+                            model.selection.remove(match.id)
+                        }
+                    })
+            ) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(verbatim: model.context.label(match.id)).font(.headline).lineLimit(1)
+                        .truncationMode(.middle).help(model.context.label(match.id))
+                    if let reason = model.reasons?[match.id] {
+                        Label(reason, systemImage: "sparkles").foregroundStyle(.primary)
+                    }
+                    Text(verbatim: match.excerpt).foregroundStyle(.secondary).lineLimit(2).help(
+                        match.excerpt)
+                }
+                .padding(.vertical, 5)
+                .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+            }.toggleStyle(.checkbox).reviewHover().disabled(!model.canToggle(match.id))
         }
     }
 }

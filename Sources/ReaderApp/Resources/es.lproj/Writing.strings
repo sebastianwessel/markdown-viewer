@@ -17,7 +17,6 @@
 "edited" = "Modificado";
 "revertToSaved" = "Volver a la versión guardada…";
 "discardChanges" = "Descartar cambios…";
-"revertAction" = "Restaurar";
 "discardAction" = "Descartar cambios";
 "discardQuestion" = "¿Descartar los cambios de «%@»?";
 "revertDetail" = "Sustituye el borrador por el archivo actual del disco. Puedes deshacer esta acción.";

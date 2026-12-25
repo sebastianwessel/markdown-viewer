@@ -3,7 +3,6 @@
 "clear" = "Nessun nuovo problema rilevato · File verificati: %ld";
 "partial" = "Verifica parziale · File verificati: %ld";
 "failed" = "Verifica non riuscita. Controlla l’accesso alla cartella.";
-"keep" = "Mantieni modifiche";
 "continue" = "Continua comunque";
 "selection" = "Contenuto da pubblicare";
 "inspect" = "Mostra modifica";

@@ -373,38 +373,23 @@ final class AssistantReplyTests: XCTestCase {
         XCTAssertFalse(chat.panel.transcript.textView.string.contains(answer))
     }
 
-    func testReviewSurvivesApplyingBothOriginalAndRelatedDraftsBeforeSaving() async throws {
-        try XCTSkipIf(CGSessionCopyCurrentDictionary() == nil, "AppKit sheets require a desktop session.")
-        _ = NSApplication.shared
-        let urls = try fixtures()
-        let sessions = WritingSessions()
-        func mounted(_ url: URL) throws -> ReaderWindow {
-            let controller = try ReaderWindow(url: url)
-            controller.writingSessions = sessions
-            controller.onEditMarkdown = { _, _, _ in }
-            let window = try XCTUnwrap(controller.window)
-            window.setContentSize(NSSize(width: 1160, height: 700))
-            window.makeKeyAndOrderFront(nil)
-            window.contentView?.layoutSubtreeIfNeeded()
-            return controller
-        }
-        let owner = try mounted(urls.first)
-        var siblings = [ReaderWindow]()
-        defer {
-            owner.onOpenSourceTab = nil
-            for sibling in siblings { sibling.close() }
-            owner.close()
-        }
-        owner.onOpenSourceTab = { url in
-            guard let target = try? mounted(url) else { return nil }
-            siblings.append(target)
-            return target
-        }
+    private func mounted(_ url: URL, sessions: WritingSessions) throws -> ReaderWindow {
+        let controller = try ReaderWindow(url: url)
+        controller.writingSessions = sessions
+        controller.onEditMarkdown = { _, _, _ in }
+        let window = try XCTUnwrap(controller.window)
+        window.setContentSize(NSSize(width: 1160, height: 700))
+        window.makeKeyAndOrderFront(nil)
+        window.contentView?.layoutSubtreeIfNeeded()
+        return controller
+    }
+
+    private func reviewEdits(in owner: ReaderWindow, including other: URL) async throws -> ReviewAssistant {
         XCTAssertTrue(owner.performShortcut(.ask("")))
         let assistant = try XCTUnwrap(owner.activeAssistant)
         try await wait { assistant.panel.ready }
         try start(assistant)
-        assistant.includeFilesInReply([urls.other])
+        assistant.includeFilesInReply([other])
         let project = try XCTUnwrap(assistant.project)
         let question = AssistantFindings.Item(kind: .question, text: "Which unit?", evidence: [])
         let reply = try XCTUnwrap(AssistantReply(question, source: project.source, canEdit: true))
@@ -413,6 +398,76 @@ final class AssistantReplyTests: XCTestCase {
             answer: answer, source: project.source, project: project)
         let model = assistant.analysis
         model.reviewProposals(output.turn, source: project.source, project: project, partial: output.partial)
+        return assistant
+    }
+
+    func testChangingAnotherSourceWhileReviewingAnEditKeepsTheWarningVisible() async throws {
+        try XCTSkipIf(CGSessionCopyCurrentDictionary() == nil, "AppKit sheets require a desktop session.")
+        _ = NSApplication.shared
+        let urls = try fixtures()
+        let sessions = WritingSessions()
+        let owner = try mounted(urls.first, sessions: sessions)
+        var sibling: ReaderWindow?
+        defer {
+            owner.onOpenSourceTab = nil
+            sibling?.close()
+            owner.close()
+        }
+        owner.onOpenSourceTab = { [weak self] url in
+            sibling = try? self?.mounted(url, sessions: sessions)
+            return sibling
+        }
+        let assistant = try await reviewEdits(in: owner, including: urls.other)
+        let model = assistant.analysis
+        model.perform(.propose, at: 0, revision: model.revision)
+        let target = try XCTUnwrap(sibling)
+        let window = try XCTUnwrap(target.window)
+        try await wait { window.attachedSheet != nil }
+        let sheet = try XCTUnwrap(window.attachedSheet)
+        func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+        let controls = descendants(try XCTUnwrap(sheet.contentView))
+        let apply = try XCTUnwrap(
+            controls.compactMap { $0 as? NSButton }.first { $0.title == assistantString("Apply Edit") })
+        let changed = Data("La durée doit être confirmée.".utf8)
+        try changed.write(to: urls.other)
+        apply.performClick(nil)
+        XCTAssertTrue(model.stale)
+        XCTAssertTrue(window.attachedSheet === sheet)
+        XCTAssertFalse(apply.isEnabled)
+        XCTAssertTrue(
+            controls.compactMap { $0 as? NSTextField }.contains {
+                !$0.isHiddenOrHasHiddenAncestor && $0.stringValue == overviewString("staleHint")
+            })
+        try await captureExploreWindow(sheet, named: "assistant-apply-stale")
+        let cancel = try XCTUnwrap(
+            controls.compactMap { $0 as? NSButton }.first { $0.title == assistantString("Cancel") })
+        cancel.performClick(nil)
+        try await wait { window.attachedSheet == nil }
+        XCTAssertNil(target.writer)
+        XCTAssertEqual(try Data(contentsOf: urls.first), Data(line.utf8))
+        XCTAssertEqual(try Data(contentsOf: urls.other), changed)
+    }
+
+    func testReviewSurvivesApplyingBothOriginalAndRelatedDraftsBeforeSaving() async throws {
+        try XCTSkipIf(CGSessionCopyCurrentDictionary() == nil, "AppKit sheets require a desktop session.")
+        _ = NSApplication.shared
+        let urls = try fixtures()
+        let sessions = WritingSessions()
+        let owner = try mounted(urls.first, sessions: sessions)
+        var siblings = [ReaderWindow]()
+        defer {
+            owner.onOpenSourceTab = nil
+            for sibling in siblings { sibling.close() }
+            owner.close()
+        }
+        owner.onOpenSourceTab = { [weak self] url in
+            guard let target = try? self?.mounted(url, sessions: sessions) else { return nil }
+            siblings.append(target)
+            return target
+        }
+        let assistant = try await reviewEdits(in: owner, including: urls.other)
+        let project = try XCTUnwrap(assistant.project)
+        let model = assistant.analysis
         let revision = model.revision
         for (index, url) in [urls.first, urls.other].enumerated() {
             model.perform(.propose, at: index, revision: revision)
@@ -422,7 +477,21 @@ final class AssistantReplyTests: XCTestCase {
             let window = try XCTUnwrap(target.window)
             try await wait { window.attachedSheet != nil }
             let sheet = try XCTUnwrap(window.attachedSheet)
-            window.endSheet(sheet, returnCode: .alertFirstButtonReturn)
+            try await captureExploreWindow(sheet, named: "assistant-apply-\(index)")
+            func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+            let controls = descendants(try XCTUnwrap(sheet.contentView))
+            sheet.contentView?.layoutSubtreeIfNeeded()
+            let preview = try XCTUnwrap(controls.compactMap { $0 as? NSTextView }.first)
+            XCTAssertTrue(preview.string.contains(fix))
+            XCTAssertGreaterThanOrEqual(
+                preview.visibleRect.maxY, preview.bounds.maxY - preview.textContainerInset.height,
+                "The last replacement of a short edit must be visible when the sheet opens.")
+            let labels = controls.compactMap { ($0 as? NSTextField)?.stringValue }
+            XCTAssertTrue(labels.contains(index == 0 ? "Timer.md" : "Operations/Timer.md"))
+            XCTAssertFalse(labels.contains(where: { $0.contains(urls.first.deletingLastPathComponent().path) }))
+            let button = try XCTUnwrap(
+                controls.compactMap { $0 as? NSButton }.first { $0.title == assistantString("Apply Edit") })
+            button.performClick(nil)
             try await wait { target.writer?.hasChanges == true }
             XCTAssertTrue(target.writer?.editor.string.contains(fix) == true)
             if url == urls.other {
@@ -529,6 +598,9 @@ final class AssistantReplyTests: XCTestCase {
             XCTAssertFalse(navigated)
             let peek = try XCTUnwrap(transcript.citationPreview)
             XCTAssertTrue(peek.isShown)
+            if let window = peek.contentViewController?.view.window {
+                try await captureExploreWindow(window, named: "citation-preview")
+            }
             peek.close()
             XCTAssertTrue(reader.prepareDraft("Don't overwrite this"))
             reader.prepareFromExplanation()

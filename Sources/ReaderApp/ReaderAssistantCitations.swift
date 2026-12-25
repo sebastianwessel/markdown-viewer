@@ -121,9 +121,9 @@ final class ReaderAssistantCitations {
                     rememberReturn(from: target, surface: reader, position: position)
                 }
                 if found { return true }
-                return ReaderPassageSheet.showQuote(item.quote, title: url.lastPathComponent, in: target.window)
+                return ReaderPassageSheet.showQuote(item.quote, title: project.displayName(file), in: target.window)
             }
-            return ReaderPassageSheet.showQuote(item.quote, title: url.lastPathComponent, in: window)
+            return ReaderPassageSheet.showQuote(item.quote, title: project.displayName(file), in: window)
         }
         if [.notes, .checkpoint, .feedback].contains(scope) {
             return ReaderPassageSheet.showQuote(

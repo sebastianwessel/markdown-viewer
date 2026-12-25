@@ -172,6 +172,126 @@ final class AssistantProjectSearchTests: XCTestCase {
         }
     #endif
 
+    func testLocalChecksCoverEveryChosenFileAndRevalidateEarlierBatches() async throws {
+        _ = NSApplication.shared
+        let context = try sample()
+        for index in 1...8 {
+            try Data("点検エリア \(index) · 確認してください。".utf8).write(
+                to: context.root.appendingPathComponent("点検-\(index).md"))
+        }
+        let host = NSWindow(
+            contentRect: .init(x: 0, y: 0, width: 510, height: 530), styleMask: [.titled], backing: .buffered,
+            defer: false)
+        host.isReleasedWhenClosed = false
+        var checked = [URL]()
+        var changeFirst = true
+        let sheet = AssistantProjectSearchSheet(
+            context: context, provider: .onDevice, reply: false,
+            assess: { check, _ in
+                XCTAssertTrue(check.selected)
+                XCTAssertFalse(check.prompt.contains("Prepare for rain"))
+                if changeFirst, let first = checked.first {
+                    try Data("Révision de la procédure".utf8).write(to: first)
+                }
+                checked += check.candidates.map(\.id)
+                return try check.suggestions(#"[{"id":1,"reason":"Même procédure"}]"#)
+            },
+            include: { _ in
+                XCTFail("Checking must not include any file")
+                return false
+            })
+        defer {
+            sheet.close()
+            host.close()
+        }
+        sheet.present(on: host, focus: nil) {}
+        for _ in 0..<300 where sheet.search == nil { try await Task.sleep(for: .milliseconds(10)) }
+        let search = try XCTUnwrap(sheet.search)
+        let chosen = search.matches.filter { $0.id.lastPathComponent != "weather.md" }
+        XCTAssertEqual(chosen.count, 9)
+        sheet.selection = Set(chosen.map(\.id))
+        let remote = try search.checks(local: false, selection: sheet.selection)
+        XCTAssertEqual(remote.count, 1)
+        XCTAssertEqual(remote.first?.candidates.map(\.id), chosen.map(\.id))
+        XCTAssertEqual(sheet.count, chosen.count)
+        sheet.check()
+        for _ in 0..<300 where sheet.checking { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(checked, chosen.map(\.id))
+        XCTAssertNil(sheet.reasons, "An earlier file changed before the final batch returned.")
+        XCTAssertEqual(sheet.error, relatedString("assessmentFailed"))
+        XCTAssertTrue(sheet.canCheck)
+        let first = try XCTUnwrap(chosen.first)
+        try first.bytes.write(to: first.id)
+        changeFirst = false
+        checked.removeAll()
+        sheet.check()
+        for _ in 0..<300 where sheet.checking { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(checked, chosen.map(\.id))
+        XCTAssertNil(sheet.error)
+        XCTAssertEqual(sheet.count, chosen.count)
+        XCTAssertEqual(Set(try XCTUnwrap(sheet.reasons).keys), [first.id, try XCTUnwrap(chosen.last).id])
+    }
+
+    func testFilteredSelectionsStayVisibleAndOnlyTheirExcerptsAreChecked() async throws {
+        _ = NSApplication.shared
+        let context = try sample()
+        let budget = context.root.appendingPathComponent("ops/budget.md")
+        let host = NSWindow(
+            contentRect: .init(x: 0, y: 0, width: 490, height: 500), styleMask: [.titled], backing: .buffered,
+            defer: false)
+        host.isReleasedWhenClosed = false
+        host.makeKeyAndOrderFront(nil)
+        let finished = expectation(description: "Chosen file included")
+        var added: [URL] = []
+        var requests = 0
+        let sheet = AssistantProjectSearchSheet(
+            context: context, provider: .onDevice, reply: true,
+            assess: { check, _ in
+                requests += 1
+                XCTAssertEqual(check.candidates.map(\.id), [budget])
+                XCTAssertTrue(check.selected)
+                if requests == 1 { throw CocoaError(.fileReadUnknown) }
+                return [budget: "Check the setting before restarting."]
+            },
+            include: { files in
+                added = files.map(\.id)
+                return true
+            })
+        defer {
+            sheet.close()
+            host.close()
+        }
+        sheet.present(on: host, focus: nil) { finished.fulfill() }
+        for _ in 0..<300 where sheet.search == nil { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(sheet.rows.matches.count, 2)
+        sheet.filter = "weather"
+        XCTAssertFalse(sheet.canCheck, "A filter cannot silently submit the top results.")
+        sheet.check()
+        XCTAssertEqual(requests, 0)
+        sheet.filter = ""
+        sheet.selection = [budget]
+        sheet.filter = "weather"
+        XCTAssertEqual(sheet.rows.matches.map { $0.id.lastPathComponent }, ["weather.md"])
+        XCTAssertEqual(sheet.rows.kept.map(\.id), [budget])
+        XCTAssertTrue(sheet.canCheck)
+        try await captureExploreWindow(sheet.window, named: "related-search-filtered")
+        sheet.check()
+        for _ in 0..<300 where sheet.checking { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(sheet.error, relatedString("assessmentFailed"))
+        XCTAssertTrue(sheet.canCheck)
+        XCTAssertTrue(added.isEmpty)
+        try await captureExploreWindow(sheet.window, named: "related-search-retry")
+        sheet.check()
+        for _ in 0..<300 where sheet.checking { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertNil(sheet.error)
+        XCTAssertEqual(requests, 2)
+        XCTAssertEqual(sheet.selection, [budget])
+        XCTAssertTrue(added.isEmpty)
+        sheet.add()
+        await fulfillment(of: [finished], timeout: 5)
+        XCTAssertEqual(added, [budget])
+    }
+
     func testSearchIsLocalUntilCheckAndInclusionPreservesTheDraft() async throws {
         _ = NSApplication.shared
         let context = try sample()

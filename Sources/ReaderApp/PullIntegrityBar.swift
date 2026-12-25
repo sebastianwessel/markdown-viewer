@@ -18,7 +18,7 @@ final class PullIntegrityBar: NSStackView {
     private var selection: PullUpdateIntegrity.Selection?
     private(set) var check: Task<Void, Never>?
     private var result: PullUpdateIntegrity?
-    private var popover: NSPopover?
+    private(set) var popover: NSPopover?
 
     let scope: ReviewSources.Scope
     var changed = {}
@@ -58,6 +58,9 @@ final class PullIntegrityBar: NSStackView {
         check = nil
         progress.indicate(nil)
         warning.isHidden = true
+        // Changing the publication selection removes the anchor. Close the
+        // old preview while that button is still in the view hierarchy.
+        popover?.animates = false
         popover?.close()
         popover = nil
         selection = nil
@@ -121,7 +124,7 @@ final class PullIntegrityBar: NSStackView {
         warning.isHidden = !attention
         label.textColor = attention ? .labelColor : .secondaryLabelColor
         keep.isHidden = !attention
-        keep.title = pullIntegrityString(partial ? "continue" : "keep")
+        keep.title = pullIntegrityString("continue")
         details.isHidden = !attention
         if let reading {
             let count = reading.report.index.coverage.checked
@@ -149,6 +152,14 @@ final class PullIntegrityBar: NSStackView {
 
     @objc private func acknowledge() { changed() }
 
+    /// A popover can still receive an action during its closing animation.
+    private func dismissCurrent(_ panel: NSPopover?) -> Bool {
+        guard let panel, panel === popover, panel.isShown else { return false }
+        popover = nil
+        panel.close()
+        return true
+    }
+
     @objc private func showDetails() {
         guard check == nil else { return }
         guard let result, !result.report.issues.isEmpty else {
@@ -160,21 +171,24 @@ final class PullIntegrityBar: NSStackView {
         let content = PullIntegrityDetails(
             result: result,
             review: { [weak self, weak panel] in
-                panel?.close()
-                self?.review(result.report)
+                guard let self, dismissCurrent(panel) else { return }
+                review(result.report)
             },
             include: { [weak self, weak panel] index in
-                panel?.close()
-                self?.include(index)
+                guard let self, dismissCurrent(panel) else { return }
+                include(index)
             },
             inspect: inspect.map { action in
-                { [weak panel] issue in
-                    panel?.close()
+                { [weak self, weak panel] issue in
+                    guard self?.dismissCurrent(panel) == true else { return }
                     action(issue)
                 }
             })
-        panel.contentViewController = NSHostingController(rootView: content)
+        let controller = NSHostingController(rootView: content)
+        controller.sizingOptions = [.preferredContentSize]
+        panel.contentViewController = controller
         panel.behavior = .transient
+        panel.animates = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         popover = panel
         panel.show(relativeTo: details.bounds, of: details, preferredEdge: .maxY)
     }
@@ -191,7 +205,7 @@ private struct PullIntegrityDetails: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(verbatim: pullIntegrityString("selection")).font(.headline).accessibilityAddTraits(.isHeader)
-            ScrollView {
+            ReaderPopoverScroll(limit: 260) {
                 LazyVStack(alignment: .leading, spacing: 12) {
                     ForEach(result.report.issues) { issue in
                         Text(verbatim: knowledgeString(issue.kind.rawValue)).font(.headline)
@@ -209,6 +223,7 @@ private struct PullIntegrityDetails: View {
                         if let candidate = result.companion, candidate.issue == issue.id {
                             ReviewPassage(text: candidate.replacement, added: true)
                             Button(pullIntegrityString("include", candidate.path)) { include(candidate.index) }
+                                .buttonStyle(.borderedProminent)
                         }
                         if let inspect {
                             Button(pullIntegrityString("inspect")) { inspect(issue) }
@@ -216,7 +231,7 @@ private struct PullIntegrityDetails: View {
                                     CheckpointFile.path(of: issue.source.url, in: result.report.index.root)
                                         ?? issue.source.url.lastPathComponent)
                         }
-                        Divider()
+                        if issue.id != result.report.issues.last?.id { Divider() }
                     }
                 }
             }
@@ -226,6 +241,6 @@ private struct PullIntegrityDetails: View {
             } else if result.companion == nil {
                 Text(verbatim: pullIntegrityString("different")).foregroundStyle(.secondary)
             }
-        }.padding().frame(width: 375, height: 325)
+        }.padding().frame(width: 375)
     }
 }

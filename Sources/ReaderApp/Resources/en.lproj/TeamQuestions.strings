@@ -1,4 +1,6 @@
 "question" = "Question";
+"invalidText" = "Retype the message to remove hidden characters.";
+"invalidName" = "Enter names without hidden characters or the separator “ · ”.";
 "owner" = "Who can answer?";
 "author" = "Your name";
 "action" = "Action";

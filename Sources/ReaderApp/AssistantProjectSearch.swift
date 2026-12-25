@@ -89,9 +89,24 @@ struct AssistantProjectSearch: Sendable {
             semantic: index.semantic, coverage: index.coverage, sampled: index.sampled)
     }
 
+    private static let localBatchSize = 8
+
     func candidates(local: Bool, selection: Set<URL>) -> [Match] {
-        let options = matches.filter { selection.isEmpty ? $0.score > 0 : selection.contains($0.id) }
-        return Array(options.prefix(local ? 8 : 24))
+        if !selection.isEmpty { return matches.filter { selection.contains($0.id) } }
+        return Array(matches.lazy.filter { $0.score > 0 }.prefix(local ? Self.localBatchSize : 24))
+    }
+
+    /// Keep each on-device prompt within its existing excerpt budget. An explicit
+    /// selection can exceed that budget. Remote checks remain one approved request.
+    func checks(local: Bool, selection: Set<URL>) throws -> [Check] {
+        guard local, selection.count > Self.localBatchSize else {
+            return [try Check(self, local: local, selection: selection)]
+        }
+        let files = candidates(local: true, selection: selection)
+        return try stride(from: 0, to: files.count, by: Self.localBatchSize).map { offset in
+            let batch = files.dropFirst(offset).prefix(Self.localBatchSize)
+            return try Check(self, local: true, selection: Set(batch.map(\.id)))
+        }
     }
 
     static func validate(_ candidates: [Match], checkout: URL?, in context: AssistantRelatedContext) async throws {

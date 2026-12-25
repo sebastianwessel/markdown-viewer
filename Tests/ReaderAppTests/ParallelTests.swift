@@ -1,5 +1,5 @@
 #if !APP_STORE
-    import Foundation
+    import AppKit
     import XCTest
     @testable import ReaderApp
 
@@ -45,6 +45,78 @@
             return bytes
         }
 
+        @MainActor
+        func testReviewTwoBranchesAndInvalidateEarlierFindingsOnRefresh() async throws {
+            try XCTSkipUnless(CGSessionCopyCurrentDictionary() != nil, "Requires a window session.")
+            _ = NSApplication.shared
+            let path = "Contact.md"
+            try write(path, "Call reception.")
+            try write("Welcome.md", "Welcome.")
+            let target = try commit("Published guide")
+            try command("checkout", "-qb", "move-contact-details")
+            try command("mv", path, "Directory.md")
+            let head = try commit("Move contact page")
+            try command("checkout", "-qb", "staff-orientation", target)
+            try write("Welcome.md", "Read the [phone list](Contact.md).")
+            _ = try commit("Link to the phone list")
+            let item = GitChange(root: root, path: path, oldPath: nil, status: .modified)
+            let branches = ["main", "move-contact-details", "staff-orientation"].map {
+                GitComparisonBranch(ref: "refs/heads/" + $0, name: $0, isRemote: false)
+            }
+            let context = try XCTUnwrap(
+                ParallelContext(
+                    options: .init(root: root, source: nil, branches: branches),
+                    baseline: .pair(source: branches[1], target: branches[0]),
+                    snapshot: .init(
+                        change: item, changes: [item], baseCommit: target, currentCommit: head,
+                        old: nil, new: nil, diff: "", targetCommit: target), pull: nil))
+            let before = try checkoutBytes()
+            let host = NSWindow(
+                contentRect: NSRect(x: 0, y: 0, width: 660, height: 565),
+                styleMask: [.titled], backing: .buffered, defer: false)
+            host.isReleasedWhenClosed = false
+            host.center()
+            host.makeKeyAndOrderFront(nil)
+            defer { host.close() }
+            var current = true
+            let session = ParallelSheet.present(on: host, context: context) { current }
+            let sheet = try XCTUnwrap(host.attachedSheet)
+            defer { if sheet.sheetParent === host { host.endSheet(sheet) } }
+            try await captureExploreWindow(sheet, named: "parallel-choose")
+            let peer = try XCTUnwrap(context.branches.first)
+            session.compare(peer)
+            let interrupted = try XCTUnwrap(session.task)
+            session.stop()
+            await interrupted.value
+            XCTAssertNil(session.task)
+            XCTAssertNil(session.selected)
+            XCTAssertNil(session.result)
+            session.compare(peer)
+            XCTAssertNotNil(session.task)
+            await session.task?.value
+            let finding = try XCTUnwrap(session.evidence?.findings.first)
+            XCTAssertEqual(finding.status(), .combined)
+            try await captureExploreWindow(sheet, named: "parallel-result")
+            session.draft(finding.id)
+            XCTAssertEqual(session.question, parallelString("linkQuestion"))
+            sheet.setContentSize(ParallelSheet.minimum)
+            sheet.contentView?.layoutSubtreeIfNeeded()
+            XCTAssertEqual(sheet.contentView?.bounds.size, ParallelSheet.minimum)
+            try await captureExploreWindow(sheet, named: "parallel-question")
+            session.back()
+            XCTAssertNil(session.question)
+            XCTAssertNotNil(session.result)
+            current = false
+            session.compare(peer)
+            XCTAssertNil(session.result)
+            XCTAssertNil(session.evidence)
+            session.draft(finding.id)
+            XCTAssertNil(session.question)
+            XCTAssertEqual(session.problem, parallelString("stale"))
+            try await captureExploreWindow(sheet, named: "parallel-stale")
+            XCTAssertEqual(try checkoutBytes(), before)
+        }
+
         func testIndependentChangesAndTargetDriftLeaveEveryFileUnchanged() throws {
             try write("guide.md", "Intro")
             let origin = try commit("base")
@@ -85,6 +157,8 @@
             let before = try checkoutBytes()
             let pair = try ParallelGit(root: root).compare(target: target, a: a, b: b)
             XCTAssertEqual(pair.views.count, 3)
+            XCTAssertEqual(pair.viewStages, [.baseVersion, .firstChange, .secondChange])
+            XCTAssertEqual(pair.stages, [.firstChange, .secondChange, .bothChanges])
             XCTAssertEqual(pair.results.map(\.conflict), [false, false, true, true])
             XCTAssertEqual(pair.results.last?.paths, ["guide.md"])
             XCTAssertEqual(try checkoutBytes(), before)
@@ -243,6 +317,7 @@
             XCTAssertEqual(related.observations[1].sources.first?.text, policy)
         }
 
+        @MainActor
         func testReadOnlyPRPeerSelectionUsesLocalObjectsAndRejectsRetargeting() async throws {
             let path = "guide.md"
             try write(path, "The regional authentication gateway waits for 15 seconds before retrying.")
@@ -276,7 +351,7 @@
                     snapshot: .init(
                         change: item, changes: [item], baseCommit: target, currentCommit: a,
                         old: nil, new: nil, diff: "", targetCommit: target), pull: pull))
-            func fixture(_ current: String) -> GitHubReviewClient {
+            func fixture(_ current: @autoclosure @escaping () -> String) -> GitHubReviewClient {
                 GitHubReviewClient(root: root) { command in
                     switch command {
                     case .git(let args) where args.first == "config":
@@ -286,7 +361,7 @@
                     case .api(let path, nil):
                         if path == "user" { return Data(#"{"login":"reviewer"}"#.utf8) }
                         if path == "repos/\(origin)/pulls/1" { return Data(first.utf8) }
-                        if path == "repos/\(origin)/pulls/2" { return Data(current.utf8) }
+                        if path == "repos/\(origin)/pulls/2" { return Data(current().utf8) }
                         guard path.hasPrefix("repos/\(origin)/pulls?state=open") else { throw GitHubReviewError.stale }
                         return Data("[\(first),\(second)]".utf8)
                     default:
@@ -295,13 +370,19 @@
                     }
                 }
             }
-            let client = fixture(second)
-            let (choices, login) = try await context.peers(using: client)
+            var currentPeer = second
+            let session = ParallelInspection(context: context, client: fixture(currentPeer)) { true }
+            session.load()
+            await session.task?.value
+            let login = try XCTUnwrap(session.login)
+            let choices = try XCTUnwrap(session.choices)
             XCTAssertEqual(choices.count, 1)
             let peer = try XCTUnwrap(choices.first)
-            let result = try await context.compare(peer, login: login, client: client)
-            XCTAssertEqual(result.viewLabels, ["T", "T + A", "T + B", "T + A + B"])
-            let topic = try XCTUnwrap(try ParallelEvidence(result).findings.first)
+            session.compare(peer)
+            await session.task?.value
+            let result = try XCTUnwrap(session.result)
+            XCTAssertEqual(result.viewStages, [.baseVersion, .firstChange, .secondChange, .bothChanges])
+            let topic = try XCTUnwrap(session.evidence?.findings.first)
             XCTAssertEqual(topic.topic, "related")
             XCTAssertEqual(topic.status(), .clarify)
             for replacement in [response(2, a), response(2, b, base: "other")] {
@@ -310,6 +391,39 @@
                     XCTFail("Stale evidence")
                 } catch GitHubReviewError.stale {}
             }
+
+            let refreshed = ParallelInspection(context: context, client: fixture(currentPeer)) { true }
+            refreshed.load()
+            await refreshed.task?.value
+            let otherBase = try JSONDecoder().decode(
+                GitHubReviewClient.Pull.self, from: Data(response(2, b, base: "other").utf8))
+            refreshed.compare(.init(branch: peer.branch, pull: otherBase))
+            await refreshed.task?.value
+            XCTAssertEqual(refreshed.problem, parallelString("target"))
+            XCTAssertNotNil(refreshed.selected)
+            refreshed.load()
+            XCTAssertNil(refreshed.selected)
+            XCTAssertNil(refreshed.result)
+            await refreshed.task?.value
+            XCTAssertEqual(refreshed.choices?.count, 1)
+
+            // The PR closes between drafting and copying. Back must never restore the old report.
+            session.draft(topic.id)
+            let question = try XCTUnwrap(session.question)
+            currentPeer = second.replacingOccurrences(of: #""state":"open""#, with: #""state":"closed""#)
+            session.copy(question)
+            await session.task?.value
+            XCTAssertTrue(session.stale)
+            XCTAssertFalse(session.copied)
+            XCTAssertNil(session.question)
+            XCTAssertNil(session.evidence)
+            XCTAssertNil(session.result)
+            session.back()
+            session.draft(topic.id)
+            session.copy(question)
+            XCTAssertNil(session.task)
+            XCTAssertNil(session.question)
+            XCTAssertEqual(session.problem, parallelString("stale"))
             XCTAssertEqual(try checkoutBytes(), before)
         }
     }

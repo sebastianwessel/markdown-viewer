@@ -80,11 +80,18 @@ struct ReaderAssistantEdit {
             source[span].utf8.elementsEqual(item.quote.utf8), !item.quote.isEmpty,
             replacement.utf8.count <= ReaderFileData.markdownLimit
         else { return }
+        let validate: () -> Bool = { [weak target, weak assistant] in
+            guard let target, let assistant else { return false }
+            guard stillCurrent(), target.matchesAssistantEdit(scope, source: source) else {
+                assistant.revalidateSources()
+                return false
+            }
+            return true
+        }
         let applyApproved: () -> Void = { [weak target, weak assistant] in
-            guard let target, let assistant, stillCurrent() else { return }
             // AppKit runs the sheet completion before detaching its window.
             Task { @MainActor [weak target, weak assistant] in
-                guard let target, let assistant, stillCurrent() else { return }
+                guard let target, let assistant, validate() else { return }
                 self.beginEditing(in: target, assistant: assistant)
             }
         }
@@ -92,31 +99,14 @@ struct ReaderAssistantEdit {
             applyApproved()
             return
         }
-        let alert = NSAlert()
-        alert.messageText = assistantString("Apply to the draft?")
         let name =
             target.documentURL.map { url in
-                if let files = assistant.project?.files,
-                    files.contains(where: { $0.url != url && $0.url.lastPathComponent == url.lastPathComponent })
-                {
-                    return url.path
-                }
-                return url.lastPathComponent
+                assistant.project?.displayName(for: url) ?? url.lastPathComponent
             } ?? writingString("untitled")
-        alert.informativeText = name + "\n" + assistantString("Review the replacement. You can undo it before saving.")
-        alert.accessoryView = ReaderPassageSheet.passageView(edit.review)
-        alert.addButton(withTitle: assistantString("Apply Edit"))
-        alert.addButton(withTitle: assistantString("Cancel"))
-        alert.beginSheetModal(for: window) { response in
-            if response == .alertFirstButtonReturn { applyApproved() }
-        }
+        ReaderPassageSheet.confirm(edit, name: name, in: window, validate: validate, apply: applyApproved)
     }
 
     private func beginEditing(in target: ReaderWindow, assistant: ReviewAssistant) {
-        guard target.matchesAssistantEdit(scope, source: source) else {
-            assistant.sourceChanged()
-            return
-        }
         let apply: (WritingWindow) -> Void = { [weak target] writer in
             guard let target, target.writer === writer, writer.canPerformCommands else { return }
             self.apply(to: writer, in: target, assistant: assistant)
@@ -126,6 +116,7 @@ struct ReaderAssistantEdit {
                 sessions.existing(for: url) == nil,
                 (try? ReaderFileData.read(url, maximumBytes: source.utf8.count)) == Data(source.utf8)
             else {
+                assistant.revalidateSources()
                 NSSound.beep()
                 return
             }

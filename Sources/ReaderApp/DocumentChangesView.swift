@@ -75,7 +75,7 @@ final class DocumentChangesView: NSViewController, NSTableViewDataSource, NSTabl
     private let table = ChangeListTableView()
     private let scroll = NSScrollView()
     private var changes: [String] = []
-    private let list = NSPopover()
+    let list = NSPopover()
     private var currentChange: Int?
 
     override func loadView() {
@@ -222,7 +222,7 @@ final class DocumentChangesView: NSViewController, NSTableViewDataSource, NSTabl
         actions.isHidden = changes.isEmpty
         disclosure.isEnabled = !changes.isEmpty
         if changes.isEmpty { list.performClose(nil) }
-        if list.isShown { list.contentSize = preferredListSize }
+        if list.isShown { sizeChangeList() }
         select(current)
     }
 
@@ -306,16 +306,29 @@ final class DocumentChangesView: NSViewController, NSTableViewDataSource, NSTabl
         } else {
             label.font = .systemFont(ofSize: 12)
         }
-        return label
+        let cell = NSTableCellView()
+        cell.textField = label
+        label.translatesAutoresizingMaskIntoConstraints = false
+        cell.addSubview(label)
+        NSLayoutConstraint.activate([
+            label.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
+            label.leadingAnchor.constraint(equalTo: cell.leadingAnchor),
+            label.trailingAnchor.constraint(equalTo: cell.trailingAnchor),
+        ])
+        return cell
     }
 
-    private var preferredListSize: NSSize {
+    private func sizeChangeList() {
         let rowHeight = table.rowHeight + table.intercellSpacing.height
         var height = CGFloat(min(changes.count, 8)) * rowHeight + 8
         #if !APP_STORE
             if !together.isHidden { height += together.fittingSize.height + 2 * ReaderChrome.gap }
         #endif
-        return NSSize(width: min(390, max(240, view.bounds.width - 24)), height: height)
+        // AppKit consults the controller again when the popover opens.
+        // The scroll view itself has no intrinsic height.
+        let size = NSSize(width: min(390, max(240, view.bounds.width - 24)), height: height)
+        list.contentViewController?.preferredContentSize = size
+        list.contentSize = size
     }
 
     func popoverDidClose(_ notification: Notification) {
@@ -348,9 +361,10 @@ final class DocumentChangesView: NSViewController, NSTableViewDataSource, NSTabl
             list.performClose(nil)
             return
         }
-        list.contentSize = preferredListSize
+        sizeChangeList()
         list.show(relativeTo: disclosure.bounds, of: disclosure, preferredEdge: .maxY)
-        if let position = currentChange { table.scrollRowToVisible(position) }
+        // A dismissed keyboard preview is not a navigation.
+        select(currentChange)
         list.contentViewController?.view.window?.makeFirstResponder(table)
     }
 }

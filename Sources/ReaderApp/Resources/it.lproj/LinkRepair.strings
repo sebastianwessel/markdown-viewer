@@ -3,3 +3,4 @@
 "busy" = "Completa le modifiche a questi file o lasciali deselezionati — %@";
 "stale" = "Le fonti sono cambiate. Verifica i collegamenti aggiornati prima di aprire le bozze.";
 "unavailable" = "Non è stato possibile aggiornare alcuni collegamenti. Controlla i file nella loro cartella.";
+"noPreview" = "I file sono cambiati. Non ci sono più aggiornamenti dei collegamenti da verificare.";

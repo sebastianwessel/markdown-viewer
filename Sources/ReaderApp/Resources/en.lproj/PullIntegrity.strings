@@ -3,7 +3,6 @@
 "clear" = "No new issues found · %ld files checked";
 "partial" = "Incomplete check · %ld files checked";
 "failed" = "Couldn’t check the selected changes. Verify folder access.";
-"keep" = "Keep changes";
 "continue" = "Continue anyway";
 "selection" = "What would change in the published pages";
 "inspect" = "Show change";

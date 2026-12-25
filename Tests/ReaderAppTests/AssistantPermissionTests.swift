@@ -6,7 +6,7 @@
 
     @MainActor
     final class AssistantPermissionTests: XCTestCase {
-        func testOneTimeDisclosurePreservesLiteralTextAndCannotSavePermission() throws {
+        func testOneTimeDisclosurePreservesLiteralTextAndCannotSavePermission() async throws {
             _ = NSApplication.shared
             let suite = UUID().uuidString
             let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -22,18 +22,47 @@
             dialog.layout()
             dialog.window.orderFront(nil)
             defer { dialog.window.orderOut(nil) }
-            let popover = AssistantPermission.showContent(content, context: "Codex · Selection", from: review)
+            let description = "Codex · Selection\n" + AssistantModelPicker.description(for: .init())
+            let popover = AssistantPermission.showContent(content, context: description, from: review)
             defer { popover.close() }
             let stack = try XCTUnwrap(popover.contentViewController?.view as? NSStackView)
             stack.layoutSubtreeIfNeeded()
             let heading = try XCTUnwrap(stack.arrangedSubviews.first as? NSTextField)
-            XCTAssertEqual(heading.stringValue, "Codex · Selection")
+            if let window = stack.window { try await captureExploreWindow(window, named: "assistant-sharing-preview") }
+            XCTAssertEqual(heading.stringValue, description)
+            let singleLine = NSTextField(labelWithString: "Codex · Selection")
+            singleLine.font = heading.font
+            XCTAssertGreaterThan(heading.frame.height, singleLine.fittingSize.height)
             XCTAssertGreaterThanOrEqual(heading.frame.minX, 12)
             let text = try XCTUnwrap(stack.arrangedSubviews.last as? AssistantTranscript).textView
             XCTAssertTrue(text.string.utf8.elementsEqual(content.utf8))
             XCTAssertFalse(text.isEditable)
             XCTAssertNil(text.textStorage?.attribute(.link, at: text.string.utf16.count - 5, effectiveRange: nil))
             XCTAssertEqual(grant.mode, .ask)
+        }
+
+        func testLongProjectScopeKeepsEveryPathInspectableAndActionsOnScreen() async throws {
+            _ = NSApplication.shared
+            let grant = AssistantPermission(provider: .claude, defaults: .standard)
+            let files = (1...AssistantProject.maxItems).map {
+                "\($0) · Archive/Regional operations/Annex \($0)/Safety checks and inspections.md"
+            }.joined(separator: "\n")
+            let context = assistantString("Selected files") + "\n" + AssistantModelPicker.description(for: .init())
+            let dialog = grant.alert(context: context, content: "Question", once: true, files: files)
+            dialog.layout()
+            let options = try XCTUnwrap(dialog.accessoryView)
+            let list = try XCTUnwrap(options.subviews.compactMap { $0 as? NSScrollView }.first)
+            let text = try XCTUnwrap(list.documentView as? NSTextView)
+            XCTAssertFalse(text.isEditable)
+            XCTAssertEqual(text.string, files)
+            let actions = options.subviews.compactMap { $0 as? NSButton }
+            let review = try XCTUnwrap(actions.first { $0.title == assistantString("Review Shared Content") })
+            let privacy = try XCTUnwrap(actions.first { $0.title == assistantString("Data use…") })
+            XCTAssertEqual(review.frame.midX > privacy.frame.midX, options.userInterfaceLayoutDirection == .rightToLeft)
+            XCTAssertTrue(actions.allSatisfy { !list.frame.intersects($0.frame) })
+            try await captureAlert(dialog, named: "assistant-project-permission")
+            text.scrollToEndOfDocument(nil)
+            XCTAssertGreaterThan(list.documentVisibleRect.origin.y, 0)
         }
 
         func testSharingSheetAllowsOnlyThisChatAndExplainsHowToConnect() throws {

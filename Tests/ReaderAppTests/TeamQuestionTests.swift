@@ -35,6 +35,26 @@ final class TeamQuestionTests: XCTestCase {
         return try XCTUnwrap(draft.proposal(author: "Em", text: "Which delay applies?", action: .reply, checked: false))
     }
 
+    func testPastedTableRowsSaveWithTheSameWordingPrivatelyAndInTheFolder() throws {
+        let root = try folder()
+        let draft = try ask(root)
+        let grant = try XCTUnwrap(ProjectFolderIdentity(root))
+        let question = TeamQuestion.inputLine("Délai\t10 minutes\r\n\t日曜日\t20 minutes?")
+        XCTAssertEqual(question, "Délai 10 minutes 日曜日 20 minutes?")
+        XCTAssertTrue(TeamQuestion.validText(question))
+        XCTAssertFalse(TeamQuestion.validText(TeamQuestion.inputLine("\t\r\n")))
+        XCTAssertFalse(TeamQuestion.validName("Team · Lead"))
+        let invalid = "Check\u{0}again"
+        XCTAssertFalse(TeamQuestion.validText(invalid))
+        XCTAssertNil(draft.proposal(author: "Em", text: invalid, action: .reply, checked: false))
+        XCTAssertThrowsError(try draft.savePrivate(invalid, grant: grant, checkout: nil))
+        try draft.savePrivate(question, grant: grant, checkout: nil)
+        XCTAssertEqual(try CommentCollection.load(root: root, document: nil).first?.note.comment, question)
+        let shared = try XCTUnwrap(draft.proposal(author: "Em", text: question, action: .reply, checked: false))
+        try shared.save(grant: grant, checkout: nil)
+        XCTAssertEqual(try KnowledgeIndex.scan(root: root).team.records.first?.question, question)
+    }
+
     func testPortableQuestionReopensWhenEvidenceChangesAndKeepsTheHumanDecision() throws {
         let root = try folder()
         let grant = try XCTUnwrap(ProjectFolderIdentity(root))
@@ -366,6 +386,44 @@ final class TeamQuestionTests: XCTestCase {
             XCTAssertNil(owner.relatedPassages.chat)
             XCTAssertEqual(try Data(contentsOf: new.file), original)
         }
+    }
+
+    @MainActor
+    func testCompactDiscussionKeepsRecentAnswersAndRequiresAReviewAfterSourcesChange() async throws {
+        try XCTSkipUnless(CGSessionCopyCurrentDictionary() != nil, "Requires a window session")
+        _ = NSApplication.shared
+        let root = try folder()
+        let grant = try XCTUnwrap(ProjectFolderIdentity(root))
+        let new = try ask(root)
+        try new.save(grant: grant, checkout: nil)
+        for (person, text) in [("Ana", "Is the delay measured from opening?"), ("Em", "Yes. Wait 20 minutes.")] {
+            let previous = try XCTUnwrap(KnowledgeIndex.scan(root: root).team.records.first)
+            let reply = try XCTUnwrap(previous.proposal(author: person, text: text, action: .reply, checked: false))
+            try reply.save(grant: grant, checkout: nil)
+        }
+        let original = try Data(contentsOf: new.file)
+        try Data("# Tours\n\nAllow visitors to enter the north gallery after 30 minutes.".utf8)
+            .write(to: root.appendingPathComponent("Sign.md"))
+        let owner = try ReaderWindow(root: root, document: nil)
+        defer { owner.close() }
+        let window = try XCTUnwrap(owner.window)
+        window.setFrameAutosaveName("")
+        window.setContentSize(NSSize(width: 520, height: 630))
+        owner.showWindow(nil)
+        owner.checkFolder(nil)
+        let folder = try XCTUnwrap(owner.relatedPassages.folder)
+        for _ in 0..<300 where folder.snapshot == nil { try await Task.sleep(for: .milliseconds(20)) }
+        let question = try XCTUnwrap(folder.snapshot?.team.records.first)
+        XCTAssertTrue(question.needsCheck)
+        XCTAssertEqual(question.messages.map(\.author), ["Ana", "Em"])
+        owner.reviewTeamQuestion(question)
+        let panel = try XCTUnwrap(window.attachedSheet)
+        panel.setContentSize(panel.contentMinSize)
+        try await captureExploreWindow(panel, named: "team-discussion-changed")
+        panel.contentView?.layoutSubtreeIfNeeded()
+        XCTAssertTrue(panel.contentLayoutRect.width <= window.contentLayoutRect.width)
+        window.endSheet(panel)
+        XCTAssertEqual(try Data(contentsOf: new.file), original)
     }
 
     @MainActor

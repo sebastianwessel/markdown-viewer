@@ -53,6 +53,7 @@
 "suggestHelp" = "请编辑下方的完整行。作者可以在 GitHub 上应用替换内容。关闭审查会放弃未发送的建议。";
 "replacement" = "替换后的 Markdown";
 "addSuggestion" = "添加建议";
+"suggestDeletion" = "建议删除";
 "updateSuggestion" = "更新建议";
 "removeSuggestion" = "移除建议";
 "uncertain" = "GitHub 未确认审查。请先检查拉取请求再重试。本地快照已保留。";

@@ -51,7 +51,7 @@
             Self.permissionString("Sharing with %@").replacingOccurrences(of: "%@", with: provider.title)
         }
 
-        func alert(context: String, content: String, once: Bool = false) -> NSAlert {
+        func alert(context: String, content: String, once: Bool = false, files: String = "") -> NSAlert {
             let alert = NSAlert()
             let destination = provider == .claude ? "Anthropic" : "OpenAI"
             alert.messageText = assistantString(once ? "Share once with %@?" : "Share this chat with %@?")
@@ -74,7 +74,7 @@
             let send = alert.addButton(withTitle: assistantString(once ? "Send Once" : "Send and Allow This Chat"))
             send.keyEquivalent = ""
             alert.addButton(withTitle: assistantString("Cancel")).keyEquivalent = "\u{1b}"
-            alert.accessoryView = Options(provider: provider, context: context, content: content)
+            alert.accessoryView = Options(provider: provider, context: context, content: content, files: files)
             return alert
         }
 
@@ -86,9 +86,9 @@
         static func showContent(_ content: String, context: String, from anchor: NSView) -> NSPopover {
             let view = AssistantTranscript(frame: NSRect(x: 0, y: 0, width: 440, height: 264))
             view.showSharedContent(content)
-            let heading = NSTextField(labelWithString: context)
+            let heading = NSTextField(wrappingLabelWithString: context)
             heading.font = .preferredFont(forTextStyle: .headline)
-            heading.lineBreakMode = .byTruncatingTail
+            heading.preferredMaxLayoutWidth = view.frame.width - 2 * view.textView.textContainerInset.width
             heading.toolTip = context
             let stack = NSStackView(views: [heading, view])
             stack.orientation = .vertical
@@ -117,7 +117,7 @@
             private let content: String
             private let context: String
 
-            init(provider: AssistantProvider, context: String, content: String) {
+            init(provider: AssistantProvider, context: String, content: String, files: String) {
                 self.content = content
                 self.context = context
                 self.provider = provider
@@ -129,13 +129,33 @@
                 review.bezelStyle = .accessoryBarAction
                 review.sizeToFit()
                 let width = max(284, privacy.frame.width + review.frame.width + 8)
-                privacy.setFrameOrigin(NSPoint(x: width - privacy.frame.width, y: 0))
-                super.init(
-                    frame: NSRect(x: 0, y: 0, width: width, height: max(privacy.frame.height, review.frame.height)))
-                review.target = self
-                addSubview(review)
-                privacy.target = self
-                addSubview(privacy)
+                let buttonsHeight = max(privacy.frame.height, review.frame.height)
+                super.init(frame: NSRect(x: 0, y: 0, width: width, height: buttonsHeight))
+                let mirrored = userInterfaceLayoutDirection == .rightToLeft
+                for button in [review, privacy] {
+                    button.target = self
+                    let trailing = (button === privacy) != mirrored
+                    button.setFrameOrigin(NSPoint(x: trailing ? width - button.frame.width : 0, y: 0))
+                    addSubview(button)
+                }
+                // Long paths must remain inspectable without pushing the
+                // consent buttons or the account disclosure off the screen.
+                if !files.isEmpty {
+                    let list = NSTextView.scrollableTextView()
+                    guard let text = list.documentView as? NSTextView else { return }
+                    text.isEditable = false
+                    text.isSelectable = true
+                    text.isRichText = false
+                    list.borderType = .bezelBorder
+                    text.font = .preferredFont(forTextStyle: .callout)
+                    text.textContainerInset = NSSize(width: 4, height: 4)
+                    text.setAccessibilityLabel(assistantString("Selected files"))
+                    list.frame = NSRect(x: 0, y: buttonsHeight + 8, width: width, height: 80)
+                    text.string = files
+                    setFrameSize(NSSize(width: width, height: list.frame.maxY))
+                    addSubview(list)
+                    text.scrollToBeginningOfDocument(nil)
+                }
             }
 
             required init?(coder: NSCoder) { nil }

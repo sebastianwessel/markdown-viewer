@@ -29,7 +29,7 @@ extension WritingWindow {
         let original = draft
         let text = editor.string
         let untitled = original.fileURL == nil
-        let action = writingString(untitled ? "discardAction" : "revertAction")
+        let action = writingString("discardAction")
         let alert = NSAlert.reviewConfirmation(
             String(format: writingString("discardQuestion"), window.title),
             detail: writingString(untitled ? "discardDetail" : "revertDetail"),

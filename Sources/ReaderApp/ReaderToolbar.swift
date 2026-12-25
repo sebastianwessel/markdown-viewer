@@ -39,6 +39,12 @@ final class ReaderToolbar: NSObject, NSToolbarDelegate {
         self.comment = comment
         documentActions = DocumentActionToolbar(reader: reader)
         super.init()
+        // When Files reopens, AppKit can assign its final width after the
+        // split resize notification. Observe the actual column as well.
+        let sidebar = files.viewController.view
+        sidebar.postsFrameChangedNotifications = true
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(updateNavigationLayout), name: NSView.frameDidChangeNotification, object: sidebar)
         navigator.onBack = { [weak reader] in reader?.goBack(nil) }
         navigator.onForward = { [weak reader] in reader?.goForward(nil) }
     }

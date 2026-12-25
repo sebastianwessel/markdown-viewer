@@ -147,10 +147,7 @@ final class AssistantProposalReview: ObservableObject {
                 heading = AssistantFindings.Item.heading(in: source as NSString, before: quote.sourceRange.location)
             }
             if !groups.contains(where: { $0.id == url }) {
-                let duplicate =
-                    project?.files.contains { $0.url != url && $0.url.lastPathComponent == url.lastPathComponent }
-                    == true
-                groups.append(File(id: url, title: duplicate ? url.path : url.lastPathComponent))
+                groups.append(File(id: url, title: project?.displayName(for: url) ?? url.lastPathComponent))
             }
             guard let position = groups.firstIndex(where: { $0.id == url }) else { return nil }
             groups[position].hunks.append(

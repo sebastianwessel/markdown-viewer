@@ -17,7 +17,6 @@
 "edited" = "已编辑";
 "revertToSaved" = "复原到上次存储的版本…";
 "discardChanges" = "放弃更改…";
-"revertAction" = "复原";
 "discardAction" = "放弃更改";
 "discardQuestion" = "要放弃对“%@”的更改吗？";
 "revertDetail" = "用磁盘上的当前文件替换此草稿。你可以撤销此操作。";

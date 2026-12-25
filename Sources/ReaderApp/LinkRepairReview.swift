@@ -114,36 +114,54 @@ extension WorkspaceFileActions {
         from original: WorkspaceFile, to destination: URL, in root: URL, reader: ReaderWindow,
         writing: WritingSessions
     ) async {
-        guard let window = reader.window, reader.knowledgeRoot == root else { return }
+        guard let window = reader.window, reader.knowledgeRoot == root, let grant = reader.projectIdentity else {
+            return
+        }
+        func current() -> Bool {
+            !Task.isCancelled && reader.window === window && window.isVisible && window.attachedSheet == nil
+                && reader.knowledgeRoot == root && reader.projectIdentity == grant
+        }
+        func check<Value: Sendable>(_ title: String, _ operation: @escaping @Sendable () throws -> Value)
+            async -> Result<Value, Error>?
+        {
+            guard current() else { return nil }
+            let result = await reader.activity.check(title, on: reader.comparison.view) {
+                let work = Task.detached(priority: .userInitiated, operation: operation)
+                return await withTaskCancellationHandler(
+                    operation: { await work.result }, onCancel: { work.cancel() })
+            }
+            return current() ? result : nil
+        }
         var previous: LinkRepair?
         var selected = Set<Int>()
-        while reader.knowledgeRoot == root, !Task.isCancelled {
-            let scan = Task.detached(priority: .userInitiated) {
+        while current() {
+            let result = await check(knowledgeFixString("checking")) {
                 try LinkRepair.scan(root: root, original: original, destination: destination)
             }
-            let result = await withTaskCancellationHandler(
-                operation: { await scan.result }, onCancel: { scan.cancel() })
-            guard window.isVisible, window.attachedSheet == nil, reader.knowledgeRoot == root, !Task.isCancelled
-            else { return }
+            guard let result else { return }
             guard case .success(let plan?) = result else {
-                if previous != nil {
-                    let alert = NSAlert()
-                    alert.messageText = repairString("unavailable")
+                let alert = NSAlert()
+                if case .success(nil) = result {
+                    guard previous != nil else { return }
+                    alert.messageText = repairString("noPreview")
+                    alert.addButton(withTitle: sidebarString("Done")).keyEquivalent = "\u{1b}"
                     await alert.beginSheetModal(for: window)
+                    return
                 }
-                return
+                alert.messageText = repairString("unavailable")
+                alert.addButton(withTitle: pullRequestString("retry"))
+                alert.addButton(withTitle: writingString("cancel")).keyEquivalent = "\u{1b}"
+                guard await alert.beginSheetModal(for: window) == .alertFirstButtonReturn else { return }
+                continue
             }
             let review = plan.review(writing: writing, previous: previous, selection: selected)
             let accepted = await withCheckedContinuation { continuation in
                 review.present(on: window) { continuation.resume(returning: $0) }
             }
-            guard accepted, reader.knowledgeRoot == root, !Task.isCancelled else { return }
+            guard accepted else { return }
             let chosen = review.selected
-            let preparation = Task.detached(priority: .userInitiated) { try plan.prepare(selected: chosen) }
-            let batch = await withTaskCancellationHandler(
-                operation: { await preparation.result }, onCancel: { preparation.cancel() })
-            guard window.isVisible, window.attachedSheet == nil, reader.knowledgeRoot == root, !Task.isCancelled
-            else { return }
+            let batch = await check(integrityAction("checking")) { try plan.prepare(selected: chosen) }
+            guard let batch else { return }
             guard case .success(let edits) = batch else {
                 previous = plan
                 selected = chosen

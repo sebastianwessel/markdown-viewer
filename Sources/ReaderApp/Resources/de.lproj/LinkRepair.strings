@@ -3,3 +3,4 @@
 "busy" = "Bearbeitung abschließen oder diese Dateien abgewählt lassen — %@";
 "stale" = "Die Quellen haben sich geändert. Prüfe die aktualisierten Links, bevor du Entwürfe öffnest.";
 "unavailable" = "Einige Links konnten nicht aktualisiert werden. Prüfe die Dateien im Ordner.";
+"noPreview" = "Die Dateien haben sich geändert. Derzeit gibt es keine Linkänderungen zu prüfen.";

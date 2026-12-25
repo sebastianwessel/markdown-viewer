@@ -117,8 +117,11 @@ struct PullDecisionScope: Sendable {
         } else {
             currentLocation = false
         }
+        // Put the pages already included in the decision together. Keep
+        // that order while the reader checks or unchecks individual rows.
+        let ordered = files.filter(suggested.contains) + files.filter { !suggested.contains($0) }
         return Self(
-            root: root, pull: pull, files: files, sizes: sizes, suggested: suggested,
+            root: root, pull: pull, files: ordered, sizes: sizes, suggested: suggested,
             related: Set(files).subtracting(inPull), partial: partial || files.count != candidates.count,
             outdated: !currentLocation || !discussion.path.utf8.elementsEqual(question.path.utf8))
     }

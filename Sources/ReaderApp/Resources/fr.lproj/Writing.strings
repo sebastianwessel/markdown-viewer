@@ -17,7 +17,6 @@
 "edited" = "Modifié";
 "revertToSaved" = "Revenir à la version enregistrée…";
 "discardChanges" = "Ignorer les modifications…";
-"revertAction" = "Rétablir";
 "discardAction" = "Ignorer les modifications";
 "discardQuestion" = "Ignorer les modifications de « %@ » ?";
 "revertDetail" = "Remplacez ce brouillon par la version actuelle sur le disque. Vous pourrez annuler cette action.";

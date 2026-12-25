@@ -53,6 +53,7 @@
 "suggestHelp" = "Edit the complete lines below. The author can apply your replacement on GitHub. Closing this review discards unsent suggestions.";
 "replacement" = "Replacement Markdown";
 "addSuggestion" = "Add Suggestion";
+"suggestDeletion" = "Suggest Deletion";
 "updateSuggestion" = "Update Suggestion";
 "removeSuggestion" = "Remove Suggestion";
 "uncertain" = "GitHub didn’t confirm the review. Check the pull request before trying again. The local snapshot was kept.";

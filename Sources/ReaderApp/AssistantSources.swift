@@ -123,13 +123,27 @@ struct AssistantProject: Sendable {
         return files.allSatisfy { !checked.insert($0.url).inserted || $0.current }
     }
 
+    func displayName(for url: URL) -> String {
+        guard let file = files.first(where: { $0.url == url }) else { return url.lastPathComponent }
+        return displayName(file)
+    }
+
     func displayName(_ file: File, fullPath: Bool = false) -> String {
         let url = file.url
         let others = files.lazy.map(\.url).filter { $0 != url }
         let components = url.pathComponents
         for depth in 1...max(1, components.count - 1) {
             let suffix = components.suffix(depth)
-            if !others.contains(where: { $0.pathComponents.suffix(depth).elementsEqual(suffix) }) {
+            let matches = others.filter { $0.pathComponents.suffix(depth).elementsEqual(suffix) }
+            // When one path is a suffix of the other (Guide.md and
+            // Staff/Guide.md), stop at their common parent. Only a
+            // deliberate disclosure of full paths needs the parent too.
+            if matches.isEmpty
+                || (!fullPath
+                    && matches.allSatisfy({
+                        $0.pathComponents.starts(with: components.dropLast(depth))
+                    }))
+            {
                 return suffix.joined(separator: "/") + file.revisionLabel
             }
             if fullPath { break }

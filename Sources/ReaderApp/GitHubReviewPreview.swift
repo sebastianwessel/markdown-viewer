@@ -5,6 +5,13 @@ func gitHubReviewString(_ key: String) -> String {
     localized(key, table: "GitHubReview")
 }
 
+/// Keep line numbers in document order within a right-to-left label.
+/// This is only for display. GitHub receives the original numeric fields.
+func reviewLineNumbers(from start: Int?, to end: Int) -> String {
+    guard let start, start < end else { return String(end) }
+    return "\u{2066}\(start)–\(end)\u{2069}"
+}
+
 struct GitHubReviewPreview {
     struct File: Decodable {
         enum CodingKeys: String, CodingKey {
@@ -33,8 +40,8 @@ struct GitHubReviewPreview {
 
             var location: String {
                 let revision = gitHubReviewString(side == "LEFT" ? "Previous" : "Current")
-                let start = startLine.map { "\($0)–" } ?? ""
-                return "\(path) · \(revision) · \(start)\(line)"
+                let lines = reviewLineNumbers(from: startLine, to: line)
+                return "\u{2068}\(path)\u{2069} · \(revision) · \(lines)"
             }
         }
         enum CodingKeys: String, CodingKey {

@@ -3,3 +3,4 @@
 "busy" = "Termina de editar estos archivos o déjalos sin seleccionar — %@";
 "stale" = "Las fuentes han cambiado. Revisa los enlaces actualizados antes de abrir los borradores.";
 "unavailable" = "No se pudieron actualizar algunos enlaces. Comprueba los archivos en su carpeta.";
+"noPreview" = "Los archivos han cambiado. Ya no hay cambios en los enlaces que revisar.";

@@ -104,6 +104,58 @@ final class DocumentChangesViewTests: XCTestCase {
     }
 
     @MainActor
+    func testChangeListOpensTheHighlightedPassageAndRetiresOldChoicesOnRefresh() async throws {
+        _ = NSApplication.shared
+        let accessory = DocumentChangesView()
+        let window = NSWindow(contentViewController: accessory)
+        window.setContentSize(NSSize(width: 420, height: 45))
+        window.makeKeyAndOrderFront(nil)
+        defer { window.close() }
+        var visits = [Int]()
+        accessory.onSelectChange = { visits.append($0) }
+        #if !APP_STORE
+            accessory.onCheckTogether = {}
+        #endif
+        let entries = [
+            "1 · Confirm the arrival date", "2 · Check the route and notify the coordinator",
+            "3 · Return the keys",
+        ]
+        accessory.update(renderMode: .rendered, displayMode: .inline, current: 1, changes: entries)
+        let button = try XCTUnwrap(
+            visibleSubviews(of: accessory.view).compactMap { $0 as? NSButton }.first {
+                $0.toolTip == localized("changes.list")
+            })
+        button.performClick(nil)
+        let root = try XCTUnwrap(accessory.list.contentViewController?.view)
+        let table = try XCTUnwrap(visibleSubviews(of: root).compactMap { $0 as? NSTableView }.first)
+        XCTAssertEqual(table.selectedRow, 1)
+        if let panel = root.window { try await captureExploreWindow(panel, named: "compare-change-list") }
+        root.layoutSubtreeIfNeeded()
+        XCTAssertTrue(table.visibleRect.contains(table.rect(ofRow: table.selectedRow)), "Show the selected change.")
+        let enter = try XCTUnwrap(
+            NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                windowNumber: window.windowNumber, context: nil, characters: "\r", charactersIgnoringModifiers: "\r",
+                isARepeat: false, keyCode: 36))
+        table.selectRowIndexes([2], byExtendingSelection: false)
+        button.performClick(nil)
+        XCTAssertFalse(accessory.list.isShown)
+        XCTAssertTrue(visits.isEmpty)
+        button.performClick(nil)
+        XCTAssertEqual(table.selectedRow, 1)
+        table.selectRowIndexes([2], byExtendingSelection: false)
+        table.keyDown(with: enter)
+        XCTAssertEqual(visits, [2])
+        XCTAssertFalse(accessory.list.isShown)
+        button.performClick(nil)
+        accessory.showLoading()
+        XCTAssertFalse(accessory.list.isShown)
+        XCTAssertEqual(table.numberOfRows, 0)
+        table.keyDown(with: enter)
+        XCTAssertEqual(visits, [2])
+    }
+
+    @MainActor
     func testLoadingAndErrorKeepTheirMessageAndDisableStaleNavigation() throws {
         _ = NSApplication.shared
         let accessory = DocumentChangesView()
