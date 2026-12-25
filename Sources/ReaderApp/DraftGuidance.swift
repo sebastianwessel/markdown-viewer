@@ -178,6 +178,7 @@ final class DraftGuidance {
     }
 
     func revalidateSavedFiles() {
+        if let group { return group.revalidateOnFocus() }
         guard status == .verified, let fix, let saved = writer?.draft.savedBytes else { return }
         if !fix.evidence.current || !ReaderFileData.matchesSingleLink(fix.source.url, bytes: saved) {
             show(.recheck)

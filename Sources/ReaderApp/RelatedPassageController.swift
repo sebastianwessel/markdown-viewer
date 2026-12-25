@@ -111,12 +111,8 @@ final class RelatedPassageController: NSObject, NSPopoverDelegate {
         revision = token
         list?.showActivity(title) { [weak self] in
             guard let self, self.revision == token, self.worker != nil else { return }
-            self.revision = UUID()
-            self.worker?.cancel()
-            self.worker = nil
-            self.cancelSelectionExplanation()
-            self.list?.finishActivity()
-            if self.list?.sourcesReady == true {
+            self.stopLocalCheck()
+            if self.list?.sourcesReady == true || self.list?.needsRecheck == true {
                 self.list?.notice(assistantString("Stopped."))
             } else {
                 self.failSearch(assistantString("Stopped."))
@@ -146,6 +142,7 @@ final class RelatedPassageController: NSObject, NSPopoverDelegate {
     private final class Workspace {
         let anchor: ExploreAnchor
         var bookmark: RelatedPassageList.Bookmark?
+        var bookmarkMatchesChat = false
         var chat: ExploreChat?
         // A tab or sidebar can temporarily leave room for only one column.
         // Only a reader action changes the preferred layout.
@@ -309,9 +306,46 @@ final class RelatedPassageController: NSObject, NSPopoverDelegate {
         owner.reader.restoreScrollPosition(point.viewport)
     }
 
+    /// Saving an approved edit reloads the reader. Keep the invalidated
+    /// conversation attached so Check Again can revisit its exact excerpts.
+    /// Never carry it across navigation, permission changes or snapshots.
+    func documentWillChange(reloading url: URL?) {
+        guard let url, url == workspace?.anchor.document, isPinned, list?.needsRecheck == true,
+            savedConversation != nil
+        else { return cancel() }
+    }
+
+    private var savedConversation: ExploreChat? {
+        guard hasWorkspace, let workspace, let chat = workspace.chat, chat.assistant.analysis.stale,
+            let project = chat.assistant.project, project.excerptsOnly, !project.files.contains(where: \.snapshot),
+            let root = workspace.anchor.root, owner?.knowledgeRoot == root,
+            !workspace.anchor.isDraft, !workspace.anchor.historical,
+            owner?.documentURL == workspace.anchor.document, project.files.first?.url == workspace.anchor.document
+        else { return nil }
+        return chat
+    }
+
+    private func showSavedConversation(_ chat: ExploreChat) {
+        closePapers()
+        stopLocalCheck()
+        clearReviewFix()
+        cache = nil
+        workspace?.discussing = true
+        list?.showChangedSources(chat.view)
+        chat.resume()
+    }
+
+    private func stopLocalCheck() {
+        revision = UUID()
+        worker?.cancel()
+        worker = nil
+        cancelSelectionExplanation()
+        list?.finishActivity()
+    }
+
     func cancel(restoreCollapse: Bool = true) {
         closePapers()
-        cancelSelectionExplanation()
+        stopLocalCheck()
         comparisonIntroduction = nil
         folder?.pause()
         if let folderView { owner?.hideFolderReview(folderView) }
@@ -319,7 +353,10 @@ final class RelatedPassageController: NSObject, NSPopoverDelegate {
         let wasExploring = isExploring
         isExploring = false
         if isPinned, let workspace {
-            if let list, !list.rows.isEmpty { workspace.bookmark = list.bookmark() }
+            if let list, !list.rows.isEmpty {
+                workspace.bookmark = list.bookmark()
+                workspace.bookmarkMatchesChat = workspace.chat.map { sameScope(checkedPassages, chat: $0) } ?? false
+            }
             workspace.chat?.pause()
             list?.unmount()
             workspace.chat?.view.removeFromSuperview()
@@ -327,10 +364,6 @@ final class RelatedPassageController: NSObject, NSPopoverDelegate {
         }
         list?.dismiss = nil
         if (wasExploring && folder == nil) || list != nil { owner?.closeDiscovery(restoreCollapse: restoreCollapse) }
-        revision = UUID()
-        worker?.cancel()
-        worker = nil
-        list?.finishActivity()
         list?.reload = nil
         list?.open = nil
         list?.include = nil
@@ -666,17 +699,19 @@ final class RelatedPassageController: NSObject, NSPopoverDelegate {
         content.reload = { [weak self] in
             guard let self else { return }
             self.cancelSelectionExplanation()
-            // After a failed visit, recover the unchanged checks here before
-            // offering a fresh investigation of edited excerpts in another tab.
-            if self.isPinned, self.savedResults == nil, self.owner?.onOpenSourceTab != nil,
-                let assistant = self.chat?.assistant,
-                assistant.canReplaceDraft, let project = assistant.project, !project.current,
-                !project.files.contains(where: \.snapshot)
-            {
-                self.recheck(project)
-            } else {
-                self.load(request)
+            // A saved conversation stays frozen in this tab, including any
+            // unsent question. Only its last reviewed excerpts can be revisited.
+            if self.list?.needsRecheck == true {
+                return self.recheck()
             }
+            // After a failed visit, recover the unchanged checks here first.
+            if self.isPinned, self.savedResults == nil, self.owner?.onOpenSourceTab != nil,
+                let assistant = self.chat?.assistant, assistant.canReplaceDraft,
+                let project = assistant.project, !project.current, !project.files.contains(where: \.snapshot)
+            {
+                return self.recheck()
+            }
+            self.load(request)
         }
         content.open = { [weak self] passage in
             guard let self else { return }
@@ -888,6 +923,9 @@ final class RelatedPassageController: NSObject, NSPopoverDelegate {
     }
 
     private func load(_ request: Request, restoring: RelatedPassageList.Bookmark? = nil) {
+        if isPinned, list?.rows.isEmpty == true, workspace?.bookmarkMatchesChat == true, let savedConversation {
+            return showSavedConversation(savedConversation)
+        }
         closePapers()
         let prior =
             restoring ?? (list?.rows.isEmpty == false ? list?.bookmark() : savedResults)
@@ -964,12 +1002,17 @@ final class RelatedPassageController: NSObject, NSPopoverDelegate {
         if isPinned, list?.sourcesReady == true { updateReviewFix() }
     }
 
-    private func updateReviewFix() {
+    private func clearReviewFix() {
         lookupFix?.cancel()
+        lookupFix = nil
         list?.currentFix = nil
         list?.fixAction = nil
         list?.reviewFix = nil
         list?.primaryAction = nil
+    }
+
+    private func updateReviewFix() {
+        clearReviewFix()
         guard isPinned, let list, let workspace, let owner else { return }
         let anchor = workspace.anchor
         let destination = owner.reviewDestination
@@ -1013,9 +1056,14 @@ final class RelatedPassageController: NSObject, NSPopoverDelegate {
         }
     }
 
-    private func recheck(_ project: AssistantProject) {
-        guard let owner, let root, owner.onOpenSourceTab != nil, let chat,
-            sameScope(checkedPassages, chat: chat)
+    private func canRevisit(_ chat: ExploreChat) -> Bool {
+        if list?.needsRecheck == true { return savedConversation === chat }
+        return chat.assistant.canReplaceDraft && sameScope(checkedPassages, chat: chat)
+    }
+
+    private func recheck() {
+        guard let owner, let root, owner.knowledgeRoot == root, hasWorkspace, owner.onOpenSourceTab != nil,
+            let chat, let project = chat.assistant.project, canRevisit(chat)
         else {
             list?.notice(passageString("stale"))
             return
@@ -1031,8 +1079,7 @@ final class RelatedPassageController: NSObject, NSPopoverDelegate {
             guard self.isPinned, self.root == root,
                 let owner = self.owner, owner.knowledgeRoot == root, owner.window?.attachedSheet == nil
             else { return }
-            guard let chat, chat === self.chat, chat.assistant.canReplaceDraft,
-                self.sameScope(self.checkedPassages, chat: chat),
+            guard let chat, chat === self.chat, self.canRevisit(chat),
                 case .success(let rows) = result, let first = rows.first, rows.allSatisfy(\.current),
                 let target = owner.onOpenSourceTab?(first.url), target !== owner,
                 target.knowledgeRoot == root,
@@ -1208,8 +1255,15 @@ final class RelatedPassageController: NSObject, NSPopoverDelegate {
             }
             thread.onApplied = { [weak self] in
                 guard let self, self.isPinned else { return }
-                self.discuss(false)
-                self.list?.notice(passageString("updated"))
+                if let chat = self.savedConversation,
+                    self.list?.needsRecheck == true || self.sameScope(self.checkedPassages, chat: chat)
+                {
+                    self.showSavedConversation(chat)
+                } else {
+                    self.clearReviewFix()
+                    self.discuss(false)
+                    self.list?.notice(passageString("updated"))
+                }
             }
         }
         mountChat()

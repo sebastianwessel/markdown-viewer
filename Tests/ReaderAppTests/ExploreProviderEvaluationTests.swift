@@ -35,22 +35,31 @@
             return Int(time.seconds * 1000 + time.attoseconds / 1_000_000_000_000_000)
         }
 
-        private func descendants(_ view: NSView) -> [NSView] {
+        func descendants(_ view: NSView) -> [NSView] {
             [view] + view.subviews.flatMap(descendants)
         }
 
-        private func waitFor(seconds: Int = 30, _ ready: () -> Bool) async throws {
+        func waitFor(
+            seconds: Int = 30, file: StaticString = #filePath, line: UInt = #line,
+            _ ready: @escaping @MainActor () -> Bool
+        ) async throws {
             let start = ContinuousClock.now
             while !ready() {
-                guard start.duration(to: .now) < .seconds(seconds) else { throw CocoaError(.userCancelled) }
+                guard start.duration(to: .now) < .seconds(seconds) else {
+                    XCTFail("Explore did not reach the expected state.", file: file, line: line)
+                    throw CocoaError(.userCancelled)
+                }
                 try await Task.sleep(for: .milliseconds(10))
             }
         }
 
-        private func measure(_ pair: Pair, set: String, number: Int, followUp: Bool, controlled: Bool = false)
+        private enum Journey { case explain, followUp, editBoth }
+
+        private func measure(_ pair: Pair, set: String, number: Int, journey: Journey, controlled: Bool = false)
             async throws -> [Measurement]
         {
             let atlas = set == "atlas"
+            let followUp = journey == .followUp
             if followUp && !atlas {
                 // Refuse to send a modified fixture under the original approval.
                 let bytes = Data((pair.selection + "\0" + pair.related).utf8)
@@ -290,7 +299,8 @@
             }
             if atlas, results.last?.status == "shown" {
                 try await reviewFix(
-                    owner: owner, file: file, reference: reference, original: original, other: other, sessions: sessions
+                    owner: owner, file: file, reference: reference, original: original, other: other,
+                    sessions: sessions, editBoth: journey == .editBoth
                 )
             }
             return results
@@ -299,7 +309,8 @@
         /// Exercise the inline widget, full canvas and the real approval path.
         /// The model never chooses the bytes permitted to reach disk.
         private func reviewFix(
-            owner: ReaderWindow, file: URL, reference: URL, original: Data, other: Data, sessions: WritingSessions
+            owner: ReaderWindow, file: URL, reference: URL, original: Data, other: Data,
+            sessions: WritingSessions, editBoth: Bool
         ) async throws {
             let window = try XCTUnwrap(owner.window)
             let list = try XCTUnwrap(owner.relatedPassages.list)
@@ -343,6 +354,12 @@
             XCTAssertNil(window.attachedSheet)
             XCTAssertEqual(owner.reviewContentTitle, evidenceString("compare"))
             try await captureExploreWindow(window, named: "atlas-approval")
+            if editBoth {
+                owner.closeReviewBrief()
+                try await reviewBothPassages(
+                    in: owner, sessions: sessions, files: [file, reference], originals: [original, other])
+                return
+            }
             var target: ReaderWindow?
             defer {
                 owner.onOpenSourceTab = nil
@@ -400,13 +417,14 @@
             print("Atlas canvas to approved draft, undo, redo, save and exact recheck passed")
         }
 
+        private let atlasPair = Pair(
+            selection: "Set the request timeout to 30.", heading: "",
+            related: "The request timeout is measured in seconds.", otherHeading: "")
+
         func testSelectionToApprovedCanvasDraft() async throws {
             try XCTSkipUnless(CGSessionCopyCurrentDictionary() != nil)
             _ = NSApplication.shared
-            let pair = Pair(
-                selection: "Set the request timeout to 30.", heading: "",
-                related: "The request timeout is measured in seconds.", otherHeading: "")
-            let results = try await measure(pair, set: "atlas", number: 1, followUp: false, controlled: true)
+            let results = try await measure(atlasPair, set: "atlas", number: 1, journey: .explain, controlled: true)
             XCTAssertEqual(results.map(\.status), ["shown"])
         }
 
@@ -545,12 +563,19 @@
                 ProcessInfo.processInfo.environment["MD_ATLAS_EXPLORE_CODEX"] == "1"
                     && CGSessionCopyCurrentDictionary() != nil)
             _ = NSApplication.shared
-            let pair = Pair(
-                selection: "Set the request timeout to 30.", heading: "",
-                related: "The request timeout is measured in seconds.", otherHeading: "")
-            let results = try await measure(pair, set: "atlas", number: 1, followUp: true)
+            let results = try await measure(atlasPair, set: "atlas", number: 1, journey: .followUp)
             XCTAssertEqual(results.map(\.status), ["shown", "shown"])
             XCTAssertEqual(Set(results.last?.sources ?? []), ["clarity.md", "settings.md"])
+        }
+
+        func testAtlasExploreThroughSavedRecheck() async throws {
+            try XCTSkipUnless(
+                ProcessInfo.processInfo.environment["MD_ATLAS_LINKED_CODEX"] == "1"
+                    && CGSessionCopyCurrentDictionary() != nil)
+            _ = NSApplication.shared
+            let results = try await measure(atlasPair, set: "atlas", number: 1, journey: .editBoth)
+            XCTAssertEqual(results.map(\.status), ["shown"])
+            XCTAssertEqual(Set(results.first?.sources ?? []), ["clarity.md", "settings.md"])
         }
 
         func testMountedExploreCodex() async throws {
@@ -579,7 +604,8 @@
                 let data = try Data(contentsOf: fixtures.appendingPathComponent(name + ".json"))
                 let pairs = try JSONDecoder().decode([Pair].self, from: data)
                 for number in numbers where cases?.contains(String(number)) != false {
-                    let results = try await measure(pairs[number - 1], set: name, number: number, followUp: followUp)
+                    let results = try await measure(
+                        pairs[number - 1], set: name, number: number, journey: followUp ? .followUp : .explain)
                     for result in results {
                         let json = String(decoding: try encoder.encode(result), as: UTF8.self)
                         try FileHandle.standardOutput.write(contentsOf: Data("Explore \(provider) \(json)\n".utf8))

@@ -44,3 +44,15 @@ MD_ATLAS_EXPLORE_CODEX=1 xcrun xctest -XCTest ReaderAppTests.ExploreProviderEval
 ```
 
 The test copies the two digest-checked Atlas pilot files into a temporary Git repository. It marks only “timeout to 30”, checks the separate highlight and enclosing instruction against the approved text, verifies the suggested settings passage and follows the citation in the explanation started by the selection button itself. It drafts a follow-up, visits Read, Edit and Compare, checks an unsaved change and Undo, then sends the follow-up from the resumed Explore chat. Only the two approved excerpts and the conversation are eligible to leave the app. Each request must match the expected preview, prompt and provider configuration. Inspect the returned wording as well as both citation targets. A valid location alone cannot establish that an interpretation is correct.
+
+## Atlas from a selection to two saved edits
+
+With the same interactive desktop, test bundle and explicit approval, this separate exercise sends three requests to Codex with Terra and low reasoning. It can incur charges. Keep it disabled in CI.
+
+```sh
+MD_ATLAS_LINKED_CODEX=1 xcrun xctest -XCTest ReaderAppTests.ExploreProviderEvaluationTests/testAtlasExploreThroughSavedRecheck -AppleLanguages '(en)' .build/debug/ReaderAppTests.xctest
+```
+
+The selection starts the explanation. The test opens Compare passages, returns to the same conversation and asks for minimal changes to the instruction and definition. It approves only the exact expected edits on disposable copies. Different wording stops the test before applying anything. Inspect the proposal before interpreting a refusal as an app failure.
+
+Both drafts must support Undo and Redo before Save and check. The test compares both saved files byte for byte and invokes Check again from the original tab. The last request uses only the two revised passages and a fresh question. Verify the meaning of the answer separately from the automatic citation and range checks. To capture the native windows, set `MD_EXPLORE_CAPTURE` to an empty local output directory and allow window capture.

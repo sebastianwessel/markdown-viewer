@@ -1745,7 +1745,8 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
         // A selected-files review can survive a save in a sibling editor.
         // Its model either rechecks remaining proposals or disables stale actions.
         if !reloading || activeAssistant == nil { closeReviewBrief() }
-        relatedPassages.cancel()
+        let sameFile = reloading && documentURL == entry.url && original != nil
+        relatedPassages.documentWillChange(reloading: sameFile ? entry.url : nil)
         readingVersion = version
         localReview.reset()
         readingSource = original

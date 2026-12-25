@@ -458,6 +458,14 @@ final class ExploreWorkspaceTests: XCTestCase {
         }
 
         func testRefreshAfterSavingOpensOnlyTheUpdatedExcerptsInAnotherTab() async throws {
+            try await checkSavedPassages(changesOrigin: false)
+        }
+
+        func testRefreshAfterSavingBothTheSelectionAndItsSource() async throws {
+            try await checkSavedPassages(changesOrigin: true)
+        }
+
+        private func checkSavedPassages(changesOrigin: Bool) async throws {
             let owner = try reader()
             let host = try XCTUnwrap(owner.window)
             let folder = try XCTUnwrap(owner.openedProjectRoot)
@@ -485,20 +493,49 @@ final class ExploreWorkspaceTests: XCTestCase {
                 sibling.showWindow(nil)
                 return sibling
             }
+            let updated = changesOrigin ? phrase.replacingOccurrences(of: "a room", with: "Studio Maple") : phrase
+            if changesOrigin {
+                XCTAssertTrue(original.assistant.prepareDraft(draft))
+                let origin = try XCTUnwrap(owner.documentURL)
+                let text = try String(contentsOf: origin, encoding: .utf8)
+                try Data(text.replacingOccurrences(of: phrase, with: updated).utf8).write(to: origin)
+                owner.markdownSaved(at: origin)
+            }
             try Data(revised.utf8).write(to: file)
             owner.markdownSaved(at: file)
             XCTAssertFalse(original.assistant.explorationIsCurrent)
-            list.reload?()
+            guard owner.relatedPassages.list === list, list.view.window === host else {
+                return XCTFail("Saving detached Explore from the original tab")
+            }
+            XCTAssertTrue(list.needsRecheck)
+            XCTAssertFalse(list.sourcesReady)
+            XCTAssertNil(list.currentFix)
+            XCTAssertNil(list.primaryAction)
+            XCTAssertNil(list.fixAction)
+            if changesOrigin {
+                owner.relatedPassages.cancel()
+                owner.relatedPassages.resumeWorkspace()
+            }
+            let visible = try XCTUnwrap(owner.relatedPassages.list)
+            XCTAssertTrue(visible.needsRecheck)
+            XCTAssertTrue(visible.view.window === host)
+            XCTAssertFalse(original.view.isHiddenOrHasHiddenAncestor)
+            XCTAssertFalse(original.assistant.panel.submit.isEnabled)
+            XCTAssertEqual(original.assistant.panel.status.stringValue, passageString("updated"))
+            try await captureExploreWindow(host, named: changesOrigin ? "reopen-saved" : "reference-saved")
+            try click("refresh", in: visible)
             try await waitFor { target?.relatedPassages.chat?.assistant.panel.ready == true }
             let next = try XCTUnwrap(target?.relatedPassages.chat)
             XCTAssertTrue(owner.relatedPassages.chat === original)
+            XCTAssertEqual(original.assistant.panel.question.string, changesOrigin ? draft : "")
+            XCTAssertTrue(next.assistant.panel.question.string.isEmpty)
             XCTAssertFalse(next.hasConversation)
             XCTAssertTrue(next.assistant.explorationIsCurrent)
             let approved = try XCTUnwrap(next.assistant.project)
             XCTAssertTrue(approved.excerptsOnly)
             XCTAssertEqual(approved.files.count, 2)
             XCTAssertTrue(approved.source.contains("Studio Maple"))
-            XCTAssertTrue(approved.source.contains(phrase))
+            XCTAssertTrue(approved.source.contains(updated))
             XCTAssertFalse(approved.source.contains("Instrument repairs"))
             XCTAssertFalse(approved.source.contains("music stands"))
         }

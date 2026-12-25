@@ -18,6 +18,7 @@ final class AssistantDraftGroup {
     private let names: [URL: String]
     private var expected: [URL: Data]
     private var members = [URL: Member]()
+    private var focusCheck: Task<Void, Never>?
     private(set) var busy = false
     private(set) var checked = Set<URL>()
     private(set) var conflicts = Set<URL>()
@@ -81,13 +82,33 @@ final class AssistantDraftGroup {
     /// Neither action authorizes writing any other pending draft.
     func recheckSaved() {
         guard !busy else { return refresh() }
-        busy = true
-        refresh()
+        beginVerification()
         Task {
             _ = await verifyFiles()
             busy = false
             refresh()
         }
+    }
+
+    /// Keep the controls stable on a tab switch. A later focus event or
+    /// explicit action supersedes this read without waiting for it.
+    func revalidateOnFocus() {
+        guard !busy, !checked.isEmpty || !conflicts.isEmpty else { return }
+        focusCheck?.cancel()
+        focusCheck = Task {
+            let previous = (checked, conflicts)
+            _ = await verifyFiles()
+            guard !Task.isCancelled else { return }
+            focusCheck = nil
+            if previous != (checked, conflicts) { refresh() }
+        }
+    }
+
+    private func beginVerification() {
+        focusCheck?.cancel()
+        focusCheck = nil
+        busy = true
+        refresh()
     }
 
     func refresh() {
@@ -137,17 +158,19 @@ final class AssistantDraftGroup {
         return writer.reviewPull == nil ? owner.canCreatePullFromFiles : owner.canUpdatePullRequest
     }
 
+    @concurrent
+    private static func changedFiles(in snapshot: [URL: Data]) async -> Set<URL> {
+        Set(snapshot.compactMap { url, bytes in ReaderFileData.matchesSingleLink(url, bytes: bytes) ? nil : url })
+    }
+
     /// Recheck both the selected files and the definitions the review relied on.
     /// No network request or model invocation is part of saving.
     private func verifyFiles() async -> Bool {
         let initial = expected
         while !Task.isCancelled {
             let snapshot = expected
-            let changed = await Task.detached(priority: .userInitiated) {
-                Set(
-                    snapshot.compactMap { url, bytes in ReaderFileData.matchesSingleLink(url, bytes: bytes) ? nil : url
-                    })
-            }.value
+            let changed = await Self.changedFiles(in: snapshot)
+            guard !Task.isCancelled else { return false }
             // A second manual save may have finished during the file read.
             // Refresh the displayed result but don't continue an older action.
             guard snapshot == expected else { continue }
@@ -163,8 +186,7 @@ final class AssistantDraftGroup {
         let targets = pending
         let selection = checked
         guard !review || (targets.isEmpty && checked.contains(current)) else { return }
-        busy = true
-        refresh()
+        beginVerification()
         Task {
             var presentReview = false
             defer {

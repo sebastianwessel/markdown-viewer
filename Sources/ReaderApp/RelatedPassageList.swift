@@ -61,12 +61,14 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
     func showActivity(_ title: String, cancel: @escaping () -> Void) {
         activity.rootView = ReviewActivityLine(title, cancel: cancel)
         activity.isHidden = false
+        if needsRecheck { refresh.isEnabled = false }
         if preparingChat { introduction.isHidden = true }
     }
 
     func finishActivity() {
         activity.rootView = nil
         activity.isHidden = true
+        if needsRecheck { refresh.isEnabled = true }
     }
     private var documentChat = false
     private var docked = false
@@ -119,6 +121,14 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
         didSet { if preparingChat != oldValue { updateColumns() } }
     }
     var sourcesReady: Bool { table.isEnabled && !rows.isEmpty }
+    private(set) var needsRecheck = false {
+        didSet {
+            guard oldValue != needsRecheck else { return }
+            refresh.title = needsRecheck ? passageString("refresh") : ""
+            refresh.imagePosition = needsRecheck ? .imageLeading : .imageOnly
+            refresh.showsBorderOnlyWhileMouseInside = !needsRecheck
+        }
+    }
     var allowsExpansion = false { didSet { enlarge.isHidden = !allowsExpansion } }
     var expanded = false {
         didSet {
@@ -238,7 +248,7 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
 
     private func updateColumns() {
         let hasChat = canDiscuss && !transcript.subviews.isEmpty
-        let both = expanded && hasChat
+        let both = expanded && hasChat && !needsRecheck
         if both != gap.isActive {
             if both {
                 NSLayoutConstraint.deactivate(singleColumn)
@@ -250,9 +260,9 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
         }
         body.isHidden = preparingChat || (hasChat && discussing && !both)
         transcript.isHidden = !hasChat || (!discussing && !both)
-        disclosure.isHidden = !hasChat || both
+        disclosure.isHidden = !hasChat || both || needsRecheck
         titleField.isHidden = !disclosure.isHidden
-        refresh.isHidden = body.isHidden
+        refresh.isHidden = body.isHidden && !needsRecheck
         folderButton.isHidden = checkFolder == nil || body.isHidden
         switchView.isHidden = body.isHidden || !mapAvailable
         updateActions()
@@ -520,7 +530,7 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
             header.topAnchor.constraint(equalTo: root.topAnchor, constant: 8),
             switchView.widthAnchor.constraint(equalToConstant: ReaderChrome.actionSize),
             switchView.heightAnchor.constraint(equalToConstant: ReaderChrome.actionSize),
-            refresh.widthAnchor.constraint(equalToConstant: ReaderChrome.actionSize),
+            refresh.widthAnchor.constraint(greaterThanOrEqualToConstant: ReaderChrome.actionSize),
             refresh.heightAnchor.constraint(equalToConstant: ReaderChrome.actionSize),
             status.topAnchor.constraint(equalTo: body.topAnchor),
             origin.topAnchor.constraint(equalTo: status.bottomAnchor, constant: 6),
@@ -623,6 +633,18 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
         }
     }
 
+    /// Keep the approved ranges available for rechecking without offering
+    /// navigation, comparison or edits against an obsolete snapshot.
+    func showChangedSources(_ chat: NSView) {
+        wait()
+        needsRecheck = true
+        canDiscuss = true
+        // The composer already explains why the original thread is read-only.
+        introduction.isHidden = true
+        mount(chat, discussing: true)
+        refresh.isEnabled = !isChecking
+    }
+
     func wait() {
         emptyHint.isHidden = true
         partial = false
@@ -657,6 +679,7 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
     }
 
     func display(_ index: RelatedPassageIndex?, selection: RelatedPassage?) {
+        needsRecheck = false
         emptyHint.isHidden = true
         let matches = index?.matches ?? []
         partial = index.map { $0.partial || $0.sampled } ?? false
@@ -987,6 +1010,7 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
     // A single, labelled disclosure keeps evidence discoverable without
     // displacing the shared composer or opening a second conversation.
     private func updateScopeTitle() {
+        guard !needsRecheck else { return }
         guard !disclosure.isHidden else {
             if preparingChat { introduction.stringValue = relatedString("searching") }
             introduction.isHidden = !preparingChat || isChecking

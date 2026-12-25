@@ -901,6 +901,8 @@ final class AssistantReplyTests: XCTestCase {
                 XCTAssertTrue(group.skipped.isEmpty)
                 XCTAssertEqual(second.guidance?.status, .saved)
                 XCTAssertEqual(try Data(contentsOf: urls.other), approvedBytes)
+                try await checkReturningToSavedDraft(
+                    first, action: bar, sibling: urls.other, approvedBytes: approvedBytes)
             } else {
                 for writer in [first, second] {
                     var saved: Bool?
@@ -984,5 +986,33 @@ final class AssistantReplyTests: XCTestCase {
             XCTAssertEqual(try Data(contentsOf: urls.other), project.files[1].bytes)
             XCTAssertEqual(try Data(contentsOf: urls.first), Data(fix.utf8))
         }
+    }
+
+    private func checkReturningToSavedDraft(
+        _ writer: WritingWindow, action: NSButton, sibling: URL, approvedBytes: Data
+    ) async throws {
+        let guidance = try XCTUnwrap(writer.guidance)
+        let group = try XCTUnwrap(guidance.group)
+        let saved = group.checked
+        let external = Data("Edited outside the app.".utf8)
+        try external.write(to: sibling)
+        guidance.revalidateSavedFiles()
+        XCTAssertEqual(guidance.status, .saved, "Returning to the tab should not flash a progress bar")
+        try await wait { group.conflicts == [sibling] }
+        XCTAssertEqual(group.checked, saved.subtracting([sibling]))
+        XCTAssertFalse(action.isHidden)
+        XCTAssertEqual(action.title, decisionString("retry"))
+
+        // A foreground retry supersedes any still-running focus check. It
+        // must never overwrite the new text to make the check pass.
+        guidance.revalidateSavedFiles()
+        try send(action)
+        try await wait { !group.busy }
+        XCTAssertEqual(group.conflicts, [sibling])
+        XCTAssertEqual(try Data(contentsOf: sibling), external)
+        try approvedBytes.write(to: sibling)
+        guidance.revalidateSavedFiles()
+        try await wait { group.conflicts.isEmpty && group.checked == saved }
+        XCTAssertTrue(action.isHidden || action.title != decisionString("retry"))
     }
 }
