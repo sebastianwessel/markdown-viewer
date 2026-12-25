@@ -14,10 +14,11 @@ final class FolderReviewAccessTests: XCTestCase {
     func testCheckFolderFocusAndReturnOpenOnlyTheFirstResult() async throws {
         try XCTSkipUnless(CGSessionCopyCurrentDictionary() != nil, "Requires a window session")
         _ = NSApplication.shared
-        let root = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
+        let temporary = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
             .appendingPathComponent(UUID().uuidString, isDirectory: true)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
-        defer { try? FileManager.default.removeItem(at: root) }
+        let root = temporary.appendingPathComponent("Schichtplanung", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: temporary) }
         let file = root.appendingPathComponent("Schichtplan.md")
         let tasks = """
             # Schichtplan

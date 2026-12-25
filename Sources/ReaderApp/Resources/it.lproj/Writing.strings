@@ -10,8 +10,8 @@
 "mode" = "Modalità di scrittura";
 "liveHelp" = "Vedi la formattazione mentre scrivi. Passa a Sorgente per vedere tutti i simboli.";
 "sourceHelp" = "Mostra tutta la sintassi Markdown";
-"alreadyEditing" = "Il file è aperto in modifica.";
-"alreadyEditingDetail" = "Completa le modifiche all’altro documento o scegli un altro nome.";
+"alreadyEditing" = "«%@» è in uso.";
+"alreadyEditingDetail" = "La bozza rimane aperta. Scegli un altro nome o riprova più tardi.";
 "save" = "Salva";
 "saveAs" = "Salva col nome…";
 "edited" = "Modificato";
@@ -21,12 +21,13 @@
 "discardQuestion" = "Scartare le modifiche a “%@”?";
 "revertDetail" = "Sostituisci la bozza con il file attuale sul disco. Puoi annullare l’operazione.";
 "discardDetail" = "Svuota la bozza e tienila aperta. Puoi annullare l’operazione.";
-"revertFailed" = "Impossibile aprire il file salvato. La bozza è invariata.";
-"saveFailed" = "Impossibile salvare il documento.";
+"revertFailed" = "Impossibile aprire «%@». La bozza è rimasta invariata.";
+"saveFailed" = "Impossibile salvare «%@».";
+"saveConflict" = "Il file è stato modificato o rimosso. Le tue modifiche sono ancora nella bozza. Salva una copia per conservarle.";
 "cancel" = "Annulla";
 "discard" = "Non salvare";
 "closeQuestion" = "Salvare le modifiche a “%@”?";
-"closeDetail" = "Le modifiche non salvate andranno perse.";
+"closeDetail" = "Se non salvi, perderai le modifiche.";
 "format" = "Formato";
 "insert" = "Inserisci";
 "bold" = "Grassetto";

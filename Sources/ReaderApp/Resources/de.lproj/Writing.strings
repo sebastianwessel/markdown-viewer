@@ -10,8 +10,8 @@
 "mode" = "Schreibansicht";
 "liveHelp" = "Beim Schreiben formatieren. Im Quelltext siehst du alle Markdown-Zeichen.";
 "sourceHelp" = "Gesamte Markdown-Syntax anzeigen";
-"alreadyEditing" = "Diese Datei wird bereits bearbeitet.";
-"alreadyEditingDetail" = "Beende zuerst die Bearbeitung des anderen Dokuments oder wähle einen anderen Namen.";
+"alreadyEditing" = "„%@“ wird gerade verwendet.";
+"alreadyEditingDetail" = "Dein Entwurf bleibt geöffnet. Wähle einen anderen Namen oder versuche es später erneut.";
 "save" = "Sichern";
 "saveAs" = "Sichern unter …";
 "edited" = "Bearbeitet";
@@ -21,12 +21,13 @@
 "discardQuestion" = "Änderungen an „%@“ verwerfen?";
 "revertDetail" = "Der aktuelle Inhalt der Datei ersetzt diesen Entwurf. Du kannst das rückgängig machen.";
 "discardDetail" = "Der Entwurf wird geleert und bleibt geöffnet. Du kannst das rückgängig machen.";
-"revertFailed" = "Die gesicherte Datei konnte nicht geöffnet werden. Dein Entwurf bleibt unverändert.";
-"saveFailed" = "Dein Dokument konnte nicht gesichert werden.";
+"revertFailed" = "„%@“ lässt sich nicht öffnen. Dein Entwurf bleibt unverändert.";
+"saveFailed" = "„%@“ konnte nicht gesichert werden.";
+"saveConflict" = "Die Datei wurde geändert oder entfernt. Deine Änderungen sind noch im Entwurf. Sichere sie als Kopie.";
 "cancel" = "Abbrechen";
 "discard" = "Nicht sichern";
 "closeQuestion" = "Änderungen an „%@“ sichern?";
-"closeDetail" = "Ungesicherte Änderungen gehen verloren.";
+"closeDetail" = "Wenn du nicht sicherst, gehen deine Änderungen verloren.";
 "format" = "Format";
 "insert" = "Einfügen";
 "bold" = "Fett";

@@ -18,6 +18,7 @@ final class ReaderSettings: NSObject, NSWindowDelegate, NSMenuItemValidation {
     private let rescan = NSButton()
     private let progress = NSProgressIndicator.smallSpinner()
     private(set) var discovery: Task<Void, Never>?
+    private var scanStopped = false
     private var available = [AssistantModel]()
     #if !APP_STORE
         var toolSetup = ToolSetup()
@@ -84,12 +85,12 @@ final class ReaderSettings: NSObject, NSWindowDelegate, NSMenuItemValidation {
         }
         center.addObserver(self, selector: #selector(refresh), name: ReadingPreferences.changed, object: preferences)
 
-        rescan.title = assistantString("Rescan")
         rescan.target = self
-        rescan.action = #selector(scanAssistants)
+        rescan.action = #selector(toggleDiscovery)
         rescan.bezelStyle = .push
-        rescan.image = NSImage(systemSymbolName: "arrow.clockwise", accessibilityDescription: nil)
         rescan.imagePosition = .imageLeading
+        rescan.identifier = .init("rescanAssistants")
+        updateDiscoveryControl()
         localStatus.setAccessibilityLabel(AssistantModel.onDevice.title)
         localStatus.font = .preferredFont(forTextStyle: .callout)
         localStatus.textColor = .secondaryLabelColor
@@ -199,11 +200,33 @@ final class ReaderSettings: NSObject, NSWindowDelegate, NSMenuItemValidation {
         if navigation.selected == .assistant { scanAssistants() }
     }
 
-    @objc private func scanAssistants() {
+    private func updateDiscoveryControl() {
+        let running = discovery != nil
+        rescan.title = running ? localized("cancelCheck", table: "Settings") : assistantString("Rescan")
+        rescan.image = NSImage(
+            systemSymbolName: running ? "xmark" : "arrow.clockwise", accessibilityDescription: nil)
+        rescan.keyEquivalent = running ? "\u{1b}" : ""
+        rescan.keyEquivalentModifierMask = []
+        rescan.setAccessibilityHelp(running ? assistantString("Looking for assistants…") : nil)
+    }
+
+    @objc private func toggleDiscovery() {
+        guard discovery != nil else { return scanAssistants() }
+        stopScan()
+        scanStopped = true
+        // A stopped discovery cannot turn the previous snapshot into new permission.
+        #if APP_STORE
+            localStatus.stringValue = flowString("stopped")
+        #else
+            refreshDestination()
+        #endif
+    }
+
+    private func scanAssistants() {
         guard discovery == nil else { return }
+        scanStopped = false
         let activity = assistantString("Looking for assistants…")
         progress.indicate(activity)
-        rescan.isEnabled = false
         // A previous installation cannot authorize a new connection during
         // discovery. Keep the current policy visible and revocable.
         available.removeAll()
@@ -216,6 +239,7 @@ final class ReaderSettings: NSObject, NSWindowDelegate, NSMenuItemValidation {
             refreshSharing()
         #endif
         discovery = Task { [weak self, scan] in
+            guard !Task.isCancelled else { return }
             let (availability, installations) = await scan()
             guard !Task.isCancelled, let self else { return }
             stopScan()
@@ -238,13 +262,14 @@ final class ReaderSettings: NSObject, NSWindowDelegate, NSMenuItemValidation {
                 }
             #endif
         }
+        updateDiscoveryControl()
     }
 
     @objc private func stopScan() {
         discovery?.cancel()
         discovery = nil
         progress.indicate(nil)
-        rescan.isEnabled = true
+        updateDiscoveryControl()
     }
 
     @objc private func refresh() {
@@ -286,6 +311,10 @@ final class ReaderSettings: NSObject, NSWindowDelegate, NSMenuItemValidation {
 
         private func refreshDestination() {
             guard discovery == nil else { return }
+            if scanStopped {
+                nextAssistant.stringValue = flowString("stopped")
+                return
+            }
             let defaults = preferences.defaults
             guard let destination = chatDestination else {
                 nextAssistant.stringValue = localized(

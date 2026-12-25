@@ -111,7 +111,7 @@
                         Image(systemName: issue.symbol).font(.system(size: 30, weight: .medium))
                             .foregroundStyle(.tint).accessibilityHidden(true)
                         Text(issue.text("title")).font(.title2.bold()).accessibilityAddTraits(.isHeader)
-                        Text(issue.text("reason")).foregroundStyle(.secondary)
+                        Text(issue.text("reason")).foregroundStyle(.secondary).textSelection(.enabled)
                     }
                     .frame(maxWidth: compact ? .infinity : 212, alignment: .leading)
                     .accessibilityElement(children: .contain)
@@ -122,12 +122,12 @@
                             HStack(alignment: .firstTextBaseline, spacing: 10) {
                                 Image(systemName: "\(step).circle.fill").font(.title3).foregroundStyle(.tint)
                                     .accessibilityLabel(String(step))
-                                Text(issue.text("step\(step)"))
+                                Text(issue.text("step\(step)")).textSelection(.enabled)
                             }.accessibilityElement(children: .combine)
                         }
                         if let url = issue.help {
                             Link(destination: url) {
-                                Label(issue.text("link"), systemImage: "arrow.up.right.square")
+                                Label(issue.text("link"), systemImage: "arrow.up.forward")
                             }
                         }
                     }

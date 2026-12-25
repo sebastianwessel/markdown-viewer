@@ -2,3 +2,4 @@
 "trash" = "Trasladar a la papelera";
 "copyPath" = "Copiar ruta";
 "keyboardHelp" = "Selecciona un archivo Markdown para leerlo. Pulsa Retorno para renombrarlo o previsualizar un diagrama Mermaid. Usa ⌥⌘C para copiar la ruta.";
+"shortcutsUnavailable" = "Archivos no disponibles. Elige «Todos los archivos».";

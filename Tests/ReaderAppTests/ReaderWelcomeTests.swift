@@ -75,6 +75,7 @@ final class ReaderWelcomeTests: XCTestCase {
         checkWelcome(width: window.contentMinSize.width, height: 360)
         try await captureExploreWindow(window, named: "welcome-compact")
         checkWelcome(width: wide, height: 360)
+        try await captureExploreWindow(window, named: "welcome-short")
         checkWelcome(width: wide, height: min(660, available.height))
         try await captureExploreWindow(window, named: "welcome-first-steps")
         XCTAssertTrue(host.rootView.firstSteps)

@@ -447,6 +447,7 @@ final class EvidenceCanvasTests: XCTestCase {
                 )
                 XCTAssertEqual(approvals, 0)
                 let button = try XCTUnwrap(reviewButton(in: content))
+                XCTAssertEqual(button.accessibilityLabel(), button.title)
                 let canvasBounds = canvas.convert(canvas.bounds, to: content)
                 let actionBounds = button.convert(button.bounds, to: content)
                 XCTAssertTrue(content.bounds.contains(actionBounds), "The primary action must stay inside the sheet.")

@@ -77,10 +77,14 @@ final class ReaderSettingsTests: XCTestCase {
         for availability in [AppleAssistant.Availability.disabled, .preparing, .available, .unsupported] {
             state = availability
             XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(rescan.action), to: rescan.target, from: rescan))
-            XCTAssertFalse(rescan.isEnabled)
+            XCTAssertTrue(rescan.isEnabled)
+            XCTAssertEqual(rescan.title, localized("cancelCheck", table: "Settings"))
+            XCTAssertEqual(rescan.keyEquivalent, "\u{1b}")
             let discovery = try XCTUnwrap(settings.discovery)
             await discovery.value
             XCTAssertTrue(rescan.isEnabled)
+            XCTAssertEqual(rescan.title, assistantString("Rescan"))
+            XCTAssertTrue(rescan.keyEquivalent.isEmpty)
             XCTAssertEqual(local.stringValue, availability.hint)
             let prepare = try XCTUnwrap(buttons.first { $0.title == localized("prepareLocal", table: "Settings") })
             XCTAssertTrue(prepare.isEnabled)

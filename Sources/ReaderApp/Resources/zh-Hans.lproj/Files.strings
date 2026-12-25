@@ -2,3 +2,4 @@
 "trash" = "移到废纸篓";
 "copyPath" = "拷贝路径名";
 "keyboardHelp" = "选择 Markdown 文件即可阅读。按回车键重命名本地 Markdown 文件或预览 Mermaid 图表。按 ⌥⌘C 拷贝文件路径。";
+"shortcutsUnavailable" = "文件不可用。请选择“所有文件”。";

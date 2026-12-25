@@ -4,6 +4,23 @@ December 21, 2026 · Direct build and offline App Store rehearsal
 
 This review compares the app’s main journeys with the [design guide](design.md) and [acceptance scenarios](acceptance.yaml). [Verification](verification.md) records completed checks.
 
+## Review a correction
+
+25 December 2026 · Direct build · [Verification](verification.md#review-a-correction)
+
+| Task | What got in the way | Revised interaction |
+| --- | --- | --- |
+| Start in a short window | Setup could sit below the fold. | Keep Optional Setup with the opening actions. Keep Skip beside the first steps. |
+| Check an assistant | Waiting felt final when the scan could not be interrupted. | Cancel or press Escape. Rescan from the same place. Keep older results distinct from current access. |
+| Find the right page | A filename and its parent could both match. | Show the folders that distinguish the files. Keep full paths on hover. |
+| Correct a name | A second alert interrupted typing. | Explain an invalid name below the field and leave the text in place. |
+| Decide between instructions | Two filenames beneath two quotes left readers to guess the mapping. | Label each quote separately. Use the same positions for Original and Suggested wording when a specific change is available. |
+| Inspect or act | A small info symbol and a separate action sat at the far edge. | Put a named Details control with the next step under the evidence. A page preview only opens the comparison. |
+| Choose a response | Adjust and Decline moved sideways between rows. | Align the choices in two columns. Stack them when the labels need more room. Keep Decline reversible. |
+| Start the change | A single correction could say Open drafts (1). | Show Open draft for one file. Use Return on the simple draft review sheet. Keep review topics and checkpoint choices explicit. |
+| Return to the source | A long Arabic label forced the history arrows over the document title. | Keep the native pair and offer the full destination as help. |
+| Finish writing | The original sentence could look like new instructions. A failed save could strand the draft. | Keep the current step beside Save. Put the original topic in help. Offer a separate copy or return to editing. |
+
 ## Follow a question
 
 25 December 2026 · Direct build · [Verification](verification.md#follow-a-question)

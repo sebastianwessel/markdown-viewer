@@ -11,7 +11,10 @@
         @Published private(set) var lastChecks: [SetupTool: Check] = [:]
         @Published var returnToAssistant: (() -> Void)?
         @Published private(set) var states: [SetupTool: SetupTool.Report] = [:]
-        @Published private(set) var scanning = false
+        private enum Discovery { case idle, scanning, stopped }
+        @Published private var discovery = Discovery.idle
+        var scanning: Bool { discovery == .scanning }
+        var scanStopped: Bool { discovery == .stopped }
         @Published private(set) var checking: SetupTool?
         private var work: Task<Void, Never>?
         private let scan: () async -> [SetupTool: SetupTool.Report]
@@ -29,7 +32,7 @@
             cancel()
             // Replace the visible snapshot only after discovery completes.
             // Cancellation should leave a usable pane with its dated results.
-            scanning = true
+            discovery = .scanning
             work = Task { [weak self, scan] in
                 guard !Task.isCancelled else { return }
                 let result = await scan()
@@ -41,7 +44,7 @@
                     result[tool] == check.report.installation
                 }
                 self.states = result
-                self.scanning = false
+                self.discovery = .idle
                 self.work = nil
             }
         }
@@ -58,6 +61,7 @@
 
         func check(_ tool: SetupTool) {
             guard work == nil, let current = states[tool], current.status.allowsCheck else { return }
+            discovery = .idle
             states[tool] = current.installation
             checking = tool
             work = Task { [weak self, probe] in
@@ -76,7 +80,7 @@
             work.cancel()
             self.work = nil
             checking = nil
-            scanning = false
+            if scanning { discovery = .stopped }
         }
     }
 
@@ -155,9 +159,16 @@
         @ObservedObject var model: ToolSetup
 
         var body: some View {
+            let stoppedBeforeResults = model.scanStopped && model.states.isEmpty
             Section {
-                row(.git)
-                row(.github)
+                if model.scanStopped {
+                    Label(flowString("stopped"), systemImage: "pause.circle")
+                        .foregroundStyle(.secondary)
+                }
+                if !stoppedBeforeResults {
+                    row(.git)
+                    row(.github)
+                }
             } header: {
                 VStack(alignment: .leading, spacing: ReaderChrome.gap) {
                     SettingsSectionHeader(title: setupString("historyTools")) {
@@ -175,6 +186,7 @@
                             if model.scanning { model.cancel() } else { model.rescan() }
                         }
                         .disabled(model.checking != nil)
+                        .keyboardShortcut(model.scanning ? .cancelAction : nil)
                         .accessibilityIdentifier("rescanTools")
                         .help(model.scanning ? setupString("cancelCheck") : setupString("optionalHelp"))
                     }
@@ -184,15 +196,17 @@
                 }
             }
 
-            Section {
-                ForEach(AssistantProvider.allCases, id: \.self) { provider in
-                    if let tool = SetupTool(rawValue: provider.rawValue) { row(tool) }
-                }
-            } header: {
-                Text(setupString("external"))
-            } footer: {
-                if model.states.values.contains(where: { $0.source == .desktopOnly }) {
-                    Text(setupString("cliHelp"))
+            if !stoppedBeforeResults {
+                Section {
+                    ForEach(AssistantProvider.allCases, id: \.self) { provider in
+                        if let tool = SetupTool(rawValue: provider.rawValue) { row(tool) }
+                    }
+                } header: {
+                    Text(setupString("external"))
+                } footer: {
+                    if model.states.values.contains(where: { $0.source == .desktopOnly }) {
+                        Text(setupString("cliHelp"))
+                    }
                 }
             }
         }
@@ -244,6 +258,7 @@
                     Button(title) {
                         if checking { model.cancel() } else { model.check(tool) }
                     }
+                    .keyboardShortcut(checking ? .cancelAction : nil)
                     .accessibilityLabel(tool.title + " · " + title)
                     .accessibilityIdentifier("check." + tool.rawValue)
                     .help(checking || tool == .git ? title : setupString("accountHelp"))

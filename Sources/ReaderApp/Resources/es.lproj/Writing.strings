@@ -10,8 +10,8 @@
 "mode" = "Modo de edición";
 "liveHelp" = "Muestra el formato al escribir. Cambia a Código para ver todas las marcas.";
 "sourceHelp" = "Mostrar toda la sintaxis de Markdown";
-"alreadyEditing" = "Este archivo está abierto para edición.";
-"alreadyEditingDetail" = "Termina de editar el otro documento o elige otro nombre.";
+"alreadyEditing" = "«%@» está en uso.";
+"alreadyEditingDetail" = "El borrador sigue abierto. Elige otro nombre o inténtalo más tarde.";
 "save" = "Guardar";
 "saveAs" = "Guardar como…";
 "edited" = "Modificado";
@@ -21,12 +21,13 @@
 "discardQuestion" = "¿Descartar los cambios de «%@»?";
 "revertDetail" = "Sustituye el borrador por el archivo actual del disco. Puedes deshacer esta acción.";
 "discardDetail" = "Borra el contenido del borrador sin cerrarlo. Puedes deshacer esta acción.";
-"revertFailed" = "No se ha podido abrir el archivo guardado. El borrador sigue intacto.";
-"saveFailed" = "No se ha podido guardar el documento.";
+"revertFailed" = "No se pudo abrir «%@». El borrador sigue intacto.";
+"saveFailed" = "No se pudo guardar «%@».";
+"saveConflict" = "El archivo se modificó o se eliminó. Tus cambios siguen en el borrador. Guarda una copia para conservarlos.";
 "cancel" = "Cancelar";
 "discard" = "No guardar";
 "closeQuestion" = "¿Guardar los cambios de «%@»?";
-"closeDetail" = "Se perderán los cambios sin guardar.";
+"closeDetail" = "Si no guardas, perderás los cambios.";
 "format" = "Formato";
 "insert" = "Insertar";
 "bold" = "Negrita";

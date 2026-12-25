@@ -10,8 +10,8 @@
 "mode" = "Mode d’écriture";
 "liveHelp" = "Afficher la mise en forme pendant la saisie. Passez en mode Source pour voir toutes les balises.";
 "sourceHelp" = "Afficher toute la syntaxe Markdown";
-"alreadyEditing" = "Ce fichier est ouvert en édition.";
-"alreadyEditingDetail" = "Terminez la modification de l’autre document ou choisissez un autre nom.";
+"alreadyEditing" = "« %@ » est en cours d’utilisation.";
+"alreadyEditingDetail" = "Le brouillon reste ouvert. Choisissez un autre nom ou réessayez plus tard.";
 "save" = "Enregistrer";
 "saveAs" = "Enregistrer sous…";
 "edited" = "Modifié";
@@ -21,12 +21,13 @@
 "discardQuestion" = "Ignorer les modifications de « %@ » ?";
 "revertDetail" = "Remplacez ce brouillon par la version actuelle sur le disque. Vous pourrez annuler cette action.";
 "discardDetail" = "Effacez ce brouillon sans le fermer. Vous pourrez annuler cette action.";
-"revertFailed" = "Impossible d’ouvrir le fichier enregistré. Votre brouillon est intact.";
-"saveFailed" = "Impossible d’enregistrer votre document.";
+"revertFailed" = "Impossible d’ouvrir « %@ ». Votre brouillon reste intact.";
+"saveFailed" = "Impossible d’enregistrer « %@ ».";
+"saveConflict" = "Le fichier a été modifié ou supprimé. Vos modifications restent dans le brouillon. Enregistrez une copie pour les conserver.";
 "cancel" = "Annuler";
 "discard" = "Ne pas enregistrer";
 "closeQuestion" = "Enregistrer les modifications de « %@ » ?";
-"closeDetail" = "Les modifications non enregistrées seront perdues.";
+"closeDetail" = "Sans enregistrement, vos modifications seront perdues.";
 "format" = "Format";
 "insert" = "Insertion";
 "bold" = "Gras";

@@ -61,11 +61,11 @@ In the GitHub or Homebrew edition, choose **Optional Setup…** in Getting Start
 
 **Starting with a pull request?** On the welcome screen choose **Open Pull Request…** (⇧⌘P). You can start without opening a document. If prompted, select a [local clone](https://docs.github.com/en/repositories/creating-and-managing-repositories/cloning-a-repository) of the GitHub project or a folder inside it and click **Choose Repository**. A ZIP download has no Git history. Select the request, paste its GitHub.com URL or enter the number.
 
-If a setup step is missing, follow the instructions in the window. **Tools…** opens the checks for Git, GitHub CLI and sign-in. Return and choose **Try Again** when ready. If GitHub is offline, cancel and keep reading locally.
+If a setup step is missing, follow the instructions in the window. You can select and copy a command from the steps. **Tools…** opens the checks for Git, GitHub CLI and sign-in. Return and choose **Try Again** when ready. If GitHub is offline, cancel and keep reading locally.
 
 A package icon means the tool is installed. A checkmark means the app verified readiness or found a sign-in. Read the status beside it to see which check ran. If the Pull Requests list says a tool or sign-in is missing, choose **Open Tools…** there.
 
-**Rescan** looks on your Mac. Cancelling a rescan keeps the last results. The date under a sign-in check tells you when it ran. If you remove or replace a tool, rescan to clear the old sign-in result. Model choices appear for installed assistants. You can still revoke access if an assistant is missing. If a tool is missing, unsupported or cannot be verified, install or update the native version from its official source and rescan. A shell shortcut alone won’t work. **Installed** only means a tool was found. **Check Sign-In** runs that tool and may contact its service without sending your document. You can cancel. If the check fails, reconnect, sign in again if needed, and retry. A sign-in doesn’t establish an active subscription or remaining usage. API access can have separate charges.
+**Rescan** looks on your Mac. In **Assistant** or **Tools**, press **Escape** to stop a scan. The last results stay visible. Choose **Rescan** to start again before connecting a new assistant. The date under a sign-in check tells you when it ran. If you remove or replace a tool, rescan to clear the old sign-in result. Model choices appear for installed assistants. You can still revoke access if an assistant is missing. If a tool is missing, unsupported or cannot be verified, install or update the native version from its official source and rescan. A shell shortcut alone won’t work. **Installed** only means a tool was found. **Check Sign-In** runs that tool and may contact its service without sending your document. You can cancel. If the check fails, reconnect, sign in again if needed, and retry. A sign-in doesn’t establish an active subscription or remaining usage. API access can have separate charges.
 
 A sign-in check shows what worked at the time shown. Access can change. If you opened setup from a conversation, use **Back to Assistant**. Check the selection and send when ready.
 
@@ -197,7 +197,7 @@ While you type, **Edited** beside the filename marks unsaved work. In narrow win
 
 Choose **File → Save** (⌘S) or click **Save** in the toolbar. Save is highlighted while you have changes. After saving, the same control offers **Save As…**. If the Save dialog already shows `.md`, type just the name in the selected part. Cancel the dialog to keep working on the draft.
 
-Use **File → Save As…** (⇧⌘S) to continue editing a separate copy. If another app changed the original, save under a different name to keep both versions. Once back in **Read**, use **Back** to return to the original.
+Use **File → Save As…** (⇧⌘S) to continue editing a separate copy. If the original changed, is in use or can’t be reopened, choose **Save As…**. The app suggests a separate name. Check the folder and name before saving. Press **Escape** to keep editing without saving. Once back in **Read**, use **Back** to return to the original.
 
 To start over without leaving Edit, open the Save menu or **File**. Choose **Revert to Saved…** to reload the file from disk, or **Discard Changes…** to clear an untitled draft. Confirm the choice. Use **Undo** to recover the draft if needed.
 
@@ -260,6 +260,8 @@ Open the file filter beside **New Document** to choose what to browse.
 - **Recents** lists the last 20 documents you opened in this project. The order stays steady as you browse. Leave Recents and return to see the newest first.
 - **Favorites** lists starred documents alphabetically. Click the star to add or remove the open document. Control-click another Markdown file to add or remove it from Favorites.
 
+When two files in Recents or Favorites share a name, look below it for the folders that distinguish them. Hold the pointer over either file to see its full path. If none are available, switch to **All files**.
+
 Drag a local file from **Files** to Finder to copy it. To open another document beside your work, drop one Markdown file on the page in **Read** or **Compare**. Release it when **Open in New Tab** appears.
 
 Look for filled folder icons to find Markdown or Mermaid files, even several levels down. Other file types have quieter icons and names. Click a local `.mmd` or `.mermaid` file, or select it and press **Return**, to preview its diagram without leaving your draft.
@@ -304,13 +306,13 @@ Open a folder with **⇧⌘O**. Click **Review documents** under the folder name
 
 Watch the file count while the check runs. Choose **Stop** to interrupt the check. Use **Check again** to start a fresh check. Check the coverage before relying on the report. Expand it to see which pages were skipped or checked only in part, when names are available. Choose **Continue checking** for the next group. A quiet result can still miss a rule that uses different words.
 
-Expand a group with the arrow beside its name. Choose **Details** (ⓘ) to read the evidence. To go straight to a correction or a question, use the button beside the finding. In a narrow window these controls move below the text.
+Expand a group with the arrow beside its name. Under **Suggested fixes**, compare **Original** with **Suggested wording**. Under **Worth checking**, each instruction names its own file. Neither version is automatically right. Use the action below the text to review a correction or draft a question. Choose **Details** to inspect the evidence first.
 
 Search for a phrase or part of a path. In **All results**, matching team discussions appear after findings. You can also search by person, reply or status. Press **Return** to open the first match. Use the up and down buttons to move between results. With one page in view, choose **Expand preview** for a larger view of the highlighted text. **Back** returns to the finding in its group, even if you had closed that group. **Escape** clears the search first, then returns to the list. The filter menu includes **Links to check** and **Open tasks**. When Git changes are available, you can also filter by **Changed files and dependencies**.
 
 Try these examples in a writable copy of the fictional [Atlas folder](../Examples/Atlas/README.md).
 
-1. **Check a missing unit.** Under **Suggested fixes**, open the request timeout and click its page preview. In the enlarged view, follow the arrow from the definition in [settings.md](../Examples/Atlas/product/settings.md) to the instruction in [clarity.md](../Examples/Atlas/product/clarity.md). The definition establishes seconds. Confirm the value **30** separately. Compare the original and suggested wording. **Open draft** puts the change in an editor tab. You can undo it with **⌘Z** or save with **⌘S**. Return to the folder review to check the saved result.
+1. **Check a missing unit.** Under **Suggested fixes**, choose **Details** under the request timeout and click **Compare passages**. In the enlarged view, follow the arrow from the definition in [settings.md](../Examples/Atlas/product/settings.md) to the instruction in [clarity.md](../Examples/Atlas/product/clarity.md). The definition establishes seconds. Confirm the value **30** separately. Compare the original and suggested wording. Choose **Open draft** to see the change in an editor tab. In the correction sheet, **Return** does the same. You can undo it with **⌘Z** or save with **⌘S**. Return to the folder review to check the saved result.
 2. **Decide which instruction applies.** Search **Worth checking** for “export timeout”. Choose **Review options** to prepare a correction. The pilot says **10 seconds** and the console settings say **20 seconds**. Check the context before changing either file. Choose **Draft a question**, check the suggested question and ask whether the pilot has an exception. Choose **Private comment** to keep it on this Mac, or **In this folder** to save a discussion. Check the names and **Markdown preview** before saving a discussion.
 3. **Follow an existing task.** Under **Open tasks**, search for “evening shift” and choose **Open task**. The duty lead already has a task in [tasks.md](../Examples/Atlas/tasks.md). Opening it leaves the checkbox unchanged.
 

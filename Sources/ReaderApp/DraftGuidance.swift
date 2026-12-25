@@ -22,9 +22,10 @@ final class DraftGuidance {
     private let fix: KnowledgeFix?
     private let bar = NSTitlebarAccessoryViewController()
     private let action = NSButton()
+    private let symbol = NSImageView()
     private let message = NSTextField(labelWithString: "")
     private var verification: Task<Void, Never>?
-    private let progress = NSProgressIndicator()
+    private let progress = NSProgressIndicator.smallSpinner()
     enum Status: String { case unsaved, checking, verified, recheck, saved, reverted }
     private(set) var status = Status.unsaved
     private(set) var recordedTopic: String?
@@ -46,15 +47,14 @@ final class DraftGuidance {
         close.action = #selector(dismiss)
         close.widthAnchor.constraint(equalToConstant: ReaderChrome.actionSize).isActive = true
         close.heightAnchor.constraint(equalToConstant: ReaderChrome.actionSize).isActive = true
-        progress.style = .spinning
-        progress.controlSize = .small
-        progress.isDisplayedWhenStopped = false
-        progress.setAccessibilityLabel(knowledgeFixString("checking"))
         progress.sizeToFit()
+        symbol.setAccessibilityElement(false)
+        symbol.setContentCompressionResistancePriority(.required, for: .horizontal)
         action.setContentHuggingPriority(.required, for: .horizontal)
         action.setContentCompressionResistancePriority(.required, for: .horizontal)
-        message.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        let stack = NSStackView(views: [progress, message, action, close])
+        // Keep the action with the message. Only the space before Dismiss grows.
+        message.setContentHuggingPriority(.defaultHigh, for: .horizontal)
+        let stack = NSStackView(views: [progress, symbol, message, action, NSView(), close])
         stack.spacing = ReaderChrome.gap
         stack.edgeInsets = NSEdgeInsets(top: 0, left: 16, bottom: 0, right: 12)
         stack.distribution = .fill
@@ -92,28 +92,50 @@ final class DraftGuidance {
 
     private func show(_ state: Status) {
         status = state
+        let text = knowledgeFixString(state.rawValue)
+        message.stringValue = text
+        message.toolTip = text
+        message.setAccessibilityLabel(text)
+        message.setAccessibilityHelp(nil)
         if state == .unsaved, let recordedTopic {
-            message.stringValue = String(format: suggestionString("recorded"), "⁨" + recordedTopic + "⁩")
-            message.toolTip = message.stringValue + "\n" + knowledgeFixString(state.rawValue)
-        } else {
-            message.stringValue = knowledgeFixString(state.rawValue)
-            message.toolTip = message.stringValue
+            // A comment's topic can quote the original, now superseded, instruction.
+            let origin = String(format: suggestionString("recorded"), "⁨" + recordedTopic + "⁩")
+            message.toolTip = text + "\n" + origin
+            message.setAccessibilityHelp(origin)
         }
-        message.setAccessibilityLabel(message.toolTip)
-        if state == .checking { progress.startAnimation(nil) } else { progress.stopAnimation(nil) }
-        progress.isHidden = state != .checking
+        let icon: String
         let title: String?
         switch state {
-        case .unsaved: title = writingString("save")
-        case .checking, .reverted: title = nil
-        case .recheck: title = decisionString("retry")
+        case .unsaved:
+            icon = "pencil"
+            title = writingString("save")
+        case .checking, .reverted:
+            icon = "doc"
+            title = nil
+        case .recheck:
+            icon = "exclamationmark.triangle"
+            title = decisionString("retry")
         case .verified, .saved:
+            icon = "checkmark.circle"
             title =
                 writer?.reviewPull != nil && writer?.readerOwner?.canUpdatePullRequest == true
                 ? proposalReviewString("title") : nil
         }
+        symbol.image = NSImage(systemSymbolName: icon, accessibilityDescription: nil)
+        symbol.contentTintColor =
+            state == .recheck ? .systemOrange : state == .verified ? .systemGreen : .secondaryLabelColor
         action.title = title ?? ""
         action.isHidden = title == nil
+        updateProgress()
+    }
+
+    func updateProgress() {
+        let saving = writer?.isSaving == true
+        let checking = status == .checking
+        let active = saving || checking
+        action.isEnabled = !active
+        symbol.isHidden = active || group != nil
+        progress.indicate(saving ? writingString("save") : checking ? knowledgeFixString("checking") : nil)
     }
 
     @objc private func advance() {

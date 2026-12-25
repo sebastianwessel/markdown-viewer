@@ -315,13 +315,18 @@ final class AssistantProposalReview: ObservableObject {
                     Button(assistantString(model.checking ? "Stop" : "Cancel")) {
                         if model.checking { model.stopChecking() } else { model.close() }
                     }.keyboardShortcut(.cancelAction)
-                    Button(
-                        model.isCheckpoint
-                            ? proposalReviewString("include") : proposalReviewString("apply", model.anchors.count)
-                    ) { model.close(.OK) }
-                    .buttonStyle(.borderedProminent).disabled(!model.canConfirm)
+                    Button(confirmationTitle) { model.close(.OK) }
+                        .buttonStyle(.borderedProminent)
+                        .keyboardShortcut(model.isCheckpoint || model.commentTopic != nil ? nil : .defaultAction)
+                        .disabled(!model.canConfirm)
                 }
             }.padding(16)
+        }
+
+        private var confirmationTitle: String {
+            if model.isCheckpoint { return proposalReviewString("include") }
+            let count = model.anchors.count
+            return count == 1 ? proposalReviewString("draft") : proposalReviewString("apply", count)
         }
 
         private func page(_ file: File) -> some View {

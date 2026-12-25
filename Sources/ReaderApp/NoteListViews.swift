@@ -154,7 +154,9 @@ final class SidebarSummaryCell: NSTableCellView {
         status.warning = warning != nil
         status.needsLayout = true
         toolTip = help
-        setAccessibilityLabel(title + ", " + self.detail.stringValue)
+        // The narrow warning replaces the visual subtitle only. Preserve
+        // the revision and the reason a passage cannot be opened.
+        setAccessibilityLabel(title + ", " + detail)
         setAccessibilityHelp(help)
     }
 }

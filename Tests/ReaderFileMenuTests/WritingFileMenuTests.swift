@@ -245,4 +245,39 @@ final class WritingFileMenuTests: XCTestCase {
         XCTAssertTrue(writer.hasChanges)
         XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
     }
+
+    func testConflictOffersAnUnusedCopyAndCancellingLeavesBothVersionsIntact() async throws {
+        let url = try fixture()
+        let folder = url.deletingLastPathComponent()
+        let sibling = folder.appendingPathComponent("Runbook 2.md")
+        try Data("Another copy".utf8).write(to: sibling)
+        let reader = try ReaderWindow(url: url)
+        defer { reader.close() }
+        let window = try XCTUnwrap(reader.window)
+        let writers = WritingSessions()
+        let writer = writers.show(try MarkdownDraft(contentsOf: url), owner: reader)
+        window.makeKeyAndOrderFront(nil)
+        try await waitUntil { window.isVisible && writer.canPerformCommands }
+        writer.editor.insertText("Local ", replacementRange: NSRange(location: 2, length: 0))
+        try Data("Other changes".utf8).write(to: url, options: .atomic)
+        var saved: Bool?
+        writer.save(asCopy: false) { saved = $0 }
+        try await waitUntil { window.attachedSheet != nil }
+        let conflict = try XCTUnwrap(window.attachedSheet)
+        let saveAs = try XCTUnwrap(conflict.defaultButtonCell?.controlView as? NSButton)
+        XCTAssertEqual(saveAs.title, writingString("saveAs"))
+        saveAs.performClick(nil)
+        try await waitUntil { window.attachedSheet is NSSavePanel }
+        let panel = try XCTUnwrap(window.attachedSheet as? NSSavePanel)
+        XCTAssertEqual(panel.nameFieldStringValue, "Runbook 3.md")
+        XCTAssertNil(saved)
+        panel.cancel(nil)
+        try await waitUntil { saved == false && writer.canPerformCommands }
+        XCTAssertTrue(writer.hasChanges)
+        XCTAssertEqual(writer.editor.string, "# Local Atlas\n")
+        XCTAssertEqual(writer.draft.fileURL, url)
+        XCTAssertEqual(try Data(contentsOf: url), Data("Other changes".utf8))
+        XCTAssertEqual(try Data(contentsOf: sibling), Data("Another copy".utf8))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: folder.appendingPathComponent("Runbook 3.md").path))
+    }
 }

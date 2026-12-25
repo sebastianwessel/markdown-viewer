@@ -19,21 +19,28 @@ struct ReaderWelcome: View {
     @State private var skipped = false
     @FocusState private var openFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private var showsFirstSteps: Bool { firstSteps && !skipped && !folder }
 
     var body: some View {
         GeometryReader { area in
             let wide = area.size.width >= 660
-            let compact = !wide && area.size.height < 400
+            // A short, wide reader has just as little vertical space as a narrow one.
+            let compact = area.size.height < 400
             let layout =
-                wide ? AnyLayout(HStackLayout(spacing: 48)) : AnyLayout(VStackLayout(spacing: compact ? 16 : 28))
+                wide
+                ? AnyLayout(HStackLayout(spacing: 48))
+                : AnyLayout(VStackLayout(spacing: compact ? ReaderChrome.gap : 28))
             ScrollView {
                 layout {
-                    actions(compact: compact).frame(maxWidth: 260).accessibilityElement(children: .contain)
-                    if firstSteps && !skipped && !folder {
-                        tips.frame(maxWidth: 310).accessibilityElement(children: .contain)
+                    actions(compact: compact)
+                        .controlSize(compact ? .regular : .large)
+                        .frame(maxWidth: 260).accessibilityElement(children: .contain)
+                    if showsFirstSteps {
+                        tips(compact: compact).frame(maxWidth: 310).accessibilityElement(children: .contain)
                     }
                 }
-                .padding(20)
+                .padding(.horizontal, 20)
+                .padding(.vertical, compact ? ReaderChrome.inset : 20)
                 .frame(maxWidth: .infinity, minHeight: area.size.height)
             }
             .scrollBounceBehavior(.basedOnSize)
@@ -67,6 +74,8 @@ struct ReaderWelcome: View {
                 .focused($openFocused)
             if let resume {
                 action(resume.label, "clock.arrow.circlepath", resume.action)
+                    .lineLimit(1).truncationMode(.middle)
+                    .help(resume.label)
                     .accessibilityIdentifier("resumeDocument")
             }
             action(writingString("newDocument"), "square.and.pencil", new)
@@ -77,6 +86,21 @@ struct ReaderWelcome: View {
                     .accessibilityIdentifier("openPullRequest")
                     .help(PullRequestWorkspace.Action.open.title + " (⇧⌘P)")
             #endif
+            if showsFirstSteps {
+                Button(action: setup) {
+                    #if APP_STORE
+                        let title = assistantString("Assistant")
+                    #else
+                        let title = welcomeString("setup")
+                    #endif
+                    Label(title, systemImage: "gearshape")
+                        .frame(minHeight: ReaderChrome.actionSize)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.link)
+                .controlSize(.regular)
+                .accessibilityIdentifier("welcomeSetup")
+            }
         }
         .multilineTextAlignment(.center)
     }
@@ -91,11 +115,11 @@ struct ReaderWelcome: View {
             .padding(.horizontal, ReaderChrome.gap)
             .frame(maxWidth: .infinity, minHeight: ReaderChrome.actionSize, alignment: .leading)
             .contentShape(Rectangle())
-        }.controlSize(.large)
+        }
     }
 
-    private var tips: some View {
-        VStack(alignment: .leading, spacing: 18) {
+    private func tips(compact: Bool) -> some View {
+        VStack(alignment: .leading, spacing: compact ? ReaderChrome.gap : 18) {
             HStack {
                 Text(welcomeString("title")).font(.title3.bold()).accessibilityAddTraits(.isHeader)
                 Spacer()
@@ -111,6 +135,7 @@ struct ReaderWelcome: View {
                 .keyboardShortcut(.cancelAction)
                 .help(welcomeString("revisit"))
                 .accessibilityIdentifier("skipFirstSteps")
+                .accessibilityLabel(welcomeString("skip") + " · " + welcomeString("title"))
                 .accessibilityHint(welcomeString("revisit"))
             }
             tip("read", "book")
@@ -120,15 +145,6 @@ struct ReaderWelcome: View {
                 tip("review", ReaderWorkspaceDestination.reviews.symbol)
             #endif
             tip("assistant", "sparkles")
-            Button(action: setup) {
-                #if APP_STORE
-                    Label(assistantString("Assistant"), systemImage: "gearshape")
-                #else
-                    Label(welcomeString("setup"), systemImage: "gearshape")
-                #endif
-            }
-            .accessibilityIdentifier("welcomeSetup")
-            .controlSize(.large)
         }
     }
 

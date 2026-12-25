@@ -80,17 +80,22 @@ final class WorkspaceFileTests: XCTestCase {
         let editor = try XCTUnwrap(rename.firstResponder as? NSTextView)
         let stem = (editor.string as NSString).range(of: "Hours")
         try await wait { editor.selectedRange() == stem }
-        editor.insertText("Hours:Closed", replacementRange: stem)
         let button = try XCTUnwrap(
             controls.compactMap { $0 as? NSButton }.first { $0.title == localized("rename", table: "FileActions") })
-        button.performClick(nil)
-        try await wait { window.attachedSheet != nil && window.attachedSheet !== rename }
-        let retry = try XCTUnwrap(window.attachedSheet)
-        let fields = try await inspect(retry, named: "workspace-rename-invalid").compactMap { $0 as? NSTextField }
+        XCTAssertFalse(button.isEnabled)
+        editor.insertText("Hours:Closed", replacementRange: stem)
+        XCTAssertFalse(button.isEnabled)
+        XCTAssertTrue(window.attachedSheet === rename)
+        let fields = try await inspect(rename, named: "workspace-rename-invalid").compactMap { $0 as? NSTextField }
         let warning = WorkspaceFile.Failure.invalidName.localizedDescription
         XCTAssertTrue(fields.contains { $0.stringValue.contains(warning) })
         XCTAssertTrue(fields.contains { $0.isEditable && $0.stringValue == "Hours:Closed.md" })
-        try await escape(retry)
+        XCTAssertTrue(rename.firstResponder === editor)
+        editor.insertText(" - ", replacementRange: (editor.string as NSString).range(of: ":"))
+        XCTAssertTrue(button.isEnabled)
+        XCTAssertEqual(editor.string, "Hours - Closed.md")
+        try await captureExploreWindow(rename, named: "workspace-rename-corrected")
+        try await escape(rename)
 
         actions.request(.trash, url: file, from: reader)
         try await wait { window.attachedSheet != nil }

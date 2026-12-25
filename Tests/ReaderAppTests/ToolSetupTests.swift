@@ -9,6 +9,9 @@ final class ToolSetupTests: XCTestCase {
         _ = NSApplication.shared
         let settings = ReaderSettings()
         settings.scan = { (.available, []) }
+        #if !APP_STORE
+            settings.toolSetup = ToolSetup(scan: { [:] })
+        #endif
         settings.showSetup()
         defer { settings.window.close() }
         #if APP_STORE
@@ -62,6 +65,15 @@ final class ToolSetupTests: XCTestCase {
             XCTAssertEqual(probes, 2)
         }
 
+        private func pressEscape(in window: NSWindow) throws {
+            let escape = try XCTUnwrap(
+                NSEvent.keyEvent(
+                    with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                    windowNumber: window.windowNumber, context: nil, characters: "\u{1b}",
+                    charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53))
+            XCTAssertTrue(window.performKeyEquivalent(with: escape))
+        }
+
         func testReturnFromSetupKeepsSelectedPassageAndDraftWithoutSending() async throws {
             _ = NSApplication.shared
             let defaults = try XCTUnwrap(UserDefaults(suiteName: UUID().uuidString))
@@ -95,9 +107,36 @@ final class ToolSetupTests: XCTestCase {
             XCTAssertTrue(assistant.prepareDraft("What should I do?"))
             let settings = ReaderSettings(preferences: ReadingPreferences(defaults: defaults))
             settings.scan = { (.unsupported, [codex]) }
-            settings.toolSetup = ToolSetup(scan: { [:] })
+            var pending: CheckedContinuation<Void, Never>?
+            var retry = false
+            settings.toolSetup = ToolSetup(scan: {
+                if !retry { await withCheckedContinuation { pending = $0 } }
+                return [
+                    .git: .init(.installed), .github: .init(.installed),
+                    .codex: .init(.installed, source: .standalone), .claude: .init(.missing),
+                ]
+            })
             settings.showSetup(returningTo: assistant)
             XCTAssertFalse(assistant.panel.submit.isEnabled)
+            let window = settings.window
+            window.setFrameAutosaveName("")
+            window.setContentSize(window.contentMinSize)
+            while pending == nil { await Task.yield() }
+            defer { pending?.resume() }
+            window.contentView?.layoutSubtreeIfNeeded()
+            try await captureExploreWindow(window, named: "settings-tools-scanning")
+            try pressEscape(in: window)
+            XCTAssertTrue(settings.toolSetup.scanStopped)
+            XCTAssertTrue(settings.toolSetup.states.isEmpty)
+            try await captureExploreWindow(window, named: "settings-tools-stopped")
+            pending?.resume()
+            pending = nil
+            retry = true
+            settings.toolSetup.rescan()
+            while settings.toolSetup.scanning { await Task.yield() }
+            XCTAssertFalse(settings.toolSetup.scanStopped)
+            XCTAssertEqual(settings.toolSetup.states[.codex]?.status, .installed)
+            try await captureExploreWindow(window, named: "settings-tools-return")
             assistant.services.discover = { [codex] }
             let resume = try XCTUnwrap(settings.toolSetup.returnToAssistant)
             resume()
@@ -206,6 +245,9 @@ final class ToolSetupTests: XCTestCase {
             model.check(.github)
             while model.checking != nil { await Task.yield() }
             XCTAssertEqual(model.states[.github]?.status, .signedIn)
+            window.setFrameAutosaveName("")
+            window.setContentSize(window.contentMinSize)
+            try await captureExploreWindow(window, named: "settings-tools-recovered-compact")
             XCTAssertEqual(model.lastChecks[.codex]?.at, previous.at)
             XCTAssertEqual(model.states[.claude]?.status, .unverified)
             XCTAssertEqual(probes, [.codex, .github, .github])
@@ -255,12 +297,23 @@ final class ToolSetupTests: XCTestCase {
             let scan = try XCTUnwrap(settings.discovery)
             while pending == nil { await Task.yield() }
             defer { pending?.resume() }
-            XCTAssertFalse(rescan.isEnabled)
+            XCTAssertTrue(rescan.isEnabled)
+            XCTAssertEqual(rescan.title, localized("cancelCheck", table: "Settings"))
             XCTAssertFalse(model.isEnabled)
             try await captureExploreWindow(window, named: "settings-assistant-waiting")
+            try pressEscape(in: window)
+            XCTAssertNil(settings.discovery)
+            XCTAssertFalse(model.isEnabled)
+            XCTAssertEqual(rescan.title, assistantString("Rescan"))
             pending?.resume()
             pending = nil
             await scan.value
+            XCTAssertEqual(settings.toolSetup.lastChecks[.codex]?.at, checked.at)
+            XCTAssertFalse(model.isEnabled)
+            try await captureExploreWindow(window, named: "settings-assistant-stopped")
+            settings.scan = { (.available, []) }
+            rescan.performClick(nil)
+            await (try XCTUnwrap(settings.discovery)).value
             content.layoutSubtreeIfNeeded()
             try await captureExploreWindow(window, named: "settings-assistant-removed")
             XCTAssertNil(settings.toolSetup.lastChecks[.codex])

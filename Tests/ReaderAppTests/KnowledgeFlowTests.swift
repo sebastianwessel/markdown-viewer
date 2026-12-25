@@ -492,23 +492,25 @@ extension KnowledgeFlowTests {
         let proposed = try XCTUnwrap(review.snapshot?.fixes.first)
         XCTAssertEqual(first.source.url, origin)
         XCTAssertEqual(first.related.first?.url.lastPathComponent, "settings.md")
-        if ProcessInfo.processInfo.environment["KNOWLEDGE_CAPTURES"] != nil {
-            try await Task.sleep(for: .milliseconds(210))
-            try capture(owner, "start")
-        }
+        try await captureExploreWindow(host, named: "atlas-findings")
         review.selection = first.id
-        if ProcessInfo.processInfo.environment["KNOWLEDGE_CAPTURES"] != nil {
-            try await Task.sleep(for: .milliseconds(210))
-            try capture(owner, "clarify")
-        }
+        try await captureExploreWindow(host, named: "atlas-fix")
         review.act(on: first)
         try await wait { host.attachedSheet != nil }
         let sheet = try XCTUnwrap(host.attachedSheet)
         XCTAssertEqual(sheet.title, proposalReviewString("title"))
-        host.endSheet(sheet, returnCode: .OK)
+        try await captureExploreWindow(sheet, named: "atlas-review-draft")
+        sheet.contentView?.layoutSubtreeIfNeeded()
+        let confirm = try XCTUnwrap(
+            NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                windowNumber: sheet.windowNumber, context: nil, characters: "\r",
+                charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36))
+        XCTAssertTrue(sheet.performKeyEquivalent(with: confirm), "Return opens the reviewed draft")
         try await wait { opened?.writer?.hasChanges == true }
         let writer = try XCTUnwrap(opened?.writer)
         XCTAssertTrue(writer.editor.string.contains("Set the request timeout to 30 seconds."))
+        try await captureExploreWindow(XCTUnwrap(opened?.window), named: "atlas-edit-draft")
         XCTAssertEqual(try Data(contentsOf: origin), first.source.bytes)
         let undo = try XCTUnwrap(writer.editor.undoManager)
         undo.undo()
@@ -539,6 +541,7 @@ extension KnowledgeFlowTests {
         XCTAssertFalse(try XCTUnwrap(review.preparedRepair(for: disagreement, matching: report)).options.isEmpty)
         XCTAssertTrue(disagreement.source.quote.contains("10 seconds"))
         XCTAssertTrue(disagreement.related.contains { $0.quote.contains("20 seconds") })
+        try await captureExploreWindow(host, named: "atlas-different-rules")
         review.query = "evening shift"
         let task = try XCTUnwrap(review.issues.first)
         XCTAssertEqual(task.primaryAction, "openTask")

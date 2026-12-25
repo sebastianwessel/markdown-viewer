@@ -232,7 +232,6 @@ struct EvidencePages: View {
             }.joined(separator: " · ")
         let full = files.map { "⁨" + path($0) + "⁩" }.joined(separator: " · ")
         let description = [suggestion, full].compactMap { $0 }.joined(separator: "\n")
-        let hint = fix == nil ? "" : fixAction?.title ?? knowledgeString("fix")
         let ink = appearance == .dark ? Color.white : Color.black
         return Button {
             expand()
@@ -257,9 +256,8 @@ struct EvidencePages: View {
         }
         .buttonStyle(.plain)
         .reviewHover(radius: 14)
-        .help((hint.isEmpty ? title : title + " · " + hint) + "\n" + description)
+        .help(title + "\n" + description)
         .accessibilityLabel(title + ", " + description)
-        .accessibilityHint(hint)
         .accessibilityIdentifier("EvidenceExpand")
     }
 
@@ -648,6 +646,7 @@ struct EvidenceButton: NSViewRepresentable {
 
     func updateNSView(_ button: Button, context: Context) {
         button.title = action.title
+        button.setAccessibilityLabel(action.title)
         button.image = NSImage(systemSymbolName: action.symbol, accessibilityDescription: nil)
         button.identifier = .init(isFix ? "EvidenceReviewFix" : "EvidenceNext")
         button.setAccessibilityIdentifier(button.identifier?.rawValue)

@@ -131,7 +131,10 @@ struct FolderReviewPane: InspectorAppearance {
                 }.buttonStyle(.plain).foregroundStyle(linkColor).reviewHover().help(model.filterTitle)
                 Spacer(minLength: 4)
                 if visible.count > 1 {
-                    Text(verbatim: "\(index + 1) / \(visible.count)").monospacedDigit().foregroundStyle(detail)
+                    Text(
+                        verbatim: String.localizedStringWithFormat(overviewString("position"), index + 1, visible.count)
+                    )
+                    .monospacedDigit().foregroundStyle(detail)
                     HStack(spacing: 0) {
                         ReviewIconButton(title: knowledgeString("previous"), symbol: "chevron.up") {
                             model.advance(from: item, forward: false)
@@ -296,6 +299,7 @@ struct FolderReviewPane: InspectorAppearance {
                 .focused($filtering)
                 .onAppear { filtering = true }
                 .onSubmit {
+                    guard !model.checking, !model.checkingPassage else { return }
                     if let first = model.issues.first {
                         model.selection = first.id
                         scrollID = first.id
@@ -357,15 +361,18 @@ struct FolderReviewPane: InspectorAppearance {
                 .foregroundStyle(issue.kind.tint).frame(width: 18)
             VStack(alignment: .leading, spacing: 4) {
                 if let fix = model.correction(for: issue) {
-                    Text(verbatim: fix.replacement).fontWeight(.medium).lineLimit(3)
-                } else if issue.kind == .changedCopy {
-                    ComparedInstructions(first: issue.source.quote, second: issue.related.first?.quote)
-                        .equatable().lineLimit(2)
+                    ComparedInstructions(fix: fix).equatable().lineLimit(3)
+                    caption(subtitle(issue, status: status))
+                } else if issue.kind == .changedCopy, let other = issue.related.first {
+                    ComparedInstructions(
+                        firstLabel: location(issue.source), first: issue.source.quote,
+                        secondLabel: location(other), second: other.quote
+                    ).equatable().lineLimit(3)
+                    if let status { caption(status) }
                 } else {
                     Text(verbatim: issue.title).fontWeight(.medium).lineLimit(3)
+                    caption(subtitle(issue, status: status))
                 }
-                Text(verbatim: subtitle(issue, status: status)).font(.callout).foregroundStyle(detail)
-                    .lineLimit(1).truncationMode(.middle)
             }
             .foregroundStyle(ink)
             .multilineTextAlignment(.leading)
@@ -388,21 +395,34 @@ struct FolderReviewPane: InspectorAppearance {
                     .accessibilityLabel(action.title + " · " + issue.title)
                 }
             }
-            ReviewIconButton(title: localized("Details"), symbol: "info.circle") {
+            Button {
                 model.selection = issue.id
+            } label: {
+                Label(localized("Details"), systemImage: "info.circle")
+                    .padding(.horizontal, 4)
+                    .frame(minHeight: ReaderChrome.actionSize).contentShape(Rectangle())
             }
-            .font(.title3).foregroundStyle(detail)
+            .buttonStyle(.plain).foregroundStyle(linkColor).reviewHover()
             .accessibilityLabel(localized("Details") + " · " + issue.title)
             .accessibilityIdentifier("ReviewResult." + issue.kind.rawValue)
         }
+        .disabled(model.checking || model.checkingPassage)
+    }
+
+    private func caption(_ title: String) -> some View {
+        Text(verbatim: title).font(.callout).foregroundStyle(detail)
+            .lineLimit(1).truncationMode(.middle).help(title)
+    }
+
+    private func location(_ passage: RelatedPassage) -> String {
+        let path = model.path(passage)
+        guard let line = passage.sourceLine else { return path }
+        return path + " · " + proposalReviewString("line", line)
     }
 
     private func subtitle(_ issue: KnowledgeIndex.Issue, status: String?) -> String {
         let caption = status ?? knowledgeString(issue.kind.rawValue)
         let path = model.path(issue.source)
-        if issue.kind == .changedCopy, let other = issue.related.first {
-            return [status, path, model.path(other)].compactMap { $0 }.joined(separator: " · ")
-        }
         if caption == knowledgeString(issue.group.rawValue) { return path }
         return caption + " · " + path
     }
@@ -444,14 +464,12 @@ struct FolderReviewPane: InspectorAppearance {
                 Text(verbatim: item.kind == .changedCopy ? maintenanceString("checkScope") : knowledgeString("unit"))
                     .foregroundStyle(detail).fixedSize(horizontal: false, vertical: true)
             }
-            ReviewCardActions { actions(item, status: status) }
             let fix = status == nil ? model.correction(for: item) : nil
             if let fix {
-                VStack(alignment: .leading, spacing: 6) {
-                    ReviewPassage(text: fix.source.quote, added: false)
-                    ReviewPassage(text: fix.replacement, added: true)
-                }.reviewCard(selected: false)
+                ComparedInstructions(fix: fix).equatable().reviewCard(selected: false)
             }
+            ReviewCardActions { actions(item, status: status) }
+                .disabled(model.checking || model.checkingPassage)
             EvidencePages(
                 source: item.source, related: item.related, path: model.path,
                 suppliesDefinition: fix != nil, fix: fix,
@@ -499,46 +517,54 @@ struct FolderReviewPane: InspectorAppearance {
     }
 }
 
-/// Let translated action labels keep their intrinsic width. Below a readable
-/// column of text, move the controls underneath the passage.
+/// Headings disclose groups. Results are readable, with independent actions
+/// immediately below the text even when the report has room to spread out.
 struct ReviewResultRow<Statement: View, Actions: View>: View {
-    @ScaledMetric(relativeTo: .body) private var statementWidth: CGFloat = 260
     var actionInset: CGFloat = 0
     @ViewBuilder let statement: () -> Statement
     @ViewBuilder let actions: () -> Actions
 
     var body: some View {
-        let content = statement().frame(idealWidth: statementWidth, maxWidth: .infinity, alignment: .leading)
-        let controls = HStack(spacing: ReaderChrome.gap) { actions() }
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 12) {
-                content
-                controls.fixedSize()
-            }
-            VStack(alignment: .leading, spacing: 6) {
-                content
-                controls.padding(.leading, actionInset)
-            }
-        }
-        .padding(.vertical, 7)
+        VStack(alignment: .leading, spacing: ReaderChrome.gap) {
+            statement()
+            ReviewCardActions { actions() }.padding(.leading, actionInset)
+        }.reviewCard(selected: false)
     }
 }
 
+/// A proposed correction has a direction. Two sources in disagreement do not.
+/// Keep each label alongside its own quote in either reading direction.
 private struct ComparedInstructions: View, Equatable {
+    let firstLabel: String
     let first: String
-    let second: String?
+    let secondLabel: String
+    let second: String
 
     var body: some View {
-        if let second {
-            let a = AttributedString(first)
-            let b = AttributedString(second)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(emphasizing(a, against: b))
-                Text(emphasizing(b, against: a))
+        let a = AttributedString(first)
+        let b = AttributedString(second)
+        let original = passage(firstLabel, emphasizing(a, against: b))
+        let counterpart = passage(secondLabel, emphasizing(b, against: a))
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .top, spacing: ReaderChrome.inset) {
+                original
+                counterpart
             }
-        } else {
-            Text(verbatim: first)
+            VStack(alignment: .leading, spacing: ReaderChrome.gap) {
+                original
+                counterpart
+            }
         }
+    }
+
+    private func passage(_ title: String, _ quote: AttributedString) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(verbatim: title).font(.callout.weight(.medium)).foregroundStyle(.secondary)
+                .lineLimit(1).truncationMode(.middle).help(title)
+            Text(quote).fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(idealWidth: 240, maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
     }
 
     private func emphasizing(_ line: AttributedString, against other: AttributedString) -> AttributedString {
@@ -546,6 +572,15 @@ private struct ComparedInstructions: View, Equatable {
         var result = line
         result[span].inlinePresentationIntent = .stronglyEmphasized
         return result
+    }
+}
+
+extension ComparedInstructions {
+    fileprivate init(fix: KnowledgeFix) {
+        self.init(
+            firstLabel: suggestionString("before"), first: fix.source.quote,
+            secondLabel: suggestionString("after"), second: fix.replacement
+        )
     }
 }
 

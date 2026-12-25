@@ -70,7 +70,7 @@ final class FileCell: NSTableCellView {
         let label = NSTextField(labelWithString: "")
         label.lineBreakMode = .byTruncatingMiddle
         subtitle.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
-        subtitle.lineBreakMode = .byTruncatingTail
+        subtitle.lineBreakMode = .byTruncatingMiddle
         let labels = NSStackView(views: [label, subtitle])
         labels.orientation = .vertical
         labels.alignment = .leading

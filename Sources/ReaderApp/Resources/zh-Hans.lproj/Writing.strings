@@ -10,8 +10,8 @@
 "mode" = "编辑模式";
 "liveHelp" = "键入时显示格式。切换到“源码”查看所有标记。";
 "sourceHelp" = "显示所有 Markdown 语法";
-"alreadyEditing" = "此文件已打开进行编辑。";
-"alreadyEditingDetail" = "请完成另一篇文稿的编辑，或选择其他名称。";
+"alreadyEditing" = "“%@”正在使用中。";
+"alreadyEditingDetail" = "草稿仍处于打开状态。请换个名称，或稍后重试。";
 "save" = "存储";
 "saveAs" = "存储为…";
 "edited" = "已编辑";
@@ -21,12 +21,13 @@
 "discardQuestion" = "要放弃对“%@”的更改吗？";
 "revertDetail" = "用磁盘上的当前文件替换此草稿。你可以撤销此操作。";
 "discardDetail" = "清空草稿并保持打开。你可以撤销此操作。";
-"revertFailed" = "无法打开已存储的文件。草稿未更改。";
-"saveFailed" = "无法存储文稿。";
+"revertFailed" = "无法打开“%@”。草稿未更改。";
+"saveFailed" = "无法存储“%@”。";
+"saveConflict" = "文件已更改或移除。你的编辑内容仍在草稿中。请存储副本以保留这些更改。";
 "cancel" = "取消";
 "discard" = "不存储";
 "closeQuestion" = "要存储对“%@”的更改吗？";
-"closeDetail" = "未存储的更改将丢失。";
+"closeDetail" = "若不存储，你的更改将会丢失。";
 "format" = "格式";
 "insert" = "插入";
 "bold" = "粗体";

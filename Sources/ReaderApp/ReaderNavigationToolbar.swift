@@ -119,6 +119,9 @@ final class ReaderNavigationToolbar: NSObject {
         let item = NSToolbarItemGroup(
             itemIdentifier: identifier, images: images, selectionMode: .momentary,
             labels: labels, target: self, action: #selector(navigate(_:)))
+        // A collapsed pop-up can be wider than both chevrons when Back
+        // names a return destination. Let the pair overflow as a unit.
+        item.controlRepresentation = .expanded
         item.label = localized("History")
         item.paletteLabel = item.label
         item.isNavigational = true

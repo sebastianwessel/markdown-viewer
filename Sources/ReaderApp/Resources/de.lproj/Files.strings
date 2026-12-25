@@ -2,3 +2,4 @@
 "trash" = "In den Papierkorb legen";
 "copyPath" = "Pfadname kopieren";
 "keyboardHelp" = "Wähle eine Markdown-Datei zum Lesen aus. Mit der Eingabetaste benennst du eine lokale Markdown-Datei um oder zeigst ein Mermaid-Diagramm an. Mit ⌥⌘C kopierst du den Dateipfad.";
+"shortcutsUnavailable" = "Dateien nicht verfügbar. Wähle „Alle Dateien“.";

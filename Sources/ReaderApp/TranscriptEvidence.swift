@@ -79,33 +79,58 @@ private struct DecisionControls: View {
             Label(suggestionString("declined"), systemImage: "minus.circle").foregroundStyle(detail)
             Button(suggestionString("restore"), action: decision.toggleDeclined)
                 .accessibilityIdentifier("SuggestionRestore")
-        } else {
+        } else if decision.destination.isReview {
             ReviewCardActions {
-                EvidenceButton(action: action, isFix: true, activate: action.perform)
-                    .fixedSize()
-                    .accessibilityHint(
-                        decision.destination.isReview ? decision.fix.replacement : suggestionString("draft"))
-                if !decision.destination.isReview {
-                    Button(suggestionString("adjust"), systemImage: "pencil") { decision.customize(later: false) }
-                        .accessibilityIdentifier("SuggestionAdjust")
-                }
+                accept
+                decline
             }
-            ReviewCardActions {
-                if !decision.destination.isReview {
-                    if let topic = decision.savedTopic {
-                        Label(suggestionString("added"), systemImage: "checkmark.bubble")
-                            .foregroundStyle(detail)
-                            .help(suggestionString("added") + " · " + topic)
-                            .accessibilityValue(topic)
-                    } else {
-                        option("later", symbol: "bubble.left", id: "SuggestionLater") {
-                            decision.customize(later: true)
-                        }
+        } else {
+            // Both rows share a column boundary, even when the translation or
+            // the saved state changes the width of one of their labels.
+            ViewThatFits(in: .horizontal) {
+                Grid(alignment: .leading, horizontalSpacing: ReaderChrome.inset, verticalSpacing: ReaderChrome.gap) {
+                    GridRow {
+                        accept
+                        adjust
                     }
+                    GridRow {
+                        comments
+                        decline
+                    }
+                }.fixedSize()
+                VStack(alignment: .leading, spacing: ReaderChrome.gap) {
+                    accept
+                    adjust
+                    comments
+                    decline
                 }
-                option("decline", symbol: "minus.circle", id: "SuggestionDecline", action: decision.toggleDeclined)
             }
         }
+    }
+
+    private var accept: some View {
+        EvidenceButton(action: action, isFix: true, activate: action.perform)
+            .fixedSize()
+            .accessibilityHint(decision.destination.isReview ? decision.fix.replacement : suggestionString("draft"))
+    }
+
+    private var adjust: some View {
+        option("adjust", symbol: "pencil", id: "SuggestionAdjust") { decision.customize(later: false) }
+    }
+
+    @ViewBuilder private var comments: some View {
+        if let topic = decision.savedTopic {
+            Label(suggestionString("added"), systemImage: "checkmark.bubble")
+                .foregroundStyle(detail)
+                .help(suggestionString("added") + " · " + topic)
+                .accessibilityValue(topic)
+        } else {
+            option("later", symbol: "bubble.left", id: "SuggestionLater") { decision.customize(later: true) }
+        }
+    }
+
+    private var decline: some View {
+        option("decline", symbol: "minus.circle", id: "SuggestionDecline", action: decision.toggleDeclined)
     }
 
     private func option(_ key: String, symbol: String, id: String, action: @escaping () -> Void) -> some View {

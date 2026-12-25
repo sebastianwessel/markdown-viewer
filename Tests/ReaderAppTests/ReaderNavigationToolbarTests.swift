@@ -48,6 +48,18 @@ final class ReaderNavigationToolbarTests: XCTestCase {
         XCTAssertEqual(buttons.map(\.isEnabled), [false, true])
         try activate(1)
         XCTAssertTrue(wentForward)
+
+        let destination = "العودة إلى مراجعة المستندات"
+        navigation.setPassageReturn(destination, canGoBack: false)
+        XCTAssertEqual(group.controlRepresentation, .expanded)
+        XCTAssertTrue(buttons.allSatisfy { $0.image != nil })
+        XCTAssertEqual(buttons[0].label, destination)
+        XCTAssertEqual(buttons[0].toolTip, destination + " (⌘[)")
+        try activate(0)
+        XCTAssertTrue(wentBack)
+        navigation.setPassageReturn(nil, canGoBack: false)
+        XCTAssertEqual(buttons[0].label, localized("Back"))
+        XCTAssertEqual(buttons.map(\.isEnabled), [false, true])
     }
 
     func testToolbarOverflowKeepsParentActionsAndRejectsAnOldPath() throws {

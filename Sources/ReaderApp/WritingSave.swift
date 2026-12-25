@@ -65,10 +65,8 @@ extension WritingWindow {
                     editor.scrollRangeToVisible(editor.selectedRange())
                     updateWritingToolbar()
                 } catch {
-                    let failure = NSAlert()
-                    failure.messageText = writingString("revertFailed")
-                    failure.informativeText = error.localizedDescription
-                    _ = await failure.beginSheetModal(for: window)
+                    guard let url = original.fileURL else { return }
+                    offerCopy(of: url, title: "revertFailed", detail: error.localizedDescription) { _ in }
                 }
             }
         }
@@ -96,13 +94,17 @@ extension WritingWindow {
             write(to: url, completion: completion)
             return
         }
+        chooseDestination(startingAt: draft.fileURL, in: window, completion: completion)
+    }
+
+    private func chooseDestination(startingAt url: URL?, in window: NSWindow, completion: @escaping (Bool) -> Void) {
         let panel = NSSavePanel()
         panel.canCreateDirectories = true
-        panel.directoryURL = draft.fileURL?.deletingLastPathComponent() ?? directory
+        panel.directoryURL = url?.deletingLastPathComponent() ?? directory
         panel.allowedContentTypes = ReaderView.markdownContentTypes
         // AppKit supplies the preferred Markdown extension for an untitled draft.
         panel.nameFieldStringValue =
-            draft.fileURL?.lastPathComponent ?? Self.suggestedName(for: editor.string, fallback: window.title)
+            url?.lastPathComponent ?? Self.suggestedName(for: editor.string, fallback: window.title)
         panel.isExtensionHidden = false
         panel.beginSheetModal(for: window) { [weak self] response in
             guard let self, response == .OK, let url = panel.url else {
@@ -113,21 +115,52 @@ extension WritingWindow {
         }
     }
 
+    // This is a suggestion only. The system panel still confirms replacement
+    // and write(to:) rechecks the chosen destination against open editors.
+    nonisolated static func suggestedCopy(of url: URL) -> URL {
+        let folder = url.deletingLastPathComponent()
+        var stem = url.deletingPathExtension().lastPathComponent
+        var number = 2
+        while true {
+            let suffix = " \(number).\(url.pathExtension)"
+            while stem.utf8.count + suffix.utf8.count > NAME_MAX, !stem.isEmpty { stem.removeLast() }
+            let candidate = folder.appendingPathComponent(stem + suffix)
+            if !FileManager.default.fileExists(atPath: candidate.path) { return candidate }
+            number += 1
+        }
+    }
+
+    private func offerCopy(of url: URL, title: String, detail: String, completion: @escaping (Bool) -> Void) {
+        guard let window = host else { return completion(false) }
+        let alert = NSAlert()
+        alert.messageText = String(format: writingString(title), "⁨" + url.lastPathComponent + "⁩")
+        alert.informativeText = detail
+        alert.addButton(withTitle: writingString("saveAs"))
+        alert.addButton(withTitle: writingString("cancel")).keyEquivalent = "\u{1b}"
+        alert.beginSheetModal(for: window) { [weak self] response in
+            guard response == .alertFirstButtonReturn else { return completion(false) }
+            Task { @MainActor in
+                let copy = await Task.detached(priority: .userInitiated) { Self.suggestedCopy(of: url) }.value
+                guard let self, self.host === window, self.canPerformCommands else { return completion(false) }
+                self.chooseDestination(startingAt: copy, in: window, completion: completion)
+            }
+        }
+    }
+
     func write(to url: URL, replacing: Bool = false, completion: @escaping (Bool) -> Void) {
-        guard let window = host, !isSaving, !editor.hasMarkedText() else {
+        guard host != nil, !isSaving, !editor.hasMarkedText() else {
             completion(false)
             return
         }
         guard maySave?(url) != false else {
-            let alert = NSAlert()
-            alert.messageText = writingString("alreadyEditing")
-            alert.informativeText = writingString("alreadyEditingDetail")
-            alert.beginSheetModal(for: window) { _ in completion(false) }
+            offerCopy(
+                of: url, title: "alreadyEditing", detail: writingString("alreadyEditingDetail"), completion: completion)
             return
         }
         let current = draft
         let text = editor.string
         pendingDestination = url
+        guidance?.updateProgress()
         editor.isEditable = false
         Task {
             let result = await Task.detached(priority: .userInitiated) {
@@ -138,6 +171,7 @@ extension WritingWindow {
                 }
             }.value
             pendingDestination = nil
+            guidance?.updateProgress()
             editor.isEditable = true
             switch result {
             case .success(let (saved, previous)):
@@ -148,18 +182,9 @@ extension WritingWindow {
                 editor.breakUndoCoalescing()
                 completion(!hasChanges)
             case .failure(let error):
-                let alert = NSAlert()
-                alert.messageText = writingString("saveFailed")
-                alert.informativeText = error.localizedDescription
-                alert.addButton(withTitle: writingString("saveAs"))
-                alert.addButton(withTitle: writingString("cancel")).keyEquivalent = "\u{1b}"
-                alert.beginSheetModal(for: window) { response in
-                    guard response == .alertFirstButtonReturn else {
-                        completion(false)
-                        return
-                    }
-                    DispatchQueue.main.async { self.save(asCopy: true, completion: completion) }
-                }
+                let changed = error as? MarkdownDraft.Failure == .conflict && current.fileURL == url
+                let detail = changed ? writingString("saveConflict") : error.localizedDescription
+                offerCopy(of: url, title: "saveFailed", detail: detail, completion: completion)
             }
         }
     }

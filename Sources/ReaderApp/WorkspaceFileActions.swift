@@ -45,7 +45,7 @@ final class WorkspaceFileActions {
                     var proposed = url.lastPathComponent
                     var issue: String?
                     while let name = await askForName(
-                        in: window, proposed: proposed, file: url, issue: issue, context: context)
+                        in: window, proposed: proposed, file: file, issue: issue, context: context)
                     {
                         do {
                             guard try file.destination(named: name).path != url.path else { return }
@@ -205,21 +205,14 @@ final class WorkspaceFileActions {
     }
 
     private func askForName(
-        in window: NSWindow, proposed: String, file: URL, issue: String?, context: String
+        in window: NSWindow, proposed: String, file: WorkspaceFile, issue: String?, context: String
     ) async -> String? {
         let alert = NSAlert()
-        alert.messageText = String(format: title("renameTitle"), file.lastPathComponent)
-        alert.informativeText = [issue, context].compactMap { $0 }.joined(separator: "\n\n")
-        let field = NSTextField()
-        field.toolTip = file.deletingLastPathComponent().path
-        field.usesSingleLineMode = true
-        field.frame.size = NSSize(width: 320, height: field.intrinsicContentSize.height)
-        field.stringValue = proposed
-        field.setAccessibilityLabel(title("name"))
-        alert.accessoryView = field
+        alert.messageText = String(format: title("renameTitle"), file.url.lastPathComponent)
+        alert.informativeText = context
         alert.addButton(withTitle: title("rename"))
         let cancel = alert.addButton(withTitle: writingString("cancel"))
-        alert.layout()
+        let field = RenameInput(file: file, proposed: proposed, issue: issue, alert: alert).field
         cancel.keyEquivalent = "\u{1b}"
         alert.window.initialFirstResponder = field
         DispatchQueue.main.async {
@@ -308,5 +301,56 @@ final class WorkspaceFileActions {
         for reader in readers() { reader.fileMoved(from: file.url, to: target) }
         if let target { NSDocumentController.shared.noteNewRecentDocumentURL(target) }
         if cleanupFailed { throw WorkspaceFile.Failure.cleanup }
+    }
+}
+
+/// Validate just the visible name while typing. The coordinated file move
+/// still checks the saved version, competing files and retained notes.
+@MainActor
+private final class RenameInput: NSStackView, NSTextFieldDelegate {
+    let field = NSTextField()
+    private let file: WorkspaceFile
+    private weak var alert: NSAlert?
+    private let feedback = ReviewStatusLine(width: 290, outcomeIdentifier: "filenameWarning")
+
+    init(file: WorkspaceFile, proposed: String, issue: String?, alert: NSAlert) {
+        self.file = file
+        self.alert = alert
+        super.init(frame: .zero)
+        orientation = .vertical
+        alignment = .leading
+        spacing = ReaderChrome.gap
+        field.toolTip = file.url.deletingLastPathComponent().path
+        field.usesSingleLineMode = true
+        field.stringValue = proposed
+        field.setAccessibilityLabel(localized("name", table: "FileActions"))
+        field.delegate = self
+        addArrangedSubview(field)
+        addArrangedSubview(feedback)
+        field.widthAnchor.constraint(equalToConstant: 320).isActive = true
+        feedback.widthAnchor.constraint(equalTo: field.widthAnchor).isActive = true
+        feedback.isHidden = true
+        alert.accessoryView = self
+        validate(issue: issue)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    func controlTextDidChange(_ notification: Notification) {
+        guard (field.currentEditor() as? NSTextView)?.hasMarkedText() != true else { return }
+        validate(issue: nil)
+    }
+
+    private func validate(issue: String?) {
+        guard let alert else { return }
+        let target = try? file.destination(named: field.stringValue)
+        let warning = issue ?? (target == nil ? WorkspaceFile.Failure.invalidName.localizedDescription : nil)
+        alert.buttons.first?.isEnabled = warning == nil && target?.path != file.url.path
+        guard frame.isEmpty || feedback.message != (warning ?? "") else { return }
+        feedback.isHidden = warning == nil
+        if let warning { feedback.report(warning) } else { feedback.message = "" }
+        field.setAccessibilityHelp(warning ?? field.toolTip)
+        setFrameSize(fittingSize)
+        alert.layout()
     }
 }
