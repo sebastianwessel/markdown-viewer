@@ -76,6 +76,39 @@ final class ReaderNavigationToolbarTests: XCTestCase {
         XCTAssertEqual(path.componentNames.last, "README.md")
     }
 
+    func testPathActionsFollowReadingDirectionAndKeepTheirOriginalFolder() throws {
+        _ = NSApplication.shared
+        let navigation = ReaderNavigationToolbar()
+        let root = URL(fileURLWithPath: "/tmp/Harbor", isDirectory: true)
+        let document = root.appendingPathComponent("Operations/Service/Roster.md")
+        let header = navigation.makePathHeader()
+        let path = try XCTUnwrap(header.subviews.compactMap { $0 as? ReaderBreadcrumb }.first)
+        var revealed: URL?
+        navigation.onRevealFolder = { revealed = $0 }
+        navigation.update(documentURL: document, rootURL: root, canGoBack: true, canGoForward: false)
+        let file = try XCTUnwrap(path.subviews.compactMap { $0 as? NSTextField }.first)
+        for direction in [NSUserInterfaceLayoutDirection.leftToRight, .rightToLeft] {
+            path.userInterfaceLayoutDirection = direction
+            for width in [CGFloat(600), 170] {
+                header.frame = NSRect(x: 0, y: 0, width: width, height: 36)
+                header.layoutSubtreeIfNeeded()
+                let buttons = path.subviews.compactMap { $0 as? NSButton }.filter { !$0.isHidden }
+                let targets = buttons.map(\.frame) + [file.frame]
+                for (first, next) in zip(targets, targets.dropFirst()) {
+                    XCTAssertTrue(path.bounds.contains(first))
+                    XCTAssertTrue(direction == .rightToLeft ? first.minX >= next.maxX : first.maxX <= next.minX)
+                }
+                for button in buttons where button.image == nil {
+                    let center = NSPoint(x: button.frame.midX, y: button.frame.midY)
+                    XCTAssertTrue(path.hitTest(header.convert(center, from: path)) === button)
+                    revealed = nil
+                    button.performClick(nil)
+                    XCTAssertEqual(revealed?.path, button.toolTip)
+                }
+            }
+        }
+    }
+
     func testPathHeaderUsesAvailableWidthAndRetainsFullComponentNames() throws {
         _ = NSApplication.shared
         let navigation = ReaderNavigationToolbar()

@@ -158,6 +158,17 @@ final class ExploreWorkspaceTests: XCTestCase {
         XCTAssertTrue(owner.relatedPassages.list === list)
         XCTAssertEqual(list.bookmark().rows, original.rows)
         _ = try sources(in: list)
+
+        files.isCollapsed = true
+        split.view.layoutSubtreeIfNeeded()
+        XCTAssertTrue(list.expanded, "A temporary space constraint must not discard the preferred layout.")
+        try click("collapse", in: list)
+        files.isCollapsed = false
+        split.view.layoutSubtreeIfNeeded()
+        files.isCollapsed = true
+        split.view.layoutSubtreeIfNeeded()
+        XCTAssertTrue(list.allowsExpansion)
+        XCTAssertFalse(list.expanded, "An explicit collapse should stick.")
     }
 
     func testEscapeCollapsesThenHidesAndResumeKeepsOriginalSelection() async throws {
@@ -772,6 +783,7 @@ final class ExploreWorkspaceTests: XCTestCase {
             XCTAssertTrue(chat.assistant.panel.suggestions.isHidden)
             let window = try XCTUnwrap(owner.window)
             window.contentView?.layoutSubtreeIfNeeded()
+            let originalSize = window.contentRect(forFrameRect: window.frame).size
             XCTAssertTrue(chat.view.window === window)
             XCTAssertFalse(chat.view.isHiddenOrHasHiddenAncestor)
             XCTAssertFalse(table.isHiddenOrHasHiddenAncestor)
@@ -801,6 +813,12 @@ final class ExploreWorkspaceTests: XCTestCase {
             XCTAssertTrue(controller.chat === chat)
             XCTAssertEqual(chat.assistant.panel.question.string, draft)
 
+            // AppKit can fit a native tab group to a smaller display. Restore
+            // the space in which the user chose to see both columns.
+            window.setContentSize(originalSize)
+            window.contentView?.layoutSubtreeIfNeeded()
+            XCTAssertTrue(owner.canExpandExplore)
+            XCTAssertTrue(list.expanded)
             controller.cancel()
             XCTAssertNil(chat.view.window)
             controller.resumeWorkspace()

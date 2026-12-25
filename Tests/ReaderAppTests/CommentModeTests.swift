@@ -27,6 +27,35 @@ final class CommentModeTests: XCTestCase {
         return try XCTUnwrap(controller.reader.selectionActions?())
     }
 
+    func testReviewMenuKeepsRelatedCommandsTogetherAcrossWorkspaceChanges() throws {
+        let (reader, _, url) = try fixture()
+        defer { reader.close() }
+        let menu = NSMenu()
+        func groups() -> [[String]] {
+            reader.populateReviewMenu(menu)
+            let visible = menu.items.filter { !$0.isHidden }
+            XCTAssertFalse(visible.first?.isSeparatorItem == true || visible.last?.isSeparatorItem == true)
+            XCTAssertFalse(zip(visible, visible.dropFirst()).contains { $0.isSeparatorItem && $1.isSeparatorItem })
+            return visible.split(whereSeparator: \.isSeparatorItem).map { $0.map(\.title) }
+        }
+        let comment = reviewString("Add Comment…")
+        let ask = assistantString("Ask Assistant…")
+        let initial = groups()
+        let notes = try XCTUnwrap(initial.first { $0.contains(comment) })
+        XCTAssertTrue(notes.contains(guidanceString("Show Notes")))
+        XCTAssertTrue(notes.contains(reviewString("Add Document Comment…")))
+        XCTAssertFalse(notes.contains(ask))
+        XCTAssertEqual(initial.joined().filter { $0 == ask }.count, 1)
+        reader.showWorkspace(.comments)
+        XCTAssertFalse(groups().joined().contains(ask))
+        reader.showWorkspace(.work)
+        let writers = WritingSessions()
+        _ = writers.show(try MarkdownDraft(contentsOf: url), owner: reader)
+        let editing = groups()
+        XCTAssertFalse(editing.joined().contains(comment))
+        XCTAssertEqual(editing.joined().filter { $0 == ask }.count, 1)
+    }
+
     func testCommentGuidanceKeepsActionsVisibleAndCollapsesWhenDone() throws {
         let (window, _, _) = try fixture()
         defer { window.close() }
@@ -52,7 +81,11 @@ final class CommentModeTests: XCTestCase {
             XCTAssertTrue(bar.bounds.contains(nextFrame))
             XCTAssertTrue(bar.bounds.contains(doneFrame))
             XCTAssertGreaterThanOrEqual(nextFrame.height, ReaderChrome.actionSize)
-            XCTAssertLessThan(nextFrame.maxX, doneFrame.minX)
+            if bar.userInterfaceLayoutDirection == .rightToLeft {
+                XCTAssertLessThan(doneFrame.maxX, nextFrame.minX)
+            } else {
+                XCTAssertLessThan(nextFrame.maxX, doneFrame.minX)
+            }
             bar.update(nil)
             split.view.layoutSubtreeIfNeeded()
             XCTAssertTrue(bar.isHidden)

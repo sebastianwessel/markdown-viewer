@@ -43,6 +43,7 @@ final class ReaderWelcomeTests: XCTestCase {
         reader.onNewMarkdown = { _ in events.append("new") }
         reader.onOpenDocument = { events.append("open") }
         let window = try XCTUnwrap(reader.window)
+        window.setFrameAutosaveName("")
         let content = try XCTUnwrap(window.contentView)
         func welcome(in view: NSView) -> NSHostingView<ReaderWelcome>? {
             if let host = view as? NSHostingView<ReaderWelcome> { return host }
@@ -52,16 +53,29 @@ final class ReaderWelcomeTests: XCTestCase {
             return nil
         }
         let host = try XCTUnwrap(welcome(in: content))
-        for width in [520, 1100] {
-            window.setContentSize(NSSize(width: width, height: 360))
+        let pane = try XCTUnwrap(host.superview)
+        let available = try XCTUnwrap(window.screen ?? NSScreen.main).visibleFrame
+        let wide = min(1100, available.width)
+        func checkWelcome(width: CGFloat, height: CGFloat) {
+            // Mount the split view even when capture is off. A saved origin or
+            // an offscreen resize can otherwise leave its clip rect stale.
+            window.setContentSize(NSSize(width: width, height: height))
+            window.center()
+            window.orderBack(nil)
+            content.superview?.layoutSubtreeIfNeeded()
             content.layoutSubtreeIfNeeded()
             let area = host.convert(host.bounds, to: content)
             XCTAssertFalse(area.isEmpty)
             XCTAssertTrue(content.bounds.contains(area))
-            XCTAssertTrue(host.visibleRect.contains(host.bounds))
-            if width == 520 { try await captureExploreWindow(window, named: "welcome-compact") }
+            XCTAssertEqual(host.frame, pane.safeAreaLayoutGuide.frame)
+            XCTAssertTrue(
+                host.visibleRect.contains(host.bounds),
+                "Welcome \(host.bounds) clipped to \(host.visibleRect) in window \(window.frame) on \(available)")
         }
-        window.setContentSize(NSSize(width: 1100, height: 660))
+        checkWelcome(width: window.contentMinSize.width, height: 360)
+        try await captureExploreWindow(window, named: "welcome-compact")
+        checkWelcome(width: wide, height: 360)
+        checkWelcome(width: wide, height: min(660, available.height))
         try await captureExploreWindow(window, named: "welcome-first-steps")
         XCTAssertTrue(host.rootView.firstSteps)
         XCTAssertTrue(events.isEmpty)

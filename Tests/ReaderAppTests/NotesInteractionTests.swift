@@ -106,7 +106,12 @@ final class NotesInteractionTests: XCTestCase {
             XCTAssertGreaterThanOrEqual(button.frame.width, try XCTUnwrap(button.image).size.width)
             XCTAssertLessThanOrEqual(button.frame.maxX, cell.bounds.maxX)
             let label = try XCTUnwrap(cell.textField)
-            XCTAssertLessThanOrEqual(label.convert(label.bounds, to: cell).maxX, button.frame.minX)
+            let text = label.convert(label.bounds, to: cell)
+            if cell.userInterfaceLayoutDirection == .rightToLeft {
+                XCTAssertLessThanOrEqual(button.frame.maxX, text.minX)
+            } else {
+                XCTAssertLessThanOrEqual(text.maxX, button.frame.minX)
+            }
             let center = NSPoint(x: button.bounds.midX, y: button.bounds.midY)
             let point = button.convert(center, to: table)
             XCTAssertTrue(table.visibleRect.contains(point), "Delete must be inside visible row \(row)")
@@ -338,7 +343,14 @@ final class NotesInteractionTests: XCTestCase {
             XCTAssertEqual(trash.count, 1)
             XCTAssertEqual(trash.first?.identifier?.rawValue, request.id.uuidString)
             XCTAssertGreaterThanOrEqual(table.visibleRect.height, table.rowHeight)
-            XCTAssertLessThanOrEqual(frames[0].maxX, frames[1].minX)
+            // Edit stays at the leading edge and the two passage actions
+            // stay together at the trailing edge in either language direction.
+            if sidebar.notesView.userInterfaceLayoutDirection == .rightToLeft {
+                XCTAssertGreaterThanOrEqual(frames[0].minX, max(frames[1].maxX, frames[2].maxX))
+            } else {
+                XCTAssertLessThanOrEqual(frames[0].maxX, min(frames[1].minX, frames[2].minX))
+            }
+            XCTAssertFalse(frames[1].intersects(frames[2]))
             if width == 180 {
                 try await captureExploreWindow(window, named: "notes-lost-passage")
                 let status = try XCTUnwrap(

@@ -171,16 +171,18 @@ final class EvidenceCanvasTests: XCTestCase {
         panel.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
         panel.contentView = host
         panel.setContentSize(host.fittingSize)
-        panel.orderBack(nil)
+        panel.center()
+        panel.makeKeyAndOrderFront(nil)
         host.layoutSubtreeIfNeeded()
+        panel.displayIfNeeded()
         // The real Explore launcher is the only control, centered in this test window.
         try click(NSPoint(x: host.bounds.midX, y: host.bounds.midY), in: host)
         for _ in 0..<120 {
+            panel.attachedSheet?.contentView?.layoutSubtreeIfNeeded()
             if let sheet = panel.attachedSheet, sheet.isVisible, let canvas = viewport(in: sheet.contentView),
                 canvas.pageFrames.count == related.count + 1, canvas.linkFrames.count == related.count + 1,
                 !canvas.visibleRect.isEmpty
             {
-                sheet.contentView?.layoutSubtreeIfNeeded()
                 try await inspect(sheet, canvas)
                 XCTAssertTrue(visits.isEmpty, "Canvas navigation must not open a file.")
                 canvas.fit()
@@ -193,7 +195,11 @@ final class EvidenceCanvasTests: XCTestCase {
             }
             try await Task.sleep(for: .milliseconds(20))
         }
-        XCTFail("Explore did not present a laid-out evidence canvas.")
+        let sheet = try XCTUnwrap(panel.attachedSheet, "The Explore launcher did not present a sheet.")
+        let canvas = try XCTUnwrap(viewport(in: sheet.contentView), "The sheet did not mount an evidence canvas.")
+        XCTFail(
+            "Incomplete evidence layout. Sheet visible \(sheet.isVisible), canvas \(canvas.visibleRect), "
+                + "pages \(canvas.pageFrames.count), links \(canvas.linkFrames.count), expected \(related.count + 1).")
     }
 
     func testAtlasSourcesFitAndRemainReachableAfterZoomAndPan() async throws {
@@ -302,6 +308,8 @@ final class EvidenceCanvasTests: XCTestCase {
             try click(NSPoint(x: button.midX, y: button.midY), in: XCTUnwrap(canvas.documentView))
             for _ in 0..<100 where self.document(content) == nil { try await Task.sleep(for: .milliseconds(10)) }
             let view = try XCTUnwrap(self.document(content))
+            XCTAssertTrue(try XCTUnwrap(canvas.documentView).isHiddenOrHasHiddenAncestor)
+            try key("0", 29, [.command])
             XCTAssertEqual(view.string, String(decoding: next.bytes, as: UTF8.self))
             let storage = try XCTUnwrap(view.textStorage)
             let font = try XCTUnwrap(storage.attribute(.font, at: next.range.location, effectiveRange: nil) as? NSFont)
@@ -310,6 +318,11 @@ final class EvidenceCanvasTests: XCTestCase {
             XCTAssertFalse(view.isEditable)
             XCTAssertTrue(view.isSelectable)
             XCTAssertEqual(view.selectedRange().location, next.range.location)
+            @MainActor func checkPosition(_ index: Int) {
+                let position = String.localizedStringWithFormat(evidenceString("position"), index, 2)
+                XCTAssertEqual(view.accessibilityLabel(), next.url.lastPathComponent + " · " + position)
+            }
+            checkPosition(2)
             let layout = try XCTUnwrap(view.layoutManager)
             for mark in [source, next] {
                 XCTAssertNotNil(
@@ -323,9 +336,11 @@ final class EvidenceCanvasTests: XCTestCase {
                 try await Task.sleep(for: .milliseconds(10))
             }
             XCTAssertEqual(view.selectedRange().location, source.range.location)
+            checkPosition(1)
             try key("\u{1b}", 53)
             for _ in 0..<100 where self.document(content) != nil { try await Task.sleep(for: .milliseconds(10)) }
             XCTAssertNil(self.document(content))
+            XCTAssertFalse(try XCTUnwrap(canvas.documentView).isHiddenOrHasHiddenAncestor)
             XCTAssertTrue(self.viewport(in: content) === canvas)
             XCTAssertEqual(canvas.magnification, zoom, accuracy: 0.01)
         }
@@ -339,6 +354,13 @@ final class EvidenceCanvasTests: XCTestCase {
                 let first = try XCTUnwrap(canvas.pageFrames[0])
                 let second = try XCTUnwrap(canvas.pageFrames[1])
                 XCTAssertFalse(first.intersects(second))
+                let board = try XCTUnwrap(canvas.documentView)
+                let mirrored = board.userInterfaceLayoutDirection == .rightToLeft
+                XCTAssertEqual(first.midX > second.midX, mirrored, "Page targets must follow the displayed order.")
+                for (id, frame) in [first, second].enumerated() {
+                    XCTAssertTrue(frame.contains(try XCTUnwrap(canvas.linkFrames[id])))
+                    XCTAssertTrue(frame.contains(try XCTUnwrap(canvas.readFrames[id])))
+                }
                 try await captureExploreWindow(
                     sheet, named: dark ? "atlas-unit-canvas-dark" : "atlas-unit-canvas-light")
             }

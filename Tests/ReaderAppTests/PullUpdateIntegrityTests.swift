@@ -159,20 +159,27 @@
             XCTAssertEqual(result.report.issues.map(\.kind), [.gap])
             XCTAssertTrue(result.matchesSavedPages)
             let bar = PullIntegrityBar(scope: project.grant)
-            let alert = try proposal.creationConfirmation(
-                file: newPage, branch: "contacts", login: "sam", integrity: bar)
+            let sheet = try FileProposalSheet(
+                proposal: proposal, file: newPage, branch: "contacts", login: "sam", integrity: bar)
             defer { bar.stop() }
-            XCTAssertTrue(alert.buttons.dropLast().allSatisfy { !$0.isEnabled })
+            XCTAssertFalse(sheet.publish.isEnabled)
+            XCTAssertFalse(sheet.copyAndOpen.isEnabled)
             await bar.check?.value
             let keep = try XCTUnwrap(
                 bar.arrangedSubviews.compactMap { $0 as? NSButton }.first {
                     $0.accessibilityIdentifier() == "Outgoing.Keep"
                 })
             XCTAssertFalse(keep.isHidden)
-            XCTAssertTrue(alert.buttons.dropLast().allSatisfy { !$0.isEnabled })
-            XCTAssertTrue(try XCTUnwrap(alert.buttons.last).isEnabled)
+            sheet.panel.contentView?.layoutSubtreeIfNeeded()
+            XCTAssertFalse(keep.visibleRect.isEmpty)
+            try await captureExploreWindow(sheet.panel, named: "file-proposal-check")
+            sheet.panel.orderOut(nil)
+            XCTAssertFalse(sheet.publish.isEnabled)
+            XCTAssertFalse(sheet.copyAndOpen.isEnabled)
+            XCTAssertTrue(sheet.cancel.isEnabled)
             keep.performClick(nil)
-            XCTAssertTrue(alert.buttons.dropLast().allSatisfy(\.isEnabled))
+            XCTAssertTrue(sheet.publish.isEnabled)
+            XCTAssertTrue(sheet.copyAndOpen.isEnabled)
         }
 
         func testAReplacedGrantCannotBeReused() throws {

@@ -169,7 +169,7 @@ final class AssistantProposalReview: ObservableObject {
                 return project.displayName(project.files[ordinal - 1])
             }
             unmatchedNotice = assistantDecisionString(
-                "unmatched", unmatched.count, ListFormatter.localizedString(byJoining: names))
+                "unmatched", unmatched.count, AssistantLanguage.fileList(names))
         }
         if validateDecision != nil, let project {
             let covered = Set(groups.map(\.id))

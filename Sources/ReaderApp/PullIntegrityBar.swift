@@ -137,6 +137,9 @@ final class PullIntegrityBar: NSStackView {
             label.stringValue = pullIntegrityString("failed")
             details.title = pullRequestString("retry")
         }
+        // The confirmation may receive keyboard focus long after the one-time announcement.
+        keep.setAccessibilityHelp(attention ? label.stringValue : nil)
+        details.setAccessibilityHelp(attention ? label.stringValue : nil)
         if attention {
             NSAccessibility.post(
                 element: label, notification: .announcementRequested,
@@ -187,11 +190,12 @@ private struct PullIntegrityDetails: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(verbatim: pullIntegrityString("selection")).font(.headline)
+            Text(verbatim: pullIntegrityString("selection")).font(.headline).accessibilityAddTraits(.isHeader)
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 12) {
                     ForEach(result.report.issues) { issue in
                         Text(verbatim: knowledgeString(issue.kind.rawValue)).font(.headline)
+                            .accessibilityAddTraits(.isHeader)
                         let passages = [issue.source] + issue.related
                         ForEach(passages.indices, id: \.self) { i in
                             let passage = passages[i]
@@ -208,6 +212,9 @@ private struct PullIntegrityDetails: View {
                         }
                         if let inspect {
                             Button(pullIntegrityString("inspect")) { inspect(issue) }
+                                .accessibilityHint(
+                                    CheckpointFile.path(of: issue.source.url, in: result.report.index.root)
+                                        ?? issue.source.url.lastPathComponent)
                         }
                         Divider()
                     }

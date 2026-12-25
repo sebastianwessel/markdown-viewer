@@ -51,7 +51,9 @@ final class ReaderActivity {
 
     /// Never leave a spinner running under an approval sheet. A dismissed
     /// check is neither evidence that the file changed nor approval to proceed.
-    func check(_ title: String, on pane: NSView, perform: @escaping @MainActor () async -> Bool) async -> Bool? {
+    func check<Value: Sendable>(
+        _ title: String, on pane: NSView, perform: @escaping @MainActor () async -> Value
+    ) async -> Value? {
         let task = Task { await perform() }
         let id = begin(title, on: pane) { task.cancel() }
         defer { finish(id) }

@@ -142,12 +142,20 @@ struct EvidencePages: View {
                 .background(.bar)
             Divider()
             ZStack {
-                EvidenceCanvas(lens: lens, select: focusPage, open: openPage, read: { inspection = (papers.id, $0) }) {
+                EvidenceCanvas(
+                    lens: lens, reading: reading != nil, select: focusPage, open: openPage,
+                    read: { inspection = (papers.id, $0) }
+                ) {
                     graph(papers).environment(\.colorScheme, appearance)
                 }
                 .id(papers.id)
                 .id(appearance)
-                .overlay(alignment: .bottom) { zoomControls.padding(.bottom, 14) }
+                .overlay(alignment: .bottom) {
+                    // Keep the board's pan and zoom, but unregister its keyboard
+                    // shortcuts while the document has the user's attention.
+                    if reading == nil { zoomControls.padding(.bottom, 14) }
+                }
+                .disabled(reading != nil)
                 .opacity(reading == nil ? 1 : 0)
                 .allowsHitTesting(reading == nil)
                 .accessibilityHidden(reading != nil)
@@ -256,22 +264,34 @@ struct EvidencePages: View {
     }
 
     private func decision(_ action: EvidenceAction) -> some View {
-        VStack(alignment: .trailing, spacing: ReaderChrome.gap) {
+        let button = EvidenceButton(action: action, isFix: fix != nil) {
+            if let closeCanvas {
+                closeCanvas()
+                DispatchQueue.main.async { action.perform() }
+            } else {
+                afterDismissal = action.perform
+                expanded = false
+            }
+        }.fixedSize()
+        return Group {
             if let fix, fixAction != nil || openDraft != nil || onReview != nil {
-                proposal(fix)
-            }
-            EvidenceButton(action: action, isFix: fix != nil) {
-                if let closeCanvas {
-                    closeCanvas()
-                    DispatchQueue.main.async { action.perform() }
-                } else {
-                    afterDismissal = action.perform
-                    expanded = false
+                // Keep the action with the wording it affects. If a translation
+                // or a longer passage needs the width, wrap the action below.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: ReaderChrome.inset) {
+                        proposal(fix).fixedSize(horizontal: true, vertical: false)
+                        button
+                    }
+                    VStack(alignment: .leading, spacing: ReaderChrome.gap) {
+                        proposal(fix)
+                        button
+                    }
                 }
+            } else {
+                button
             }
-            .fixedSize()
         }
-        .frame(maxWidth: .infinity, alignment: .trailing)
+        .frame(maxWidth: .infinity)
         .padding(ReaderChrome.inset)
         .background(.bar)
     }
@@ -354,7 +374,11 @@ struct EvidencePages: View {
                             )
                             .stroke(
                                 appearance == .dark ? Color.white.opacity(0.78) : Color(white: 0.33),
-                                style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+                                style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round)
+                            )
+                            // Anchor coordinates already include the mirrored page order.
+                            // Reflecting just the stroke again reverses the evidence.
+                            .environment(\.layoutDirection, .leftToRight)
                         }
                     }
                 }
@@ -441,7 +465,7 @@ struct EvidencePages: View {
                 .disabled(position == 0).help(evidenceString("previous"))
                 .keyboardShortcut(.upArrow, modifiers: [.command, .option])
                 .accessibilityIdentifier("EvidencePrevious")
-            Text(verbatim: "\(position + 1) / \(count)")
+            Text(verbatim: String.localizedStringWithFormat(overviewString("position"), position + 1, count))
                 .font(.callout.monospacedDigit()).fixedSize()
                 .accessibilityLabel(
                     String.localizedStringWithFormat(evidenceString("position"), position + 1, count))
@@ -474,7 +498,9 @@ struct EvidencePages: View {
                     )
                     .stroke(
                         appearance == .dark ? Color.white.opacity(0.75) : Color.black.opacity(0.56),
-                        style: StrokeStyle(lineWidth: 1.6, lineCap: .round, lineJoin: .round))
+                        style: StrokeStyle(lineWidth: 1.6, lineCap: .round, lineJoin: .round)
+                    )
+                    .environment(\.layoutDirection, .leftToRight)
                 }
             }.allowsHitTesting(false).accessibilityHidden(true)
         }
@@ -544,7 +570,7 @@ struct EvidencePages: View {
                     }
                     .accessibilityElement(children: .contain)
                     .accessibilityLabel(passageString("excerpt"))
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .frame(maxWidth: grouped || !expanded ? .infinity : nil, alignment: .leading)
                     .anchorPreference(key: EvidenceMarks.self, value: .bounds) { [id: $0] }
                     if !excerpt.after.characters.isEmpty {
                         Text(excerpt.after).foregroundStyle(quiet)

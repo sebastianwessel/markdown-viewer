@@ -4,11 +4,14 @@ import NaturalLanguage
 /// Use the language of the actual interface, including per-app overrides
 /// and the SwiftPM resource bundle. Document language is independent.
 enum AssistantLanguage {
-    static let name: String = {
-        let identifier =
-            appStringsBundle.preferredLocalizations.first ?? appStringsBundle.developmentLocalization ?? "en"
-        return Locale(identifier: "en").localizedString(forIdentifier: identifier) ?? "English"
-    }()
+    private static let identifier =
+        appStringsBundle.preferredLocalizations.first ?? appStringsBundle.developmentLocalization ?? "en"
+    static let name = Locale(identifier: "en").localizedString(forIdentifier: identifier) ?? "English"
+
+    static func fileList(_ names: [String]) -> String {
+        guard names.count > 1 else { return names.first ?? "" }
+        return names.formatted(.list(type: .and).locale(Locale(identifier: identifier)))
+    }
 
     static var instruction: String {
         "Write reader-facing prose in \(name) by default. Preserve quotes, code, identifiers, citation markers, tags and JSON keys verbatim. Keep replacements in each passage’s original language."

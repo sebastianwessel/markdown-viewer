@@ -95,40 +95,51 @@ final class WorkspaceFileActions {
             }
             guard !isMoving else { throw WorkspaceFile.Failure.busy }
         }
-        try checkEditor()
-        let proposal = try await client.fileProposal(file)
-        try checkEditor()
-        guard window.isVisible, window.attachedSheet == nil else { return }
-        let login = try? await client.signedInLogin()
-        try checkEditor()
-        guard window.isVisible, window.attachedSheet == nil else { return }
+        func checkedProposal(includeLogin: Bool) async throws -> (FileProposal, String?)? {
+            try checkEditor()
+            let result = await reader.activity.check(
+                pullRequestString("loading"), on: reader.comparison.view
+            ) { () -> Result<(FileProposal, String?), Error> in
+                do {
+                    let proposal = try await client.fileProposal(file)
+                    try Task.checkCancellation()
+                    try checkEditor()
+                    let login = includeLogin ? try? await client.signedInLogin() : nil
+                    return .success((proposal, login))
+                } catch {
+                    return .failure(error)
+                }
+            }
+            guard let result, window.isVisible, window.attachedSheet == nil else { return nil }
+            try checkEditor()
+            return try result.get()
+        }
+        guard let (proposal, login) = try await checkedProposal(includeLogin: true) else { return }
         let branch = "markdown-viewer/docs-" + UUID().uuidString.lowercased().prefix(12)
         var review: KnowledgeIntegrity?
         let bar = PullIntegrityBar(scope: scope)
-        let alert = try proposal.creationConfirmation(file: file.url, branch: branch, login: login, integrity: bar)
-        bar.review = { [weak alert, weak window] report in
-            guard let alert, let window, window.attachedSheet === alert.window else { return }
+        let sheet = try FileProposalSheet(
+            proposal: proposal, file: file.url, branch: branch, login: login, integrity: bar)
+        bar.review = { [weak sheet, weak window] report in
+            guard let sheet, let window, window.attachedSheet === sheet.panel else { return }
             review = report
-            window.endSheet(alert.window, returnCode: .cancel)
+            window.endSheet(sheet.panel, returnCode: .cancel)
         }
-        let result = await alert.beginSheetModal(for: window)
+        let result = await window.beginSheet(sheet.panel)
         defer { bar.stop() }
         if let review {
             try checkEditor()
             reader.showIntegrity(review, outgoing: true)
             return
         }
-        let manual = login == nil ? result == .alertFirstButtonReturn : result == .alertSecondButtonReturn
-        guard manual || result == .alertFirstButtonReturn, bar.permits(proposal) else { return }
-        let current = try await client.fileProposal(file)
-        try checkEditor()
-        guard window.isVisible, window.attachedSheet == nil else { return }
+        guard result == .OK, let decision = sheet.decision, bar.permits(proposal) else { return }
+        guard let (current, _) = try await checkedProposal(includeLogin: false) else { return }
         guard proposal.url == current.url, proposal.baseCommit == current.baseCommit,
             proposal.markdown.utf8.elementsEqual(current.markdown.utf8)
         else {
             throw FileProposal.Failure.changed
         }
-        if manual {
+        if decision == .copyAndOpen {
             try proposal.continueOnGitHub(current: current)
             return
         }
@@ -141,11 +152,7 @@ final class WorkspaceFileActions {
                 url = try await client.createFileProposal(proposal, branch: branch, login: login)
             }
             if !NSWorkspace.shared.open(url), window.isVisible {
-                let alert = NSAlert()
-                alert.messageText = localized("created", table: "FileProposal")
-                alert.informativeText = url.absoluteString
-                alert.addButton(withTitle: writingString("cancel"))
-                await alert.beginSheetModal(for: window)
+                await FileProposal.creationReceipt(url).beginSheetModal(for: window)
             }
         } catch let error as GitHubReviewClient.ProposalCreationFailure {
             guard let branch = error.branch else {

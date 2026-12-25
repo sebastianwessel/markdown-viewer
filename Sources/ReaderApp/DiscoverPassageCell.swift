@@ -76,7 +76,7 @@ struct DiscoverExcerpt {
         metadata = item.metadata
         detail = label
         switch item.reason {
-        case .linked: symbol = "arrow.up.forward"
+        case .linked: symbol = "link"
         case .backlink: symbol = "arrow.uturn.backward"
         case .semantic: symbol = "point.3.connected.trianglepath.dotted"
         case .possible: symbol = "text.magnifyingglass"
@@ -214,6 +214,7 @@ final class DiscoverPassageCell: NSTableCellView {
             go, title: passageString(excerpt.selection ? "pin" : "open") + " · " + excerpt.path,
             symbol: excerpt.selection ? "arrow.uturn.backward" : "arrow.up.forward")
         go.identifier = .init("DiscoverOpenSource")
+        go.isEnabled = check.isEnabled
         go.title = excerpt.selection ? passageString("pin") : "⁨" + excerpt.path + "⁩"
         go.font = .preferredFont(forTextStyle: .callout)
         go.isBordered = false
@@ -264,7 +265,7 @@ final class DiscoverPassageCell: NSTableCellView {
 
     override func resetCursorRects() {
         super.resetCursorRects()
-        if !go.isHidden { addCursorRect(go.frame, cursor: .pointingHand) }
+        if go.isEnabled && !go.isHidden { addCursorRect(go.frame, cursor: .pointingHand) }
     }
 
     override func layout() {
@@ -279,7 +280,7 @@ final class DiscoverPassageCell: NSTableCellView {
                 x: x, y: isFlipped ? top : bounds.height - top - h, width: max(0, w), height: max(0, h))
         }
         let inset: CGFloat = 15
-        let trailing: CGFloat = check.isHidden ? inset : 42
+        let trailing = check.isHidden ? inset : inset + ReaderChrome.actionSize
         let headingWidth = width - inset - 22 - trailing
         let available = headingWidth - ceil(title.intrinsicContentSize.width) - ReaderChrome.inset - ReaderChrome.gap
         let option = badgeOptions.first { $0.width <= available }
@@ -287,7 +288,9 @@ final class DiscoverPassageCell: NSTableCellView {
         badge.isHidden = option == nil
         let labelWidth = option?.width ?? 0
         if excerpt.startsMore { place(section, 6, -23, width - 12, 20) }
-        place(check, width - 35, 10, 20, 22)
+        place(
+            check, width - inset - ReaderChrome.actionSize, 21 - ReaderChrome.actionSize / 2,
+            ReaderChrome.actionSize, ReaderChrome.actionSize)
         place(icon, inset, 13, 16, 16)
         place(title, inset + 22, 11, headingWidth - (option == nil ? 0 : labelWidth + ReaderChrome.gap), 20)
         place(badge, width - trailing - labelWidth, 13, labelWidth, 16)
@@ -310,13 +313,14 @@ final class DiscoverPassageCell: NSTableCellView {
         // source. The quote glyph already identifies the original passage.
         NSColor.controlBackgroundColor.setFill()
         shape.fill()
-        if hover, window?.isKeyWindow == true, let accent = tint.usingColorSpace(.sRGB) {
+        if hover, go.isEnabled, window?.isKeyWindow == true, let accent = tint.usingColorSpace(.sRGB) {
             accent.withAlphaComponent(0.08).setFill()
             shape.fill()
         }
         if active {
-            tint.withAlphaComponent(0.85).setStroke()
-            shape.lineWidth = 1.5
+            let contrast = ReaderChrome.increasedContrast(in: self)
+            (contrast ? NSColor.labelColor : tint).setStroke()
+            shape.lineWidth = contrast ? 2 : 1.5
             shape.stroke()
         }
         super.draw(dirtyRect)

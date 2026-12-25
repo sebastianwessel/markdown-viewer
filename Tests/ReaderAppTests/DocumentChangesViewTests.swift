@@ -83,7 +83,11 @@ final class DocumentChangesViewTests: XCTestCase {
                 XCTAssertGreaterThanOrEqual(frame.minY, 0)
                 XCTAssertLessThanOrEqual(frame.maxY, accessory.view.bounds.height)
                 if let previous {
-                    XCTAssertGreaterThanOrEqual(frame.minX, previous.maxX)
+                    if accessory.view.userInterfaceLayoutDirection == .rightToLeft {
+                        XCTAssertLessThanOrEqual(frame.maxX, previous.minX)
+                    } else {
+                        XCTAssertGreaterThanOrEqual(frame.minX, previous.maxX)
+                    }
                     XCTAssertEqual(frame.midY, previous.midY, accuracy: 3)
                 }
                 previous = frame
@@ -93,6 +97,9 @@ final class DocumentChangesViewTests: XCTestCase {
                 .first { $0.stringValue == String(format: localized("changes.position"), 2, 3) })
             XCTAssertGreaterThanOrEqual(status.frame.width + 2, status.intrinsicContentSize.width)
             XCTAssertEqual(status.accessibilityLabel(), String(format: localized("comparison.position"), 2, 3))
+            XCTAssertEqual(status.accessibilityHelp(), "Second")
+            XCTAssertEqual(navigation[0].accessibilityHelp(), "First")
+            XCTAssertEqual(navigation[1].accessibilityHelp(), "Third")
         }
     }
 
@@ -123,6 +130,8 @@ final class DocumentChangesViewTests: XCTestCase {
         XCTAssertEqual(message.lineBreakMode, .byTruncatingTail)
         XCTAssertEqual(message.toolTip, localized("comparison.branchUnavailable"))
         XCTAssertEqual(message.accessibilityLabel(), message.toolTip)
+        XCTAssertNotEqual(message.accessibilityHelp(), "Second")
+        XCTAssertFalse(buttons.contains { ["First", "Third"].contains($0.accessibilityHelp() ?? "") })
         XCTAssertFalse(rendering.isEnabled)
 
         accessory.update(renderMode: .raw, displayMode: .sideBySide, current: 0, changes: ["First", "Second"])
@@ -135,6 +144,8 @@ final class DocumentChangesViewTests: XCTestCase {
 
         accessory.select(1)
         XCTAssertEqual(message.accessibilityLabel(), String(format: localized("comparison.position"), 2, 2))
+        XCTAssertEqual(message.accessibilityHelp(), "Second")
+        XCTAssertFalse(buttons.contains { $0.accessibilityHelp() == "Second" })
         XCTAssertEqual(rendering.selectedSegment, DocumentChangesView.RenderMode.raw.rawValue)
         XCTAssertTrue(rendering.isHidden)
         XCTAssertFalse(try XCTUnwrap(buttons.first { $0.toolTip == localized("changes.next") }).isEnabled)

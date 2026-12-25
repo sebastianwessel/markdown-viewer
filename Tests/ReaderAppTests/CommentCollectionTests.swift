@@ -284,7 +284,11 @@ final class CommentCollectionTests: XCTestCase {
         for await loading in state.$loading.values where !loading { break }
         XCTAssertFalse(state.hasCompletedItems)
         let open = try XCTUnwrap(state.visible.first)
-        state.checked = [open.id]
+        XCTAssertTrue(state.setChecked(true, for: open))
+        XCTAssertEqual(state.checked, [open.id])
+        XCTAssertTrue(state.setChecked(false, for: open))
+        XCTAssertTrue(state.checked.isEmpty)
+        XCTAssertTrue(state.setChecked(true, for: open))
         state.toggle(open)
         for await loading in state.$loading.values where !loading { break }
         XCTAssertTrue(state.hasCompletedItems)
@@ -292,6 +296,9 @@ final class CommentCollectionTests: XCTestCase {
         XCTAssertFalse(state.containsVisible([open]))
         state.done = true
         XCTAssertEqual(state.visible.map(\.id), [open.id])
+        let completed = try XCTUnwrap(state.visible.first)
+        XCTAssertFalse(state.setChecked(true, for: completed))
+        XCTAssertTrue(state.checked.isEmpty)
         guard ProcessInfo.processInfo.environment["MD_EXPLORE_CAPTURE"] != nil else { return }
         _ = NSApplication.shared
         let workspace = CommentWorkspace(frame: .zero)
@@ -355,9 +362,11 @@ final class CommentCollectionTests: XCTestCase {
         state.organize(reset, topic: nil)
         for await loading in state.$loading.values where !loading { break }
         state.query = ""
+        let hidden = try XCTUnwrap(state.visible.first { $0.note == question })
         state.checked = Set(state.visible.map(\.id))
         state.query = "zuständig"
         XCTAssertEqual(state.visible.map(\.note), [other])
+        XCTAssertFalse(state.setChecked(true, for: hidden))
         XCTAssertTrue(state.checked.isEmpty)
         state.checked = Set(state.visible.map(\.id))
         state.done = true

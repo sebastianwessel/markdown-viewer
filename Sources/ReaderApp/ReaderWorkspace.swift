@@ -421,7 +421,7 @@ private struct ReviewStartView: View {
                         horizontal: false, vertical: true)
                 }
                 Spacer()
-                Image(systemName: "chevron.right").foregroundStyle(.tertiary)
+                Image(systemName: "chevron.forward").foregroundStyle(.tertiary)
             }.padding(.vertical, 8).padding(.horizontal, 4).contentShape(Rectangle())
         }.buttonStyle(.borderless)
     }

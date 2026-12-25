@@ -37,6 +37,26 @@ final class AssistantTranscriptTests: XCTestCase {
         XCTAssertFalse(view.textView.string.contains("Handbuch.md"))
     }
 
+    func testSpeakerLabelsRemainOppositeForMixedDirectionConversations() throws {
+        for rtl in [true, false] {
+            let view = makeTranscript()
+            view.userInterfaceLayoutDirection = rtl ? .rightToLeft : .leftToRight
+            let question = "ما الذي تغيّر في Terms.md؟"
+            view.show([Turn(question: question, answer: "The price changed.")], provider: "Test", pending: nil)
+            let text = view.textView.attributedString()
+            func alignment(_ value: String) throws -> NSTextAlignment {
+                let start = (text.string as NSString).range(of: value).location
+                let index = try XCTUnwrap(start == NSNotFound ? nil : start)
+                return try XCTUnwrap(
+                    text.attribute(.paragraphStyle, at: index, effectiveRange: nil) as? NSParagraphStyle
+                ).alignment
+            }
+            XCTAssertEqual(try alignment(assistantString("You")), rtl ? .left : .right)
+            XCTAssertEqual(try alignment(question), rtl ? .left : .right)
+            XCTAssertEqual(try alignment("Test"), rtl ? .right : .left)
+        }
+    }
+
     func testFocusedTranscriptRoutesReaderFindCommandsToNativeFindBar() throws {
         let view = makeTranscript()
         let panel = NSPanel(contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)

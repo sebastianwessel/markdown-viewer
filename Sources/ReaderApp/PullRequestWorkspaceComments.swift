@@ -500,19 +500,34 @@ struct PullRequestCommentList: View {
     }
 
     private func identity(_ item: PullRequestComment) -> some View {
-        HStack(spacing: ReaderChrome.gap) {
+        let author = HStack(spacing: ReaderChrome.gap) {
             if item.inReplyTo != nil {
-                Image(systemName: "arrow.turn.down.right").accessibilityHidden(true)
+                Image(systemName: "arrow.turn.down.right")
+                    .flipsForRightToLeftLayoutDirection(true).accessibilityHidden(true)
             }
-            Text("@" + (item.user?.login ?? "GitHub")).fontWeight(.semibold).foregroundStyle(.primary)
-            Text(item.path).truncationMode(.middle).help(item.path)
-            if let caption = item.caption(on: comments.pull) {
-                Text(verbatim: caption).fixedSize()
-            }
-            Spacer(minLength: 0)
+            Text(verbatim: "@" + (item.user?.login ?? "GitHub")).fontWeight(.semibold).foregroundStyle(.primary)
             if comments.thread(for: item)?.isResolved == true, item.inReplyTo == nil {
                 Label(pullRequestString("resolved"), systemImage: "checkmark.circle").fixedSize()
             }
+        }
+        let location = HStack(spacing: ReaderChrome.gap) {
+            Text(verbatim: item.path).truncationMode(.middle).help(item.path)
+            if let caption = item.caption(on: comments.pull) {
+                Text(verbatim: caption).fixedSize()
+            }
+        }
+        return HStack(spacing: ReaderChrome.gap) {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: ReaderChrome.gap) {
+                    author
+                    location
+                }.fixedSize()
+                VStack(alignment: .leading) {
+                    author
+                    location
+                }
+            }
+            Spacer(minLength: 0)
             FullCommentButton(comment: item) {
                 Image(systemName: "arrow.up.left.and.arrow.down.right").font(.body)
                     .frame(width: ReaderChrome.actionSize, height: ReaderChrome.actionSize)

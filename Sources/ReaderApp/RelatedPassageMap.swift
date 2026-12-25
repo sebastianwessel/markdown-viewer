@@ -1,4 +1,5 @@
 import AppKit
+import ReaderRendering
 
 /// The relationship view uses the same rows, selection and source actions as
 /// the list. Only the leading connector and the labels change presentation.
@@ -30,7 +31,7 @@ final class RelatedPassageMap: NSTableCellView {
         let symbol: String
         switch reason {
         case .selection: (tone, symbol) = (.controlAccentColor, "doc.text.fill")
-        case .linked: (tone, symbol) = (.systemBlue, "arrow.up.forward")
+        case .linked: (tone, symbol) = (.systemBlue, "link")
         case .backlink: (tone, symbol) = (.systemTeal, "arrow.uturn.backward")
         case .possible: (tone, symbol) = (.systemIndigo, "text.magnifyingglass")
         case .semantic: (tone, symbol) = (.systemPurple, "point.3.connected.trianglepath.dotted")
@@ -55,7 +56,8 @@ final class RelatedPassageMap: NSTableCellView {
             check.translatesAutoresizingMaskIntoConstraints = false
             addSubview(check)
             NSLayoutConstraint.activate([
-                check.widthAnchor.constraint(equalToConstant: 20),
+                check.widthAnchor.constraint(equalToConstant: ReaderChrome.actionSize),
+                check.heightAnchor.constraint(equalToConstant: ReaderChrome.actionSize),
                 check.centerYAnchor.constraint(equalTo: centerYAnchor),
                 check.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -6),
             ])

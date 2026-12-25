@@ -285,7 +285,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
         #endif
         }
         openPanel = panel
-        panel.begin { [weak self, weak origin] result in
+        let complete: (NSApplication.ModalResponse) -> Void = { [weak self, weak origin] result in
             self?.openPanel = nil
             guard result == .OK, let url = panel.urls.first else { return }
             switch action {
@@ -304,6 +304,11 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     if let origin { self?.preparePullRequest(from: origin, folder: url) }
             #endif
             }
+        }
+        if let window = origin?.window, window.isVisible, window.attachedSheet == nil {
+            panel.beginSheetModal(for: window, completionHandler: complete)
+        } else {
+            panel.begin(completionHandler: complete)
         }
     }
 
@@ -571,8 +576,11 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
         editorItem.toolTip = editorItem.isEnabled ? nil : localized("toolbar.originalUnavailable")
         // Build the potentially long list of branches only when its submenu opens.
         baselineItem.isEnabled = comparing
-        reviewMenu.removeAllItems()
-        current?.populateReviewMenu(reviewMenu)
+        if let current {
+            current.populateReviewMenu(reviewMenu)
+        } else {
+            reviewMenu.removeAllItems()
+        }
         reviewItem.isEnabled = reviewMenu.numberOfItems > 0
     }
 
@@ -702,6 +710,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
         recent.submenu = recentMenu
         recentMenu.delegate = self
         recentMenu.autoenablesItems = false
+        file.addItem(.separator())
         file.addItem(
             withTitle: localized("Close Window"), action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         file.addItem(.separator())
@@ -724,26 +733,30 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 withTitle: FileProposal.title, action: #selector(ReaderWindow.proposeDocument(_:)), keyEquivalent: "")
         #endif
         file.addItem(.separator())
-        file.addItem(
+        let rename = file.addItem(
             withTitle: localized("rename", table: "Files"), action: #selector(ReaderWindow.renameDocument(_:)),
             keyEquivalent: "")
-        file.addItem(
+        rename.image = NSImage(systemSymbolName: "pencil", accessibilityDescription: nil)
+        let trash = file.addItem(
             withTitle: localized("trash", table: "Files"), action: #selector(ReaderWindow.trashDocument(_:)),
             keyEquivalent: "")
+        trash.image = NSImage(systemSymbolName: "trash", accessibilityDescription: nil)
         file.addItem(.separator())
         editorItem = DocumentActionToolbar.editorItem()
         file.addItem(editorItem)
         editorItem.submenu = editorMenu
         editorItem.isEnabled = false
         editorMenu.delegate = self
-        file.addItem(
+        let finder = file.addItem(
             withTitle: localized("Show in Finder"), action: #selector(ReaderWindow.showInFinder(_:)),
             keyEquivalent: "r")
+        finder.image = NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: nil)
         shareItem = DocumentActionToolbar.shareItem(using: nil)
         file.addItem(shareItem)
         file.addItem(.separator())
-        file.addItem(
+        let printItem = file.addItem(
             withTitle: localized("Print…"), action: #selector(ReaderWindow.printMarkdown(_:)), keyEquivalent: "p")
+        printItem.image = NSImage(systemSymbolName: "printer", accessibilityDescription: nil)
         let edit = section(localized("Edit"))
         edit.delegate = self
         undoItem = edit.addItem(withTitle: localized("Undo"), action: Selector(("undo:")), keyEquivalent: "z")
@@ -852,6 +865,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 withTitle: destination.title, action: #selector(ReaderWindow.navigateWorkspace(_:)),
                 keyEquivalent: String(index + 1))
             item.keyEquivalentModifierMask = [.control, .command]
+            item.image = NSImage(systemSymbolName: destination.symbol, accessibilityDescription: nil)
             item.representedObject = destination.rawValue
             item.isHidden = true
             workspaceCommands[destination] = item
@@ -859,8 +873,12 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
         workspaceSeparator = .separator()
         workspaceSeparator.isHidden = true
         go.addItem(workspaceSeparator)
-        go.addItem(withTitle: localized("Back"), action: #selector(ReaderWindow.goBack(_:)), keyEquivalent: "[")
-        go.addItem(withTitle: localized("Forward"), action: #selector(ReaderWindow.goForward(_:)), keyEquivalent: "]")
+        let back = go.addItem(
+            withTitle: localized("Back"), action: #selector(ReaderWindow.goBack(_:)), keyEquivalent: "[")
+        back.image = NSImage(systemSymbolName: "chevron.backward", accessibilityDescription: nil)
+        let forward = go.addItem(
+            withTitle: localized("Forward"), action: #selector(ReaderWindow.goForward(_:)), keyEquivalent: "]")
+        forward.image = NSImage(systemSymbolName: "chevron.forward", accessibilityDescription: nil)
         reviewItem = menu.addItem(withTitle: localized("Review"), action: nil, keyEquivalent: "")
         reviewItem.submenu = reviewMenu
         reviewItem.isEnabled = false

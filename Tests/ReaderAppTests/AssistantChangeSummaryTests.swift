@@ -89,6 +89,9 @@ final class AssistantChangeSummaryTests: XCTestCase {
             return "- **Timeout**\n  - 30 s → 60 s [[cite:+Timeout 60 s]]"
         }
         XCTAssertTrue(chat.prepareChangeSummary())
+        // The Stop button must not turn a repeated Return into a cancellation.
+        chat.panel.question.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+        XCTAssertEqual(chat.panel.submit.title, assistantString("Stop"))
         try await settle(chat)
         XCTAssertEqual(chat.panel.source.titleOfSelectedItem, assistantString("Git diff"))
         XCTAssertEqual(prompts.count, 1)

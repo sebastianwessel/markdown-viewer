@@ -85,21 +85,35 @@
             XCTAssertEqual(parts.queryItems, [URLQueryItem(name: "filename", value: proposal.path)])
             XCTAssertFalse(proposal.url.absoluteString.contains("+"))
             XCTAssertNil(parts.fragment)
-            let creation = try proposal.creationConfirmation(
-                file: file.url, branch: "markdown-viewer/test", login: "editor")
-            XCTAssertTrue(creation.informativeText.contains("markdown-viewer/test → main"))
-            XCTAssertTrue(creation.informativeText.contains("editor"))
-            let stack = try XCTUnwrap(creation.accessoryView as? NSStackView)
-            let source = try XCTUnwrap((stack.arrangedSubviews.last as? NSScrollView)?.documentView as? NSTextView)
+            let sheet = try FileProposalSheet(
+                proposal: proposal, file: file.url, branch: "markdown-viewer/test", login: "editor")
+            XCTAssertTrue(sheet.destination.stringValue.contains("markdown-viewer/test → main"))
+            XCTAssertTrue(sheet.destination.stringValue.contains("editor"))
+            let source = try XCTUnwrap(sheet.source.documentView as? NSTextView)
             XCTAssertEqual(source.string, content)
-            let rendered = try XCTUnwrap(stack.arrangedSubviews.first as? ReaderView)
-            XCTAssertFalse(rendered.allowsRemoteImages)
+            XCTAssertFalse(sheet.rendered.allowsRemoteImages)
             XCTAssertFalse(source.isEditable)
-            XCTAssertEqual(creation.buttons.last?.keyEquivalent, "\u{1b}")
-            let fallback = try proposal.creationConfirmation(file: file.url, branch: "markdown-viewer/test", login: nil)
-            XCTAssertEqual(fallback.buttons.count, 2)
-            XCTAssertEqual(fallback.buttons.first?.title, localized("continue", table: "FileProposal"))
-            XCTAssertEqual(fallback.buttons.last?.keyEquivalent, "\u{1b}")
+            XCTAssertTrue(sheet.source.isHidden)
+            XCTAssertFalse(sheet.rendered.isHidden)
+            XCTAssertTrue(sheet.copyAndOpen.keyEquivalent.isEmpty)
+            try await captureExploreWindow(sheet.panel, named: "file-proposal-rendered")
+            for mode in [DocumentChangesView.RenderMode.raw, .rendered] {
+                sheet.choice.selectedSegment = mode.rawValue
+                XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(sheet.choice.action), to: sheet, from: sheet.choice))
+                XCTAssertEqual(sheet.source.isHidden, mode == .rendered)
+                XCTAssertEqual(sheet.rendered.isHidden, mode == .raw)
+                XCTAssertEqual(source.string, content)
+                if mode == .raw { try await captureExploreWindow(sheet.panel, named: "file-proposal-source") }
+            }
+            sheet.panel.orderOut(nil)
+            let fallback = try FileProposalSheet(
+                proposal: proposal, file: file.url, branch: "markdown-viewer/test", login: nil)
+            XCTAssertTrue(fallback.publish.isHidden)
+            XCTAssertTrue(fallback.copyAndOpen.keyEquivalent.isEmpty)
+            XCTAssertEqual(fallback.copyAndOpen.title, localized("continue", table: "FileProposal"))
+            XCTAssertFalse(fallback.destination.stringValue.contains("markdown-viewer/test"))
+            try await captureExploreWindow(fallback.panel, named: "file-proposal-manual")
+            fallback.panel.orderOut(nil)
             var copied: String?
             var opened: URL?
             try proposal.continueOnGitHub(
@@ -122,6 +136,74 @@
                 })
             XCTAssertEqual(try git("status", "--porcelain"), before)
             XCTAssertEqual(try Data(contentsOf: file.url), Data(content.utf8))
+        }
+
+        @MainActor
+        func testConfirmationRoutesOnlyDeliberateKeyboardCommands() async throws {
+            _ = NSApplication.shared
+            let file = try saved("docs/Steps.md")
+            let client = GitHubReviewClient(root: root)
+            let proposal = try await client.fileProposal(file, home: root, xdg: nil)
+            let host = NSWindow(
+                contentRect: NSRect(x: 0, y: 0, width: 720, height: 640), styleMask: [.titled],
+                backing: .buffered, defer: false)
+            host.isReleasedWhenClosed = false
+            host.makeKeyAndOrderFront(nil)
+            defer { host.close() }
+            for expected: FileProposalSheet.Decision? in [.publish, .copyAndOpen, nil] {
+                let login = expected == .publish ? "editor" : nil
+                let sheet = try FileProposalSheet(
+                    proposal: proposal, file: file.url, branch: "docs/update", login: login)
+                let panel = sheet.panel
+                let ended = expectation(description: "Confirmation sheet dismissed")
+                host.beginSheet(panel) { response in
+                    XCTAssertEqual(response, expected == nil ? .cancel : .OK)
+                    ended.fulfill()
+                }
+                panel.contentView?.layoutSubtreeIfNeeded()
+                func send(_ modifiers: NSEvent.ModifierFlags = [], escape: Bool = false) throws -> Bool {
+                    let text = escape ? "\u{1b}" : "\r"
+                    let key = try XCTUnwrap(
+                        NSEvent.keyEvent(
+                            with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: 0,
+                            windowNumber: panel.windowNumber, context: nil, characters: text,
+                            charactersIgnoringModifiers: text, isARepeat: false, keyCode: escape ? 53 : 36))
+                    return panel.performKeyEquivalent(with: key)
+                }
+                XCTAssertFalse(try send())
+                XCTAssertTrue(host.attachedSheet === panel)
+                switch expected {
+                case .publish:
+                    XCTAssertTrue(try send(.command))
+                case .copyAndOpen:
+                    XCTAssertFalse(try send(.command))
+                    sheet.copyAndOpen.performClick(nil)
+                case nil:
+                    XCTAssertFalse(try send(.command))
+                    XCTAssertTrue(try send(escape: true))
+                }
+                XCTAssertEqual(sheet.decision, expected)
+                await fulfillment(of: [ended], timeout: 5)
+                XCTAssertNil(host.attachedSheet)
+            }
+        }
+
+        @MainActor
+        func testSuccessfulProposalWithUnavailableBrowserOffersOnlyTheCreatedAddress() async throws {
+            _ = NSApplication.shared
+            let board = NSPasteboard.withUniqueName()
+            defer { board.releaseGlobally() }
+            let url = try XCTUnwrap(URL(string: "https://github.com/editor/docs/pull/42"))
+            let alert = FileProposal.creationReceipt(url, pasteboard: board)
+            alert.layout()
+            defer { alert.window.orderOut(nil) }
+            XCTAssertEqual(alert.buttons.map(\.title), [sidebarString("Done")])
+            let link = try XCTUnwrap(alert.accessoryView as? CopyableAlertValue)
+            XCTAssertEqual(link.field.stringValue, url.absoluteString)
+            XCTAssertNil(board.string(forType: .string))
+            try await captureExploreWindow(alert.window, named: "file-proposal-created")
+            link.button.performClick(nil)
+            XCTAssertEqual(board.string(forType: .string), url.absoluteString)
         }
 
         @MainActor

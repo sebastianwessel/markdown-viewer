@@ -240,6 +240,13 @@ final class CommentWorkspaceState: ObservableObject {
         return selection.allSatisfy { current[$0.id] == $0 }
     }
 
+    @discardableResult
+    func setChecked(_ value: Bool, for item: CommentItem) -> Bool {
+        guard !done, !item.isReference, containsVisible([item]) else { return false }
+        if value { checked.insert(item.id) } else { checked.remove(item.id) }
+        return true
+    }
+
     var visible: [CommentItem] {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
         return items.filter { item in
@@ -282,7 +289,7 @@ final class CommentWorkspaceState: ObservableObject {
 
 private struct CommentCollectionView: InspectorAppearance {
     @ObservedObject var state: CommentWorkspaceState
-    @State private var hoveredRow: CommentItem.ID?
+    @State private var activeRow: CommentItem.ID?
     @FocusState private var focusedRow: CommentItem.ID?
     private var workspace: CommentWorkspace? { state.workspace }
 
@@ -312,6 +319,8 @@ private struct CommentCollectionView: InspectorAppearance {
             }
         }
         .environment(\.colorScheme, state.dark ? .dark : .light)
+        // Keep actions mounted when Tab moves from the row to one of its buttons.
+        .onChange(of: focusedRow) { _, id in if let id { activeRow = id } }
         .onExitCommand {
             guard !state.showingPull, state.topicEdit == nil else { return }
             if !state.query.isEmpty { state.query = "" } else { workspace?.onBack?() }
@@ -329,8 +338,11 @@ private struct CommentCollectionView: InspectorAppearance {
                 .id(ObjectIdentifier(discussion.view))
             } else {
                 Text(state.questions.isEmpty ? assistantString("On This Mac") : collectionString("comments"))
-                    .font(.headline).layoutPriority(1)
-                if let open = state.actions.openPull {
+                    .font(.headline).layoutPriority(1).accessibilityAddTraits(.isHeader)
+            }
+            Spacer(minLength: ReaderChrome.inset)
+            if !state.showingPull {
+                if state.discussion == nil, let open = state.actions.openPull {
                     let title = PullRequestWorkspace.Action.comments.title
                     ViewThatFits(in: .horizontal) {
                         Button(title, action: open).fixedSize()
@@ -338,9 +350,6 @@ private struct CommentCollectionView: InspectorAppearance {
                             .labelStyle(.iconOnly).help(title)
                     }
                 }
-            }
-            Spacer(minLength: 0)
-            if !state.showingPull {
                 if state.hasItems && (state.done || state.hasCompletedItems) {
                     let status = Picker(collectionString("status"), selection: $state.done) {
                         Text(collectionString("open")).tag(false)
@@ -367,7 +376,7 @@ private struct CommentCollectionView: InspectorAppearance {
         let sections =
             state.byTopic ? CommentCollection.topicSections(state.visible) : CommentCollection.sections(state.visible)
         let visible = sections.flatMap(\.items)
-        let active = hoveredRow ?? focusedRow ?? visible.first?.id
+        let active = activeRow.flatMap { id in visible.contains { $0.id == id } ? id : nil } ?? visible.first?.id
         if let message = state.message {
             Text(verbatim: message).foregroundStyle(.secondary).padding(.horizontal)
             let available = visible.filter { state.checked.contains($0.id) && !state.blocked.contains($0.id) }
@@ -613,7 +622,7 @@ private struct CommentCollectionView: InspectorAppearance {
                     title,
                     isOn: Binding(
                         get: { state.checked.contains(item.id) },
-                        set: { if $0 { state.checked.insert(item.id) } else { state.checked.remove(item.id) } }
+                        set: { state.setChecked($0, for: item) }
                     )
                 ).toggleStyle(.checkbox).labelsHidden().frame(minHeight: ReaderChrome.actionSize)
             }
@@ -632,7 +641,7 @@ private struct CommentCollectionView: InspectorAppearance {
                     Label {
                         Text(verbatim: accepted.after).textSelection(.enabled)
                     } icon: {
-                        Image(systemName: "pencil")
+                        Image(systemName: "text.quote").foregroundStyle(Color.secondary)
                     }.accessibilityLabel(commentTopicString("adjusted") + " · " + accepted.after)
                 }
                 if let receipt = state.receipts[item.id] {
@@ -656,13 +665,15 @@ private struct CommentCollectionView: InspectorAppearance {
         .padding(.vertical, ReaderChrome.gap)
         .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
         .contentShape(Rectangle())
-        .onHover { inside in
-            if inside { hoveredRow = item.id } else if hoveredRow == item.id { hoveredRow = nil }
-        }
+        .onHover { if $0 { activeRow = item.id } }
         .focusable()
         .focused($focusedRow, equals: item.id)
-        .onKeyPress(.return) {
-            guard let show = workspace?.onShow else { return .ignored }
+        .onKeyPress(.space, phases: .down) { key in
+            guard focusedRow == item.id, key.modifiers.isEmpty else { return .ignored }
+            return state.setChecked(!state.checked.contains(item.id), for: item) ? .handled : .ignored
+        }
+        .onKeyPress(.return, phases: .down) { key in
+            guard focusedRow == item.id, key.modifiers.isEmpty, let show = workspace?.onShow else { return .ignored }
             show(item)
             return .handled
         }

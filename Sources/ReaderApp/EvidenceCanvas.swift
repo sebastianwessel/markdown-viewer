@@ -194,6 +194,7 @@ final class EvidenceViewport: NSScrollView {
 
 struct EvidenceCanvas<Content: View>: NSViewRepresentable {
     let lens: EvidenceLens
+    let reading: Bool
     let select: (Int) -> Void
     let open: (Int) -> Void
     let read: (Int) -> Void
@@ -215,7 +216,11 @@ struct EvidenceCanvas<Content: View>: NSViewRepresentable {
 
     // An open graph is one immutable set of excerpts. Rebuild only when the
     // sheet's revision or appearance changes, never for a zoom step.
-    func updateNSView(_ view: EvidenceViewport, context: Context) {}
+    func updateNSView(_ view: EvidenceViewport, context: Context) {
+        // The separate hosting view has its own focus and accessibility tree.
+        // Opacity alone leaves its links reachable behind the document.
+        view.documentView?.isHidden = reading
+    }
 }
 
 struct EvidenceDesk: View {
@@ -323,6 +328,7 @@ struct EvidenceDocumentView: NSViewRepresentable {
         var style: MarkdownWritingStyle?
         var current: EvidencePapers.Document?
         var size: ReaderTextSize?
+        var distinguishesMarks = false
     }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -349,9 +355,11 @@ struct EvidenceDocumentView: NSViewRepresentable {
         let changed =
             state.current?.url != document.url || state.size != size
             || state.current?.text.utf8.elementsEqual(document.text.utf8) != true
-        guard changed || state.current?.active != document.active || state.current?.marks != document.marks else {
-            return
-        }
+        let moved = changed || state.current?.active != document.active || state.current?.marks != document.marks
+        let distinguish =
+            context.environment.accessibilityDifferentiateWithoutColor
+            || context.environment.colorSchemeContrast == .increased
+        guard moved || state.distinguishesMarks != distinguish else { return }
         if changed {
             text.string = document.text
             state.style = nil
@@ -365,10 +373,10 @@ struct EvidenceDocumentView: NSViewRepresentable {
         }
         // Keep the exact source offsets, with the same typography as Live editing.
         // No navigation, URL loading, or rendered HTML is enabled in the preview.
-        state.style?.apply(to: text, selection: document.active, live: true, textSize: size)
+        if moved { state.style?.apply(to: text, selection: document.active, live: true, textSize: size) }
         state.current = document
         state.size = size
-        text.setAccessibilityLabel(document.url.lastPathComponent)
+        state.distinguishesMarks = distinguish
         guard let layout = text.layoutManager else { return }
         let whole = NSRange(location: 0, length: storage.length)
         layout.removeTemporaryAttribute(.backgroundColor, forCharacterRange: whole)
@@ -377,13 +385,27 @@ struct EvidenceDocumentView: NSViewRepresentable {
             layout.addTemporaryAttribute(
                 .backgroundColor, value: NSColor.systemYellow.withAlphaComponent(0.35),
                 forCharacterRange: mark)
+            if distinguish {
+                layout.addTemporaryAttribute(
+                    .underlineStyle, value: NSUnderlineStyle.single.rawValue,
+                    forCharacterRange: mark)
+            }
         }
         layout.addTemporaryAttributes(
             [
                 .backgroundColor: NSColor.systemOrange.withAlphaComponent(0.48),
-                .underlineStyle: NSUnderlineStyle.single.rawValue,
+                .underlineStyle: distinguish ? NSUnderlineStyle.double.rawValue : NSUnderlineStyle.single.rawValue,
             ], forCharacterRange: document.active)
+        // A contrast change should never take the user back to an old mark.
+        guard moved else { return }
         let active = document.active
+        let name = document.url.lastPathComponent
+        if document.marks.count > 1, let index = document.marks.firstIndex(of: active) {
+            let position = String.localizedStringWithFormat(evidenceString("position"), index + 1, document.marks.count)
+            text.setAccessibilityLabel(name + " · " + position)
+        } else {
+            text.setAccessibilityLabel(name)
+        }
         text.setSelectedRange(NSRange(location: active.location, length: 0))
         DispatchQueue.main.async { [weak text, weak state] in
             guard let text, state?.current?.active == active, text.window != nil else { return }

@@ -146,9 +146,10 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
             close()
             return
         }
+        let changes = fields.map { "• " + $0 }.joined(separator: "\n")
         let alert = NSAlert.reviewConfirmation(
-            String(format: writingString("discardQuestion"), ListFormatter.localizedString(byJoining: fields)),
-            detail: writingString("closeDetail") + " " + pullIntegrityString("return"),
+            localized("Discard your edits?", table: "Composer"),
+            detail: [writingString("closeDetail"), changes, pullIntegrityString("return")].joined(separator: "\n\n"),
             action: writingString("discardAction"), cancel: localized("Keep Editing", table: "Composer"))
         alert.beginSheetModal(for: panel) { [weak self] response in
             guard let self, response == .alertSecondButtonReturn, !self.publishing,
@@ -862,7 +863,6 @@ private final class PullUpdateFileList: NSTableView, NSTableViewDataSource, NSTa
         delegate = self
         dataSource = self
         setAccessibilityLabel(pullUpdateString("files"))
-        setAccessibilityHelp(pullUpdateString("fileHelp"))
         count.font = .preferredFont(forTextStyle: .callout)
         controls.spacing = ReaderChrome.gap
         count.lineBreakMode = .byTruncatingTail
@@ -886,11 +886,9 @@ private final class PullUpdateFileList: NSTableView, NSTableViewDataSource, NSTa
         let saved = previousRow
         previousRow = active ? selectedRow : nil
         isEnabled = !active
-        setAccessibilityHelp(active ? nil : pullUpdateString("fileHelp"))
-        all.isHidden = active || frozen
-        none.isHidden = active || frozen
         allowsEmptySelection = active
         rows = active ? Array(checked) : Array(files.indices)
+        updateSelectionSummary()
         reloadData()
         if active {
             deselectAll(nil)
@@ -904,16 +902,25 @@ private final class PullUpdateFileList: NSTableView, NSTableViewDataSource, NSTa
     func freeze(_ value: Bool) {
         guard frozen != value, isEnabled else { return }
         frozen = value
-        all.isHidden = value
-        none.isHidden = value
         updateControls()
     }
 
-    private func updateControls(row: Int? = nil) {
-        count.stringValue = String(format: pullUpdateString("selected"), checked.count, files.count)
+    private func updateSelectionSummary() {
+        let editable = previousRow == nil && !frozen
+        setAccessibilityHelp(editable ? pullUpdateString("fileHelp") : nil)
+        count.stringValue =
+            previousRow == nil
+            ? String(format: pullUpdateString("selected"), checked.count, files.count)
+            : "\(pullUpdateString("files")) (\(checked.count))"
         count.toolTip = count.stringValue
-        all.isEnabled = !frozen && checked.count < files.count
-        none.isEnabled = !frozen && !checked.isEmpty
+        all.isHidden = !editable
+        none.isHidden = !editable
+        all.isEnabled = editable && checked.count < files.count
+        none.isEnabled = editable && !checked.isEmpty
+    }
+
+    private func updateControls(row: Int? = nil) {
+        updateSelectionSummary()
         // A full reload would move the highlighted file back to the first row.
         let rows = row.map { IndexSet(integer: $0) } ?? IndexSet(files.indices)
         reloadData(forRowIndexes: rows, columnIndexes: [0])

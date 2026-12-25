@@ -332,7 +332,12 @@ final class ReviewSidebarTests: XCTestCase {
             XCTAssertTrue(sidebar.isShowingChangedFiles)
             XCTAssertEqual(menu.selectedItem?.toolTip, sidebarString("Changed files") + " (1)")
             XCTAssertEqual(outline.numberOfRows, 1)
-            XCTAssertLessThanOrEqual(sidebar.locations.menu.frame.maxX, menu.frame.minX)
+            let location = sidebar.locations.menu.frame
+            if sidebar.view.userInterfaceLayoutDirection == .rightToLeft {
+                XCTAssertLessThanOrEqual(menu.frame.maxX, location.minX)
+            } else {
+                XCTAssertLessThanOrEqual(location.maxX, menu.frame.minX)
+            }
         }
     }
 

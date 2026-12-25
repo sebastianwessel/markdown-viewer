@@ -22,6 +22,21 @@ final class ReaderActivityTests: XCTestCase {
         XCTAssertEqual(stops, ["sources"])
     }
 
+    func testCancelledPreparationDiscardsItsPayloadAndRetryClearsProgress() async {
+        _ = NSApplication.shared
+        let pane = NSView()
+        let activity = ReaderActivity()
+        let first = await activity.check("Checking repository", on: pane) {
+            XCTAssertTrue(activity.running)
+            activity.cancel()
+            return "obsolete"
+        }
+        XCTAssertNil(first)
+        let retry = await activity.check("Checking repository", on: pane) { "current" }
+        XCTAssertEqual(retry, "current")
+        XCTAssertTrue(pane.subviews.isEmpty)
+    }
+
     func testDismissedValidationCannotApplyEvenIfUnderlyingCheckSucceeds() async {
         _ = NSApplication.shared
         let pane = NSView()

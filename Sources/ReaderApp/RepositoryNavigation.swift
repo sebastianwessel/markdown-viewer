@@ -379,7 +379,7 @@ final class RepositoryNavigation: NSObject {
         }
         entry.isBordered = false
         entry.isEnabled = isEnabled || item === files
-        entry.alignment = .left
+        entry.alignment = entry.userInterfaceLayoutDirection == .rightToLeft ? .right : .left
         entry.toolTip = item.help ?? item.title
         entry.cell?.lineBreakMode = .byTruncatingMiddle
         entry.setAccessibilityLabel(item.title)

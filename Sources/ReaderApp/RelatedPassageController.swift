@@ -147,7 +147,9 @@ final class RelatedPassageController: NSObject, NSPopoverDelegate {
         let anchor: ExploreAnchor
         var bookmark: RelatedPassageList.Bookmark?
         var chat: ExploreChat?
-        var expanded = false
+        // A tab or sidebar can temporarily leave room for only one column.
+        // Only a reader action changes the preferred layout.
+        var prefersExpanded = false
         // Open directly on the existing Assistant surface. Showing it never
         // sends a request. Visiting Sources records the reader’s own choice.
         var discussing = true
@@ -210,22 +212,26 @@ final class RelatedPassageController: NSObject, NSPopoverDelegate {
     }
 
     func panesDidResize() {
-        guard isPinned, let owner, let list, popoverRequest == nil else { return }
+        guard isPinned, let owner, let workspace, let list, list.expand != nil else { return }
         let available = owner.canExpandExplore
         guard list.allowsExpansion != available else { return }
         list.allowsExpansion = available
-        if !available && list.expanded { toggleExpansion() }
+        setExpanded(available && workspace.prefersExpanded, in: list, owner: owner)
     }
 
     private func toggleExpansion() {
-        guard let owner, let workspace, isPinned, popoverRequest == nil,
-            workspace.expanded || owner.canExpandExplore
+        guard let owner, let workspace, let list, isPinned, popoverRequest == nil,
+            list.expanded || owner.canExpandExplore
         else { return }
-        workspace.expanded.toggle()
-        if workspace.expanded { owner.expandExplore(true) }
-        list?.expanded = workspace.expanded
-        if !workspace.expanded { owner.expandExplore(false) }
-        if workspace.expanded { resumeVisibleChat() }
+        workspace.prefersExpanded = !list.expanded
+        setExpanded(workspace.prefersExpanded, in: list, owner: owner)
+    }
+
+    private func setExpanded(_ expanded: Bool, in list: RelatedPassageList, owner: ReaderWindow) {
+        guard list.expanded != expanded else { return }
+        if expanded { owner.expandExplore(true) }
+        list.expanded = expanded
+        if expanded { resumeVisibleChat() } else { owner.expandExplore(false) }
     }
 
     // Discussing tracks the front column in compact mode. In expanded
@@ -717,7 +723,6 @@ final class RelatedPassageController: NSObject, NSPopoverDelegate {
                 chat.assistant.explainExploration()
             }
             content.returnToPin = { [weak self] in self?.returnToPin() }
-            content.expand = { [weak self] in self?.toggleExpansion() }
             content.end = { [weak self] in self?.discardWorkspace() }
             content.scopeChanged = { [weak self] checked in
                 self?.cancelSelectionExplanation()
@@ -749,7 +754,7 @@ final class RelatedPassageController: NSObject, NSPopoverDelegate {
         }
         content.dismiss = { [weak self] in
             guard let self else { return }
-            if self.isPinned && self.workspace?.expanded == true {
+            if self.isPinned && self.list?.expanded == true {
                 self.toggleExpansion()
                 return
             }
@@ -762,18 +767,12 @@ final class RelatedPassageController: NSObject, NSPopoverDelegate {
             if isPinned || embedAssistant != nil { content.didDock() }
             content.initialFocus = owner.window?.firstResponder
             if isPinned {
-                content.allowsExpansion = owner.canExpandExplore
-                if workspace?.expanded == true && owner.canExpandExplore {
-                    owner.expandExplore(true)
-                    content.expanded = true
-                } else {
-                    workspace?.expanded = false
-                }
+                content.expand = { [weak self] in self?.toggleExpansion() }
+                panesDidResize()
             }
             load(request, restoring: restoring)
             return
         }
-        if isPinned { workspace?.expanded = false }
         popoverRequest = request
         presentPopover(content, over: text, size: NSSize(width: 456, height: 510), resuming: resuming)
         load(request, restoring: restoring)

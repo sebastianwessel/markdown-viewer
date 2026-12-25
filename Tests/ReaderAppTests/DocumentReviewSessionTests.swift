@@ -250,24 +250,30 @@ final class DocumentReviewSessionTests: XCTestCase {
                 XCTAssertEqual(panes.count, 2)
                 let left = try XCTUnwrap(panes.first)
                 let right = try XCTUnwrap(panes.last)
+                let mirrored = view.userInterfaceLayoutDirection == .rightToLeft
+                let previous = mirrored ? right : left
+                let current = mirrored ? left : right
                 let name = url.deletingPathExtension().lastPathComponent
-                XCTAssertTrue(left.textView.string.contains("Previous \(name)"))
-                XCTAssertTrue(right.textView.string.contains("Current \(name)"))
+                XCTAssertTrue(previous.textView.string.contains("Previous \(name)"))
+                XCTAssertTrue(current.textView.string.contains("Current \(name)"))
                 XCTAssertEqual(left.frame.width, right.frame.width, accuracy: 1)
-                XCTAssertFalse(left.documentVisibleRect.isEmpty)
+                XCTAssertFalse(previous.documentVisibleRect.isEmpty)
+                XCTAssertFalse(current.documentVisibleRect.isEmpty)
                 XCTAssertEqual(left.frame.height, right.frame.height, accuracy: 1)
                 XCTAssertEqual(left.frame.minY, right.frame.minY, accuracy: 1)
                 let gutter = try XCTUnwrap(mounted.compactMap { $0 as? ComparisonGutter }.first)
                 XCTAssertEqual(left.frame.maxX, gutter.frame.minX, accuracy: 1)
                 XCTAssertEqual(right.frame.minX, gutter.frame.maxX, accuracy: 1)
-                XCTAssertFalse(gutter.visibleRibbons().isEmpty)
+                let ribbons = gutter.visibleRibbons()
+                XCTAssertFalse(ribbons.isEmpty)
+                XCTAssertTrue(ribbons.allSatisfy { $0.earlierOnRight == mirrored })
                 if let path = ProcessInfo.processInfo.environment["MD_SESSION_PROBE"], width == 705 {
                     let rep = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
                     view.cacheDisplay(in: view.bounds, to: rep)
                     try rep.representation(using: .png, properties: [:])?.write(
                         to: URL(fileURLWithPath: path + "-\(index).png"))
                 }
-                for (pane, key) in [(left, "changes.before"), (right, "changes.current")] {
+                for (pane, key) in [(previous, "changes.before"), (current, "changes.current")] {
                     XCTAssertTrue(pane.window === window)
                     XCTAssertFalse(pane.visibleRect.isEmpty)
                     let label = try XCTUnwrap(
@@ -276,9 +282,14 @@ final class DocumentReviewSessionTests: XCTestCase {
                     let body = view.convert(pane.bounds, from: pane)
                     let rendering = try revisionChoice(key, in: view)
                     let choiceFrame = view.convert(rendering.bounds, from: rendering)
-                    XCTAssertGreaterThanOrEqual(labelFrame.minX, body.minX)
-                    XCTAssertLessThan(labelFrame.maxX, choiceFrame.minX)
-                    XCTAssertLessThanOrEqual(choiceFrame.maxX, body.maxX)
+                    let group = labelFrame.union(choiceFrame)
+                    XCTAssertGreaterThanOrEqual(group.minX, body.minX)
+                    XCTAssertLessThanOrEqual(group.maxX, body.maxX)
+                    if mirrored {
+                        XCTAssertLessThan(choiceFrame.maxX, labelFrame.minX)
+                    } else {
+                        XCTAssertLessThan(labelFrame.maxX, choiceFrame.minX)
+                    }
                     XCTAssertEqual(choiceFrame.midY, labelFrame.midY, accuracy: 2)
                     XCTAssertEqual(labelFrame.midY, body.maxY + 18, accuracy: 1)
                     XCTAssertLessThanOrEqual(labelFrame.maxY, view.convert(gutter.bounds, from: gutter).maxY)

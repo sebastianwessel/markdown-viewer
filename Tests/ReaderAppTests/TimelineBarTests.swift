@@ -46,10 +46,12 @@ final class TimelineBarTests: XCTestCase {
                 }
             }
             let labels = visible.compactMap { $0 as? NSTextField }
-            XCTAssertTrue(labels.contains { $0.stringValue == "2 / \(items.count)" })
+            XCTAssertTrue(
+                labels.contains { $0.stringValue == String(format: localized("changes.position"), 2, items.count) })
             bar.update(items: items, selected: 2, scope: "Frage", focused: true, partial: true)
             bar.layoutSubtreeIfNeeded()
-            XCTAssertTrue(labels.contains { $0.stringValue == "3 / \(items.count)" })
+            XCTAssertTrue(
+                labels.contains { $0.stringValue == String(format: localized("changes.position"), 3, items.count) })
             XCTAssertTrue(labels.contains { $0.stringValue == localized("partialLabel", table: "TimelineBar") })
             try button("latest", in: bar).performClick(nil)
             XCTAssertEqual(slider.integerValue, items.count - 1)
@@ -209,6 +211,46 @@ final class TimelineBarTests: XCTestCase {
         XCTAssertFalse(ruler.isEnabled)
     }
 
+    func testFocusedHistoryKeyboardAndAccessibilityKeepTheSelectedRevisionInSync() async throws {
+        _ = NSApplication.shared
+        let host = NSViewController()
+        host.view = NSView(frame: NSRect(x: 0, y: 0, width: 580, height: 128))
+        let window = NSWindow(contentViewController: host)
+        defer { window.close() }
+        window.appearance = NSAppearance(named: .darkAqua)
+        let bar = TimelineBar(frame: host.view.bounds.insetBy(dx: 12, dy: 16), increasedContrast: { _ in true })
+        host.view.addSubview(bar)
+        bar.reading = true
+        bar.update(items: items, selected: 4, scope: timelineString("paragraph"), focused: true, partial: true)
+        bar.setExpanded(true)
+        host.view.layoutSubtreeIfNeeded()
+        let ruler = try XCTUnwrap(controls(bar).compactMap { $0 as? NSSlider }.first)
+        XCTAssertTrue(window.makeFirstResponder(ruler))
+        var visited = [Int]()
+        bar.onSelect = { visited.append($0) }
+        func press(_ code: UInt16) throws {
+            let event = try XCTUnwrap(
+                NSEvent.keyEvent(
+                    with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                    windowNumber: window.windowNumber, context: nil, characters: "", charactersIgnoringModifiers: "",
+                    isARepeat: false, keyCode: code))
+            window.firstResponder?.keyDown(with: event)
+        }
+        try press(115)  // Home
+        XCTAssertFalse(ruler.accessibilityPerformDecrement())
+        try press(124)  // Right
+        try press(119)  // End
+        XCTAssertFalse(ruler.accessibilityPerformIncrement())
+        XCTAssertTrue(ruler.accessibilityPerformDecrement())
+        XCTAssertEqual(visited, [0, 1, items.count - 1, items.count - 2])
+        XCTAssertTrue(window.firstResponder === ruler)
+        let summary = try XCTUnwrap(ruler.accessibilityValueDescription())
+        XCTAssertTrue(summary.contains(items[items.count - 2].title))
+        XCTAssertTrue(summary.contains(timelineString("paragraph")))
+        XCTAssertTrue(summary.contains(timelineString("partial")))
+        try await captureExploreWindow(window, named: "timeline-keyboard-contrast")
+    }
+
     func testMinimumWidthAllowsDraggingToEveryStopWithoutLosingScopeOrPosition() throws {
         _ = NSApplication.shared
         let history = Array(repeating: items[0], count: 49)
@@ -235,6 +277,7 @@ final class TimelineBarTests: XCTestCase {
                 }
             }
             var positions = [Int]()
+            let rulerFrame = slider.frame
             bar.onSelect = { positions.append($0) }
             for x in 0...Int(slider.bounds.width) {
                 let event = try XCTUnwrap(
@@ -245,6 +288,13 @@ final class TimelineBarTests: XCTestCase {
                 slider.mouseDragged(with: event)
             }
             XCTAssertEqual(positions, Array(1...48))
+            bar.layoutSubtreeIfNeeded()
+            XCTAssertEqual(slider.frame, rulerFrame)
+            let counter = try XCTUnwrap(
+                visible.compactMap { $0 as? NSTextField }.first {
+                    $0.stringValue == String(format: localized("changes.position"), history.count, history.count)
+                })
+            XCTAssertGreaterThanOrEqual(counter.frame.width, counter.intrinsicContentSize.width)
         }
     }
 
@@ -275,7 +325,8 @@ final class TimelineBarTests: XCTestCase {
             bar.update(items: revisions, selected: 8, scope: nil, focused: false, partial: false)
             bar.layoutSubtreeIfNeeded()
             let labels = controls(bar).compactMap { $0 as? NSTextField }.filter { !$0.isHiddenOrHasHiddenAncestor }
-            XCTAssertTrue(labels.contains { $0.stringValue == "\(revisions.count) / \(revisions.count)" })
+            let position = String(format: localized("changes.position"), revisions.count, revisions.count)
+            XCTAssertTrue(labels.contains { $0.stringValue == position })
             XCTAssertFalse(slider.isEnabled)
             XCTAssertFalse(slider.accessibilityPerformIncrement())
             for key in ["older", "newer", "last"] {

@@ -1759,7 +1759,7 @@ final class ReviewAssistant: NSWindowController, NSTextViewDelegate, NSWindowDel
         guard commandSelector == #selector(NSResponder.insertNewline(_:)) else { return false }
         if copyOnly || NSApp.currentEvent?.modifierFlags.contains(.shift) == true {
             textView.insertNewlineIgnoringFieldEditor(nil)
-        } else if request == nil && panel.submit.isEnabled {
+        } else if request == nil && !afterDiscovery.isPending && panel.submit.isEnabled {
             sendOrStop()
         }
         return true

@@ -317,7 +317,7 @@ final class ReaderBreadcrumb: NSView {
             addSubview(button)
             folders.append(button)
             let separator = NSImageView(
-                image: NSImage(systemSymbolName: "chevron.right", accessibilityDescription: nil) ?? NSImage())
+                image: NSImage(systemSymbolName: "chevron.forward", accessibilityDescription: nil) ?? NSImage())
             separator.symbolConfiguration = .init(pointSize: 8, weight: .medium)
             separator.contentTintColor = .tertiaryLabelColor
             separator.setAccessibilityElement(false)
@@ -345,6 +345,10 @@ final class ReaderBreadcrumb: NSView {
         super.layout()
         let available = bounds.width
         guard available > 1 else { return }
+        let mirrored = userInterfaceLayoutDirection == .rightToLeft
+        func pathFrame(leading: CGFloat, y: CGFloat, width: CGFloat, height: CGFloat) -> NSRect {
+            NSRect(x: mirrored ? available - leading - width : leading, y: y, width: width, height: height)
+        }
         let filenameWidth = file.attributedStringValue.size().width
         let naturalFile = max(24, ceil(filenameWidth) + 12)
         let widths = folders.map { min(280, max(ReaderChrome.actionSize, ceil($0.attributedTitle.size().width) + 18)) }
@@ -364,7 +368,7 @@ final class ReaderBreadcrumb: NSView {
         let y = subtitle ? 0 : (bounds.height - height) / 2
         var x: CGFloat = 0
         if start > 0 {
-            overflow.frame = NSRect(x: x, y: y, width: overflowWidth - 3, height: height)
+            overflow.frame = pathFrame(leading: x, y: y, width: min(available, overflowWidth - 3), height: height)
             x += overflowWidth
         }
         for (index, button) in folders.enumerated() {
@@ -372,15 +376,15 @@ final class ReaderBreadcrumb: NSView {
             button.isHidden = !shown
             separators[index].isHidden = !shown || (subtitle && index == folders.count - 1)
             guard shown else { continue }
-            button.frame = NSRect(x: x, y: y, width: widths[index], height: height)
+            button.frame = pathFrame(leading: x, y: y, width: widths[index], height: height)
             x += widths[index]
-            separators[index].frame = NSRect(x: x + 3, y: y + (height - 10) / 2, width: 9, height: 10)
+            separators[index].frame = pathFrame(leading: x + 3, y: y + (height - 10) / 2, width: 9, height: 10)
             x += separatorWidth
         }
         let fileHeight = file.intrinsicContentSize.height
         if subtitle { x = 5 }
-        file.frame = NSRect(
-            x: x, y: subtitle ? height : (bounds.height - fileHeight) / 2,
+        file.frame = pathFrame(
+            leading: min(x, available), y: subtitle ? height : (bounds.height - fileHeight) / 2,
             width: max(0, min(naturalFile, available - x)), height: fileHeight)
     }
 
@@ -414,7 +418,8 @@ final class ReaderBreadcrumb: NSView {
     }
 
     @objc private func showAncestors() {
+        let leading = userInterfaceLayoutDirection == .rightToLeft ? overflow.frame.maxX : overflow.frame.minX
         ancestorMenu(limit: hiddenCount).popUp(
-            positioning: nil, at: NSPoint(x: overflow.frame.minX, y: overflow.frame.minY), in: self)
+            positioning: nil, at: NSPoint(x: leading, y: overflow.frame.minY), in: self)
     }
 }

@@ -16,9 +16,12 @@ final class ComparisonGutter: NSView {
         let current: ClosedRange<CGFloat>
         let earlierAnchor: Bool
         let currentAnchor: Bool
+        let earlierOnRight: Bool
 
         func path(width: CGFloat) -> NSBezierPath {
-            let x0: CGFloat = 1, x1 = max(x0, width - 1)
+            let right = max(1, width - 1)
+            let x0 = earlierOnRight ? right : 1
+            let x1 = earlierOnRight ? 1 : right
             let curve = (x1 - x0) * 0.47
             let shape = NSBezierPath()
             shape.move(to: NSPoint(x: x0, y: earlier.lowerBound))
@@ -50,6 +53,7 @@ final class ComparisonGutter: NSView {
 
     private weak var earlierReader: ReaderView?
     private weak var currentReader: ReaderView?
+    private let increasedContrast: @MainActor (NSView) -> Bool
     private var pairs: [Pair] = []
     private var geometry: [Geometry] = []
     private var geometryKey: ComparisonLayout?
@@ -65,9 +69,13 @@ final class ComparisonGutter: NSView {
     override var isFlipped: Bool { true }
     override var isOpaque: Bool { true }
 
-    init(earlier: ReaderView, current: ReaderView) {
+    init(
+        earlier: ReaderView, current: ReaderView,
+        increasedContrast: @escaping @MainActor (NSView) -> Bool = ReaderChrome.increasedContrast(in:)
+    ) {
         earlierReader = earlier
         currentReader = current
+        self.increasedContrast = increasedContrast
         super.init(frame: .zero)
         clipsToBounds = true
         comment.bezelStyle = .circular
@@ -81,6 +89,9 @@ final class ComparisonGutter: NSView {
         // Every change already has an accessible, named row in the change list
         // and can be reached with the keyboard. Do not duplicate those stops.
         setAccessibilityElement(false)
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self, selector: #selector(displayOptionsChanged(_:)),
+            name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
         for reader in [earlier, current] {
             reader.contentView.postsBoundsChangedNotifications = true
             reader.contentView.postsFrameChangedNotifications = true
@@ -123,6 +134,7 @@ final class ComparisonGutter: NSView {
         needsDisplay = true
     }
     @objc private func geometryChanged(_ notification: Notification) { invalidateGeometry() }
+    @objc private func displayOptionsChanged(_ notification: Notification) { needsDisplay = true }
 
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
@@ -179,6 +191,9 @@ final class ComparisonGutter: NSView {
         }
         let earlierClip = documentClip(before)
         let currentClip = documentClip(after)
+        // Auto Layout mirrors leading and trailing in RTL. Keep the semantic
+        // spans intact and use the mounted panes for drawing and hit testing.
+        let earlierOnRight = convert(before.bounds, from: before).midX > convert(after.bounds, from: after).midX
         func convertSpan(_ span: ClosedRange<CGFloat>, from reader: ReaderView) -> ClosedRange<CGFloat> {
             let a = convert(NSPoint(x: 0, y: span.lowerBound), from: reader.textView).y
             let b = convert(NSPoint(x: 0, y: span.upperBound), from: reader.textView).y
@@ -202,7 +217,7 @@ final class ComparisonGutter: NSView {
                 index: item.pair.index, kind: item.pair.kind, title: item.pair.title,
                 earlier: clipped(left), current: clipped(right),
                 earlierAnchor: item.pair.earlier.length == 0 || !earlierVisible,
-                currentAnchor: item.pair.current.length == 0 || !currentVisible)
+                currentAnchor: item.pair.current.length == 0 || !currentVisible, earlierOnRight: earlierOnRight)
         }
     }
 
@@ -222,17 +237,19 @@ final class ComparisonGutter: NSView {
         NSBezierPath(rect: NSRect(x: bounds.minX, y: clip.lowerBound, width: bounds.width,
                                  height: clip.upperBound - clip.lowerBound)).addClip()
         let ribbons = ribbons(in: clip)
+        let contrast = increasedContrast(self)
+        let signs = contrast || NSWorkspace.shared.accessibilityDisplayShouldDifferentiateWithoutColor
         // The active band remains visible where neighboring changed lines meet.
         for ribbon in ribbons where !emphasized(ribbon) {
-            draw(ribbon, emphasized: false)
+            draw(ribbon, emphasized: false, contrast: contrast, signs: signs)
         }
         for ribbon in ribbons where emphasized(ribbon) {
-            draw(ribbon, emphasized: true)
+            draw(ribbon, emphasized: true, contrast: contrast, signs: signs)
         }
         NSGraphicsContext.restoreGraphicsState()
     }
 
-    private func draw(_ ribbon: Ribbon, emphasized: Bool) {
+    private func draw(_ ribbon: Ribbon, emphasized: Bool, contrast: Bool, signs: Bool) {
         let color: NSColor
         switch ribbon.kind {
         case .added: color = .systemGreen
@@ -242,19 +259,29 @@ final class ComparisonGutter: NSView {
         let shape = ribbon.path(width: bounds.width)
         color.withAlphaComponent(emphasized ? 0.44 : 0.27).setFill()
         shape.fill()
-        color.withAlphaComponent(emphasized ? 0.94 : 0.72).setStroke()
-        shape.lineWidth = emphasized ? 1.25 : 0.75
+        let border = contrast ? NSColor.labelColor : color.withAlphaComponent(emphasized ? 0.94 : 0.72)
+        border.setStroke()
+        shape.lineWidth = contrast ? (emphasized ? 2 : 1) : (emphasized ? 1.25 : 0.75)
         shape.stroke()
-        func cap(_ span: ClosedRange<CGFloat>, x: CGFloat, anchor: Bool, color: NSColor) {
-            color.withAlphaComponent(emphasized ? 1 : 0.88).setFill()
+        func cap(_ span: ClosedRange<CGFloat>, onRight: Bool, anchor: Bool, current: Bool) {
+            let edgeColor = ribbon.kind == .modified ? (current ? NSColor.systemGreen : .systemRed) : color
+            edgeColor.withAlphaComponent(emphasized ? 1 : 0.88).setFill()
             let width: CGFloat = anchor ? 4 : 2
-            NSRect(x: x == 0 ? 0 : bounds.maxX - width, y: span.lowerBound,
-                   width: width, height: span.upperBound - span.lowerBound).fill()
+            NSRect(
+                x: onRight ? bounds.maxX - width : 0, y: span.lowerBound,
+                width: width, height: span.upperBound - span.lowerBound
+            ).fill()
+            // Only a visible text span earns a sign. Never label an empty
+            // insertion point or a clipped end as changed content.
+            guard signs, !anchor, span.upperBound - span.lowerBound >= 12 else { return }
+            let x = onRight ? bounds.maxX - 9 : 9
+            let y = ((span.lowerBound + span.upperBound) / 2).rounded()
+            NSColor.labelColor.setFill()
+            NSRect(x: x - 4, y: y - 1, width: 8, height: 2).fill()
+            if current { NSRect(x: x - 1, y: y - 4, width: 2, height: 8).fill() }
         }
-        cap(ribbon.earlier, x: 0, anchor: ribbon.earlierAnchor,
-            color: ribbon.kind == .modified ? .systemRed : color)
-        cap(ribbon.current, x: bounds.maxX, anchor: ribbon.currentAnchor,
-            color: ribbon.kind == .modified ? .systemGreen : color)
+        cap(ribbon.earlier, onRight: ribbon.earlierOnRight, anchor: ribbon.earlierAnchor, current: false)
+        cap(ribbon.current, onRight: !ribbon.earlierOnRight, anchor: ribbon.currentAnchor, current: true)
     }
 
     override func updateTrackingAreas() {

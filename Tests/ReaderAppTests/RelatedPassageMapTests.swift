@@ -5,6 +5,93 @@ import XCTest
 
 @MainActor
 final class RelatedPassageMapTests: XCTestCase {
+    func testKeyboardAndAccessibleActionsDistinguishPassagesInOneDocument() async throws {
+        try XCTSkipIf(CGSessionCopyCurrentDictionary() == nil, "AppKit requires a desktop session.")
+        _ = NSApplication.shared
+        let temporary = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let root = temporary.appendingPathComponent("Store", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: temporary) }
+        let file = root.appendingPathComponent("Overview.md")
+        let source = "Read the [returns policy](Returns.md)."
+        let policy = root.appendingPathComponent("Returns.md")
+        let quotes = ["Bring your receipt.", "Keep the original box."]
+        let contents = "# In store\n\n" + quotes.joined(separator: "\n\n")
+        let bytes = Data(contents.utf8)
+        try Data(source.utf8).write(to: file)
+        try bytes.write(to: policy)
+        let passages = quotes.enumerated().map { index, quote in
+            RelatedPassage(
+                url: policy, bytes: bytes, range: (contents as NSString).range(of: quote),
+                quote: quote, heading: "In store", metadata: "", reason: .linked, score: 0,
+                sourceLine: index == 0 ? 3 : 5)
+        }
+        let index = try RelatedPassageIndex.scan(root: root, document: file, source: source, focus: "returns policy")
+        let list = RelatedPassageList()
+        list.configure(root: root, impact: false, canAttach: true, document: file)
+        let window = NSWindow(contentViewController: list)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.setContentSize(NSSize(width: 380, height: 480))
+        window.orderBack(nil)
+        list.display(index.including(passages), selection: nil)
+        list.view.layoutSubtreeIfNeeded()
+        func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+        let controls = descendants(list.view)
+        let mode = try XCTUnwrap(controls.first { $0.identifier?.rawValue == "RelatedPassageMapToggle" } as? NSButton)
+        let table = try XCTUnwrap(controls.compactMap { $0 as? SidebarTableView }.first)
+        func buttons(_ row: Int) throws -> [NSButton] {
+            try XCTUnwrap(table.view(atColumn: 0, row: row, makeIfNecessary: true)).subviews.compactMap {
+                $0 as? NSButton
+            }
+        }
+        func press(_ character: String, _ key: UInt16) throws {
+            table.keyDown(
+                with: try XCTUnwrap(
+                    NSEvent.keyEvent(
+                        with: .keyDown, location: .zero, modifierFlags: [],
+                        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                        context: nil, characters: character, charactersIgnoringModifiers: character, isARepeat: false,
+                        keyCode: key)))
+        }
+        var opened = [String]()
+        list.open = { opened.append($0.quote) }
+        for map in [false, true] {
+            if map { mode.performClick(nil) }
+            for (row, line) in [3, 5].enumerated() {
+                let actions = try buttons(row)
+                XCTAssertEqual(actions.count, map ? 1 : 2)
+                for action in actions {
+                    XCTAssertTrue(
+                        try XCTUnwrap(action.accessibilityLabel()).contains(proposalReviewString("line", line)))
+                }
+            }
+            table.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
+            try press(" ", 49)
+            XCTAssertEqual(list.selected, map ? [] : [1])
+            try press("\r", 36)
+            if !map {
+                try await captureExploreWindow(window, named: "discover-distinct-passages")
+                table.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
+                try press(" ", 49)
+                XCTAssertTrue(
+                    controls.contains { ($0 as? NSTextField)?.stringValue == proposalReviewString("selected", 2) })
+                try press(" ", 49)
+            }
+        }
+        XCTAssertEqual(opened, [quotes[1], quotes[1]])
+        list.preview(policy, passages[0].range)
+        let excerpt = try XCTUnwrap(controls.compactMap { $0 as? NSTextView }.first { $0.string == quotes[0] })
+        XCTAssertTrue(try XCTUnwrap(excerpt.accessibilityLabel()).contains(proposalReviewString("line", 3)))
+        mode.performClick(nil)
+        list.wait()
+        table.reloadData()
+        XCTAssertTrue(try buttons(1).allSatisfy { !$0.isEnabled })
+        try press("\r", 36)
+        XCTAssertEqual(opened.count, 2)
+    }
+
     func testSwitchPreservesCheckedExcerptsAndOpenTarget() throws {
         try XCTSkipIf(CGSessionCopyCurrentDictionary() == nil, "AppKit requires a desktop session.")
         _ = NSApplication.shared

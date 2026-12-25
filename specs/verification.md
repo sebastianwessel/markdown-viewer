@@ -1,5 +1,21 @@
 # Verification
 
+## Menus, previews and keyboard access
+
+25 December 2026 · Direct build on macOS 27.2.1, Apple silicon · MD-WINDOW-DESIGN · MD-REVIEW-PULL · MD-REVIEW-DIFF
+
+[Interaction review](native-review.md#menus-previews-and-keyboard-access). Exercised temporary local projects and sample documents. Used process-only language and layout overrides. No remote publication, private clipboard reads or changes to system accessibility preferences.
+
+- Captured the native File, View, Edit, Format, Go, Review and More menus and the system Open and Save As panels. The disposable host used its own menus. Symbol visibility and inactive styling belong to AppKit. Checked that cancelling both Open choices or Save As retained unsaved edits. Verified menu group boundaries after switching workspaces.
+- Checked mixed-language speaker labels, different matches in a single document, navigation out of a source preview, retained keyboard actions in Comments and avoiding cancellation with Return while a request waits for discovery. Used controlled responses.
+- Reviewed English and mirrored Arabic layouts. The first mirrored run exposed physical left/right test assumptions and a genuine mismatch between the revision panes and connectors. Kept revision identity and hit testing explicit on both sides. Exercised keyboard and accessibility actions on the ruler. Injected the contrast preference in the ruler and ribbon render tests.
+- **Canvas.** A mirrored capture revealed an arrow pointing at the definition instead of at the instruction. Corrected the second reflection and anchored separated pages to their highlights. Compared the resulting English, German and Arabic images. Checked that page links and document controls were contained in their displayed page, that a full-document preview hid the board’s keyboard actions, and that returning preserved magnification. Exercised review, draft and comment actions once each.
+- **New-file review.** Inspected the rendered page, source, check warning and browser fallback. Verified cancelled preparation discards a late result. In an attached sheet, plain Return left the decision pending, Command-Return chose publication only for the signed-in fixture, a click selected manual continuation and Escape cancelled. Used a separate test pasteboard for the creation receipt. No new PR was sent.
+- **Previous hosted failures.** The macOS 26 run at `88d09fd` failed in five cases across welcome, Explore, page comparison and search. All five passed locally after fitting the welcome window to its display, mounting the canvas in a foreground window, separating preferred and available layouts and revising the fallback for complementary phrases. The original hosted canvas failure lacked detailed geometry. Hosted confirmation remains outstanding.
+- **Search.** With and without language models, the transfer set selected all nine expected passages, including the second answer in German and Spanish, plus one unrelated Spanish passage. The fresh set retrieved 25/25 and suggested 22 useful and two unrelated passages. The blind set retrieved 12/12 and suggested 12 useful and one unrelated passage. These are sample observations. Suggested sources still require review.
+- **Checks.** Full local coverage run passed 1,431 tests with 12 opt-in skips. After the final sheet, retrieval and layout changes, 271 targeted tests passed with one opt-in skip. Twelve mounted checks each passed under German and mirrored Arabic overrides. Workflow checks covered 49 scenarios and 1,859 localized entries in nine languages. Built the direct app and ZIP (minimum macOS 26, SDK 27.3), prepared local release files, verified the local signature and unsigned warnings and passed five download tests. A separate instance opened Field Notes and presented a window.
+- Manual follow-up covers spoken VoiceOver, system-wide Increase Contrast, Reduce Transparency and Reduce Motion, physical pointing and gestures, and live service behavior with independent GitHub accounts. A mounted image can omit compositor details, including translucent edges and selected control tints.
+
 ## Compact controls and recovery
 
 25 December 2026 · Direct build on macOS 27.2.1, Apple silicon · MD-WINDOW-DESIGN · MD-START · MD-WRITE · MD-REPORT · MD-REVIEW-PULL · MD-REVIEW-ASSISTANT

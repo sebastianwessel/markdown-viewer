@@ -242,8 +242,18 @@ final class PassagePositionTests: XCTestCase {
                     let label = try XCTUnwrap(group.subviews.compactMap { $0 as? NSTextField }.first)
                     XCTAssertGreaterThanOrEqual(label.frame.width, label.intrinsicContentSize.width - 1)
                     XCTAssertGreaterThanOrEqual(choice.frame.width, ReaderChrome.actionSize * 2)
-                    XCTAssertGreaterThanOrEqual(choice.frame.minX, label.frame.maxX)
-                    XCTAssertLessThanOrEqual(choice.frame.maxX, group.bounds.maxX)
+                    XCTAssertTrue(group.bounds.contains(choice.frame))
+                    XCTAssertTrue(group.bounds.contains(label.frame))
+                    if group.userInterfaceLayoutDirection == .rightToLeft {
+                        XCTAssertLessThanOrEqual(choice.frame.maxX, label.frame.minX)
+                    } else {
+                        XCTAssertGreaterThanOrEqual(choice.frame.minX, label.frame.maxX)
+                    }
+                    let side = key == "changes.before" ? "previous" : "current"
+                    let pane = try XCTUnwrap(compare.reviewContexts.first { $0.side == side }?.reader)
+                    let headerX = group.convert(group.bounds, to: root).midX
+                    let column = pane.convert(pane.bounds, to: root)
+                    XCTAssertTrue((column.minX...column.maxX).contains(headerX))
                 }
             }
         }

@@ -4,6 +4,20 @@ December 21, 2026 · Direct build and offline App Store rehearsal
 
 This review compares the app’s main journeys with the [design guide](design.md) and [acceptance scenarios](acceptance.yaml). [Verification](verification.md) records completed checks.
 
+## Menus, previews and keyboard access
+
+25 December 2026 · Direct build · [Evidence and remaining checks](verification.md#menus-previews-and-keyboard-access)
+
+| Surface | Observed problem | Revised interaction |
+| --- | --- | --- |
+| Comments | A pencil beside a quotation looked like the button below it. Moving focus could remove the next action. | Keep the title separate from the trailing controls. Use a neutral quote mark for wording, a link for the source and buttons for actions. Keep the active row available while tabbing. |
+| Explore | Two results from the same document shared a title and an outward arrow. The count implied a number of files. | Distinguish excerpts by line. Show which passages are checked. Use the outward arrow for visiting the source. |
+| Passage comparison | The action was across the window from its wording. A mirrored arrow reversed the relationship between the pages. | Keep the wording and decision together. Check the tip of the arrow against the highlighted passage in both directions. |
+| File and Review | Review inserted commands by position. Opening a document detached the chooser from the draft. | Keep groups stable by purpose. Present the chooser on its originating window when available. |
+| Comparison | Mirroring the panes left the change ribbon pointing the old way. | Draw and test the connection using the physical positions of the current and previous views. Include shapes in high contrast. |
+| History | Reversing the interface made a fraction look larger than its total. | Localize the position and keep the time axis stable as it changes. |
+| Sharing a new file | Two copies of the document competed for space. The primary alert action could receive Return. The browser fallback offered Cancel after success. | A single preview switches presentation. Use the same review footer and deliberate publication shortcut as the other GitHub sheets. A confirmed PR has a copyable link and Done. |
+
 ## Compact controls and recovery
 
 25 December 2026 · Direct build · [Checks and limits](verification.md#compact-controls-and-recovery)

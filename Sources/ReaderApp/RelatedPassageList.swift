@@ -280,7 +280,7 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
                     attributes: [
                         .font: NSFont.preferredFont(forTextStyle: .body), .foregroundColor: NSColor.labelColor,
                     ]))
-            text.setAccessibilityLabel(relativePath(url))
+            text.setAccessibilityLabel(sourceLabel(rows[row]))
             let local = NSRange(location: range.location - rows[row].range.location, length: range.length)
             if Range(local, in: text.string) != nil {
                 text.setSelectedRange(local)
@@ -333,6 +333,7 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
     private var partial = false
     private var coverageText = ""
     private(set) var rows = [RelatedPassage]()
+    private var repeatedFiles = Set<URL>()
 
     func configure(root: URL?, impact: Bool, canAttach: Bool, document: URL? = nil) {
         self.document = document
@@ -639,6 +640,7 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
         emptyHint.isHidden = true
         selected.removeAll()
         rows = []
+        repeatedFiles.removeAll()
         previews.removeAll()
         recommended.removeAll()
         snapshot.removeAll()
@@ -683,6 +685,10 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
         } else {
             rows = candidates
         }
+        // A filename alone cannot identify the target of an Open or Include
+        // action in a list of multiple passages from the same document.
+        var seen = Set<URL>()
+        repeatedFiles = Set(rows.compactMap { seen.insert($0.url).inserted ? nil : $0.url })
         selected = []
         table.isEnabled = true
         updatePresentation()
@@ -771,9 +777,15 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
 
     func numberOfRows(in tableView: NSTableView) -> Int { rows.count }
 
+    private func sourceLabel(_ item: RelatedPassage, compact: Bool = false) -> String {
+        let path = compact ? item.url.lastPathComponent : relativePath(item.url)
+        guard repeatedFiles.contains(item.url), let line = item.sourceLine else { return path }
+        return path + " · " + proposalReviewString("line", line)
+    }
+
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         let item = rows[row]
-        let path = relativePath(item.url)
+        let path = sourceLabel(item)
         let reason = passageString(item.reason.rawValue)
         let box = NSButton(checkboxWithTitle: "", target: self, action: #selector(toggle(_:)))
         box.tag = row
@@ -786,18 +798,9 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
                 item.reason == .selection ? String(item.quote.prefix(100)) : previewForRow(row).shared ?? item.evidence
             let edge = [reason, evidence.map { "⁨" + $0 + "⁩" }, item.metadata]
                 .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
-            let duplicate = rows.indices.contains {
-                $0 != row && rows[$0].url == item.url && rows[$0].heading == item.heading
-            }
-            let heading: String?
-            if duplicate, let line = item.sourceLine {
-                heading = (item.heading ?? item.url.lastPathComponent) + " · " + proposalReviewString("line", line)
-            } else {
-                heading = item.heading
-            }
             return RelatedPassageMap(
                 path: path, edge: edge, reason: item.reason, last: row == rows.count - 1, checkbox: box,
-                heading: heading)
+                heading: item.heading)
         }
         return DiscoverPassageCell(previewForRow(row), check: box) { [weak self] in
             guard let self, table.isEnabled else { return }
@@ -814,7 +817,7 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
             : recommended.contains(row)
                 ? DiscoverExcerpt.sharedPhrase(in: item.quote, selection: rows[0].quote) : nil
         let preview = DiscoverExcerpt(
-            item, path: relativePath(item.url), shared: shared,
+            item, path: sourceLabel(item), shared: shared,
             startsMore: pinned && !recommended.isEmpty && row == recommended.count + 1)
         previews[row] = preview
         return preview
@@ -988,7 +991,7 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
             } else {
                 let scope: String
                 if selected.count == 1, let row = selected.first, rows.indices.contains(row) {
-                    scope = rows[row].url.lastPathComponent
+                    scope = sourceLabel(rows[row], compact: true)
                 } else if selected.isEmpty {
                     scope = passageString("selection")
                 } else {
@@ -1010,7 +1013,7 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
             let paths =
                 [pinTitle]
                 + selected.sorted().compactMap {
-                    rows.indices.contains($0) ? relativePath(rows[$0].url) : nil
+                    rows.indices.contains($0) ? sourceLabel(rows[$0]) : nil
                 }
             let context = passageString(
                 folder == nil ? "selectionOnlyHelp" : selected.isEmpty ? "explainPinHint" : "explainHint")
@@ -1027,9 +1030,11 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
         } else {
             var hint: String
             if pinned, selected.count == 1, let row = selected.first {
-                hint = passageString("selection") + " + ⁨" + rows[row].url.lastPathComponent + "⁩"
+                hint = passageString("selection") + " + ⁨" + sourceLabel(rows[row], compact: true) + "⁩"
             } else {
-                hint = pinned ? relatedString("chosenScope", selected.count) : relatedString("limit", selected.count)
+                hint =
+                    pinned
+                    ? relatedString("chosenScope", selected.count) : proposalReviewString("selected", selected.count)
             }
             status.stringValue = (historical || partial) ? hint + "\n" + statusHint : hint
         }

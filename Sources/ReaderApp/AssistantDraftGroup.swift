@@ -127,7 +127,7 @@ final class AssistantDraftGroup {
     }
 
     private func list(_ urls: some Sequence<URL>) -> String {
-        ListFormatter.localizedString(byJoining: urls.map { names[$0] ?? $0.lastPathComponent }.sorted())
+        AssistantLanguage.fileList(urls.map { names[$0] ?? $0.lastPathComponent }.sorted())
     }
 
     private func canReview(from writer: WritingWindow) -> Bool {

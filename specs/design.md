@@ -18,6 +18,14 @@ Keep a question separate from the source that opens a file. Place a group checkb
 
 When a chat cannot start, replace the invitation to ask with the reason and one useful recovery action. During a conversation keep the response visible. Place Stop near the composer and keep it available from the keyboard.
 
+### Navigation, identity and focus
+
+Use a neutral quote symbol for accepted wording and a link for a relationship. Reserve the pencil action for preparing a change and the outward arrow for visiting its source. Keep the filename and presentation switch on one row above a single preview. Separate the account and destination from the commands. A confirmed remote action ends with Done, even if opening its link failed.
+
+Mirror document navigation with the interface. Derive a connector’s labels and hit areas from where its revisions are drawn. On the passage canvas, connect the actual highlights. The arrow still points from the definition to the passage it explains after mirroring. Keep the action beside the proposed wording and let it move below on a narrow canvas. A time axis keeps the same chronological order when labels change language. Allow for the widest position string before the user drags. Make focus and selection visible in high contrast. Keep document order and keyboard action order consistent as panels collapse.
+
+Follow Apple’s guidance on [menus](https://developer.apple.com/design/human-interface-guidelines/menus) and [right-to-left interfaces](https://developer.apple.com/design/human-interface-guidelines/right-to-left). Use native menu items and group related commands with separators. Leave visibility of optional menu symbols to the system.
+
 ## Show consequences where the work started
 
 After saving, keep the insertion point and the active tab. Reuse the sidebar review action for progress and a short count. Offer the action near the document when the sidebar is collapsed. Show only concerns that need attention. State incomplete coverage even if some findings are available.

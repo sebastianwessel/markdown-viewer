@@ -5,6 +5,50 @@ import ReaderRendering
 
 final class ComparisonGutterTests: XCTestCase {
     @MainActor
+    func testMirroredReadersKeepRibbonHitsOnTheirRevision() async throws {
+        _ = NSApplication.shared
+        let url = URL(fileURLWithPath: "/sample/Directions.md")
+        let before = "# Hall\n\nRead the notice.\n\n## Exit\n\nUse the south door."
+        let after =
+            "# Hall\n\nRead the visitor notice.\n\n## Exit\n\nUse the south door.\n\n"
+            + "Take the stairs to the garden. The lift near the courtyard is closed until the evening."
+        let previous = ReaderView()
+        let current = ReaderView()
+        let gutter = ComparisonGutter(earlier: previous, current: current, increasedContrast: { _ in true })
+        let root = NSView(frame: NSRect(x: 0, y: 0, width: 684, height: 420))
+        let window = NSWindow(contentRect: root.frame, styleMask: .titled, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.contentView = root
+        for view in [previous, gutter, current] as [NSView] { root.addSubview(view) }
+        gutter.frame = NSRect(x: 320, y: 0, width: 44, height: 420)
+        let left = NSRect(x: 0, y: 0, width: 320, height: 420)
+        let right = left.offsetBy(dx: 364, dy: 0)
+        previous.frame = left
+        current.frame = right
+        let earlier = try previous.showComparedSnapshot(
+            before, at: url, against: after, otherURL: url, isCurrent: false, raw: false)
+        let newer = try current.showComparedSnapshot(
+            after, at: url, against: before, otherURL: url, isCurrent: true, raw: false)
+        gutter.setChanges(earlier: earlier, current: newer)
+        for mirrored in [false, true] {
+            previous.frame = mirrored ? right : left
+            current.frame = mirrored ? left : right
+            root.layoutSubtreeIfNeeded()
+            let insertion = try XCTUnwrap(gutter.visibleRibbons().first { $0.kind == .added })
+            let textY = (insertion.current.lowerBound + insertion.current.upperBound) / 2
+            let textPoint = NSPoint(x: mirrored ? 2 : 42, y: textY)
+            let emptyPoint = NSPoint(x: mirrored ? 42 : 2, y: textY)
+            XCTAssertEqual(gutter.ribbon(at: textPoint)?.index, insertion.index)
+            XCTAssertNil(gutter.ribbon(at: emptyPoint))
+            XCTAssertTrue(insertion.earlierAnchor)
+            XCTAssertFalse(insertion.currentAnchor)
+        }
+        try await captureExploreWindow(window, named: "comparison-mirrored-contrast")
+    }
+
+    @MainActor
     func testBidirectionalScrollingAcrossAnInsertionAndDeletion() {
         // The text between 20 and 40 exists only in Current. That between
         // 70 and 90 exists only in Previous. Snap to the unchanged text.

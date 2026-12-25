@@ -17,7 +17,7 @@ final class WorkspaceLocations: NSObject {
         super.init()
         menu.identifier = .init("workspaceLocation")
         menu.isBordered = false
-        menu.alignment = .left
+        menu.alignment = menu.userInterfaceLayoutDirection == .rightToLeft ? .right : .left
         menu.font = .systemFont(ofSize: 13, weight: .semibold)
         menu.cell?.lineBreakMode = .byTruncatingMiddle
         menu.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -65,7 +65,7 @@ final class WorkspaceLocations: NSObject {
         button.showsBorderOnlyWhileMouseInside = true
         button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
         button.imagePosition = .imageLeading
-        button.alignment = .left
+        button.alignment = button.userInterfaceLayoutDirection == .rightToLeft ? .right : .left
         button.cell?.lineBreakMode = .byTruncatingTail
         button.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         places.addArrangedSubview(button)

@@ -445,7 +445,12 @@ final class PullRequestWorkspaceTests: XCTestCase {
         filter.stringValue = "RAVI"
         XCTAssertTrue(filter.sendAction(filter.action, to: filter.target))
         XCTAssertEqual(host.rootView?.filter, "RAVI")
-        checkout.comments.append(comment.merging(["id": 20]) { _, new in new })
+        let guide = "docs/operations/Financial approvals/Exceptions for international delivery/Guide.md"
+        checkout.comments[0]["path"] = guide
+        checkout.comments.append(
+            checkout.comments[0].merging([
+                "id": 20, "in_reply_to_id": 19, "user": ["login": "marina"], "body": "Which team signs off?",
+            ]) { _, new in new })
         checkout.pullAuthor = checkout.login
         try await load()
         XCTAssertEqual(counts, [1, 1, 2])
@@ -453,6 +458,11 @@ final class PullRequestWorkspaceTests: XCTestCase {
         XCTAssertEqual(primary.convert(primary.bounds, to: content), beforeRefresh)
         XCTAssertEqual(host.rootView?.filter, "RAVI")
         XCTAssertEqual(filter.stringValue, "RAVI")
+        let refreshed = try XCTUnwrap(host.rootView)
+        let replies = refreshed.comments.matching(refreshed.filter, openOnly: false)
+        XCTAssertEqual(replies.map(\.id), [19, 20])
+        XCTAssertEqual(replies.map(\.path), [guide, guide])
+        try await captureExploreWindow(panel, named: "pr-comments-long-thread")
         // An open popover can retain the old closure after refresh. Even
         // a valid body cannot act on a superseded copy of a discussion.
         let requests = checkout.requests

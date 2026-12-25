@@ -250,7 +250,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
         contents.canCollapse = true
         // When Explore fills the remaining width, let its column contract
         // as Files returns instead of adding a sidebar to the window frame.
-        contents.collapseBehavior = .useConstraints
+        contents.collapseBehavior = .preferResizingSiblingsWithFixedSplitView
         contents.canCollapseFromWindowResize = true
         contents.holdingPriority = .init(260)
         reader.showsInlineDocumentProperties = false
@@ -1875,70 +1875,84 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
             if canReviewGitHub { addPullActions(to: menu) }
             return
         }
-        if knowledgeRoot != nil {
-            menu.addItem(withTitle: knowledgeString("check"), action: #selector(checkFolder(_:)), keyEquivalent: "")
+        let reading = writer == nil && !isWelcome
+        if reading {
+            let modes = menu.addItem(withTitle: guidanceString("Commenting Mode"), action: nil, keyEquivalent: "")
+            modes.submenu = makeCommentMenu()
+            modes.isEnabled = review?.canEditNotes == true
+            menu.addItem(withTitle: guidanceString("Show Notes"), action: #selector(showNotes), keyEquivalent: "")
                 .target = self
-            if integritySession.state.needsReview {
-                menu.addItem(
-                    withTitle: integritySession.state.title, action: #selector(reviewSavedChanges(_:)),
-                    keyEquivalent: ""
-                )
-                .target = self
+            if comparison.isActive {
+                let item = menu.addItem(
+                    withTitle: reviewControlsString("reviewControls.comment"),
+                    action: #selector(commentOnChange), keyEquivalent: "m")
+                item.keyEquivalentModifierMask = [.command, .option, .shift]
+                item.target = self
             }
+            review?.appendCommands(to: menu)
+            let decision = menu.addItem(
+                withTitle: decisionRecordString("Create Decision Record…"),
+                action: #selector(createDecisionRecord), keyEquivalent: ""
+            )
+            decision.target = self
+            decision.isHidden = decisionCandidate == nil
         }
-        if let pull = activePull, writer == nil, comparison.summaryInput != nil {
-            menu.addItem(
-                withTitle: String(format: summaryString("prFiles"), pull.number),
-                action: #selector(showPullReport), keyEquivalent: ""
-            ).target = self
-        }
-        appendExploreCommands(to: menu)
-        if writer != nil {
-            if canReviewImpact {
+        menu.addCommandGroup {
+            appendExploreCommands(to: menu)
+            if writer != nil && canReviewImpact {
                 menu.addItem(
                     withTitle: passageString("impact"), action: #selector(reviewImpact(_:)), keyEquivalent: ""
                 ).target = self
             }
-            menu.addItem(
-                withTitle: assistantString("Ask Assistant…"), action: #selector(askAssistant), keyEquivalent: ""
-            ).target = self
-            addOpenPullCommand(to: menu)
-            if isInRepository && canReviewGitHub { addPullActions(to: menu) }
-            return
-        }
-        if isWelcome {
-            addGitActions(to: menu)
-            return
-        }
-        review?.appendCommands(to: menu)
-        #if !APP_STORE
-            if comparison.canCheckTogether {
+            if writer != nil || (documentURL != nil && !reviewFlow.isWaiting) {
+                if reading && comparison.isActive {
+                    menu.addItem(withTitle: summaryString("menu"), action: #selector(showSummary), keyEquivalent: "")
+                        .target = self
+                    menu.addItem(
+                        withTitle: summaryString("summarize"), action: #selector(summarizeFile), keyEquivalent: ""
+                    ).target = self
+                }
                 menu.addItem(
-                    withTitle: localized("together", table: "Parallel"), action: #selector(checkTogether),
-                    keyEquivalent: ""
+                    withTitle: assistantString("Ask Assistant…"), action: #selector(askAssistant), keyEquivalent: ""
                 ).target = self
             }
-        #endif
-        if comparison.isActive {
-            let item = menu.insertItem(
-                withTitle: reviewControlsString("reviewControls.comment"),
-                action: #selector(commentOnChange), keyEquivalent: "m", at: min(menu.numberOfItems, 2))
-            item.keyEquivalentModifierMask = [.command, .option, .shift]
-            item.target = self
         }
-        let modes = menu.insertItem(withTitle: guidanceString("Commenting Mode"), action: nil, keyEquivalent: "", at: 0)
-        modes.submenu = makeCommentMenu()
-        modes.isEnabled = review?.canEditNotes == true
-        menu.insertItem(withTitle: guidanceString("Show Notes"), action: #selector(showNotes), keyEquivalent: "", at: 1)
-            .target = self
-        menu.insertItem(.separator(), at: 2)
-        let decision = menu.addItem(
-            withTitle: decisionRecordString("Create Decision Record…"),
-            action: #selector(createDecisionRecord), keyEquivalent: ""
-        )
-        decision.target = self
-        decision.isHidden = decisionCandidate == nil
-        addGitActions(to: menu)
+        menu.addCommandGroup {
+            if knowledgeRoot != nil {
+                menu.addItem(withTitle: knowledgeString("check"), action: #selector(checkFolder(_:)), keyEquivalent: "")
+                    .target = self
+                if integritySession.state.needsReview {
+                    menu.addItem(
+                        withTitle: integritySession.state.title, action: #selector(reviewSavedChanges(_:)),
+                        keyEquivalent: ""
+                    )
+                    .target = self
+                }
+            }
+            if let pull = activePull, writer == nil, comparison.summaryInput != nil {
+                menu.addItem(
+                    withTitle: String(format: summaryString("prFiles"), pull.number),
+                    action: #selector(showPullReport), keyEquivalent: ""
+                ).target = self
+            }
+            #if !APP_STORE
+                if reading && comparison.canCheckTogether {
+                    menu.addItem(
+                        withTitle: localized("together", table: "Parallel"), action: #selector(checkTogether),
+                        keyEquivalent: ""
+                    ).target = self
+                }
+            #endif
+        }
+        if writer != nil {
+            menu.addCommandGroup {
+                addOpenPullCommand(to: menu)
+                if isInRepository && canReviewGitHub { addPullActions(to: menu) }
+            }
+        } else if !reviewFlow.isWaiting {
+            if isInRepository { menu.addCommandGroup { addHistoryActions(to: menu) } }
+            menu.addCommandGroup { addGitHubActions(to: menu) }
+        }
     }
 
     #if !APP_STORE
@@ -1947,33 +1961,30 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
 
     @objc private func commentOnChange() { comparison.commentOnChange() }
 
-    private func addGitActions(to menu: NSMenu) {
-        guard !reviewFlow.isWaiting else { return }
-        if isInRepository || canReviewGitHub || canChoosePullRepository {
-            if !menu.items.isEmpty { menu.addItem(.separator()) }
-            if documentURL != nil, repositoryRoot != nil {
-                if comparison.timeline.available {
-                    menu.addItem(
-                        withTitle: timelineString("history"), action: #selector(showFileHistory), keyEquivalent: ""
-                    ).target = self
-                }
-                if comparison.timeline.canCompareVisit {
-                    menu.addItem(
-                        withTitle: timelineString("sinceVisit"), action: #selector(sinceVisit), keyEquivalent: ""
-                    ).target = self
-                }
-                if trackedParagraph != nil {
-                    menu.addItem(
-                        withTitle: timelineString("passageHistory"), action: #selector(showParagraphHistory),
-                        keyEquivalent: ""
-                    ).target = self
-                }
-                menu.addItem(
-                    withTitle: guidanceString("Review Changed Files"), action: #selector(reviewChangedFiles),
-                    keyEquivalent: ""
-                ).target = self
-            }
+    private func addHistoryActions(to menu: NSMenu) {
+        if comparison.timeline.available {
+            menu.addItem(
+                withTitle: timelineString("history"), action: #selector(showFileHistory), keyEquivalent: ""
+            ).target = self
         }
+        if comparison.timeline.canCompareVisit {
+            menu.addItem(
+                withTitle: timelineString("sinceVisit"), action: #selector(sinceVisit), keyEquivalent: ""
+            ).target = self
+        }
+        if trackedParagraph != nil {
+            menu.addItem(
+                withTitle: timelineString("passageHistory"), action: #selector(showParagraphHistory),
+                keyEquivalent: ""
+            ).target = self
+        }
+        menu.addItem(
+            withTitle: guidanceString("Review Changed Files"), action: #selector(reviewChangedFiles),
+            keyEquivalent: ""
+        ).target = self
+    }
+
+    private func addGitHubActions(to menu: NSMenu) {
         addOpenPullCommand(to: menu)
         if canReviewGitHub {
             menu.addItem(
@@ -1984,18 +1995,6 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
             menu.addItem(
                 withTitle: PullRequestWorkspace.Action.create.title,
                 action: #selector(createPull), keyEquivalent: ""
-            ).target = self
-        }
-        if documentURL != nil {
-            menu.addItem(.separator())
-            if comparison.isActive {
-                menu.addItem(withTitle: summaryString("menu"), action: #selector(showSummary), keyEquivalent: "")
-                    .target = self
-                menu.addItem(withTitle: summaryString("summarize"), action: #selector(summarizeFile), keyEquivalent: "")
-                    .target = self
-            }
-            menu.addItem(
-                withTitle: assistantString("Ask Assistant…"), action: #selector(askAssistant), keyEquivalent: ""
             ).target = self
         }
     }
@@ -3429,5 +3428,18 @@ extension ReaderWindow {
             self.closeReviewBrief()
             chat.proposeDecision(question: discussion.question.body, answer: answer, project: project, check: check)
         }
+    }
+}
+
+extension NSMenu {
+    /// Conditional commands can all be absent. Add a divider only between visible groups.
+    fileprivate func addCommandGroup(_ populate: () -> Void) {
+        let start = numberOfItems
+        populate()
+        guard start > 0, numberOfItems > start,
+            items[start...].contains(where: { !$0.isHidden }),
+            items[..<start].last(where: { !$0.isHidden })?.isSeparatorItem == false
+        else { return }
+        insertItem(.separator(), at: start)
     }
 }

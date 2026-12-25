@@ -508,7 +508,7 @@ final class AssistantTranscript: NSScrollView, NSTextViewDelegate, NSMenuItemVal
                 storage.append(answer)
             }
             if !turn.uncitedFiles.isEmpty {
-                let files = ListFormatter.localizedString(byJoining: turn.uncitedFiles)
+                let files = AssistantLanguage.fileList(turn.uncitedFiles)
                 let notice = String(format: overviewString("uncitedFiles"), files)
                 storage.append(
                     NSAttributedString(
@@ -583,7 +583,7 @@ final class AssistantTranscript: NSScrollView, NSTextViewDelegate, NSMenuItemVal
         lastQuestion = addSpeaker(assistantString("You"), user: true, to: text)
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineSpacing = 3
-        paragraph.alignment = .right
+        paragraph.alignment = userInterfaceLayoutDirection == .rightToLeft ? .left : .right
         paragraph.firstLineHeadIndent = 22
         paragraph.headIndent = 22
         var style = Self.body
@@ -596,7 +596,8 @@ final class AssistantTranscript: NSScrollView, NSTextViewDelegate, NSMenuItemVal
         let start = text.length
         let style = NSMutableParagraphStyle()
         style.paragraphSpacingBefore = start == 0 ? 0 : (user ? 24 : 14)
-        style.alignment = user ? .right : .natural
+        let rtl = userInterfaceLayoutDirection == .rightToLeft
+        style.alignment = (user != rtl) ? .right : .left
         style.paragraphSpacing = 4
         text.append(
             NSAttributedString(

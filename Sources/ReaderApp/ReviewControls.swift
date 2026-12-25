@@ -47,6 +47,22 @@ extension NSTextView {
     }
 }
 
+/// AppKit can clear a Return key equivalent when a preview text view gets
+/// focus. Handle the deliberate shortcut without making Return a default.
+@MainActor
+final class ReviewSubmissionButton: NSButton {
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        guard event.type == .keyDown, event.charactersIgnoringModifiers == "\r",
+            event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command
+        else { return super.performKeyEquivalent(with: event) }
+        guard !event.isARepeat, isEnabled, !isHiddenOrHasHiddenAncestor, window?.sheetParent != nil else {
+            return false
+        }
+        performClick(nil)
+        return true
+    }
+}
+
 /// Keep sheet actions at the trailing edge. The native panel supplies its own
 /// material and default-button treatment. Public actions keep their own keys.
 @MainActor

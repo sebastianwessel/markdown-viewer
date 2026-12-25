@@ -52,6 +52,17 @@
             try XCTUnwrap(visible(NSButton.self, in: panel).first { $0.title == title })
         }
 
+        private func comparisonPanes(in panel: NSWindow) throws -> [ReaderView] {
+            let root = try XCTUnwrap(panel.contentView)
+            let panes = try visible(ReaderView.self, in: panel)
+            XCTAssertEqual(panes.count, 2)
+            return panes.sorted {
+                let first = $0.convert($0.bounds, to: root).midX
+                let second = $1.convert($1.bounds, to: root).midX
+                return root.userInterfaceLayoutDirection == .rightToLeft ? first > second : first < second
+            }
+        }
+
         private func outcomeSymbol(in panel: NSWindow) throws -> Data {
             let symbol = try XCTUnwrap(
                 visible(NSImageView.self, in: panel).first { $0.identifier?.rawValue == "PullPublicationOutcome" })
@@ -108,6 +119,9 @@
             XCTAssertFalse(warning.visibleRect.isEmpty)
             XCTAssertFalse(keep.visibleRect.isEmpty)
             XCTAssertEqual(keep.state, .off)
+            let explanation = try XCTUnwrap(keep.accessibilityHelp())
+            XCTAssertEqual(warning.accessibilityHelp(), explanation)
+            XCTAssertTrue(explanation.contains(maintenanceString("worthChecking")))
             try await captureExploreWindow(panel, named: "update-integrity-warning")
             keep.performClick(nil)
             XCTAssertTrue(publish.isEnabled)
@@ -119,6 +133,8 @@
             }
             XCTAssertEqual(keep.state, .off)
             XCTAssertTrue(keep.isHidden)
+            XCTAssertNil(keep.accessibilityHelp())
+            XCTAssertNil(warning.accessibilityHelp())
             XCTAssertTrue(publish.isEnabled)
             XCTAssertTrue(sent.isEmpty)
             try await captureExploreWindow(panel, named: "update-integrity-rechecked")
@@ -192,6 +208,14 @@
             XCTAssertEqual(try field(pullUpdateString("summary")).stringValue, "Explain the retention period")
             bar.review(result.report)
             let warning = try XCTUnwrap(panel.attachedSheet)
+            let labels = try visible(NSTextField.self, in: warning).map(\.stringValue)
+            XCTAssertTrue(labels.contains(localized("Discard your edits?", table: "Composer")))
+            let detail = try XCTUnwrap(labels.first { $0.contains(pullIntegrityString("return")) })
+            let lines = detail.components(separatedBy: .newlines)
+            for field in ["branch", "details", "summary"] {
+                XCTAssertTrue(lines.contains("• " + pullUpdateString(field)))
+            }
+            try await captureExploreWindow(warning, named: "publish-discard-warning")
             try button(writingString("discardAction"), in: warning).performClick(nil)
             try await wait { parent.attachedSheet == nil && reviews == 1 }
         }
@@ -305,7 +329,7 @@
                 }, completion: { completion = $0 })
             let panel = try XCTUnwrap(parent.attachedSheet)
             try await wait { try self.visible(ReaderView.self, in: panel).count == 2 }
-            let panes = try visible(ReaderView.self, in: panel).sorted { $0.frame.minX < $1.frame.minX }
+            let panes = try comparisonPanes(in: panel)
             XCTAssertEqual(panes.map { $0.textView.string.contains("five") }, [true, false])
             XCTAssertTrue(panes.last?.textView.string.contains("two") == true)
             XCTAssertTrue(
@@ -405,7 +429,7 @@
                 control.selectedSegment = DocumentChangesView.RenderMode.raw.rawValue
                 XCTAssertTrue(control.sendAction(control.action, to: control.target))
             }
-            let panes = try visible(ReaderView.self, in: panel).sorted { $0.frame.minX < $1.frame.minX }
+            let panes = try comparisonPanes(in: panel)
             XCTAssertEqual(
                 panes.map { $0.textView.string }, [try XCTUnwrap(draft.files[0].original), draft.files[0].current])
             let escape = try XCTUnwrap(
@@ -490,7 +514,8 @@
             let none = try button(pullUpdateString("none"), in: panel)
             let fields = try visible(NSTextField.self, in: panel)
             let summary = try XCTUnwrap(fields.first { $0.accessibilityLabel() == pullUpdateString("summary") })
-            let panes = try visible(ReaderView.self, in: panel).sorted { $0.frame.minX < $1.frame.minX }
+            let panes = try comparisonPanes(in: panel)
+            XCTAssertEqual(table.accessibilityHelp(), pullUpdateString("fileHelp"))
             func checkbox(_ row: Int) throws -> NSButton {
                 try XCTUnwrap(
                     visible(NSButton.self, in: panel).first { $0.accessibilityLabel() == draft.files[row].path })
@@ -545,6 +570,7 @@
             XCTAssertFalse(all.isEnabled)
             XCTAssertFalse(none.isEnabled)
             XCTAssertFalse(try checkbox(1).isEnabled)
+            XCTAssertNil(table.accessibilityHelp())
             XCTAssertTrue(fields.contains { $0.stringValue == pullUpdateString("local") })
             table.selectRowIndexes([3], byExtendingSelection: false)
             table.keyDown(with: space)
@@ -793,7 +819,7 @@
             for value in [pullUpdateString("new"), pullUpdateString("modified"), draft.base.ref, draft.email] {
                 XCTAssertTrue(fields.contains { $0.stringValue.contains(value) }, value)
             }
-            let panes = try visible(ReaderView.self, in: panel).sorted { $0.frame.minX < $1.frame.minX }
+            let panes = try comparisonPanes(in: panel)
             XCTAssertEqual(panes.first?.textView.string, "")
             XCTAssertTrue(panes.last?.textView.string.contains("Check the queue") == true)
             let check = try XCTUnwrap(
@@ -808,6 +834,8 @@
             XCTAssertTrue(attempts.isEmpty)
             XCTAssertEqual(table.numberOfRows, 2)
             let form = try visible(NSTextField.self, in: panel)
+            XCTAssertNil(table.accessibilityHelp())
+            XCTAssertTrue(form.contains { $0.stringValue == "\(pullUpdateString("files")) (2)" })
             let branch = try XCTUnwrap(form.first { $0.accessibilityLabel() == pullUpdateString("branch") })
             let title = try XCTUnwrap(form.first { $0.accessibilityLabel() == pullRequestString("prTitle") })
             let body = try XCTUnwrap(visible(ReviewDraftTextView.self, in: panel).first)
@@ -815,7 +843,8 @@
             XCTAssertEqual(title.stringValue, "Document deployment")
             XCTAssertEqual(next.title, pullRequestString("publishPull"))
             let publishFrame = next.convert(next.bounds, to: panel.contentView)
-            XCTAssertEqual(nextFrame.maxX, publishFrame.maxX, accuracy: 1)
+            let trailing: KeyPath<NSRect, CGFloat> = next.userInterfaceLayoutDirection == .rightToLeft ? \.minX : \.maxX
+            XCTAssertEqual(nextFrame[keyPath: trailing], publishFrame[keyPath: trailing], accuracy: 1)
             XCTAssertEqual(nextFrame.midY, publishFrame.midY, accuracy: 1)
             XCTAssertGreaterThanOrEqual(body.visibleRect.height, try XCTUnwrap(body.font).pointSize)
             XCTAssertTrue(form.contains { $0.stringValue == pullUpdateString("createHelp") })
@@ -841,6 +870,10 @@
             try button(pullUpdateString("back"), in: panel).performClick(nil)
             XCTAssertEqual(table.numberOfRows, 3)
             XCTAssertEqual(table.selectedRow, 1)
+            XCTAssertTrue(panel.firstResponder === table)
+            XCTAssertEqual(table.accessibilityHelp(), pullUpdateString("fileHelp"))
+            XCTAssertTrue(form.contains { $0.stringValue == String(format: pullUpdateString("selected"), 2, 3) })
+            try await captureExploreWindow(panel, named: "publish-returned")
             next.performClick(nil)
             XCTAssertTrue(attempts.isEmpty)
             next.performClick(nil)

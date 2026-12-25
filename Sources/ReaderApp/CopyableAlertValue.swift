@@ -15,6 +15,9 @@ final class CopyableAlertValue: NSStackView {
         super.init(frame: .zero)
         if command { field.font = .monospacedSystemFont(ofSize: NSFont.systemFontSize, weight: .regular) }
         field.isSelectable = true
+        field.lineBreakMode = .byCharWrapping
+        field.maximumNumberOfLines = 0
+        field.preferredMaxLayoutWidth = 380
         field.baseWritingDirection = .leftToRight
         field.setContentCompressionResistancePriority(.required, for: .horizontal)
         ReaderChrome.configureAction(button, title: localized("Copy"), symbol: "doc.on.doc")

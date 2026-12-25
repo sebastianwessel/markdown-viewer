@@ -241,6 +241,11 @@ final class DocumentChangesView: NSViewController, NSTableViewDataSource, NSTabl
         previous.isEnabled = (currentChange ?? 0) > 0
         next.isEnabled = (currentChange ?? 0) + 1 < changes.count
         if let position = currentChange {
+            // Let keyboard and VoiceOver users identify the current passage
+            // and the adjacent destinations without opening the whole list.
+            status.setAccessibilityHelp(changes[position])
+            if previous.isEnabled { previous.setAccessibilityHelp(changes[position - 1]) }
+            if next.isEnabled { next.setAccessibilityHelp(changes[position + 1]) }
             if table.selectedRow != position {
                 table.selectRowIndexes(IndexSet(integer: position), byExtendingSelection: false)
             }
@@ -280,6 +285,9 @@ final class DocumentChangesView: NSViewController, NSTableViewDataSource, NSTabl
         status.font = .systemFont(ofSize: 12)
         status.stringValue = text ?? ""
         status.setAccessibilityLabel(detail ?? text)
+        status.setAccessibilityHelp(nil)
+        previous.setAccessibilityHelp(nil)
+        next.setAccessibilityHelp(nil)
         status.toolTip = detail ?? text
     }
 
