@@ -7,7 +7,7 @@
 "Open GitHub" = "GitHubを開く";
 "Cancel" = "キャンセル";
 "OK" = "OK";
-"browserError" = "ページを開けませんでした。ブラウザでアクセスしてください。";
+"browserError" = "ページを開けませんでした。リンクをコピーしてブラウザに貼り付けてください。";
 "General" = "一般";
 "Opening a document" = "書類を開く";
 "Notes" = "メモ";

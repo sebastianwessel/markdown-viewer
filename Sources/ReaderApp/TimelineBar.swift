@@ -330,6 +330,16 @@ final class TimelineBar: NSView {
         display(index)
         onSelect?(index)
     }
+
+    // Magnify nearby marks without moving their stops. A stationary pointer
+    // must resolve to the same change, including with Reduce Motion enabled.
+    static func tickHeight(slim: Bool, major: Bool, distance: CGFloat?, reduceMotion: Bool) -> CGFloat {
+        let resting: CGFloat = slim ? (major ? 12 : 5) : (major ? 16 : 7)
+        guard !reduceMotion, let distance, distance < 32 else { return resting }
+        let fraction = distance / 32
+        let falloff = 1 - fraction * fraction
+        return resting + 6 * falloff * falloff
+    }
 }
 
 /// Keep native slider focus and accessibility. Draw and track the same ruler,
@@ -359,9 +369,16 @@ private final class TimelineRuler: NSSlider {
     private var travel: CGFloat = 0
     private var lastScroll: TimeInterval = 0
     private var tracking: NSTrackingArea?
+    private var interaction: PointerInteraction?
     private var hovered: Int?
     private var scrubbing = false {
-        didSet { needsDisplay = true }
+        didSet {
+            guard scrubbing != oldValue else { return }
+            needsDisplay = true
+            guard let window else { return }
+            if scrubbing { NSCursor.closedHand.push() } else { NSCursor.pop() }
+            window.invalidateCursorRects(for: self)
+        }
     }
 
     private var dateLabels: [String] = []
@@ -394,7 +411,9 @@ private final class TimelineRuler: NSSlider {
     override func resetCursorRects() {
         super.resetCursorRects()
         let hitArea = bounds.intersection(visibleRect)
-        if isEnabled && items.count > 1 && !hitArea.isEmpty { addCursorRect(hitArea, cursor: .openHand) }
+        if isEnabled && items.count > 1 && !hitArea.isEmpty {
+            addCursorRect(hitArea, cursor: scrubbing ? .closedHand : .openHand)
+        }
     }
 
     // A drag and any unconsumed wheel movement belong to the stops seen
@@ -408,7 +427,10 @@ private final class TimelineRuler: NSSlider {
     }
 
     override func viewWillMove(toWindow newWindow: NSWindow?) {
-        if newWindow == nil { endInteraction() }
+        endInteraction()
+        interaction = newWindow.map { window in
+            PointerInteraction(in: window) { [weak self] in self?.endInteraction() }
+        }
         super.viewWillMove(toWindow: newWindow)
     }
 
@@ -428,6 +450,7 @@ private final class TimelineRuler: NSSlider {
     override func mouseEntered(with event: NSEvent) { mouseMoved(with: event) }
 
     override func mouseMoved(with event: NSEvent) {
+        guard visibleRect.contains(convert(event.locationInWindow, from: nil)) else { return clearHover() }
         let index = stop(at: event)
         guard isEnabled, !scrubbing, index != hovered, items.indices.contains(index) else { return }
         hovered = index
@@ -465,18 +488,14 @@ private final class TimelineRuler: NSSlider {
         let contrast = increasedContrast(self)
         let current = items.count > 1 ? doubleValue / Double(steps) : 0.5
         let focus = scrubbing ? current : hovered.map { CGFloat($0) / CGFloat(steps) }
-        // Magnify the marks close to the pointer, never their positions.
-        // A stationary pointer must still resolve to exactly the same change.
-        let magnify = focus != nil && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         if items.count > 1 {
             for i in 0...(majors * subdivisions) {
                 let major = i.isMultiple(of: subdivisions)
                 let fraction = CGFloat(i) / CGFloat(majors * subdivisions)
-                var height: CGFloat = slim ? (major ? 12 : 5) : (major ? 16 : 7)
-                if magnify, let focus {
-                    let distance = min(1, abs(fraction - focus) * length / 32)
-                    height += 6 * (1 - distance * distance) * (1 - distance * distance)
-                }
+                let height = TimelineBar.tickHeight(
+                    slim: slim, major: major, distance: focus.map { abs(fraction - $0) * length },
+                    reduceMotion: reduceMotion)
                 tick(
                     fraction, width: major && !slim ? 2 : 1, height: height,
                     color: major
@@ -525,19 +544,16 @@ private final class TimelineRuler: NSSlider {
         guard isEnabled else { return }
         window?.makeFirstResponder(self)
         scrubbing = true
-        NSCursor.closedHand.set()
         mouseDragged(with: event)
     }
 
     override func mouseUp(with event: NSEvent) {
+        // The last drag event can precede the final stop. Apply the release
+        // position only while this same gesture still owns the track.
+        mouseDragged(with: event)
         guard scrubbing else { return }
         scrubbing = false
-        window?.invalidateCursorRects(for: self)
-        if isEnabled && visibleRect.contains(convert(event.locationInWindow, from: nil)) {
-            NSCursor.openHand.set()
-        } else {
-            NSCursor.arrow.set()
-        }
+        mouseMoved(with: event)
     }
 
     override func mouseDragged(with event: NSEvent) {

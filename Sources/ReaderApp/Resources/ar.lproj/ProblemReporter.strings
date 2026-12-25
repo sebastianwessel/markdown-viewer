@@ -7,7 +7,7 @@
 "Open GitHub" = "فتح GitHub";
 "Cancel" = "إلغاء";
 "OK" = "موافق";
-"browserError" = "تعذّر فتح الصفحة. انتقل إليها في المتصفح.";
+"browserError" = "تعذّر فتح الصفحة. انسخ الرابط والصقه في المتصفح.";
 "General" = "عام";
 "Opening a document" = "فتح مستند";
 "Notes" = "الملاحظات";

@@ -112,6 +112,11 @@
       "expected_output": "Advance the branch before the PR head. Verify bounded reads, recovery without another push and preservation of a concurrent fetch."
     },
     {
+      "id": "find-after-escape",
+      "prompt": "In a small German window, Escape closes Find and then it springs back. The keyboard test passes.",
+      "expected_output": "Exercise both the toolbar and shortcut with a document. Inspect focus after AppKit completes layout, verify the next keystroke goes to the intended control, check the idle placeholder, then reopen Find and verify the query. Record any limits on active-window testing."
+    },
+    {
       "id": "assistant-evidence",
       "prompt": "The answer has all the right numbers. Is it safe to offer the correction and submit feedback?",
       "expected_output": "Score supported facts separately from verifiable references. Check the right scope and revision, the unsent question, enabled Save, async edit and Undo. Keep publishing under user control."

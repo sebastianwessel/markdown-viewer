@@ -216,6 +216,12 @@ final class ContentsSidebarTests: XCTestCase {
         table.keyDown(with: enter)
         XCTAssertEqual(navigation, [headings[1].id])
 
+        var explored: String?
+        sidebar.relatedForHeading = { id in (passageString("related"), { explored = id }) }
+        let context = try XCTUnwrap(table.menu(for: enter))
+        context.performActionForItem(at: 0)
+        XCTAssertEqual(explored, headings[1].id)
+
         sidebar.update([], status: localized("comparison.loading"))
         XCTAssertEqual(table.numberOfRows, 0)
         XCTAssertEqual(table.selectedRow, -1)
@@ -224,5 +230,24 @@ final class ContentsSidebarTests: XCTestCase {
             root.subviews.compactMap { $0 as? NSTextField }.contains {
                 !$0.isHidden && $0.stringValue == localized("comparison.loading")
             })
+    }
+
+    func testHoldingSpaceOrReturnDoesNotRepeatSourceActions() throws {
+        _ = NSApplication.shared
+        let table = SidebarTableView()
+        var actions: [String] = []
+        table.toggleSelection = { actions.append("check") }
+        table.activateSelection = { actions.append("open") }
+        for (code, key) in [(49, " "), (36, "\r"), (76, "\u{3}")] {
+            for repeating in [false, true] {
+                let event = try XCTUnwrap(
+                    NSEvent.keyEvent(
+                        with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
+                        context: nil, characters: key, charactersIgnoringModifiers: key,
+                        isARepeat: repeating, keyCode: UInt16(code)))
+                table.keyDown(with: event)
+            }
+        }
+        XCTAssertEqual(actions, ["check", "open", "open"])
     }
 }

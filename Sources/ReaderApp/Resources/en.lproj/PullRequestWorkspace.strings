@@ -93,7 +93,10 @@
 "baseNotPushed" = "The current branch must match its latest commit on GitHub. Sync the branch and try again.";
 "creationChanged" = "The branch, repository, account or reviewed files changed. Check the latest state before continuing.";
 "noProposedFiles" = "No eligible changes. Save a new or modified Markdown file in this checkout first.";
-"invalidDetails" = "Enter a title of up to 256 characters and a description of up to 64 KiB.";
+"missingTitle" = "Enter a title for the pull request.";
+"invalidTitle" = "Use one line of up to 256 characters for the title.";
+"descriptionTooLong" = "Shorten the description. It’s too long to send.";
+"invalidDescription" = "The description contains an unsupported character. Remove it or paste plain text.";
 "branchSupport" = "Creating a branch needs Git with symbolic reference transactions. Update Apple’s Command Line Tools and try again.";
 "checkoutUnsupported" = "Choose an open pull request with a source branch in this repository. For a fork, use your Git client.";
 "checkoutDirty" = "Commit or stash local changes and move untracked files out of the way before switching branches.";

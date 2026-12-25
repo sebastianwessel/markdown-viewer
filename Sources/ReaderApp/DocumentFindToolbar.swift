@@ -56,9 +56,33 @@ final class ReaderHostWindow: NSWindow {
 /// Keep the system search and clear buttons. Reserve a small trailing slot for
 /// the result count only when the field has enough room for both it and a query.
 private final class FindField: NSSearchField {
+    let fullLabel = localized("toolbar.find")
+    private let compactLabel = localized("Find…").trimmingCharacters(in: CharacterSet(charactersIn: " …"))
+    var dismissed = false
+
     override class var cellClass: AnyClass? {
         get { FindCell.self }
         set {}
+    }
+
+    override func layout() {
+        super.layout()
+        // Changing a placeholder restarts the live field editor.
+        guard currentEditor() == nil, let cell = cell as? NSSearchFieldCell, bounds.width > 0 else { return }
+        // AppKit can leave the idle field between its icon and preferred
+        // widths. Keep the full command name for VoiceOver and the tooltip.
+        let face = NSFont.systemFont(ofSize: font?.pointSize ?? NSFont.systemFontSize, weight: .semibold)
+        let width = ceil((fullLabel as NSString).size(withAttributes: [.font: face]).width)
+        let available = cell.searchTextRect(forBounds: bounds).width
+        let label = width + ReaderChrome.gap <= available ? fullLabel : compactLabel
+        if placeholderString != label { placeholderString = label }
+    }
+
+    override func selectText(_ sender: Any?) {
+        // Expanding a collapsed search item queues a second selection. After
+        // Escape it must not start another interaction on the document's behalf.
+        guard !dismissed || window?.firstResponder === self || currentEditor() != nil else { return }
+        super.selectText(sender)
     }
 }
 
@@ -112,11 +136,17 @@ private final class FindCell: NSSearchFieldCell {
 @MainActor
 private final class DocumentSearchItem: NSSearchToolbarItem {
     override func beginSearchInteraction() {
+        (searchField as? FindField)?.dismissed = false
         super.beginSearchInteraction()
         guard isVisible, searchField.isEnabled, searchField.currentEditor() == nil,
             let window = searchField.window, window.attachedSheet == nil
         else { return }
         window.makeFirstResponder(searchField)
+    }
+
+    override func endSearchInteraction() {
+        (searchField as? FindField)?.dismissed = true
+        super.endSearchInteraction()
     }
 }
 
@@ -125,7 +155,6 @@ final class DocumentFindToolbar: NSObject, NSSearchFieldDelegate {
     private let target: () -> NSTextView?
     private weak var toolbarItem: NSSearchToolbarItem?
     private var document: URL?
-    private let label = localized("toolbar.find")
     private var searchIcon: NSImage?
     var onFocusChange: (() -> Void)?
     private var focused = false {
@@ -163,8 +192,8 @@ final class DocumentFindToolbar: NSObject, NSSearchFieldDelegate {
 
     func makeItem(identifier: NSToolbarItem.Identifier) -> NSSearchToolbarItem {
         let field = FindField()
+        let label = field.fullLabel
         field.placeholderString = label
-        field.stringValue = toolbarItem?.searchField.stringValue ?? previousQuery
         field.setAccessibilityLabel(label)
         field.maximumRecents = 0
         field.widthAnchor.constraint(lessThanOrEqualToConstant: Self.preferredWidth).isActive = true
@@ -180,9 +209,18 @@ final class DocumentFindToolbar: NSObject, NSSearchFieldDelegate {
         searchIcon = (field.cell as? NSSearchFieldCell)?.searchButtonCell?.image
         item.visibilityPriority = .high
         item.autovalidates = false
+        activate(item)
+        return item
+    }
+
+    // The reading toolbar is reused after editing. Transfer the live query
+    // before the outgoing toolbar releases its field, including an empty
+    // query after Save As.
+    func activate(_ item: NSSearchToolbarItem) {
+        guard toolbarItem !== item else { return }
+        item.searchField.stringValue = toolbarItem?.searchField.stringValue ?? previousQuery
         toolbarItem = item
         update(document: document)
-        return item
     }
 
     func update(document: URL?) {
@@ -216,6 +254,7 @@ final class DocumentFindToolbar: NSObject, NSSearchFieldDelegate {
     }
 
     func controlTextDidEndEditing(_ notification: Notification) {
+        guard notification.object as? NSSearchField === toolbarItem?.searchField else { return }
         restoreToolbar()
     }
 
@@ -255,7 +294,9 @@ final class DocumentFindToolbar: NSObject, NSSearchFieldDelegate {
     }
 
     @objc private func search(_ sender: NSSearchField) {
-        guard let text = target(), text.window?.attachedSheet == nil else { return }
+        guard sender === toolbarItem?.searchField, toolbarItem?.isHidden == false,
+            let text = target(), text.window?.attachedSheet == nil
+        else { return }
         let query = sender.stringValue
         guard query != previousQuery || previousTarget !== text else { return }
         find(query, in: text, backwards: false)
@@ -283,10 +324,7 @@ final class DocumentFindToolbar: NSObject, NSSearchFieldDelegate {
             previousTarget = nil
             invalidateCount()
             showResult(found: true)
-            // Restore the document controls before AppKit measures how much
-            // space is left for the inactive search field.
-            restoreToolbar()
-            toolbarItem?.endSearchInteraction()
+            leaveDocument()
             if let text = target() { text.window?.makeFirstResponder(text) }
         default: return false
         }

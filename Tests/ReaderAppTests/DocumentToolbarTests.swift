@@ -112,6 +112,35 @@ final class DocumentToolbarTests: XCTestCase {
         XCTAssertNil(save.target)
     }
 
+    func testFindPlaceholderFitsBetweenTheNativeButtonsAndKeepsItsSpokenName() throws {
+        _ = NSApplication.shared
+        let toolbar = DocumentFindToolbar { nil }
+        let item = toolbar.makeItem(identifier: ReaderToolbar.findID)
+        let field = item.searchField
+        let cell = try XCTUnwrap(field.cell as? NSSearchFieldCell)
+        let title = localized("toolbar.find")
+        // A detached toolbar item forces icon width. Lay out its real search
+        // field separately to exercise the intermediate and preferred sizes.
+        let container = NSView(frame: NSRect(x: 0, y: 0, width: 208, height: 36))
+        container.addSubview(field)
+        field.translatesAutoresizingMaskIntoConstraints = true
+        for width in [CGFloat(208), 160, 132, 208] {
+            field.frame = NSRect(x: 0, y: 0, width: width, height: 36)
+            field.needsLayout = true
+            field.layoutSubtreeIfNeeded()
+            let placeholder = try XCTUnwrap(field.placeholderString)
+            let font = NSFont.systemFont(ofSize: field.font?.pointSize ?? NSFont.systemFontSize, weight: .semibold)
+            let room = cell.searchTextRect(forBounds: field.bounds).width
+            XCTAssertFalse(placeholder.isEmpty)
+            XCTAssertLessThanOrEqual((placeholder as NSString).size(withAttributes: [.font: font]).width, room)
+            if (title as NSString).size(withAttributes: [.font: font]).width + ReaderChrome.gap < room {
+                XCTAssertEqual(placeholder, title)
+            }
+            XCTAssertEqual(field.accessibilityLabel(), title)
+            XCTAssertEqual(item.toolTip, title + " (⌘F)")
+        }
+    }
+
     func testFindFieldUsesOnlySpaceLeftByTheQueryAndResetsPendingStatus() async throws {
         _ = NSApplication.shared
         let text = NSTextView()
@@ -316,14 +345,104 @@ final class DocumentToolbarTests: XCTestCase {
         try await checkFind(width: 1024, prefix: "compact-find")
     }
 
-    private func checkFind(width: CGFloat, prefix: String) async throws {
+    private func scheduleFile(_ markdown: String) throws -> URL {
         _ = NSApplication.shared
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let root = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
+            .appendingPathComponent(UUID().uuidString)
         let folder = root.appendingPathComponent("Library")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: root) }
+        addTeardownBlock { try FileManager.default.removeItem(at: root) }
         let url = folder.appendingPathComponent("Schedule.md")
-        try Data("# Library\n\nCafé\n\nHours\n\nCafe\n\nموعد في المكتبة".utf8).write(to: url)
+        try Data(markdown.utf8).write(to: url)
+        return url
+    }
+
+    func testFindReactivatesTheReaderFieldAfterEditing() async throws {
+        let url = try scheduleFile("# Library garden\n\nOpen the gate at noon. Close the gate at dusk.")
+        let owner = try ReaderWindow(url: url)
+        defer { owner.close() }
+        let window = try XCTUnwrap(owner.window)
+        window.setFrameAutosaveName("")
+        window.setContentSize(NSSize(width: 860, height: 540))
+        owner.showWindow(nil)
+        let field = try XCTUnwrap(window.toolbar?.items.compactMap { $0 as? NSSearchToolbarItem }.first?.searchField)
+        field.stringValue = "gate"
+        let sessions = WritingSessions()
+        _ = try sessions.show(MarkdownDraft(contentsOf: url), owner: owner)
+        owner.showDraftMode(.read)
+        XCTAssertNil(owner.writer)
+        let command = NSMenuItem(title: "", action: #selector(ReaderWindow.findInDocument(_:)), keyEquivalent: "f")
+        command.tag = NSTextFinder.Action.showFindInterface.rawValue
+        owner.findInDocument(command)
+        for _ in 0..<100 where field.currentEditor() == nil { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertIdentical(try XCTUnwrap(field.currentEditor()), window.firstResponder)
+        XCTAssertEqual(field.stringValue, "gate")
+        command.tag = NSTextFinder.Action.nextMatch.rawValue
+        owner.findInDocument(command)
+        for _ in 0..<100 where field.accessibilityHelp() == nil { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(field.accessibilityHelp(), String(format: localized("toolbar.findCount"), 1, 2))
+        owner.findInDocument(command)
+        XCTAssertEqual(field.accessibilityHelp(), String(format: localized("toolbar.findCount"), 2, 2))
+        let text = owner.reader.textView
+        XCTAssertEqual(text.selectedRange(), (text.string as NSString).range(of: "gate", options: .backwards))
+        try await captureExploreWindow(window, named: "find-after-edit")
+    }
+
+    func testDraftFindUsesTheVisibleFieldAndLastSelectedRevision() async throws {
+        let saved = "# Library garden\n\nOpen the gate at noon."
+        let url = try scheduleFile(saved)
+        let owner = try ReaderWindow(url: url)
+        defer { owner.close() }
+        let window = try XCTUnwrap(owner.window)
+        window.setFrameAutosaveName("")
+        window.setContentSize(NSSize(width: 1220, height: 640))
+        owner.showWindow(nil)
+        let sessions = WritingSessions()
+        let writer = try sessions.show(MarkdownDraft(contentsOf: url), owner: owner)
+        XCTAssertTrue(writer.editor.insertLiteral("dawn", replacing: (saved as NSString).range(of: "noon")))
+        owner.showDraftMode(.read)
+        let field = try XCTUnwrap(window.toolbar?.items.compactMap { $0 as? NSSearchToolbarItem }.first?.searchField)
+        let command = NSMenuItem(title: "", action: #selector(ReaderWindow.findInDocument(_:)), keyEquivalent: "f")
+        command.tag = NSTextFinder.Action.showFindInterface.rawValue
+        owner.findInDocument(command)
+        for _ in 0..<100 where field.currentEditor() == nil { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertIdentical(try XCTUnwrap(field.currentEditor()), window.firstResponder)
+        field.stringValue = "dawn"
+        command.tag = NSTextFinder.Action.nextMatch.rawValue
+        owner.findInDocument(command)
+        XCTAssertEqual(writer.visibleText.selectedRange(), (writer.visibleText.string as NSString).range(of: "dawn"))
+        owner.showWorkspace(.comments)
+        XCTAssertNil(field.currentEditor())
+        XCTAssertFalse(owner.validateMenuItem(command))
+        owner.showWorkspace(.work)
+        if ReaderDistribution.current.supportsExternalTools {
+            owner.showDraftMode(.compare)
+            func panes(_ view: NSView) -> [ReaderView] {
+                if view.isHidden { return [] }
+                if let pane = view as? ReaderView { return [pane] }
+                return view.subviews.flatMap(panes)
+            }
+            let comparison = try XCTUnwrap(writer.presentation?.view)
+            let baseline = try XCTUnwrap(panes(comparison).first { $0.textView.string.contains("noon") }?.textView)
+            let word = (baseline.string as NSString).range(of: "noon")
+            XCTAssertTrue(window.makeFirstResponder(baseline))
+            baseline.setSelectedRange(word)
+            writer.visibleText.setSelectedRange(NSRange())
+            command.tag = NSTextFinder.Action.setSearchString.rawValue
+            XCTAssertTrue(owner.validateMenuItem(command))
+            owner.findInDocument(command)
+            XCTAssertEqual(field.stringValue, "noon")
+            baseline.setSelectedRange(NSRange())
+            command.tag = NSTextFinder.Action.nextMatch.rawValue
+            owner.findInDocument(command)
+            XCTAssertEqual(baseline.selectedRange(), word)
+            try await captureExploreWindow(window, named: "find-draft-compare")
+        }
+        XCTAssertEqual(try Data(contentsOf: url), Data(saved.utf8))
+    }
+
+    private func checkFind(width: CGFloat, prefix: String) async throws {
+        let url = try scheduleFile("# Library\n\nCafé\n\nHours\n\nCafe\n\nموعد في المكتبة")
         let reader = try ReaderWindow(url: url)
         let window = try XCTUnwrap(reader.window)
         defer { reader.close() }
@@ -376,7 +495,16 @@ final class DocumentToolbarTests: XCTestCase {
         XCTAssertTrue(field.stringValue.isEmpty)
         XCTAssertNil(field.accessibilityHelp())
         XCTAssertTrue((window.firstResponder as? NSTextView)?.enclosingScrollView is ReaderView)
+        // A collapsed AppKit item can deliver its queued selection after Escape.
+        // Replay that callback even when the test host skips toolbar animations.
+        field.selectText(nil)
+        XCTAssertNil(field.currentEditor())
         try await captureExploreWindow(window, named: prefix + "-dismissed")
+        window.contentView?.superview?.layoutSubtreeIfNeeded()
+        await withCheckedContinuation { continuation in
+            DispatchQueue.main.async { continuation.resume() }
+        }
+        XCTAssertIdentical(window.firstResponder, reader.reader.textView)
         XCTAssertEqual(coordinator.expansionWidth, 0)
         XCTAssertEqual(path.intrinsicContentSize.width, pathWidth)
         XCTAssertEqual(workspace.controlRepresentation, navigation)

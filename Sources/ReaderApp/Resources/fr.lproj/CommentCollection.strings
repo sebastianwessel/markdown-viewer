@@ -3,6 +3,7 @@
 "open" = "En cours";
 "noMatch" = "Aucun commentaire correspondant";
 "empty" = "Aucun commentaire pour le moment";
+"commentSelection" = "Commenter la sélection…";
 "back" = "Reprendre le travail";
 "selected" = "Sélection · %ld";
 "reference" = "Passage enregistré";

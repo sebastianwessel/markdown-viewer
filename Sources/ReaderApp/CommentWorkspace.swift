@@ -11,6 +11,12 @@ private func collectionString(_ key: String) -> String {
 /// the local collection and that session.
 @MainActor
 final class CommentWorkspace: NSView {
+    enum FirstComment {
+        case unavailable
+        case selectPassage
+        case compose(() -> Void)
+    }
+
     /// Publish all grant-dependent actions together. A lost checkout or
     /// changed account cannot leave one button behind from the old review.
     struct Actions {
@@ -41,6 +47,7 @@ final class CommentWorkspace: NSView {
     var questions: [TeamQuestion] { state.questions }
     var loadingQuestions: Bool { state.checkingFolder }
     var showingPull: Bool { state.showingPull }
+    var commentOnSelection: (() -> Void)? { state.commentOnSelection }
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -59,7 +66,10 @@ final class CommentWorkspace: NSView {
 
     required init?(coder: NSCoder) { nil }
 
-    func reload(root: URL?, document: URL?, grant: ProjectFolderIdentity?) {
+    func reload(
+        root: URL?, document: URL?, grant: ProjectFolderIdentity?, firstComment: FirstComment = .unavailable
+    ) {
+        state.firstComment = firstComment
         state.reload(root: root, document: document, grant: grant)
     }
 
@@ -134,6 +144,18 @@ final class CommentWorkspaceState: ObservableObject {
     @Published var loading = false
     private var questionTask: Task<Void, Never>?
     var hasItems: Bool { !items.isEmpty || !questions.isEmpty }
+    var firstComment = CommentWorkspace.FirstComment.unavailable
+    private var canStartComment: Bool {
+        document != nil && !showingPull && !hasItems && !done && query.isEmpty
+            && !loading && !checkingFolder && message == nil && !questionError && scope.current
+    }
+    var commentOnSelection: (() -> Void)? {
+        guard case .compose(let compose) = firstComment, canStartComment else { return nil }
+        return { [weak self] in
+            guard self?.canStartComment == true else { return }
+            compose()
+        }
+    }
     var hasCompletedItems: Bool {
         items.contains { $0.note.resolved } || questions.contains { $0.resolved && !$0.needsCheck }
     }
@@ -436,12 +458,15 @@ private struct CommentCollectionView: InspectorAppearance {
         if visible.isEmpty && questions.isEmpty {
             if state.loading || state.checkingFolder || state.message != nil || state.questionError {
                 Spacer()
-            } else if state.hasItems {
+            } else if state.hasItems || !state.query.isEmpty || state.done {
                 ContentUnavailableView {
                     Label(collectionString("noMatch"), systemImage: "text.bubble")
                 } actions: {
-                    if !state.query.isEmpty {
-                        Button(localized("Show All")) { state.query = "" }
+                    if !state.query.isEmpty || !state.hasItems {
+                        Button(localized("Show All")) {
+                            state.query = ""
+                            if !state.hasItems { state.done = false }
+                        }
                     }
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
@@ -450,11 +475,16 @@ private struct CommentCollectionView: InspectorAppearance {
                 } description: {
                     if state.document == nil {
                         Text(notesUIString("Open a document in Files to start commenting."))
-                    } else {
+                    } else if case .selectPassage = state.firstComment {
                         Text(notesUIString("Select text and choose Comment or press ⇧⌘M."))
                     }
                 } actions: {
-                    if let back = workspace?.onBack { Button(collectionString("back"), action: back) }
+                    if let comment = workspace?.commentOnSelection {
+                        Button(collectionString("commentSelection"), action: comment)
+                            .keyboardShortcut("m", modifiers: [.command, .shift])
+                    } else if let back = workspace?.onBack {
+                        Button(collectionString("back"), action: back)
+                    }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }

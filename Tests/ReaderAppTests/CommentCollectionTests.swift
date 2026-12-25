@@ -225,6 +225,36 @@ final class CommentCollectionTests: XCTestCase {
     }
 
     @MainActor
+    func testFirstCommentRequiresAnEmptyUnfilteredCollectionEvenAtActivation() async throws {
+        let url = try folder().appendingPathComponent("Guide.md")
+        try Data("Read this first.".utf8).write(to: url)
+        let state = CommentWorkspaceState()
+        var composed = false
+        state.firstComment = .compose { composed = true }
+        state.reload(root: nil, document: url, grant: nil)
+        XCTAssertNil(state.commentOnSelection)
+        for await loading in state.$loading.values where !loading { break }
+        let start = try XCTUnwrap(state.commentOnSelection)
+        state.query = "unknown"
+        XCTAssertNil(state.commentOnSelection)
+        start()
+        XCTAssertFalse(composed)
+        state.query = ""
+        state.done = true
+        XCTAssertNil(state.commentOnSelection)
+        state.done = false
+        state.checkingFolder = true
+        XCTAssertNil(state.commentOnSelection)
+        state.checkingFolder = false
+        state.items = [
+            .init(url: url, note: .init(anchor: .document, comment: "Why?", isDocument: true), path: "Guide.md")
+        ]
+        XCTAssertNil(state.commentOnSelection)
+        start()
+        XCTAssertFalse(composed)
+    }
+
+    @MainActor
     func testReturningToAFolderKeepsOnlyUnchangedVisibleSelectionsAndPinsAccess() async throws {
         let parent = try folder()
         let root = parent.appendingPathComponent("school", isDirectory: true)

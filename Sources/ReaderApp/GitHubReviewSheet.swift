@@ -6,7 +6,7 @@ import SwiftUI
 final class GitHubReviewSheet: NSObject, NSWindowDelegate, NSMenuItemValidation, NSTextFieldDelegate {
     private let client: GitHubReviewClient
     private let drafts: [ReviewDraft]
-    let panel: NSPanel
+    let panel: PullRequestPanel
     private let account = NSTextField(labelWithString: "")
     private let picker = NSPopUpButton()
     private let pullTitle = NSTextField(labelWithString: "")
@@ -71,7 +71,7 @@ final class GitHubReviewSheet: NSObject, NSWindowDelegate, NSMenuItemValidation,
     init(client: GitHubReviewClient, drafts: [ReviewDraft], items: [CommentItem]? = nil) {
         self.client = client
         self.drafts = drafts
-        panel = NSPanel(
+        panel = PullRequestPanel(
             contentRect: NSRect(x: 0, y: 0, width: 570, height: 210),
             styleMask: [.titled, .resizable], backing: .buffered, defer: false)
         super.init()
@@ -393,19 +393,16 @@ final class GitHubReviewSheet: NSObject, NSWindowDelegate, NSMenuItemValidation,
         format.isHidden = payload == nil
         if let payload, format.selectedSegment == 0 {
             let result = NSMutableAttributedString()
-            func append(_ location: String, _ body: String) {
+            func append(_ location: String, _ body: String, labelled: Bool = false) {
                 let separator = result.length == 0 ? "" : "\n\n"
                 result.append(
                     NSAttributedString(
                         string: separator + location + "\n",
                         attributes: [.font: NSFont.boldSystemFont(ofSize: 13), .foregroundColor: NSColor.labelColor]))
-                let raw = NSAttributedString(
-                    string: body,
-                    attributes: [.font: NSFont.systemFont(ofSize: 14), .foregroundColor: NSColor.textColor])
-                result.append(AssistantMarkdown.render(raw))
+                result.append(Self.formattedBody(body, labelled: labelled))
             }
             if let body = payload.body { append(gitHubReviewString("Review summary"), body) }
-            for item in payload.comments { append(item.location, item.body) }
+            for item in payload.comments { append(item.location, item.body, labelled: copies == nil) }
             text.textStorage?.setAttributedString(result)
         } else {
             text.string = payload?.text ?? ""
@@ -418,6 +415,27 @@ final class GitHubReviewSheet: NSObject, NSWindowDelegate, NSMenuItemValidation,
             action.keyEquivalent = "\r"
             action.keyEquivalentModifierMask = [.command]
         }
+    }
+
+    private static let firstStrong = try? NSRegularExpression(pattern: #"(\p{bc=L})|[\p{bc=R}\p{bc=AL}]"#)
+
+    static func formattedBody(_ body: String, labelled: Bool) -> NSAttributedString {
+        let raw = NSAttributedString(
+            string: body, attributes: [.font: NSFont.systemFont(ofSize: 14), .foregroundColor: NSColor.textColor])
+        let rendered = AssistantMarkdown.render(raw)
+        // A localized intent and a comment share only the first line. Embed the comment
+        // in its own reading direction so punctuation stays with it, without inserting
+        // control characters into selectable text or changing the Markdown we send.
+        guard labelled else { return rendered }
+        let text = rendered.string
+        let end = text.firstIndex(where: \.isNewline) ?? text.endIndex
+        guard let separator = text.range(of: " — ", range: text.startIndex..<end) else { return rendered }
+        let range = NSRange(separator.upperBound..<end, in: text)
+        guard let match = firstStrong?.firstMatch(in: text, range: range) else { return rendered }
+        let direction: NSWritingDirection = match.range(at: 1).location == NSNotFound ? .rightToLeft : .leftToRight
+        let result = NSMutableAttributedString(attributedString: rendered)
+        result.addAttribute(.writingDirection, value: [NSNumber(value: direction.rawValue)], range: range)
+        return result
     }
 
     @objc func findInDocument(_ sender: NSMenuItem) {
@@ -543,11 +561,11 @@ final class GitHubReviewSheet: NSObject, NSWindowDelegate, NSMenuItemValidation,
         guard open.isEnabled, let pull = selected, let session,
             let url = URL(string: "https://github.com/\(session.repository)/pull/\(pull.number)/files")
         else { return }
-        if !NSWorkspace.shared.open(url) { status.report(pullRequestString("browser")) }
+        panel.openGitHubPage(url)
     }
 
     @objc private func close() {
-        guard cancel.isEnabled else { return }
+        guard cancel.isEnabled, panel.attachedSheet == nil else { return }
         task?.cancel()
         panel.sheetParent?.endSheet(panel)
     }

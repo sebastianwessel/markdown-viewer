@@ -48,6 +48,33 @@
                 }
                 XCTAssertTrue(alert.messageText.contains("2.0.0"))
                 XCTAssertTrue(alert.informativeText.contains("1.5.8"))
+                var pages: [URL] = []
+                var warnings: [NSAlert] = []
+                let browser = ProblemReporter(
+                    run: { alert in
+                        warnings.append(alert)
+                        return .alertFirstButtonReturn
+                    },
+                    open: { url in
+                        pages.append(url)
+                        return false
+                    })
+                await UpdateController.respond(
+                    to: result, with: canDownload ? .alertThirdButtonReturn : .alertSecondButtonReturn, browser: browser
+                )
+                XCTAssertTrue(pages.isEmpty)
+                XCTAssertTrue(warnings.isEmpty)
+                await UpdateController.respond(
+                    to: result, with: canDownload ? .alertSecondButtonReturn : .alertFirstButtonReturn, browser: browser
+                )
+                let address = "https://github.com/sebastianwessel/markdown-viewer/releases/tag/v2.0.0"
+                XCTAssertEqual(pages.map(\.absoluteString), [address])
+                XCTAssertEqual(warnings.count, 1)
+                let link = try XCTUnwrap(warnings.first?.accessoryView as? CopyableAlertValue)
+                XCTAssertEqual(link.field.stringValue, address)
+                XCTAssertTrue(link.field.isSelectable)
+                XCTAssertFalse(link.field.isEditable)
+                if canDownload { try await captureAlert(XCTUnwrap(warnings.first), named: "update-notes-browser") }
             }
         }
 

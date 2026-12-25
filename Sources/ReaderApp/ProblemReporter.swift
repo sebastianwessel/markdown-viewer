@@ -186,11 +186,16 @@ final class ProblemReporter: NSObject {
             report.issueURL, fallback: URL(string: "https://github.com/sebastianwessel/markdown-viewer/issues")!)
     }
 
-    private func openBrowser(_ url: URL, fallback: URL) {
+    func openBrowser(_ url: URL, fallback: URL) {
         guard !open(url) else { return }
+        _ = run(Self.browserError(fallback))
+    }
+
+    /// Only the safe fallback address belongs on the clipboard, never a prefilled report.
+    static func browserError(_ fallback: URL) -> NSAlert {
         let failure = NSAlert()
         failure.messageText = reportString("browserError")
         failure.accessoryView = CopyableAlertValue(fallback.absoluteString)
-        _ = run(failure)
+        return failure
     }
 }

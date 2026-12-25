@@ -21,7 +21,9 @@ jobs:
   direct:
     name: Direct app and tests
     runs-on: macos-26
-    timeout-minutes: 30
+    # A cold PR run exhausted the shared deadline after its tests passed.
+    # Keep one runner and allow each Swift build its own existing limit.
+    timeout-minutes: 60
     env:
       APP_BUILD_NUMBER: ${{ github.run_number }}
     outputs:
@@ -91,6 +93,7 @@ jobs:
           done < <(find Sources -name '*.strings' -print0)
           for plist in Packaging/*.plist Packaging/*.entitlements; do plutil -lint "$plist"; done
       - name: Compile and run tests
+        timeout-minutes: 30
         run: xcrun swift test --force-resolved-versions --enable-code-coverage
       - name: Check resolved dependency licenses and lockfile
         run: |
@@ -118,6 +121,7 @@ jobs:
           python3 scripts/check-coverage.py "$test_dir/codecov/default.profdata" \
             "${test_binaries[@]}" "$test_dir/ReaderApp" "$test_dir/ReaderPreview" "$test_dir/md-viewer"
       - name: Build and verify application archive
+        timeout-minutes: 30
         run: |
           ./scripts/build-app.sh
           codesign --verify --deep --strict 'build/Markdown Viewer.app'

@@ -93,7 +93,10 @@
 "baseNotPushed" = "La rama actual debe coincidir con su último commit en GitHub. Sincronízala y vuelve a intentarlo.";
 "creationChanged" = "La rama, el repositorio, la cuenta o los archivos revisados han cambiado. Comprueba su estado antes de continuar.";
 "noProposedFiles" = "No hay cambios que se puedan incluir. Guarda primero un archivo Markdown nuevo o modificado en esta copia de trabajo.";
-"invalidDetails" = "Introduce un título de hasta 256 caracteres y una descripción de hasta 64 KiB.";
+"missingTitle" = "Escribe un título para la pull request.";
+"invalidTitle" = "Usa una sola línea de hasta 256 caracteres para el título.";
+"descriptionTooLong" = "Acorta la descripción. Es demasiado larga para enviarla.";
+"invalidDescription" = "La descripción contiene un carácter no admitido. Elimínalo o pega texto sin formato.";
 "branchSupport" = "Para crear una rama se necesita una versión de Git que admita transacciones de referencias simbólicas. Actualiza las herramientas de línea de comandos de Apple y vuelve a intentarlo.";
 "checkoutUnsupported" = "Elige una pull request abierta con una rama de origen en este repositorio. Para un fork, usa tu cliente de Git.";
 "checkoutDirty" = "Crea un commit o usa stash para guardar los cambios locales y mueve los archivos sin seguimiento antes de cambiar de rama.";

@@ -4,6 +4,16 @@ December 21, 2026 · Direct build and offline App Store rehearsal
 
 This review compares the app’s main journeys with the [design guide](design.md) and [acceptance scenarios](acceptance.yaml). [Verification](verification.md) records completed checks.
 
+## Keep actions with their targets
+
+| What the reader is trying to do | What got in the way | Interaction to verify |
+| --- | --- | --- |
+| Comment on a passage | An empty Comments list sent the reader back to find the same words. | Offer Comment on Selection at the empty state. Recheck the passage and open an unsaved draft there. |
+| Find another mention | Switching modes could leave a detached field handling search. A long label lost its ending. | Keep keyboard focus, match counts and Escape attached to the visible field and the version being read. |
+| Inspect a source | The selection bar could look like a heading action. A moving canvas or editor could leave an action over different text. | Keep actions beside or just below the selection when space permits. Cancel an interrupted press, finish timeline dragging at release and dismiss the floating selection actions when the editor moves. |
+| Describe a change | The suggested title looked like a branch. A single warning implied the description was required. | Give the title a permanent label, show field-specific errors and preserve the description when returning from Preview. |
+| Check delivery | A failed browser launch looked like a failed submission. | Keep the outcome visible, offer a copyable destination and direct uncertain cases to GitHub without another send. |
+
 ## Keep the question and its sources in view
 
 A reader following an instruction needs to know which words are under discussion, where their question will go and what will happen next. These checks cover transitions between those steps.

@@ -25,11 +25,11 @@ final class PullRequestComposer: NSStackView, NSTextFieldDelegate, NSTextViewDel
         labels: ["Markdown", gitHubReviewString("formatted")], trackingMode: .selectOne, target: nil, action: nil)
     private lazy var editor = input.makeReviewScrollView()
     private lazy var output = preview.makeReviewScrollView()
-    var onValidation: ((Bool) -> Void)?
+    var onChange: (() -> Void)?
     var title: String { titleField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines) }
     var body: String { input.string }
     var hasEdits: Bool { customTitle || !body.isEmpty }
-    var valid: Bool { !title.isEmpty && title.count <= 256 && body.utf8.count <= 65_536 }
+    var issue: PullUpdateError? { PullCreationDetails.contentIssue(title: title, body: body) }
 
     init(frame: NSRect = .zero, branch: NSTextField? = nil) {
         super.init(frame: frame)
@@ -49,19 +49,19 @@ final class PullRequestComposer: NSStackView, NSTextFieldDelegate, NSTextViewDel
         mode.setAccessibilityLabel(input.placeholder)
         preview.isEditable = false
         preview.setAccessibilityLabel(gitHubReviewString("formatted"))
-        let heading: NSView
+        let titleLabel = NSTextField(labelWithString: pullRequestString("prTitle"))
+        let heading = NSStackView(views: [titleLabel, titleField])
+        heading.alignment = .firstBaseline
+        addArrangedSubview(heading)
         if let branch {
             let label = NSTextField(labelWithString: pullUpdateString("branch"))
             let branchRow = NSStackView(views: [label, branch])
-            addArrangedSubview(branchRow)
-            branchRow.widthAnchor.constraint(equalTo: widthAnchor).isActive = true
-            let titleLabel = NSTextField(labelWithString: pullRequestString("prTitle"))
-            heading = NSStackView(views: [titleLabel, titleField])
-            addArrangedSubview(heading)
-            label.widthAnchor.constraint(equalTo: titleLabel.widthAnchor).isActive = true
-        } else {
-            heading = titleField
-            addArrangedSubview(titleField)
+            branchRow.alignment = heading.alignment
+            insertArrangedSubview(branchRow, at: 0)
+            NSLayoutConstraint.activate([
+                branchRow.widthAnchor.constraint(equalTo: widthAnchor),
+                label.widthAnchor.constraint(equalTo: titleLabel.widthAnchor),
+            ])
         }
         let optional = NSTextField(labelWithString: pullUpdateString("optionalBody"))
         optional.lineBreakMode = .byTruncatingTail
@@ -102,9 +102,9 @@ final class PullRequestComposer: NSStackView, NSTextFieldDelegate, NSTextViewDel
 
     func controlTextDidChange(_ notification: Notification) {
         customTitle = true
-        onValidation?(valid)
+        onChange?()
     }
-    func textDidChange(_ notification: Notification) { onValidation?(valid) }
+    func textDidChange(_ notification: Notification) { onChange?() }
 
     @objc private func showDescriptionMode() {
         let formatted = mode.selectedSegment == 1

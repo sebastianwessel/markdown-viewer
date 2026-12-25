@@ -55,7 +55,13 @@ final class EvidenceViewport: NSScrollView {
     var select: (Int) -> Void = { _ in }
     var open: (Int) -> Void = { _ in }
     private(set) var activeID = 0
-    private var press: NSPoint?
+    private enum Target: Equatable {
+        case open(Int)
+        case read(Int)
+        case focus(Int)
+    }
+    private var press: (origin: NSPoint, target: Target?)?
+    private var interaction: PointerInteraction?
     private var dragOrigin: NSPoint?
     private var previousSize = NSSize.zero
     private enum Framing {
@@ -128,6 +134,10 @@ final class EvidenceViewport: NSScrollView {
     override func resetCursorRects() {
         super.resetCursorRects()
         guard let board = documentView, showingPapers else { return }
+        if dragOrigin != nil {
+            addCursorRect(visibleRect, cursor: .closedHand)
+            return
+        }
         addCursorRect(visibleRect, cursor: .openHand)
         func add(_ frame: NSRect, cursor: NSCursor) {
             let rect = convert(frame, from: board).intersection(visibleRect)
@@ -146,13 +156,29 @@ final class EvidenceViewport: NSScrollView {
         return rect.insetBy(dx: 0, dy: -min(12, gap)).intersection(page)
     }
 
+    // A scroll or keyboard command can move another passage under a stationary
+    // pointer. Match the actual control at both ends of a click.
+    private func target(at location: NSPoint) -> Target? {
+        guard let board = documentView, showingPapers, visibleRect.contains(convert(location, from: nil)) else {
+            return nil
+        }
+        let point = board.convert(location, from: nil)
+        guard let id = pageFrames.first(where: { $0.value.contains(point) })?.key else { return nil }
+        if let link = linkFrames[id], target(link, on: id).contains(point) { return .open(id) }
+        if let button = readFrames[id], target(button, on: id).contains(point) { return .read(id) }
+        return .focus(id)
+    }
+
     override func mouseDown(with event: NSEvent) {
-        window?.makeFirstResponder(self)
-        press = event.locationInWindow
+        finishDrag()
+        guard let window, showingPapers else { return }
+        window.makeFirstResponder(self)
+        press = (event.locationInWindow, target(at: event.locationInWindow))
+        interaction = PointerInteraction(in: window) { [weak self] in self?.finishDrag() }
     }
 
     override func mouseDragged(with event: NSEvent) {
-        guard let press else { return }
+        guard let press = press?.origin, showingPapers else { return }
         let point = event.locationInWindow
         if dragOrigin == nil {
             guard hypot(press.x - point.x, press.y - point.y) >= 3 else { return }
@@ -168,31 +194,37 @@ final class EvidenceViewport: NSScrollView {
     }
 
     override func mouseUp(with event: NSEvent) {
-        defer { finishDrag() }
-        guard let press, dragOrigin == nil, let board = documentView, showingPapers else { return }
-        let point = board.convert(press, from: nil)
-        let release = board.convert(event.locationInWindow, from: nil)
-        guard let (id, page) = pageFrames.first(where: { $0.value.contains(point) }), page.contains(release) else {
-            return
-        }
-        if let link = linkFrames[id].map({ target($0, on: id) }), link.contains(point) {
-            if link.contains(release) { open(id) }
-        } else if let button = readFrames[id].map({ target($0, on: id) }), button.contains(point) {
-            if button.contains(release) { read(id) }
-        } else {
-            select(id)
+        let pressed = dragOrigin == nil ? press?.target : nil
+        finishDrag()
+        guard let pressed, pressed == target(at: event.locationInWindow) else { return }
+        switch pressed {
+        case .open(let id): open(id)
+        case .read(let id): read(id)
+        case .focus(let id): select(id)
         }
     }
 
     private func finishDrag() {
-        if dragOrigin != nil { NSCursor.pop() }
-        dragOrigin = nil
+        interaction = nil
         press = nil
+        guard dragOrigin != nil else { return }
+        dragOrigin = nil
+        NSCursor.pop()
+        invalidateTargets()
     }
 
-    override func viewWillMove(toWindow window: NSWindow?) {
-        if window == nil { finishDrag() }
-        super.viewWillMove(toWindow: window)
+    func setReading(_ reading: Bool) {
+        guard let board = documentView, board.isHidden != reading else { return }
+        finishDrag()
+        board.isHidden = reading
+        // The viewport owns the hand and magnifier cursor rectangles. Hiding
+        // its document alone does not retire them from the window.
+        invalidateTargets()
+    }
+
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        finishDrag()
+        super.viewWillMove(toWindow: newWindow)
     }
 
     override func keyDown(with event: NSEvent) {
@@ -315,7 +347,7 @@ struct EvidenceCanvas<Content: View>: NSViewRepresentable {
         // The separate hosting view has its own focus and accessibility tree.
         // Opacity alone leaves its links reachable behind the document.
         let returning = view.documentView?.isHidden == true && !reading
-        view.documentView?.isHidden = reading
+        view.setReading(reading)
         view.describe(activeID, count: count, value: value, valid: valid)
         if returning { view.window?.makeFirstResponder(view) }
     }

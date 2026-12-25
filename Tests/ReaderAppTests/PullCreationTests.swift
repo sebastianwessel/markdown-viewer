@@ -245,8 +245,10 @@
             ] {
                 XCTAssertFalse(PullCreationDetails.validBranch(name), name)
             }
-            XCTAssertFalse(PullCreationDetails(branch: "topic", title: "  ", body: "").isValid)
-            XCTAssertFalse(PullCreationDetails(branch: "topic", title: "OK", body: "\0").isValid)
+            XCTAssertEqual(PullCreationDetails(branch: "topic", title: "  ", body: "").issue, .missingTitle)
+            XCTAssertNil(PullCreationDetails(branch: "topic", title: "A useful change", body: "").issue)
+            XCTAssertEqual(PullCreationDetails.contentIssue(title: "A\nB", body: ""), .invalidTitle)
+            XCTAssertEqual(PullCreationDetails(branch: "topic", title: "OK", body: "\0").issue, .invalidDescription)
         }
     }
 #endif

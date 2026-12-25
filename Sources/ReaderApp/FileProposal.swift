@@ -31,6 +31,24 @@ struct FileProposal: Sendable {
     }
 
     @MainActor
+    func checkUnconfirmedCreation(
+        branch: String, open: (URL) -> Bool = { NSWorkspace.shared.open($0) },
+        present: (NSAlert) async -> NSApplication.ModalResponse
+    ) async {
+        let alert = NSAlert()
+        alert.messageText = proposalString("creationFailed")
+        alert.informativeText = proposalString("creationUncertain") + "\n\n\u{2068}\(repository) • \(branch)\u{2069}"
+        alert.addButton(withTitle: proposalString("openRepository"))
+        alert.addButton(withTitle: sidebarString("Done")).keyEquivalent = "\u{1b}"
+        guard await present(alert) == .alertFirstButtonReturn,
+            let url = URL(string: "https://github.com/\(repository)/branches"), !open(url)
+        else { return }
+        let fallback = ProblemReporter.browserError(url)
+        fallback.informativeText = alert.informativeText
+        _ = await present(fallback)
+    }
+
+    @MainActor
     func continueOnGitHub(
         current: FileProposal,
         copy: (String) -> Bool = { text in

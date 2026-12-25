@@ -169,12 +169,18 @@
 
         private static func showResult(_ result: ReleaseCheck.Result?, installed: String) async {
             let response = resultAlert(result, installed: installed).runModal()
+            await respond(to: result, with: response, browser: .shared)
+        }
+
+        static func respond(
+            to result: ReleaseCheck.Result?, with response: NSApplication.ModalResponse, browser: ProblemReporter
+        ) async {
             guard case .available(let version, let download) = result else { return }
             if response == .alertFirstButtonReturn, let download {
                 await download.present()
             } else if response == (download == nil ? .alertFirstButtonReturn : .alertSecondButtonReturn) {
                 let releases = "https://github.com/sebastianwessel/markdown-viewer/releases/tag/v"
-                if let url = URL(string: releases + version) { NSWorkspace.shared.open(url) }
+                if let url = URL(string: releases + version) { browser.openBrowser(url, fallback: url) }
             }
         }
     }

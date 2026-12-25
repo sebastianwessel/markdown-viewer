@@ -93,7 +93,10 @@
 "baseNotPushed" = "Der aktuelle Branch muss mit dem neuesten Commit auf GitHub übereinstimmen. Synchronisiere ihn und versuche es erneut.";
 "creationChanged" = "Branch, Repository, Konto oder Dateien wurden geändert. Prüfe den aktuellen Stand, bevor du fortfährst.";
 "noProposedFiles" = "Keine passenden Änderungen gefunden. Sichere zuerst eine neue oder geänderte Markdown-Datei im Repository.";
-"invalidDetails" = "Gib einen Titel mit bis zu 256 Zeichen und eine Beschreibung mit bis zu 64 KiB ein.";
+"missingTitle" = "Gib einen Titel für den Pull Request ein.";
+"invalidTitle" = "Verwende für den Titel eine Zeile mit höchstens 256 Zeichen.";
+"descriptionTooLong" = "Kürze die Beschreibung. Sie ist zum Senden zu lang.";
+"invalidDescription" = "Die Beschreibung enthält ein ungültiges Zeichen. Entferne es oder füge den Text als reinen Text ein.";
 "branchSupport" = "Zum Erstellen eines Branches muss Git Transaktionen für symbolische Referenzen unterstützen. Aktualisiere die Command Line Tools von Apple und versuche es erneut.";
 "checkoutUnsupported" = "Wähle einen offenen Pull Request mit einem Quellbranch in diesem Repository. Verwende für einen Fork deinen Git-Client.";
 "checkoutDirty" = "Committe lokale Änderungen oder lege sie in einen Stash. Verschiebe nicht versionierte Dateien vor dem Branchwechsel.";

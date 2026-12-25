@@ -402,6 +402,10 @@ Use native macOS text, graphics and windowing. Render Mermaid only when a diagra
 
 ## Interaction continuity
 
+In Read and Compare, Find follows the displayed version and uses the visible toolbar field when returning from Edit. Escape clears the search and restores the active text view, path and workspace controls. A shorter placeholder may fit a narrow field while the accessible name stays complete. Keyboard menus in Files operate on the selected row even if the pointer rests elsewhere.
+
+If Comments is empty after a reader selected a passage, offer to write there. Revalidate the original view, range and revision before opening an unsaved comment. Keep the return to Work available without creating anything. Filtered results, a missing document and unavailable actions must lead to the relevant recovery step.
+
 Expand Explore only in a docked inspector that can fit both columns. Reevaluate that space as Files opens or closes. Retain the checked passages and conversation in a single column when the space is needed elsewhere. Never expand a detached or suspended popover.
 
 Keep a proposed change and its decision synchronized between chat and the open canvas. Declining hides the proposal and its action on both surfaces. Restoring it should keep the selected passages in place.

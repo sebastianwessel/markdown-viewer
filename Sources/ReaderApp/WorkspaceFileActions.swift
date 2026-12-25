@@ -159,17 +159,9 @@ final class WorkspaceFileActions {
                 if let failure = error.underlying as? FileProposal.Failure { throw failure }
                 throw FileProposal.Failure.writeFailed
             }
-            let alert = NSAlert()
-            alert.messageText = localized("creationFailed", table: "FileProposal")
-            alert.informativeText =
-                localized("creationUncertain", table: "FileProposal")
-                + "\n\n\(proposal.repository) • \(branch)"
-            alert.addButton(withTitle: localized("openRepository", table: "FileProposal"))
-            alert.addButton(withTitle: writingString("cancel"))
-            if window.isVisible, await alert.beginSheetModal(for: window) == .alertFirstButtonReturn,
-                let url = URL(string: "https://github.com/\(proposal.repository)/branches")
-            {
-                _ = NSWorkspace.shared.open(url)
+            await proposal.checkUnconfirmedCreation(branch: branch) { alert in
+                guard window.isVisible else { return .cancel }
+                return await alert.beginSheetModal(for: window)
             }
         }
 

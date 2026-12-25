@@ -174,6 +174,22 @@ final class TimelineBarTests: XCTestCase {
         XCTAssertEqual(selection, [0, 4, 5, 4, 5, 6, 8])
     }
 
+    func testReducedMotionKeepsBothSizesOfRulerTicksStill() {
+        for slim in [false, true] {
+            for major in [false, true] {
+                func height(_ distance: CGFloat?, reduced: Bool = false) -> CGFloat {
+                    TimelineBar.tickHeight(slim: slim, major: major, distance: distance, reduceMotion: reduced)
+                }
+                let resting = height(nil)
+                XCTAssertGreaterThan(height(0), height(12))
+                XCTAssertGreaterThan(height(12), resting)
+                XCTAssertEqual(height(48), resting)
+                XCTAssertEqual(height(0, reduced: true), resting)
+                XCTAssertEqual(height(12, reduced: true), resting)
+            }
+        }
+    }
+
     func testPointerPreviewIsTransientAndDoesNotNavigateOrReplaceCoverage() throws {
         _ = NSApplication.shared
         let bar = TimelineBar(frame: NSRect(x: 0, y: 0, width: 440, height: 32))
@@ -209,6 +225,44 @@ final class TimelineBarTests: XCTestCase {
         bar.update(items: [items[0]], selected: 0, scope: nil, focused: false, partial: false)
         XCTAssertNil(ruler.toolTip)
         XCTAssertFalse(ruler.isEnabled)
+    }
+
+    func testScrubEndsAtReleaseAndLosingKeyStatusCancelsTheGestureAndPreview() throws {
+        _ = NSApplication.shared
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 440, height: 48),
+            styleMask: .titled, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let bar = TimelineBar(frame: try XCTUnwrap(window.contentView).bounds)
+        window.contentView = bar
+        bar.update(items: items, selected: 0, scope: nil, focused: false, partial: false)
+        bar.layoutSubtreeIfNeeded()
+        let ruler = try XCTUnwrap(controls(bar).compactMap { $0 as? NSSlider }.first)
+        func event(_ type: NSEvent.EventType, _ x: CGFloat) throws -> NSEvent {
+            let point = NSPoint(x: x, y: ruler.bounds.midY)
+            return try XCTUnwrap(
+                NSEvent.mouseEvent(
+                    with: type, location: ruler.convert(point, to: nil), modifierFlags: [],
+                    timestamp: 0, windowNumber: window.windowNumber, context: nil,
+                    eventNumber: 1, clickCount: 1, pressure: 1))
+        }
+        var visits = [Int]()
+        bar.onSelect = { visits.append($0) }
+        ruler.mouseDown(with: try event(.leftMouseDown, 1))
+        ruler.mouseDragged(with: try event(.leftMouseDragged, ruler.bounds.midX))
+        ruler.mouseUp(with: try event(.leftMouseUp, ruler.bounds.maxX - 1))
+        XCTAssertEqual(visits, [4, 8])
+        XCTAssertTrue(ruler.toolTip?.contains(items[8].title) == true)
+        NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: window)
+        XCTAssertEqual(ruler.toolTip, timelineString("scrub"))
+        ruler.mouseDown(with: try event(.leftMouseDown, ruler.bounds.midX))
+        NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: window)
+        ruler.mouseDragged(with: try event(.leftMouseDragged, 1))
+        ruler.mouseUp(with: try event(.leftMouseUp, 1))
+        XCTAssertEqual(visits, [4, 8, 4])
+        XCTAssertTrue(ruler.accessibilityPerformDecrement())
+        XCTAssertEqual(visits.last, 3)
     }
 
     func testScopeChangeRetiresPointerGestureWithoutForgettingTheSelectedStop() async throws {

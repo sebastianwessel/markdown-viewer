@@ -6,6 +6,26 @@ func pullRequestString(_ key: String) -> String {
     localized(key, table: "PullRequestWorkspace")
 }
 
+/// A failed browser handoff must not replace the status of a GitHub write.
+/// Keep the receipt on the original sheet and offer just the destination to copy.
+@MainActor
+final class PullRequestPanel: NSPanel {
+    var openInBrowser: (URL) -> Bool = { NSWorkspace.shared.open($0) }
+
+    @discardableResult
+    func openGitHubPage(_ url: URL) -> Bool {
+        guard sheetParent != nil, attachedSheet == nil else { return false }
+        if openInBrowser(url) { return true }
+        let alert = ProblemReporter.browserError(url)
+        let done = alert.addButton(withTitle: gitHubReviewString("Done"))
+        alert.layout()
+        alert.window.defaultButtonCell = nil
+        done.keyEquivalent = "\u{1b}"
+        alert.beginSheetModal(for: self)
+        return false
+    }
+}
+
 @MainActor
 final class PullRequestWorkspace: NSObject, NSTextFieldDelegate, NSWindowDelegate, NSMenuItemValidation {
     enum Action: String {
@@ -27,7 +47,7 @@ final class PullRequestWorkspace: NSObject, NSTextFieldDelegate, NSWindowDelegat
     private var issue: GitHubReviewError?
     private var action: Action
     private let client: GitHubReviewClient
-    let panel = NSPanel(
+    let panel = PullRequestPanel(
         contentRect: NSRect(x: 0, y: 0, width: 560, height: 236),
         styleMask: [.titled], backing: .buffered, defer: false)
     private let heading = NSTextField(labelWithString: "")
@@ -52,6 +72,7 @@ final class PullRequestWorkspace: NSObject, NSTextFieldDelegate, NSWindowDelegat
     private var repository: String?
     private var creation: PullRequestCreation?
     private var pushed: PushedPullRequest?
+    private var publicationIssue: PullUpdateError?
     private lazy var composer = PullRequestComposer(frame: .zero)
     private var creatingPull = false
     private var createdURL: URL?
@@ -205,10 +226,7 @@ final class PullRequestWorkspace: NSObject, NSTextFieldDelegate, NSWindowDelegat
         rows.append(status)
         if action == .create {
             rows.append(composer)
-            composer.onValidation = { [weak self] valid in
-                guard let self, !creatingPull, pushed != nil else { return }
-                primary.isEnabled = valid
-            }
+            composer.onChange = { [weak self] in self?.validatePublication() }
         } else {
             rows.append(contentsOf: [filter, comments])
         }
@@ -225,6 +243,23 @@ final class PullRequestWorkspace: NSObject, NSTextFieldDelegate, NSWindowDelegat
         // AppKit can clear Return when mounting the disabled button.
         // Leave it to the search field while filtering loaded comments.
         primary.keyEquivalent = filter.isHidden ? "\r" : ""
+    }
+
+    private func validatePublication() {
+        guard !creatingPull, pushed != nil else { return }
+        let issue = composer.issue
+        primary.isEnabled = issue == nil
+        primary.bezelColor = issue == nil ? .controlAccentColor : nil
+        primary.keyEquivalent = issue == nil ? "\r" : ""
+        primary.keyEquivalentModifierMask = [.command]
+        // Keep delivery errors in view while the user edits a valid form.
+        guard issue != publicationIssue else { return }
+        publicationIssue = issue
+        if let issue {
+            status.report(issue.localizedDescription)
+        } else {
+            status.message = pullRequestString("publishHelp")
+        }
     }
 
     private func load() {
@@ -274,9 +309,7 @@ final class PullRequestWorkspace: NSObject, NSTextFieldDelegate, NSWindowDelegat
                     panel.setContentSize(NSSize(width: 560, height: 460))
                     composer.display(verified)
                     primary.title = pullRequestString("publishPull")
-                    primary.isEnabled = composer.valid
-                    primary.keyEquivalent = "\r"
-                    primary.keyEquivalentModifierMask = [.command]
+                    validatePublication()
                     return
                 }
                 let origin = try await client.origin()
@@ -520,7 +553,7 @@ final class PullRequestWorkspace: NSObject, NSTextFieldDelegate, NSWindowDelegat
             canReveal: canReveal,
             open: { [weak self] url in
                 guard let self, canAct(on: token) else { return }
-                if !NSWorkspace.shared.open(url) { showError(PullRequestWorkspaceError.browser) }
+                panel.openGitHubPage(url)
             },
             reveal: { [weak self] anchor in
                 guard let self, canAct(on: token) else { return }
@@ -615,7 +648,7 @@ final class PullRequestWorkspace: NSObject, NSTextFieldDelegate, NSWindowDelegat
     }
 
     @objc private func confirm() {
-        guard primary.isEnabled, !primary.isHidden, panel.sheetParent != nil else { return }
+        guard primary.isEnabled, !primary.isHidden, panel.sheetParent != nil, panel.attachedSheet == nil else { return }
         if action == .create, !panel.beginReviewAction() { return }
         if repository == nil && creation == nil {
             load()
@@ -640,7 +673,7 @@ final class PullRequestWorkspace: NSObject, NSTextFieldDelegate, NSWindowDelegat
     }
 
     private func publish(_ draft: PushedPullRequest) {
-        guard !creatingPull, composer.valid, panel.sheetParent != nil else { return }
+        guard !creatingPull, composer.issue == nil, panel.sheetParent != nil else { return }
         let title = composer.title
         let body = composer.body
         creatingPull = true
@@ -656,9 +689,7 @@ final class PullRequestWorkspace: NSObject, NSTextFieldDelegate, NSWindowDelegat
                 cancel.isEnabled = true
                 if editable {
                     composer.freeze(false)
-                    primary.isEnabled = composer.valid
-                    primary.keyEquivalent = "\r"
-                    primary.keyEquivalentModifierMask = [.command]
+                    validatePublication()
                 } else {
                     cancel.title = gitHubReviewString("Done")
                     primary.isHidden = true
@@ -668,7 +699,8 @@ final class PullRequestWorkspace: NSObject, NSTextFieldDelegate, NSWindowDelegat
             do {
                 let url = try await client.createPushedPullRequest(draft, title: title, body: body)
                 createdURL = url
-                status.report(url.absoluteString, outcome: .confirmed)
+                status.report(
+                    localized("created", table: "FileProposal") + "\n" + url.absoluteString, outcome: .confirmed)
                 browser.isHidden = false
             } catch GitHubReviewError.uncertain {
                 status.report(pullRequestString("creationCheckGitHub"))
@@ -838,8 +870,8 @@ final class PullRequestWorkspace: NSObject, NSTextFieldDelegate, NSWindowDelegat
             } else {
                 return
             }
-            guard let url, NSWorkspace.shared.open(url) else { throw PullRequestWorkspaceError.browser }
-            close()
+            guard let url else { throw PullRequestWorkspaceError.browser }
+            if panel.openGitHubPage(url) { close() }
         } catch { showError(error) }
     }
 
@@ -870,7 +902,7 @@ final class PullRequestWorkspace: NSObject, NSTextFieldDelegate, NSWindowDelegat
     }
 
     @objc private func close() {
-        guard !updatingThread, !creatingPull, !switching else { return }
+        guard !updatingThread, !creatingPull, !switching, panel.attachedSheet == nil else { return }
         displayedComments = nil
         checkoutCheck?.cancel()
         cancelTasks()

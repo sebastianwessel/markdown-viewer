@@ -2877,7 +2877,14 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
     }
 
     private var findTarget: NSTextView? {
-        if let writer { return writer.visibleText }
+        if let writer {
+            if let preview = writer.presentation, let active = (window as? ReaderHostWindow)?.lastFocusedReader,
+                active.isDescendant(of: preview.view), !active.isHiddenOrHasHiddenAncestor
+            {
+                return active.textView
+            }
+            return writer.visibleText
+        }
         guard let window = window as? ReaderHostWindow,
             comparison.isReady || (!comparison.isLoading && readingSource != nil)
         else { return nil }
@@ -2890,8 +2897,9 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
     }
 
     @objc func findInDocument(_ sender: NSMenuItem) {
-        if let writer { return writer.findInDocument(sender) }
-        guard let action = NSTextFinder.Action(rawValue: sender.tag) else { return }
+        guard workspaceDestination == .work, writer?.canPerformCommands != false else { return }
+        if let writer, writer.mode == .edit { return writer.findInDocument(sender) }
+        guard let action = NSTextFinder.Action(rawValue: sender.tag), action != .showReplaceInterface else { return }
         find.perform(action)
     }
 
@@ -2948,7 +2956,7 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
         case #selector(showNotes): return documentURL != nil && review?.isComposing != true
         case #selector(findInFolder(_:)): return knowledgeRoot != nil
         case #selector(findInDocument(_:)):
-            return writer?.validateMenuItem(item) ?? (findTarget?.allowsFindAction(item) == true)
+            return writer?.canPerformCommands != false && findTarget?.allowsFindAction(item) == true
         case #selector(renameDocument(_:)), #selector(trashDocument(_:)): return movableDocument != nil
         case #selector(proposeDocument(_:)): return proposalDocument != nil
         case #selector(goBack(_:)):

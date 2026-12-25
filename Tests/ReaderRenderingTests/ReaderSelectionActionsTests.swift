@@ -239,6 +239,27 @@ final class ReaderSelectionActionsTests: XCTestCase {
         XCTAssertFalse(try XCTUnwrap(view.selectionAnchorRect(for: selection)).intersects(toolbar.frame))
     }
 
+    func testActionsStayBelowASingleLineSelectionWhenBothAdjacentRowsHaveText() throws {
+        // With both sidebars open, the selection can end at the right margin
+        // while the preceding title and following paragraph both leave room.
+        let (window, view) = try reader(
+            width: 394, text: "# Rehearsal\n\nReport to the stage door by noon.\n\nDoors open at 10.")
+        defer { withExtendedLifetime(window) {} }
+        let text = view.textView.string as NSString
+        let range = text.range(of: "stage door by noon")
+        let anchor = try XCTUnwrap(view.selectionAnchorRect(for: range))
+        let nextLine = try XCTUnwrap(view.selectionAnchorRect(for: text.range(of: "Doors open at 10.")))
+        let size = NSSize(width: 170, height: ReaderChrome.actionSize + 8)
+        for edge in [anchor.minX, anchor.maxX] {
+            let placement = SelectionPlacement(
+                text: view.textView, area: view.textView.visibleRect, anchor: anchor, selection: [anchor],
+                pointer: NSPoint(x: edge, y: anchor.midY))
+            let frame = try XCTUnwrap(placement.frame(for: size)?.frame)
+            XCTAssertGreaterThanOrEqual(frame.minY, anchor.maxY)
+            XCTAssertFalse(frame.intersects(nextLine))
+        }
+    }
+
     func testFloatingBarStaysClearOfComparisonHeaderAndTimelineWhenScrolled() throws {
         let (window, view) = try reader(width: 320)
         defer { withExtendedLifetime(window) {} }

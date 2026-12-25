@@ -3,6 +3,7 @@
 "open" = "Open";
 "noMatch" = "No matching comments";
 "empty" = "No comments yet";
+"commentSelection" = "Comment on Selection…";
 "back" = "Back to work";
 "selected" = "%ld selected";
 "reference" = "Saved passage";

@@ -93,7 +93,10 @@
 "baseNotPushed" = "当前分支必须与 GitHub 上的最新提交一致。请同步分支后重试。";
 "creationChanged" = "分支、仓库、账号或已审查的文件已更改。请检查最新状态后继续。";
 "noProposedFiles" = "没有符合条件的更改。请先在此工作副本中存储新建或修改的 Markdown 文件。";
-"invalidDetails" = "请输入不超过 256 个字符的标题和不超过 64 KiB 的描述。";
+"missingTitle" = "请输入拉取请求的标题。";
+"invalidTitle" = "请将标题限制在一行内，且不超过 256 个字符。";
+"descriptionTooLong" = "描述过长，无法发送。请缩短描述。";
+"invalidDescription" = "描述包含不支持的字符。请删除该字符或粘贴纯文本。";
 "branchSupport" = "创建分支需要支持符号引用事务的 Git。请更新 Apple 命令行工具后重试。";
 "checkoutUnsupported" = "请选择源分支在此仓库中的开放拉取请求。如果来自复刻仓库，请使用 Git 客户端。";
 "checkoutDirty" = "切换分支前请提交或储藏本地更改，并移走可能冲突的未跟踪文件。";

@@ -94,15 +94,40 @@
             try await captureExploreWindow(sheet.panel, named: "pull-composer")
             XCTAssertEqual(composer.title, "topic")
             XCTAssertEqual(button.keyEquivalentModifierMask, [.command])
-            let title = try XCTUnwrap(composer.arrangedSubviews.first as? NSTextField)
+            let status = try XCTUnwrap(descendants(content).compactMap { $0 as? ReviewStatusLine }.first)
+            let title = try XCTUnwrap(
+                descendants(composer).compactMap { $0 as? NSTextField }.first { $0.isEditable })
+            XCTAssertTrue(
+                descendants(composer).compactMap { $0 as? NSTextField }.contains {
+                    !$0.isEditable && $0.stringValue == pullRequestString("prTitle") && !$0.isHiddenOrHasHiddenAncestor
+                })
             title.stringValue = " "
             composer.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification))
+            XCTAssertFalse(button.isEnabled)
+            XCTAssertEqual(status.message, pullRequestString("missingTitle"))
+            XCTAssertTrue(button.keyEquivalent.isEmpty)
+            try await captureExploreWindow(sheet.panel, named: "pull-composer-invalid")
+            title.stringValue = String(repeating: "a", count: 257)
+            composer.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification))
+            XCTAssertEqual(status.message, pullRequestString("invalidTitle"))
             XCTAssertFalse(button.isEnabled)
             title.stringValue = "  Explain rollback  "
             composer.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification))
             XCTAssertTrue(button.isEnabled)
+            XCTAssertEqual(status.message, pullRequestString("publishHelp"))
             let input = try XCTUnwrap(descendants(composer).compactMap { $0 as? ReviewDraftTextView }.first)
+            input.string = String(repeating: "ä", count: 32_769)
+            input.didChangeText()
+            XCTAssertFalse(button.isEnabled)
+            XCTAssertEqual(status.message, pullRequestString("descriptionTooLong"))
+            input.string = "Header\0Text"
+            input.didChangeText()
+            XCTAssertFalse(button.isEnabled)
+            XCTAssertEqual(status.message, pullRequestString("invalidDescription"))
             input.string = "**Two percent**"
+            input.didChangeText()
+            XCTAssertTrue(button.isEnabled)
+            XCTAssertEqual(status.message, pullRequestString("publishHelp"))
             let mode = try XCTUnwrap(descendants(composer).compactMap { $0 as? NSSegmentedControl }.first)
             mode.selectedSegment = 1
             XCTAssertTrue(mode.sendAction(mode.action, to: mode.target))
@@ -139,6 +164,38 @@
             let json = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(fixture.sent)) as? [String: String])
             XCTAssertEqual(
                 json, ["title": "Explain rollback", "body": "**Two percent**", "head": "topic", "base": "main"])
+            let address = "https://github.com/editor/docs/pull/5"
+            let receipt = localized("created", table: "FileProposal") + "\n" + address
+            XCTAssertEqual(status.message, receipt)
+            var opened: [URL] = []
+            sheet.panel.openInBrowser = {
+                opened.append($0)
+                return false
+            }
+            let open = try XCTUnwrap(
+                descendants(content).compactMap { $0 as? NSButton }.first {
+                    $0.title == gitHubReviewString("Open on GitHub")
+                })
+            open.performClick(nil)
+            let warning = try XCTUnwrap(sheet.panel.attachedSheet)
+            let contents = descendants(try XCTUnwrap(warning.contentView))
+            let link = try XCTUnwrap(contents.compactMap { $0 as? CopyableAlertValue }.first)
+            XCTAssertEqual(link.field.stringValue, address)
+            XCTAssertEqual(opened.map(\.absoluteString), [address])
+            try await captureExploreWindow(warning, named: "pull-composer-browser")
+            let escape = try XCTUnwrap(
+                NSEvent.keyEvent(
+                    with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                    windowNumber: warning.windowNumber, context: nil, characters: "\u{1b}",
+                    charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53))
+            XCTAssertTrue(warning.performKeyEquivalent(with: escape))
+            for _ in 0..<150 where sheet.panel.attachedSheet != nil { try await Task.sleep(for: .milliseconds(20)) }
+            XCTAssertNil(sheet.panel.attachedSheet)
+            XCTAssertTrue(parent.attachedSheet === sheet.panel)
+            XCTAssertEqual(status.message, receipt)
+            XCTAssertEqual(outcome.contentTintColor, .systemGreen)
+            XCTAssertTrue(button.isHidden)
+            XCTAssertEqual(fixture.posts, 1)
         }
 
         func testPushVerificationAndStaleSnapshots() async throws {

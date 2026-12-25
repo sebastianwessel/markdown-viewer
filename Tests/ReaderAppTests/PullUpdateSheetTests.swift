@@ -870,7 +870,7 @@
             XCTAssertEqual(table.numberOfRows, 2)
             let form = try visible(NSTextField.self, in: panel)
             XCTAssertNil(table.accessibilityHelp())
-            XCTAssertTrue(form.contains { $0.stringValue == "\(pullUpdateString("files")) (2)" })
+            let fileHeading = try XCTUnwrap(form.first { $0.stringValue == "\(pullUpdateString("files")) (2)" })
             let branch = try XCTUnwrap(form.first { $0.accessibilityLabel() == pullUpdateString("branch") })
             let title = try XCTUnwrap(form.first { $0.accessibilityLabel() == pullRequestString("prTitle") })
             let body = try XCTUnwrap(visible(ReviewDraftTextView.self, in: panel).first)
@@ -919,10 +919,15 @@
             XCTAssertEqual(branch.stringValue, details.branch)
             XCTAssertEqual(title.stringValue, details.title)
             XCTAssertEqual(body.string, details.body)
+            XCTAssertEqual(fileHeading.stringValue, "\(pullUpdateString("files")) (2)")
             XCTAssertTrue(attempts.isEmpty)
             offline = false
             next.performClick(nil)
             try await wait { next.title == pullUpdateString("retry") }
+            let committedFiles = localized("repository.files")
+            XCTAssertEqual(fileHeading.stringValue, "\(committedFiles) (2)")
+            XCTAssertEqual(fileHeading.toolTip, fileHeading.stringValue)
+            XCTAssertEqual(table.accessibilityLabel(), committedFiles)
             XCTAssertFalse(branch.isEditable || title.isEditable || summary.isEditable || body.isEditable)
             for field in [branch, title, summary] {
                 XCTAssertTrue(field.isSelectable)
@@ -932,6 +937,7 @@
             next.performClick(nil)
             try await wait { next.title == pullUpdateString("retryCreation") }
             let unconfirmed = try outcomeSymbol(in: panel)
+            XCTAssertEqual(fileHeading.stringValue, "\(committedFiles) (2)")
             try await captureExploreWindow(panel, named: "publish-branch-pushed")
             XCTAssertTrue(
                 form.contains { $0.stringValue.contains(details.branch) && $0.stringValue.contains(sha.prefix(12)) })
@@ -939,8 +945,26 @@
             try await wait { next.isHidden }
             XCTAssertEqual(attempts, [nil, sha, sha])
             XCTAssertNotEqual(try outcomeSymbol(in: panel), unconfirmed)
+            XCTAssertEqual(fileHeading.stringValue, "\(committedFiles) (2)")
             try await captureExploreWindow(panel, named: "publish-created")
-            XCTAssertEqual(try button(pullUpdateString("openGitHub"), in: panel).toolTip, url.absoluteString)
+            let open = try button(pullUpdateString("openGitHub"), in: panel)
+            XCTAssertEqual(open.toolTip, url.absoluteString)
+            let receipt = try XCTUnwrap(visible(ReviewStatusLine.self, in: panel).first).message
+            let publication = try XCTUnwrap(panel as? PullRequestPanel)
+            publication.openInBrowser = { destination in
+                XCTAssertEqual(destination, url)
+                return false
+            }
+            open.performClick(nil)
+            let warning = try XCTUnwrap(panel.attachedSheet)
+            let link = try XCTUnwrap(visible(CopyableAlertValue.self, in: warning).first)
+            XCTAssertEqual(link.field.stringValue, url.absoluteString)
+            try button(gitHubReviewString("Done"), in: warning).performClick(nil)
+            try await wait { panel.attachedSheet == nil }
+            XCTAssertEqual(try visible(ReviewStatusLine.self, in: panel).first?.message, receipt)
+            XCTAssertTrue(parent.attachedSheet === panel)
+            XCTAssertNil(completion)
+            XCTAssertEqual(attempts, [nil, sha, sha])
             try button(gitHubReviewString("Done"), in: panel).performClick(nil)
             try await wait { completion == .created(self.sha, url) }
         }

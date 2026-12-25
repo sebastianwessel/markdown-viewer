@@ -497,7 +497,7 @@ final class SidebarTableView: NSTableView {
     var relatedAction: ((Int) -> (title: String, perform: () -> Void)?)?
 
     override func menu(for event: NSEvent) -> NSMenu? {
-        let row = row(at: convert(event.locationInWindow, from: nil))
+        let row = event.type == .keyDown ? selectedRow : row(at: convert(event.locationInWindow, from: nil))
         guard let action = relatedAction?(row) else { return super.menu(for: event) }
         let menu = NSMenu()
         let item = menu.addItem(withTitle: action.title, action: #selector(showRelated(_:)), keyEquivalent: "")
@@ -517,9 +517,9 @@ final class SidebarTableView: NSTableView {
         if event.charactersIgnoringModifiers == " ", let toggleSelection,
             event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty
         {
-            toggleSelection()
+            if !event.isARepeat { toggleSelection() }
         } else if event.keyCode == 36 || event.keyCode == 76 {
-            activateSelection?()
+            if !event.isARepeat { activateSelection?() }
         } else {
             super.keyDown(with: event)
         }

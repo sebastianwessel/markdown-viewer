@@ -3,6 +3,7 @@
 "open" = "未対応";
 "noMatch" = "該当するコメントがありません";
 "empty" = "まだコメントはありません";
+"commentSelection" = "選択範囲にコメント…";
 "back" = "作業に戻る";
 "selected" = "%ld 件選択中";
 "reference" = "保存した箇所";

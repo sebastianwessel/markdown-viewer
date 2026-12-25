@@ -7,7 +7,7 @@
 "Open GitHub" = "Ouvrir GitHub";
 "Cancel" = "Annuler";
 "OK" = "OK";
-"browserError" = "Impossible d’ouvrir cette page. Consultez-la dans votre navigateur.";
+"browserError" = "Impossible d’ouvrir cette page. Copiez le lien et collez-le dans votre navigateur.";
 "General" = "Général";
 "Opening a document" = "Ouverture d’un document";
 "Notes" = "Notes";

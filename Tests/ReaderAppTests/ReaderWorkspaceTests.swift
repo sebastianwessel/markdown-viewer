@@ -6,6 +6,52 @@ import XCTest
 
 @MainActor
 final class ReaderWorkspaceTests: XCTestCase {
+    func testEmptyCommentsReturnsToTheExactSelectionWithoutSaving() async throws {
+        _ = NSApplication.shared
+        let file = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
+            .appendingPathComponent(UUID().uuidString + ".md")
+        let source = "Set the request timeout to **30**."
+        try Data(source.utf8).write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let reader = try ReaderWindow(url: file)
+        defer { reader.close() }
+        let window = try XCTUnwrap(reader.window)
+        let review = try XCTUnwrap(reader.review)
+        let comments = reader.commentsWorkspace
+        let view = reader.reader.textView
+        let range = (view.string as NSString).range(of: "30")
+        let command = NSMenuItem(title: "", action: #selector(ReviewController.addComment), keyEquivalent: "m")
+        view.setSelectedRange(NSRange())
+        XCTAssertFalse(review.validateMenuItem(command))
+        reader.showWorkspace(.comments)
+        XCTAssertNil(comments.commentOnSelection)
+        comments.onBack?()
+        XCTAssertEqual(reader.workspaceDestination, .work)
+
+        view.setSelectedRange(range)
+        XCTAssertTrue(review.validateMenuItem(command))
+        reader.showWorkspace(.comments)
+        for _ in 0..<200 where comments.commentOnSelection == nil { try await Task.sleep(for: .milliseconds(10)) }
+        let stale = try XCTUnwrap(comments.commentOnSelection)
+        view.setSelectedRange((view.string as NSString).range(of: "timeout"))
+        stale()
+        XCTAssertFalse(review.isComposing)
+
+        reader.showWorkspace(.work)
+        view.setSelectedRange(range)
+        reader.showWorkspace(.comments)
+        try await captureExploreWindow(window, named: "comments-empty-selection")
+        for _ in 0..<200 where comments.commentOnSelection == nil { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertFalse(review.isComposing)
+        try XCTUnwrap(comments.commentOnSelection)()
+        XCTAssertEqual(reader.workspaceDestination, .work)
+        XCTAssertEqual(view.selectedRange(), range)
+        XCTAssertTrue(review.isComposing)
+        review.dismissComposer()
+        XCTAssertTrue(try ReviewStore(document: file).load().isEmpty)
+        XCTAssertEqual(try Data(contentsOf: file), Data(source.utf8))
+    }
+
     func testShowAndEditFromCommentsReturnToTheTrackedPassageInTheSameDraft() async throws {
         _ = NSApplication.shared
         let file = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()

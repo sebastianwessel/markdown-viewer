@@ -54,11 +54,13 @@ final class ReaderNavigationToolbarTests: XCTestCase {
         XCTAssertEqual(group.controlRepresentation, .expanded)
         XCTAssertTrue(buttons.allSatisfy { $0.image != nil })
         XCTAssertEqual(buttons[0].label, destination)
+        XCTAssertEqual(buttons[0].image?.accessibilityDescription, destination)
         XCTAssertEqual(buttons[0].toolTip, destination + " (⌘[)")
         try activate(0)
         XCTAssertTrue(wentBack)
         navigation.setPassageReturn(nil, canGoBack: false)
         XCTAssertEqual(buttons[0].label, localized("Back"))
+        XCTAssertEqual(buttons[0].image?.accessibilityDescription, localized("Back"))
         XCTAssertEqual(buttons.map(\.isEnabled), [false, true])
     }
 
@@ -74,6 +76,7 @@ final class ReaderNavigationToolbarTests: XCTestCase {
             canGoForward: false)
         XCTAssertEqual(item.menuFormRepresentation?.submenu?.items.map(\.title), ["Atlas", "product"])
         let parent = try XCTUnwrap(item.menuFormRepresentation?.submenu?.items.last)
+        let button = try XCTUnwrap(path.subviews.compactMap { $0 as? NSButton }.first { $0.title == "product" })
         let action = try XCTUnwrap(parent.action)
         XCTAssertTrue(NSApp.sendAction(action, to: parent.target, from: parent))
         XCTAssertEqual(revealed?.lastPathComponent, "product")
@@ -81,9 +84,12 @@ final class ReaderNavigationToolbarTests: XCTestCase {
         XCTAssertEqual(path.subviews.compactMap { $0 as? NSTextField }.first?.stringValue, "settings.md — Earlier")
         navigation.setHistoricalTitle(nil)
         navigation.update(
-            documentURL: root.appendingPathComponent("README.md"), rootURL: root, canGoBack: true, canGoForward: false)
+            documentURL: root.appendingPathComponent("operations/README.md"), rootURL: root,
+            canGoBack: true, canGoForward: false)
         revealed = nil
         _ = NSApp.sendAction(action, to: parent.target, from: parent)
+        XCTAssertNil(revealed)
+        XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(button.action), to: button.target, from: button))
         XCTAssertNil(revealed)
         XCTAssertEqual(path.componentNames.last, "README.md")
     }

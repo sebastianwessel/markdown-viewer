@@ -3,6 +3,7 @@
 "open" = "Abiertos";
 "noMatch" = "No hay comentarios que coincidan";
 "empty" = "Todavía no hay comentarios";
+"commentSelection" = "Comentar la selección…";
 "back" = "Volver al trabajo";
 "selected" = "Selección · %ld";
 "reference" = "Pasaje guardado";

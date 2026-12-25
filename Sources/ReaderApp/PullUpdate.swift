@@ -84,7 +84,8 @@ enum PullUpdateError: String, LocalizedError {
     case authorRequired, checkoutRequired, changeRequired, stagedFile, unsafeCheckout, commitFailed, updateChanged,
         ambiguousPull,
         invalidSummary, unsavedDraft, selectFiles, updateTooLarge, branchSupport, branchExists, invalidBranch,
-        baseNotPushed, creationChanged, noProposedFiles, invalidDetails, reviewPendingCommits
+        baseNotPushed, creationChanged, noProposedFiles, reviewPendingCommits
+    case missingTitle, invalidTitle, descriptionTooLong, invalidDescription
     var errorDescription: String? { self == .authorRequired ? handoffString(rawValue) : pullRequestString(rawValue) }
 }
 

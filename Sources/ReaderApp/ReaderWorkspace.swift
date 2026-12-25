@@ -37,6 +37,7 @@ extension ReaderWindow {
 
     private func presentComments() {
         let view = commentsWorkspace
+        let firstComment = firstCommentFromWork
         view.onBack = { [weak self] in self?.showWorkspace(.work) }
         if let scope = knowledgeScope {
             view.loadQuestions = { [weak self, knowledgeSession] in
@@ -70,9 +71,23 @@ extension ReaderWindow {
             self?.pullReport = nil
             view?.detachDiscussion()
         }
-        view.reload(root: openedProjectRoot, document: documentURL, grant: projectIdentity)
+        view.reload(root: openedProjectRoot, document: documentURL, grant: projectIdentity, firstComment: firstComment)
         if let id = comparison.summaryInput?.id, activePull != nil {
             presentPullReport(id, in: view)
+        }
+    }
+
+    private var firstCommentFromWork: CommentWorkspace.FirstComment {
+        guard workspaceDestination == .work, reviewContent == nil, writer == nil, let documentURL,
+            let review, review.canEditNotes
+        else { return .unavailable }
+        guard let compose = review.selectedPassageComment else { return .selectPassage }
+        return .compose { [weak self] in
+            guard let self, workspaceDestination == .comments, reviewContent === commentsWorkspace,
+                self.documentURL == documentURL, writer == nil, suspendedBrief == nil, canVisitWorkspaceSource
+            else { return }
+            showWorkspace(.work)
+            compose()
         }
     }
 

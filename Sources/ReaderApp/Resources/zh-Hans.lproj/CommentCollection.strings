@@ -3,6 +3,7 @@
 "open" = "未完成";
 "noMatch" = "没有匹配的评论";
 "empty" = "暂无评论";
+"commentSelection" = "为所选内容添加评论…";
 "back" = "返回工作区";
 "selected" = "已选 %ld 条";
 "reference" = "已保存的段落";

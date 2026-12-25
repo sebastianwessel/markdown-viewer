@@ -14,7 +14,7 @@ On the canvas, keep navigation and zoom controls at window scale. Mark the curre
 
 The first action on a document row works on that document. Put creation in its own group with the destination folder underneath. Separate Trash from opening and creating. A selected folder may be the target of an action without becoming the project root.
 
-Keep the floating actions beside the selected words or in a gap directly above or below them. When a selection wraps, try the end of the last line before shortening labels or shifting controls alongside a heading. Exclude the toolbar and timeline from the available space.
+Keep the floating actions beside the selected words or in a gap directly above or below them. When a selection wraps, try the end of the last line before shortening labels or shifting controls alongside a heading. When the words reach the column edge, prefer space directly below the selection to the empty end of a heading above it. Exclude the toolbar and timeline from the available space.
 
 In a comparison, use a disclosure for the finding, linked filenames for inspection and a distinct button for drafting a question. Give both passages equal space. Keep the question and its evidence in the same sheet. A failure replaces the list while it needs attention. Back restores the filtered choices. Keep recovery beside the affected request and hide retry when the evidence is obsolete.
 
@@ -249,6 +249,8 @@ Settings (⌘,) uses a native split view with Reading, Assistant and, where supp
 The window controller owns the active destination, the review session owns the pinned comparison and its presentation, and sidebar components render their current models. A data refresh is not a user selection. Each asynchronous result must match the request identity and active repository before publication. Keep hidden state and visual state in agreement; assert positive mounted frame dimensions, visibility, content and reachability after repeated transitions rather than only testing the view model.
 
 ## Review sheet
+
+Keep the title label visible when a branch supplies the initial title. Identify the field to correct, with no warning about optional fields left empty. Use the same validation for an existing branch and a new one. Use past tense for confirmed steps. After a successful write keep its receipt visible through browser errors. Give the reader a selectable address and an accessible copy button. When the result is unknown, direct the reader to check it before doing any more work.
 
 Use a native resizable sheet with a stable request list and detail pane. Start with a localized overview grouped by file. Keep IDs and instructions available in Markdown. Use paired At handoff and Now excerpts at widths of 780 points and above. Stack them below that threshold. Keep both versions selectable in reading order. Mark the differing text with strikethrough and underline as well as tint. Preserve the independent full-file comparison and history when returning to the sheet.
 

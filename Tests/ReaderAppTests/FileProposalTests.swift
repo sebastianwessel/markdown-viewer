@@ -207,6 +207,46 @@
         }
 
         @MainActor
+        func testUnconfirmedProposalKeepsTheBranchWhenCheckingGitHubFails() async throws {
+            _ = NSApplication.shared
+            let proposal = FileProposal(
+                repository: "editor/docs", branch: "main", path: "Private.md", markdown: content,
+                url: try XCTUnwrap(URL(string: "https://github.com/editor/docs/new/main?filename=Private.md")),
+                baseCommit: String(repeating: "a", count: 40))
+            let branch = "markdown-viewer/docs-abc123"
+            for check in [false, true] {
+                var pages: [URL] = []
+                var dialogs: [NSAlert] = []
+                await proposal.checkUnconfirmedCreation(
+                    branch: branch,
+                    open: { url in
+                        pages.append(url)
+                        return false
+                    },
+                    present: { alert in
+                        dialogs.append(alert)
+                        return check ? .alertFirstButtonReturn : .alertSecondButtonReturn
+                    })
+                let warning = try XCTUnwrap(dialogs.first)
+                XCTAssertEqual(warning.buttons.last?.title, sidebarString("Done"))
+                XCTAssertEqual(warning.buttons.last?.keyEquivalent, "\u{1b}")
+                XCTAssertTrue(warning.informativeText.contains(branch))
+                XCTAssertTrue(warning.informativeText.contains(localized("creationUncertain", table: "FileProposal")))
+                XCTAssertEqual(dialogs.count, check ? 2 : 1)
+                let address = "https://github.com/editor/docs/branches"
+                XCTAssertEqual(pages.map(\.absoluteString), check ? [address] : [])
+                if check {
+                    let fallback = try XCTUnwrap(dialogs.last)
+                    let link = try XCTUnwrap(fallback.accessoryView as? CopyableAlertValue)
+                    XCTAssertEqual(link.field.stringValue, address)
+                    XCTAssertEqual(fallback.informativeText, warning.informativeText)
+                    try await captureAlert(warning, named: "file-proposal-unconfirmed")
+                    try await captureAlert(fallback, named: "file-proposal-check-browser")
+                }
+            }
+        }
+
+        @MainActor
         func testChangedFilesAndDestinationsInvalidateApproval() async throws {
             let client = GitHubReviewClient(root: root)
             let file = try saved("docs/Guide.md")

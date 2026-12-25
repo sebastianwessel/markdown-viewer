@@ -25,7 +25,7 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
         return false
     }
 
-    private let panel = NSPanel(
+    private let panel = PullRequestPanel(
         contentRect: NSRect(x: 0, y: 0, width: 510, height: 145),
         styleMask: [.titled, .resizable], backing: .buffered, defer: false)
     private let stack = NSStackView()
@@ -340,6 +340,7 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
         if automatic { groupByTopic() } else { inspect(row) }
         guard preview != nil else { return }
         if let commit = draft.pendingCommit {
+            fileList?.markCommitted()
             freezeSelection()
             offerRetry(commit, key: "pending")
         } else if topicSelection != nil {
@@ -546,7 +547,7 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
             form = composer
         } else {
             form = PullRequestComposer(branch: branch)
-            form.onValidation = { [weak self] _ in self?.validate() }
+            form.onChange = { [weak self] in self?.validate() }
             composer = form
         }
         form.suggestTitle(preview?.suggestedTopicTitle ?? message)
@@ -625,12 +626,10 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
             } else if let details {
                 if let rejectedBranch, details.branch == rejectedBranch.name {
                     blockSubmission(rejectedBranch.reason)
-                } else if details.branch.lowercased() == preview.base.ref.lowercased()
-                    || !PullCreationDetails.validBranch(details.branch)
-                {
+                } else if details.branch.lowercased() == preview.base.ref.lowercased() {
                     blockSubmission(pullRequestString("invalidBranch"))
-                } else if !details.isValid {
-                    blockSubmission(pullRequestString("invalidDetails"))
+                } else if let issue = details.issue {
+                    blockSubmission(issue.localizedDescription)
                 } else {
                     status.message =
                         topicSelection == nil ? pullUpdateString("createHelp") : commitTopicString("create")
@@ -707,6 +706,7 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
             do {
                 let result = try await submit()
                 lastResult = result
+                fileList?.markCommitted()
                 publishing = false
                 cancel.isEnabled = true
                 switch result {
@@ -735,7 +735,7 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
     }
 
     @objc private func openGitHub() {
-        if let createdURL { NSWorkspace.shared.open(createdURL) }
+        if let createdURL { panel.openGitHubPage(createdURL) }
     }
 
     private func description(_ key: String, _ sha: String) -> String {
@@ -807,7 +807,7 @@ final class PullUpdateSheet: NSObject, NSTextFieldDelegate {
     }
 
     @objc private func close() {
-        guard !publishing else { return }
+        guard !publishing, panel.attachedSheet == nil || reviewAfterClosing != nil else { return }
         loading?.cancel()
         panel.sheetParent?.endSheet(panel)
     }
@@ -822,6 +822,7 @@ private final class PullUpdateFileList: NSTableView, NSTableViewDataSource, NSTa
     private let none = NSButton(title: pullUpdateString("none"), target: nil, action: nil)
     private let files: [PullUpdateFile]
     private let showsStatus: Bool
+    private var fileLabel = pullUpdateString("files")
     private var rows: [Int]
     private var previousRow: Int?
     private var checked: IndexSet
@@ -843,7 +844,6 @@ private final class PullUpdateFileList: NSTableView, NSTableViewDataSource, NSTa
         allowsEmptySelection = false
         delegate = self
         dataSource = self
-        setAccessibilityLabel(pullUpdateString("files"))
         count.font = .preferredFont(forTextStyle: .callout)
         controls.spacing = ReaderChrome.gap
         count.lineBreakMode = .byTruncatingTail
@@ -886,13 +886,19 @@ private final class PullUpdateFileList: NSTableView, NSTableViewDataSource, NSTa
         updateControls()
     }
 
+    func markCommitted() {
+        fileLabel = localized("repository.files")
+        updateSelectionSummary()
+    }
+
     private func updateSelectionSummary() {
         let editable = previousRow == nil && !frozen
+        setAccessibilityLabel(fileLabel)
         setAccessibilityHelp(editable ? pullUpdateString("fileHelp") : nil)
         count.stringValue =
             previousRow == nil
             ? String(format: pullUpdateString("selected"), checked.count, files.count)
-            : "\(pullUpdateString("files")) (\(checked.count))"
+            : "\(fileLabel) (\(checked.count))"
         count.toolTip = count.stringValue
         all.isHidden = !editable
         none.isHidden = !editable

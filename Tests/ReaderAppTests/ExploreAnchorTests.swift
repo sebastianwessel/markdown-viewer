@@ -161,6 +161,22 @@ final class ExploreAnchorTests: XCTestCase {
         try await captureExploreWindow(window, named: "reader-selection-narrow")
         reader.dismissSelectionActions()
 
+        // Reproduce the single-line layout seen with both panes at their
+        // narrow settings, independent of the test Mac’s restored divider positions.
+        let panes = try XCTUnwrap(window.contentViewController as? NSSplitViewController).splitView
+        panes.setPosition(205, ofDividerAt: 0)
+        panes.setPosition(panes.bounds.maxX - 180, ofDividerAt: 1)
+        window.contentView?.layoutSubtreeIfNeeded()
+        reader.revealRange(range)
+        reader.finishSelection()
+        let adjusted = try XCTUnwrap(reader.selectionToolbar)
+        let title = (reader.textView.string as NSString).range(of: "Répétition")
+        let titleFrame = try XCTUnwrap(reader.selectionAnchorRect(for: title))
+        XCTAssertGreaterThanOrEqual(adjusted.frame.minY, titleFrame.maxY)
+        XCTAssertFalse(reader.selectionRects(for: range).contains(where: adjusted.frame.intersects))
+        try await captureExploreWindow(window, named: "reader-selection-adjusted")
+        reader.dismissSelectionActions()
+
         let sessions = WritingSessions()
         defer { withExtendedLifetime(sessions) {} }
         let writer = try sessions.show(MarkdownDraft(contentsOf: url), owner: owner)
@@ -186,6 +202,51 @@ final class ExploreAnchorTests: XCTestCase {
         XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(item.action), to: item.target, from: item))
         XCTAssertFalse(owner.relatedPassages.hasWorkspace)
         XCTAssertNil(window.attachedSheet)
+    }
+
+    func testEditorScrollAndResizeDismissExploreWithoutChangingThePassage() throws {
+        try XCTSkipIf(CGSessionCopyCurrentDictionary() == nil, "AppKit requires a desktop session.")
+        _ = NSApplication.shared
+        let phrase = "équipe 🛰"
+        let source = "# Réunion\n\nUne **\(phrase)**.\n\n" + String(repeating: "Ordre du jour.\n\n", count: 60)
+        let root = try project(["agenda.md": source])
+        let url = root.appendingPathComponent("agenda.md")
+        let owner = try ReaderWindow(root: root, document: url)
+        defer { owner.close() }
+        let window = try XCTUnwrap(owner.window)
+        window.setFrameAutosaveName("")
+        window.setContentSize(NSSize(width: 940, height: 540))
+        owner.showWindow(nil)
+        let sessions = WritingSessions()
+        defer { withExtendedLifetime(sessions) {} }
+        let writer = try sessions.show(MarkdownDraft(contentsOf: url), owner: owner)
+        let editor = writer.editor
+        XCTAssertTrue(window.makeFirstResponder(editor))
+        window.contentView?.layoutSubtreeIfNeeded()
+        let selection = (source as NSString).range(of: phrase)
+        editor.setSelectedRange(selection)
+        editor.scrollRangeToVisible(selection)
+        editor.showExploreAction()
+        XCTAssertNotNil(editor.exploreAction)
+        let clip = writer.scroll.contentView
+        let origin = clip.bounds.origin
+        clip.scroll(to: NSPoint(x: origin.x, y: origin.y + 24))
+        writer.scroll.reflectScrolledClipView(clip)
+        XCTAssertNotEqual(clip.bounds.origin, origin)
+        XCTAssertNil(editor.exploreAction)
+        clip.scroll(to: origin)
+        writer.scroll.reflectScrolledClipView(clip)
+        editor.showExploreAction()
+        XCTAssertNotNil(editor.exploreAction)
+        let size = clip.frame.size
+        window.setContentSize(NSSize(width: 1100, height: 640))
+        window.contentView?.layoutSubtreeIfNeeded()
+        XCTAssertNotEqual(clip.frame.size, size)
+        XCTAssertNil(editor.exploreAction)
+        XCTAssertEqual(editor.selectedRange(), selection)
+        XCTAssertEqual(editor.string, source)
+        XCTAssertFalse(writer.hasChanges)
+        XCTAssertFalse(owner.relatedPassages.hasWorkspace)
     }
 
     func testReadAndEditorPinExactOccurrenceAcrossFocusModeAndRevisionChanges() async throws {

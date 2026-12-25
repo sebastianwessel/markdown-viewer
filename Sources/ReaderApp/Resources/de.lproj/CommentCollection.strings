@@ -3,6 +3,7 @@
 "open" = "Offen";
 "noMatch" = "Keine passenden Kommentare";
 "empty" = "Noch keine Kommentare";
+"commentSelection" = "Auswahl kommentieren…";
 "back" = "Zurück zur Arbeit";
 "selected" = "%ld ausgewählt";
 "reference" = "Gespeicherte Textstelle";

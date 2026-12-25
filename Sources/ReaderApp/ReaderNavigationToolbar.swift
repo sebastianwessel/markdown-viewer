@@ -170,6 +170,7 @@ final class ReaderNavigationToolbar: NSObject {
         let label = title ?? localized("Back")
         if back.label != label {
             back.label = label
+            back.image?.accessibilityDescription = label
             back.toolTip = label + " (⌘[)"
         }
         let enabled = title != nil || canGoBack
@@ -401,7 +402,8 @@ final class ReaderBreadcrumb: NSView {
     }
 
     @objc private func selectFolder(_ sender: NSButton) {
-        guard urls.indices.contains(sender.tag), sender.tag < urls.count - 1 else { return }
+        // A delayed press must not follow the same index in a new path.
+        guard folders.indices.contains(sender.tag), folders[sender.tag] === sender else { return }
         onSelectFolder?(urls[sender.tag])
     }
 

@@ -104,6 +104,7 @@ final class ReaderToolbar: NSObject, NSToolbarDelegate {
     }
 
     func switchMode(canGoBack: Bool, canGoForward: Bool) {
+        find.leaveDocument()
         editingNavigator = nil
         if writer != nil, documentURL != nil {
             let editing = ReaderNavigationToolbar()
@@ -113,7 +114,11 @@ final class ReaderToolbar: NSObject, NSToolbarDelegate {
             editingNavigator = editing
         }
         window?.titleVisibility = documentURL != nil ? .hidden : .visible
-        window?.toolbar = writer == nil ? browsingToolbar : makeToolbar("DocumentationEditing")
+        let toolbar = writer == nil ? browsingToolbar : makeToolbar("DocumentationEditing")
+        if let search = toolbar.items.first(where: { $0.itemIdentifier == Self.findID }) as? NSSearchToolbarItem {
+            find.activate(search)
+        }
+        window?.toolbar = toolbar
         refreshWorkspace()
         if let documentURL, let treeRoot = reader?.treeRoot {
             editingNavigator?.update(

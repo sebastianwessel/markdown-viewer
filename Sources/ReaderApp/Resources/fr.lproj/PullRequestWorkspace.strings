@@ -93,7 +93,10 @@
 "baseNotPushed" = "La branche actuelle doit correspondre à son dernier commit sur GitHub. Synchronisez-la et réessayez.";
 "creationChanged" = "La branche, le dépôt, le compte ou les fichiers examinés ont changé. Vérifiez leur état avant de continuer.";
 "noProposedFiles" = "Aucune modification admissible. Enregistrez d’abord un fichier Markdown nouveau ou modifié dans cette copie de travail.";
-"invalidDetails" = "Saisissez un titre de 256 caractères maximum et une description de 64 Kio maximum.";
+"missingTitle" = "Saisissez un titre pour la demande de tirage.";
+"invalidTitle" = "Limitez le titre à une ligne de 256 caractères maximum.";
+"descriptionTooLong" = "Raccourcissez la description. Elle est trop longue pour être envoyée.";
+"invalidDescription" = "La description contient un caractère non pris en charge. Supprimez-le ou collez du texte brut.";
 "branchSupport" = "La création d’une branche requiert une version de Git gérant les transactions de références symboliques. Mettez à jour les outils de ligne de commande d’Apple et réessayez.";
 "checkoutUnsupported" = "Choisissez une demande de tirage ouverte dont la branche source se trouve dans ce dépôt. Pour un fork, utilisez votre client Git.";
 "checkoutDirty" = "Créez un commit ou remisez vos modifications locales et déplacez les fichiers non suivis avant de changer de branche.";

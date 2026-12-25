@@ -351,6 +351,8 @@ Follow the citation for **product/settings.md** to check why the unit is seconds
 
 **Explain a selection in one file.** In the GitHub build, open a Markdown file on its own and select the words to explain. Choose **Explore** beside them or **Review → Explore Selection**. With Codex or Claude Code available, this asks about just those words. Explore skips the surrounding sentence and other files. Select a whole instruction if the explanation needs that context. Check the preview if prompted. A draft or an earlier revision needs **Send Once** each time. If the selection crosses a formatted link, check its destination in the Markdown preview before sharing.
 
+If you scroll or resize the editor, the floating actions move out of the way. With the passage still selected, use **Review → Explore Selection**.
+
 **Explore several files.** Open their folder with **File → Open…**. The **Explore** compass opens your question in the Assistant tab. Click it again to hide Explore. You stay in Read, Edit or Compare. The first time, you can start with the whole document. Ask a question in **Assistant** or choose **Sources** to see related pages. For a new selection, **Review → Explore Selection** asks for the same explanation as the button beside the text. In a narrow window, use the compass or press ⌥⌘E. If you opened a selection with the compass first, choose **Explore** beside the same text to ask about your checked sources. Once you have an answer, choosing it again resumes the chat.
 
 **Keep a review open.** Look for the review name and filename in the tab bar. From a review or Explore, click a source filename, follow a local link or choose a Markdown file in **Files**. The reader opens it in a neighboring tab or returns to a matching tab. Choosing a changed file in a pull request opens its comparison beside the review. Open more sources from the original **Explore** tab. Switch tabs to compare them or use **Back** (⌘[) to return to the passage. Your checked passages and unsent reply stay in the original tab. If you follow another link, step back to the source first. From there, **Back** takes you to Explore even after you switch to Compare or Edit. An unsaved edit stays in the source tab. Return to that tab to finish it.
@@ -394,7 +396,7 @@ To find a rule across documents, open its folder. Select a phrase and press **�
 
 Results use saved pages on this Mac. Search for discussions separately in **Comments**. The highlighted words show what matched in a filename or line. Click a result or use **↑** and **↓** to choose one and **Return** to open it. If the match is hidden in Markdown, such as a link address, you’ll see the source text in a read-only view. Return to the results tab to try another match. If the search is partial, choose **Search the next pages** when available. If a source changed or you stopped searching, choose **Check again** or press **Return** in the search field to refresh. This search works without an Assistant.
 
-Choose **Find in Document** in the toolbar or press **⌘F** and type a phrase. To search for selected text, press **⌘E**. In a split comparison, click the version to search first. Find defaults to **Current**, or **Previous** for a removed file. Switching files clears the query. Returning from Edit to the same file keeps it.
+Choose **Find in Document** in the toolbar or press **⌘F** and type a phrase. To search for selected text, press **⌘E**. In a split comparison, click the version to search first. The same shortcuts work when you compare an unsaved draft. Find defaults to **Current**, or **Previous** for a removed file. Switching files clears the query. Returning from Edit to the same file keeps it.
 
 Find ignores case and accents, so `cafe` also finds `Café`. Press **Return** or **⌘G** for the next match and **Shift-Return** or **⇧⌘G** for the previous one. Search wraps. A **0** means there’s no match. The document keeps your previous selection. If a long search leaves no room for the count, pause over the search field to see it. A count of **999+** means you can keep searching or narrow the query. Press **Escape** to clear the search and return to the text.
 
@@ -431,6 +433,8 @@ If a guide says “Wait 20 seconds”, you might wonder when the clock starts. W
 ### Leave a comment
 
 Drag across a passage and choose **Comment** beside the selection. With text selected, you can also click the **Add Comment** speech bubble in the toolbar or press **⇧⌘M**. For the whole file, choose **Review → Add Document Comment…**.
+
+If you selected a passage in Work and opened an empty **Comments** list, choose **Comment on Selection…** to start writing beside those words. Choose **Work** to return without starting a comment.
 
 Hover over a shortened quote to see the full selection. Type beside the passage. **Return** adds a line. The lock means **Private Note**. A speech bubble means **Question**, **Change** or **Preserve** can go into your [review preview](#prepare-a-review). Click **Save** or press **⌘Return** to save locally. Saving sends nothing.
 
@@ -693,7 +697,9 @@ When creating or updating a PR, check the count of unsaved tabs. To include thos
 
 Only eligible saved Markdown files appear. Hidden files, staged changes and ignored new files stay out. Use a Git client for projects that require signing, hooks or special file conversions. After a failure, keep the sheet open. **Retry Push** reuses the local commits. **Retry PR Creation** checks for an existing PR before sending again.
 
-If the branch is already pushed, choose **Review → Create PR from Pushed Branch…**. Check the account, source and target. Edit the title, write the description, check **Preview** and choose **Create Pull Request**. If the app can’t verify the pushed commits, fetch the default branch and try again or choose **Continue on GitHub**.
+If the branch is already pushed, choose **Review → Create PR from Pushed Branch…**. Check the account, source and target. Check the suggested **Title** and add a description if useful. Choose **Preview** to check the formatting, then **Create Pull Request**. If the app can’t verify the pushed commits, fetch the default branch and try again or choose **Continue on GitHub**.
+
+If GitHub confirms the pull request but your browser won’t open, copy the link beside the message and paste it into your browser. The pull request already exists. If delivery is uncertain, check GitHub for the branch and pull request before trying again. **Done** closes the message.
 
 ### Update an open pull request
 

@@ -6,6 +6,8 @@ Capture new feedback here while work is in progress. Use [GitHub Issues](https:/
 
 ## Team knowledge maintenance
 
+- [x] [Keep actions with their targets](native-review.md#keep-actions-with-their-targets) during a search, a first comment, interrupted gestures and a GitHub handoff. See [the verification record](verification.md#keep-actions-with-their-targets) for limits on desktop and accessibility checks.
+
 - [x] [Keep the question and its sources in view](native-review.md#keep-the-question-and-its-sources-in-view) through changing providers, resizing the inspector, selecting a topic and reading marked passages. Check cancellation, accessibility names and recovery. [Evidence and remaining checks](verification.md#keep-the-question-and-its-sources-in-view).
 
 - [x] [Follow an action to its destination](native-review.md#follow-an-action-to-its-destination) through file and folder menus, selection controls, compact media inspection and checking two changes together. [Results and remaining checks](verification.md#follow-an-action-to-its-destination).

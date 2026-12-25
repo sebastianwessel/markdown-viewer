@@ -7,7 +7,7 @@
 "Open GitHub" = "Open GitHub";
 "Cancel" = "Cancel";
 "OK" = "OK";
-"browserError" = "Couldn’t open this page. Visit it in your browser.";
+"browserError" = "Couldn’t open this page. Copy the link and paste it into your browser.";
 "General" = "General";
 "Opening a document" = "Opening a document";
 "Notes" = "Notes";

@@ -15,6 +15,7 @@ final class MarkdownWritingTextView: NSTextView {
     var onInsert: ((MarkdownInsertController.Kind, NSRange) -> Void)?
     private(set) var exploreAction: NSView?
     private var exploreCommand: (() -> Void)?
+    private var exploreInteraction: PointerInteraction?
 
     override func mouseDown(with event: NSEvent) {
         dismissExplore()
@@ -26,7 +27,7 @@ final class MarkdownWritingTextView: NSTextView {
     /// Keep the same action available in the keyboard and context menus.
     func showExploreAction() {
         dismissExplore()
-        guard let window, window.firstResponder === self, trigger == nil,
+        guard let window, window.firstResponder === self, window.attachedSheet == nil, trigger == nil,
             let owner = window.windowController as? ReaderWindow, owner.writer?.editor === self,
             selectedRange().length > 0, let command = owner.relatedPassages.selectionAction()
         else { return }
@@ -54,6 +55,11 @@ final class MarkdownWritingTextView: NSTextView {
         addSubview(action)
         exploreAction = action
         exploreCommand = command.perform
+        // Scroller drags and divider changes can move the selection without
+        // sending the editor a wheel event or changing the selected range.
+        exploreInteraction = PointerInteraction(in: window, viewport: enclosingScrollView?.contentView) {
+            [weak self] in self?.dismissExplore()
+        }
         NSAccessibility.post(element: self, notification: .layoutChanged)
     }
 
@@ -64,6 +70,7 @@ final class MarkdownWritingTextView: NSTextView {
     }
 
     private func dismissExplore() {
+        exploreInteraction = nil
         exploreAction?.removeFromSuperview()
         exploreAction = nil
         exploreCommand = nil

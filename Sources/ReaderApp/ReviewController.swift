@@ -73,6 +73,12 @@ final class ReviewController: NSObject, NSMenuItemValidation {
         return actions.count == 1 ? actions.first : nil
     }
 
+    /// Resolve the same passage as ⇧⌘M before Comments takes keyboard focus.
+    var selectedPassageComment: (() -> Void)? {
+        guard canEditNotes, let passage else { return nil }
+        return validatedAction(for: passage) { $0.composePassage(in: $1) }
+    }
+
     func canLeaveDocument() -> Bool { composer?.requestClose() ?? true }
     func dismissComposer() { composer?.dismiss() }
     var prepareReview: (() -> Void)?
@@ -168,26 +174,30 @@ final class ReviewController: NSObject, NSMenuItemValidation {
         return context
     }
 
-    private func actions(for surface: ReaderView) -> ReaderSelectionActions? {
-        guard let context = selection(in: surface), let range = context.selection else { return nil }
+    private func validatedAction(
+        for context: ReviewCaptureContext, _ perform: @escaping (ReviewController, ReviewCaptureContext) -> Void
+    ) -> () -> Void {
+        let range = context.selection
         let generation = documentGeneration
         let revision = revisionGeneration
-        let detached = isSidebarVisible() && detachedSelection != nil
-        func validated(_ perform: @escaping (ReviewController, ReviewCaptureContext) -> Void) -> () -> Void {
-            { [weak self, weak surface] in
-                guard let self, generation == documentGeneration, revision == revisionGeneration, let surface,
-                    let current = selection(in: surface), current.selection == range
-                else { return }
-                perform(self, current)
-            }
+        return { [weak self, weak surface = context.reader] in
+            guard let self, generation == documentGeneration, revision == revisionGeneration, let surface,
+                let current = selection(in: surface), current.selection == range
+            else { return }
+            perform(self, current)
         }
+    }
+
+    private func actions(for surface: ReaderView) -> ReaderSelectionActions? {
+        guard let context = selection(in: surface) else { return nil }
+        let detached = isSidebarVisible() && detachedSelection != nil
         let ask = askAboutSelection?(surface).map { action in
-            (assistantString("Ask Assistant"), validated { _, _ in action() })
+            (assistantString("Ask Assistant"), validatedAction(for: context) { _, _ in action() })
         }
         return ReaderSelectionActions(
             commentTitle: reviewString("Comment"),
             autoCompose: guidedIntent != nil && !detached, askAssistant: ask,
-            comment: validated { $0.composePassage(in: $1) })
+            comment: validatedAction(for: context) { $0.composePassage(in: $1) })
     }
 
     /// Capture the displayed draft revision under its existing file's private

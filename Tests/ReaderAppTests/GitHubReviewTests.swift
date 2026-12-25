@@ -590,6 +590,32 @@ extension GitHubReviewTests {
     }
 
     @MainActor
+    func testFormattedReviewKeepsPunctuationWithTheCommentAndLeavesOtherParagraphsAlone() throws {
+        let cases: [(String, String, String, NSWritingDirection)] = [
+            ("سؤال", "🦊 **Opening** hours?", "🦊 Opening hours?", .leftToRight),
+            ("Question", "10 — متى يفتح؟", "10 — متى يفتح؟", .rightToLeft),
+        ]
+        for (label, markdown, plain, direction) in cases {
+            let prefix = label + " — "
+            let body = prefix + markdown + "\n\n" + GitHubReviewPreview.suggestionBlock("Open at 9.")
+            let result = GitHubReviewSheet.formattedBody(body, labelled: true)
+            XCTAssertTrue(result.string.hasPrefix(prefix + plain + "\n"))
+            let note = (result.string as NSString).range(of: plain)
+            XCTAssertNotEqual(note.location, NSNotFound)
+            guard note.location != NSNotFound else { continue }
+            var span = NSRange()
+            let attribute = result.attribute(
+                .writingDirection, at: NSMaxRange(note) - 1, longestEffectiveRange: &span,
+                in: NSRange(location: 0, length: result.length))
+            XCTAssertEqual(attribute as? [NSNumber], [NSNumber(value: direction.rawValue)])
+            XCTAssertEqual(span, note)
+            let copy = GitHubReviewSheet.formattedBody(body, labelled: false)
+            XCTAssertTrue(copy.string.utf8.elementsEqual(result.string.utf8))
+            XCTAssertNil(copy.attribute(.writingDirection, at: NSMaxRange(note) - 1, effectiveRange: nil))
+        }
+    }
+
+    @MainActor
     func testUnconfirmedSubmissionKeepsPreviewAndNeverOffersResend() async throws {
         _ = NSApplication.shared
         let fixture = Fixture()
@@ -637,7 +663,12 @@ extension GitHubReviewTests {
         XCTAssertTrue(action.isHidden)
         XCTAssertTrue(cancel.isHidden)
         XCTAssertFalse(views(root).contains { $0 is NSSegmentedControl })
-        XCTAssertTrue(views(root).compactMap { $0 as? NSTextView }.contains { $0.string.contains(draft.note.comment) })
+        let preview = try XCTUnwrap(
+            views(root).compactMap { $0 as? NSTextView }.first { $0.string.contains(draft.note.comment) })
+        let note = (preview.string as NSString).range(of: draft.note.comment)
+        let direction = preview.attributedString().attribute(
+            .writingDirection, at: NSMaxRange(note) - 1, effectiveRange: nil)
+        XCTAssertEqual(direction as? [NSNumber], [NSNumber(value: NSWritingDirection.leftToRight.rawValue)])
         XCTAssertEqual(status.message, gitHubReviewString("sendingReview"))
         let spinner = try XCTUnwrap(views(status).compactMap { $0 as? NSProgressIndicator }.first)
         XCTAssertEqual(spinner.accessibilityLabel(), status.message)
@@ -653,7 +684,30 @@ extension GitHubReviewTests {
         XCTAssertNotNil(visibleButton(gitHubReviewString("Done")))
         XCTAssertTrue(views(root).compactMap { $0 as? NSTextView }.contains { $0.string.contains(draft.note.comment) })
         XCTAssertEqual(fixture.posts.count, 1)
+        let input = try XCTUnwrap(fixture.posts.first)
+        let request = try XCTUnwrap(JSONSerialization.jsonObject(with: input) as? [String: Any])
+        let comments = try XCTUnwrap(request["comments"] as? [[String: Any]])
+        let sent = try XCTUnwrap(comments.first?["body"] as? String)
+        let expected = gitHubReviewString("Suggested change") + " — " + draft.note.comment
+        XCTAssertTrue(sent.utf8.elementsEqual(expected.utf8))
         try await captureExploreWindow(sheet.panel, named: "github-review-unconfirmed")
+        guard CGSessionCopyCurrentDictionary() != nil else { return }
+        sheet.panel.openInBrowser = { url in
+            XCTAssertEqual(url.absoluteString, "https://github.com/editor/docs/pull/42/files")
+            return false
+        }
+        open.performClick(nil)
+        let warning = try XCTUnwrap(sheet.panel.attachedSheet)
+        let contents = views(try XCTUnwrap(warning.contentView))
+        let done = try XCTUnwrap(
+            contents.compactMap { $0 as? NSButton }.first { $0.title == gitHubReviewString("Done") })
+        done.performClick(nil)
+        for _ in 0..<150 where sheet.panel.attachedSheet != nil { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertNil(sheet.panel.attachedSheet)
+        XCTAssertTrue(parent.attachedSheet === sheet.panel)
+        XCTAssertEqual(status.message, GitHubReviewError.uncertain.message)
+        XCTAssertNil(visibleButton(pullRequestString("retry")))
+        XCTAssertEqual(fixture.posts.count, 1)
     }
 
     @MainActor

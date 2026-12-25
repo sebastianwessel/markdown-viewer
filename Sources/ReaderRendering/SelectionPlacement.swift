@@ -43,9 +43,11 @@ package struct SelectionPlacement {
         let above = selection.reduce(anchor.minY) { min($0, $1.minY) }
         let below = selection.reduce(anchor.maxY) { max($0, $1.maxY) }
         let beside = min(max(area.minY, anchor.midY - size.height / 2), area.maxY - size.height)
+        // In a narrow column the selection can run right to the edge.
+        // Prefer a gap below it to the trailing space of a preceding title.
         var positions = [
-            (left, anchor.minY - size.height - 6), (left, anchor.maxY + 6),
-            (left, above - size.height - 6), (left, below + 6),
+            (left, anchor.maxY + 6), (left, anchor.minY - size.height - 6),
+            (left, below + 6), (left, above - size.height - 6),
             (anchor.maxX + 8, beside), (anchor.minX - size.width - 8, beside),
         ]
         // A wrapped selection can leave room on its last line, even when

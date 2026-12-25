@@ -128,6 +128,54 @@ final class EvidenceCanvasTests: XCTestCase {
         return nil
     }
 
+    func testMovingTheDeskOrLeavingTheWindowCannotRetargetAPressedLink() throws {
+        _ = NSApplication.shared
+        let panel = NSPanel(
+            contentRect: NSRect(x: 0, y: 0, width: 360, height: 300),
+            styleMask: [.titled], backing: .buffered, defer: false)
+        panel.isReleasedWhenClosed = false
+        defer { panel.close() }
+        let canvas = EvidenceViewport(frame: try XCTUnwrap(panel.contentView).bounds)
+        panel.contentView = canvas
+        let board = NSView(frame: NSRect(x: 0, y: 0, width: 720, height: 300))
+        canvas.documentView = board
+        canvas.layoutSubtreeIfNeeded()
+        for id in 0...1 {
+            let x = CGFloat(id) * 360
+            canvas.pageFrames[id] = NSRect(x: x, y: 0, width: 360, height: 300)
+            canvas.linkFrames[id] = NSRect(x: x + 20, y: 120, width: 320, height: 60)
+        }
+        canvas.focus(0)
+        let point = board.convert(NSPoint(x: 180, y: 150), to: nil)
+        func event(_ type: NSEvent.EventType) throws -> NSEvent {
+            try XCTUnwrap(
+                NSEvent.mouseEvent(
+                    with: type, location: point, modifierFlags: [], timestamp: 0,
+                    windowNumber: panel.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
+        }
+        var opened = [Int]()
+        canvas.open = { opened.append($0) }
+        canvas.select = { _ in XCTFail("A cancelled link press must not focus a paper.") }
+        canvas.mouseDown(with: try event(.leftMouseDown))
+        canvas.focus(1)
+        XCTAssertTrue(try XCTUnwrap(canvas.linkFrames[1]).contains(board.convert(point, from: nil)))
+        canvas.mouseUp(with: try event(.leftMouseUp))
+        XCTAssertTrue(opened.isEmpty)
+        canvas.mouseDown(with: try event(.leftMouseDown))
+        NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: panel)
+        canvas.mouseUp(with: try event(.leftMouseUp))
+        XCTAssertTrue(opened.isEmpty)
+        canvas.mouseDown(with: try event(.leftMouseDown))
+        canvas.setReading(true)
+        XCTAssertNil(canvas.hitTest(point))
+        canvas.setReading(false)
+        canvas.mouseUp(with: try event(.leftMouseUp))
+        XCTAssertTrue(opened.isEmpty)
+        canvas.mouseDown(with: try event(.leftMouseDown))
+        canvas.mouseUp(with: try event(.leftMouseUp))
+        XCTAssertEqual(opened, [1])
+    }
+
     func testDisclosureOpensAndClosesFromTheFarEdgeOfItsRow() async throws {
         try XCTSkipUnless(CGSessionCopyCurrentDictionary() != nil, "Requires a window session.")
         _ = NSApplication.shared
