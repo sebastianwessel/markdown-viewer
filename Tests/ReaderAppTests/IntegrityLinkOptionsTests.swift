@@ -13,7 +13,7 @@ final class IntegrityLinkOptionsTests: XCTestCase {
         }
         let report = try KnowledgeIntegrity.compare(root: root, before: data(before), after: data(after))
         let issue = try XCTUnwrap(report.issues.first(where: { $0.kind == kind }))
-        return IntegrityLinkOptions.suggestions(for: issue, report: report).map(\.replacement)
+        return IntegrityLinkOptions.suggestions(for: issue, report: report).map(\.change.replacement)
     }
 
     func testMovedPageOnlyReplacesTheIntendedDestination() throws {
@@ -48,6 +48,25 @@ final class IntegrityLinkOptionsTests: XCTestCase {
             ["See [[north/Policy.md|terms]] for collection.", "See [[south/Policy.md|terms]] for collection."])
     }
 
+    func testRestoredAndRenamedSectionsOnTheSamePageHaveDistinctDestinations() throws {
+        let root = URL(fileURLWithPath: "/archive", isDirectory: true)
+        let guide = root.appendingPathComponent("Guide.md")
+        let policy = root.appendingPathComponent("Policy.md")
+        let original = "# Visits\n\n## Fees\nPay on arrival.\n\n## Waiting\nTake a seat."
+        let updated = original.replacingOccurrences(of: "Waiting", with: "Waiting area")
+        let report = try KnowledgeIntegrity.compare(
+            root: root,
+            before: [guide: Data("[Details](Policy.md#fees)".utf8), policy: Data(original.utf8)],
+            after: [guide: Data("[Details](Policy.md#waiting)".utf8), policy: Data(updated.utf8)])
+        let issue = try XCTUnwrap(report.issues.first { $0.kind == .missingHeading })
+        let options = IntegrityLinkOptions.suggestions(for: issue, report: report)
+        XCTAssertEqual(options.compactMap { $0.target.section?.title }, ["Fees", "Waiting area"])
+        XCTAssertEqual(
+            options.map { $0.target.address(relativeTo: root) }, ["Policy.md#fees", "Policy.md#waiting-area"])
+        XCTAssertEqual(
+            options.map(\.change.replacement), ["[Details](Policy.md#fees)", "[Details](Policy.md#waiting-area)"])
+    }
+
     func testRestorationRequiresOnlyTargetChangedAndStillResolves() throws {
         let original = "Read [the handbook](manual.md)."
         let typo = "Read [the handbook](manuals.md)."
@@ -76,7 +95,9 @@ final class IntegrityLinkOptionsTests: XCTestCase {
         let report = try KnowledgeIntegrity.compare(
             root: root, before: [file: source, old: contents], after: [file: source, new: contents])
         let issue = try XCTUnwrap(report.issues.first { $0.kind == .missingLink })
-        let fix = try XCTUnwrap(IntegrityLinkOptions.suggestions(for: issue, report: report).first)
+        let suggestion = try XCTUnwrap(IntegrityLinkOptions.suggestions(for: issue, report: report).first)
+        XCTAssertEqual(suggestion.target.url, new)
+        let fix = suggestion.change
         XCTAssertEqual(IntegrityLinkOptions.evidence(for: fix, in: report), [new: contents])
         let unsafe = PassageChange(source: fix.source, replacement: "[Procedure](../outside.md)")
         XCTAssertTrue(IntegrityLinkOptions.evidence(for: unsafe, in: report).isEmpty)

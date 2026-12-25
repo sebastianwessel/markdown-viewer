@@ -6,7 +6,8 @@ import ReaderRendering
 struct IntegrityRepair: Sendable {
     enum Origin: Equatable, Sendable {
         case passage(RelatedPassageKey)
-        case restore, link, definition
+        case link(IntegrityLinkOptions.Destination)
+        case restore, definition
     }
 
     struct RelatedPassageKey: Equatable, Sendable {
@@ -75,7 +76,7 @@ struct IntegrityRepair: Sendable {
             }
         case .missingLink, .missingHeading, .ambiguous:
             results = IntegrityLinkOptions.suggestions(for: issue, report: report).map {
-                Option(origin: .link, edits: [$0])
+                Option(origin: .link($0.target), edits: [$0.change])
             }
         default: break
         }
@@ -163,10 +164,10 @@ struct IntegrityRepair: Sendable {
                 !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                 !text.utf8.elementsEqual(option.edits[id].source.quote.utf8)
             else { throw MarkdownDraft.Failure.conflict }
-            if option.origin == .link {
+            if case .link(let target) = option.origin {
                 let edit = option.edits[id]
                 let verified = IntegrityLinkOptions.evidence(for: edit, in: report)
-                guard !verified.isEmpty, text.utf8.elementsEqual(edit.replacement.utf8) else {
+                guard verified[target.url] != nil, text.utf8.elementsEqual(edit.replacement.utf8) else {
                     throw MarkdownDraft.Failure.conflict
                 }
                 support.merge(verified) { old, _ in old }

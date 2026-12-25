@@ -309,3 +309,45 @@ struct ReviewCardButton: View {
         .modifier(ReviewCardSurface(selected: false, inset: false))
     }
 }
+
+/// Keep each label alongside its own quote in either reading direction.
+struct ComparedInstructions: View, Equatable {
+    let firstLabel: String
+    let first: String
+    let secondLabel: String
+    let second: String
+
+    var body: some View {
+        let a = AttributedString(first)
+        let b = AttributedString(second)
+        let original = passage(firstLabel, emphasizing(a, against: b))
+        let counterpart = passage(secondLabel, emphasizing(b, against: a))
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .top, spacing: ReaderChrome.inset) {
+                original
+                counterpart
+            }
+            VStack(alignment: .leading, spacing: ReaderChrome.gap) {
+                original
+                counterpart
+            }
+        }
+    }
+
+    private func passage(_ title: String, _ quote: AttributedString) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(verbatim: title).font(.callout.weight(.medium)).foregroundStyle(.secondary)
+                .lineLimit(1).truncationMode(.middle).help(title)
+            Text(quote).fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(idealWidth: 240, maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func emphasizing(_ line: AttributedString, against other: AttributedString) -> AttributedString {
+        guard let span = line.differingSpan(from: other) else { return line }
+        var result = line
+        result[span].inlinePresentationIntent = .stronglyEmphasized
+        return result
+    }
+}

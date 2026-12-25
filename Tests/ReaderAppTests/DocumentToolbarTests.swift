@@ -340,6 +340,9 @@ final class DocumentToolbarTests: XCTestCase {
         let path = try XCTUnwrap(window.toolbar?.items.first { $0.itemIdentifier.rawValue == "documentPath" }?.view)
         try await captureExploreWindow(window, named: prefix + "-start")
         let pathWidth = path.intrinsicContentSize.width
+        let workspace = try XCTUnwrap(
+            window.toolbar?.items.first { $0.itemIdentifier == ReaderToolbar.workspaceID } as? NSToolbarItemGroup)
+        let navigation = workspace.controlRepresentation
         reader.findInDocument(command)
         for _ in 0..<100 where field.currentEditor() == nil { try await Task.sleep(for: .milliseconds(10)) }
         let editor = try XCTUnwrap(field.currentEditor() as? NSTextView)
@@ -354,6 +357,7 @@ final class DocumentToolbarTests: XCTestCase {
         XCTAssertEqual(field.accessibilityHelp(), String(format: localized("toolbar.findCount"), 1, 2))
         try await captureExploreWindow(window, named: prefix + "-match")
         XCTAssertGreaterThan(coordinator.expansionWidth, 0)
+        XCTAssertEqual(workspace.controlRepresentation, navigation)
         let visible = field.convert(field.bounds, to: nil)
         XCTAssertLessThanOrEqual(visible.maxX, window.frame.width)
         XCTAssertGreaterThanOrEqual(visible.minX, 0)
@@ -375,12 +379,15 @@ final class DocumentToolbarTests: XCTestCase {
         try await captureExploreWindow(window, named: prefix + "-dismissed")
         XCTAssertEqual(coordinator.expansionWidth, 0)
         XCTAssertEqual(path.intrinsicContentSize.width, pathWidth)
+        XCTAssertEqual(workspace.controlRepresentation, navigation)
         XCTAssertNil(field.currentEditor())
 
         // Exercise the toolbar's own entry point as well as the menu shortcut.
         item.beginSearchInteraction()
         for _ in 0..<100 where coordinator.expansionWidth == 0 { try await Task.sleep(for: .milliseconds(10)) }
         XCTAssertGreaterThan(coordinator.expansionWidth, 0)
+        let nativeEditor = try XCTUnwrap(field.currentEditor())
+        XCTAssertTrue(window.firstResponder === nativeEditor)
         try await captureExploreWindow(window, named: prefix + "-native")
         let nativeField = field.convert(field.bounds, to: nil)
         XCTAssertLessThanOrEqual(nativeField.maxX, window.frame.width)
@@ -389,6 +396,7 @@ final class DocumentToolbarTests: XCTestCase {
         item.endSearchInteraction()
         for _ in 0..<100 where coordinator.expansionWidth != 0 { try await Task.sleep(for: .milliseconds(10)) }
         XCTAssertEqual(coordinator.expansionWidth, 0)
+        XCTAssertNil(field.currentEditor())
     }
 
     func testAppearanceMenuTracksAllWindowsAndDefault() throws {

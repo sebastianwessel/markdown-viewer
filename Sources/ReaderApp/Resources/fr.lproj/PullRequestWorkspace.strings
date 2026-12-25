@@ -58,6 +58,7 @@
 "publishFailed" = "Impossible de créer la demande de tirage. Vérifiez votre compte, la branche et votre accès en écriture. Copiez votre description avant de fermer.";
 "createHelp" = "La création directe requiert une connexion via GitHub CLI et des branches à jour. Publiez votre branche et récupérez la branche par défaut, ou continuez dans votre navigateur.";
 "openOnly" = "Discussions ouvertes uniquement (%ld)";
+"partialThreads" = "Il manque des commentaires et le statut de certaines discussions. Actualisez la liste.";
 "unknownThreads" = "Le statut de certaines discussions est indisponible. Actualisez pour voir celles qui restent ouvertes.";
 "resolved" = "Résolue";
 "resolve" = "Résoudre sur GitHub";

@@ -107,6 +107,7 @@ final class ReviewWorkspaceList: NSTableView, NSTableViewDataSource, NSTableView
         addTableColumn(NSTableColumn(identifier: .init("review")))
         columnAutoresizingStyle = .lastColumnOnlyAutoresizingStyle
         headerView = nil
+        usesAutomaticRowHeights = true
         style = .inset
         backgroundColor = .clear
         delegate = self
@@ -167,8 +168,6 @@ final class ReviewWorkspaceList: NSTableView, NSTableViewDataSource, NSTableView
 
     func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool { rows[row].index != nil }
 
-    func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat { rows[row].index == nil ? 29 : 46 }
-
     func tableViewSelectionDidChange(_ notification: Notification) {
         guard !updating, let index = selectedRequest else { return }
         onSelect?(index)
@@ -206,6 +205,7 @@ final class ReviewWorkspaceList: NSTableView, NSTableViewDataSource, NSTableView
         }
         let stack = NSStackView()
         stack.spacing = ReaderChrome.gap
+        stack.distribution = .fill
         switch rows[row] {
         case .group(let path):
             let field = label(path, size: 12, weight: .semibold)
@@ -220,14 +220,25 @@ final class ReviewWorkspaceList: NSTableView, NSTableViewDataSource, NSTableView
                 button.setAccessibilityLabel(title)
                 button.identifier = NSUserInterfaceItemIdentifier(id.uuidString)
                 button.state = checked ? .on : .off
+                button.setContentHuggingPriority(.required, for: .horizontal)
                 stack.addArrangedSubview(button)
             }
             let primary = label(title, size: NSFont.systemFontSize, weight: .medium)
             let secondary = label(detail, size: 12)
             secondary.textColor = .secondaryLabelColor
+            for field in [primary, secondary] {
+                field.usesSingleLineMode = false
+                field.cell?.wraps = true
+                field.lineBreakMode = .byWordWrapping
+                field.cell?.truncatesLastVisibleLine = true
+                field.maximumNumberOfLines = 2
+            }
             let lines = NSStackView(views: [primary, secondary])
             lines.orientation = .vertical
             lines.alignment = .leading
+            for field in [primary, secondary] {
+                field.widthAnchor.constraint(equalTo: lines.widthAnchor).isActive = true
+            }
             lines.spacing = 2
             stack.addArrangedSubview(lines)
             cell.textField = primary
@@ -239,7 +250,8 @@ final class ReviewWorkspaceList: NSTableView, NSTableViewDataSource, NSTableView
         NSLayoutConstraint.activate([
             stack.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 3),
             stack.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -3),
-            stack.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
+            stack.topAnchor.constraint(equalTo: cell.topAnchor, constant: 5),
+            stack.bottomAnchor.constraint(equalTo: cell.bottomAnchor, constant: -5),
         ])
         return cell
     }

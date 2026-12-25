@@ -1,7 +1,7 @@
 import AppKit
 import ReaderRendering
 
-private func repairString(_ key: String, _ arguments: CVarArg...) -> String {
+func repairString(_ key: String, _ arguments: CVarArg...) -> String {
     String(format: localized(key, table: "LinkRepair"), arguments: arguments)
 }
 
@@ -10,8 +10,7 @@ extension LinkRepair {
     func review(writing: WritingSessions, previous: LinkRepair? = nil, selection: Set<Int> = [])
         -> AssistantProposalReview
     {
-        var summary = repairString("moved", original.url.lastPathComponent, destination.lastPathComponent)
-        if partial { summary += " " + repairString("partial") }
+        let summary = repairString("moved", original.url.lastPathComponent, destination.lastPathComponent)
         var selected = Set<Int>()
         var busy = [String]()
         let groups = files.map { file in
@@ -35,9 +34,16 @@ extension LinkRepair {
             }
             return AssistantProposalReview.File(id: url, title: name, hunks: hunks, available: available)
         }
-        if !busy.isEmpty { summary += "\n" + repairString("busy", busy.joined(separator: ", ")) }
-        if previous != nil { summary += "\n" + repairString("stale") }
-        return AssistantProposalReview(files: groups, summary: summary, selected: selected)
+        var warnings = [String]()
+        if previous != nil { warnings.append(repairString("stale")) }
+        if partial { warnings.append(repairString("partial")) }
+        if !busy.isEmpty {
+            let key = busy.count == files.count ? "allBusy" : "busy"
+            warnings.append(repairString(key, AssistantLanguage.fileList(busy)))
+        }
+        return AssistantProposalReview(
+            files: groups, summary: summary, selected: selected,
+            warning: warnings.isEmpty ? nil : warnings.joined(separator: "\n"))
     }
 
     @MainActor
@@ -155,6 +161,14 @@ extension WorkspaceFileActions {
                 continue
             }
             let review = plan.review(writing: writing, previous: previous, selection: selected)
+            if !review.files.contains(where: \.available), let reason = review.unmatchedNotice {
+                let alert = NSAlert()
+                alert.messageText = review.summary
+                alert.informativeText = reason
+                alert.addButton(withTitle: sidebarString("Done")).keyEquivalent = "\u{1b}"
+                await alert.beginSheetModal(for: window)
+                return
+            }
             let accepted = await withCheckedContinuation { continuation in
                 review.present(on: window) { continuation.resume(returning: $0) }
             }

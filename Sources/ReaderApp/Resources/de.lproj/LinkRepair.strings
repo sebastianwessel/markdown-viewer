@@ -1,6 +1,9 @@
 "moved" = "Links zu „%@“ nach der Umbenennung in „%@“ aktualisieren.";
 "partial" = "Der Ordner konnte nur teilweise geprüft werden.";
-"busy" = "Bearbeitung abschließen oder diese Dateien abgewählt lassen — %@";
+"busy" = "Diese Dateien sind zur Bearbeitung geöffnet und bleiben unverändert — %@";
+"allBusy" = "Schließe die Bearbeitung dieser Dateien ab und prüfe den Ordner erneut — %@";
+"which" = "Wohin soll dieser Link führen?";
+"updated" = "Aktualisierter Link";
 "stale" = "Die Quellen haben sich geändert. Prüfe die aktualisierten Links, bevor du Entwürfe öffnest.";
 "unavailable" = "Einige Links konnten nicht aktualisiert werden. Prüfe die Dateien im Ordner.";
 "noPreview" = "Die Dateien haben sich geändert. Derzeit gibt es keine Linkänderungen zu prüfen.";

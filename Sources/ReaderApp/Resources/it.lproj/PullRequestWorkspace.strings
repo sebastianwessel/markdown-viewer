@@ -58,6 +58,7 @@
 "publishFailed" = "Impossibile creare la pull request. Controlla account, branch e permessi di scrittura. Copia la descrizione prima di chiudere.";
 "createHelp" = "La creazione diretta richiede l’accesso a GitHub CLI e branch aggiornati. Invia il tuo branch e scarica quello predefinito oppure continua nel browser.";
 "openOnly" = "Solo discussioni aperte (%ld)";
+"partialThreads" = "Mancano alcuni commenti e lo stato di alcune discussioni. Aggiorna l’elenco.";
 "unknownThreads" = "Manca lo stato di alcune discussioni. Aggiorna per vedere quali sono ancora aperte.";
 "resolved" = "Risolta";
 "resolve" = "Risolvi su GitHub";

@@ -4,6 +4,21 @@ December 21, 2026 · Direct build and offline App Store rehearsal
 
 This review compares the app’s main journeys with the [design guide](design.md) and [acceptance scenarios](acceptance.yaml). [Verification](verification.md) records completed checks.
 
+## Keep comments alongside the draft
+
+25 December 2026 · Direct build · [Verification](verification.md#keep-comments-alongside-the-draft)
+
+| Task | What got in the way | Revised interaction |
+| --- | --- | --- |
+| Find a file while comparing | The tab strip could hide the folder name and file commands after a resize. | Honor the native content boundary when the strip crosses the sidebar. |
+| Search a page | A compact search field could expand while typing still went to the document. | Give both the toolbar command and keyboard shortcut the same focus behavior. Release the field on Escape. |
+| Act on a comment | An edited sentence and one removed entirely looked the same. Only the original was visible. | Keep the question first. Show the changed words in context. Use an arrow only for a working jump. Retire the inspector tab after the last open comment. |
+| Repair a reference | Two different pages had the same action label. | Ask where the link should go. Show the folder, destination heading and section link, then the revised text and the number of drafts. |
+| Check a handoff | The only review looked like a choice and the only request had a disabled next button. | Show the date directly. Wrap each question and align its status underneath. Offer a menu and navigation when there are alternatives. |
+| Resume a pull request | A generic acknowledgment left the author looking for the draft. | Identify the file and request. Return to the draft or reload the matching discussion when available. Keep a failed submission editable. Place a single progress indicator beside the operation and report partial success together with the error. |
+| Read a multilingual table | A change of writing direction reversed individual rows. Short repeated headings could be cut off. | Keep columns aligned in source order. Give labels room to wrap beside their own values. |
+| Download an update | A failed transfer ended at an acknowledgment. The command wrapped inside a word. | Allow a new attempt after a connection or destination problem. Stop on a failed verification. Show one selectable command with Copy. |
+
 ## Keep the right file in view
 
 25 December 2026 · Direct build · [Verification](verification.md#keep-the-right-file-in-view)

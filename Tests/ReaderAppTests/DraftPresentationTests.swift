@@ -165,6 +165,22 @@ final class DraftPresentationTests: XCTestCase {
         window.appearance = NSAppearance(named: .darkAqua)
         window.setContentSize(NSSize(width: 750, height: 520))
         owner.showWindow(nil)
+        let split = try XCTUnwrap(window.contentViewController as? ReaderSplitViewController)
+        let item = try XCTUnwrap(split.splitViewItems.first)
+        let sidebar = try XCTUnwrap(item.viewController as? ReviewSidebar)
+        func checkFolderAccess() {
+            split.view.layoutSubtreeIfNeeded()
+            let folder = sidebar.locations.menu
+            let frame = folder.convert(folder.bounds, to: nil)
+            XCTAssertFalse(folder.isHiddenOrHasHiddenAncestor)
+            if item.allowsFullHeightLayout && window.tabGroup?.isTabBarVisible == true {
+                XCTAssertGreaterThan(frame.midY, window.contentLayoutRect.maxY)
+            } else {
+                XCTAssertLessThanOrEqual(
+                    frame.maxY, window.contentLayoutRect.maxY,
+                    "The visible tab strip must leave the folder picker reachable.")
+            }
+        }
         let sessions = WritingSessions()
         defer { withExtendedLifetime(sessions) {} }
         let writer = sessions.show(directory: directory, owner: owner)
@@ -176,6 +192,13 @@ final class DraftPresentationTests: XCTestCase {
             try pick(2, in: window)
             XCTAssertTrue(writer.visibleText.string.contains("翌日"))
             try await captureExploreWindow(window, named: "draft-untitled-compare")
+            checkFolderAccess()
+            window.setContentSize(NSSize(width: 1240, height: 520))
+            try await captureExploreWindow(window, named: "draft-untitled-wide")
+            checkFolderAccess()
+            window.setContentSize(NSSize(width: 750, height: 520))
+            try await captureExploreWindow(window, named: "draft-untitled-narrow-again")
+            checkFolderAccess()
         }
         try pick(0, in: window)
         XCTAssertTrue(writer.visibleText.string.contains("翌日"))

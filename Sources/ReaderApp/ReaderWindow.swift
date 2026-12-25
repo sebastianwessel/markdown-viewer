@@ -691,12 +691,21 @@ final class ReaderWindow: NSWindowController, NSWindowDelegate, NSMenuItemValida
 
     func refreshWritingNotes() {
         guard let writer, let file = writer.draft.fileURL, file == documentURL,
-            let saved = writer.draft.savedBytes, let open = review?.openNotesForEditing(saved: saved)
+            let saved = writer.draft.savedBytes, let review
         else { return }
+        let tracked = review.notesForEditing(saved: saved, tracking: writer.writingNotes?.trackedNoteIDs ?? [])
         if let notes = writer.writingNotes {
-            notes.refresh(notes: open, saved: saved)
-        } else if !open.isEmpty {
-            let notes = WritingNotes(writer: writer, notes: open, saved: saved)
+            let wasEmpty = notes.entries.isEmpty
+            notes.refresh(notes: tracked, saved: saved)
+            if tracked.isEmpty {
+                writer.detachNotes()
+            } else if notes.entries.isEmpty {
+                detachWritingNotes()
+            } else if wasEmpty {
+                sidebar.attachNotes(notes.makeView(), editing: true)
+            }
+        } else if !tracked.isEmpty {
+            let notes = WritingNotes(writer: writer, notes: tracked, saved: saved)
             writer.writingNotes = notes
             sidebar.attachNotes(notes.makeView(), editing: true)
         }

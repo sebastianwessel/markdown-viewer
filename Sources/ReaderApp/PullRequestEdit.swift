@@ -88,12 +88,37 @@ extension WritingSessions {
     /// Leave the review tab pinned. Reuse an existing clean writer, never replace an active draft.
     func address(_ edit: PullRequestEdit, from origin: ReaderWindow, opening: () -> ReaderWindow?) {
         guard let host = origin.window, host.attachedSheet == nil, origin.canLeaveDocument() else { return }
-        func explain(_ key: String) {
+        func explain(_ key: String, draft: WritingWindow? = nil) {
             guard host.isVisible else { return }
             let alert = NSAlert()
-            alert.messageText = pullRequestString("editLocal")
+            let filename = "\u{2068}\(edit.comment.path)\u{2069}"
+            alert.messageText = "\(filename) · \u{2066}#\(edit.pull.number)\u{2069}"
             alert.informativeText = pullRequestString(key)
-            alert.beginSheetModal(for: host)
+            let file = edit.url
+            let pull = edit.pull
+            let recover: () -> Void
+            if let draft, draft.draft.fileURL == file {
+                alert.addButton(withTitle: flowString("goDraft"))
+                recover = { [weak self, weak draft] in
+                    guard let draft, draft.draft.fileURL == file, self?.existing(for: file) === draft else { return }
+                    draft.activate()
+                }
+            } else if key == "localMismatch", origin.canOpenGitHub, origin.activePull?.matches(pull) == true {
+                alert.addButton(withTitle: pullRequestString("commentsButton"))
+                recover = { [weak origin] in
+                    guard let origin, origin.activePull?.matches(pull) == true else { return }
+                    origin.pullComments()
+                }
+            } else {
+                alert.beginSheetModal(for: host)
+                return
+            }
+            let cancel = alert.addButton(withTitle: reviewString("Cancel"))
+            alert.layout()
+            cancel.keyEquivalent = "\u{1b}"
+            alert.beginSheetModal(for: host) { answer in
+                if answer == .alertFirstButtonReturn { DispatchQueue.main.async(execute: recover) }
+            }
         }
         guard !isReserved(edit.url) else { return explain("draftBusy") }
         guard edit.file.version == WorkspaceFile.Version(edit.url) else { return explain("localMismatch") }
@@ -101,7 +126,7 @@ extension WritingSessions {
         if let current = existing(for: edit.url) {
             guard current.canPerformCommands, !current.hasChanges, current.draft.fileURL == edit.url,
                 current.draft.sourceSelection(edit.selection, in: edit.source) != nil
-            else { return explain("draftBusy") }
+            else { return explain("draftBusy", draft: current) }
             writer = current
             writer.activate()
         } else {

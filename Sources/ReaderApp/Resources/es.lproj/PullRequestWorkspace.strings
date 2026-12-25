@@ -58,6 +58,7 @@
 "publishFailed" = "No se ha podido crear la pull request. Comprueba la cuenta, la rama y los permisos de escritura. Copia la descripción antes de cerrar.";
 "createHelp" = "Para crearla directamente, inicia sesión con GitHub CLI y actualiza las ramas. Publica tu rama y descarga la rama por omisión o continúa en el navegador.";
 "openOnly" = "Solo conversaciones abiertas (%ld)";
+"partialThreads" = "Faltan algunos comentarios y el estado de algunas conversaciones. Actualiza la lista.";
 "unknownThreads" = "Falta el estado de algunas conversaciones. Actualiza para ver cuáles siguen abiertas.";
 "resolved" = "Resuelta";
 "resolve" = "Resolver en GitHub";

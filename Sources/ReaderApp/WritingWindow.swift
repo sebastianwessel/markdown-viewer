@@ -46,7 +46,7 @@ final class WritingWindow: NSObject, NSTextViewDelegate {
     let directory: URL?
     var writingNotes: WritingNotes?
 
-    private func detachNotes() {
+    func detachNotes() {
         guard let writingNotes else { return }
         writingNotes.disconnect()
         self.writingNotes = nil

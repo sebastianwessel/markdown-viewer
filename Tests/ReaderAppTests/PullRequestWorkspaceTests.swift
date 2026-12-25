@@ -338,7 +338,9 @@ final class PullRequestWorkspaceTests: XCTestCase {
             let action = try XCTUnwrap(buttons.first { $0.title == pullRequestString("checkoutAction") })
             let title = cached ? pullRequestString("commentsButton") : gitHubReviewString("Compare")
             let primary = try XCTUnwrap(buttons.first { $0.title == title })
-            let progress = try XCTUnwrap(controls.compactMap { $0 as? NSProgressIndicator }.first)
+            let indicators = controls.compactMap { $0 as? NSProgressIndicator }
+            XCTAssertEqual(indicators.count, 1)
+            let progress = try XCTUnwrap(indicators.first)
             let mode = try XCTUnwrap(controls.compactMap { $0 as? NSSegmentedControl }.first)
             let picker = try XCTUnwrap(controls.compactMap { $0 as? NSPopUpButton }.first)
             let field = try XCTUnwrap(
@@ -723,6 +725,7 @@ final class PullRequestWorkspaceTests: XCTestCase {
         } catch GitHubReviewError.stale {}
         let resolved = try await client.feedback(target())
         XCTAssertEqual(resolved.openCount, 0)
+        XCTAssertNil(resolved.refreshWarning)
         XCTAssertEqual(resolved.matching("", openOnly: true).count, 0)
         try await client.changeResolution(of: root, in: resolved)
         XCTAssertTrue(try XCTUnwrap(checkout.mutations.last).contains("result: unresolveReviewThread("))
@@ -737,6 +740,7 @@ final class PullRequestWorkspaceTests: XCTestCase {
         let fallback = try await client.feedback(target())
         XCTAssertEqual(fallback.items.count, 1)
         XCTAssertNil(fallback.openCount)
+        XCTAssertEqual(fallback.refreshWarning, pullRequestString("unknownThreads"))
         XCTAssertEqual(fallback.matching("", openOnly: true).count, 1)
         checkout.graphAvailable = true
         checkout.threadHead = otherID

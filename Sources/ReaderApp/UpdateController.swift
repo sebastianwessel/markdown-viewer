@@ -8,6 +8,7 @@
     @MainActor
     final class UpdateController: NSObject, NSMenuItemValidation {
         static let changed = Notification.Name("UpdateController.changed")
+        static let homebrewUpgrade = "brew upgrade --cask sebastianwessel/tap/markdown-viewer"
         private static let enabledKey = "AutomaticallyCheckForUpdates"
         private static let lastCheckKey = "LastUpdateCheck"
         private let defaults: UserDefaults
@@ -155,8 +156,7 @@
                 alert.informativeText = String(
                     format: updateString(download == nil ? "unverified" : "offer"), installed)
                 if download != nil {
-                    alert.accessoryView = CopyableAlertValue(
-                        "brew upgrade --cask sebastianwessel/tap/markdown-viewer", command: true)
+                    alert.accessoryView = CopyableAlertValue(Self.homebrewUpgrade, command: true)
                     alert.addButton(withTitle: updateString("download"))
                 }
                 alert.addButton(withTitle: updateString("notes"))

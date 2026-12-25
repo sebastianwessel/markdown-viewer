@@ -37,7 +37,75 @@ final class IntegrityRepairTests: XCTestCase {
             "Discard at least 42% after 8 days.")
     }
 
-    func testApprovedLinkRetainsTargetAndRejectsAReplacementBeforeDrafting() throws {
+    private func reviewLink(
+        _ preview: IntegrityRepairPreview, inspect: (NSWindow) async throws -> Void
+    ) async throws {
+        let host = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 400, height: 610),
+            styleMask: [.titled], backing: .buffered, defer: false)
+        host.isReleasedWhenClosed = false
+        host.center()
+        host.makeKeyAndOrderFront(nil)
+        defer { host.close() }
+        let display = Task { await preview.present(in: host) }
+        try await settle { host.attachedSheet != nil }
+        let sheet = try XCTUnwrap(host.attachedSheet)
+        defer { if sheet.sheetParent === host { host.endSheet(sheet, returnCode: .cancel) } }
+        try await inspect(sheet)
+        host.endSheet(sheet, returnCode: .cancel)
+        let response = await display.value
+        XCTAssertEqual(response, .cancel)
+    }
+
+    func testChoosingALinkTargetKeepsTheOriginalLabelAndUsesOnlyTheChosenFile() async throws {
+        try XCTSkipUnless(CGSessionCopyCurrentDictionary() != nil, "Requires a window session")
+        _ = NSApplication.shared
+        let root = try folder()
+        let guide = root.appendingPathComponent("Collection.md")
+        let text = Data("Read [[Opening hours|our hours]] before planning a visit.".utf8)
+        try text.write(to: guide)
+        func addPage(_ location: String, _ hours: String) throws -> URL {
+            let folder = root.appendingPathComponent(location, isDirectory: true)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+            let url = folder.appendingPathComponent("Opening hours.md")
+            try Data("# \(location) branch\n\n\(hours)".utf8).write(to: url)
+            return url
+        }
+        let north = try addPage("North", "Open weekdays from 9 am to 5 pm.")
+        let south = try addPage("South", "Open daily from noon to 6 pm.")
+        let report = try KnowledgeIntegrity.check(
+            root: root, changes: [.init(url: south, before: nil, after: try Data(contentsOf: south))])
+        let issue = try XCTUnwrap(report.issues.first { $0.kind == .ambiguous })
+        let repair = IntegrityRepair(issue: issue, report: report)
+        XCTAssertEqual(repair.options.count, 2)
+        let preview = IntegrityRepairPreview(plan: repair)
+        XCTAssertNil(preview.choice)
+        XCTAssertFalse(preview.canApply)
+        XCTAssertEqual(
+            repair.options.map(\.origin),
+            [
+                .link(.init(url: north, section: nil)), .link(.init(url: south, section: nil)),
+            ])
+        try await reviewLink(preview) { sheet in
+            let form = try XCTUnwrap(sheet.contentView)
+            try await settle { form.bounds.height < preview.sizing.maximumHeight }
+            try await captureExploreWindow(sheet, named: "repair-link-targets")
+            let initial = form.bounds.height
+            preview.choose(0)
+            XCTAssertTrue(preview.canApply)
+            XCTAssertEqual(preview.draftCount, 1)
+            try await settle { form.bounds.height > initial }
+            preview.choose(1)
+            let change = try XCTUnwrap(repair.prepare(1, wording: preview.selected).first)
+            XCTAssertEqual(change.expected, "Read [[South/Opening hours.md|our hours]] before planning a visit.")
+            XCTAssertEqual(change.support[south], try Data(contentsOf: south))
+            XCTAssertNil(change.support[north])
+            try await captureExploreWindow(sheet, named: "repair-link-choice")
+        }
+        XCTAssertEqual(try Data(contentsOf: guide), text)
+    }
+
+    func testApprovedLinkRetainsTargetAndRejectsAReplacementBeforeDrafting() async throws {
         try XCTSkipUnless(CGSessionCopyCurrentDictionary() != nil, "Requires a window session")
         _ = NSApplication.shared
         let root = try folder()
@@ -56,6 +124,10 @@ final class IntegrityRepairTests: XCTestCase {
         let repair = IntegrityRepair(issue: try XCTUnwrap(report.issues.first), report: report)
         let preview = IntegrityRepairPreview(plan: repair)
         let index = try XCTUnwrap(preview.choice)
+        try await reviewLink(preview) { sheet in
+            XCTAssertTrue(preview.canApply)
+            try await captureExploreWindow(sheet, named: "repair-moved-target")
+        }
         let approved = try repair.prepare(index, wording: preview.selected)
         XCTAssertEqual(approved.first?.support[moved], instructions)
         XCTAssertEqual(approved.first?.expected, "[Entry](South.md)")
@@ -105,10 +177,12 @@ final class IntegrityRepairTests: XCTestCase {
         XCTAssertNil(preview.choice)
         let choice = try XCTUnwrap(repair.options.firstIndex { $0.edits.count == 2 })
         preview.choose(choice)
+        XCTAssertEqual(preview.draftCount, 2)
         let prepared = try repair.prepare(choice, wording: preview.selected)
         XCTAssertEqual(Set(prepared.compactMap { $0.draft.fileURL }), Set(files.dropFirst()))
         XCTAssertTrue(prepared.allSatisfy { Data($0.expected.utf8) == next })
         preview.excluded[choice] = [1]
+        XCTAssertEqual(preview.draftCount, 1)
         XCTAssertEqual(try repair.prepare(choice, wording: preview.selected).count, 1)
         for file in files.dropFirst() { XCTAssertEqual(try Data(contentsOf: file), prior) }
     }

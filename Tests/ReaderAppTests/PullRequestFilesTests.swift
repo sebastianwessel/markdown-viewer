@@ -302,7 +302,9 @@ final class PullRequestFilesTests: XCTestCase {
         }
         // A visible review presents the busy alert. Dismiss it before retrying the edit.
         XCTAssertNil(tab.writer)
-        reviewWindow.endSheet(try XCTUnwrap(reviewWindow.attachedSheet))
+        let busy = try XCTUnwrap(reviewWindow.attachedSheet)
+        try await captureExploreWindow(busy, named: "pull-busy-file")
+        reviewWindow.endSheet(busy)
         for _ in 0..<100 where reviewWindow.attachedSheet != nil {
             try await Task.sleep(for: .milliseconds(20))
         }
@@ -347,7 +349,24 @@ final class PullRequestFilesTests: XCTestCase {
         XCTAssertEqual(writer.editor.selectedRange(), cursor)
         XCTAssertTrue(writer.editor.string.contains("Revised"))
         XCTAssertEqual(try Data(contentsOf: edit.url), Data(plan.utf8))
-        if let sheet = origin.window?.attachedSheet { origin.window?.endSheet(sheet) }
+        let conflict = try XCTUnwrap(reviewWindow.attachedSheet)
+        try await captureExploreWindow(conflict, named: "pull-open-draft")
+        func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+        let controls = descendants(try XCTUnwrap(conflict.contentView))
+        XCTAssertTrue(
+            controls.compactMap { ($0 as? NSTextField)?.stringValue }.contains {
+                $0.contains("Plan.md") && $0.contains("#42")
+            })
+        let actions = controls.compactMap { $0 as? NSButton }
+        XCTAssertTrue(actions.contains { $0.title == reviewString("Cancel") && $0.keyEquivalent == "\u{1b}" })
+        try XCTUnwrap(actions.first { $0.title == flowString("goDraft") }).performClick(nil)
+        for _ in 0..<100 where reviewWindow.attachedSheet != nil {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertNil(reviewWindow.attachedSheet)
+        XCTAssertTrue(writer.reviewComment === bar)
+        XCTAssertEqual(writer.editor.selectedRange(), cursor)
+        XCTAssertTrue(writer.editor.string.contains("Revised"))
         let saved = await withCheckedContinuation { result in
             writer.save(asCopy: false) { result.resume(returning: $0) }
         }
@@ -363,6 +382,7 @@ final class PullRequestFilesTests: XCTestCase {
             XCTFail("Reused feedback after disk changed")
             return nil
         }
+        try await captureExploreWindow(XCTUnwrap(reviewWindow.attachedSheet), named: "pull-file-changed")
         XCTAssertEqual(try Data(contentsOf: index), before)
     }
 
@@ -425,6 +445,36 @@ final class PullRequestFilesTests: XCTestCase {
 #if !APP_STORE
     extension PullRequestFilesTests {
         @MainActor
+        func testBranchConfirmationDistinguishesDownloadFromChangingProjectFiles() async throws {
+            _ = NSApplication.shared
+            let (_, source, _) = try await localFeedback()
+            let branch = "team/documentation/prepare-the-monthly-regional-report-for-the-night-shift"
+            let pull = GitHubReviewClient.Pull(
+                number: source.pull.number, title: source.pull.title, state: source.pull.state,
+                head: .init(ref: branch, sha: source.pull.head.sha, repo: source.pull.head.repo), base: source.pull.base
+            )
+            for current in [true, false] {
+                let preview = PullCheckout(
+                    root: root, repository: "editor/docs", pull: pull, login: "alice",
+                    currentBranch: current ? branch : "main",
+                    currentHead: current ? pull.head.sha : pull.base.sha,
+                    localHead: current ? pull.head.sha : nil, needsFetch: true)
+                let alert = PullBranchAction.confirmation(preview)
+                alert.layout()
+                try await captureAlert(alert, named: current ? "pull-download" : "pull-create-branch")
+                XCTAssertEqual(alert.buttons.first?.title, pullRequestString(current ? "fetchPR" : "switchPR"))
+                XCTAssertEqual(alert.buttons.first?.keyEquivalent, "\r")
+                let context = try XCTUnwrap(alert.accessoryView as? NSTextField)
+                XCTAssertTrue(context.isSelectable)
+                XCTAssertTrue(context.stringValue.contains(branch))
+                XCTAssertTrue(context.stringValue.contains("editor/docs · @alice"))
+                XCTAssertEqual(alert.buttons.last?.keyEquivalent, "\u{1b}")
+                XCTAssertTrue(alert.informativeText.contains(pullRequestString("fetchPRDetail")))
+                XCTAssertEqual(alert.informativeText.contains(pullRequestString("switchPRNew")), !current)
+            }
+        }
+
+        @MainActor
         func testCheckingOutFromCurrentCommentIsExplicitAndCarriesTheLocation() async throws {
             _ = NSApplication.shared
             try XCTSkipIf(CGSessionCopyCurrentDictionary() == nil, "Requires a logged-in macOS desktop.")
@@ -476,9 +526,19 @@ final class PullRequestFilesTests: XCTestCase {
                 })
             XCTAssertFalse(action.isHiddenOrHasHiddenAncestor)
             XCTAssertTrue(try XCTUnwrap(list()).canCheckOut)
+            let warning = pullRequestString("partialThreads")
+            XCTAssertEqual(list()?.comments.refreshWarning, warning)
+            let messages = descendants(content).compactMap { ($0 as? NSTextField)?.stringValue }
+            XCTAssertTrue(messages.contains(warning))
+            XCTAssertFalse(messages.contains(gitHubReviewString("incomplete")))
+            XCTAssertFalse(messages.contains(pullRequestString("unknownThreads")))
+            try await captureExploreWindow(panel, named: "pull-before-switch")
             for cancel in [true, false] {
                 if cancel { action.performClick(nil) } else { try XCTUnwrap(list()?.edit)(item) }
                 try await wait { panel.attachedSheet != nil }
+                if cancel {
+                    try await captureExploreWindow(XCTUnwrap(panel.attachedSheet), named: "pull-switch")
+                }
                 let confirmation = try XCTUnwrap(panel.attachedSheet?.contentView)
                 let fields = descendants(confirmation).compactMap { $0 as? NSTextField }.map(\.stringValue).joined()
                 XCTAssertTrue(fields.contains("topic"))

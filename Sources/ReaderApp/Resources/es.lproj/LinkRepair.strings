@@ -1,6 +1,9 @@
 "moved" = "Actualizar los enlaces a «%@» tras cambiar el nombre a «%@».";
 "partial" = "Solo se pudo comprobar parte de la carpeta.";
-"busy" = "Termina de editar estos archivos o déjalos sin seleccionar — %@";
+"busy" = "Estos archivos se están editando y no se modificarán — %@";
+"allBusy" = "Termina de editar estos archivos y vuelve a comprobar la carpeta — %@";
+"which" = "¿A dónde debe llevar este enlace?";
+"updated" = "Enlace actualizado";
 "stale" = "Las fuentes han cambiado. Revisa los enlaces actualizados antes de abrir los borradores.";
 "unavailable" = "No se pudieron actualizar algunos enlaces. Comprueba los archivos en su carpeta.";
 "noPreview" = "Los archivos han cambiado. Ya no hay cambios en los enlaces que revisar.";

@@ -68,12 +68,13 @@ final class AssistantProposalReview: ObservableObject {
     }
     var isCheckpoint: Bool { checkpoint != nil }
 
-    init(files: [File], summary: String, selected: Set<Int>) {
+    init(files: [File], summary: String, selected: Set<Int>, warning: String? = nil) {
         revision = UUID()
         self.files = files
         reviewingLinks = true
         self.summary = summary
         self.selected = selected
+        unmatchedNotice = warning
     }
 
     init(changes: [AssistantCheckpoint.Change], document: URL) {

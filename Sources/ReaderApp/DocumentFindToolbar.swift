@@ -106,6 +106,20 @@ private final class FindCell: NSSearchFieldCell {
     }
 }
 
+/// Both the native button and Find command can expand the search field
+/// before AppKit assigns its editor. Request focus in the same interaction
+/// so a deferred selection can't take it back after Escape.
+@MainActor
+private final class DocumentSearchItem: NSSearchToolbarItem {
+    override func beginSearchInteraction() {
+        super.beginSearchInteraction()
+        guard isVisible, searchField.isEnabled, searchField.currentEditor() == nil,
+            let window = searchField.window, window.attachedSheet == nil
+        else { return }
+        window.makeFirstResponder(searchField)
+    }
+}
+
 @MainActor
 final class DocumentFindToolbar: NSObject, NSSearchFieldDelegate {
     private let target: () -> NSTextView?
@@ -129,10 +143,12 @@ final class DocumentFindToolbar: NSObject, NSSearchFieldDelegate {
         }
     }
 
-    var expansionWidth: CGFloat {
-        guard focused, let toolbarItem else { return 0 }
-        return max(0, toolbarItem.preferredWidthForSearchField - ReaderChrome.actionSize)
-    }
+    // Even when it loses focus, AppKit can keep the placeholder expanded.
+    private static let preferredWidth: CGFloat = 208
+    static var additionalWidth: CGFloat { max(0, preferredWidth - ReaderChrome.actionSize) }
+
+    var expansionWidth: CGFloat { focused ? Self.additionalWidth : 0 }
+
     private var previousQuery = ""
     private weak var previousTarget: NSTextView?
     private var countTask: Task<Void, Never>?
@@ -151,16 +167,15 @@ final class DocumentFindToolbar: NSObject, NSSearchFieldDelegate {
         field.stringValue = toolbarItem?.searchField.stringValue ?? previousQuery
         field.setAccessibilityLabel(label)
         field.maximumRecents = 0
-        let preferredWidth: CGFloat = 208
-        field.widthAnchor.constraint(lessThanOrEqualToConstant: preferredWidth).isActive = true
+        field.widthAnchor.constraint(lessThanOrEqualToConstant: Self.preferredWidth).isActive = true
         field.target = self
         field.action = #selector(search(_:))
         field.delegate = self
-        let item = NSSearchToolbarItem(itemIdentifier: identifier)
+        let item = DocumentSearchItem(itemIdentifier: identifier)
         item.label = label
         item.paletteLabel = label
         item.toolTip = "\(label) (⌘F)"
-        item.preferredWidthForSearchField = preferredWidth
+        item.preferredWidthForSearchField = Self.preferredWidth
         item.searchField = field
         searchIcon = (field.cell as? NSSearchFieldCell)?.searchButtonCell?.image
         item.visibilityPriority = .high
@@ -232,8 +247,6 @@ final class DocumentFindToolbar: NSObject, NSSearchFieldDelegate {
                 text.window?.contentView?.superview?.layoutSubtreeIfNeeded()
             }
             focused = true
-            // AppKit selects the field when the expansion completes. Selecting
-            // it again mid-animation can pull focus back after Escape.
             item.beginSearchInteraction()
             if !item.isVisible && field.currentEditor() == nil { restoreToolbar() }
         } else {
@@ -270,8 +283,10 @@ final class DocumentFindToolbar: NSObject, NSSearchFieldDelegate {
             previousTarget = nil
             invalidateCount()
             showResult(found: true)
-            toolbarItem?.endSearchInteraction()
+            // Restore the document controls before AppKit measures how much
+            // space is left for the inactive search field.
             restoreToolbar()
+            toolbarItem?.endSearchInteraction()
             if let text = target() { text.window?.makeFirstResponder(text) }
         default: return false
         }

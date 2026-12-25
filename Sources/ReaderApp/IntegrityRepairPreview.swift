@@ -43,6 +43,16 @@ final class IntegrityRepairPreview: ObservableObject {
         }
     }
 
+    var draftCount: Int {
+        guard let choice else { return 0 }
+        return Set(selected.keys.map { plan.options[choice].edits[$0].source.url }).count
+    }
+
+    var isLinkRepair: Bool {
+        if case .link = plan.options.first?.origin { return true }
+        return false
+    }
+
     func present(in host: NSWindow) async -> NSApplication.ModalResponse {
         sheet.title = knowledgeString("fix")
         sizing.install(
@@ -69,7 +79,12 @@ final class IntegrityRepairPreview: ObservableObject {
 
         private func choiceLabel(_ option: IntegrityRepair.Option) -> (String, String) {
             switch option.origin {
-            case .link, .definition:
+            case .link(let target):
+                let path = target.address(relativeTo: plan.report.index.root)
+                if let section = target.section { return (section.title, path) }
+                let title = plan.report.index.library.pages[target.url]?.outline.headings.first?.title
+                return (path, title ?? plan.issue.related.first { $0.url == target.url }?.quote ?? "")
+            case .definition:
                 return (knowledgeString("fix"), option.edits[0].replacement)
             case .restore:
                 return (integrityAction("restore"), option.edits[0].replacement)
@@ -104,12 +119,9 @@ final class IntegrityRepairPreview: ObservableObject {
                 }
                 if enabled.wrappedValue {
                     Text(suggestionString("after")).font(.subheadline).bold()
-                    if plan.options[choice].origin == .link {
-                        Text(verbatim: edit.replacement).textSelection(.enabled)
-                    } else {
-                        TextField(suggestionString("after"), text: text, axis: .vertical)
-                            .lineLimit(1...10).textFieldStyle(.roundedBorder)
-                    }
+                    TextField(suggestionString("after"), text: text, axis: .vertical)
+                        .lineLimit(1...10).textFieldStyle(.roundedBorder)
+                        .accessibilityLabel(suggestionString("after") + " · " + name(edit.source))
                 }
             }.frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -118,8 +130,16 @@ final class IntegrityRepairPreview: ObservableObject {
             VStack(alignment: .leading, spacing: 0) {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
+                        if model.isLinkRepair {
+                            VStack(alignment: .leading, spacing: ReaderChrome.gap) {
+                                Label(name(plan.issue.source), systemImage: "doc.text")
+                                    .font(.headline).accessibilityAddTraits(.isHeader)
+                                Text(verbatim: plan.issue.source.quote).textSelection(.enabled)
+                            }
+                        }
                         if plan.options.count > 1 {
-                            Text(integrityAction("which")).font(.title3).bold()
+                            Text(model.isLinkRepair ? repairString("which") : integrityAction("which"))
+                                .font(.title3).bold().accessibilityAddTraits(.isHeader)
                             ForEach(plan.options.indices, id: \.self) { i in
                                 let label = choiceLabel(plan.options[i])
                                 let selected = model.choice == i
@@ -129,9 +149,17 @@ final class IntegrityRepairPreview: ObservableObject {
                                     HStack(alignment: .top, spacing: ReaderChrome.gap) {
                                         Image(systemName: selected ? "checkmark.circle.fill" : "circle")
                                             .foregroundStyle(selected ? Color.accentColor : .secondary)
+                                            .accessibilityHidden(true)
                                         VStack(alignment: .leading) {
-                                            Text(verbatim: label.0).font(.subheadline).foregroundStyle(.secondary)
-                                            Text(verbatim: label.1).fixedSize(horizontal: false, vertical: true)
+                                            Text(verbatim: label.0)
+                                                .font(model.isLinkRepair ? .headline : .subheadline)
+                                                .foregroundStyle(model.isLinkRepair ? Color.primary : .secondary)
+                                                .fixedSize(horizontal: false, vertical: true)
+                                            if !label.1.isEmpty {
+                                                Text(verbatim: label.1)
+                                                    .foregroundStyle(model.isLinkRepair ? Color.secondary : .primary)
+                                                    .fixedSize(horizontal: false, vertical: true)
+                                            }
                                         }
                                     }.frame(maxWidth: .infinity, alignment: .leading).padding(10)
                                         .background(
@@ -141,8 +169,27 @@ final class IntegrityRepairPreview: ObservableObject {
                                             in: RoundedRectangle(cornerRadius: 10)
                                         )
                                         .contentShape(Rectangle())
-                                }.buttonStyle(.plain).reviewHover().accessibilityAddTraits(selected ? .isSelected : [])
+                                }.buttonStyle(.plain).reviewHover()
+                                    .accessibilityLabel(
+                                        [label.0, label.1].filter { !$0.isEmpty }.joined(separator: " · ")
+                                    )
+                                    .accessibilityAddTraits(selected ? .isSelected : [])
                             }
+                        } else if model.isLinkRepair, let option = plan.options.first {
+                            let target = choiceLabel(option)
+                            Label {
+                                VStack(alignment: .leading) {
+                                    Text(verbatim: target.0).font(.headline)
+                                    if case .link(let destination) = option.origin, destination.section != nil {
+                                        Text(verbatim: target.1).foregroundStyle(.secondary)
+                                    }
+                                }
+                            } icon: {
+                                Image(systemName: "link")
+                            }
+                            .accessibilityLabel(
+                                [reviewBriefString("Link target"), target.0, target.1]
+                                    .filter { !$0.isEmpty }.joined(separator: " · "))
                         } else if plan.options.first?.origin == .definition, let evidence = plan.issue.related.first {
                             Text(knowledgeFixString("check")).font(.headline)
                             Text(verbatim: name(evidence)).font(.subheadline).foregroundStyle(.secondary)
@@ -152,9 +199,17 @@ final class IntegrityRepairPreview: ObservableObject {
                             Text(integrityAction("restore")).font(.headline)
                         }
                         if let choice = model.choice {
-                            ForEach(plan.options[choice].edits.indices, id: \.self) { id in
-                                if plan.options.count > 1 || id > 0 { Divider() }
-                                amendment(plan.options[choice].edits[id], choice: choice, id: id)
+                            if model.isLinkRepair {
+                                Divider()
+                                VStack(alignment: .leading, spacing: ReaderChrome.gap) {
+                                    Text(repairString("updated")).font(.headline).accessibilityAddTraits(.isHeader)
+                                    Text(verbatim: plan.options[choice].edits[0].replacement).textSelection(.enabled)
+                                }
+                            } else {
+                                ForEach(plan.options[choice].edits.indices, id: \.self) { id in
+                                    if plan.options.count > 1 || id > 0 { Divider() }
+                                    amendment(plan.options[choice].edits[id], choice: choice, id: id)
+                                }
                             }
                             Text(proposalReviewString("hint")).font(.callout).foregroundStyle(.secondary)
                         }
@@ -183,9 +238,12 @@ final class IntegrityRepairPreview: ObservableObject {
         private var commands: some View {
             HStack {
                 Button(reviewString("Cancel")) { model.close(.cancel) }.keyboardShortcut(.cancelAction)
-                Button(suggestionString("accept")) { model.close(.OK) }
-                    .buttonStyle(.borderedProminent)
-                    .keyboardShortcut(.defaultAction).disabled(!model.canApply)
+                let count = model.draftCount
+                Button(count > 1 ? proposalReviewString("apply", count) : proposalReviewString("draft")) {
+                    model.close(.OK)
+                }
+                .buttonStyle(.borderedProminent)
+                .keyboardShortcut(.defaultAction).disabled(!model.canApply)
             }
         }
     }

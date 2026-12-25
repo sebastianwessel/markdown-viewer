@@ -430,8 +430,10 @@ final class ReviewWorkspaceTests: XCTestCase {
 
     func testTrackedEvidenceFitsNarrowHistoryAndDoesNotEnterFollowUp() async throws {
         _ = NSApplication.shared
-        let folder = try makeFolder()
-        defer { try? FileManager.default.removeItem(at: folder) }
+        let root = try makeFolder()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let folder = root.appendingPathComponent("Team handbook")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
         let question = try request(in: folder, file: "procedure.md", comment: "Can the auditor approve?")
         let policy = folder.appendingPathComponent("internal.md")
         try Data("Only the auditor.".utf8).write(to: policy)
@@ -457,6 +459,22 @@ final class ReviewWorkspaceTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(action.visibleRect.width, try XCTUnwrap(action.image).size.width)
         XCTAssertFalse(workspace.canExport(to: policy))
         defer { panel.orderOut(nil) }
+        let date = try XCTUnwrap(
+            descendants(NSTextField.self, in: content).first {
+                $0.stringValue == checkpoint.created.formatted(date: .numeric, time: .shortened)
+            })
+        XCTAssertFalse(date.isHiddenOrHasHiddenAncestor)
+        XCTAssertFalse(descendants(NSPopUpButton.self, in: content).contains { !$0.isHiddenOrHasHiddenAncestor })
+        XCTAssertTrue(try control(workspaceString("Next Unchecked")).isHiddenOrHasHiddenAncestor)
+        let list = try XCTUnwrap(descendants(ReviewWorkspaceList.self, in: content).first)
+        let row = try XCTUnwrap(
+            list.view(atColumn: 0, row: list.selectedRow, makeIfNecessary: true) as? NSTableCellView)
+        let prompt = try XCTUnwrap(row.textField)
+        XCTAssertEqual(prompt.stringValue, question.note.comment)
+        XCTAssertGreaterThan(prompt.bounds.height, NSTextField(labelWithString: prompt.stringValue).fittingSize.height)
+        let detail = try XCTUnwrap(descendants(NSTextField.self, in: row).first { $0 !== prompt })
+        XCTAssertEqual(prompt.frame.minX, detail.frame.minX)
+        XCTAssertFalse(prompt.frame.intersects(detail.frame))
         try await captureExploreWindow(panel, named: "review-history-compact")
         try press(control(workspaceString("Follow-up")))
         XCTAssertTrue(action.isHiddenOrHasHiddenAncestor)
@@ -472,8 +490,10 @@ final class ReviewWorkspaceTests: XCTestCase {
 
     func testHistoryChecksEvidenceDecisionsAndFollowUp() async throws {
         _ = NSApplication.shared
-        let folder = try makeFolder()
-        defer { try? FileManager.default.removeItem(at: folder) }
+        let root = try makeFolder()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let folder = root.appendingPathComponent("Team handbook")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
         let first = try request(in: folder, file: "guide.md", comment: "Fix the command")
         let second = try request(in: folder, file: "readme.md", comment: "Clarify the default")
         let store = ReviewCheckpointStore(root: folder, directory: folder)
@@ -539,6 +559,10 @@ final class ReviewWorkspaceTests: XCTestCase {
         XCTAssertFalse(history.visibleRect.isEmpty)
         XCTAssertNotNil(history.selectedItem)
         XCTAssertFalse(history.isHiddenOrHasHiddenAncestor)
+        XCTAssertFalse(history.title.isEmpty)
+        XCTAssertEqual(history.selectedItem?.subtitle, first.url.lastPathComponent)
+        defer { panel.orderOut(nil) }
+        try await captureExploreWindow(panel, named: "review-history-picker")
         XCTAssertGreaterThanOrEqual(preview.visibleRect.height, try XCTUnwrap(preview.font).pointSize)
         XCTAssertTrue(preview.string.contains("Updated 🦊"))
         XCTAssertTrue(preview.string.contains("Visible 🦊"))

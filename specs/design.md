@@ -6,6 +6,10 @@ The document is the largest and most legible surface. Readers can navigate to a 
 
 ## Keep the next step near its subject
 
+The first line names the comment or decision. A single destination uses one whole clickable row with an arrow, focus ring and hover feedback. A heading with independent choices stays plain. Put the original and revised wording below it with all the available width. Use the same comparison treatment in Notes and folder review.
+
+In a compact window leave the first folder control below the native tab strip, including after a resize. A full-height sidebar can use the space alongside the strip. A single review date is text. Offer a picker when the user has a choice.
+
 Let the label say which copy is open. A native tab normally needs just the filename. Add the nearest useful folder for a collision, the request number for a comparison beside a local copy, and Edited for an unsaved change. Leave paths out of the way until needed.
 
 Keep actions stable under the pointer. The colored band selects a change, and the comment control appears beside the hit. Leave a path to the button across a sloping band. Keep the selected change in sight after a title wraps. Show validation at the affected field and reserve the primary action for the next available step.

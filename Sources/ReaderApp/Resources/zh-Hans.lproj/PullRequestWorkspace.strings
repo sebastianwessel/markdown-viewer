@@ -58,6 +58,7 @@
 "publishFailed" = "无法创建拉取请求。请检查账号、分支和写入权限。关闭前请拷贝描述内容。";
 "createHelp" = "直接创建需要登录 GitHub CLI，并保持分支为最新。请推送你的分支并获取默认分支，或在浏览器中继续。";
 "openOnly" = "仅未解决的讨论（%ld）";
+"partialThreads" = "部分评论和讨论状态未能加载。请刷新以查看最新反馈。";
 "unknownThreads" = "部分讨论的状态暂不可用。请刷新以查看哪些讨论尚未解决。";
 "resolved" = "已解决";
 "resolve" = "在 GitHub 上标记为已解决";

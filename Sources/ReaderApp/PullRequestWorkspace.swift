@@ -1,4 +1,5 @@
 import AppKit
+import ReaderRendering
 import SwiftUI
 
 func pullRequestString(_ key: String) -> String {
@@ -36,8 +37,8 @@ final class PullRequestWorkspace: NSObject, NSTextFieldDelegate, NSWindowDelegat
         trackingMode: .selectOne, target: nil, action: nil)
     private let picker = NSPopUpButton(frame: .zero, pullsDown: true)
     private let detail = NSTextField(labelWithString: "")
-    private let progress = NSProgressIndicator.smallSpinner()
-    private let status = NSTextField(wrappingLabelWithString: "")
+    private let status = ReviewStatusLine(
+        width: 520 - ReaderChrome.actionSize - ReaderChrome.gap, outcomeIdentifier: "pullRequest.outcome")
     private let primary = NSButton(title: "", target: nil, action: nil)
     private let browser = NSButton(title: gitHubReviewString("Open on GitHub"), target: nil, action: nil)
     private let entry = NSStackView()
@@ -151,8 +152,6 @@ final class PullRequestWorkspace: NSObject, NSTextFieldDelegate, NSWindowDelegat
         detail.textColor = .secondaryLabelColor
         heading.lineBreakMode = .byTruncatingMiddle
         detail.lineBreakMode = .byTruncatingTail
-        status.preferredMaxLayoutWidth = 520
-        status.isSelectable = true
         input.placeholderString = pullRequestString("input")
         input.setAccessibilityLabel(pullRequestString("input"))
         input.delegate = self
@@ -176,7 +175,7 @@ final class PullRequestWorkspace: NSObject, NSTextFieldDelegate, NSWindowDelegat
         cancel.action = #selector(close)
         cancel.keyEquivalent = "\u{1b}"
         let buttons = ReviewSheetLayout.footer(
-            leading: [browser], progress: progress, cancel: cancel, primary: primary)
+            leading: [browser], cancel: cancel, primary: primary)
         entry.orientation = .horizontal
         entry.addArrangedSubview(input)
         entry.addArrangedSubview(picker)
@@ -230,7 +229,7 @@ final class PullRequestWorkspace: NSObject, NSTextFieldDelegate, NSWindowDelegat
 
     private func load() {
         heading.stringValue = pullRequestString("loading")
-        status.stringValue = ""
+        status.message = ""
         detail.stringValue = ""
         detail.lineBreakMode = .byTruncatingTail
         detail.toolTip = nil
@@ -240,9 +239,9 @@ final class PullRequestWorkspace: NSObject, NSTextFieldDelegate, NSWindowDelegat
             entry.isHidden = false
             panel.makeFirstResponder(input)
         }
-        progress.indicate(heading.stringValue)
+        status.indicate(heading.stringValue)
         discovery = Task {
-            defer { if !Task.isCancelled { progress.indicate(nil) } }
+            defer { if !Task.isCancelled { status.indicate(nil) } }
             do {
                 if action == .create {
                     let draft = try await client.preparePullRequest()
@@ -257,7 +256,12 @@ final class PullRequestWorkspace: NSObject, NSTextFieldDelegate, NSWindowDelegat
                     guard let verified, verified.repository == draft.repository,
                         verified.head.utf8.elementsEqual(draft.branch.utf8)
                     else {
-                        status.stringValue = pullRequestString("createHelp")
+                        status.message = pullRequestString("createHelp")
+                        if let content = panel.contentView {
+                            content.layoutSubtreeIfNeeded()
+                            panel.setContentSize(
+                                NSSize(width: content.bounds.width, height: content.fittingSize.height))
+                        }
                         enablePrimary()
                         return
                     }
@@ -266,7 +270,7 @@ final class PullRequestWorkspace: NSObject, NSTextFieldDelegate, NSWindowDelegat
                     heading.toolTip = heading.stringValue
                     detail.stringValue = "\(verified.head) → \(verified.base) · \(verified.headSHA.prefix(12))"
                     detail.toolTip = detail.stringValue
-                    status.stringValue = pullRequestString("publishHelp")
+                    status.message = pullRequestString("publishHelp")
                     panel.setContentSize(NSSize(width: 560, height: 460))
                     composer.display(verified)
                     primary.title = pullRequestString("publishPull")
@@ -320,7 +324,7 @@ final class PullRequestWorkspace: NSObject, NSTextFieldDelegate, NSWindowDelegat
                     guard input.stringValue.isEmpty else { return }
                     detail.stringValue = pullRequestString("finding")
                 }
-                progress.indicate(pullRequestString("finding"))
+                status.indicate(pullRequestString("finding"))
                 // HEAD is a convenience for suggestions, never a comparison endpoint.
                 let head = try? await client.git(["rev-parse", "--verify", "HEAD^{commit}"])
                 let available = try await client.openPulls(in: origin)
@@ -341,9 +345,9 @@ final class PullRequestWorkspace: NSObject, NSTextFieldDelegate, NSWindowDelegat
                 }
                 updateSelection()
                 if input.stringValue.isEmpty, matches.count > 1 {
-                    status.stringValue = gitHubReviewString("multiplePulls")
+                    status.message = gitHubReviewString("multiplePulls")
                 } else if input.stringValue.isEmpty && pulls.isEmpty {
-                    status.stringValue = localized("emptyPulls", table: "RepositoryNavigation")
+                    status.message = localized("emptyPulls", table: "RepositoryNavigation")
                 }
             } catch {
                 guard !Task.isCancelled else { return }
@@ -425,7 +429,7 @@ final class PullRequestWorkspace: NSObject, NSTextFieldDelegate, NSWindowDelegat
         primary.title = action == .open ? gitHubReviewString("Compare") : pullRequestString("commentsButton")
         primary.isEnabled = false
         browser.isHidden = true
-        status.stringValue = action == .open ? gitHubReviewString("compareHelp") : pullRequestString("commentsHelp")
+        status.showHint(action == .open ? gitHubReviewString("compareHelp") : pullRequestString("commentsHelp"))
         detail.stringValue = pullRequestString("manual")
         detail.toolTip = nil
         guard !text.isEmpty else { return clearIdentity() }
@@ -483,7 +487,7 @@ final class PullRequestWorkspace: NSObject, NSTextFieldDelegate, NSWindowDelegat
         panel.setContentSize(NSSize(width: 560, height: height))
     }
 
-    private func showComments(_ list: PullRequestComments) {
+    private func showComments(_ list: PullRequestComments, confirmation: String? = nil) {
         let token = UUID()
         displayedComments = token
         commentsUpdated?(list.target, list)
@@ -498,7 +502,13 @@ final class PullRequestWorkspace: NSObject, NSTextFieldDelegate, NSWindowDelegat
         primary.title = pullRequestString("refresh")
         enablePrimary()
         let offersEdit = editComment != nil && list.canPrepareLocalEdit
-        status.stringValue = list.help(canEdit: offersEdit)
+        if let warning = list.refreshWarning {
+            status.report([confirmation, warning].compactMap { $0 }.joined(separator: " "))
+        } else if let confirmation {
+            status.report(confirmation, outcome: .confirmed)
+        } else {
+            status.message = list.help(canEdit: offersEdit)
+        }
         guard list.hasMessages || !earlier.isEmpty else {
             comments.rootView = nil
             sizeForComments(false)
@@ -541,8 +551,7 @@ final class PullRequestWorkspace: NSObject, NSTextFieldDelegate, NSWindowDelegat
         cancelTasks()
         setBusy(true)
         comments.rootView?.canRespond = false
-        status.stringValue = pullRequestString(reply == nil ? "changingThread" : "sendingReply")
-        progress.indicate(status.stringValue)
+        status.working(pullRequestString(reply == nil ? "changingThread" : "sendingReply"))
         updatingThread = true
         cancel.isEnabled = false
         request = Task {
@@ -555,19 +564,19 @@ final class PullRequestWorkspace: NSObject, NSTextFieldDelegate, NSWindowDelegat
                 let result = try await client.updateDiscussion(item, in: list, reply: reply)
                 if let reply { replySession.drafts(for: list).sent(reply, to: item) }
                 try Task.checkCancellation()
-                progress.indicate(nil)
+                status.indicate(nil)
                 commentsGeneration = UUID()
                 if let latest = result.feedback {
-                    showComments(latest)
+                    showComments(latest, confirmation: result.message)
                 } else {
                     setBusy(false)
                     commentsUpdated?(list.target, nil)
+                    status.report(result.message)
                 }
-                status.stringValue = result.message
                 comments.rootView?.canRespond = result.feedback != nil
             } catch {
                 guard !Task.isCancelled else { return }
-                progress.indicate(nil)
+                status.indicate(nil)
                 setBusy(false)
                 let needsRefresh = [GitHubReviewError.uncertain, .stale].contains(error as? GitHubReviewError)
                 if needsRefresh {
@@ -578,7 +587,7 @@ final class PullRequestWorkspace: NSObject, NSTextFieldDelegate, NSWindowDelegat
                 }
                 comments.rootView?.canRespond = !needsRefresh
                 if let message = PullThreadUpdate.failure(error, reply: reply) {
-                    status.stringValue = message
+                    status.report(message)
                 } else {
                     showError(error, number: list.target.number)
                 }
@@ -638,12 +647,11 @@ final class PullRequestWorkspace: NSObject, NSTextFieldDelegate, NSWindowDelegat
         composer.freeze()
         primary.isEnabled = false
         cancel.isEnabled = false
-        status.stringValue = pullRequestString("publishing")
-        progress.indicate(status.stringValue)
+        status.working(pullRequestString("publishing"))
         request = Task {
             var editable = false
             defer {
-                progress.indicate(nil)
+                status.indicate(nil)
                 creatingPull = false
                 cancel.isEnabled = true
                 if editable {
@@ -660,20 +668,20 @@ final class PullRequestWorkspace: NSObject, NSTextFieldDelegate, NSWindowDelegat
             do {
                 let url = try await client.createPushedPullRequest(draft, title: title, body: body)
                 createdURL = url
-                status.stringValue = url.absoluteString
+                status.report(url.absoluteString, outcome: .confirmed)
                 browser.isHidden = false
             } catch GitHubReviewError.uncertain {
-                status.stringValue = pullRequestString("creationCheckGitHub")
+                status.report(pullRequestString("creationCheckGitHub"))
                 createdURL = URL(string: "https://github.com/\(draft.repository)/pulls")
                 browser.isHidden = false
             } catch GitHubReviewError.stale {
-                status.stringValue = GitHubReviewError.stale.message
+                status.report(GitHubReviewError.stale.message)
             } catch {
                 if let reason = GitHubReviewError.retryableReadMessage(error) {
                     editable = true
-                    status.stringValue = reason
+                    status.report(reason)
                 } else {
-                    status.stringValue = pullRequestString("publishFailed")
+                    status.report(pullRequestString("publishFailed"))
                 }
             }
         }
@@ -703,17 +711,16 @@ final class PullRequestWorkspace: NSObject, NSTextFieldDelegate, NSWindowDelegat
     ) {
         cancelTasks()
         setBusy(true)
-        let previous = status.stringValue
+        let previous = status.message
         let loading = action == .comments && comment == nil
-        status.stringValue =
+        status.working(
             switchBranch
             ? pullRequestString("checkingPRBranch")
-            : loading ? pullRequestString("loadingComments") : gitHubReviewString("Checking the current revision…")
-        progress.indicate(status.stringValue)
+                : loading ? pullRequestString("loadingComments") : gitHubReviewString("Checking the current revision…"))
         request = Task {
             defer {
                 if !Task.isCancelled {
-                    progress.indicate(nil)
+                    status.indicate(nil)
                     switching = false
                     cancel.isEnabled = true
                 }
@@ -722,8 +729,7 @@ final class PullRequestWorkspace: NSObject, NSTextFieldDelegate, NSWindowDelegat
             do {
                 var current = comment
                 if downloadFirst, let listed {
-                    status.stringValue = handoffString("downloading")
-                    progress.indicate(status.stringValue)
+                    status.working(handoffString("downloading"))
                     try await client.downloadForComparison(listed)
                     try Task.checkCancellation()
                 }
@@ -735,12 +741,11 @@ final class PullRequestWorkspace: NSObject, NSTextFieldDelegate, NSWindowDelegat
                             verified = pull
                             switching = true
                             cancel.isEnabled = false
-                            status.stringValue = pullRequestString("switchingPR")
-                            progress.indicate(status.stringValue)
+                            status.working(pullRequestString("switchingPR"))
                         })
                     try Task.checkCancellation()
                     guard let result else {
-                        status.stringValue = previous
+                        status.message = previous
                         setBusy(false)
                         return
                     }
@@ -759,8 +764,8 @@ final class PullRequestWorkspace: NSObject, NSTextFieldDelegate, NSWindowDelegat
                         commentsUpdated?(list.target, list)
                         current = (list, .edit(refreshed))
                     } else {
-                        showComments(list)
-                        if switchBranch, list.isCheckedOut { showCurrentBranch(list.pull) }
+                        let changed = switchBranch && list.isCheckedOut
+                        showComments(list, confirmation: changed ? branchNotice(list.pull) : nil)
                         return
                     }
                 }
@@ -804,7 +809,7 @@ final class PullRequestWorkspace: NSObject, NSTextFieldDelegate, NSWindowDelegat
                     if let pull, pull.supportsCheckout(in: target.repository) {
                         showIdentity(pull)
                         download = pull
-                        status.stringValue = handoffString("downloadHelp")
+                        status.message = handoffString("downloadHelp")
                         primary.title = handoffString("download")
                         setBusy(false)
                         return
@@ -816,8 +821,7 @@ final class PullRequestWorkspace: NSObject, NSTextFieldDelegate, NSWindowDelegat
                     if action == .open { primary.title = gitHubReviewString("Compare") }
                 }
                 setBusy(false)
-                showError(error, number: target.number)
-                if let current { showCurrentBranch(current) }
+                showError(error, number: target.number, switchedTo: current)
             }
         }
     }
@@ -839,26 +843,30 @@ final class PullRequestWorkspace: NSObject, NSTextFieldDelegate, NSWindowDelegat
         } catch { showError(error) }
     }
 
-    private func showCurrentBranch(_ pull: GitHubReviewClient.Pull) {
-        status.stringValue = String(format: pullRequestString("switchedPR"), pull.head.ref) + " " + status.stringValue
+    private func branchNotice(_ pull: GitHubReviewClient.Pull) -> String {
+        String(format: pullRequestString("switchedPR"), pull.head.ref)
     }
 
-    private func showError(_ error: Error, number: Int? = nil) {
+    private func showError(
+        _ error: Error, number: Int? = nil, switchedTo current: GitHubReviewClient.Pull? = nil
+    ) {
+        let message: String
         if error as? GitHubReviewError == .missingRevisions, !checkout.isHidden, let number {
-            status.stringValue = String(format: pullRequestString("checkoutMissing"), number)
+            message = String(format: pullRequestString("checkoutMissing"), number)
         } else if let error = error as? PullCheckoutError {
-            status.stringValue = error.localizedDescription
+            message = error.localizedDescription
         } else if let error = error as? PullRequestWorkspaceError {
-            status.stringValue = pullRequestString(error.rawValue)
+            message = pullRequestString(error.rawValue)
         } else {
-            status.stringValue = (error as? GitHubReviewError ?? .cannotRead).message(for: number)
+            message = (error as? GitHubReviewError ?? .cannotRead).message(for: number)
         }
+        status.report([current.map(branchNotice), message].compactMap { $0 }.joined(separator: " "))
     }
 
     private func cancelTasks() {
         discovery?.cancel()
         request?.cancel()
-        progress.indicate(nil)
+        status.indicate(nil)
     }
 
     @objc private func close() {

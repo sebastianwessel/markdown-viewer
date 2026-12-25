@@ -3,7 +3,7 @@
 "downloading" = "正在下载并验证 Markdown Viewer %@…";
 "cancel" = "取消";
 "ready" = "已下载 Markdown Viewer %@";
-"install" = "ZIP 与 GitHub 上的校验和一致。这项检查无法验证发布者身份。\n\n请退出 Markdown Viewer。若从 GitHub 下载，请解压 ZIP，替换“应用程序”中的应用并重新打开。\n\n若通过 Homebrew 安装，请勿打开 ZIP，在“终端”中运行以下命令。\nbrew upgrade --cask sebastianwessel/tap/markdown-viewer";
+"install" = "ZIP 与 GitHub 上的校验和一致。这项检查无法验证发布者身份。\n\n请退出 Markdown Viewer。若从 GitHub 下载，请解压 ZIP，替换“应用程序”中的应用并重新打开。\n\n若通过 Homebrew 安装，请勿打开 ZIP，在“终端”中运行以下命令。";
 "reveal" = "在“访达”中显示";
 "later" = "稍后";
 "failed" = "无法下载更新";

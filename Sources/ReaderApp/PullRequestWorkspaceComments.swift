@@ -126,8 +126,16 @@ struct PullRequestComments {
         thread(for: item)?.isResolved != true && item.location(on: pull)?.previous == false
     }
 
+    /// A partial list and missing discussion states share a single recovery action.
+    var refreshWarning: String? {
+        let missingStatus = openCount == nil && login != nil && pull.state == "open" && !items.isEmpty
+        if conversation?.partial == true {
+            return missingStatus ? pullRequestString("partialThreads") : gitHubReviewString("incomplete")
+        }
+        return missingStatus ? pullRequestString("unknownThreads") : nil
+    }
+
     func help(canEdit: Bool) -> String {
-        if conversation?.partial == true { return gitHubReviewString("incomplete") }
         guard !items.isEmpty else {
             return hasMessages ? gitHubReviewString("conversation") : pullRequestString("empty")
         }
@@ -462,9 +470,6 @@ struct PullRequestCommentList: View {
                     Toggle(String(format: pullRequestString("openOnly"), count), isOn: $openOnly)
                         .toggleStyle(.checkbox).frame(maxWidth: .infinity, alignment: .leading)
                 }
-            } else if canRespond && comments.login != nil && comments.pull.state == "open" && !comments.items.isEmpty {
-                Text(pullRequestString("unknownThreads"))
-                    .font(.callout).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
             }
             let onlyThreads = openOnly && comments.openCount != nil
             let items = comments.matching(filter, openOnly: onlyThreads)

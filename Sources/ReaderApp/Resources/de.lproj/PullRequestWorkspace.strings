@@ -58,6 +58,7 @@
 "publishFailed" = "Pull Request konnte nicht erstellt werden. Prüfe Konto, Branch und Schreibrechte. Kopiere die Beschreibung vor dem Schließen.";
 "createHelp" = "Melde dich bei GitHub CLI an und aktualisiere die Branches. Pushe deinen Branch und hole den Standardbranch oder fahre im Browser fort.";
 "openOnly" = "Nur offene Diskussionen (%ld)";
+"partialThreads" = "Einige Kommentare und der Status mancher Diskussionen fehlen. Aktualisiere die Ansicht.";
 "unknownThreads" = "Der Status einiger Diskussionen fehlt. Aktualisiere die Ansicht, um offene Diskussionen zu sehen.";
 "resolved" = "Erledigt";
 "resolve" = "Auf GitHub erledigen";

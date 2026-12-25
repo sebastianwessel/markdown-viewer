@@ -54,6 +54,7 @@ final class ReviewWorkspace: NSWindowController, NSMenuItemValidation {
     private var payload: String { following ? text.string : selection.markdown }
     private let profiles = NSPopUpButton()
     private let dates = NSPopUpButton()
+    private let handoffDate = NSTextField(wrappingLabelWithString: "")
     private let list = ReviewWorkspaceList()
     private var aboveDecisions: NSLayoutConstraint!
     private var fullDetail: NSLayoutConstraint!
@@ -170,6 +171,8 @@ final class ReviewWorkspace: NSWindowController, NSMenuItemValidation {
         profiles.action = #selector(changeProfile)
         profiles.toolTip = workspaceString("Add a focus to the Markdown instructions")
         profiles.setAccessibilityLabel(profiles.toolTip)
+        dates.controlSize = .small
+        dates.font = .systemFont(ofSize: NSFont.systemFontSize(for: .small))
         dates.target = self
         dates.action = #selector(selectDate)
         dates.setAccessibilityLabel(workspaceString("Review history"))
@@ -272,9 +275,11 @@ final class ReviewWorkspace: NSWindowController, NSMenuItemValidation {
         bottom.boxType = .separator
         // Keep room for the review date even at the minimum width in German.
         // The folder and its handoff history occupy the same sidebar slot.
-        let sidebarHeading = NSStackView(views: [folder, dates])
+        handoffDate.font = .preferredFont(forTextStyle: .callout)
+        handoffDate.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        let sidebarHeading = NSStackView(views: [folder, handoffDate, dates])
         sidebarHeading.orientation = .vertical
-        sidebarHeading.alignment = .width
+        sidebarHeading.alignment = .leading
         sidebarHeading.spacing = 0
         let sidebarColumn = NSStackView(views: [sidebarHeading, scroll, all])
         sidebarColumn.orientation = .vertical
@@ -415,7 +420,7 @@ final class ReviewWorkspace: NSWindowController, NSMenuItemValidation {
         export.isHidden = !preview || empty
         send.isHidden = checking || onReturnFeedback == nil
         github.isHidden = checking || empty || onGitHub == nil || onReturnFeedback != nil
-        next.isHidden = preview || !ready
+        next.isHidden = preview || !ready || evidence.count < 2
         follow.isHidden = !checking || !ready
         follow.title = workspaceString(following ? "Back" : "Follow-up")
         copy.title = workspaceString(following ? "Copy Follow-up" : "Copy Markdown")
@@ -620,8 +625,17 @@ final class ReviewWorkspace: NSWindowController, NSMenuItemValidation {
     private func updateHistoryControls(available: Bool) {
         // Agent previews already identify their one file in the request list.
         folder.isHidden = available || onReturnFeedback != nil
-        for view in [dates, responses, trash] { view.isHidden = !available }
+        for view in [responses, trash] { view.isHidden = !available }
+        dates.isHidden = !available || history.count < 2
         dates.toolTip = available ? dates.selectedItem?.toolTip : nil
+        handoffDate.isHidden = !available || history.count != 1
+        if !handoffDate.isHidden, let checkpoint {
+            handoffDate.stringValue = checkpoint.created.formatted(date: .numeric, time: .shortened)
+            handoffDate.alignment = handoffDate.userInterfaceLayoutDirection == .rightToLeft ? .right : .left
+            handoffDate.toolTip = dates.toolTip
+            handoffDate.setAccessibilityLabel(workspaceString("Review history"))
+            handoffDate.setAccessibilityValue(dates.toolTip)
+        }
     }
 
     private func loadHistory(preferred: UUID?, request: UUID? = nil) {
@@ -670,9 +684,13 @@ final class ReviewWorkspace: NSWindowController, NSMenuItemValidation {
                     return
                 }
                 for entry in saved {
-                    let date = entry.created.formatted(date: .numeric, time: .standard)
+                    // Keep the entire timestamp on the button. Put the file in
+                    // the menu so reviews made close together remain distinct.
+                    let date = entry.created.formatted(
+                        .dateTime.year(.twoDigits).month(.twoDigits).day(.twoDigits).hour().minute().second())
                     let name = entry.items.first?.path ?? ""
-                    let item = NSMenuItem(title: "\(date) · \(name)", action: nil, keyEquivalent: "")
+                    let item = NSMenuItem(title: date, action: nil, keyEquivalent: "")
+                    item.subtitle = name
                     item.toolTip = entry.created.formatted(date: .abbreviated, time: .standard) + " · " + name
                     dates.menu?.addItem(item)
                 }

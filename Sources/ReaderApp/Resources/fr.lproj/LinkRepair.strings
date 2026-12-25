@@ -1,6 +1,9 @@
 "moved" = "Mettre à jour les liens vers « %@ » après son changement de nom en « %@ ».";
 "partial" = "Seule une partie du dossier a pu être vérifiée.";
-"busy" = "Terminez la modification de ces fichiers ou laissez-les décochés — %@";
+"busy" = "Ces fichiers sont en cours de modification et resteront inchangés — %@";
+"allBusy" = "Terminez de modifier ces fichiers, puis vérifiez à nouveau le dossier — %@";
+"which" = "Où doit mener ce lien ?";
+"updated" = "Lien mis à jour";
 "stale" = "Les sources ont changé. Vérifiez les liens actualisés avant d’ouvrir les brouillons.";
 "unavailable" = "Certains liens n’ont pas pu être mis à jour. Vérifiez les fichiers dans leur dossier.";
 "noPreview" = "Les fichiers ont changé. Il n’y a plus de liens à mettre à jour dans cet aperçu.";

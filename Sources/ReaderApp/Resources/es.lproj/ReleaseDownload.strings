@@ -3,7 +3,7 @@
 "downloading" = "Descargando y verificando Markdown Viewer %@…";
 "cancel" = "Cancelar";
 "ready" = "Markdown Viewer %@ descargado";
-"install" = "La suma de comprobación del ZIP coincide con la de GitHub. Esta verificación no confirma la identidad del desarrollador.\n\nSal de Markdown Viewer. Si la app viene de GitHub, descomprime el archivo, sustituye la app en Aplicaciones y vuelve a abrirla.\n\n¿La instalaste con Homebrew? Deja el ZIP sin abrir y ejecuta este comando en Terminal.\nbrew upgrade --cask sebastianwessel/tap/markdown-viewer";
+"install" = "La suma de comprobación del ZIP coincide con la de GitHub. Esta verificación no confirma la identidad del desarrollador.\n\nSal de Markdown Viewer. Si la app viene de GitHub, descomprime el archivo, sustituye la app en Aplicaciones y vuelve a abrirla.\n\n¿La instalaste con Homebrew? Deja el ZIP sin abrir y ejecuta este comando en Terminal.";
 "reveal" = "Mostrar en el Finder";
 "later" = "Más tarde";
 "failed" = "No se ha podido descargar la actualización";

@@ -426,9 +426,11 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
             child.translatesAutoresizingMaskIntoConstraints = false
             root.addSubview(child)
         }
+        let folderTop = folder.topAnchor.constraint(equalTo: root.safeAreaLayoutGuide.topAnchor, constant: 6)
+        folderTop.priority = .defaultHigh
         NSLayoutConstraint.activate([
             folder.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 12),
-            folder.topAnchor.constraint(equalTo: root.safeAreaLayoutGuide.topAnchor, constant: 6),
+            folderTop,
             folder.heightAnchor.constraint(equalToConstant: ReaderChrome.actionSize),
             fileScope.centerYAnchor.constraint(equalTo: folder.centerYAnchor),
             // The pop-up cell extends past its alignment rect on both sides.
@@ -444,7 +446,7 @@ final class ReviewSidebar: NSViewController, NSTableViewDataSource, NSTableViewD
             newDocumentButton.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -8),
             places.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 12),
             places.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -12),
-            places.topAnchor.constraint(equalTo: root.safeAreaLayoutGuide.topAnchor, constant: 10),
+            places.topAnchor.constraint(equalTo: folder.topAnchor, constant: 4),
             actions.topAnchor.constraint(equalTo: folder.bottomAnchor, constant: 6),
             actions.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 12),
             actions.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -12),

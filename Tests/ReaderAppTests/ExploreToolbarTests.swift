@@ -274,12 +274,21 @@ final class ExploreToolbarTests: XCTestCase {
         XCTAssertEqual(destinations.selectedIndex, 0)
         XCTAssertNil(owner.writer)
         try await captureExploreWindow(window, named: "explore-toolbar-selected")
+        func checkSelectionInView() throws {
+            window.contentView?.layoutSubtreeIfNeeded()
+            let line = try XCTUnwrap(owner.reader.verticalPosition(for: range))
+            XCTAssertEqual(text.selectedRange(), range)
+            XCTAssertFalse(text.isHiddenOrHasHiddenAncestor)
+            XCTAssertTrue((text.visibleRect.minY...text.visibleRect.maxY).contains(line))
+        }
+        try checkSelectionInView()
         window.setContentSize(NSSize(width: 835, height: 620))
         window.contentView?.superview?.layoutSubtreeIfNeeded()
         XCTAssertEqual(group.controlRepresentation, .expanded)
         XCTAssertTrue(group.subitems.allSatisfy { $0.image != nil && $0.title.isEmpty && !$0.label.isEmpty })
         XCTAssertEqual(group.selectedIndex, 0)
         try await captureExploreWindow(window, named: "explore-toolbar-compact")
+        try checkSelectionInView()
         let titlebar = try XCTUnwrap(window.standardWindowButton(.closeButton)?.superview)
         func mountedControls(_ root: NSView) -> [NSView] {
             if root.isHiddenOrHasHiddenAncestor || root.visibleRect.isEmpty { return [] }

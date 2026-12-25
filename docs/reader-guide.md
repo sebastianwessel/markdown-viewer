@@ -142,7 +142,9 @@ In a narrow window, click the current mode to choose Read, Edit or Compare. The 
 
 ### Follow comments while writing
 
-If the file has open notes, select **Notes** in Edit. Click a comment to select its passage. Turn off **Show highlights** for a clear page. Comments keep following the draft even while hidden. Add lines above a passage and its highlight moves with it. Edit the passage itself and the note shows **Passage changed** beside the original quote. Undo restores the previous state. If the passage disappears or its location is unclear, the note stays in the list without a jump.
+If the file has open notes, select **Notes** in Edit. Click anywhere on a card with an arrow to select its passage. **Passage changed** shows **Original** and **Draft** together, with the difference in bold when the wording is similar. Undo brings back the earlier wording. If a passage disappears or becomes ambiguous, its comment stays in the list without an arrow. Whole-document comments stay here too.
+
+Turn off **Show highlights** for a clear page. Comments still follow the text as you type. Resolve the last open comment in **Comments** and return to **Work** to keep editing the same draft.
 
 These indicators describe the current editing session. Saving keeps the original private comments. Return to **Read** to resolve them or attach a note again if the passage can no longer be found.
 
@@ -293,8 +295,8 @@ When you save a Markdown file in a project folder you opened, Markdown Viewer ch
 Suppose the welcome card now says to keep parking receipts for 30 days, but the policy still says 60 days.
 
 1. In **Work**, choose **Review changes** beside the count in the sidebar or the **Review** menu. **After saving** focuses on new concerns in this session. Choose **All results** to see the rest of the folder.
-2. Choose **Review options**. Compare the passages, then select the instruction that applies. Check the proposed wording and leave out any page that has a different rule. You can refine the wording before approval. A moved page can have a proposed link repair. A lost instruction can have its earlier text ready to restore.
-3. Choose **Accept as draft**. Check the result in each editor or use **Undo**. **Save and check** writes the approved drafts and checks the saved text again. If a later file changes during saving, earlier saves stay in place. Review the remaining drafts before continuing.
+2. Choose **Review options**. Compare the passages, then select the instruction that applies. Check the proposed wording and leave out any page that has a different rule. You can refine the wording before approval. For a moved page, choose the destination by folder and heading. If two choices lead to the same page, check the section name after `#`. Preview the updated link to check that the words readers see stay the same. A lost instruction can have its earlier text ready to restore.
+3. Choose **Open draft** or **Open drafts**. The number counts files. If a file is already being edited, finish that draft and check the folder again. Check the result in each editor or use **Undo**. **Save and check** writes the approved drafts and checks the saved text again. If a later file changes during saving, earlier saves stay in place. Review the remaining drafts before continuing.
 
 **Different rules for different places?** A rule for one region may look like a rule for another. Check the audience, version and location. When the pages specify different scopes, the app withholds the option to copy a value across them. Archived pages remain searchable.
 
@@ -386,7 +388,7 @@ To find a rule across documents, open its folder. Select a phrase and press **�
 
 Results use saved pages on this Mac. Search for discussions separately in **Comments**. The highlighted words show what matched in a filename or line. Click a result or use **↑** and **↓** to choose one and **Return** to open it. If the match is hidden in Markdown, such as a link address, you’ll see the source text in a read-only view. Return to the results tab to try another match. If the search is partial, choose **Search the next pages** when available. If a source changed or you stopped searching, choose **Check again** or press **Return** in the search field to refresh. This search works without an Assistant.
 
-Press **⌘F** and type a phrase, or select text and press **⌘E** to use it for Find. In a split comparison, click the version to search first. Find defaults to **Current**, or **Previous** for a removed file. Switching files clears the query. Returning from Edit to the same file keeps it.
+Choose **Find in Document** in the toolbar or press **⌘F** and type a phrase. To search for selected text, press **⌘E**. In a split comparison, click the version to search first. Find defaults to **Current**, or **Previous** for a removed file. Switching files clears the query. Returning from Edit to the same file keeps it.
 
 Find ignores case and accents, so `cafe` also finds `Café`. Press **Return** or **⌘G** for the next match and **Shift-Return** or **⇧⌘G** for the previous one. Search wraps. A **0** means there’s no match. The document keeps your previous selection. If a long search leaves no room for the count, pause over the search field to see it. A count of **999+** means you can keep searching or narrow the query. Press **Escape** to clear the search and return to the text.
 
@@ -494,7 +496,7 @@ When you copy or export a review, return feedback or send a review to GitHub, th
 
 When two requests were linked and included together, a later change to either passage puts both decisions back up for review. Expand your check to the linked file before resolving the request again. Decisions on unrelated passages stay in place when their evidence is unchanged.
 
-1. After your first handoff, choose **Review → Check Changes…** and select a review by date in the sidebar. Compare **At handoff** with **Now**. Use **Compare File** to inspect the full Markdown or **Refresh** to read the files again. If you received a JSON reply, use **Import Responses…** and verify each reply against the file.
+1. Choose **Review → Check Changes…** after your first handoff. Its date appears in the sidebar. If you have several reviews, use the date menu to switch between them. Compare **At handoff** with **Now**. Use **Compare File** to inspect the full Markdown or **Refresh** to read the files again. If you received a JSON reply, use **Import Responses…** and verify each reply against the file.
 2. Choose **Resolve** or **Keep Open** for each request. Under **Other changes**, mark edits outside the requested passages **Reviewed** or **Flag for Follow-up**. **Next Unchecked** moves to another undecided item. These decisions leave the files unchanged.
 3. Choose **Follow-up** to preview outstanding requests and flagged edits, then **Copy Follow-up** or **Export…**. The original snapshot stays available for another check.
 
@@ -640,11 +642,11 @@ A Git conflict, dependent branches, missing history or a partial check can limit
 
 To answer from the overview, choose **Reply…**. Check the GitHub account and choose **Send Reply** (⌘Return). If you close the reply box, **Continue reply…** restores your text in either the overview or Comments. If the request changes while you’re writing, expand **Drafts from earlier versions**. Read your previous wording against its original version. The new reply starts empty so you can check what still applies. These drafts stay in memory for the same account and request. Closing the workspace can discard them. If delivery is unclear, check the GitHub thread and refresh before sending again.
 
-In an open PR comparison, choose **Comments** and the request number. Read line discussions with their replies together. **PR conversation** includes general comments and review summaries. Use **Refresh** if some messages are missing. **Ask Assistant** can help with a discussion. Check which messages are included before sharing. A reply to a general message appears in the main conversation. You can resolve a line discussion separately when GitHub allows it.
+In an open PR comparison, choose **Comments** and the request number. Read line discussions with their replies together. **PR conversation** includes general comments and review summaries. If a warning says comments or discussion statuses are missing, choose **Refresh** before deciding what’s still open. **Ask Assistant** can help with a discussion. Check which messages are included before sharing. A reply to a general message appears in the main conversation. You can resolve a line discussion separately when GitHub allows it.
 
 Choose **On This Mac** to go back to your private list. For the separate line-by-line view, choose **Review → Pull Request Comments…**. To read another PR’s comments, enter its number and choose **Load Comments**. Search by author, filename or text. Check the suggested wording under **Suggested change**. Choose **Show Full Comment** for the complete message or **Show in Diff** for a matching line or range. Older comments stay readable even when the passage has moved. Select **Only open discussions** to hide resolved threads when GitHub supplies their status.
 
-1. As the author, find a matching **Current** comment. If you need the branch, choose **Check Out & Edit…** in **Review → Pull Request Comments…**. Confirm the branch switch. If you’re already on the right branch and commit, choose **Edit Locally**. The app selects the passage in a separate tab or a clean editor already open for that file. Unsaved drafts stay untouched.
+1. As the author, find a matching **Current** comment. If you need the branch, choose **Check Out & Edit…** in **Review → Pull Request Comments…**. Confirm the branch switch. If you’re already on the right branch and commit, choose **Edit Locally**. The app selects the passage in a separate tab or an open, clean editor. If you already have unsaved edits, choose **Go to draft** to return to them with your selection intact. If the file has changed, **Load Comments** can refresh the discussion for the same pull request.
 2. Click the comment above the draft to read it. If it contains a single supported replacement, **Apply Suggestion** changes the selected lines in your local draft. Press **⌘Z** to undo. Choose **Save & Review…** to [review and push the edit](#update-an-open-pull-request).
 3. Close the editing tab with **⌘W**. If the comparison still shows the previous commit, reopen the PR. In Comments choose **Reply…**, check the account, write your response, check **Preview** and choose **Send Reply**. Choose **Open Thread** to check an unconfirmed reply. Look under **…** when it appears.
 4. When the issue is addressed, open **…** on the first comment and choose **Resolve on GitHub**. **Reopen on GitHub** makes the discussion active again. These actions depend on your permissions. If the controls are unavailable, open the thread in your browser. Resolving a local note affects only this Mac.
@@ -921,6 +923,8 @@ For a GitHub download, check the [latest release notes](https://github.com/sebas
 Choose **Markdown Viewer → Check for Updates…** to check GitHub for a newer stable release. Automatic checks run at most once a day while the app is open. For manual checks only in 0.4.0, open **Settings… → Updates** (⌘,) and turn off **Automatically Check for Updates**. Update checks send no document or folder information.
 
 If a newer release has an archive for your Mac, choose **Download Update…**. The app checks the ZIP against the size and SHA-256 digest published by GitHub. It adds the version to the filename, so the checksum command for the original GitHub asset doesn’t apply. Open the verified ZIP in Finder, quit Markdown Viewer, and drag the new **Markdown Viewer.app** into Applications. Choose **Replace** and reopen the app.
+
+Press **Esc** during a download to cancel. A connection or save error offers **Try Again** so you can choose a folder again. If the archive fails verification, the app saves nothing. Check for an update later. If you installed with Homebrew, copy the upgrade command from the alert and run it in Terminal.
 
 If there is no compatible verified archive, review the [available releases](https://github.com/sebastianwessel/markdown-viewer/releases) or keep using your existing version. A failed check or download leaves the installed app in place.
 

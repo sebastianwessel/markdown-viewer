@@ -17,7 +17,8 @@ final class CopyableAlertValue: NSStackView {
         field.isSelectable = true
         field.lineBreakMode = .byCharWrapping
         field.maximumNumberOfLines = 0
-        field.preferredMaxLayoutWidth = 380
+        // Keep the fixed upgrade command on one line. Long links can wrap.
+        field.preferredMaxLayoutWidth = command ? 0 : 380
         field.baseWritingDirection = .leftToRight
         field.setContentCompressionResistancePriority(.required, for: .horizontal)
         ReaderChrome.configureAction(button, title: localized("Copy"), symbol: "doc.on.doc")

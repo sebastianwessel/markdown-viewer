@@ -152,6 +152,59 @@ final class RenderingSurfaceTests: XCTestCase {
             XCTAssertFalse(reader.allowsMediaInspection)
             XCTAssertFalse(reader.allowsCodeCopy)
             try checkPage(reader, source: source, ending: ending, appearance: appearance)
+            guard ProcessInfo.processInfo.environment["MD_EXPLORE_CAPTURE"]?.isEmpty == false else { return }
+            let mode = appearance.name == .aqua ? "light" : "dark"
+            let name = "quick-look-\(url.deletingPathExtension().lastPathComponent.lowercased())-\(mode)"
+            reader.textView.setSelectedRange(NSRange(location: 0, length: 0))
+            defer { window.setContentSize(NSSize(width: 320, height: 600)) }
+            for width in [320, 700] {
+                window.setContentSize(NSSize(width: width, height: 600))
+                reader.layoutSubtreeIfNeeded()
+                for heading in reader.headings.prefix(3) {
+                    let y = try XCTUnwrap(reader.verticalPosition(forHeading: heading.id))
+                    reader.textView.scroll(NSPoint(x: 0, y: max(0, y - reader.textView.textContainerInset.height)))
+                    try await captureExploreWindow(window, named: "\(name)-\(width)-\(heading.id)")
+                }
+            }
+        }
+    }
+
+    func testQuickLookKeepsMultilingualTableValuesSelectableWhileResizing() async throws {
+        _ = NSApplication.shared
+        let controller = PreviewViewController()
+        let window = NSWindow(contentViewController: controller)
+        defer { window.close() }
+        let reader = try XCTUnwrap(controller.view as? ReaderView)
+        reader.textSize = .extraLarge
+        let source = """
+            | المدينة | 確認方法 | Responsable de la vérification |
+            | --- | --- | --- |
+            | حلب | 展示室で確認 | Camille Martin et son équipe |
+            | 京都 | 事務所で確認 | Lee |
+            """
+        try await controller.preparePreview(at: corpus.appendingPathComponent("Visitor.md")) { source }
+        let original = reader.textView.string
+        for width in [320, 700] {
+            window.setContentSize(NSSize(width: width, height: 600))
+            reader.layoutSubtreeIfNeeded()
+            XCTAssertEqual(reader.textView.string, original)
+            func frame(_ value: String) throws -> NSRect {
+                let anchor = (source as NSString).range(of: value)
+                let display = try XCTUnwrap(reader.displayRange(forSourceRange: anchor))
+                XCTAssertEqual((reader.textView.string as NSString).substring(with: display), value)
+                XCTAssertEqual(reader.sourceRange(for: display), anchor)
+                return reader.textView.firstRect(forCharacterRange: display, actualRange: nil)
+            }
+            for (heading, first, second) in [
+                ("المدينة", "حلب", "京都"), ("確認方法", "展示室で確認", "事務所で確認"),
+                ("Responsable", "Camille", "Lee"),
+            ] {
+                let value = try frame(first)
+                XCTAssertFalse(value.isEmpty)
+                XCTAssertEqual(value.minX, try frame(second).minX, accuracy: 1)
+                if width == 700 { XCTAssertEqual(value.minX, try frame(heading).minX, accuracy: 1) }
+            }
+            try await captureExploreWindow(window, named: "quick-look-table-\(width)")
         }
     }
 }

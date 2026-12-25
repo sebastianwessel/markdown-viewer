@@ -3,7 +3,7 @@
 "downloading" = "Markdown Viewer %@をダウンロードして検証中…";
 "cancel" = "キャンセル";
 "ready" = "Markdown Viewer %@をダウンロードしました";
-"install" = "ZIPはGitHubのチェックサムと一致しました。この確認では配布元の身元は検証できません。\n\nMarkdown Viewerを終了してください。GitHubから入手した場合はZIPを展開し、「アプリケーション」内のアプリを置き換えて開き直します。\n\nHomebrewでインストールした場合は、ZIPを開かずにターミナルで次のコマンドを実行します。\nbrew upgrade --cask sebastianwessel/tap/markdown-viewer";
+"install" = "ZIPはGitHubのチェックサムと一致しました。この確認では配布元の身元は検証できません。\n\nMarkdown Viewerを終了してください。GitHubから入手した場合はZIPを展開し、「アプリケーション」内のアプリを置き換えて開き直します。\n\nHomebrewでインストールした場合は、ZIPを開かずにターミナルで次のコマンドを実行します。";
 "reveal" = "Finderに表示";
 "later" = "あとで";
 "failed" = "アップデートをダウンロードできませんでした";

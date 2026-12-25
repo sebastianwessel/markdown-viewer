@@ -28,6 +28,13 @@ struct WritingNoteTracker {
         return range
     }
 
+    func changedText(for entry: Entry) -> String? {
+        guard entry.state == .changed, let span = entry.range, let range = Self.selection(span, in: text) else {
+            return nil
+        }
+        return String(text[range])
+    }
+
     /// Source is the exact file as read. The editor removes the BOM and
     /// normalizes line breaks, including breaks inside a multiline selection.
     init(notes: [ReviewNote], source: String) {

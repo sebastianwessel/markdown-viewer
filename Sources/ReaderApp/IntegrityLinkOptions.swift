@@ -7,7 +7,19 @@ enum IntegrityLinkOptions {
     private typealias Page = PassageLibrary.Page
     private typealias Link = PassageLibrary.Link
 
-    static func suggestions(for issue: KnowledgeIndex.Issue, report: KnowledgeIntegrity) -> [PassageChange] {
+    struct Destination: Hashable, Sendable {
+        let url: URL
+        let section: ReaderHeading?
+
+        func address(relativeTo root: URL) -> String {
+            let path = url.pathComponents.dropFirst(root.pathComponents.count).joined(separator: "/")
+            return path + (section.map { "#" + $0.id } ?? "")
+        }
+    }
+
+    static func suggestions(for issue: KnowledgeIndex.Issue, report: KnowledgeIntegrity)
+        -> [(change: PassageChange, target: Destination)]
+    {
         let source = issue.source
         let library = report.index.library
         guard report.issues.contains(where: { $0.fingerprint == issue.fingerprint }),
@@ -68,11 +80,14 @@ enum IntegrityLinkOptions {
             }
         }
 
-        return Set(candidates).sorted().compactMap { address -> PassageChange? in
+        var offered = Set<Destination>()
+        return Set(candidates).sorted().compactMap { address in
             let candidate = PassageChange(
                 source: source, replacement: source.quote.replacingCharacters(in: range, with: address))
-            return verifiedTarget(of: candidate, page: page, directory: directory, root: library.root) == nil
-                ? nil : candidate
+            guard let target = verifiedTarget(of: candidate, page: page, directory: directory, root: library.root),
+                offered.insert(target).inserted
+            else { return nil }
+            return (candidate, target)
         }
     }
 
@@ -83,14 +98,15 @@ enum IntegrityLinkOptions {
         guard let page = library.pages[change.source.url], !page.partial,
             let target = verifiedTarget(
                 of: change, page: page,
-                directory: PassageLibrary.Directory(library), root: library.root)
+                directory: PassageLibrary.Directory(library), root: library.root),
+            let bytes = library.pages[target.url]?.bytes
         else { return [:] }
-        return [target.url: target.bytes]
+        return [target.url: bytes]
     }
 
     private static func verifiedTarget(
         of change: PassageChange, page: Page, directory: PassageLibrary.Directory, root: URL
-    ) -> Page? {
+    ) -> Destination? {
         // Confirm with the reader's parser in full document context. Reject
         // guesses inside code, descriptions and inert link-shaped text.
         let source = change.source
@@ -116,12 +132,15 @@ enum IntegrityLinkOptions {
         guard targets.count == 1, let target = targets.first, let candidate = directory.pages[target],
             !candidate.partial, !TeamQuestions.isRecord(candidate, root: root)
         else { return nil }
-        if let anchor = replacement.fragment, !anchor.isEmpty,
-            !candidate.outline.headings.contains(where: { $0.id == anchor || $0.title == anchor })
-        {
-            return nil
+        if let anchor = replacement.fragment, !anchor.isEmpty {
+            let headings = candidate.outline.headings
+            guard
+                let section = headings.first(where: { $0.id == anchor })
+                    ?? headings.first(where: { $0.title == anchor })
+            else { return nil }
+            return Destination(url: target, section: section)
         }
-        return candidate
+        return Destination(url: target, section: nil)
     }
 
     private static func destination(_ link: Link, in line: String) -> Range<String.Index>? {

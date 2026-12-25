@@ -7,7 +7,19 @@ final class WritingNotes: NSObject, ObservableObject {
     private weak var writer: WritingWindow?
     private var editor: MarkdownWritingTextView? { writer?.editor }
     private var tracker: WritingNoteTracker
-    @Published private(set) var entries: [WritingNoteTracker.Entry]
+    var trackedNoteIDs: Set<UUID> { Set(tracker.entries.map(\.note.id)) }
+    var entries: [WritingNoteTracker.Entry] { tracker.entries.filter { !$0.note.resolved } }
+
+    // Only the editor needs new offsets when typing above an existing comment.
+    // Keep card identity and keyboard focus stable until the content changes.
+    struct Row: Equatable {
+        let note: ReviewNote
+        let state: WritingNoteTracker.State
+        let draft: String?
+        var canReveal: Bool { state == .current || state == .changed }
+    }
+
+    @Published private(set) var rows: [Row] = []
     @Published var visible = true { didSet { paint() } }
     private var scheduled = false
 
@@ -16,19 +28,27 @@ final class WritingNotes: NSObject, ObservableObject {
         let source = String(decoding: saved, as: UTF8.self)
         tracker = WritingNoteTracker(notes: notes, source: source)
         tracker.update(writer.editor.string)
-        entries = tracker.entries
         super.init()
         NotificationCenter.default.addObserver(
             self, selector: #selector(changed(_:)),
             name: NSTextStorage.didProcessEditingNotification, object: writer.editor.textStorage)
-        paint()
+        updatePresentation()
+    }
+
+    private func updatePresentation() {
+        let updated = entries.map { entry in
+            let draft = tracker.changedText(for: entry)
+            let state: WritingNoteTracker.State = entry.state == .changed && draft == nil ? .unplaced : entry.state
+            return Row(note: entry.note, state: state, draft: draft)
+        }
+        if updated != rows { rows = updated }
+        if visible { paint() }
     }
 
     func refresh(notes: [ReviewNote], saved: Data) {
         guard let editor, tracker.entries.map(\.note) != notes else { return }
         tracker.refresh(notes: notes, source: String(decoding: saved, as: UTF8.self), current: editor.string)
-        entries = tracker.entries
-        paint()
+        updatePresentation()
     }
 
     @objc private func changed(_ notification: Notification) {
@@ -42,8 +62,7 @@ final class WritingNotes: NSObject, ObservableObject {
         Task { @MainActor [weak self] in
             guard let self, self.scheduled else { return }
             self.scheduled = false
-            self.entries = self.tracker.entries
-            self.paint()
+            self.updatePresentation()
         }
     }
 
@@ -84,7 +103,7 @@ final class WritingNotes: NSObject, ObservableObject {
 
     func show(_ id: UUID) {
         guard let writer, writer.canPerformCommands, let editor,
-            let range = tracker.entries.first(where: { $0.note.id == id })?.range,
+            let range = entries.first(where: { $0.note.id == id })?.range,
             NSMaxRange(range) <= editor.string.utf16.count
         else { return }
         writer.showEditor()
@@ -105,47 +124,86 @@ final class WritingNotes: NSObject, ObservableObject {
         @ObservedObject var model: WritingNotes
 
         var body: some View {
-            VStack(alignment: .leading, spacing: 4) {
-                Toggle(writingString("showNoteHighlights"), isOn: $model.visible)
-                    .toggleStyle(.switch).controlSize(.small).padding(.horizontal, 12).padding(.vertical, 8)
+            VStack(alignment: .leading, spacing: ReaderChrome.gap) {
+                if model.rows.contains(where: \.canReveal) {
+                    Toggle(writingString("showNoteHighlights"), isOn: $model.visible)
+                        .toggleStyle(.switch).controlSize(.small)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, ReaderChrome.inset).padding(.top, ReaderChrome.gap)
+                }
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 10) {
-                        ForEach(model.entries, id: \.note.id) { entry in
-                            if entry.range != nil {
+                    LazyVStack(alignment: .leading, spacing: ReaderChrome.gap) {
+                        ForEach(model.rows, id: \.note.id) { row in
+                            if row.canReveal {
                                 Button {
-                                    model.show(entry.note.id)
+                                    model.show(row.note.id)
                                 } label: {
-                                    card(entry)
+                                    card(row).contentShape(Rectangle())
                                 }
                                 .buttonStyle(.plain)
+                                .reviewHover(radius: 14)
                                 .help(writingString("showPassage"))
+                                .accessibilityHint(writingString("showPassage"))
                             } else {
-                                card(entry)
+                                card(row).textSelection(.enabled)
                             }
                         }
-                    }.padding(.horizontal, 10).padding(.bottom, 12)
+                    }
+                    .padding(.horizontal, ReaderChrome.inset).padding(.vertical, 4)
                 }
             }
         }
 
-        private func card(_ entry: WritingNoteTracker.Entry) -> some View {
+        @ViewBuilder private func status(_ state: WritingNoteTracker.State) -> some View {
+            switch state {
+            case .changed:
+                Label {
+                    Text(writingString("passageChanged")).foregroundStyle(.secondary)
+                } icon: {
+                    Image(systemName: "pencil.line").foregroundStyle(.orange)
+                }.font(.callout)
+            case .unplaced:
+                Label(writingString("notLocated"), systemImage: "questionmark.circle")
+                    .foregroundStyle(.secondary).font(.callout)
+            case .document:
+                Label(writingString("wholeDocument"), systemImage: "doc")
+                    .foregroundStyle(.secondary).font(.callout)
+            case .current: EmptyView()
+            }
+        }
+
+        private func card(_ row: Row) -> some View {
             VStack(alignment: .leading, spacing: 6) {
-                switch entry.state {
-                case .changed:
-                    Label(writingString("passageChanged"), systemImage: "pencil.line").foregroundStyle(.orange).font(
-                        .callout.bold())
-                case .unplaced:
-                    Label(writingString("notLocated"), systemImage: "questionmark.circle").foregroundStyle(.secondary)
-                case .document: Label(writingString("wholeDocument"), systemImage: "doc").foregroundStyle(.secondary)
-                case .current: EmptyView()
+                let showComment = !row.note.comment.isEmpty
+                let original = Text(verbatim: row.note.anchor.quote)
+                    .lineLimit(row.state == .current ? 4 : nil)
+                HStack(alignment: .firstTextBaseline, spacing: ReaderChrome.gap) {
+                    if showComment {
+                        Text(verbatim: row.note.comment).fontWeight(.medium)
+                    } else if row.state == .current {
+                        original
+                    } else {
+                        status(row.state)
+                    }
+                    if row.canReveal {
+                        Spacer(minLength: 0)
+                        Image(systemName: "chevron.forward").font(.callout.weight(.medium))
+                            .foregroundStyle(.secondary).accessibilityHidden(true)
+                    }
                 }
-                if !entry.note.comment.isEmpty { Text(verbatim: entry.note.comment) }
-                if !entry.note.isDocument {
-                    Text(verbatim: entry.note.anchor.quote).lineLimit(4).foregroundStyle(.secondary)
+                if showComment { status(row.state) }
+                if let draft = row.draft {
+                    ComparedInstructions(
+                        firstLabel: suggestionString("before"), first: row.note.anchor.quote,
+                        secondLabel: writingString("draft"), second: draft
+                    ).equatable()
+                } else if !row.note.isDocument && (showComment || row.state != .current) {
+                    original.foregroundStyle(.secondary)
                 }
-            }.multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading).padding(10)
-                .background(.background.opacity(0.65), in: RoundedRectangle(cornerRadius: 12))
-                .contentShape(Rectangle())
+            }
+            .multilineTextAlignment(.leading)
+            .reviewCard(selected: false)
+            .accessibilityElement(children: .combine)
         }
     }
 }

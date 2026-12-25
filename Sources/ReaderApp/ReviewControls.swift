@@ -52,15 +52,25 @@ final class ReviewStatusLine: NSStackView {
     var message: String {
         get { label.stringValue }
         set {
-            icon.isHidden = true
             if !progress.isHidden { progress.indicate(nil) }
-            if label.stringValue != newValue { label.stringValue = newValue }
+            showHint(newValue)
         }
     }
 
-    func working(_ activity: String) {
+    /// Typing can change the next step while discovery is still in progress.
+    func showHint(_ text: String) {
         icon.isHidden = true
-        label.stringValue = activity
+        if label.stringValue != text { label.stringValue = text }
+    }
+
+    func working(_ activity: String) {
+        showHint(activity)
+        indicate(activity)
+    }
+
+    /// When the heading already describes the operation, keep the current help text.
+    func indicate(_ activity: String?) {
+        if activity != nil { icon.isHidden = true }
         progress.indicate(activity)
     }
 
@@ -145,12 +155,11 @@ enum ReviewSheetLayout {
     }
 
     static func footer(
-        leading: [NSView], progress: NSProgressIndicator? = nil, cancel: NSButton, primary: NSButton
+        leading: [NSView], cancel: NSButton, primary: NSButton
     ) -> NSStackView {
         let row = NSStackView(views: leading + [NSView()])
         row.spacing = ReaderChrome.gap
         row.alignment = .centerY
-        if let progress { row.addArrangedSubview(progress) }
         for button in [cancel, primary] {
             button.controlSize = .regular
             button.bezelStyle = .push

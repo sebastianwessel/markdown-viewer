@@ -113,6 +113,7 @@ final class LinkRepairTests: XCTestCase {
         let refresh = try XCTUnwrap(LinkRepair.scan(root: root, original: plan.original, destination: plan.destination))
         let updated = refresh.review(writing: writing, previous: plan, selection: review.selected)
         XCTAssertEqual(updated.selected, [1])
+        XCTAssertEqual(updated.unmatchedNotice, repairString("stale"))
         let preview = try refresh.prepare(selected: updated.selected)
         XCTAssertEqual(preview.count, 1)
         XCTAssertEqual(preview.first?.1.replacement, "Conference.md#next")
@@ -187,6 +188,54 @@ final class LinkRepairTests: XCTestCase {
         }
     }
 
+    func testEverySourceBusyExplainsHowToReturnInsteadOfOfferingDisabledDrafts() async throws {
+        try XCTSkipIf(CGSessionCopyCurrentDictionary() == nil, "Requires an AppKit desktop.")
+        let root = try folder()
+        try Data("# Dispatch".utf8).write(to: root.appendingPathComponent("Departures.md"))
+        let page = root.appendingPathComponent("Packing.md")
+        let bytes = Data("Check [today’s schedule](Departures.md).".utf8)
+        try bytes.write(to: page)
+        let plan = try move(in: root, path: "Departures.md", name: "Schedule.md")
+        let reader = try ReaderWindow(root: root, document: plan.destination)
+        defer { reader.close() }
+        reader.showWindow(nil)
+        let host = try XCTUnwrap(reader.window)
+        let writing = WritingSessions()
+        let actions = WorkspaceFileActions(writing: writing) { [reader] }
+        reader.onOpenSourceTab = { _ in
+            XCTFail("No drafts can open while every source is busy")
+            return nil
+        }
+        try await writing.reserveFiles([page]) {
+            let review = plan.review(writing: writing)
+            XCTAssertTrue(review.selected.isEmpty)
+            XCTAssertFalse(review.canConfirm)
+            let reason = repairString("allBusy", page.lastPathComponent)
+            XCTAssertEqual(review.unmatchedNotice, reason)
+            let presented = expectation(forNotification: NSWindow.willBeginSheetNotification, object: host)
+            let scan = Task {
+                await actions.reviewIncomingLinks(
+                    from: plan.original, to: plan.destination, in: root, reader: reader, writing: writing)
+            }
+            defer { scan.cancel() }
+            await fulfillment(of: [presented], timeout: 15)
+            let sheet = try XCTUnwrap(host.attachedSheet)
+            @MainActor func labels(_ view: NSView) -> [String] {
+                if let field = view as? NSTextField { return [field.stringValue] }
+                if let button = view as? NSButton { return [button.title] }
+                return view.subviews.flatMap { labels($0) }
+            }
+            let text = labels(try XCTUnwrap(sheet.contentView))
+            XCTAssertTrue(text.contains(reason))
+            XCTAssertTrue(text.contains(sidebarString("Done")))
+            try await captureExploreWindow(sheet, named: "repair-all-busy")
+            host.endSheet(sheet, returnCode: .alertFirstButtonReturn)
+            await scan.value
+        }
+        XCTAssertTrue(plan.review(writing: writing).canConfirm)
+        XCTAssertEqual(try Data(contentsOf: page), bytes)
+    }
+
     func testBatchStopsBeforeBusyOrChangedSourceAndReportsPartialFailureOnVisibleSibling() async throws {
         try XCTSkipIf(CGSessionCopyCurrentDictionary() == nil, "Requires an AppKit desktop.")
         let root = try folder()
@@ -217,6 +266,14 @@ final class LinkRepairTests: XCTestCase {
             return tab
         }
         try await writing.reserveFiles([second]) {
+            let preview = plan.review(writing: writing)
+            XCTAssertEqual(preview.selected.count, 1)
+            XCTAssertEqual(preview.unmatchedNotice, repairString("busy", second.lastPathComponent))
+            XCTAssertFalse(try XCTUnwrap(preview.files.first { $0.id == second }).available)
+            let host = try XCTUnwrap(reader.window)
+            preview.present(on: host) { _ in }
+            try await captureExploreWindow(XCTUnwrap(host.attachedSheet), named: "repair-busy-file")
+            preview.close()
             let result = plan.openDrafts(prepared, from: reader, writing: writing)
             XCTAssertEqual(result.busy, [second])
             XCTAssertTrue(result.needsReview)

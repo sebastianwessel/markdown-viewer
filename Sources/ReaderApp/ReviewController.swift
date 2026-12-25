@@ -215,11 +215,15 @@ final class ReviewController: NSObject, NSMenuItemValidation {
 
     /// Reuse only a placement the reader already established for this exact reading copy.
     /// This projection is for the draft, never persisted to the private note store.
-    func openNotesForEditing(saved: Data) -> [ReviewNote] {
-        let open = notes.filter { !$0.resolved }
-        guard !open.isEmpty, let source = reader.rawMarkdown, source.utf8.elementsEqual(saved) else { return open }
+    func notesForEditing(saved: Data, tracking ids: Set<UUID>) -> [ReviewNote] {
+        // A reopened comment must follow edits made while it was resolved.
+        // Leave older, already-resolved comments out of a new draft.
+        let tracked = notes.filter { !$0.resolved || ids.contains($0.id) }
+        guard !tracked.isEmpty, let source = reader.rawMarkdown, source.utf8.elementsEqual(saved) else {
+            return tracked
+        }
         let digest = PassageAnchor.fingerprint(source)
-        return open.map { note in
+        return tracked.map { note in
             guard note.source?.commit == nil, note.source?.path == nil, note.source?.digest != digest,
                 let placement = placements[note.id], placement.reader === reader,
                 let range = reader.sourceRange(for: placement.range),

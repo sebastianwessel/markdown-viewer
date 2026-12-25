@@ -1,6 +1,9 @@
 "moved" = "Aggiorna i collegamenti a “%@” dopo la modifica del nome in “%@”.";
 "partial" = "È stato possibile controllare solo parte della cartella.";
-"busy" = "Completa le modifiche a questi file o lasciali deselezionati — %@";
+"busy" = "Questi file sono aperti per la modifica e resteranno invariati — %@";
+"allBusy" = "Completa le modifiche a questi file, poi ricontrolla la cartella — %@";
+"which" = "Dove deve portare questo link?";
+"updated" = "Link aggiornato";
 "stale" = "Le fonti sono cambiate. Verifica i collegamenti aggiornati prima di aprire le bozze.";
 "unavailable" = "Non è stato possibile aggiornare alcuni collegamenti. Controlla i file nella loro cartella.";
 "noPreview" = "I file sono cambiati. Non ci sono più aggiornamenti dei collegamenti da verificare.";

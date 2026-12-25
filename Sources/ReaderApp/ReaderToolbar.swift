@@ -304,7 +304,8 @@ final class ReaderToolbar: NSObject, NSToolbarDelegate {
         let windowButtons: CGFloat = 84
         // The native search item expands even when a translated toolbar is
         // already full. Give it space before its clear button reaches overflow.
-        let available = window.frame.width - max(windowButtons, fullHeight ? sidebar : 0) - find.expansionWidth
+        let toolbarWidth = window.frame.width - max(windowButtons, fullHeight ? sidebar : 0)
+        let available = toolbarWidth - find.expansionWidth
         // Keep the destination labels when they fit. In narrow windows
         // collapse the secondary file picker before the main navigation.
         let hasFileToolbar = changesItem != nil
@@ -313,12 +314,13 @@ final class ReaderToolbar: NSObject, NSToolbarDelegate {
             let labelWidth = item.subitems.reduce(CGFloat.zero) {
                 $0 + ($1.label as NSString).size(withAttributes: [.font: font]).width + ReaderChrome.actionSize
             }
-            // A temporary visit to Comments should not change the shape
-            // of the control a reader just used. Resize from the file's
-            // toolbar budget without consulting Git on each resize.
-            let reserved: CGFloat = hasFileToolbar ? 610 : 180
+            // Find can keep its full width after Escape. Budget for it when
+            // choosing the workspace control so neither focus nor a visit
+            // to Comments moves that control into the overflow menu.
+            let searchSpace = writer?.mode == .edit ? 0 : DocumentFindToolbar.additionalWidth
+            let reserved: CGFloat = hasFileToolbar ? 610 + searchSpace : 180
             let representation: NSToolbarItemGroup.ControlRepresentation =
-                available - reserved < labelWidth ? .collapsed : .expanded
+                toolbarWidth - reserved < labelWidth ? .collapsed : .expanded
             if item.controlRepresentation != representation { item.controlRepresentation = representation }
             // In the smallest title bar even a collapsed, translated Work
             // label can push Save into overflow. Keep the menu labels.
