@@ -15,6 +15,8 @@ struct RelatedPassage: Sendable {
     var sourceLine: Int? = nil
     var soleLinkedBody = false
     var supportsTask = true
+    var overlapsComment = false
+    var isRetired = false
 
     func sameSource(as other: RelatedPassage) -> Bool {
         url == other.url && bytes == other.bytes && range == other.range && reason == other.reason
@@ -338,8 +340,7 @@ struct RelatedPassageIndex: Sendable {
                 matches[i].supportsTask = task.supports(item, linked: localLinks.contains(item.url))
             }
             task.preferSpecificEvidence(in: &matches, direct: localLinks)
-            // Backfill only spare places. Never let a weak lexical bridge
-            // or semantic runner-up displace a ranked result or be checked.
+            // Backfill spare places for manual review only.
             for item in reserve where matches.count < 20 {
                 guard
                     !matches.contains(where: {
@@ -474,7 +475,7 @@ struct RelatedPassageIndex: Sendable {
 extension RelatedPassage {
     var isBodyEvidence: Bool {
         let body = quote.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard body != heading, body.contains(where: \.isLetter),
+        guard !overlapsComment, body != heading, body.contains(where: \.isLetter),
             !body.hasPrefix("#"), !body.hasPrefix("```"), !body.hasPrefix("~~~"), !body.hasPrefix("<!--"),
             !body.contains("[") || body.wholeMatch(of: #/(?:[-*+]\s+)?!?(?:\[[^\]]*\]\(.*\)|\[\[.*\]\])/#) == nil
         else { return false }

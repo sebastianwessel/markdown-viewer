@@ -1,6 +1,6 @@
 "related" = "Explorer";
 "exploreSelection" = "Explorer la sélection";
-"selectionHelp" = "Recherchez des passages liés et demandez une explication à votre assistant s’il est disponible. Pour consulter les sources au préalable, utilisez la boussole.";
+"selectionHelp" = "Interrogez l’assistant sur la sélection et jusqu’à 11 passages associés. Utilisez la boussole pour examiner les sources au préalable.";
 "selectionOnlyHelp" = "Demandez à votre assistant d’expliquer uniquement le texte sélectionné. Les autres fichiers ne seront pas consultés.";
 "choosePassage" = "Sélectionnez du texte et cliquez sur « Explorer » à côté de la sélection pour trouver des passages liés.";
 "impact" = "Examiner les répercussions";
@@ -51,5 +51,5 @@
 "sources" = "Sources";
 "backToChat" = "Retour au chat";
 "includedPassages" = "%ld passages";
-"selectMore" = "Sélectionner %ld de plus";
-"selectMoreHelp" = "Cochez d’autres passages à examiner. Aucun envoi avant votre question.";
+"selectionOnly" = "Ce passage seul";
+"restoreSources" = "Rétablir les sources";

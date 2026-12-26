@@ -34,7 +34,6 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
     private var highlight: String?
     private var pinRange: NSRange?
     private var pinRevision: String?
-    private var pinUsesWorkingCopy = false
     var presentCanvas: ((EvidencePages) -> Bool)?
     private let evidence = NSHostingView<EvidencePages?>(rootView: nil)
     private weak var conversation: AssistantTranscript?
@@ -62,7 +61,7 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
     func showActivity(_ title: String, cancel: @escaping () -> Void) {
         activity.rootView = ReviewActivityLine(title, cancel: cancel)
         activity.isHidden = false
-        updateMoreSources()
+        updateScopeButton()
         if needsRecheck { refresh.isEnabled = false }
         if preparingChat { introduction.isHidden = true }
     }
@@ -70,7 +69,7 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
     func finishActivity() {
         activity.rootView = nil
         activity.isHidden = true
-        updateMoreSources()
+        updateScopeButton()
         if needsRecheck { refresh.isEnabled = true }
     }
     private var documentChat = false
@@ -147,7 +146,6 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
         historical = anchor.historical && anchor.root != nil
         highlight = anchor.highlight
         pinRange = anchor.range
-        pinUsesWorkingCopy = !anchor.isDraft && !anchor.historical
         pinRevision = anchor.isDraft || anchor.isComparison ? anchor.label : nil
         pinTitle =
             "⁨" + anchor.document.lastPathComponent + "⁩"
@@ -310,8 +308,8 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
         return rows.count - (selection ? 1 : 0) >= 2 && (selection || document != nil)
     }
     private let titleField = NSTextField(labelWithString: "")
-    private let selectMore = ReaderActionButton()
-    private var excluded = Set<Int>()
+    private let scopeButton = ReaderActionButton()
+    private var previousChecks = Set<Int>()
     private let status = NSTextField(wrappingLabelWithString: "")
     private let emptyHint = NSTextField(wrappingLabelWithString: "")
     private let table = SidebarTableView()
@@ -389,17 +387,15 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
         status.textColor = .secondaryLabelColor
         status.maximumNumberOfLines = 3
         status.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        selectMore.identifier = .init("ExploreSelectMore")
-        selectMore.target = self
-        selectMore.action = #selector(selectAdditionalSources)
-        selectMore.bezelStyle = .accessoryBarAction
-        selectMore.showsBorderOnlyWhileMouseInside = true
-        selectMore.contentTintColor = .controlAccentColor
-        selectMore.heightAnchor.constraint(equalToConstant: ReaderChrome.actionSize).isActive = true
-        selectMore.toolTip = passageString("selectMoreHelp")
-        selectMore.setAccessibilityHelp(selectMore.toolTip)
-        selectMore.isHidden = true
-        let scope = NSStackView(views: [status, NSView(), selectMore])
+        scopeButton.identifier = .init("ExploreNarrowScope")
+        scopeButton.target = self
+        scopeButton.action = #selector(toggleScope)
+        scopeButton.bezelStyle = .accessoryBarAction
+        scopeButton.showsBorderOnlyWhileMouseInside = true
+        scopeButton.contentTintColor = .controlAccentColor
+        scopeButton.heightAnchor.constraint(equalToConstant: ReaderChrome.actionSize).isActive = true
+        scopeButton.isHidden = true
+        let scope = NSStackView(views: [status, NSView(), scopeButton])
         scope.alignment = .centerY
         scope.spacing = 4
         scroll.hasVerticalScroller = true
@@ -584,7 +580,6 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
         let position: CGPoint
         let row: Int
         let included: Set<Int>
-        var excluded = Set<Int>()
     }
 
     private func identities() -> [Bookmark.Row] {
@@ -603,7 +598,7 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
     func bookmark() -> Bookmark {
         Bookmark(
             rows: identities(), map: showsMap, position: scroll.contentView.bounds.origin,
-            row: table.selectedRow, included: selected, excluded: excluded)
+            row: table.selectedRow, included: selected)
     }
 
     @discardableResult
@@ -627,7 +622,7 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
             updatePresentation()
             table.reloadData()
         }
-        excluded = Set(bookmark.excluded.compactMap(restored))
+        previousChecks.removeAll()
         let checks = Set(bookmark.included.compactMap(restored))
         suggest(checks)
         if let row = restored(bookmark.row) {
@@ -720,7 +715,7 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
         if pinned, let selection {
             // Group strong matches first. Display and disclosure use exactly
             // the same ordered rows. A manual check never moves its target.
-            let choices = RelatedPassageIndex.suggestedRows(in: candidates)
+            let choices = RelatedPassageIndex.exploreRows(in: candidates)
             let first = choices.sorted().map { candidates[$0] }
             rows = [selection] + first
             rows += candidates.indices.dropFirst().filter { !choices.contains($0) }.map { candidates[$0] }
@@ -738,7 +733,7 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
         var seen = Set<URL>()
         repeatedFiles = Set(rows.compactMap { seen.insert($0.url).inserted ? nil : $0.url })
         selected = []
-        excluded.removeAll()
+        previousChecks.removeAll()
         table.isEnabled = true
         updatePresentation()
         refresh.isEnabled = true
@@ -913,7 +908,7 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
 
     private func updateActions() {
         updateScopeTitle()
-        updateMoreSources()
+        updateScopeButton()
         updateWidget()
         let row = table.selectedRow
         show.isEnabled = rows.indices.contains(row) && table.isEnabled
@@ -1023,43 +1018,27 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
         scopeChanged?(selected.sorted().map { rows[$0] })
     }
 
-    // Only offer this while preparing a new question. Never change an existing thread
-    // or silently re-add a passage the reader unchecked.
-    private func additionalSources() -> Set<Int> {
-        guard pinned, folder != nil, canInclude, explainTitle != nil, !body.isHidden,
-            sourcesReady, !needsRecheck, !isChecking, fits(selected)
-        else { return [] }
-        var chosen = selected
-        for row in rows.indices.dropFirst() {
-            if chosen.count + 1 >= AssistantProject.maxItems { break }
-            let item = rows[row]
-            guard eligible(row), !chosen.contains(row), !excluded.contains(row),
-                pinUsesWorkingCopy || item.url != rows[0].url,
-                !chosen.union([0]).contains(where: {
-                    rows[$0].url == item.url && NSIntersectionRange(rows[$0].range, item.range).length > 0
-                }), fits(chosen.union([row]))
-            else { continue }
-            chosen.insert(row)
-        }
-        return chosen.subtracting(selected)
+    // Narrowing is reversible only for this exact list. A refresh or a manual
+    // change invalidates the old checks, even when the new list has the same size.
+    private var canToggleScope: Bool {
+        pinned && folder != nil && canInclude && explainTitle != nil && !body.isHidden
+            && sourcesReady && !needsRecheck && !isChecking && (!selected.isEmpty || !previousChecks.isEmpty)
     }
 
-    private func updateMoreSources() {
-        let count = additionalSources().count
-        selectMore.isHidden = count == 0
-        if count > 0 {
-            selectMore.title = String.localizedStringWithFormat(passageString("selectMore"), count)
+    private func updateScopeButton() {
+        scopeButton.isHidden = !canToggleScope
+        if canToggleScope {
+            scopeButton.title = passageString(selected.isEmpty ? "restoreSources" : "selectionOnly")
         }
     }
 
-    @objc private func selectAdditionalSources() {
-        let additions = additionalSources()
-        guard let first = additions.min() else { return }
-        suggest(selected.union(additions))
-        table.selectRowIndexes(IndexSet(integer: first), byExtendingSelection: false)
-        table.scrollRowToVisible(first)
-        view.window?.makeFirstResponder(table)
+    @objc private func toggleScope() {
+        guard canToggleScope else { return }
+        let restore = previousChecks
+        previousChecks = selected
+        suggest(restore)
         notifyScope()
+        NSAccessibility.post(element: status, notification: .valueChanged)
     }
 
     private func fits(_ chosen: Set<Int>) -> Bool {
@@ -1093,7 +1072,7 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
                 } else if selected.isEmpty {
                     scope = passageString("selection")
                 } else {
-                    scope = String.localizedStringWithFormat(passageString("includedPassages"), selected.count)
+                    scope = String.localizedStringWithFormat(passageString("includedPassages"), selected.count + 1)
                 }
                 title = passageString("sources") + " · " + scope
                 if historical { hint = passageString("historical") }
@@ -1123,6 +1102,8 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
     private func updateSelectionStatus() {
         if canInclude && !fits(selected) {
             status.stringValue = passageString("capacity")
+        } else if canToggleScope && selected.isEmpty && !partial && !historical {
+            status.stringValue = passageString("selection")
         } else if !canInclude || selected.isEmpty {
             status.stringValue = statusHint
         } else {
@@ -1132,7 +1113,8 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
             } else {
                 hint =
                     pinned
-                    ? relatedString("chosenScope", selected.count) : proposalReviewString("selected", selected.count)
+                    ? String.localizedStringWithFormat(passageString("includedPassages"), selected.count + 1)
+                    : proposalReviewString("selected", selected.count)
             }
             status.stringValue = (historical || partial) ? hint + "\n" + statusHint : hint
         }
@@ -1143,13 +1125,8 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
     }
 
     private func setIncluded(_ include: Bool, row: Int) {
-        if include {
-            selected.insert(row)
-            excluded.remove(row)
-        } else {
-            selected.remove(row)
-            excluded.insert(row)
-        }
+        previousChecks.removeAll()
+        if include { selected.insert(row) } else { selected.remove(row) }
         table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
         updateSelectionStatus()
         updateActions()

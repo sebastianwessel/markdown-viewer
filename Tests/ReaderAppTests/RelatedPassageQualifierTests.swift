@@ -19,7 +19,9 @@ final class RelatedPassageQualifierTests: XCTestCase {
         XCTAssertEqual(Set(index.matches.map(\.quote)), Set(candidates), "Keep every competing passage available")
         let pin = index.selection(in: file, range: range, text: question, bytes: Data(source.utf8))
         let rows = [pin] + index.matches
-        return Set(RelatedPassageIndex.suggestedRows(in: rows).map { rows[$0].quote })
+        let selected = RelatedPassageIndex.exploreRows(in: rows)
+        XCTAssertEqual(selected, RelatedPassageIndex.suggestedRows(in: rows))
+        return Set(selected.map { rows[$0].quote })
     }
 
     func testLinkedDocumentDoesNotQualifyEveryParagraph() throws {

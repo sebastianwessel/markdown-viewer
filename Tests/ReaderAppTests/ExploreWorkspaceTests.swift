@@ -619,7 +619,7 @@ final class ExploreWorkspaceTests: XCTestCase {
             XCTAssertNil(chat.view.window)
         }
 
-        func testSelectMorePreparesSourcesWithoutSendingAndKeepsManualExclusions() async throws {
+        func testWideDefaultCanNarrowRestoreAndExcludeBeforeApproval() async throws {
             let owner = try reader()
             defer { owner.close() }
             let controller = owner.relatedPassages
@@ -642,32 +642,37 @@ final class ExploreWorkspaceTests: XCTestCase {
             let list = try await explore(owner)
             try sources(in: list).performClick(nil)
             list.view.layoutSubtreeIfNeeded()
-            func moreButton() throws -> NSButton {
-                try XCTUnwrap(
-                    descendants(list.view).first { $0.identifier?.rawValue == "ExploreSelectMore" } as? NSButton)
-            }
-            let more = try moreButton()
+            let scope = try XCTUnwrap(
+                descendants(list.view).first { $0.identifier?.rawValue == "ExploreNarrowScope" } as? NSButton)
             let table = try XCTUnwrap(descendants(list.view).compactMap { $0 as? SidebarTableView }.first)
-            XCTAssertFalse(more.isHiddenOrHasHiddenAncestor)
-            XCTAssertFalse(list.selected.isEmpty)
-            let excluded = try XCTUnwrap(list.selected.min())
+            XCTAssertFalse(scope.isHiddenOrHasHiddenAncestor)
+            XCTAssertEqual(scope.title, passageString("selectionOnly"))
+            let initial = list.selected
+            XCTAssertEqual(initial.count, AssistantProject.maxItems - 1)
+            XCTAssertFalse(initial.contains(0))
+            XCTAssertEqual(controller.chat?.assistant.project?.files.count, initial.count + 1)
+            let window = try XCTUnwrap(owner.window)
+            try await captureExploreWindow(window, named: "explore-wide-default")
+            let excluded = try XCTUnwrap(initial.min())
             let quote = list.rows[excluded].quote
             table.selectRowIndexes(IndexSet(integer: excluded), byExtendingSelection: false)
             table.toggleSelection?()
-            let prior = list.selected
-            let bookmark = list.bookmark()
-            table.toggleSelection?()
-            XCTAssertTrue(list.selected.contains(excluded))
-            XCTAssertTrue(list.restore(bookmark))
-            XCTAssertEqual(list.selected, prior)
-            try await captureExploreWindow(try XCTUnwrap(owner.window), named: "explore-select-more")
-            more.performClick(nil)
-            let chosen = list.selected
-            XCTAssertTrue(chosen.isStrictSuperset(of: prior))
-            XCTAssertEqual(chosen.count, AssistantProject.maxItems - 1)
-            XCTAssertFalse(chosen.contains(excluded))
-            XCTAssertFalse(chosen.contains(0))
-            XCTAssertTrue(more.isHidden)
+            let chosen = initial.subtracting([excluded])
+            XCTAssertEqual(list.selected, chosen)
+            scope.performClick(nil)
+            XCTAssertTrue(list.selected.isEmpty)
+            XCTAssertEqual(controller.chat?.assistant.project?.files.count, 1)
+            XCTAssertEqual(scope.title, passageString("restoreSources"))
+            window.setContentSize(NSSize(width: 1024, height: 700))
+            window.contentView?.layoutSubtreeIfNeeded()
+            XCTAssertFalse(scope.isHiddenOrHasHiddenAncestor)
+            XCTAssertTrue(scope.visibleRect.contains(scope.bounds))
+            try await captureExploreWindow(window, named: "explore-restore-narrow")
+            scope.performClick(nil)
+            XCTAssertEqual(list.selected, chosen)
+            try click("refresh", in: list)
+            try await waitFor { list.sourcesReady && list.explainTitle != nil }
+            XCTAssertEqual(list.selected, chosen)
             XCTAssertEqual(approvals, 0)
             let chat = try XCTUnwrap(controller.chat)
             let project = try XCTUnwrap(chat.assistant.project)

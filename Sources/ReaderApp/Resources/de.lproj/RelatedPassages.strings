@@ -1,6 +1,6 @@
 "related" = "Erkunden";
 "exploreSelection" = "Auswahl erkunden";
-"selectionHelp" = "Findet passende Textstellen und lässt sie vom Assistenten erklären, wenn er verfügbar ist. Mit dem Kompass kannst du die Quellen zuerst prüfen.";
+"selectionHelp" = "Fragt den Assistenten zur Auswahl und zu bis zu 11 weiteren Textstellen. Mit dem Kompass kannst du die Quellen zuerst prüfen.";
 "selectionOnlyHelp" = "Lass dir nur den markierten Text erklären. Andere Dateien werden nicht durchsucht.";
 "choosePassage" = "Markiere Text und wähle direkt an der Auswahl „Erkunden“, um passende Textstellen zu finden.";
 "impact" = "Auswirkungen prüfen";
@@ -51,5 +51,5 @@
 "sources" = "Quellen";
 "backToChat" = "Zurück zum Chat";
 "includedPassages" = "%ld Textstellen";
-"selectMore" = "%ld weitere auswählen";
-"selectMoreHelp" = "Weitere passende Textstellen zur Prüfung auswählen. Erst beim Fragen wird etwas gesendet.";
+"selectionOnly" = "Nur diese Textstelle";
+"restoreSources" = "Quellen wiederherstellen";

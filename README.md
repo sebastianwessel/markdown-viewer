@@ -64,7 +64,7 @@ Edit in Live or Source and switch between them as you work. Navigate table cells
 
 ### Ask about a passage
 
-Select text and choose **Explore** to see related passages on a [map of the documents](docs/reader-guide.md#follow-a-decision-across-files). The local search works without an account. With [Codex or Claude Code connected](docs/reader-guide.md#control-sharing-across-documents), ask a follow-up and check the citations before acting. For document questions, **On This Mac** uses Apple Intelligence where available.
+Select text and choose **Explore**. With [Codex or Claude Code connected](docs/reader-guide.md#control-sharing-across-documents), Explore can send the passage and up to eleven related excerpts in one request. Open the toolbar compass to review the sources first or [compare the passages on a map](docs/reader-guide.md#follow-a-decision-across-files). The local search works without an account. For document questions, **On This Mac** uses Apple Intelligence where available.
 
 [Explore Assistant](docs/reader-guide.md#ask-an-assistant) · [Choose a model](docs/reader-guide.md#choose-a-model) · [Privacy](https://sebastianwessel.github.io/markdown-viewer/privacy.html)
 

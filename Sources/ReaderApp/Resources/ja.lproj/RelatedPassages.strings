@@ -1,6 +1,6 @@
 "related" = "探索";
 "exploreSelection" = "選択範囲を探索";
-"selectionHelp" = "関連する箇所を検索し、アシスタントが利用できる場合は説明を求めます。先に参照元を確認するにはコンパスを使います。";
+"selectionHelp" = "選択範囲と最大11件の関連箇所についてアシスタントに質問します。コンパスで事前に出典を確認できます。";
 "selectionOnlyHelp" = "選択したテキストだけをアシスタントに説明してもらいます。他のファイルは検索しません。";
 "choosePassage" = "テキストを選択し、その横に表示される「探索」を選ぶと、関連する箇所が見つかります。";
 "impact" = "変更の影響を確認";
@@ -51,5 +51,5 @@
 "sources" = "参照元";
 "backToChat" = "チャットに戻る";
 "includedPassages" = "%ld 件の引用";
-"selectMore" = "さらに%ld件選択";
-"selectMoreHelp" = "関連する箇所を追加で選択して確認します。質問するまで送信されません。";
+"selectionOnly" = "この箇所のみ";
+"restoreSources" = "出典を復元";

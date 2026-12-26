@@ -1,6 +1,6 @@
 "related" = "Esplora";
 "exploreSelection" = "Esplora selezione";
-"selectionHelp" = "Cerca i passaggi correlati e chiedi una spiegazione al tuo assistente, se disponibile. Usa la bussola per controllare prima le fonti.";
+"selectionHelp" = "Chiedi all’assistente di spiegare la selezione e fino a 11 passaggi correlati. Usa la bussola per controllare prima le fonti.";
 "selectionOnlyHelp" = "Chiedi all’assistente di spiegare solo il testo selezionato. Non verranno esaminati altri file.";
 "choosePassage" = "Seleziona il testo e scegli «Esplora» accanto alla selezione per trovare passaggi correlati.";
 "impact" = "Valuta l’impatto";
@@ -51,5 +51,5 @@
 "sources" = "Fonti";
 "backToChat" = "Torna alla chat";
 "includedPassages" = "%ld passaggi";
-"selectMore" = "Seleziona altri %ld";
-"selectMoreHelp" = "Seleziona altri passaggi da verificare. Non viene inviato nulla finché non fai una domanda.";
+"selectionOnly" = "Solo questo passaggio";
+"restoreSources" = "Ripristina fonti";

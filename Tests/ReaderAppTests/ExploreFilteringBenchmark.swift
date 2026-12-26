@@ -190,6 +190,140 @@
             return originals
         }
 
+        /// Each folder contains fresh questions, separate instructions, similar
+        /// rules for another context and an archive of shift reports.
+        func testMultilingualPortfolios() async throws {
+            let env = ProcessInfo.processInfo.environment
+            let live = env["EXPLORE_PORTFOLIO_LIVE"] == LiveCodex.model
+            let local = env["EXPLORE_PORTFOLIO_LOCAL"] == "1"
+            try XCTSkipUnless(live || local)
+            let manager = FileManager.default
+            let output = URL(fileURLWithPath: try XCTUnwrap(env["EXPLORE_FILTER_OUTPUT"]), isDirectory: true)
+            guard try manager.contentsOfDirectory(atPath: output.path).isEmpty else {
+                throw CocoaError(.fileWriteFileExists)
+            }
+            let directory = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            let data = try Data(contentsOf: directory.appendingPathComponent("KnowledgeEvaluation/portfolios.tsv"))
+            guard
+                SHA256.hash(data: data).map({ String(format: "%02x", $0) }).joined()
+                    == "c9280a02dfbc3ab9b01861c80dfd2cd47f69b8b2de63226a29c435a5655bab6e"
+            else { throw CocoaError(.fileReadCorruptFile) }
+            let records = String(decoding: data, as: UTF8.self).split(separator: "\n").dropFirst().map {
+                $0.split(separator: "\t").map(String.init)
+            }
+            var installation: AssistantInstallation?
+            if live {
+                installation = try XCTUnwrap(AssistantInstallation.discover().first { $0.provider == .codex })
+                installation?.options = LiveCodex.options
+            }
+            let sites = ["Alder", "Pine", "Cedar", "Willow", "Birch", "Maple", "Elm", "Aspen", "Ash", "Oak"]
+            let departments = [
+                "Tickets", "Facilities", "Lost property", "Uniforms", "Catering", "Cleaning",
+                "Contracts", "Visitors", "Electrical", "Photography", "Dispatch", "IT", "Bookings", "Training",
+                "Supplies",
+            ]
+            let notes = [
+                "Document any missing keys in the shift ledger. The coordinator keeps the signed transfer slip.",
+                "Beim Schichtwechsel lag der Ersatzschlüssel im falschen Fach. Die Leitung hat den Empfang informiert.",
+                "Le contrôle des étiquettes a été reporté après le départ du dernier groupe. Le registre est à jour.",
+                "El equipo de noche recibió el inventario antes del cierre. Se retiraron las etiquetas dañadas.",
+                "La ricevuta è rimasta in portineria fino alla fine del turno. Il responsabile ha firmato il registro.",
+                "夜間の担当者は西口の鍵を受付に返却しました。共有台帳の修正は翌朝に確認しました。",
+            ]
+            for name in Set(records.map { $0[0] }).sorted() {
+                let root = manager.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(
+                    UUID().uuidString)
+                defer { try? manager.removeItem(at: root) }
+                var files = [URL: Data]()
+                func write(_ path: String, _ text: String) throws {
+                    let url = root.appendingPathComponent(path)
+                    try manager.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+                    files[url] = Data(text.utf8)
+                    try Data(text.utf8).write(to: url, options: .withoutOverwriting)
+                }
+                let library = records.filter { $0[0] == name }
+                for (i, record) in library.enumerated() {
+                    try write("desk/\(record[1]).md", "# \(name)\n\n\(record[2])\n")
+                    for (j, rule) in record.dropFirst(3).enumerated() where rule != "-" {
+                        let number = (i * 3 + j) * 7 % 29
+                        try write("handbook/rule-\(number).md", "# \(name)\n\n\(rule)\n")
+                    }
+                }
+                for (i, site) in sites.enumerated() {
+                    for (j, team) in departments.enumerated() {
+                        let serial = i * departments.count + j
+                        let note = notes[serial % notes.count]
+                        let contrast = library[(i + j) % library.count][5]
+                        let entry = [
+                            "Last season at the west entrance", "Training drill at the south gate",
+                            "New staff induction at the east office", "Example in the retired checklist",
+                            "Temporary instructions during renovation", "Notes from the previous contractor",
+                        ][serial % 6]
+                        try write(
+                            "reports/\(site)/\(team).md",
+                            """
+                            ---
+                            status: archived
+                            ---
+                            # \(name) · \(team) · \(site)
+                            Shift record \(serial) for \(site). This is a closed report from last season.
+                            ## Handover
+                            \(note)
+                            ## What we checked
+                            \(entry) · \(contrast)
+                            ## Follow-up
+                            - [x] Send the \(team) receipt to the \(site) coordinator.
+                            - [x] Return the signed copy to cabinet \(j) by the end of the shift.
+                            """)
+                    }
+                }
+                for (n, record) in library.enumerated() {
+                    let id = record[1]
+                    let document = root.appendingPathComponent("desk/\(id).md")
+                    let bytes = try XCTUnwrap(files[document])
+                    let source = String(decoding: bytes, as: UTF8.self)
+                    let focus = record[2]
+                    let range = NSRange(try XCTUnwrap(source.range(of: focus)), in: source)
+                    let start = ProcessInfo.processInfo.systemUptime
+                    let index = try RelatedPassageIndex.scan(
+                        root: root, document: document, source: source,
+                        focus: focus, focusRange: range, includeAdditional: true, includeOrigin: true)
+                    let rows = [index.selection(in: document, range: range, text: focus, bytes: bytes)] + index.matches
+                    let automatic = RelatedPassageIndex.suggestedRows(in: rows).sorted()
+                    let wider = RelatedPassageIndex.exploreRows(in: rows).sorted()
+                    let ms = (ProcessInfo.processInfo.systemUptime - start) * 1000
+                    let addresses = try rows.map { row in
+                        guard files[row.url] == row.bytes,
+                            let span = Range(row.range, in: String(decoding: row.bytes, as: UTF8.self)),
+                            String(decoding: row.bytes, as: UTF8.self)[span].utf8.elementsEqual(row.quote.utf8)
+                        else { throw CocoaError(.fileReadCorruptFile) }
+                        return String(row.url.path.dropFirst(root.path.count + 1))
+                    }
+                    let summary = rows.indices.map { i in
+                        [
+                            addresses[i], String(rows[i].score), rows[i].reason.rawValue, String(rows[i].supportsTask),
+                            String(automatic.contains(i)), String(wider.contains(i)), rows[i].quote,
+                        ]
+                    }
+                    try JSONEncoder().encode(summary).write(to: output.appendingPathComponent(id + ".json"))
+                    print(
+                        "Portfolio \(id) files=\(files.count) bytes=\(files.values.reduce(0) { $0 + $1.count }) ms=\(ms) sampled=\(index.sampled)"
+                    )
+                    guard let installation else { continue }
+                    let arms: [Arm] =
+                        env["EXPLORE_PORTFOLIO_WIDE_ONLY"] == "1"
+                        ? [.wide] : (n.isMultiple(of: 2) ? [.current, .wide] : [.wide, .current])
+                    for arm in arms {
+                        let result = try await evaluate(
+                            arm, rows: rows, automatic: automatic, pool: wider,
+                            addresses: addresses, id: id, searchMS: ms, using: installation)
+                        let path = output.appendingPathComponent(id + "-" + arm.rawValue + ".json")
+                        try JSONEncoder().encode(result).write(to: path, options: .withoutOverwriting)
+                    }
+                }
+            }
+        }
+
         func testSeparateFilter() async throws {
             let env = ProcessInfo.processInfo.environment
             try XCTSkipUnless(env["EXPLORE_FILTER_LIVE"] == LiveCodex.model)

@@ -17,7 +17,7 @@ The sixty selections include 48 answerable questions and twelve negatives. Eight
 
 ## Reading the report
 
-The first twenty results and timing figures are observations. The tests compare the full returned list and the automatic checks with each question’s evidence addresses. A newly missing passage, lost useful check or unrelated check fails with its question and address. The [test baseline](../ReaderAppTests/RetrievalRegression.swift) records individual misses and extras from [observed runs](../../specs/verification.md#explore-sharing-and-regression-checks). Improvements pass. Retire a known gap after confirming the fix. Keep the labels unchanged when recording a search failure.
+The first twenty results and timing figures are observations. The tests compare the full returned list and the narrow shortlist with each question’s evidence addresses. TOTAL and LEXICAL report that shortlist. EXPLORE and EXPLORE-LEXICAL report the wider default and check that it retains those sources, respects capacity and repeats the same selection on a warm scan. The per-address regression baseline below applies to the shortlist. A newly missing passage, lost useful check or unrelated check fails with its question and address. The [test baseline](../ReaderAppTests/RetrievalRegression.swift) records individual misses and extras from [observed runs](../../specs/verification.md#explore-sharing-and-regression-checks). Improvements pass. Retire a known gap after confirming the fix. Keep the labels unchanged when recording a search failure.
 
 - Recall at 20 counts required passages present in the first twenty local results before suggested checks are moved to the top.
 - The one-passage and multiple-passage breakdown reports complete coverage separately. Selecting a rule without its required exception leaves the question incomplete, even if both appear in the results.
@@ -28,7 +28,23 @@ The first twenty results and timing figures are observations. The tests compare 
 
 The test checks exact source bytes, range and line agreement, folder isolation, selected indices and count, and unchanged file contents. The corpus is too small to establish production accuracy. It does not evaluate model explanations, edit safety, or whether someone completed a task.
 
+## Wider Explore defaults in larger folders
+
+[portfolios.tsv](portfolios.tsv) supplies independent questions, required passages and distracting alternatives in six languages. Each of three generated folders has eight question files, 21 handbook files and 150 archived shift reports. Each report reuses an alternative in another context. A dash omits a fact. The test puts individual sentences into separate files, never the TSV or its labels. Cases with no required passage should elicit a clear statement that the answer is unknown.
+
+Run locally in an empty private output directory. Each JSON row records the relative path, score, match type, task eligibility, baseline check, Explore check and exact excerpt. Check completeness against both required sentences in the TSV. Treat question-only citations as context.
+
+```sh
+results=$(mktemp -d)
+EXPLORE_PORTFOLIO_LOCAL=1 EXPLORE_FILTER_OUTPUT="$results" \
+  xcrun swift test --force-resolved-versions --enable-code-coverage --filter ExploreFilteringBenchmark.testMultilingualPortfolios
+```
+
+**Only with explicit permission for paid calls**, replace `EXPLORE_PORTFOLIO_LOCAL=1` with `EXPLORE_PORTFOLIO_LIVE=gpt-6.1-terra`. This sends fictional passages from the digest-checked set to Codex at low reasoning. Never enable this in CI. The paired run alternates order per question, using the same scan for the original shortlist (`current`) and the app’s actual default (`wide`), 48 requests total. Add `EXPLORE_PORTFOLIO_WIDE_ONLY=1` for a 24-request retest of just the default. Use fresh output directories. Grade every answer against its clauses and exact citations as below. See [measurements and limitations](../../specs/verification.md#wider-explore-default).
+
 ## Compare Explore with a separate filtering call
+
+This older experiment uses the unfiltered first eleven local results for its wide arm. Use the portfolio test above to measure the shipping selector.
 
 [ExploreFilteringBenchmark](../ReaderAppTests/ExploreFilteringBenchmark.swift) replays the saved checklist selection through the local index, Explore prompt, signed Codex runner and citation validation. This is a pipeline measurement. It does not exercise window rendering or permission dialogs. It uses all 18 two-passage questions plus one single-passage question and one unsupported question per library (IDs ending in 01 and 09).
 
@@ -44,7 +60,7 @@ Set `EXPLORE_FILTER_CASE` to an individual included case ID to repeat only that 
 
 The test rotates three approaches per question, using the same local scan. Each call starts a new session. A complete run with valid filters makes 120 calls.
 
-- **Current** sends the selection and the app’s automatic suggestions to the existing explanation prompt.
+- **Current** is the original baseline retained for comparison. It sends the selection and the strongest shortlist of up to three related passages.
 - **Wide** sends the selection and up to eleven locally ranked candidates to that prompt in one call. The project limit includes the selection.
 - **Filtered** sends the same wide set to a separate relevance prompt. It accepts up to three distinct candidate numbers, preserves their local order and rebuilds the source numbering for the explanation. Only the selection and chosen passages reach the second call. The answering call receives neither the labels nor the filter’s reasoning.
 

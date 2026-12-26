@@ -1,6 +1,6 @@
 "related" = "Explore";
 "exploreSelection" = "Explore Selection";
-"selectionHelp" = "Find related passages and ask your assistant to explain them when available. Use the compass to review sources first.";
+"selectionHelp" = "Ask your assistant about the selection and up to 11 related passages. Use the compass to review sources first.";
 "selectionOnlyHelp" = "Ask your assistant to explain just the selected text. Explore won’t search other files.";
 "choosePassage" = "Select text, then choose Explore next to the selection to find related passages.";
 "impact" = "Review Impact";
@@ -51,5 +51,5 @@
 "sources" = "Sources";
 "backToChat" = "Back to chat";
 "includedPassages" = "%ld passages";
-"selectMore" = "Select %ld more";
-"selectMoreHelp" = "Check more matching passages for review. Nothing is sent until you ask.";
+"selectionOnly" = "This passage only";
+"restoreSources" = "Restore sources";
