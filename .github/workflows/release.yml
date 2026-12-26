@@ -151,8 +151,19 @@ jobs:
         run: |
           set -euo pipefail
           ./scripts/prepare-release.sh
+      # The unsigned ZIP is byte-for-byte the one already tested by Verify.
+      # Signing changes the archive, so run these tests again for that path.
+      - name: Test the signed release archive
+        if: needs.resolve.outputs.signing == 'Signed'
+        run: |
+          set -euo pipefail
           MD_RELEASE_VERSION="$APP_VERSION" MD_RELEASE_DIRECTORY="$PWD/build" \
             xcrun swift test --force-resolved-versions --filter ReleaseDownloadTests
+      - name: Confirm the unsigned archive is the verified archive
+        if: needs.resolve.outputs.signing == 'AdHoc'
+        run: |
+          set -euo pipefail
+          (cd build && test "$(cat unsigned-sha256.txt)" = "$(shasum -a 256 MarkdownViewer-macOS-arm64.zip)")
       - name: Read the current Homebrew cask
         env:
           GH_TOKEN: ${{ github.token }}
