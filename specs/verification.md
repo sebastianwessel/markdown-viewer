@@ -1,5 +1,13 @@
 # Verification
 
+## Selecting additional Explore passages
+
+26 December 2026 · MD-CONNECTED-REVIEW · Direct app on Apple M1 Max, macOS 27.2.1
+
+In a mounted Explore window, the synthetic choir rehearsal fixture offered additional passages from separate Markdown files. Unchecking a suggestion and choosing **Select more** kept that passage out of the prepared context. The pin and checked excerpts filled the existing twelve-item limit. The action disappeared at capacity. Selecting did not ask for approval or call the provider. **Explain passages** presented the prepared source text to a controlled approval handler. Cancelling left no conversation. Localization checks covered all nine catalogs.
+
+The experiment below used a fixed ranked pool. The button keeps the reader’s choices, then adds eligible matches in display order. Its choices can differ from the experiment. No live provider score is claimed for the button. Manual VoiceOver and right-to-left layout review remain open.
+
 ## Explore with a separate filtering call
 
 26 December 2026 · MD-CONNECTED-REVIEW · Apple M1 Max, macOS 27.2.1, Swift 6.4.4 · Direct debug tests with coverage

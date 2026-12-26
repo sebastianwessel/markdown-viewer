@@ -51,3 +51,5 @@
 "sources" = "来源";
 "backToChat" = "返回聊天";
 "includedPassages" = "%ld 个段落";
+"selectMore" = "再选择 %ld 处";
+"selectMoreHelp" = "勾选更多相关段落以供查看。提问前不会发送任何内容。";

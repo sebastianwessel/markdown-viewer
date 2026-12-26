@@ -51,3 +51,5 @@
 "sources" = "المصادر";
 "backToChat" = "العودة إلى المحادثة";
 "includedPassages" = "%ld مقاطع";
+"selectMore" = "تحديد المزيد (%ld)";
+"selectMoreHelp" = "حدّد مقاطع إضافية لمراجعتها. لن يُرسل شيء حتى تطرح سؤالك.";

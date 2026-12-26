@@ -51,3 +51,5 @@
 "sources" = "Fuentes";
 "backToChat" = "Volver al chat";
 "includedPassages" = "%ld pasajes";
+"selectMore" = "Seleccionar %ld más";
+"selectMoreHelp" = "Marca más pasajes para revisarlos. No se envía nada hasta que preguntes.";

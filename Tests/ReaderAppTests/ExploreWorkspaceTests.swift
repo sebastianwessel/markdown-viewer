@@ -619,6 +619,69 @@ final class ExploreWorkspaceTests: XCTestCase {
             XCTAssertNil(chat.view.window)
         }
 
+        func testSelectMorePreparesSourcesWithoutSendingAndKeepsManualExclusions() async throws {
+            let owner = try reader()
+            defer { owner.close() }
+            let controller = owner.relatedPassages
+            let root = try XCTUnwrap(owner.openedProjectRoot)
+            for number in 1...14 {
+                try Data("The monthly choir rehearsal requires key number \(number).".utf8)
+                    .write(to: root.appendingPathComponent("keys-\(number).md"))
+            }
+            var approvals = 0
+            var shared = ""
+            controller.chatServices.confirm = { [weak controller] _, _ in
+                approvals += 1
+                shared = controller?.chat?.assistant.sharedContent ?? ""
+                return .cancel
+            }
+            controller.chatServices.answer = { _, _ in
+                XCTFail("Checking passages or cancelling must never send a request")
+                throw CancellationError()
+            }
+            let list = try await explore(owner)
+            try sources(in: list).performClick(nil)
+            list.view.layoutSubtreeIfNeeded()
+            func moreButton() throws -> NSButton {
+                try XCTUnwrap(
+                    descendants(list.view).first { $0.identifier?.rawValue == "ExploreSelectMore" } as? NSButton)
+            }
+            let more = try moreButton()
+            let table = try XCTUnwrap(descendants(list.view).compactMap { $0 as? SidebarTableView }.first)
+            XCTAssertFalse(more.isHiddenOrHasHiddenAncestor)
+            XCTAssertFalse(list.selected.isEmpty)
+            let excluded = try XCTUnwrap(list.selected.min())
+            let quote = list.rows[excluded].quote
+            table.selectRowIndexes(IndexSet(integer: excluded), byExtendingSelection: false)
+            table.toggleSelection?()
+            let prior = list.selected
+            let bookmark = list.bookmark()
+            table.toggleSelection?()
+            XCTAssertTrue(list.selected.contains(excluded))
+            XCTAssertTrue(list.restore(bookmark))
+            XCTAssertEqual(list.selected, prior)
+            try await captureExploreWindow(try XCTUnwrap(owner.window), named: "explore-select-more")
+            more.performClick(nil)
+            let chosen = list.selected
+            XCTAssertTrue(chosen.isStrictSuperset(of: prior))
+            XCTAssertEqual(chosen.count, AssistantProject.maxItems - 1)
+            XCTAssertFalse(chosen.contains(excluded))
+            XCTAssertFalse(chosen.contains(0))
+            XCTAssertTrue(more.isHidden)
+            XCTAssertEqual(approvals, 0)
+            let chat = try XCTUnwrap(controller.chat)
+            let project = try XCTUnwrap(chat.assistant.project)
+            XCTAssertEqual(project.files.count, chosen.count + 1)
+            XCTAssertFalse(project.source.contains(quote))
+            XCTAssertTrue(chosen.allSatisfy { project.source.contains(list.rows[$0].quote) })
+            try click("backToChat", in: list)
+            let explain = try XCTUnwrap(chat.assistant.panel.suggestions.arrangedSubviews.first as? NSButton)
+            explain.performClick(nil)
+            try await waitFor { approvals == 1 && chat.assistant.panel.ready }
+            XCTAssertTrue(shared.hasSuffix(project.source))
+            XCTAssertFalse(chat.hasConversation)
+        }
+
         func testCompactExplanationSuggestsEvidenceAndWaitsForConsent() async throws {
             let owner = try reader()
             defer { owner.close() }

@@ -51,3 +51,5 @@
 "sources" = "参照元";
 "backToChat" = "チャットに戻る";
 "includedPassages" = "%ld 件の引用";
+"selectMore" = "さらに%ld件選択";
+"selectMoreHelp" = "関連する箇所を追加で選択して確認します。質問するまで送信されません。";

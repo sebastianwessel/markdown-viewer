@@ -51,3 +51,5 @@
 "sources" = "Quellen";
 "backToChat" = "Zurück zum Chat";
 "includedPassages" = "%ld Textstellen";
+"selectMore" = "%ld weitere auswählen";
+"selectMoreHelp" = "Weitere passende Textstellen zur Prüfung auswählen. Erst beim Fragen wird etwas gesendet.";

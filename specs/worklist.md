@@ -6,6 +6,7 @@ Capture new feedback here while work is in progress. Use [GitHub Issues](https:/
 
 ## Team knowledge maintenance
 
+- [x] [Let readers select more evidence before asking](verification.md#selecting-additional-explore-passages) without changing the sharing default or overriding exclusions.
 - [x] [Compare automatic suggestions, wider evidence and a separate filter](verification.md#explore-with-a-separate-filtering-call) on the same multilingual questions. Record coverage, missed facts, extra citations, time, tokens and sharing.
 
 - [ ] [Follow up on the Explore benchmark](verification.md#explore-with-a-separate-filtering-call). Test a single request with more evidence inside the approved scope on longer, noisier documents. Preserve manual exclusions and avoid citing irrelevant passages when there is no answer. Check written numbers across languages without accepting unsupported quantities.
