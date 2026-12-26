@@ -49,7 +49,8 @@ header { width: 100%; z-index: 4; position: sticky; top: 0; background: #fcfcfde
 }
 .brand img { transition: transform var(--fade); filter: drop-shadow(0 3px 4px #112c5f22) }
 .brand:hover img { transform: rotate(-6deg) scale(1.05) }
-.links, .bottom nav { gap: clamp(20px,3vw,42px); font-weight: 540; font-size: 15px; letter-spacing: -.02em }
+.links, .bottom nav { font-weight: 540; font-size: 14px; letter-spacing: -.02em }
+.links { gap: clamp(14px,2.4vw,36px) }
 .links a, .bottom nav a { transition: color var(--fade) }
 .links a:hover, .bottom nav a:hover, .links [aria-current] { color: var(--blue) }
 .pill {
@@ -91,7 +92,6 @@ h1, h2, h3 { font-weight: 680; text-wrap: balance; line-height: 1.1; letter-spac
 .landing { --space: clamp(80px,9vw,152px) }
 .landing section { scroll-margin-top: var(--bar) }
 .landing .spread[id] { scroll-margin-top: calc(var(--bar) + 32px) }
-.landing .links { font-size: 14px; gap: clamp(14px,2.4vw,36px) }
 .hero {
   position: relative;
   isolation: isolate;
@@ -205,7 +205,7 @@ figcaption { display: flex; align-items: center; justify-content: center; gap: 3
 .showcase .controls button[aria-pressed=true] { background: white; color: var(--ink) }
 .showcase figcaption { color: var(--text) }
 .sheet { max-width: 450px }
-.reverse, #handoff { margin-top: var(--space) }
+.spread + .spread, #handoff { margin-top: var(--space) }
 .reverse { grid-template-columns: minmax(0, 1.48fr) minmax(0, .85fr); gap: 6%; max-width: none }
 .reverse .story { grid-column: 2; grid-row: 1 }
 #assistant h2 span { color: #6d47c4; white-space: nowrap }
@@ -224,7 +224,7 @@ figcaption { display: flex; align-items: center; justify-content: center; gap: 3
 .bottom { padding-block: 36px; gap: 20px }
 .bottom .brand { font-size: 17px }
 .bottom img { width: 32px }
-.bottom nav { font-size: 14px }
+.bottom nav { gap: clamp(20px,3vw,42px) }
 html:has(dialog[open]) { overflow: hidden }
 dialog {
   width: min(94vw, 117vh, 1180px);
