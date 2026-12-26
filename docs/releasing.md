@@ -39,6 +39,8 @@ When **Signed** is selected, the release checks that all six secrets are present
 
 Verification creates a locally signed archive using the release run's build number. The packaging job receives that archive by its artifact ID from the same workflow run and checks the commit, checksum, versions, architecture and signature. It does not restore a build cache. For **Signed**, the workflow signs and notarizes the app, creates a new archive and verifies it again. For **Unsigned**, it checks the local signature and keeps the original archive. The final check extracts the ZIP and validates the selected signature before generating release notes and Homebrew instructions.
 
+The release download tests run during verification. Packaging checks that an unsigned ZIP still has the verified checksum. A signed ZIP has changed, so packaging runs those tests again. Both paths still test the Homebrew upgrade and fresh install before publication. If a hosted Mac is unavailable, retry the failed jobs in the same run to reuse the successful verification and its artifact while it remains available.
+
 ## Check both builds
 
 Run these checks in a logged-in Mac session. The local test uses the unsigned build and creates a candidate cask for inspection only. The scripts call this mode `AdHoc`. A signed release gets a new archive during the GitHub workflow.

@@ -26,6 +26,15 @@ def validate_release(config)
   identity = steps.find { |step| step['name'] == 'Verify the build identity and archive before signing' }
   signing = steps.index { |step| step['run'] == './scripts/sign-release.sh' }
   adhoc = steps.index { |step| step['name'] == 'Verify the local signature for an unsigned release' }
+  signed_tests = steps.find { |step| step['name'] == 'Test the signed release archive' }
+  unchanged = steps.find { |step| step['name'] == 'Confirm the unsigned archive is the verified archive' }
+  unless signed_tests&.dig('if') == "needs.resolve.outputs.signing == 'Signed'" &&
+         signed_tests.fetch('run').include?('ReleaseDownloadTests') &&
+         unchanged&.dig('if') == "needs.resolve.outputs.signing == 'AdHoc'" &&
+         unchanged.fetch('run').include?('test "$(cat unsigned-sha256.txt)" = "$(shasum -a 256 MarkdownViewer-macOS-arm64.zip)"') &&
+         steps.index(unchanged) > steps.index { |step| step['name'] == 'Prepare the release and tap from the final archive' }
+    raise 'Retest signed archives and preserve the tested unsigned archive'
+  end
   unless download&.dig('with', 'artifact-ids') == '${{ needs.verify.outputs.unsigned-artifact-id }}' &&
          identity && signing && adhoc && steps.index(download) < steps.index(identity) &&
          steps.index(identity) < signing && steps.index(identity) < adhoc &&
