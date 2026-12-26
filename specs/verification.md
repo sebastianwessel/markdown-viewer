@@ -6,6 +6,8 @@
 
 In a mounted Explore window, the synthetic choir rehearsal fixture offered additional passages from separate Markdown files. Unchecking a suggestion and choosing **Select more** kept that passage out of the prepared context. The pin and checked excerpts filled the existing twelve-item limit. The action disappeared at capacity. Selecting did not ask for approval or call the provider. **Explain passages** presented the prepared source text to a controlled approval handler. Cancelling left no conversation. Localization checks covered all nine catalogs.
 
+The full coverage run passed 1,601 tests with 17 skipped and no failures. After the Compare eligibility refinement and button styling, the focused test passed in English light and German dark windows. The test rechecked an excluded item before restoring the saved selection. Window captures showed the action and counts without truncation in both appearances. The direct build, archive verification, release-script tests and workflow checks passed.
+
 The experiment below used a fixed ranked pool. The button keeps the reader’s choices, then adds eligible matches in display order. Its choices can differ from the experiment. No live provider score is claimed for the button. Manual VoiceOver and right-to-left layout review remain open.
 
 ## Explore with a separate filtering call

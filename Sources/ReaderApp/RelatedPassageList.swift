@@ -310,7 +310,7 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
         return rows.count - (selection ? 1 : 0) >= 2 && (selection || document != nil)
     }
     private let titleField = NSTextField(labelWithString: "")
-    private lazy var selectMore = NSButton(title: "", target: self, action: #selector(selectAdditionalSources))
+    private let selectMore = ReaderActionButton()
     private var excluded = Set<Int>()
     private let status = NSTextField(wrappingLabelWithString: "")
     private let emptyHint = NSTextField(wrappingLabelWithString: "")
@@ -390,7 +390,12 @@ final class RelatedPassageList: NSViewController, NSTableViewDelegate, NSTableVi
         status.maximumNumberOfLines = 3
         status.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         selectMore.identifier = .init("ExploreSelectMore")
-        selectMore.bezelStyle = .inline
+        selectMore.target = self
+        selectMore.action = #selector(selectAdditionalSources)
+        selectMore.bezelStyle = .accessoryBarAction
+        selectMore.showsBorderOnlyWhileMouseInside = true
+        selectMore.contentTintColor = .controlAccentColor
+        selectMore.heightAnchor.constraint(equalToConstant: ReaderChrome.actionSize).isActive = true
         selectMore.toolTip = passageString("selectMoreHelp")
         selectMore.setAccessibilityHelp(selectMore.toolTip)
         selectMore.isHidden = true
